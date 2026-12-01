@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from app.adapters.assist.mock import MockAssist
 from app.adapters.decomposition.mock import MockDecomposer
-from app.models.narrative import Scene, Script
+from app.models.narrative import CreativeToolTask, Scene, Script
 from app.modules.assist import service as assist
 from app.modules.narrative import service, tool_tasks
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
@@ -284,8 +284,12 @@ def test_reopen_applied_suggestions_and_explicitly_refill_a_cleared_scene(studio
     }
     task = client.post(jobs, json=request).json()
     assert tool_tasks.run_once()
+    preview_url = jobs + f"/{task['id']}/scene-save-preview"
+    plan = client.get(preview_url).json()
+    assert plan["empty_scenes"] == 1 and plan["fill_shots"] >= 1 and not plan["new_scenes"]
     apply = jobs + f"/{task['id']}/apply"
-    applied = post_ok(client, apply, {})
+    applied = post_ok(client, apply, {"expected_plan": plan["revision"]})
+    assert client.get(preview_url).json()["populated_scenes"] == 1
     scene = client.get(root + f"/scripts/{script['id']}/scenes").json()[0]
     shots = root + f"/scenes/{scene['id']}/shots"
     originals = {s["id"] for s in client.get(shots).json()}
@@ -307,7 +311,108 @@ def test_reopen_applied_suggestions_and_explicitly_refill_a_cleared_scene(studio
     with sessions() as db:
         db.get(Script, script["id"]).title = "新版本"
         db.commit()
+    assert client.get(preview_url).status_code == 409
     assert client.post(apply, json={"fill_empty_scenes": True}).status_code == 409
+
+
+def test_save_preview_reuses_scene_matching_and_rechecks_concurrent_manual_work(studio):
+    client, _, ids = studio
+    root = f"/api/v1/projects/{ids['project']}"
+    script = post_ok(client, root + "/scripts", {"title": "校稿"})
+    apply = root + f"/scripts/{script['id']}/apply-scenes"
+    gate, shop = {"title": "巷口"}, {"title": "巷口", "body": "清晨开摊"}
+    gate_row, shop_row = post_ok(client, apply, {"scenes": [gate, shop]})
+    shop_shots = root + f"/scenes/{shop_row['id']}/shots"
+    manual = post_ok(client, shop_shots, {"title": "手画的镜头"})
+    proposals = {"scenes": [
+        {**gate, "shots": [{"title": "开门"}, {"title": "等人"}]},
+        {**shop, "shots": [{"title": "柜台"}]},
+        {"title": "码头", "shots": [{"title": "登船"}]},
+        {"title": "街口", "error": "网络超时"},
+        {"title": "室外", "breakdown_status": "pending"},
+    ]}
+    plan = post_ok(client, apply + "/preview", proposals)
+    assert {k: v for k, v in plan.items() if k not in {"revision", "rows"}} == {
+        "new_scenes": 1, "new_scene_shots": 1, "empty_scenes": 1, "fill_shots": 2,
+        "populated_scenes": 1, "kept_shots": 1, "unfinished_scenes": 2,
+    }
+    assert [(r["suggestion_index"], r["effect"], r["scene_id"], r["shots_added"], r["shots_kept"])
+            for r in plan["rows"]] == [
+        (0, "fill", gate_row["id"], 2, 0),
+        (1, "keep", shop_row["id"], 0, 1),
+        (2, "create", None, 1, 0),
+        (3, "unfinished", None, 0, 0),
+        (4, "unfinished", None, 0, 0),
+    ]
+    assert len(client.get(root + f"/scripts/{script['id']}/scenes").json()) == 2
+    gate_shots = root + f"/scenes/{gate_row['id']}/shots"
+    second_manual = post_ok(client, gate_shots, {"title": "刚画的新构图"})
+    stale = {**proposals, "expected_plan": plan["revision"]}
+    assert client.post(apply, json=stale).status_code == 409
+    assert len(client.get(root + f"/scripts/{script['id']}/scenes").json()) == 2
+
+    plan = post_ok(client, apply + "/preview", proposals)
+    assert (plan["fill_shots"], plan["populated_scenes"]) == (0, 2)
+    receipt = post_ok(client, apply, {**proposals, "expected_plan": plan["revision"]})
+    assert sum(row["shots_added"] for row in receipt) == 1
+    assert [r["id"] for r in client.get(gate_shots).json()] == [second_manual["id"]]
+    assert [r["id"] for r in client.get(shop_shots).json()] == [manual["id"]]
+    repeated = post_ok(client, apply + "/preview", proposals)
+    assert repeated["new_scenes"] == repeated["fill_shots"] == 0
+    assert repeated["populated_scenes"] == 3 and repeated["unfinished_scenes"] == 2
+    retried = {"scenes": proposals["scenes"][:3] + [
+        {"title": "街口", "shots": [{"title": "雨脚"}]}, proposals["scenes"][4],
+    ]}
+    retry_plan = post_ok(client, apply + "/preview", retried)
+    assert (retry_plan["new_scenes"], retry_plan["new_scene_shots"],
+            retry_plan["populated_scenes"], retry_plan["unfinished_scenes"]) == (1, 1, 3, 1)
+
+    # A historical chapter draft may only carry a title and body, even when the script
+    # now has scene IDs. Do not resurrect a scene the writer has since removed.
+    current = post_ok(client, root + "/scripts", {"title": "已经改写的场次"})
+    path = root + f"/scripts/{current['id']}"
+    blocks = [{"block_type": "scene_heading", "text": "码头"},
+              {"block_type": "action", "text": "登船。"}]
+    assert client.put(path + "/blocks", json={"blocks": blocks}).is_success
+    source = client.get(path + "/scenes").json()[0]
+    assert client.put(path + "/blocks", json={"blocks": []}).is_success
+    historical = {"scenes": [{"title": source["title"], "body": "登船。",
+                              "shots": [{"title": "旧建议"}]}]}
+    assert client.post(path + "/apply-scenes/preview", json=historical).status_code == 409
+    assert client.post(path + "/apply-scenes", json=historical).status_code == 409
+
+
+def test_interrupted_breakdown_can_save_checkpoints_before_retrying(studio, monkeypatch):
+    client, sessions, _, root, script = setup_tools(studio, monkeypatch)
+    path = root + f"/scripts/{script['id']}"
+    blocks = client.get(path).json()["content_blocks"] + [
+        {"block_type": "scene_heading", "text": "外景 海岸 - 夜"},
+        {"block_type": "action", "text": "远处传来汽笛声。"},
+    ]
+    assert client.put(path + "/blocks", json={"blocks": blocks}).is_success
+    jobs = root + "/creative-tool-tasks"
+    task = client.post(jobs, json={
+        "operation": "script_decompose", "target_id": script["id"],
+        "request_key": str(uuid.uuid4()),
+    }).json()
+    assert tool_tasks.run_once()
+    with sessions() as db:
+        interrupted = db.get(CreativeToolTask, uuid.UUID(task["id"]))
+        rows = interrupted.result["output"]["scenes"]
+        next_scene = {**rows[1], "breakdown_status": "running", "shots": [], "error": None}
+        interrupted.result = {"output": {"strategy": "mock", "scenes": [rows[0], next_scene]}}
+        interrupted.status = "failed"
+        db.commit()
+    task_path = jobs + "/" + task["id"]
+    preview = client.get(task_path + "/scene-save-preview").json()
+    assert (preview["empty_scenes"], preview["unfinished_scenes"]) == (1, 1)
+    saved = post_ok(client, task_path + "/apply", {"expected_plan": preview["revision"]})
+    assert len(saved["scenes"]) == 1 and saved["scenes"][0]["shots_added"] > 0
+    assert client.post(task_path + "/retry-scenes").status_code == 202
+    assert tool_tasks.run_once()
+    retry_plan = client.get(task_path + "/scene-save-preview").json()
+    assert retry_plan["empty_scenes"] == retry_plan["populated_scenes"] == 1
+    assert retry_plan["unfinished_scenes"] == 0
 
 
 def test_scene_breakdown_does_not_reuse_a_receipt_for_removed_shots(studio, monkeypatch):

@@ -2,6 +2,7 @@
 
 import uuid
 from collections import Counter, defaultdict, deque
+from dataclasses import dataclass
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, defer
@@ -463,31 +464,76 @@ def update_script_blocks(
     return script
 
 
-def script_stats(db: Session, project_id: uuid.UUID, script_id: uuid.UUID) -> dict:
-    """剧本数据(落库口径):本剧本派生的场次/分镜数 + 项目资产分类数。"""
+def _production_scope(db: Session, project_id: uuid.UUID, script_id: uuid.UUID):
+    """Both the overview and its drill-down use the same live roster and shot references."""
+    from app.kernel.graph import active_asset_shot_refs
     from app.models.asset import Asset
+    from app.models.narrative import SceneElement
+    from app.models.shot import ShotAssetRef
 
-    script = _get_script(db, project_id, script_id)
-    scenes = db.scalar(
-        select(func.count())
-        .select_from(Scene)
-        .where(Scene.script_id == script.id, Scene.deleted_at.is_(None),
-               or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)))
+    _get_script(db, project_id, script_id)
+    current = select(Scene.id, Scene.title, Scene.ordinal, Scene.script_position).where(
+        Scene.script_id == script_id,
+        Scene.project_id == project_id,
+        Scene.deleted_at.is_(None),
+        or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)),
+    ).cte("current_scenes")
+    scenes_with_shots = select(
+        current.c.id, current.c.title, current.c.ordinal, current.c.script_position,
+        func.count(Shot.id).label("shots"),
+    ).select_from(current).outerjoin(
+        Shot,
+        (Shot.scene_id == current.c.id)
+        & (Shot.project_id == project_id)
+        & Shot.deleted_at.is_(None),
+    ).group_by(*current.c).subquery()
+    ids = select(current.c.id)
+    members = select(SceneElement.asset_id, SceneElement.scene_id).where(
+        SceneElement.scene_id.in_(ids),
+        SceneElement.active.is_(True),
+        SceneElement.asset_id.is_not(None),
     )
-    shots = db.scalar(
-        select(func.count())
-        .select_from(Shot)
-        .join(Scene, Shot.scene_id == Scene.id)
-        .where(Scene.script_id == script.id, Scene.deleted_at.is_(None), Shot.deleted_at.is_(None),
-               or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)))
+    refs = active_asset_shot_refs(ShotAssetRef.asset_id, Shot.scene_id).where(Scene.id.in_(ids))
+    uses = members.union(refs).subquery()
+    assets_in_script = select(Asset.id, Asset.type, Asset.name, uses.c.scene_id).join(
+        uses, uses.c.asset_id == Asset.id,
+    ).where(Asset.project_id == project_id, Asset.deleted_at.is_(None)).subquery()
+
+    return scenes_with_shots, assets_in_script
+
+
+def script_stats(db: Session, project_id: uuid.UUID, script_id: uuid.UUID):
+    scenes_with_shots, assets_in_script = _production_scope(db, project_id, script_id)
+    scenes, shots = db.execute(select(
+        func.count(), func.coalesce(func.sum(scenes_with_shots.c.shots), 0),
+    ).select_from(scenes_with_shots)).one()
+    counts = db.execute(select(
+        assets_in_script.c.type, func.count(func.distinct(assets_in_script.c.id)),
+    ).group_by(assets_in_script.c.type))
+    return {"scenes": scenes, "shots": int(shots), "assets": dict(counts.all())}
+
+
+def script_production_details(db: Session, project_id: uuid.UUID, script_id: uuid.UUID):
+    scenes_with_shots, assets_in_script = _production_scope(db, project_id, script_id)
+    sc, asset = scenes_with_shots.c, assets_in_script.c
+    rows = db.execute(
+        select(sc.id.label("scene_id"), sc.title, sc.ordinal, sc.shots,
+               asset.id.label("asset_id"), asset.type, asset.name)
+        .select_from(scenes_with_shots.outerjoin(assets_in_script, asset.scene_id == sc.id))
+        .order_by(sc.script_position.asc().nulls_last(), sc.ordinal, sc.id, asset.name, asset.id)
     )
-    asset_rows = db.execute(
-        select(Asset.type, func.count())
-        .where(Asset.project_id == project_id, Asset.deleted_at.is_(None))
-        .group_by(Asset.type)
-    ).all()
-    assets = {(t.value if hasattr(t, "value") else t): c for t, c in asset_rows}
-    return {"scenes": scenes or 0, "shots": shots or 0, "assets": assets}
+    scenes = {}
+    assets = {}
+    for row in rows:
+        scenes.setdefault(row.scene_id, {
+            "id": row.scene_id, "title": row.title, "ordinal": row.ordinal, "shots": row.shots,
+        })
+        if row.asset_id:
+            item = assets.setdefault(row.asset_id, {
+                "id": row.asset_id, "type": row.type, "name": row.name, "scene_ids": [],
+            })
+            item["scene_ids"].append(row.scene_id)
+    return {"scenes": list(scenes.values()), "assets": list(assets.values())}
 
 
 def export_script_fountain(db: Session, project_id: uuid.UUID, script_id: uuid.UUID) -> str:
@@ -655,19 +701,39 @@ def decompose_chapter(db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID,
     return _break_down_scenes(db, project_id, strategy, ch.id, scenes, previous, checkpoint)
 
 
-def apply_scenes(
-    db: Session, ctx: ProjectContext, script_id: uuid.UUID, data: schemas.ApplyScenesIn
-) -> list[schemas.AppliedSceneOut]:
+@dataclass
+class SceneSaveTarget:
+    suggestion: schemas.SceneSuggestionOut
+    source_key: str
+    scene: Scene | None
+    existing_shots: int
+
+    @property
+    def effect(self):
+        if self.suggestion.error or self.suggestion.breakdown_status in {"pending", "running", "failed"}:
+            return "unfinished"
+        if self.scene is None:
+            return "create"
+        if self.existing_shots:
+            return "keep"
+        return "fill" if self.suggestion.shots else "unchanged"
+
+
+def _scene_save_plan(
+    db: Session, ctx: ProjectContext, script_id: uuid.UUID, data: schemas.ApplyScenesIn,
+    *, lock: bool,
+):
     from app.modules.narrative.tool_tasks import fingerprint
 
     script = _get_script(db, ctx.project.id, script_id)
-    db.refresh(script, with_for_update=True)
+    if lock:
+        db.refresh(script, with_for_update=True)
     chapter_id = data.chapter_id or script.source_chapter_id
     if chapter_id:
         _get_chapter(db, ctx.project.id, chapter_id, allow_archived=data.chapter_id is None)
     # Manual edits, removal, restoration and single-scene breakdown lock the scene too.
     # Take the scene locks before the project/coding lock used when allocating new shots.
-    previous = db.scalars(
+    scoped = (
         select(Scene)
         .where(
             Scene.script_id == script.id,
@@ -675,9 +741,12 @@ def apply_scenes(
             Scene.deleted_at.is_(None),
         )
         .order_by(Scene.ordinal, Scene.id)
-        .with_for_update()
-    ).all()
-    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    )
+    if lock:
+        scoped = scoped.with_for_update().execution_options(populate_existing=True)
+    previous = db.scalars(scoped).all()
+    if lock:
+        db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     active_counts = dict(
         db.execute(
             select(Shot.scene_id, func.count())
@@ -690,22 +759,24 @@ def apply_scenes(
             .group_by(Shot.scene_id)
         ).all()
     )
-    last_ordinal = db.scalar(
-        select(func.coalesce(func.max(Scene.ordinal), 0)).where(Scene.script_id == script.id)
-    )
-    base_ord = last_ordinal
-    occupied = {scene.ordinal for scene in previous}
     keyed = {old.source_key: old for old in previous if old.source_key}
     by_id = {row.id: row for row in previous}
     legacy = defaultdict(deque)
+    removed_identities = set()
     for old in previous:
-        if (not old.source_key or old.script_position is not None) and old.adapted_from_chapter_id == chapter_id:
-            text = (old.body or "").strip() or (old.summary or "").strip()
-            legacy[((old.title or "").strip(), text)].append(old)
+        if old.adapted_from_chapter_id != chapter_id:
+            continue
+        text = (old.body or "").strip() or (old.summary or "").strip()
+        identity = ((old.title or "").strip(), text)
+        if old.removed_from_script:
+            removed_identities.add(identity)
+        elif not old.source_key or old.script_position is not None:
+            legacy[identity].append(old)
     occurrences = Counter()
     plan = []
+    matched = set()
     # Include failed scenes while positioning the plan. A later retry uses their original slots.
-    for i, sc in enumerate(data.scenes, 1):
+    for sc in data.scenes:
         identity = (sc.title.strip(), sc.body.strip() or sc.summary.strip())
         key = fingerprint([str(chapter_id or ""), *identity, occurrences[identity]])
         occurrences[identity] += 1
@@ -722,16 +793,77 @@ def apply_scenes(
             if scene and scene.script_anchor and identity != ((scene.title or "").strip(),
                         (scene.body or "").strip() or (scene.summary or "").strip()):
                 raise Conflict("这份分镜建议对应的场次已修改，请查看最新剧本")
-        if scene is None and legacy.get(identity):
-            scene = legacy[identity].popleft()
+        if scene is None:
+            candidates = legacy[identity]
+            while candidates and candidates[0].id in matched:
+                candidates.popleft()
+            if candidates:
+                scene = candidates.popleft()
+            elif identity in removed_identities:
+                raise Conflict("这场戏已移出剧本，请核对后重新拆镜")
         if scene is not None:
-            base_ord = min(base_ord, scene.ordinal - i)
-        plan.append((sc, key, scene))
+            if scene.id in matched:
+                raise Conflict("同一场次出现了两次分镜建议，请重新查看")
+            matched.add(scene.id)
+        plan.append(SceneSaveTarget(sc, key, scene, active_counts.get(scene.id, 0) if scene else 0))
+    return plan, chapter_id, previous
+
+
+def _preview(script_id, chapter_id, plan):
+    from app.modules.narrative.tool_tasks import fingerprint
+
+    rows = []
+    targets = []
+    for i, target in enumerate(plan):
+        effect = target.effect
+        scene_id = target.scene.id if target.scene else None
+        shots = target.suggestion.shots
+        rows.append(schemas.SceneSaveEffect(
+            suggestion_index=i, scene_id=scene_id, effect=effect,
+            shots_added=len(shots) if effect in {"create", "fill"} else 0,
+            shots_kept=target.existing_shots if effect == "keep" else 0,
+        ))
+        targets.append((target.source_key, scene_id, target.existing_shots, effect, shots))
+    counts = Counter(row.effect for row in rows)
+    return schemas.SceneSavePreview(
+        revision=fingerprint([script_id, chapter_id, targets]),
+        new_scenes=counts["create"],
+        new_scene_shots=sum(row.shots_added for row in rows if row.effect == "create"),
+        empty_scenes=counts["fill"],
+        fill_shots=sum(row.shots_added for row in rows if row.effect == "fill"),
+        populated_scenes=counts["keep"], kept_shots=sum(row.shots_kept for row in rows),
+        unfinished_scenes=counts["unfinished"], rows=rows,
+    )
+
+
+def preview_scenes(
+    db: Session, ctx: ProjectContext, script_id: uuid.UUID, data: schemas.ApplyScenesIn
+):
+    plan, chapter_id, _ = _scene_save_plan(db, ctx, script_id, data, lock=False)
+    return _preview(script_id, chapter_id, plan)
+
+
+def apply_scenes(
+    db: Session, ctx: ProjectContext, script_id: uuid.UUID, data: schemas.ApplyScenesIn
+) -> list[schemas.AppliedSceneOut]:
+    plan, chapter_id, previous = _scene_save_plan(db, ctx, script_id, data, lock=True)
+    if data.expected_plan and data.expected_plan != _preview(script_id, chapter_id, plan).revision:
+        raise Conflict("场次或镜头已有变化，请核对更新后的保存数量")
+    last_ordinal = db.scalar(
+        select(func.coalesce(func.max(Scene.ordinal), 0)).where(Scene.script_id == script_id)
+    )
+    base_ord = last_ordinal
+    for index, target in enumerate(plan, 1):
+        if target.scene:
+            base_ord = min(base_ord, target.scene.ordinal - index)
+    occupied = {scene.ordinal for scene in previous}
 
     applied = []
-    for i, (sc, key, scene) in enumerate(plan, 1):
-        if sc.error:
+    for i, target in enumerate(plan, 1):
+        effect = target.effect
+        if effect == "unfinished":
             continue
+        sc, scene = target.suggestion, target.scene
         is_new = scene is None
         if scene is None:
             ordinal = base_ord + i
@@ -741,7 +873,7 @@ def apply_scenes(
             occupied.add(ordinal)
             scene = Scene(
                 project_id=ctx.project.id,
-                script_id=script.id,
+                script_id=script_id,
                 code=coding.next_code(db, ctx.project, "scene"),
                 ordinal=ordinal,
                 title=sc.title,
@@ -752,13 +884,12 @@ def apply_scenes(
             )
             db.add(scene)
             db.flush()
-        scene.source_key = key
-        kept = active_counts.get(scene.id, 0)
+        scene.source_key = target.source_key
+        kept = target.existing_shots
         added = 0
-        if sc.shots and not kept:
+        if effect in {"create", "fill"} and sc.shots:
             breakdown.create_drafts(db, ctx, scene, sc.shots)
             added = len(sc.shots)
-            active_counts[scene.id] = added
         applied.append(
             schemas.AppliedSceneOut(
                 **schemas.SceneOut.model_validate(scene).model_dump(),
@@ -773,7 +904,7 @@ def apply_scenes(
         user_id=ctx.user.id,
         project_id=ctx.project.id,
         target_type="script",
-        target_id=script.id,
+        target_id=script_id,
         detail={"scenes": len(applied), "shots_added": sum(row.shots_added for row in applied)},
     )
     db.flush()

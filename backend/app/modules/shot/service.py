@@ -2,14 +2,15 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, NotFound
 from app.models.asset import Asset
-from app.models.enums import ProductionStatus
+from app.models.enums import AssetType, ProductionStatus
+from app.models.generation import Generation
 from app.models.narrative import Chapter, Novel, Scene
 from app.models.shot import Shot, ShotAssetRef
 from app.modules.shot import breakdown, schemas
@@ -57,6 +58,52 @@ def list_shots(db: Session, project_id: uuid.UUID, scene_id: uuid.UUID, *, remov
     else:
         query = query.where(Shot.deleted_at.is_(None))
     return list(db.scalars(query.order_by(Shot.ordinal, Shot.created_at, Shot.id)))
+
+
+def storyboard_shots(
+    db: Session, project_id: uuid.UUID, scene_id: uuid.UUID,
+) -> list[schemas.StoryboardShot]:
+    _scene(db, project_id, scene_id)
+    rows = db.execute(
+        select(Shot, Generation.output_type, Generation.output_blob_hash)
+        .outerjoin(
+            Generation,
+            and_(
+                Generation.id == Shot.selected_generation_id,
+                Generation.project_id == Shot.project_id,
+                Generation.target_type == "shot",
+                Generation.target_id == Shot.id,
+            ),
+        )
+        .where(Shot.project_id == project_id, Shot.scene_id == scene_id, Shot.deleted_at.is_(None))
+        .order_by(Shot.ordinal, Shot.created_at, Shot.id)
+    )
+    shots: dict[uuid.UUID, schemas.StoryboardShot] = {}
+    for shot, media_type, blob_hash in rows:
+        item = schemas.StoryboardShot.model_validate(shot)
+        if blob_hash and media_type in ("image", "video"):
+            item.selected_media = schemas.StoryboardMedia(type=media_type, blob_hash=blob_hash)
+        shots[shot.id] = item
+    if shots:
+        # A scene roster may contain off-screen characters. Use confirmed shot links only.
+        cast = db.execute(
+            select(ShotAssetRef.shot_id, Asset.id, Asset.name, Asset.deleted_at)
+            .join(Asset, Asset.id == ShotAssetRef.asset_id)
+            .where(
+                ShotAssetRef.shot_id.in_(shots.keys()),
+                ShotAssetRef.role == "character",
+                Asset.project_id == project_id,
+                Asset.type == AssetType.character,
+            )
+            .order_by(ShotAssetRef.shot_id, ShotAssetRef.ordinal, ShotAssetRef.id)
+        )
+        for shot_id, asset_id, name, deleted_at in cast:
+            shots[shot_id].cast.append(
+                schemas.StoryboardCastMember(
+                    asset_id=asset_id, name=name, removed=deleted_at is not None,
+                )
+            )
+    return list(shots.values())
 
 
 def list_all_shots(

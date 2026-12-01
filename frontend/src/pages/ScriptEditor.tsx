@@ -1,7 +1,10 @@
 import { StoryAssetMatch, assetMatch, type AssetMatch } from "@/components/StoryAssetMatch";
 import { SceneTaskProgress, SceneTaskRows } from "@/components/SceneTaskProgress";
+import { SceneSaveReview } from "@/components/SceneSaveReview";
+import { ScriptProduction } from "@/components/ScriptProduction";
 import { useCreativeToolTask } from "@/lib/useCreativeToolTask";
-import { refreshAppliedScenes, sceneAdoptionMessage } from "@/lib/scene-adoption";
+import { refreshAppliedScenes, sceneAdoptionMessage, unfinishedSceneCount, useSceneSavePreview } from "@/lib/scene-adoption";
+import { getReaderReturn, useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { ScriptNameDialog } from "@/components/ScriptNameDialog";
 import { ScriptSourceReview } from "@/components/ScriptSourceReview";
@@ -25,11 +28,9 @@ import {
   Pencil,
   Plus,
   Save,
-  Sparkles,
   Trash2,
   UserRound,
   Users,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -37,6 +38,7 @@ import { useAuth } from "@/lib/auth";
 import AssistPanel from "@/components/AssistPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { useConfirm } from "@/components/ui/confirm";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -79,25 +81,21 @@ function ScriptEditorWorkspace() {
   const {
     data: script,
     error: loadError,
+    isFetching: loadingScript,
     refetch,
   } = useQuery({
-    queryKey: ["script", scriptId],
+    queryKey: ["script", scriptId, projectId],
     queryFn: () => api.get<ScriptDetail>(`${base}/scripts/${scriptId}`),
   });
-  // 剧本数据(落库口径):派生场次/分镜 + 项目资产分类数
-  const {
-    data: dbStats,
-    isError: statsError,
-    refetch: refetchStats,
-  } = useQuery({
-    queryKey: ["script-stats", scriptId],
-    queryFn: () =>
-      api.get<{
-        scenes: number;
-        shots: number;
-        assets: Record<string, number>;
-      }>(`${base}/scripts/${scriptId}/stats`),
-  });
+  const [params] = useSearchParams();
+  const reader = getReaderReturn(projectId!, params);
+  const backLabel = reader
+    ? (lang === "zh"
+      ? (reader.ordinal ? `返回第 ${reader.ordinal} 章` : "返回原章")
+      : (reader.ordinal ? `Back to chapter ${reader.ordinal}` : "Back to chapter"))
+    : (lang === "zh" ? "返回剧本库" : "Back to scripts");
+  useRememberCreativeLocation(projectId, script && script.id === scriptId && !loadError && !loadingScript
+    ? { kind: "script", id: script.id, title: script.title } : null);
   const [assistOpen, setAssistOpen] = usePersistentState<boolean>(
     "se.assistOpen",
     false,
@@ -221,7 +219,7 @@ function ScriptEditorWorkspace() {
         setBlocks(withKeys(saved.content_blocks));
       setBaseline(saved);
       setRecovery(null);
-      qc.setQueryData(["script", scriptId], saved);
+      qc.setQueryData(["script", scriptId, projectId], saved);
       void qc.invalidateQueries({ queryKey: ["scripts", projectId] });
       void qc.invalidateQueries({ queryKey: ["script-source-review", projectId, scriptId] });
       void refreshAppliedScenes(qc, projectId!, scriptId!);
@@ -266,9 +264,7 @@ function ScriptEditorWorkspace() {
   };
 
   // ── 派生:场次/镜头 ──
-  const [params] = useSearchParams();
   const [scenePreviewOpen, setScenePreviewOpen] = useState(params.get("tool") === "scenes");
-  const seenSceneTask = useRef<string | null>(null);
   const decomposition = useCreativeToolTask<DecomposeResult>(
     projectId!,
     "script_decompose",
@@ -278,6 +274,15 @@ function ScriptEditorWorkspace() {
   const dec = sceneTask?.result?.output;
   const progress = sceneTask?.result?.progress;
   const sceneActive = decomposition.busy || decomposition.retryScenes.isPending;
+  const unfinished = unfinishedSceneCount(dec?.scenes ?? []);
+  const canReviewSceneSave = !!dec?.scenes.length && !sceneActive && (
+    sceneTask?.status === "succeeded" || sceneTask?.status === "applied"
+    || (sceneTask?.status === "failed" && unfinished < dec.scenes.length)
+  );
+  const savePreview = useSceneSavePreview({
+    projectId, scriptId, scenes: dec?.scenes, taskId: sceneTask?.id, taskRevision: sceneTask?.updated_at,
+    enabled: scenePreviewOpen && canReviewSceneSave,
+  });
   const startSceneTask = () => {
     setScenePreviewOpen(true);
     decomposition.submit.mutate({}, {
@@ -288,19 +293,18 @@ function ScriptEditorWorkspace() {
     if (sceneTask) setScenePreviewOpen(true);
     else startSceneTask();
   };
+  const requestedTool = params.get("tool");
   useEffect(() => {
-    if (!sceneTask || seenSceneTask.current === sceneTask.id) return;
-    seenSceneTask.current = sceneTask.id;
-    if (sceneTask.status === "succeeded" || params.get("tool") === "scenes") setScenePreviewOpen(true);
-  }, [sceneTask, params]);
+    if (requestedTool === "scenes") setScenePreviewOpen(true);
+  }, [requestedTool]);
   const applyScenes = useMutation({
-    mutationFn: () => decomposition.apply.mutateAsync({
+    mutationFn: (expectedPlan: string) => decomposition.apply.mutateAsync({
       fill_empty_scenes: decomposition.task?.status === "applied",
+      expected_plan: expectedPlan,
     }),
     onSuccess: (result) => {
-      const failed = dec?.scenes.filter(scene => scene.error).length ?? 0;
-      if (!failed) setScenePreviewOpen(false);
-      toast.push(sceneAdoptionMessage(result.scenes ?? [], failed, lang), "success");
+      if (!unfinished) setScenePreviewOpen(false);
+      toast.push(sceneAdoptionMessage(result.scenes ?? [], unfinished, lang), "success");
       void refreshAppliedScenes(qc, projectId!, scriptId!);
     },
     onError: (e) => toast.push((e as Error).message, "error"),
@@ -315,35 +319,30 @@ function ScriptEditorWorkspace() {
     "script_entities",
     scriptId!,
   );
-  const extract = {
-    isPending: extraction.busy,
-    mutate: () =>
-      extraction.submit.mutate(
-        {},
-        {
-          onSuccess: (task) => {
-            if (task.status === "succeeded" && task.result)
-              setDrafts(
-                task.result.output.map((item) => ({ ...item, checked: true })),
-              );
-            if (task.status === "applied")
-              toast.push("已采用这次提取的资产", "success");
-          },
-          onError: (e) => toast.push(e.message, "error"),
-        },
-      ),
+  const [requestedExtraction, setRequestedExtraction] = useState<string | null>(null);
+  const showEntityTask = () => {
+    extraction.submit.mutate({}, {
+      onSuccess: (task) => {
+        if (task.status === "applied") {
+          toast.push(tr("se.entitiesApplied"), "success");
+        } else {
+          setRequestedExtraction(task.id);
+        }
+      },
+      onError: (e) => toast.push(e.message, "error"),
+    });
   };
   useEffect(() => {
-    if (extraction.task?.status === "succeeded") {
-      setDrafts(
-        extraction.task.result!.output.map((item) => ({
-          ...item,
-          checked: true,
-        })),
-      );
+    const task = extraction.task;
+    if (!task || task.id !== requestedExtraction) return;
+    if (task.status === "succeeded" && task.result) {
+      setDrafts(task.result.output.map(item => ({ ...item, checked: true })));
+      setRequestedExtraction(null);
+    } else if (task.status === "failed") {
+      toast.push(task.error || (lang === "zh" ? "素材整理失败，请重试" : "Asset extraction failed"), "error");
+      setRequestedExtraction(null);
     }
-    if (extraction.task?.status === "applied") setDrafts(null);
-  }, [extraction.task?.id, extraction.task?.status]);
+  }, [extraction.task, requestedExtraction, toast, lang]);
   const [matching, setMatching] = useState<AssetMatch | null>(null);
   const [matches, setMatches] = useState<Record<number, string | null>>({});
   useEffect(() => {
@@ -489,11 +488,13 @@ function ScriptEditorWorkspace() {
       <div className="writing-editor-header">
         <div className="writing-document-identity">
           <button
-            aria-label="返回剧本库"
-            onClick={() => navigate(`${base}/scripts`)}
-            className="writing-icon-button"
+            aria-label={backLabel}
+            title={backLabel}
+            onClick={() => navigate(reader?.href ?? `${base}/scripts`, { replace: !!reader })}
+            className={reader ? "studio-link inline-flex shrink-0 items-center gap-1 text-xs" : "writing-icon-button"}
           >
             <ArrowLeft className="h-4 w-4" />
+            {reader && backLabel}
           </button>
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
@@ -508,13 +509,15 @@ function ScriptEditorWorkspace() {
                 <Pencil size={14} />
               </button>
             </div>
-            <p className="writing-save-state" aria-live="polite">
-              {save.isPending
+            <div className="writing-save-state flex flex-wrap items-center gap-x-2">
+              <span aria-live="polite">{save.isPending
                 ? "保存中…"
                 : dirty
                   ? "草稿待保存"
-                  : "已保存到项目"}
-            </p>
+                  : "已保存到项目"}</span>
+              <span aria-hidden>·</span>
+              <ScriptProduction projectId={projectId!} scriptId={scriptId!} />
+            </div>
           </div>
         </div>
         <div className="writing-header-actions">
@@ -535,70 +538,28 @@ function ScriptEditorWorkspace() {
             size="sm"
             variant="ghost"
             className="writing-view-button"
-            title="场景大纲"
-            aria-label="场景大纲"
+            title="场次大纲"
+            aria-label="场次大纲"
             aria-pressed={outlineOpen}
             onClick={() => setOutlineOpen(!outlineOpen)}
           >
             <List className="h-4 w-4" />
-            <span>场景大纲</span>
+            <span>场次大纲</span>
           </Button>
-          <details
-            className="writing-production-tools"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.currentTarget.open = false;
-                e.currentTarget.querySelector("summary")?.focus();
-              }
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                e.currentTarget.open = false;
-            }}
-          >
-            <summary>
-              <Clapperboard size={15} />
-              制作工具
-            </summary>
-            <div>
-              {((sceneTask && !sceneActive) ||
-                extraction.task?.status === "succeeded") && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={dirty || serverChanged || save.isPending || sceneActive || extraction.busy}
-                  onClick={() => {
-                    if (sceneTask) startSceneTask();
-                    if (extraction.task?.status === "succeeded")
-                      extraction.submit.mutate({});
-                  }}
-                >
-                  按当前剧本重新分析
-                </Button>
-              )}
-              {(decomposition.task?.error || extraction.task?.error) && (
-                <p role="alert" className="text-sm text-danger">
-                  {decomposition.task?.error || extraction.task?.error}
-                </p>
-              )}
+          <ActionMenu label={lang === "zh" ? "制作工具" : "Production tools"}
+            trigger={<><Clapperboard size={15} />{lang === "zh" ? "制作工具" : "Production tools"}</>}>
               {(decomposition.query.isError || extraction.query.isError) && (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
+                <ActionMenuItem
+                  onSelect={() => {
                     void decomposition.query.refetch();
                     void extraction.query.refetch();
                   }}
                 >
                   重新读取任务状态
-                </Button>
+                </ActionMenuItem>
               )}
-              <p className="text-xs text-muted-foreground">
-                写好并保存正文后，再拆分场景、整理角色或导出。
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={showSceneTask}
+              <ActionMenuItem
+                onSelect={showSceneTask}
                 disabled={
                   !decomposition.ready ||
                   decomposition.submit.isPending ||
@@ -612,39 +573,37 @@ function ScriptEditorWorkspace() {
                 )}
                 {sceneActive ? (lang === "zh" ? "查看拆镜进度" : "View breakdown progress")
                   : sceneTask?.status === "failed" ? (lang === "zh" ? "查看拆镜结果" : "View breakdown result")
-                  : dec ? tr("se.viewSceneSuggestions") : tr("se.decompose")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => extract.mutate()}
+                  : dec ? (lang === "zh" ? `查看 ${dec.scenes.length} 场分镜建议` : `Review ${dec.scenes.length} scenes`)
+                  : tr("se.decompose")}
+              </ActionMenuItem>
+              <ActionMenuItem
+                onSelect={showEntityTask}
                 disabled={
                   !extraction.ready ||
-                  extract.isPending ||
+                  extraction.busy ||
                   dirty ||
                   save.isPending ||
                   serverChanged
                 }
               >
-                {extract.isPending ? (
+                {extraction.busy ? (
                   <Loader2 className="mr-1 h-4 w-4 animate-spin" />
                 ) : (
                   <Users className="mr-1 h-4 w-4" />
                 )}
-                {extraction.task?.status === "succeeded"
-                  ? "查看角色与资产建议"
+                {extraction.busy ? (lang === "zh" ? "正在整理素材…" : "Identifying assets…")
+                  : extraction.task?.status === "succeeded"
+                  ? (lang === "zh" ? `查看 ${extraction.task.result?.output.length ?? 0} 项素材建议` : "Review asset suggestions")
                   : tr("se.extract")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={exportFountain}
+              </ActionMenuItem>
+              <ActionMenuSeparator />
+              <ActionMenuItem
+                onSelect={() => void exportFountain()}
                 disabled={dirty || save.isPending || serverChanged}
               >
-                <Download className="mr-1 h-4 w-4" /> Fountain
-              </Button>
-            </div>
-          </details>
+                <Download className="h-4 w-4" /> {lang === "zh" ? "导出 Fountain" : "Export Fountain"}
+              </ActionMenuItem>
+          </ActionMenu>
           <Button
             size="sm"
             onClick={() =>
@@ -757,15 +716,15 @@ function ScriptEditorWorkspace() {
           <div className="writing-editor-body">
             {/* 大纲:场景头列表,点击跳转 */}
             {outlineOpen && !focusMode && (
-              <nav aria-label="剧本场景大纲" className="writing-outline">
+              <nav aria-label="剧本场次大纲" className="writing-outline">
                 <div className="writing-outline-heading">
-                  <span>场景大纲</span>
+                  <span>场次大纲</span>
                   <span>{stats.scenes.length}</span>
                 </div>
                 <SearchField
                   className="mb-2.5 w-full"
-                  label="搜索场景"
-                  placeholder="搜索场景…"
+                  label="搜索场次"
+                  placeholder="搜索场次…"
                   value={outlineQuery}
                   onValueChange={(value) => setOutlineQuery(value)}
                 />
@@ -805,7 +764,7 @@ function ScriptEditorWorkspace() {
                       .includes(outlineQuery.trim().toLocaleLowerCase()),
                   ) && (
                     <p className="p-2 text-xs text-muted-foreground">
-                      没有匹配的场景
+                      没有匹配的场次
                     </p>
                   )}
               </nav>
@@ -823,7 +782,7 @@ function ScriptEditorWorkspace() {
                       {
                         bt: "scene_heading",
                         icon: Clapperboard,
-                        label: "场景",
+                        label: "场次",
                       },
                       { bt: "action", icon: Activity, label: "动作" },
                       { bt: "character", icon: UserRound, label: "角色" },
@@ -892,8 +851,8 @@ function ScriptEditorWorkspace() {
                 )}
               </div>
               <footer className="writing-document-status">
-                <span>{stats.scenes.length} 场景</span>
-                <span>{stats.characters} 角色</span>
+                <span>{stats.scenes.length} 个场次标题</span>
+                <span>{stats.characters} 个发言角色</span>
                 <span>{stats.dialogues} 对白</span>
                 <span className="writing-word-count">
                   {stats.words.toLocaleString()} 字
@@ -909,42 +868,9 @@ function ScriptEditorWorkspace() {
           </div>
         </div>
 
-        {/* 右:剧本数据 + AI 助手(可收起) */}
+        {/* 右:创作助手 */}
         {assistOpen && (
           <aside className="writing-assistant" hidden={focusMode}>
-            {/* 剧本数据(落库口径,对齐 Laper 右栏) */}
-            <div className="writing-production-stats">
-              <div className="writing-stats-heading">{tr("se.dbStats")}</div>
-              {statsError ? (
-                <div role="alert" className="text-xs text-muted-foreground">
-                  制作数据读取失败。
-                  <button
-                    className="underline"
-                    onClick={() => void refetchStats()}
-                  >
-                    重试
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-1.5 text-sm">
-                  <StatRow
-                    label={tr("se.dbScenes")}
-                    value={dbStats?.scenes ?? "—"}
-                  />
-                  <StatRow
-                    label={tr("se.dbShots")}
-                    value={dbStats?.shots ?? "—"}
-                  />
-                  {["character", "location", "prop"].map((t) => (
-                    <StatRow
-                      key={t}
-                      label={tr(`asset.${t}`)}
-                      value={dbStats ? (dbStats.assets[t] ?? 0) : "—"}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
             <AssistPanel
               projectId={projectId!}
               targetType="script"
@@ -966,7 +892,7 @@ function ScriptEditorWorkspace() {
           open
           width={580}
           bodyClassName="flex min-h-0 flex-col"
-          title={tr("se.deriveScenes")}
+          title={lang === "zh" ? "确认分镜建议" : "Review storyboard suggestions"}
           onClose={() => setScenePreviewOpen(false)}
         >
           {(sceneTask || sceneActive) && (
@@ -1012,12 +938,14 @@ function ScriptEditorWorkspace() {
             {dec && (
               <SceneTaskRows
                 stopped={sceneTask?.status === "failed"}
-                rows={dec.scenes.map((s) => ({
+                rows={dec.scenes.map((s, i) => ({
                   title: s.title,
                   state: s.breakdown_status ?? (s.error ? "failed" : "succeeded"),
                   shots: s.shots.length,
                   shotTitles: s.shots.map((shot) => shot.title),
                   error: s.error,
+                  saveEffect: canReviewSceneSave && savePreview.isSuccess && !savePreview.isFetching
+                    ? savePreview.data.rows?.[i] : undefined,
                 }))}
               />
             )}
@@ -1033,13 +961,13 @@ function ScriptEditorWorkspace() {
           <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border p-3">
             {!sceneActive &&
               !!dec?.scenes.length &&
-              (dec.scenes.some((s) => s.error) || sceneTask?.status === "failed") && (
+              (unfinished > 0 || sceneTask?.status === "failed") && (
                 <Button
                   variant="outline"
                   disabled={
                     decomposition.busy ||
                     decomposition.retryScenes.isPending ||
-                    applyScenes.isPending
+                    applyScenes.isPending || dirty || serverChanged
                   }
                   onClick={() =>
                     decomposition.retryScenes.mutate(undefined, {
@@ -1047,10 +975,10 @@ function ScriptEditorWorkspace() {
                     })
                   }
                 >
-                  {dec.scenes.some((s) => s.error)
+                  {unfinished > 0
                     ? lang === "zh"
-                      ? "只重试未完成场次"
-                      : "Retry unfinished scenes"
+                      ? `重试 ${unfinished} 个未完成场次`
+                      : `Retry ${unfinished} unfinished scenes`
                     : lang === "zh"
                       ? "恢复已完成结果"
                       : "Recover completed scenes"}
@@ -1079,33 +1007,9 @@ function ScriptEditorWorkspace() {
                 {tr("se.decompose")}
               </Button>
             )}
-            {!sceneActive &&
-              !!dec?.scenes.length &&
-              sceneTask?.status !== "failed" && (
-                <Button
-                  disabled={
-                    applyScenes.isPending ||
-                    decomposition.busy ||
-                    decomposition.retryScenes.isPending ||
-                    !dec.scenes.some((s) => !s.error)
-                  }
-                  onClick={async () => {
-                    if (
-                      await confirm({
-                        title: tr("se.applyScenes"),
-                        message: tr("se.applyScenesConfirm"),
-                        confirmText: tr("se.applyScenes"),
-                      })
-                    ) {
-                      applyScenes.mutate();
-                    }
-                  }}
-                >
-                  {applyScenes.isPending && (
-                    <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                  )}
-                  {tr("se.applyScenes")}
-                </Button>
+            {canReviewSceneSave && (
+                <SceneSaveReview preview={savePreview} busy={applyScenes.isPending} disabled={dirty || serverChanged || save.isPending}
+                  onRefreshSource={startSceneTask} onSave={expectedPlan => applyScenes.mutateAsync(expectedPlan)} />
               )}
           </div>
         </Modal>
@@ -1128,16 +1032,14 @@ function ScriptEditorWorkspace() {
       )}
       {/* 实体草稿浮层 */}
       {drafts && !matching && (
-        <Overlay
+        <Modal open width={620} bodyClassName="flex min-h-0 flex-col"
           title={`${tr("se.entities")} · ${drafts.length}`}
           onClose={() => setDrafts(null)}
         >
-          <div className="min-h-0 flex-1 space-y-1.5 overflow-auto p-4">
+          <ul className="min-h-0 flex-1 divide-y divide-border overflow-auto px-4">
             {drafts.map((d, i) => (
-              <div
-                key={i}
-                className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border px-2.5 py-2 transition hover:border-primary/40"
-              >
+              <li key={i} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3">
+                <label className="flex min-w-0 flex-1 basis-64 cursor-pointer items-start gap-3">
                 <input
                   type="checkbox"
                   aria-label={d.name}
@@ -1149,17 +1051,18 @@ function ScriptEditorWorkspace() {
                       ),
                     )
                   }
-                  className="accent-[var(--primary)]"
+                  className="mt-1 accent-[var(--primary)]"
                 />
-                <Badge variant="primary">{tr(`asset.${d.type}`)}</Badge>
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {d.name}
-                  {d.scene_title && <small className="block truncate text-muted-foreground" title={d.scene_title}>{d.scene_title}</small>}
+                <span className="min-w-0 space-y-1 text-xs text-muted-foreground">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <strong className="text-sm font-medium text-foreground">{d.name}</strong>
+                    <Badge>{tr(`asset.${d.type}`)}</Badge>
+                  </span>
+                  {d.scene_title && <span className="block">{d.scene_title}</span>}
+                  {d.summary && <span className="line-clamp-2">{d.summary}</span>}
+                  {d.evidence && d.evidence !== d.summary && <q className="line-clamp-2">{d.evidence}</q>}
                 </span>
-                <span className="max-w-[48%] text-xs text-muted-foreground">
-                  <span className="block line-clamp-2">{d.summary}</span>
-                  {d.evidence && <q className="mt-1 block">{d.evidence}</q>}
-                </span>
+                </label>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1180,9 +1083,9 @@ function ScriptEditorWorkspace() {
                       : "单独新建"
                     : "关联已有资产"}
                 </Button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
           <div className="shrink-0 border-t border-border p-3">
             <Button
               className="w-full"
@@ -1194,20 +1097,13 @@ function ScriptEditorWorkspace() {
               {applyEntities.isPending && (
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" />
               )}
-              {tr("se.applyEntities")}
+              {lang === "zh"
+                ? `保存选中的 ${drafts.filter(d => d.checked).length} 项素材建议`
+                : `Save ${drafts.filter(d => d.checked).length} selected suggestions`}
             </Button>
           </div>
-        </Overlay>
+        </Modal>
       )}
-    </div>
-  );
-}
-
-function StatRow({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="flex items-center justify-between">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-code">{value}</span>
     </div>
   );
 }
@@ -1340,82 +1236,5 @@ function AutoTextarea({
       }}
       className={className}
     />
-  );
-}
-
-function Overlay({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const { t: tr } = useI18n();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const dialog = dialogRef.current;
-    dialog?.querySelector<HTMLElement>("button")?.focus();
-    const handle = (e: KeyboardEvent) => {
-      if (document.querySelector('[role="alertdialog"]')) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeRef.current();
-      }
-      if (e.key !== "Tab") return;
-      const items = Array.from(
-        dialog?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
-        ) ?? [],
-      ).filter((el) => el.getClientRects().length);
-      if (e.shiftKey && document.activeElement === items[0]) {
-        e.preventDefault();
-        items[items.length - 1]?.focus();
-      } else if (
-        !e.shiftKey &&
-        document.activeElement === items[items.length - 1]
-      ) {
-        e.preventDefault();
-        items[0]?.focus();
-      }
-    };
-    document.addEventListener("keydown", handle);
-    return () => {
-      document.removeEventListener("keydown", handle);
-      previous?.focus();
-    };
-  }, []);
-  return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[80vh] w-[560px] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
-          <span className="flex items-center gap-1.5 text-sm font-medium">
-            <Sparkles className="h-4 w-4 text-primary" /> {title}
-          </span>
-          <button
-            onClick={onClose}
-            title={tr("common.cancel")}
-            className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-muted hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   );
 }

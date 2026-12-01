@@ -5,6 +5,7 @@ import type { SceneProgress } from "./task-center";
 
 export type ToolTask<T> = {
   id: string;
+  updated_at?: string;
   status: "queued" | "running" | "succeeded" | "failed" | "applied";
   result: { output: T; progress?: SceneProgress } | null;
   payload: { content?: string; skills?: unknown[] };
@@ -70,7 +71,7 @@ export function useCreativeToolTask<T>(
     mutationFn: (
       choice?:
         | number[]
-        | { fill_empty_scenes: boolean }
+        | { fill_empty_scenes: boolean; expected_plan?: string }
         | { selected: number[]; matches: Record<number, string | null> },
     ) =>
       api.post<{ applied: boolean; scenes?: AppliedScene[] }>(

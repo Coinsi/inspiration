@@ -130,9 +130,7 @@ try {
   );
   await page.unroute("**/asset-refs");
   await card.click();
-  await page.waitForFunction(() =>
-    document.querySelector('.reference-card[aria-pressed="true"]'),
-  );
+  await dialog.getByRole("button", { name: `参考素材 ${asset.name}`, exact: true, pressed: true }).waitFor();
   const refs = await call("get", `${root}/shots/${currentId}/asset-refs`);
   assert.equal(refs[0].asset_id, asset.id);
   check(
@@ -217,25 +215,38 @@ try {
     "Draft survives reference dialog and reload; return to storyboard; mobile has no overflow",
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(base + root + "/agent");
-  await page.getByRole("button", { name: "新的创作任务", exact: true }).click();
-  await page.getByRole("button", { name: /^选择创作对象/ }).click();
+  for (const shot of shots) {
+    const response = await context.request.post(
+      base + "/api/v1" + root + "/media/shot/" + shot.id + "/upload",
+      { headers, multipart: { file: { name: "街道.mp4", mimeType: "video/mp4", buffer: source } } },
+    );
+    assert.ok(response.ok(), await response.text());
+    const take = await response.json();
+    await call("post", root + "/generations/" + take.id + "/select", { expected_generation_id: null });
+  }
+  const timeline = await call("post", root + "/timelines", { name: "街道剪辑" });
+  const documentPath = root + "/timelines/" + timeline.id + "/document";
+  await page.goto(base + root + "/cuts?timeline=" + timeline.id);
+  await page.getByRole("button", { name: "添加镜头", exact: true }).click();
+  assert.equal(await dialog.getByRole("button", { name: /^选择对象 / }).count(), 2);
   await dialog.getByLabel("搜索创作对象").fill(shots[1].code);
   const option = dialog.getByRole("button", { name: /^选择对象 / });
   assert.equal(await option.count(), 1);
-  await option.click();
+  assert.ok((await option.innerText()).includes(shots[1].scene_title));
+  assert.ok((await option.innerText()).includes(`第 ${shots[1].ordinal} 镜`));
   await page.screenshot({
     animations: "disabled",
     path: out + "/object-picker.png",
   });
-  await dialog.getByRole("button", { name: "完成选择" }).click();
-  await page
-    .getByText(`${shots[1].scene_title} · 第 ${shots[1].ordinal} 镜 · ${shots[1].title}`, { exact: false })
-    .first()
-    .waitFor();
+  const [savedTimeline] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith(documentPath) && r.request().method() === "PUT"),
+    option.click(),
+  ]);
+  assert.ok(savedTimeline.ok(), await savedTimeline.text());
+  assert.equal((await call("get", documentPath)).items[0].shot_id, shots[1].id);
   assert.equal((await call("get", root + "/agent/runs")).length, 0);
   check(
-    "Same-name shots show their scene and position, support lookup by code and do not start an Agent",
+    "Same-name shots show their scene and position; lookup by code adds the intended shot to the timeline",
   );
   await page.goto(base + root + "/prompts");
   await page.getByRole("button", { name: "新建提示词", exact: true }).click();
@@ -273,8 +284,10 @@ try {
   );
   await page.getByRole("button", { name: "返回提示词列表" }).click();
   await page.getByRole("button", { name: "新建提示词", exact: true }).click();
-  await dialog.getByLabel("提示词类型").selectOption("fragment");
-  await dialog.getByLabel("片段分类").selectOption("lighting");
+  await dialog.getByLabel("提示词类型").click();
+  await page.getByRole("option", { name: "可组合的片段", exact: true }).click();
+  await dialog.getByLabel("片段分类").click();
+  await page.getByRole("option", { name: "光线", exact: true }).click();
   await dialog.getByLabel("提示词名称").fill("柔和侧光");
   await dialog.getByLabel("提示词内容").fill("从画面左侧照入柔和晨光。");
   await dialog.getByRole("button", { name: "保存提示词", exact: true }).click();
@@ -295,6 +308,7 @@ try {
     path: out + "/prompt-library-dark.png",
   });
   await page.goto(base + root + "/shots?shot=" + currentId);
+  await page.getByRole("button", { name: "提示词工具", exact: true }).click();
   await page
     .getByRole("button", { name: "从提示词库添加", exact: true })
     .click();

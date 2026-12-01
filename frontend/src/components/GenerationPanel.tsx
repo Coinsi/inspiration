@@ -7,6 +7,9 @@ import SkillPicker from "@/components/SkillPicker";
 import type { SkillUse } from "@/lib/skills";
 import { ImageRefiner } from "@/components/ImageRefiner";
 import { ImageInpainter } from "@/components/ImageInpainter";
+import { ShotFrameStage } from "@/components/ShotFrameStage";
+import { ShotProductionReferences } from "@/components/ShotProductionReferences";
+import { useCanEditShots } from "@/components/ShotActions";
 import { PromptOptimizer } from "@/components/PromptOptimizer";
 import { PromptLibrary } from "@/components/PromptLibrary";
 import { JobStatus } from "@/components/JobStatus";
@@ -43,6 +46,8 @@ import {
   blobUrl,
   type GenJob,
   type Generation,
+  type ComposeResult,
+  type Shot,
   type ProviderConfig,
   type Quota,
 } from "@/lib/api";
@@ -59,13 +64,15 @@ function GenerationPanelContent({
   targetType,
   targetId,
   defaults,
+  shot,
   onChooseReferences,
 }: {
   projectId: string;
   targetType: "shot" | "asset";
   targetId: string;
   defaults?: CreativeDefaults;
-  onChooseReferences?: () => void;
+  shot?: Shot;
+  onChooseReferences?: (section: "assets" | "media") => void;
 }) {
   const base = `/projects/${projectId}`;
   const t = `${targetType}s`; // shots | assets
@@ -73,6 +80,10 @@ function GenerationPanelContent({
   const { me } = useAuth();
   const confirm = useConfirm();
   const composerRef = useRef<HTMLElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const providerFieldRef = useRef<HTMLDivElement>(null);
+  const canEditShot = useCanEditShots(projectId);
+  const canProduce = !shot || canEditShot;
   const toast = useToast();
   const { t: tr, lang } = useI18n();
   const zh = lang === "zh";
@@ -106,6 +117,16 @@ function GenerationPanelContent({
   });
   const [providerOverride, setProviderOverride] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [promptToolsOpen, setPromptToolsOpen] = useState(false);
+  function chooseModel() {
+    setSettingsOpen(true);
+    requestAnimationFrame(() => {
+      const trigger = providerFieldRef.current?.querySelector<HTMLButtonElement>("button");
+      trigger?.focus();
+      trigger?.click();
+    });
+  }
   const defaultProvider =
     providerConfigs?.find(
       (p) =>
@@ -183,6 +204,11 @@ function GenerationPanelContent({
     `generation.draft.${me!.user.id}.${projectId}.${targetType}.${targetId}`,
   );
   const [resultFilter, setResultFilter] = useState("all");
+  const composedPrompt = useQuery({
+    queryKey: ["shot-prompt", projectId, targetId, type],
+    queryFn: () => api.get<ComposeResult>(`${base}/shots/${targetId}/compose-prompt?media_type=${type}`),
+    enabled: !!shot,
+  });
   const [sourceId, setSourceId] = useState("");
   const [firstId, setFirstId] = useState("");
   const [lastId, setLastId] = useState("");
@@ -383,9 +409,12 @@ function GenerationPanelContent({
         ? g.is_favorite
         : g.output_type === resultFilter),
   );
+  const showHistory = !shot || historyOpen;
   const reference = gens?.find((g) => g.id === sourceId);
   const labels = useMemo(() => generationLabels(gens || [], zh), [gens, zh]);
   const sourceLabel = (id: string) => labels.get(id) || (zh ? "其他素材" : "Other source");
+  const needsModel = !!shot && !provider;
+  const submitDisabled = generate.isPending || (needsModel ? !providerConfigs : !caps || !providerOptions.includes(provider));
   const useVersionPrompt = async (g: Generation) => {
     const original = g.input_refs?.original_prompt ?? g.prompt_snapshot;
     if (
@@ -427,7 +456,14 @@ function GenerationPanelContent({
           onApply={setPrompt}
         />
       )}
-      <div className="generation-layout">
+      <div className={shot ? "shot-production-grid" : "generation-layout"}>
+        {shot && onChooseReferences && <div className="shot-production-visuals">
+          <ShotFrameStage projectId={projectId} shot={shot} versions={gens ?? []} versionLabel={sourceLabel}
+            loading={gensLoading} failed={!!gensError} saving={select.isPending} uploading={upload.isPending} canProduce={canProduce}
+            onRetry={() => void reloadGens()} onSelect={id => select.mutate(id)}
+            onUpload={() => fileInputRef.current?.click()} onOpenLibrary={() => onChooseReferences("media")} />
+          <ShotProductionReferences projectId={projectId} shot={shot} onManage={() => onChooseReferences("assets")} />
+        </div>}
         <section
           ref={composerRef}
           className="generation-composer"
@@ -438,12 +474,12 @@ function GenerationPanelContent({
               <Sparkles size={18} />
             </span>
             <div>
-              <h3>{zh ? "把想法变成画面" : "Bring your idea into frame"}</h3>
-              <p>
+              <h3>{shot ? (zh ? "生成画面" : "Generate frame") : (zh ? "把想法变成画面" : "Bring your idea into frame")}</h3>
+              {!shot && <p>
                 {zh
                   ? "写下指令，选择参考，再开始创作。"
                   : "Add a prompt, choose a reference, then create."}
-              </p>
+              </p>}
             </div>
           </div>
           {(capsError || providersError) && (
@@ -451,12 +487,13 @@ function GenerationPanelContent({
               {((capsError || providersError) as Error).message}
             </p>
           )}
-          <fieldset disabled={generate.isPending} className="generation-fields">
+          {!canProduce && <p className="pb-3 text-xs text-muted-foreground">{zh ? "当前项目角色可查看镜头画面。" : "Your project role has viewing access."}</p>}
+          <fieldset disabled={generate.isPending || !canProduce} className="generation-fields">
             <div className="generation-parameters">
               {targetType === "shot" && (
                 <div className="generation-default-summary">
                   <div>
-                    <span>
+                    {provider && <span>
                       {providerOverride
                         ? zh
                           ? "本次使用"
@@ -464,7 +501,7 @@ function GenerationPanelContent({
                         : zh
                           ? "沿用默认模型"
                           : "Default model"}
-                    </span>
+                    </span>}
                     <strong>
                       {selectedModel?.display_name ||
                         (provider
@@ -538,6 +575,7 @@ function GenerationPanelContent({
                 </div>
               )}
               <div
+                ref={providerFieldRef}
                 className={
                   targetType === "shot" && !settingsOpen
                     ? "hidden"
@@ -550,7 +588,7 @@ function GenerationPanelContent({
                   {zh ? "生成设置" : "Generation settings"}
                 </span>
                 <SelectField
-                  label={tr("gen.provider")}
+                  label={shot ? (zh ? "本次使用的模型" : "Model for this generation") : tr("gen.provider")}
                   value={provider}
                   onChange={(value) => {
                     defaultModelApplied.current = true;
@@ -606,22 +644,20 @@ function GenerationPanelContent({
             </div>
 
             <div className="generation-prompt-fields">
-              {onChooseReferences && (
-                <Button variant="outline" onClick={onChooseReferences}>
-                  <Images size={15} />
-                  选择参考素材
-                </Button>
-              )}
-              <SkillPicker
+              {(!shot || promptToolsOpen) && <SkillPicker
                 projectId={projectId}
                 value={skills}
                 onChange={setSkills}
-              />
+              />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="generation-field-title">
-                  {zh ? "创作指令" : "Your prompt"}
+                  {shot ? (zh ? "画面提示词" : "Frame prompt") : (zh ? "创作指令" : "Your prompt")}
                 </span>
-                <Button
+                {shot && <Button size="sm" variant="ghost" aria-expanded={promptToolsOpen}
+                  onClick={() => setPromptToolsOpen(!promptToolsOpen)}>
+                  {zh ? "提示词工具" : "Prompt tools"}{skills.length > 0 ? ` (${skills.length})` : ""}
+                </Button>}
+                {(!shot || promptToolsOpen) && <><Button
                   size="sm"
                   variant="ghost"
                   onClick={() => setPromptLibraryOpen(true)}
@@ -635,7 +671,7 @@ function GenerationPanelContent({
                 >
                   <Sparkles size={13} />
                   {zh ? "优化提示词" : "Optimize prompt"}
-                </Button>
+                </Button></>}
               </div>
               <Modal
                 open={promptLibraryOpen}
@@ -668,18 +704,18 @@ function GenerationPanelContent({
                 />
               </Modal>
               <label className="block text-xs text-muted-foreground">
-                {zh
+                {!shot && (zh
                   ? "本次生成指令（留空使用镜头 / 资产提示词）"
-                  : "Prompt override (leave empty to use source prompt)"}
+                  : "Prompt override (leave empty to use source prompt)")}
                 <textarea
                   aria-label={zh ? "本次生成指令" : "Generation prompt"}
                   className="generation-prompt"
-                  rows={5}
+                  rows={shot ? 3 : 5}
                   maxLength={10000}
                   placeholder={
-                    zh
+                    composedPrompt.data?.final_prompt || (zh
                       ? "描述主体、动作、环境与光线…"
-                      : "Describe the subject, action, setting and light…"
+                      : "Describe the subject, action, setting and light…")
                   }
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -695,13 +731,21 @@ function GenerationPanelContent({
                       ? zh
                         ? "本机草稿 · 自动保留"
                         : "Local draft · saved automatically"
+                      : shot && composedPrompt.data?.final_prompt
+                        ? (zh ? "使用镜头提示词" : "Using the shot prompt")
                       : zh
                         ? "留空时沿用对象的提示词"
                         : "Leave empty to use the object's prompt"}
                 </span>
-                <span>{prompt.length}/10000</span>
+                {shot && !prompt && composedPrompt.data?.final_prompt && composedPrompt.data.final_prompt.length <= 10000
+                  ? <button className="studio-link" onClick={() => setPrompt(composedPrompt.data.final_prompt)}>
+                      {zh ? "编辑这段提示词" : "Edit this prompt"}</button>
+                  : <span>{prompt.length}/10000</span>}
               </div>
-              {type === "image" && caps?.features.includes("img2img") && (
+              {shot && !prompt && composedPrompt.isError && <p role="alert" className="text-xs text-danger">
+                {composedPrompt.error.message} <button className="underline" onClick={() => void composedPrompt.refetch()}>{zh ? "重试" : "Retry"}</button>
+              </p>}
+              {type === "image" && caps?.features.includes("img2img") && (!shot || settingsOpen || sourceId) && (
                 <label className="block text-xs">
                   {zh ? "参考已有图片进行 AI 重绘" : "AI edit source"}
                   <SelectField
@@ -825,7 +869,7 @@ function GenerationPanelContent({
                       );
                     })}
                   </div>
-                  {type === "video" && (
+                  {type === "video" && (!shot || settingsOpen || firstId || lastId) && (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {[
                         ["first_frame", firstId, setFirstId],
@@ -870,21 +914,21 @@ function GenerationPanelContent({
                   )}
                 </div>
               )}
-              {provider === "mock" && (
+              {provider === "mock" && (!shot || settingsOpen) && (
                 <p className="text-xs text-muted-foreground">
                   {zh
                     ? "Mock 输出带标记的测试素材，用于检查流程，不会根据指令创作画面。"
                     : "Mock produces labelled test media for workflow checks; it does not create scenes from prompts."}
                 </p>
               )}
-              {provider === "jimeng" && (
+              {provider === "jimeng" && (!shot || settingsOpen) && (
                 <p className="text-xs text-muted-foreground">
                   {zh
                     ? "可用的时长、比例和首尾帧取决于项目中已接通的视频服务。"
                     : "Available durations, formats and reference frames depend on this project's connected video service."}
                 </p>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className={shot ? "hidden" : "flex flex-wrap items-center justify-between gap-2"}>
                 <label
                   className={`studio-link cursor-pointer text-xs ${upload.isPending ? "pointer-events-none opacity-50" : ""}`}
                 >
@@ -896,6 +940,7 @@ function GenerationPanelContent({
                       ? "上传图片 / MP4（≤100 MB）"
                       : "Upload image / MP4 (≤100 MB)"}
                   <input
+                    ref={fileInputRef}
                     type="file"
                     accept="image/*,video/mp4"
                     className="sr-only"
@@ -945,13 +990,9 @@ function GenerationPanelContent({
                 </span>
               </div>
               <Button
-                className="w-full !h-11"
-                onClick={() => generate.mutate(false)}
-                disabled={
-                  generate.isPending ||
-                  !caps ||
-                  !providerOptions.includes(provider)
-                }
+                className={shot && canProduce ? "shot-primary-generate w-full !h-11" : "w-full !h-11"}
+                onClick={() => needsModel ? chooseModel() : generate.mutate(false)}
+                disabled={submitDisabled}
               >
                 {generate.isPending ? (
                   <Loader2 size={16} className="animate-spin" />
@@ -962,9 +1003,10 @@ function GenerationPanelContent({
                   ? zh
                     ? "正在提交…"
                     : "Submitting…"
-                  : tr("gen.gen")}
+                  : needsModel ? (zh ? "选择生成模型" : "Choose a model")
+                  : shot ? (type === "video" ? (zh ? "生成视频" : "Generate video") : (zh ? "生成图片" : "Generate image")) : tr("gen.gen")}
               </Button>
-              {targetType === "shot" &&
+              {targetType === "shot" && provider &&
                 !!gens?.some((g) => g.output_type === type) && (
                   <Button
                     variant="outline"
@@ -984,7 +1026,12 @@ function GenerationPanelContent({
             <JobStatus key={lastJob} projectId={projectId} jobId={lastJob} />
           )}
         </section>
-        <section
+        {shot && !!gens?.length && <button type="button" className="shot-history-toggle"
+          aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
+          <Images size={16} />{zh ? "版本与编辑工具" : "Versions and editing tools"}
+          <span>{gens.length}</span><span className="ml-auto">{historyOpen ? (zh ? "收起" : "Close") : (zh ? "展开" : "Show")}</span>
+        </button>}
+        {showHistory && <section
           className="generation-results"
           aria-label={zh ? "创作结果" : "Creative results"}
         >
@@ -1142,7 +1189,7 @@ function GenerationPanelContent({
                           <Button
                             size="sm"
                             variant={g.is_selected ? "outline" : "default"}
-                            disabled={g.is_selected || select.isPending}
+                            disabled={!canProduce || g.is_selected || select.isPending}
                             onClick={() => select.mutate(g.id)}
                           >
                             {g.is_selected ? selectedLabel : selectLabel}
@@ -1372,7 +1419,7 @@ function GenerationPanelContent({
                       <button
                         className={`text-xs font-medium transition ${g.is_selected ? "text-primary" : "text-muted-foreground hover:text-primary"}`}
                         onClick={() => select.mutate(g.id)}
-                        disabled={select.isPending || g.is_selected}
+                        disabled={!canProduce || select.isPending || g.is_selected}
                         hidden={g.output_type === "audio"}
                       >
                         {g.is_selected ? selectedLabel : selectLabel}
@@ -1405,7 +1452,7 @@ function GenerationPanelContent({
               </span>
             </div>
           )}
-        </section>
+        </section>}
       </div>
     </div>
   );

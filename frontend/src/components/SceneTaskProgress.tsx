@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n";
+import { sceneSaveEffectLabel, type SceneSaveEffect } from "@/lib/scene-adoption";
 import { sceneProgressLabel, type SceneProgress } from "@/lib/task-center";
 
 export type SceneProgressRow = {
@@ -8,7 +9,16 @@ export type SceneProgressRow = {
   shots: number;
   error?: string | null;
   shotTitles?: string[];
+  saveEffect?: SceneSaveEffect;
 };
+
+const rowStatusVariant = {
+  pending: "default",
+  running: "info",
+  failed: "danger",
+  succeeded: "default",
+  unfinished: "warning",
+} as const;
 
 export function SceneTaskProgress({
   status,
@@ -95,13 +105,17 @@ export function SceneTaskRows({
   stopped: boolean;
   unit?: SceneProgress["unit"];
 }) {
-  const zh = useI18n().lang === "zh";
+  const { lang } = useI18n();
+  const zh = lang === "zh";
   return (
     <ol className="divide-y divide-border">
       {rows.map((row, i) => {
         const unfinished =
           stopped && (row.state === "running" || row.state === "pending");
+        const status = unfinished ? "unfinished" : row.state;
+        const addsContent = row.saveEffect?.effect === "fill" || row.saveEffect?.effect === "create";
         const labels = {
+          unfinished: zh ? "未完成" : "Unfinished",
           pending: zh ? "等待中" : "Waiting",
           running: zh ? "拆镜中" : "In progress",
           failed: zh ? "失败" : "Failed",
@@ -124,22 +138,8 @@ export function SceneTaskRows({
                 <span className="break-words text-sm font-medium">
                   {row.title}
                 </span>
-                <Badge
-                  variant={
-                    unfinished
-                      ? "warning"
-                      : row.state === "failed"
-                        ? "danger"
-                        : row.state === "running"
-                          ? "info"
-                          : "default"
-                  }
-                >
-                  {unfinished
-                    ? zh
-                      ? "未完成"
-                      : "Unfinished"
-                    : labels[row.state]}
+                <Badge variant={addsContent ? "primary" : rowStatusVariant[status]}>
+                  {row.saveEffect ? sceneSaveEffectLabel(row.saveEffect, lang) : labels[status]}
                 </Badge>
               </div>
               {row.state === "failed" && row.error && (
@@ -150,7 +150,9 @@ export function SceneTaskRows({
               {!!row.shotTitles?.length && (
                 <details className="mt-1.5 text-xs text-muted-foreground">
                   <summary className="w-fit cursor-pointer">
-                    {zh ? "查看镜头" : "Show shots"}
+                    {row.saveEffect
+                      ? (zh ? `查看 ${row.shots} 个建议镜头` : `View suggested shots (${row.shots})`)
+                      : (zh ? "查看镜头" : "Show shots")}
                   </summary>
                   <p className="mt-1.5 leading-relaxed">
                     {row.shotTitles.join(" · ")}

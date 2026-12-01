@@ -1,10 +1,10 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 
 /** Restore each workspace scope after its data renders; scrolling is saved within this browser tab. */
-export function useWorkspaceScroll(key: string, ready: boolean) {
+export function useWorkspaceScroll(key: string, ready: boolean, container?: RefObject<HTMLElement>) {
   useLayoutEffect(() => {
     if (!ready) return;
-    const main = document.querySelector("main");
+    const main = container ? container.current : document.querySelector("main");
     if (!main) return;
     const storageKey = `workspace.scroll.${key}`;
     let saved = 0;
@@ -13,9 +13,10 @@ export function useWorkspaceScroll(key: string, ready: boolean) {
     } catch {
       /* Optional preference. */
     }
-    const frame = requestAnimationFrame(() => {
-      main.scrollTop = saved;
-    });
+    const restore = () => { main.scrollTop = saved; };
+    // A chapter has its own scroll container and the full text is already laid out.
+    const frame = container ? null : requestAnimationFrame(restore);
+    if (container) restore();
     const remember = () => {
       try {
         sessionStorage.setItem(storageKey, String(main.scrollTop));
@@ -24,9 +25,11 @@ export function useWorkspaceScroll(key: string, ready: boolean) {
       }
     };
     main.addEventListener("scroll", remember, { passive: true });
+    window.addEventListener("pagehide", remember);
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame !== null) cancelAnimationFrame(frame);
       main.removeEventListener("scroll", remember);
+      window.removeEventListener("pagehide", remember);
     };
-  }, [key, ready]);
+  }, [key, ready, container]);
 }

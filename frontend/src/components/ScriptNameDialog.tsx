@@ -34,7 +34,7 @@ export function ScriptNameDialog({
       void qc.invalidateQueries({ queryKey: ["scripts", projectId] });
       if (script) {
         qc.setQueryData(
-          ["script", script.id],
+          ["script", script.id, projectId],
           (old: Record<string, unknown> | undefined) =>
             old ? { ...old, title: result.title } : old,
         );

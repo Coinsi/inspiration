@@ -4,9 +4,7 @@ import { WorkbenchActivity } from "@/components/workbench/WorkbenchActivity";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
-  Check,
   Clapperboard,
   FileText,
   Film,
@@ -21,18 +19,58 @@ import {
   blobUrl,
   type Asset,
   type Novel,
+  type NovelDirectory,
   type Project,
+  type SceneListItem,
   type Script,
   type Shot,
   type Timeline,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { creativeLocationPath, useRecentCreativeLocation, type CreativeLocation } from "@/lib/creative-navigation";
 import { cn } from "@/lib/utils";
+import { navigateTabs } from "@/lib/tab-navigation";
 import { ConversationWorkspace } from "@/components/workbench/ConversationWorkspace";
 
 export default function Workbench() {
   const { projectId } = useParams();
   return <ProjectWorkbench key={projectId} projectId={projectId!} />;
+}
+
+// Resolve against the current project before offering a return link. Renames,
+// deleted chapters, and removed shots must be reflected in the overview.
+function resumeTitle(location: CreativeLocation, data: {
+  book?: NovelDirectory; scripts?: Script[]; scenes?: SceneListItem[]; shots?: Shot[]; assets?: Asset[]; timelines?: Timeline[];
+}, zh: boolean) {
+  switch (location.kind) {
+    case "chapter": {
+      const chapter = data.book?.chapters.find(item => item.id === location.id);
+      if (!data.book || data.book.id !== location.novelId || !chapter) return null;
+      return { title: chapter.title || (zh ? `第 ${chapter.ordinal} 章` : `Chapter ${chapter.ordinal}`), context: data.book.title };
+    }
+    case "script": {
+      const script = data.scripts?.find(item => item.id === location.id);
+      return script && { title: script.title, context: zh ? "剧本" : "Script" };
+    }
+    case "scene": {
+      const scene = data.scenes?.find(item => item.id === location.id);
+      if (!scene) return null;
+      return { title: scene.title || (zh ? `场次 ${scene.ordinal}` : `Scene ${scene.ordinal}`), context: scene.script_title || (zh ? "分镜" : "Storyboard") };
+    }
+    case "shot": {
+      const shot = data.shots?.find(item => item.id === location.id);
+      if (!shot) return null;
+      return { title: shot.title || (zh ? `镜头 ${shot.ordinal}` : `Shot ${shot.ordinal}`), context: shot.scene_title || (zh ? "镜头" : "Shot") };
+    }
+    case "asset": {
+      const asset = data.assets?.find(item => item.id === location.id);
+      return asset && { title: asset.name, context: zh ? "角色与场景" : "Project assets" };
+    }
+    case "timeline": {
+      const timeline = data.timelines?.find(item => item.id === location.id);
+      return timeline && { title: timeline.name, context: zh ? "剪辑时间线" : "Editing timeline" };
+    }
+  }
 }
 
 function ProjectWorkbench({ projectId }: { projectId: string }) {
@@ -41,6 +79,8 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
   const base = `/projects/${projectId}`;
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "overview" ? "overview" : "chat";
+  const overview = view === "overview";
+  const recent = useRecentCreativeLocation(projectId);
   const chooseView = (nextView: string) => {
     const next = new URLSearchParams(params);
     next.set("view", nextView);
@@ -51,27 +91,55 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
   const project = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => api.get<Project>(base),
+    enabled: overview,
   });
   const novels = useQuery({
     queryKey: ["novels", projectId],
     queryFn: () => api.get<Novel[]>(`${base}/novels`),
+    enabled: overview,
   });
   const scripts = useQuery({
     queryKey: ["scripts", projectId],
     queryFn: () => api.get<Script[]>(`${base}/scripts`),
+    enabled: overview,
   });
   const assets = useQuery({
     queryKey: ["assets", projectId, "workbench"],
     queryFn: () => api.get<Asset[]>(`${base}/assets`),
+    enabled: overview,
   });
   const shots = useQuery({
     queryKey: ["all-shots", projectId, "workbench"],
     queryFn: () => api.get<Shot[]>(`${base}/shots`),
+    enabled: overview,
   });
   const timelines = useQuery({
     queryKey: ["timelines", projectId],
     queryFn: () => api.get<Timeline[]>(`${base}/timelines`),
+    enabled: overview,
   });
+  const recentNovel = recent?.kind === "chapter" && novels.isSuccess ? novels.data.find(n => n.id === recent.novelId) : undefined;
+  const recentBook = useQuery({
+    queryKey: ["novel-directory", projectId, recentNovel?.id],
+    queryFn: () => api.get<NovelDirectory>(`${base}/novels/${recentNovel!.id}/directory`),
+    enabled: overview && !!recentNovel,
+    staleTime: 30_000,
+  });
+  const recentScenes = useQuery({
+    queryKey: ["scenes-all", projectId, "", ""],
+    queryFn: () => api.get<SceneListItem[]>(`${base}/scenes`),
+    enabled: overview && recent?.kind === "scene",
+    staleTime: 30_000,
+  });
+  const resume = recent && resumeTitle(recent, {
+    book: recentNovel && recentBook.isSuccess ? recentBook.data : undefined,
+    scenes: recentScenes.isSuccess ? recentScenes.data : undefined,
+    scripts: scripts.isSuccess ? scripts.data : undefined,
+    shots: shots.isSuccess ? shots.data : undefined,
+    assets: assets.isSuccess ? assets.data : undefined,
+    timelines: timelines.isSuccess ? timelines.data : undefined,
+  }, zh);
+  const resumeHref = resume && recent ? creativeLocationPath(projectId, recent) : null;
   const selected =
     shots.data?.filter((s) => s.selected_generation_id).length ?? 0;
   const approved =
@@ -89,12 +157,12 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
   const stages = [
     {
       to: "narrative",
-      label: zh ? "故事章节" : "Story",
+      label: zh ? "小说章节" : "Chapters",
       detail: zh ? "导入小说，整理创作起点" : "Import and develop your story",
       icon: BookOpen,
       query: novels,
       count: novels.data?.length,
-      unit: zh ? "部作品" : "stories",
+      unit: zh ? "部小说" : "novels",
     },
     {
       to: "scripts",
@@ -107,14 +175,14 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
     },
     {
       to: "assets",
-      label: zh ? "角色与资产" : "Assets",
+      label: zh ? "角色与场景" : "Cast & locations",
       detail: zh
         ? "确定人物、场景与视觉参考"
         : "Develop characters and references",
       icon: Images,
       query: assets,
       count: assets.data?.length,
-      unit: zh ? "项资产" : "assets",
+      unit: zh ? "项素材" : "assets",
     },
     {
       to: "storyboard",
@@ -139,20 +207,38 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       unit: zh ? "条时间线" : "timelines",
     },
   ];
-  const next =
-    !novels.data?.length && !scripts.data?.length && !shots.data?.length
-      ? stages[0]
-      : !scripts.data?.length && !shots.data?.length
-        ? stages[1]
-        : !assets.data?.length
-          ? stages[2]
-          : !shots.data?.length || withoutOutput
-            ? stages[3]
-            : stages[4];
-  const nextHref =
-    withoutOutput && next.to === "storyboard"
-      ? `${base}/shots?shot=${withoutOutput.id}`
-      : `${base}/${next.to}`;
+  const next = (() => {
+    if (withoutOutput) {
+      const title = withoutOutput.title || (zh ? `镜头 ${withoutOutput.ordinal}` : `Shot ${withoutOutput.ordinal}`);
+      return { stage: "storyboard", title: zh ? `为「${title}」选择画面` : `Select an output for “${title}”`,
+        action: zh ? "打开镜头" : "Open shot", href: creativeLocationPath(projectId, { kind: "shot", id: withoutOutput.id, title }) };
+    }
+    if (shots.data?.length || timelines.data?.length) {
+      const timeline = recent?.kind === "timeline" ? timelines.data?.find(item => item.id === recent.id) : undefined;
+      const target = timeline ?? (timelines.data?.length === 1 ? timelines.data[0] : undefined);
+      return { stage: "cuts", title: zh ? "在时间线上编排成片" : "Arrange your film on the timeline",
+        action: zh ? "打开剪辑" : "Open editor", href: target ? `${base}/cuts?timeline=${target.id}` : `${base}/cuts` };
+    }
+    if (scripts.data?.length) {
+      const one = scripts.data.length === 1 ? scripts.data[0] : undefined;
+      return { stage: "scripts", title: zh ? "从剧本整理出场素材与分镜" : "Prepare references and shots from a script",
+        action: zh ? (one ? "打开剧本" : "选择剧本") : (one ? "Open script" : "Choose script"), href: one ? `${base}/scripts/${one.id}` : `${base}/scripts` };
+    }
+    if (novels.data?.length) {
+      const one = novels.data.length === 1 ? novels.data[0] : undefined;
+      const href = one && recent?.kind === "chapter" && recent.novelId === one.id && resumeHref
+        ? resumeHref : one ? `${base}/narrative?novel=${one.id}` : `${base}/narrative`;
+      return { stage: "narrative", title: zh ? "挑一章改编为剧本" : "Choose a chapter to adapt into a script",
+        action: zh ? (one ? "打开小说" : "选择小说") : (one ? "Open novel" : "Choose novel"), href };
+    }
+    if (assets.data?.length) {
+      return { stage: "scripts", title: zh ? "用已有的角色与场景创作剧本" : "Write a script for your cast and locations",
+        action: zh ? "打开剧本库" : "Open scripts", href: `${base}/scripts` };
+    }
+    return { stage: "narrative", title: zh ? "导入第一本小说" : "Import your first novel",
+      action: zh ? "打开小说库" : "Open novels", href: `${base}/narrative` };
+  })();
+  const checkingResume = (recent?.kind === "chapter" && !!recentNovel && recentBook.isPending) || (recent?.kind === "scene" && recentScenes.isPending);
   const retryAll = () => {
     for (const q of core) void q.refetch();
     void project.refetch();
@@ -180,15 +266,17 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       <div
         className="workbench-creation-tabs"
         role="tablist"
-        aria-label="工作台视图"
+        aria-label={zh ? "工作台视图" : "Workspace view"}
+        onKeyDown={navigateTabs}
       >
         {[
-          ["chat", "创作对话"],
-          ["overview", "项目概览"],
+          ["chat", zh ? "创作对话" : "Creative chat"],
+          ["overview", zh ? "项目概览" : "Project overview"],
         ].map(([id, label]) => (
           <button
             key={id}
             role="tab"
+            tabIndex={view === id ? 0 : -1}
             aria-selected={view === id}
             onClick={() => chooseView(id)}
           >
@@ -201,84 +289,57 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
         <>
           <header className="page-heading items-center">
             <div className="min-w-0">
-              <p className="!mb-2 !mt-0 text-[11px] font-medium uppercase tracking-[.18em] text-faint">
-                INSPIRATION STUDIO
-              </p>
               <h2 className="text-xl font-semibold tracking-tight">
                 {project.data?.name ??
                   (zh ? "创作工作台" : "Creative workspace")}
               </h2>
-              <p>
-                {project.data?.description ||
-                  (zh
-                    ? "让故事、参考与画面，在这里连起来。"
-                    : "Bring your story, references and shots together.")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Link className="studio-primary" to={`${base}/storyboard`}>
-                <Clapperboard className="h-4 w-4" />
-                {zh ? "进入分镜" : "Open storyboard"}
-              </Link>
+              {project.data?.description && <p>{project.data.description}</p>}
             </div>
           </header>
           <section
-            className="workbench-focus"
+            className={cn("workbench-focus", !cover && "md:!grid-cols-1")}
             aria-label={zh ? "继续创作" : "Continue creating"}
           >
-            <div className="relative z-10 flex min-w-0 flex-col items-start justify-center p-6 md:p-8">
-              <span className="mb-4 inline-flex items-center gap-2 text-xs font-medium text-primary">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                {zh ? "继续你的创作" : "CONTINUE YOUR STORY"}
-              </span>
-              <h2 className="max-w-lg text-xl font-semibold leading-relaxed tracking-tight md:text-2xl">
-                {!ready
-                  ? coreError
-                    ? zh
-                      ? "项目进度暂时无法获取"
-                      : "Project progress is unavailable"
-                    : zh
-                      ? "正在整理项目进度…"
-                      : "Loading your project…"
-                  : `${zh ? "下一步 · " : "Next · "}${next.label}`}
-              </h2>
-              <p className="mt-3 max-w-lg text-sm leading-7 text-muted-foreground">
-                {!ready
-                  ? zh
-                    ? "你仍可以通过导航进入已有的创作工具。"
-                    : "You can still open your tools from the navigation."
-                  : withoutOutput && next.to === "storyboard"
-                    ? zh
-                      ? `「${withoutOutput.title || withoutOutput.code}」还没有选定画面，继续生成或上传参考。`
-                      : `Select an output for “${withoutOutput.title || withoutOutput.code}”.`
-                    : next.detail}
-              </p>
-              <div className="mt-6 flex flex-wrap items-center gap-4">
-                {ready ? (
-                  <Link className="studio-primary" to={nextHref}>
-                    {zh ? "继续创作" : "Continue creating"}
-                    <ArrowRight className="h-4 w-4" />
+            <div className={cn(
+              "relative z-10 flex min-w-0 flex-col items-start justify-center p-6 md:p-8",
+              !cover && resume && "md:grid md:grid-cols-2 md:items-center md:gap-8",
+            )}>
+              {resume && resumeHref ? (
+                <div className="min-w-0">
+                  <p className="text-sm text-muted-foreground">{resume.context}</p>
+                  <h2 className="mt-1 break-words text-xl font-semibold tracking-tight md:text-2xl">{resume.title}</h2>
+                  <Link className="studio-primary mt-5" to={resumeHref}>
+                    {zh ? "继续上次编辑" : "Resume last edit"}<ArrowRight size={16} />
                   </Link>
-                ) : coreError ? (
-                  <button className="studio-link" onClick={retryAll}>
-                    <RefreshCw className="h-4 w-4" />
-                    {zh ? "重新加载进度" : "Reload progress"}
-                  </button>
-                ) : (
-                  <Skeleton className="h-9 w-32" />
-                )}
-                <Link
-                  to={`${base}/assets`}
-                  className="text-sm text-muted-foreground hover:text-primary"
-                >
-                  {zh ? "浏览角色与参考" : "Browse references"}
-                  <ArrowUpRight className="ml-1 inline h-3.5 w-3.5" />
-                </Link>
-              </div>
+                </div>
+              ) : null}
+              {ready && !checkingResume ? (
+                <div className={cn(resume && "mt-5 w-full border-t pt-4", !cover && resume && "md:mt-0 md:border-l md:border-t-0 md:py-2 md:pl-8")}>
+                  <p className="text-sm text-muted-foreground">{zh ? "建议下一步" : "Suggested next step"}</p>
+                  {resume ? (
+                    next.href === resumeHref
+                      ? <p className="mt-1 text-sm">{next.title}</p>
+                      : <Link className="studio-link mt-1" to={next.href}>{next.title}<ArrowRight size={14} /></Link>
+                  ) : (
+                    <>
+                      <h2 className="mt-1 break-words text-xl font-semibold tracking-tight md:text-2xl">{next.title}</h2>
+                      <Link className="studio-primary mt-5" to={next.href}>{next.action}<ArrowRight size={16} /></Link>
+                    </>
+                  )}
+                </div>
+              ) : coreError ? (
+                <div className={resume ? "mt-5" : ""}>
+                  <p className="mb-2 text-sm text-muted-foreground">{zh ? "暂时无法读取项目进度" : "Project progress is unavailable"}</p>
+                  <button className="studio-link" onClick={retryAll}><RefreshCw size={14} />{zh ? "重新加载" : "Try again"}</button>
+                </div>
+              ) : !resume && (
+                <div role="status" aria-label={zh ? "正在读取项目进度" : "Loading project progress"}>
+                  <Skeleton className="h-5 w-36" /><Skeleton className="mt-4 h-8 w-52" />
+                </div>
+              )}
             </div>
-            <div className="workbench-cover relative hidden min-h-[240px] overflow-hidden md:block">
-              {cover ? (
-                <>
+            {cover && (
+              <div className="workbench-cover relative hidden min-h-[200px] overflow-hidden md:block">
                   <MediaImage
                     src={blobUrl(projectId, cover.representative_blob_hash!, "display")}
                     priority
@@ -288,13 +349,8 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                     {zh ? "项目资产 · " : "Project asset · "}
                     {cover.name}
                   </div>
-                </>
-              ) : (
-                <div className="flex h-full items-center justify-center text-primary/40">
-                  <Clapperboard className="h-24 w-24" strokeWidth={0.7} />
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </section>
           <section aria-labelledby="workflow-heading">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -315,7 +371,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                   className={cn(
                     "workbench-stage group",
                     ready &&
-                      next.to === stage.to &&
+                      next.stage === stage.to &&
                       "border-primary/50 bg-primary/[.04]",
                   )}
                 >
@@ -400,33 +456,8 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                     />
                   </div>
                   <p className="text-xs leading-6 text-muted-foreground">
-                    {zh
-                      ? `${approved} 个镜头已通过审阅或进入成片。选定画面不代表已完成审阅。`
-                      : `${approved} shots approved or in a cut. Selecting an output does not approve a shot.`}
+                    {zh ? `${approved} 个镜头已通过审阅或进入成片。` : `${approved} shots approved or in a cut.`}
                   </p>
-                  {withoutOutput ? (
-                    <Link
-                      to={`${base}/shots?shot=${withoutOutput.id}`}
-                      className="mt-4 flex items-center justify-between gap-3 border-t pt-4 text-xs"
-                    >
-                      <span className="min-w-0 truncate">
-                        {zh ? "待选画面 · " : "Needs output · "}
-                        {withoutOutput.title || withoutOutput.code}
-                      </span>
-                      <ArrowUpRight className="h-4 w-4 shrink-0 text-primary" />
-                    </Link>
-                  ) : (
-                    !!shots.data?.length && (
-                      <Link
-                        to={`${base}/cuts`}
-                        className="mt-4 flex items-center gap-2 text-xs text-primary"
-                      >
-                        <Check className="h-4 w-4" />
-                        {zh ? "前往编排成片" : "Arrange your film"}
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Link>
-                    )
-                  )}
                 </LoadState>
               </section>
               <WorkbenchActivity projectId={projectId} />

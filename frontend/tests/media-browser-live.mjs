@@ -100,6 +100,7 @@ try {
   await page.screenshot({ path: `${out}/assets-mobile.png` });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${base}/projects/${project}/storyboard`);
+  await page.getByRole("tab", { name: "画板", exact: true }).click();
   await page
     .getByRole("button", { name: /^快速预览 / })
     .first()
@@ -107,7 +108,7 @@ try {
   await page.screenshot({ path: `${out}/storyboard.png` });
   await page.getByRole("tab", { name: "编辑", exact: true }).click();
   await page.getByLabel("镜头标题").first().waitFor();
-  await page.getByRole("tab", { name: "浏览", exact: true }).click();
+  await page.getByRole("tab", { name: "清单", exact: true }).click();
   const comparisonAsset = assets.find((a) => a.gen_count >= 2) || candidate;
   await page.goto(
     `${base}/projects/${project}/assets/${comparisonAsset.id}?tab=gen`,

@@ -92,6 +92,10 @@ def test_asset_reuse_shot_visibility_and_output_lineage(studio):
         },
     ).is_success
     assert "黑风衣" in client.get(sleeve + "/compose-prompt").json()["final_prompt"]
+    preview = client.get(sleeve + "/production-references").json()
+    assert len(preview) == 1
+    assert (preview[0]["asset_id"], preview[0]["look"]) == (asset["id"], "青年")
+    assert client.get(frozen + "/production-references").json()[0]["ref_mode"] == "pinned"
     assert "跟随" not in client.get(face + "/compose-prompt").json()["final_prompt"]
     assert "跟随" in client.get(face + "/compose-prompt?media_type=video").json()["final_prompt"]
     for s in [face, sleeve, frozen]:

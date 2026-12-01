@@ -25,7 +25,7 @@ export function useAssetPermissions(projectId: string) {
 }
 
 export function invalidateAssetLists(qc: QueryClient, projectId: string) {
-  for (const key of ["assets", "asset-usages", "assets-pick", "materials", "trash", "workbench-references"]) {
+  for (const key of ["assets", "asset-usages", "assets-pick", "materials", "trash", "workbench-references", "shot-production-references", "shot-prompt"]) {
     void qc.invalidateQueries({ queryKey: [key, projectId] });
   }
 }

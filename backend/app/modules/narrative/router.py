@@ -280,14 +280,23 @@ def adopt_shot_prompts(script_id: uuid.UUID, shot_id: uuid.UUID, data: schemas.S
     script_sources.adopt_prompts(db, ctx, script_id, shot_id, data)
 
 
-@router.get("/scripts/{script_id}/stats")
+@router.get("/scripts/{script_id}/stats", response_model=schemas.ScriptStatsOut)
 def script_stats(
     script_id: uuid.UUID,
     ctx: ProjectContext = Depends(get_project_context),
     db: Session = Depends(get_db, scope="function"),
 ):
-    """剧本数据:本剧本已落库的场次/分镜数 + 项目资产分类计数。"""
+    """当前剧本的场次、镜头及实际关联的素材。"""
     return service.script_stats(db, ctx.project.id, script_id)
+
+
+@router.get("/scripts/{script_id}/production-details", response_model=schemas.ScriptProductionOut)
+def script_production_details(
+    script_id: uuid.UUID,
+    ctx: ProjectContext = Depends(get_project_context),
+    db: Session = Depends(get_db, scope="function"),
+):
+    return service.script_production_details(db, ctx.project.id, script_id)
 
 
 @router.get("/scripts/{script_id}/fountain", response_class=PlainTextResponse)
@@ -361,6 +370,16 @@ def decompose(
     db: Session = Depends(get_db, scope="function"),
 ):
     return service.decompose_chapter(db, ctx.project.id, chapter_id, strategy)
+
+
+@router.post("/scripts/{script_id}/apply-scenes/preview", response_model=schemas.SceneSavePreview)
+def preview_scenes(
+    script_id: uuid.UUID,
+    data: schemas.ApplyScenesIn,
+    ctx: ProjectContext = Depends(EDIT),
+    db: Session = Depends(get_db, scope="function"),
+):
+    return service.preview_scenes(db, ctx, script_id, data)
 
 
 @router.post("/scripts/{script_id}/apply-scenes", response_model=list[schemas.AppliedSceneOut])

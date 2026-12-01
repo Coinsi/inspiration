@@ -93,7 +93,7 @@ def look_image(meta, look):
     return images.get(look) if isinstance(images, dict) else None
 
 
-def resolved(db, shot):
+def resolved(db, shot, *, preview=False):
     from app.modules.narrative.scene_elements import roster
     elements = {str(e.id): e for e in roster(db, shot.scene_id)}
     rows = db.execute(
@@ -104,6 +104,10 @@ def resolved(db, shot):
     )
     result = []
     for ref, asset in rows:
+        if preview and asset.deleted_at and ref.ref_mode != "pinned":
+            result.append({"asset_id": str(asset.id), "name": asset.name, "role": ref.role,
+                           "ref_mode": ref.ref_mode, "unavailable": True})
+            continue
         if ref.ref_mode == "pinned":
             version = pinned(db, shot.project_id, asset.id, ref.pinned_version_id)
             data = version.content
@@ -158,6 +162,12 @@ def resolved(db, shot):
                 "uses_description": use_description,
                 "parts": list(dict.fromkeys(p for p in parts if p)),
                 "hashes": hashes,
+                **({
+                    "reference_hash": next((h for h in hashes if h), None),
+                    "asset_cover": asset.representative_blob_hash if local else None,
+                    "scene_direction": (local.direction or local.prompt) if local else "",
+                    "scene_reference": bool(local and local.reference_hash),
+                } if preview else {}),
             }
         )
     return result

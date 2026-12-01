@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
+import { useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
 import { api, apiUpload, blobUrl, type Asset, type AssetVersion, type RefImage } from "@/lib/api";
 
@@ -74,17 +75,19 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
   const fileRef = useRef<HTMLInputElement>(null);
 
   const assetQuery = useQuery({
-    queryKey: ["asset", assetId],
+    queryKey: ["asset", assetId, projectId],
     queryFn: () => api.get<Asset>(`${base}/assets/${assetId}`),
   });
   const asset = assetQuery.data;
+  useRememberCreativeLocation(projectId, assetQuery.isSuccess && assetQuery.isFetchedAfterMount && asset?.id === assetId
+    ? { kind: "asset", id: asset.id, title: asset.name, tab } : null);
   const versionQuery = useQuery({
-    queryKey: ["asset-versions", assetId],
+    queryKey: ["asset-versions", assetId, projectId],
     queryFn: () => api.get<AssetVersion[]>(`${base}/assets/${assetId}/versions`),
     enabled: tab === "ver",
   });
   const refQuery = useQuery({
-    queryKey: ["asset-refimg", assetId],
+    queryKey: ["asset-refimg", assetId, projectId],
     queryFn: () => api.get<RefImage[]>(`${base}/assets/${assetId}/reference-images`),
     enabled: tab === "ref" || tab === "info",
   });
@@ -136,7 +139,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
         expected_version_id: editSource.current?.current_version_id,
       }),
     onSuccess: (updated) => {
-      qc.setQueryData(["asset", assetId], updated);
+      qc.setQueryData(["asset", assetId, projectId], updated);
       setImpact(null);
       invalidate();
       setTab("usages");

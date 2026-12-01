@@ -317,6 +317,8 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
         "scene-shots",
         "compose",
         "shot-refs",
+        "shot-production-references",
+        "shot-prompt",
         "shot-generations",
       ]) {
         void cache.invalidateQueries({ queryKey: [key] });
@@ -353,7 +355,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
             />
           </label>
         )}
-        {assetId && !appearance && (
+        {assetId && (
           <Link
             className="studio-link text-sm"
             to={assetPath(

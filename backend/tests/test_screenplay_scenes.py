@@ -2,15 +2,17 @@
 # ruff: noqa: F811
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select, text
 
 from alembic import command
 from app.adapters.contracts import EntityDraft, ShotSubject, StoryboardShotSuggestion
 from app.adapters.decomposition.mock import MockDecomposer
+from app.models.asset import Asset
 from app.models.generation import GenerationJob
-from app.models.narrative import Scene, Script
-from app.models.shot import ShotAssetRef
+from app.models.narrative import Scene, SceneElement, Script
+from app.models.shot import Shot, ShotAssetRef
 from app.modules.narrative import service
 from tests.test_library_migrations import (  # noqa: F401
     library_migration_schema,
@@ -21,6 +23,89 @@ from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 def block(key, kind, text):
     return {"id": key, "block_type": kind, "text": text}
+
+
+def test_script_counts_only_its_live_roster_and_shot_references_including_legacy(studio):
+    client, sessions, ids = studio
+    with sessions() as db:
+        project = uuid.UUID(ids["project"])
+        legacy_shot = db.get(Shot, uuid.UUID(ids["shot"]))
+        legacy = db.get(Scene, legacy_shot.scene_id)
+        script = db.get(Script, legacy.script_id)
+        unrelated = Script(project_id=project, code="SCR-2", title="另一本剧本")
+        db.add(unrelated)
+        db.flush()
+        now = datetime.now(UTC)
+
+        def scene(title, ordinal, **changes):
+            values = dict(project_id=project, script_id=script.id, code=f"SC-{ordinal}",
+                          ordinal=ordinal, title=title)
+            row = Scene(**{**values, **changes})
+            db.add(row)
+            db.flush()
+            return row
+
+        current = scene("桥上", 2, script_position=2, script_anchor="heading/bridge")
+        removed = scene("从正文移除", 3, script_anchor="heading/removed")
+        gone = scene("已删除", 4, deleted_at=now)
+        elsewhere = scene("其他剧本", 5, script_id=unrelated.id)
+
+        def asset(name, kind, **changes):
+            values = {"project_id": project, "code": name, "type": kind, "name": name}
+            row = Asset(**{**values, **changes})
+            db.add(row)
+            db.flush()
+            return row
+
+        hero = asset("阿岚", "character")
+        harbor = asset("码头", "location")
+        linked_prop = asset("灯笼", "prop")
+        excluded = asset("旧物", "prop")
+        deleted = asset("已删", "prop", deleted_at=now)
+        foreign = asset("其他项目", "character", project_id=ids["other"])
+
+        def member(s, a, *, active=True):
+            db.add(SceneElement(scene_id=s.id, asset_id=a.id, kind=a.type,
+                                name=a.name, name_key=a.name, active=active))
+
+        for s in (current, legacy):
+            member(s, hero)
+        member(current, harbor)
+        member(current, excluded, active=False)
+        for a in (deleted, foreign):
+            member(current, a)
+        for s in (removed, gone, elsewhere):
+            member(s, excluded)
+
+        def ref(shot, a, role="reference"):
+            db.add(ShotAssetRef(shot_id=shot.id, asset_id=a.id, role=role))
+
+        ref(legacy_shot, linked_prop)
+        ref(legacy_shot, hero)
+        ref(legacy_shot, hero, "character")
+        ref(legacy_shot, deleted)
+        ref(legacy_shot, foreign)
+        for i, s in enumerate((removed, gone, elsewhere, current)):
+            sh = Shot(project_id=project, scene_id=s.id, code=f"EX-{i}", ordinal=1,
+                      deleted_at=now if s == current else None)
+            db.add(sh)
+            db.flush()
+            ref(sh, excluded)
+        db.commit()
+        path = f"/api/v1/projects/{project}/scripts/{script.id}"
+        hero_id, prop_id = str(hero.id), str(linked_prop.id)
+        legacy_id, current_id = str(legacy.id), str(current.id)
+    assert client.get(path + "/stats").json() == {
+        "scenes": 2, "shots": 1, "assets": {"character": 1, "location": 1, "prop": 1},
+    }
+    detail = client.get(path + "/production-details")
+    assert detail.is_success, detail.text
+    result = detail.json()
+    assert {row["id"]: row["shots"] for row in result["scenes"]} == {legacy_id: 1, current_id: 0}
+    items = {row["id"]: row for row in result["assets"]}
+    assert {row["name"] for row in items.values()} == {"阿岚", "码头", "灯笼"}
+    assert set(items[hero_id]["scene_ids"]) == {legacy_id, current_id}
+    assert items[prop_id]["scene_ids"] == [legacy_id]
 
 
 def test_speaker_and_dialogue_share_the_line_as_evidence(studio):

@@ -4,13 +4,14 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.models.generation import GenerationJob
 from app.models.identity import AuditLog, Membership
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.narrative import Scene, Script
 from app.models.shot import Shot
+from app.modules.shot.service import storyboard_shots
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 
@@ -76,7 +77,13 @@ def test_removal_and_recovery_preserve_production_and_references(studio):
             pool.map(lambda _: post_ok(client, shots + "/restore", selection)["changed"], range(2))
         )
     assert sorted(restored) == [0, 2]
-    assert [x["id"] for x in client.get(shots).json()] == [shot_id, other["id"]]
+    restored_rows = client.get(shots).json()
+    assert [x["id"] for x in restored_rows] == [shot_id, other["id"]]
+    assert restored_rows[0]["cast"] == [{"asset_id": asset["id"], "name": "旅人", "removed": False}]
+    assert restored_rows[0]["selected_media"] == {
+        "type": generation["output_type"], "blob_hash": generation["output_blob_hash"],
+    }
+    assert restored_rows[1]["cast"] == [] and restored_rows[1]["selected_media"] is None
     assert client.get(shots + "/removed").json() == []
     assert client.get(root + "/scenes").json()[0]["shot_count"] == 2
     assert client.get(path).json()["selected_generation_id"] == generation["id"]
@@ -97,6 +104,39 @@ def test_removal_and_recovery_preserve_production_and_references(studio):
                 )
                 == 2
             )
+
+
+def test_storyboard_cast_uses_only_confirmed_shot_links(studio):
+    client, sessions, ids = studio
+    root = f"/api/v1/projects/{ids['project']}"
+    shot = root + f"/shots/{ids['shot']}"
+    scene_id = client.get(shot).json()["scene_id"]
+    scene_shots = root + f"/scenes/{scene_id}/shots"
+    unresolved = [{"name": "陌生人", "type": "character"}]
+    client.patch(shot, json={"storyboard": {"unresolved_subjects": unresolved}}).raise_for_status()
+    first, second, prop = [
+        post_ok(client, root + "/assets", {"name": name, "type": kind})
+        for name, kind in [("老周", "character"), ("秦禹", "character"), ("伞", "prop")]
+    ]
+    client.put(shot + "/asset-refs", json={"refs": [
+        {"asset_id": second["id"]}, {"asset_id": prop["id"]}, {"asset_id": first["id"]},
+    ]}).raise_for_status()
+    post_ok(client, scene_shots, {"title": "空镜"})
+    with sessions() as db:
+        statements = []
+
+        @event.listens_for(db.connection(), "before_cursor_execute")
+        def count_queries(conn, cursor, statement, params, context, executemany):
+            statements.append(statement)
+
+        result = storyboard_shots(db, uuid.UUID(ids["project"]), uuid.UUID(scene_id))
+        assert [[member.name for member in row.cast] for row in result] == [["秦禹", "老周"], []]
+        assert len(statements) <= 3
+    client.delete(root + f"/assets/{second['id']}").raise_for_status()
+    assert client.get(scene_shots).json()[0]["cast"] == [
+        {"asset_id": second["id"], "name": "秦禹", "removed": True},
+        {"asset_id": first["id"], "name": "老周", "removed": False},
+    ]
 
 
 def test_all_or_nothing_scope_permissions_and_legacy_delete(studio):

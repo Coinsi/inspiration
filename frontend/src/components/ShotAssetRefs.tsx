@@ -76,6 +76,9 @@ export default function ShotAssetRefs({
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["shot-refs", shotId] }),
         qc.invalidateQueries({ queryKey: ["shot-prompt", projectId, shotId] }),
+        qc.invalidateQueries({ queryKey: ["shot-production-references", projectId, shotId] }),
+        qc.invalidateQueries({ queryKey: ["all-shots", projectId] }),
+        qc.invalidateQueries({ queryKey: ["scene-shots", projectId] }),
         qc.invalidateQueries({ queryKey: ["assets", projectId] }),
         qc.invalidateQueries({ queryKey: ["asset-usages", projectId] }),
         qc.invalidateQueries({ queryKey: ["materials", projectId] }),

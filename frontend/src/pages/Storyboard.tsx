@@ -7,7 +7,8 @@ import { useShotContext } from "@/lib/useShotContext";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
 import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
-import { ShotMedia } from "@/components/ShotMedia";
+import { MediaImage } from "@/components/MediaImage";
+import { MediaVideo } from "@/components/MediaVideo";
 import { Modal } from "@/components/ui/modal";
 import { Tabs } from "@/components/ui/tabs";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/header-menu";
@@ -19,6 +20,7 @@ import {
   Clapperboard,
   ChevronDown,
   Film,
+  ImageOff,
   ArchiveRestore,
   Layers,
   ListChecks,
@@ -39,12 +41,15 @@ import { useToast } from "@/components/ui/toast";
 import { useBackgroundTasks } from "@/components/BackgroundTasks";
 import {
   api,
+  blobUrl,
   type Novel,
   type NovelDirectory,
   type SceneListItem,
   type Shot,
 } from "@/lib/api";
 import { useI18n, type Lang } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { shotName } from "@/lib/shotLabels";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useElapsedSeconds } from "@/lib/useElapsedSeconds";
@@ -52,6 +57,41 @@ import { cn } from "@/lib/utils";
 import "./storyboard-workspace.css";
 
 type Opt = { v: string; zh: string; en: string };
+type SequenceView = "list" | "gallery" | "editor";
+type SequenceShot = Shot & {
+  cast: { asset_id: string; name: string; removed: boolean }[];
+  selected_media: { blob_hash: string; type: "image" | "video" } | null;
+};
+
+function linkedCastLabel(cast: SequenceShot["cast"], lang: Lang) {
+  if (!cast?.length) return lang === "zh" ? "未关联" : "None linked";
+  return cast.map(({ name, removed }) => {
+    if (!removed) return name;
+    return lang === "zh" ? `${name}（已移入回收站）` : `${name} (in trash)`;
+  }).join(lang === "zh" ? "、" : ", ");
+}
+
+function useSequenceView(projectId: string, sceneId: string | null, shots: SequenceShot[] | undefined, canEdit: boolean) {
+  const { me } = useAuth();
+  const [preference, setPreference] = usePersistentState<SequenceView | null>(
+    `sb.sequenceView.${me?.user.id}.${projectId}`, null,
+  );
+  const [initialView, setInitialView] = useState<{ sceneId: string; view: SequenceView } | null>(null);
+  let suggested: SequenceView = "list";
+  if (initialView?.sceneId === sceneId) {
+    suggested = initialView.view;
+  } else if (shots?.length && shots.filter(shot => shot.selected_media).length >= shots.length / 2) {
+    suggested = "gallery";
+  }
+  // Keep a scene steady while a background generation or refetch changes its frames.
+  useEffect(() => {
+    if (sceneId && shots && initialView?.sceneId !== sceneId) setInitialView({ sceneId, view: suggested });
+  }, [sceneId, shots, initialView, suggested]);
+  const view = preference === "gallery" || preference === "list" || (canEdit && preference === "editor")
+    ? preference : suggested;
+  return [view, setPreference] as const;
+}
+
 const O = (v: string, zh: string, en: string): Opt => ({ v, zh, en });
 
 // 分镜规格下拉字段(值为稳定 key,展示走 zh/en;后端按 key 映射成提示词)
@@ -167,17 +207,13 @@ function StoryboardContent() {
     `sb.scene.${projectId}`,
     null,
   );
-  const [savedView, setView] = usePersistentState<"gallery" | "editor">(
-    `sb.view.${projectId}`,
-    "gallery",
-  );
+  const [visitedSceneId, setVisitedSceneId] = useState<string | null>(null);
   const [sceneSearch, setSceneSearch] = usePersistentState(
     `sb.search.${projectId}`,
     "",
   );
-  const [preview, setPreview] = useState<Shot | null>(null);
+  const [preview, setPreview] = useState<SequenceShot | null>(null);
   const canEdit = useCanEditShots(projectId!);
-  const view = canEdit ? savedView : "gallery";
   const [selection, setSelection] = useState<{ sceneId: string; ids: string[] } | null>(null);
   const [sceneTool, setSceneTool] = useState<"visuals" | "batch" | "removed" | null>(null);
   const removal = useRemoveShots(projectId!, sceneId => {
@@ -241,6 +277,7 @@ function StoryboardContent() {
     if (allScenes.some((s) => s.id === requested)) {
       setScriptFilter(context.data.scenes[requested]?.script.id || "other");
       setSceneId(requested);
+      setVisitedSceneId(requested);
       const next = new URLSearchParams(params);
       next.delete("scene");
       setParams(next, { replace: true });
@@ -277,6 +314,9 @@ function StoryboardContent() {
     context.data,
   ]);
   const scene = scenes?.find((s) => s.id === sceneId) ?? null;
+  useRememberCreativeLocation(projectId, scene && visitedSceneId === scene.id ? {
+    kind: "scene", id: scene.id, title: scene.title || (lang === "zh" ? `第 ${scene.ordinal} 场` : `Scene ${scene.ordinal}`),
+  } : null);
   useEffect(() => {
     setSelection(null);
     setSceneTool(null);
@@ -291,9 +331,10 @@ function StoryboardContent() {
     refetch: retryShots,
   } = useQuery({
     queryKey: ["scene-shots", projectId, sceneId],
-    queryFn: () => api.get<Shot[]>(`${base}/scenes/${sceneId}/shots`),
+    queryFn: () => api.get<SequenceShot[]>(`${base}/scenes/${sceneId}/shots`),
     enabled: !!scene,
   });
+  const [view, setView] = useSequenceView(projectId!, sceneId, shots, canEdit);
 
   useWorkspaceScroll(
     `storyboard.${projectId}.${sceneId}.${view}`,
@@ -331,7 +372,7 @@ function StoryboardContent() {
   const breaking =
     task?.kind === "breakdown" &&
     task.status === "running" &&
-    task.sceneId === sceneId; // 本场景正在拆分镜
+    task.sceneId === sceneId;
   const runBreakdown = async () => {
     if (!sceneId || !scene) return;
     const ok = await confirm({
@@ -347,7 +388,7 @@ function StoryboardContent() {
         projectId: projectId!,
         sceneId,
         sceneName:
-          scene.title || (lang === "zh" ? "未命名场景" : "Untitled scene"),
+          scene.title || (lang === "zh" ? `第 ${scene.ordinal} 场` : `Scene ${scene.ordinal}`),
       });
   };
 
@@ -431,7 +472,7 @@ function StoryboardContent() {
             onClick={() => setDirectoryOpen((value) => !value)}
           >
             <Film size={17} strokeWidth={1.5} />
-            <span>{lang === "zh" ? "场景目录" : "Scenes"}</span>
+            <span>{tr("sb.scenes")}</span>
             <span className="storyboard-directory-current">
               {scene?.title || tr("sb.selectScene")}
             </span>
@@ -453,7 +494,7 @@ function StoryboardContent() {
               options={[
                 { value: "", label: lang === "zh" ? "全部剧本与小说" : "All scripts and novels" },
                 ...(context.data?.scripts || []).map((s) => ({ value: s.id, label: s.title })),
-                { value: "other", label: lang === "zh" ? "其他来源的场景" : "Other scene sources" },
+                { value: "other", label: lang === "zh" ? "其他来源的场次" : "Other scene sources" },
               ]}
               onChange={(value) => {
                 setScriptFilter(value);
@@ -501,8 +542,8 @@ function StoryboardContent() {
             </details>
             <SearchField
               className="w-full"
-              label={lang === "zh" ? "查找场景" : "Find scenes"}
-              placeholder={lang === "zh" ? "查找场景" : "Find scenes"}
+              label={lang === "zh" ? "查找场次" : "Find scenes"}
+              placeholder={lang === "zh" ? "查找场次" : "Find scenes"}
               value={sceneSearch}
               onValueChange={setSceneSearch}
             />
@@ -523,6 +564,7 @@ function StoryboardContent() {
                   key={sc.id}
                   onClick={() => {
                     setSceneId(sc.id);
+                    setVisitedSceneId(sc.id);
                     if (window.matchMedia("(max-width: 900px)").matches) {
                       setDirectoryOpen(false);
                       directoryToggle.current?.focus();
@@ -535,7 +577,7 @@ function StoryboardContent() {
                   <Film size={16} strokeWidth={1.5} className="storyboard-scene-icon" />
                   <span className="storyboard-scene-copy">
                     <span className="storyboard-scene-title">
-                      {sc.title || (lang === "zh" ? "未命名场景" : "Untitled scene")}
+                      {sc.title || (lang === "zh" ? `第 ${sc.ordinal} 场` : `Scene ${sc.ordinal}`)}
                     </span>
                     <span className="storyboard-scene-origin">
                       {context.data?.scenes[sc.id]?.script.title || sc.novel_title || (lang === "zh" ? "其他来源" : "Other source")}
@@ -554,7 +596,7 @@ function StoryboardContent() {
               `${sc.title} ${sc.code}`.toLowerCase().includes(sceneSearch.trim().toLowerCase())
             ) ? (
               <div className="storyboard-directory-empty">
-                <p>{lang === "zh" ? "没有匹配场景" : "No matching scenes"}</p>
+                <p>{lang === "zh" ? "没有匹配的场次" : "No matching scenes"}</p>
                 <button className="storyboard-text-link mt-2" onClick={() => setSceneSearch("")}>
                   {lang === "zh" ? "清除搜索" : "Clear search"}
                 </button>
@@ -567,7 +609,7 @@ function StoryboardContent() {
         <section className="storyboard-sequence" aria-label={lang === "zh" ? "分镜序列" : "Shot sequence"}>
           <div className="storyboard-sequence-header">
             <div className="storyboard-scene-heading">
-              <h2>{scene ? scene.title || (lang === "zh" ? "未命名场景" : "Untitled scene") : tr("sb.selectScene")}</h2>
+              <h2>{scene ? sceneName : tr("sb.selectScene")}</h2>
               {scene?.removed_from_script && <p className="text-sm text-muted-foreground">{lang === "zh" ? "已从剧本移除，原有镜头保存在这里。" : "Removed from the script. Its shots are kept here."}</p>}
               {scene && shots && !shotsError && (
                 <p>
@@ -591,9 +633,13 @@ function StoryboardContent() {
 
           <div className="storyboard-sequence-toolbar">
             <div className="storyboard-view-controls">
-              {canEdit && <Tabs value={view}
-                onChange={v => setView(v === "editor" ? "editor" : "gallery")}
-                tabs={[{ key: "gallery", label: lang === "zh" ? "浏览" : "Browse" }, { key: "editor", label: lang === "zh" ? "编辑" : "Edit" }]} />}
+              <Tabs label={lang === "zh" ? "分镜视图" : "Storyboard view"} value={view}
+                onChange={v => setView(v as SequenceView)}
+                tabs={[
+                  { key: "list", label: lang === "zh" ? "清单" : "List" },
+                  { key: "gallery", label: lang === "zh" ? "画板" : "Picture board" },
+                  ...(canEdit ? [{ key: "editor", label: lang === "zh" ? "编辑" : "Edit" }] : []),
+                ]} />
               {canEdit && !!scene && !!shots?.length && <Button variant={selecting ? "outline" : "ghost"} size="sm"
                 aria-pressed={selecting} onClick={() => setSelection(selecting ? null : { sceneId: scene.id, ids: [] })}>
                 <ListChecks size={15} />{selecting ? lang === "zh" ? "取消选择" : "Cancel" : lang === "zh" ? "选择" : "Select"}
@@ -605,7 +651,7 @@ function StoryboardContent() {
                   {createShot.isPending ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
                   {tr("sb.addShot")}
                 </Button>}
-                <ActionMenu label={lang === "zh" ? "场景操作" : "Scene actions"}>
+                <ActionMenu label={lang === "zh" ? "场次操作" : "Scene actions"}>
                   <ActionMenuItem onSelect={() => setSceneTool("visuals")}><SlidersHorizontal />{lang === "zh" ? "本场设定" : "Scene settings"}</ActionMenuItem>
                   {canEdit && <>
                     <ActionMenuItem disabled={breaking || shotsLoading || shotsError} onSelect={() => void runBreakdown()}>
@@ -657,13 +703,63 @@ function StoryboardContent() {
                 </Button>
               </div>}
             </div>
+          ) : view === "list" ? (
+            <div className="storyboard-reading" data-selecting={selecting}>
+              <div className="storyboard-reading-head" aria-hidden="true">
+                <span>{lang === "zh" ? "序号" : "No."}</span>
+                <span>{lang === "zh" ? "镜头与动作" : "Shot and action"}</span>
+                <span>{lang === "zh" ? "关联角色" : "Linked cast"}</span>
+                <span>{tr("sb.duration")}</span>
+              </div>
+              <ol aria-label={lang === "zh" ? "镜头清单" : "Shot list"}>
+                {shots.map(s => {
+                  const name = shotName(s, lang === "zh");
+                  const action = s.description.trim() || sbVal(s, "motion_prompt").trim() || sbVal(s, "still_prompt").trim();
+                  const duration = Number(s.storyboard?.duration_sec);
+                  return (
+                    <li key={s.id} className="storyboard-reading-row" data-selected={selecting && selection.ids.includes(s.id)}>
+                      <div className="storyboard-reading-number">
+                        {selectBox(s)}<span>{String(s.ordinal).padStart(2, "0")}</span>
+                      </div>
+                      <div className="storyboard-reading-shot">
+                        {s.selected_media && (
+                          <div className="storyboard-reading-thumb">
+                            <MediaImage src={blobUrl(projectId!, s.selected_media.blob_hash, "thumbnail")} alt="" deferUntilVisible />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h3><button type="button" onClick={() => setPreview(s)}
+                            aria-label={`${lang === "zh" ? "快速预览" : "Quick preview"} ${name}`}>{name}</button></h3>
+                          {action && <p>{action}</p>}
+                        </div>
+                      </div>
+                      <p className="storyboard-reading-cast">
+                        <span className="storyboard-reading-label">{lang === "zh" ? "关联角色" : "Linked cast"}</span>
+                        {linkedCastLabel(s.cast, lang)}
+                      </p>
+                      <p className="storyboard-reading-duration">
+                        <span className="storyboard-reading-label">{tr("sb.duration")}</span>
+                        {Number.isFinite(duration) && duration > 0 ? `${duration} ${tr("sb.sec")}` : lang === "zh" ? "待定" : "TBD"}
+                      </p>
+                      <div className="storyboard-reading-actions">
+                        <Link className="storyboard-text-link" to={shotLink(projectId!, s.id, canEdit ? "gen" : "overview")}>
+                          {canEdit ? lang === "zh" ? "制作画面" : "Produce" : lang === "zh" ? "查看镜头" : "View shot"}
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        </Link>
+                        {shotMenu(s)}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           ) : view === "gallery" ? (
             <div className="storyboard-gallery">
-              {shots.map((s, i) => (
+              {shots.map(s => (
                 <article key={s.id} className="storyboard-gallery-shot" data-selected={selecting && selection.ids.includes(s.id)}>
                   <div className="storyboard-gallery-media">
                     <StoryboardFrame projectId={projectId!} shot={s} />
-                    <div className="storyboard-frame-number">{selectBox(s)}{String(i + 1).padStart(2, "0")}</div>
+                    <div className="storyboard-frame-number">{selectBox(s)}{String(s.ordinal).padStart(2, "0")}</div>
                   </div>
                   <div className="storyboard-gallery-title">
                     <h3><button onClick={() => setPreview(s)} aria-label={`${lang === "zh" ? "快速预览" : "Quick preview"} ${shotName(s, lang === "zh")}`}>
@@ -710,7 +806,7 @@ function StoryboardContent() {
                       className="storyboard-drag-handle"
                       title={lang === "zh" ? "拖动排序，或使用右侧按钮" : "Drag to reorder, or use the arrow buttons"}
                     ><GripVertical size={16} /></span>
-                    <span className="storyboard-shot-number" aria-label={lang === "zh" ? `第 ${i + 1} 个镜头` : `Shot ${i + 1}`}>{String(i + 1).padStart(2, "0")}</span>
+                    <span className="storyboard-shot-number" aria-label={lang === "zh" ? `第 ${s.ordinal} 镜` : `Shot ${s.ordinal}`}>{String(s.ordinal).padStart(2, "0")}</span>
                     <Input
                       key={s.title}
                       aria-label={tr("sb.shotTitle")}
@@ -921,7 +1017,7 @@ function StoryboardContent() {
           <div className={cn("grid gap-5", preview.selected_generation_id && "md:grid-cols-[1.3fr_1fr]")}>
             {preview.selected_generation_id && (
               <div className="aspect-video overflow-hidden rounded-lg border">
-                <ShotMedia projectId={projectId!} shot={preview} />
+                <StoryboardFrame projectId={projectId!} shot={preview} />
               </div>
             )}
             <div className="min-w-0 space-y-3">
@@ -952,9 +1048,20 @@ function StoryboardContent() {
   );
 }
 
-function StoryboardFrame({ projectId, shot }: { projectId: string; shot: Shot }) {
+function StoryboardFrame({ projectId, shot }: { projectId: string; shot: SequenceShot }) {
   const { lang } = useI18n();
-  if (shot.selected_generation_id) return <ShotMedia projectId={projectId} shot={shot} />;
+  const media = shot.selected_media;
+  const name = shotName(shot, lang === "zh");
+  if (media?.type === "image") {
+    return <MediaImage src={blobUrl(projectId, media.blob_hash, "display")} alt={name} deferUntilVisible />;
+  }
+  if (media?.type === "video") {
+    return <MediaVideo src={blobUrl(projectId, media.blob_hash, "playback")}
+      poster={blobUrl(projectId, media.blob_hash, "thumbnail")} label={name} />;
+  }
+  if (shot.selected_generation_id) {
+    return <div className="storyboard-empty-frame"><ImageOff size={20} />{lang === "zh" ? "画面暂不可用" : "Preview unavailable"}</div>;
+  }
   return (
     <Link
       to={shotLink(projectId, shot.id, "gen")}

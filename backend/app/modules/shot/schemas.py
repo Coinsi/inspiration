@@ -38,6 +38,22 @@ class ShotUpdate(BaseModel):
     storyboard: dict | None = None  # 传入则按 key 合并到现有分镜规格
 
 
+class StoryboardMedia(BaseModel):
+    type: Literal["image", "video"]
+    blob_hash: str
+
+
+class StoryboardCastMember(BaseModel):
+    asset_id: uuid.UUID
+    name: str
+    removed: bool
+
+
+class StoryboardShot(ShotOut):
+    cast: list[StoryboardCastMember] = Field(default_factory=list)
+    selected_media: StoryboardMedia | None = None
+
+
 class SceneVisuals(BaseModel):
     brief: str = Field(max_length=4000)
     previous: str = Field(max_length=4000)
@@ -116,3 +132,17 @@ class ComposeOut(BaseModel):
 class BoardOut(BaseModel):
     total: int
     by_status: dict[str, int]
+
+
+class ProductionReference(BaseModel):
+    asset_id: uuid.UUID
+    name: str
+    role: str
+    ref_mode: RefMode
+    reference_hash: str | None = None
+    asset_cover: str | None = None
+    look: str = ""
+    scene_element_id: uuid.UUID | None = None
+    scene_direction: str = ""
+    scene_reference: bool = False
+    unavailable: bool = False

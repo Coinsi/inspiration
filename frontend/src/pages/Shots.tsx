@@ -1,6 +1,7 @@
 import { ShotNameDialog } from "@/components/ShotNameDialog";
 import { ShotActions, useCanEditShots, useRemoveShots } from "@/components/ShotActions";
 import { useShotContext } from "@/lib/useShotContext";
+import { useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -182,6 +183,10 @@ function ShotsWorkspace() {
   });
 
   const open = shots?.find(s => s.id === requestedShot) ?? null;
+  useRememberCreativeLocation(projectId, open ? {
+    kind: "shot", id: open.id, title: open.title || (lang === "zh" ? "未命名镜头" : "Untitled shot"),
+    tab: referencesOpen ? "refs" : mtab, referenceTab, workspace: mtab,
+  } : null);
   const boardShots = (shots ?? []).filter(
     (s) =>
       !scriptFilter ||
@@ -246,7 +251,7 @@ function ShotsWorkspace() {
     onSuccess: refresh,
   });
   const promptQuery = useQuery({
-    queryKey: ["shot-prompt", projectId, requestedShot],
+    queryKey: ["shot-prompt", projectId, requestedShot, "image"],
     queryFn: () => api.get<ComposeResult>(`${base}/shots/${requestedShot}/compose-prompt`),
     enabled: !!open && mtab === "overview" && !referencesOpen,
   });
@@ -649,17 +654,19 @@ function ShotsWorkspace() {
                 aria-label={lang === "zh" ? "镜头工作区" : "Shot workspace"}
                 className="shot-detail-workspace shot-creation-main"
               >
-                <div className="flex items-center justify-between px-4 h-12 border-b border-border shrink-0">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 text-xs text-muted-foreground truncate max-w-64">
-                      {open.scene_title ||
-                        (lang === "zh" ? "当前场景" : "Current scene")}
-                    </span>
+                <header className="shot-heading-bar">
+                  <div className="shot-title-row">
+                    <h2>{open.title || (lang === "zh" ? "未命名镜头" : "Untitled shot")}</h2>
+                    {canEdit && <button
+                      className="studio-icon-button"
+                      aria-label={lang === "zh" ? "重命名镜头" : "Rename shot"}
+                      onClick={() => setRenaming(open)}
+                    ><Pencil size={15} /></button>}
                     <Badge variant="primary">
                       {tr(`status.${open.production_status}`)}
                     </Badge>
-                  </span>
-                  <div className="ml-auto flex shrink-0 items-center justify-end gap-1">
+                  </div>
+                  <div className="shot-heading-controls">
                     <button
                       className="studio-icon-button disabled:opacity-30"
                       aria-label={
@@ -700,21 +707,7 @@ function ShotsWorkspace() {
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                </div>
-
-                <div className="shot-title-row">
-                  <h2>
-                    {open.title ||
-                      (lang === "zh" ? "未命名镜头" : "Untitled shot")}
-                  </h2>
-                  {canEdit && <button
-                    className="studio-icon-button"
-                    aria-label={lang === "zh" ? "重命名镜头" : "Rename shot"}
-                    onClick={() => setRenaming(open)}
-                  >
-                    <Pencil size={15} />
-                  </button>}
-                </div>
+                </header>
                 <p className="shot-context-path">
                   {[currentScript?.title || open.novel_title, open.scene_title]
                     .filter(Boolean)
@@ -833,7 +826,14 @@ function ShotsWorkspace() {
                       projectId={projectId!}
                       targetType="shot"
                       targetId={open.id}
-                      onChooseReferences={() => changeTab("refs")}
+                      shot={open}
+                      onChooseReferences={section => {
+                        const next = new URLSearchParams(search);
+                        next.set("workspace", mtab);
+                        next.set("tab", "refs");
+                        next.set("ref", section);
+                        setSearch(next, { replace: true });
+                      }}
                     />
                   )}
                   {mtab === "review" && (

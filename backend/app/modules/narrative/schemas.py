@@ -177,6 +177,52 @@ class DecomposeOut(BaseModel):
 class ApplyScenesIn(BaseModel):
     chapter_id: uuid.UUID | None = None
     scenes: list[SceneSuggestionOut]
+    expected_plan: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class SceneSaveEffect(BaseModel):
+    suggestion_index: int
+    scene_id: uuid.UUID | None
+    effect: Literal["create", "fill", "keep", "unchanged", "unfinished"]
+    shots_added: int
+    shots_kept: int
+
+
+class SceneSavePreview(BaseModel):
+    revision: str
+    new_scenes: int
+    new_scene_shots: int
+    empty_scenes: int
+    fill_shots: int
+    populated_scenes: int
+    kept_shots: int
+    unfinished_scenes: int
+    rows: list[SceneSaveEffect]
+
+
+class ScriptStatsOut(BaseModel):
+    scenes: int
+    shots: int
+    assets: dict[str, int]
+
+
+class ProductionSceneOut(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    ordinal: int
+    shots: int
+
+
+class ProductionAssetOut(BaseModel):
+    id: uuid.UUID
+    type: str
+    name: str
+    scene_ids: list[uuid.UUID]
+
+
+class ScriptProductionOut(BaseModel):
+    scenes: list[ProductionSceneOut]
+    assets: list[ProductionAssetOut]
 
 
 class ConfirmScriptSource(BaseModel):

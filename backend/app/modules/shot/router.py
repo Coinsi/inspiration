@@ -13,9 +13,9 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["shot"])
 EDIT = require_action("shot.edit")
 
 
-@router.get("/scenes/{scene_id}/shots", response_model=list[schemas.ShotOut])
+@router.get("/scenes/{scene_id}/shots", response_model=list[schemas.StoryboardShot])
 def list_shots(scene_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
-    return service.list_shots(db, ctx.project.id, scene_id)
+    return service.storyboard_shots(db, ctx.project.id, scene_id)
 
 
 @router.post("/scenes/{scene_id}/shots", response_model=schemas.ShotOut)
@@ -147,3 +147,13 @@ def save_scene_visuals(
 @router.get("/shots/{shot_id}/compose-prompt", response_model=schemas.ComposeOut)
 def compose_prompt(shot_id: uuid.UUID, media_type: str = "image", ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
     return service.compose_prompt(db, ctx.project.id, shot_id, media_type)
+
+
+@router.get("/shots/{shot_id}/production-references", response_model=list[schemas.ProductionReference])
+def production_references(
+    shot_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context),
+    db: Session = Depends(get_db, scope="function"),
+):
+    from app.modules.shot.inputs import resolved
+
+    return resolved(db, service.get(db, ctx.project.id, shot_id), preview=True)

@@ -4,6 +4,7 @@ import {
   NarrativeCoverEditor,
 } from "@/components/NarrativeCover";
 import { SearchField } from "@/components/ui/search-field";
+import { SceneSaveReview } from "@/components/SceneSaveReview";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -21,7 +22,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -30,16 +31,21 @@ import {
 } from "react-router-dom";
 import "./story.css";
 import "./writing.css";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { scriptFromChapterPath, useRememberCreativeLocation } from "@/lib/creative-navigation";
+import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
 import { cn } from "@/lib/utils";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useElapsedSeconds } from "@/lib/useElapsedSeconds";
 import { useBackgroundTasks } from "@/components/BackgroundTasks";
-import { refreshAppliedScenes, sceneAdoptionMessage } from "@/lib/scene-adoption";
+import {
+  refreshAppliedScenes, sceneAdoptionMessage, sceneSaveEffectLabel,
+  unfinishedSceneCount, useSceneSavePreview,
+} from "@/lib/scene-adoption";
 import {
   api,
   apiUpload,
@@ -55,8 +61,23 @@ export default function Narrative() {
   const { projectId } = useParams();
   return <NarrativeWorkspace key={projectId} />;
 }
+
+function legacyChapter(projectId: string, novelId: string, userId: string) {
+  try {
+    const owner = localStorage.getItem(`nar.legacyOwner.${projectId}`);
+    if (owner && owner !== userId) return null;
+    const perNovel = JSON.parse(localStorage.getItem(`nar.chapter.${projectId}.${novelId}`) ?? "null");
+    if (typeof perNovel === "string") return perNovel;
+    const previousNovel = JSON.parse(localStorage.getItem(`nar.novel.${projectId}`) ?? "null");
+    const previousChapter = JSON.parse(localStorage.getItem(`nar.chapter.${projectId}`) ?? "null");
+    return previousNovel === novelId && typeof previousChapter === "string" ? previousChapter : null;
+  } catch { return null; }
+}
+
 function NarrativeWorkspace() {
   const { projectId } = useParams();
+  const { me } = useAuth();
+  const userId = me?.user.id;
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -88,28 +109,15 @@ function NarrativeWorkspace() {
     });
   };
   const [novelQuery, setNovelQuery] = useState("");
-  // Preserve the previous reader's position when moving to per-novel bookmarks.
-  const [legacyReading] = useState(() => {
-    try {
-      return {
-        novel: JSON.parse(
-          localStorage.getItem(`nar.novel.${projectId}`) || "null",
-        ),
-        chapter: JSON.parse(
-          localStorage.getItem(`nar.chapter.${projectId}`) || "null",
-        ),
-      };
-    } catch {
-      return { novel: null, chapter: null };
-    }
-  });
-  const [chapterId, setChapterId] = usePersistentState<string | null>(
-    `nar.chapter.${projectId}.${novelId ?? "library"}`,
-    legacyReading.novel === novelId && typeof legacyReading.chapter === "string"
-      ? legacyReading.chapter
-      : null,
+  const oldBookmark = useMemo(
+    () => projectId && novelId && userId ? legacyChapter(projectId, novelId, userId) : null,
+    [projectId, novelId, userId],
   );
-  const [dec, setDec] = useState<DecomposeResult | null>(null);
+  const [bookmarkedChapter, bookmarkChapter] = usePersistentState<string | null>(
+    `nar.reader.chapter.${userId}.${projectId}.${novelId ?? "library"}`,
+    oldBookmark,
+  );
+  const [suggestions, setSuggestions] = useState<{ taskId: string; chapterId: string; result: DecomposeResult } | null>(null);
   const [scriptId, setScriptId] = useState("");
   const [showTrash, setShowTrash] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -154,22 +162,46 @@ function NarrativeWorkspace() {
     queryFn: () => api.get<NovelDirectory>(`${base}/novels/${novelId}/directory`),
     enabled: !!novelId,
   });
+  const requestedChapter = params.get("chapter");
+  const chapters = detail?.id === novelId && !detailError ? detail.chapters : undefined;
+  const chapterIndex = useMemo(() => {
+    if (!chapters?.length) return -1;
+    if (requestedChapter) return chapters.findIndex((item) => item.id === requestedChapter);
+    const bookmarked = chapters.findIndex((item) => item.id === bookmarkedChapter);
+    return bookmarked === -1 ? 0 : bookmarked;
+  }, [chapters, requestedChapter, bookmarkedChapter]);
+  const chapterId = chapters?.[chapterIndex]?.id ?? null;
+  const chapterQueryResult = useQuery({
+    queryKey: ["chapter-content", projectId, chapterId],
+    queryFn: () => api.get<Chapter>(`${base}/chapters/${chapterId}`),
+    enabled: !!chapterId,
+    staleTime: 60_000,
+  });
+  const chapter = chapterQueryResult.isSuccess && chapterQueryResult.data.id === chapterId ? chapterQueryResult.data : null;
+  const { task, dismiss } = useBackgroundTasks();
+  const chapterTask = task?.kind === "decompose" && task.projectId === projectId && task.chapterId === chapter?.id ? task : null;
+  const decRunning = chapterTask?.status === "running";
+  const dec = suggestions && suggestions.chapterId === chapter?.id &&
+    (!chapterTask || (chapterTask.id === suggestions.taskId && chapterTask.status === "done"))
+    ? suggestions.result : null;
+  const reviewReady = !!(scriptId && chapter && dec?.scenes.length);
+  const preview = useSceneSavePreview({
+    projectId, scriptId, chapterId, scenes: dec?.scenes, enabled: reviewReady,
+  });
+  const effects = reviewReady && preview.isSuccess && !preview.isFetching ? preview.data.rows : undefined;
   const { data: scripts } = useQuery({
     queryKey: ["scripts", projectId],
     queryFn: () => api.get<Script[]>(`${base}/scripts`),
     enabled: !!dec,
   });
+  useRememberCreativeLocation(projectId, chapter && novelId ? {
+    kind: "chapter", id: chapter.id, novelId, title: chapter.title || tr("nar.chapterN").replace("{n}", String(chapter.ordinal)),
+  } : null);
+  useWorkspaceScroll(`reader.${userId}.${projectId}.${novelId}.${chapterId}`, !!userId && !!chapter, readingRef);
 
-  // Keep navigation lightweight; fetch only the selected chapter's body.
-  const chapterQueryResult = useQuery({
-    queryKey: ["chapter-content", projectId, chapterId],
-    queryFn: () => api.get<Chapter>(`${base}/chapters/${chapterId}`),
-    enabled: !!chapterId && !!detail?.chapters.some((item) => item.id === chapterId),
-    staleTime: 60_000,
-  });
-  const chapter = !detailError ? chapterQueryResult.data ?? null : null;
-  const chapterIndex =
-    detail?.chapters.findIndex((c) => c.id === chapterId) ?? -1;
+  const openChapterScript = (id: string) => {
+    if (projectId && novelId && chapter) navigate(scriptFromChapterPath(projectId, id, novelId, chapter));
+  };
   const visibleChapters =
     detail?.chapters.filter((ch) => {
       const q = chapterQuery.trim().toLowerCase();
@@ -180,36 +212,31 @@ function NarrativeWorkspace() {
       );
     }) ?? [];
   const selectChapter = (id: string) => {
-    setChapterId(id);
-    setDec(null);
+    if (requestedChapter !== id) setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set("chapter", id);
+      return next;
+    });
+    setSuggestions(null);
     setDirectoryOpen(false);
   };
   useEffect(() => {
-    const requested = params.get("chapter");
-    if (detail && !detailError && requested) {
-      if (detail.chapters.some(c => c.id === requested)) setChapterId(requested);
-      setParams(previous => {
-        const next = new URLSearchParams(previous);
-        next.delete("chapter");
-        return next;
-      }, { replace: true });
-      return;
+    if (!chapter || !userId) return;
+    bookmarkChapter(chapter.id);
+    if (oldBookmark === chapter.id) {
+      try { localStorage.setItem(`nar.legacyOwner.${projectId}`, userId); } catch { /* Optional preference. */ }
     }
-    if (
-      detail &&
-      !detailError &&
-      !detail.chapters.some((c) => c.id === chapterId)
-    )
-      setChapterId(detail.chapters[0]?.id ?? null);
-  }, [detail, detailError, chapterId, setChapterId, params, setParams]);
-  useEffect(() => {
-    readingRef.current?.scrollTo({ top: 0 });
-  }, [chapter?.id]);
+    if (requestedChapter !== chapter.id) setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set("chapter", chapter.id);
+      return next;
+    }, { replace: true });
+  }, [chapter, userId, oldBookmark, projectId, requestedChapter, bookmarkChapter, setParams]);
 
   useEffect(() => {
     setChapterQuery("");
     setDirectoryOpen(false);
-    setDec(null);
+    setSuggestions(null);
   }, [novelId]);
   const libraryNovels = (showTrash ? trashNovels : novels) ?? [];
   const visibleNovels = libraryNovels.filter((n) =>
@@ -226,10 +253,9 @@ function NarrativeWorkspace() {
     },
     onSuccess: (n) => {
       setNovelId(n.id);
-      setChapterId(null);
       setChapterQuery("");
       setShowTrash(false);
-      setDec(null);
+      setSuggestions(null);
       toast.push(tr("nar.novelImported"), "success");
       void qc.invalidateQueries({ queryKey: ["novels", projectId] });
     },
@@ -240,8 +266,7 @@ function NarrativeWorkspace() {
     onSuccess: (_d, id) => {
       if (novelId === id) {
         setNovelId(null);
-        setChapterId(null);
-        setDec(null);
+        setSuggestions(null);
       }
       toast.push(tr("nar.novelDeleted"), "success");
       void qc.invalidateQueries({ queryKey: ["novels", projectId] });
@@ -280,23 +305,18 @@ function NarrativeWorkspace() {
     onError: (e) => toast.push((e as Error).message, "error"),
   });
   // AI 拆解走全局后台任务:切菜单也有角标,完成回来能显示建议(按钮已隐藏,保留对历史任务的展示)
-  const { task, dismiss } = useBackgroundTasks();
-  const decRunning =
-    task?.kind === "decompose" &&
-    task.status === "running" &&
-    task.chapterId === chapter?.id;
   const decSec = useElapsedSeconds(decRunning);
   useEffect(() => {
     if (
       task?.kind === "decompose" &&
+      task.projectId === projectId &&
       task.status === "done" &&
-      task.chapterId === chapter?.id &&
-      task.result &&
-      task.result !== dec
+      chapter && task.chapterId === chapter.id && task.result &&
+      (task.id !== suggestions?.taskId || task.result !== suggestions.result)
     ) {
-      setDec(task.result);
+      setSuggestions({ taskId: task.id, chapterId: chapter.id, result: task.result });
     }
-  }, [task, chapter?.id, dec]);
+  }, [task, chapter, projectId, suggestions]);
   const createScript = useMutation({
     mutationFn: (title: string) =>
       api.post<Script>(`${base}/scripts`, { title }),
@@ -344,16 +364,17 @@ function NarrativeWorkspace() {
     },
   });
   const applyScenes = useMutation({
-    mutationFn: (target: { scriptId: string; chapterId: string | null; scenes: DecomposeResult["scenes"] }) =>
+    mutationFn: (target: { scriptId: string; chapterId: string | null; scenes: DecomposeResult["scenes"]; expectedPlan: string }) =>
       api.post<AppliedScene[]>(`${base}/scripts/${target.scriptId}/apply-scenes`, {
         chapter_id: target.chapterId,
         scenes: target.scenes,
+        expected_plan: target.expectedPlan,
       }),
     onSuccess: (scenes, target) => {
-      const failed = target.scenes.filter(scene => scene.error).length;
+      const failed = unfinishedSceneCount(target.scenes);
       if (!failed && scriptId === target.scriptId && chapterId === target.chapterId) {
-        dismiss();
-        setDec(null);
+        if (task?.id === suggestions?.taskId) dismiss();
+        setSuggestions(null);
       }
       toast.push(sceneAdoptionMessage(scenes, failed, lang), "success");
       void refreshAppliedScenes(qc, projectId!, target.scriptId);
@@ -718,7 +739,7 @@ function NarrativeWorkspace() {
                             return;
                           }
                           if (scriptTask.data?.status === "succeeded" && scriptTask.data.script_id) {
-                            navigate(`${base}/scripts/${scriptTask.data.script_id}`);
+                            openChapterScript(scriptTask.data.script_id);
                           } else genScript.mutate();
                         }}
                       >
@@ -745,7 +766,7 @@ function NarrativeWorkspace() {
                     <Button variant="ghost" onClick={() => void scriptTask.refetch()}>刷新状态</Button>
                   </p>
                 )}
-                <div ref={readingRef} className="story-reader-scroll">
+                <div key={chapter?.id ?? "loading"} ref={readingRef} className="story-reader-scroll">
                   {detailError ? (
                     <ReadError
                       error={detailError}
@@ -786,9 +807,9 @@ function NarrativeWorkspace() {
                   ) : (
                     <Empty
                       text={
-                        novelId
-                          ? tr("nar.selectChapter")
-                          : "导入小说，开始阅读与改编"
+                        requestedChapter && chapters && chapterIndex === -1
+                          ? (lang === "zh" ? "这本小说里找不到该章，请从目录选择其他章节。" : "This chapter is unavailable. Choose another chapter from the contents.")
+                          : tr("nar.selectChapter")
                       }
                       tall
                     />
@@ -844,7 +865,6 @@ function NarrativeWorkspace() {
                         </span>
                       )}
                     </span>
-                    {dec && <Badge variant="primary">{dec.strategy}</Badge>}
                   </div>
                   {!dec ? (
                     <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -871,6 +891,11 @@ function NarrativeWorkspace() {
                             className="rounded-md border border-border p-2.5"
                           >
                             <div className="text-sm font-medium">{s.title}</div>
+                            {effects?.[i] && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {sceneSaveEffectLabel(effects[i], lang)}
+                              </p>
+                            )}
                             {s.error && <p className="text-sm text-danger">{s.error}</p>}
                             {s.shots.length > 0 && (
                               <div className="mt-1.5 flex flex-wrap gap-1">
@@ -890,6 +915,7 @@ function NarrativeWorkspace() {
                       <div className="shrink-0 space-y-2 border-t border-border p-4">
                         <div className="flex gap-2">
                           <StudioSelect
+                            aria-label={tr("nar.selectScript")}
                             className="h-9 flex-1 rounded-md border border-border bg-bg px-2 text-sm"
                             value={scriptId}
                             onValueChange={(selectedValue) =>
@@ -920,30 +946,19 @@ function NarrativeWorkspace() {
                               variant="outline"
                               title={tr("nar.openEditor")}
                               onClick={() =>
-                                navigate(`${base}/scripts/${scriptId}`)
+                                openChapterScript(scriptId)
                               }
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
                           )}
                         </div>
-                        <Button
-                          className="w-full"
-                          disabled={!scriptId || applyScenes.isPending || !dec.scenes.some(s => !s.error)}
-                          onClick={async () => {
-                            if (
-                              await confirm({
-                                title: tr("nar.applyScenes"),
-                                message: tr("nar.applyConfirm"),
-                                confirmText: tr("nar.applyScenes"),
-                              })
-                            ) {
-                              applyScenes.mutate({ scriptId, chapterId, scenes: dec.scenes });
-                            }
-                          }}
-                        >
-                          {tr("nar.applyScenes")}
-                        </Button>
+                        {reviewReady && chapter && (
+                          <SceneSaveReview
+                            preview={preview} busy={applyScenes.isPending}
+                            onSave={expectedPlan => applyScenes.mutateAsync({ scriptId, chapterId: chapter.id, scenes: dec.scenes, expectedPlan })}
+                          />
+                        )}
                       </div>
                     </>
                   )}

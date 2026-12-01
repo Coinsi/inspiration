@@ -311,6 +311,48 @@ class Adopt(BaseModel):
     selected: list[int] | None = None
     matches: dict[int, uuid.UUID | None] = Field(default_factory=dict)
     fill_empty_scenes: bool = False
+    expected_plan: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+def _scene_suggestions(task):
+    output = (task.result or {}).get("output") or {}
+    return [
+        schemas.SceneSuggestionOut.model_validate({
+            **row, "breakdown_status": scene_progress.scene_state(row),
+        })
+        for row in output.get("scenes", [])
+    ]
+
+
+def _can_save_scene_task(task, suggestions):
+    if task.status in {"succeeded", "applied"}:
+        return True
+    # A worker can stop between scenes. Its completed checkpoints are already durable.
+    return task.status == "failed" and any(
+        sc.breakdown_status == "succeeded" and not sc.error for sc in suggestions
+    )
+
+
+@router.get("/{task_id}/scene-save-preview", response_model=schemas.SceneSavePreview)
+def preview_scene_save(
+    task_id: uuid.UUID,
+    ctx: ProjectContext = Depends(get_project_context),
+    db=Depends(get_db, scope="function"),
+):
+    task = db.scalar(select(CreativeToolTask).where(
+        CreativeToolTask.id == task_id, CreativeToolTask.project_id == ctx.project.id,
+        CreativeToolTask.operation == "script_decompose",
+    ))
+    if not task:
+        raise NotFound("找不到这次拆镜任务")
+    suggestions = _scene_suggestions(task)
+    if not _can_save_scene_task(task, suggestions):
+        raise Conflict("拆镜任务尚未完成")
+    if source(db, ctx, task.operation, task.target_id) != task.source_revision:
+        raise Conflict("剧本已修改，请按当前剧本重新拆镜")
+    return service.preview_scenes(
+        db, ctx, task.target_id, schemas.ApplyScenesIn(scenes=suggestions),
+    )
 
 
 @router.post("/{task_id}/apply")
@@ -335,23 +377,25 @@ def apply(
             if task.operation == "script_decompose"
             else {"applied": True}
         )
-    if task.status not in {"succeeded", "applied"} or task.operation not in {
-        "script_decompose",
-        "script_entities",
-    }:
+    if task.operation == "script_decompose":
+        suggestions = _scene_suggestions(task)
+        if not _can_save_scene_task(task, suggestions):
+            raise Conflict("任务尚不可应用")
+    elif task.operation != "script_entities" or task.status not in {"succeeded", "applied"}:
         raise Conflict("任务尚不可应用")
     if source(db, ctx, task.operation, task.target_id, lock=True) != task.source_revision:
         raise Conflict("剧本已修改，这份建议已过期，请重新生成")
-    output = task.result["output"]
     if task.operation == "script_decompose":
         scenes = service.apply_scenes(
-            db, ctx, task.target_id, schemas.ApplyScenesIn(scenes=output["scenes"])
+            db, ctx, task.target_id,
+            schemas.ApplyScenesIn(scenes=suggestions, expected_plan=data.expected_plan),
         )
-        if not any(row.get("error") for row in output["scenes"]):
+        if all(sc.breakdown_status == "succeeded" and not sc.error for sc in suggestions):
             task.status = "applied"
         return {"applied": True, "scenes": scenes}
 
     require(ctx.role, "asset.edit")
+    output = task.result["output"]
     selected = data.selected if data.selected is not None else list(range(len(output)))
     if len(set(selected)) != len(selected) or any(i < 0 or i >= len(output) for i in selected):
         raise Conflict("选择的条目无效")

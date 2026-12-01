@@ -64,36 +64,38 @@ try {
   await page.locator(".writing-script-card").first().waitFor();
   assert.equal(await page.locator(".writing-script-card").count(), 2);
   await page
-    .getByRole("textbox", { name: "搜索剧本", exact: true })
+    .getByRole("searchbox", { name: "搜索剧本", exact: true })
     .fill("夜航");
   assert.equal(await page.locator(".writing-script-card").count(), 1);
   await page
-    .getByRole("textbox", { name: "搜索剧本", exact: true })
+    .getByRole("searchbox", { name: "搜索剧本", exact: true })
     .fill("不存在的名字");
   await page.getByText("没有找到匹配的剧本").waitFor();
   await page.getByRole("button", { name: "清除搜索", exact: true }).click();
-  await page.getByLabel("剧本排序").selectOption("title");
+  await page.getByRole("button", { name: "剧本排序" }).click();
+  await page.getByRole("option", { name: "按名称", exact: true }).click();
   await page.screenshot({
     path: `${out}/library-dark.png`,
     animations: "disabled",
   });
-  await page.getByRole("link", { name: /夜航.*打开剧本/ }).click();
-  const outline = page.getByRole("navigation", { name: "剧本场景大纲" });
+  await page.getByRole("link", { name: /夜航 · 第一次抵达/ }).click();
+  const outline = page.getByRole("navigation", { name: "剧本场次大纲" });
   await outline.waitFor();
   await page
-    .getByRole("textbox", { name: "搜索场景", exact: true })
+    .getByRole("searchbox", { name: "搜索场次", exact: true })
     .fill("驾驶室");
-  assert.equal(await outline.getByRole("button").count(), 1);
-  await outline.getByRole("button").click();
+  const visibleScenes = outline.locator(".writing-outline-item");
+  assert.equal(await visibleScenes.count(), 1);
+  await visibleScenes.click();
   assert.equal(
     await page.evaluate(() => document.activeElement.value),
     "内景 驾驶室 黎明",
   );
   assert.equal(
-    await outline.getByRole("button").getAttribute("aria-current"),
+    await visibleScenes.getAttribute("aria-current"),
     "location",
   );
-  await page.getByRole("textbox", { name: "搜索场景", exact: true }).fill("");
+  await page.getByRole("searchbox", { name: "搜索场次", exact: true }).fill("");
   await page
     .locator(".writing-paper-scroll")
     .evaluate((el) => (el.scrollTop = 0));
@@ -102,6 +104,9 @@ try {
     animations: "disabled",
   });
   const assistantInput = page.locator(".writing-assistant textarea");
+  if (!(await assistantInput.isVisible())) {
+    await page.getByRole("button", { name: "创作助手", exact: true }).click();
+  }
   await assistantInput.fill("待发送的创作想法");
   await page.getByRole("button", { name: "专注写作", exact: true }).click();
   assert.equal(await page.locator(".writing-assistant").isVisible(), false);
@@ -184,11 +189,14 @@ try {
   await page.getByRole("button", { name: "重新读取剧本", exact: true }).click();
   await page.locator(".writing-script-card").first().waitFor();
   // Delete via keyboard; opening the delete action must not navigate into the card.
-  const deleteButton = page.getByRole("button", {
-    name: `删除剧本：${second.title}`,
+  const moreButton = page.getByRole("button", {
+    name: `更多操作：${second.title}`,
     exact: true,
   });
-  await deleteButton.focus();
+  await moreButton.focus();
+  await page.keyboard.press("Enter");
+  const deleteItem = page.getByRole("menuitem", { name: "删除剧本", exact: true });
+  await deleteItem.focus();
   await page.keyboard.press("Enter");
   await page
     .getByRole("alertdialog")

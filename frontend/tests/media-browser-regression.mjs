@@ -50,6 +50,8 @@ const shots = [1, 2].map((n) => ({
   ordinal: n,
   production_status: n === 1 ? "approved" : "draft",
   selected_generation_id: null,
+  selected_media: null,
+  cast: n === 1 ? [{ asset_id: "a", name: "温岚", removed: false }] : [],
   storyboard: { duration_sec: 3, shot_size: "medium", dialogue: "再见" },
 }));
 async function scenario(name, run, { role = "admin", catalog = assets, allowCreate = false } = {}) {
@@ -511,12 +513,20 @@ try {
       .waitFor();
   });
   await scenario(
-    "storyboard scoped gallery, editor and mobile",
+    "storyboard reading, arriving frames, picture board, editor and mobile",
     async ({ page, requests, writes }) => {
       await page.goto(`${base}/projects/p/storyboard`);
-      await page
-        .getByRole("button", { name: "快速预览 镜头 1", exact: true })
-        .waitFor();
+      const list = page.getByRole("list", { name: "镜头清单" });
+      await list.waitFor();
+      await list.getByText("温岚", { exact: false }).waitFor();
+      await page.route("**/projects/p/scenes/s/shots", route => route.fulfill({ json: [
+        { ...shots[0], selected_generation_id: "g1", selected_media: { type: "image", blob_hash: "h1" } },
+        shots[1],
+      ] }));
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await list.locator("img").waitFor();
+      assert.equal(await page.getByRole("tab", { name: "清单", exact: true }).getAttribute("aria-selected"), "true");
+      assert.ok(!requests.some(path => path.includes("generations?target_type=shot")));
       assert.ok(
         !requests.some(
           (p) =>
@@ -525,6 +535,7 @@ try {
             p.includes("removed-chapter"),
         ),
       );
+      await page.getByRole("tab", { name: "画板", exact: true }).click();
       await page
         .getByRole("button", { name: "快速预览 镜头 1", exact: true })
         .first()
@@ -533,7 +544,7 @@ try {
       await page.keyboard.press("Escape");
       await page.getByRole("tab", { name: "编辑", exact: true }).click();
       await page.getByLabel("镜头标题").first().waitFor();
-      await page.getByRole("tab", { name: "浏览", exact: true }).click();
+      await page.getByRole("tab", { name: "清单", exact: true }).click();
       await page.setViewportSize({ width: 390, height: 844 });
       assert.ok(
         await page.evaluate(
@@ -547,6 +558,17 @@ try {
       assert.deepEqual(writes, []);
     },
   );
+  await scenario("read-only storyboard members can use both reading views", async ({ page, writes }) => {
+    await page.goto(`${base}/projects/p/storyboard`);
+    await page.getByRole("list", { name: "镜头清单" }).waitFor();
+    await page.getByRole("tab", { name: "画板" }).click();
+    await page.getByRole("button", { name: "快速预览 镜头 1" }).click();
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("tab", { name: "编辑", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "新建镜头", exact: true }).count(), 0);
+    assert.deepEqual(writes, []);
+  }, { role: "viewer" });
   await scenario(
     "visual optimizer, explicit adoption and version comparison",
     async ({ page, writes }) => {

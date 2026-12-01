@@ -5,7 +5,7 @@ export async function toggleAccountTheme(page) {
   );
   await page.getByRole("button", { name: "用户菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: "外观与语言", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "账户与偏好", exact: true });
+  const dialog = page.getByRole("dialog", { name: "个人设置", exact: true });
   await dialog
     .getByRole("button", { name: light ? "深色" : "浅色", exact: true })
     .click();

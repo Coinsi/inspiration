@@ -24,7 +24,7 @@ import {
 } from "@/lib/timeline-edit";
 import { timelineSources } from "@/lib/timeline-sources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowDown, ArrowUp, Download, Film, PanelRight, Plus,
   Redo2, Save, Trash2, Undo2, X, Scissors, MessagesSquare, Check, CloudUpload, MoveHorizontal, Space,
@@ -51,6 +51,7 @@ import { ZoomableImage } from "@/components/ImageViewer";
 import { JobStatus } from "@/components/JobStatus";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/lib/i18n";
+import { useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useConfirm } from "@/components/ui/confirm";
 import { navigateTabs } from "@/lib/tab-navigation";
@@ -71,6 +72,8 @@ export function TimelineStudio({
   headerAction?: ReactNode;
 }) {
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
+  const [engagedId, setEngagedId] = useState<string | null>(null);
   const { lang } = useI18n();
   const zh = lang === "zh";
   const [unprotected, setUnprotected] = useState(false);
@@ -88,9 +91,9 @@ export function TimelineStudio({
           next.set("timeline", id);
           return next;
         },
-        { replace: true },
+        { replace: true, state: { ...location.state, automaticTimeline: id } },
       );
-  }, [id, requested, setSearch]);
+  }, [id, requested, setSearch, location.state]);
   const q = useQuery({
     queryKey: ["timeline-document", projectId, id],
     queryFn: () =>
@@ -99,8 +102,13 @@ export function TimelineStudio({
       ),
     enabled: !!id,
   });
+  const timeline = timelines.find(item => item.id === id);
+  const opened = requested === id && (location.state?.automaticTimeline !== id || engagedId === id);
+  useRememberCreativeLocation(projectId, opened && q.isSuccess && timeline
+    ? { kind: "timeline", id: timeline.id, title: timeline.name } : null);
   return (
-    <section className="timeline-studio">
+    <section className="timeline-studio"
+      onPointerDownCapture={() => setEngagedId(id)} onKeyDownCapture={() => setEngagedId(id)}>
       <div className="editing-project-bar">
         <div className="timeline-document-bar">
           <label className="text-xs text-muted-foreground">

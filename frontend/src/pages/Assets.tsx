@@ -161,7 +161,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
     onSuccess: (asset) => {
       setCreateOpen(false);
       setName("");
-      qc.setQueryData(["asset", asset.id], asset);
+      qc.setQueryData(["asset", asset.id, projectId], asset);
       navigate(assetPath(projectId, asset.id, here, "info"));
       invalidateAssetLists(qc, projectId);
       toast.push(zh ? `已创建「${asset.name}」` : `Created “${asset.name}”`, "success");
