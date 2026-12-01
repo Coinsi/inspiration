@@ -1,5 +1,5 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import ProjectContext, require_action
 from app.modules.generation import channels, presets
+from app.modules.generation.model_capabilities import guide
 
 
 class ModelBatchIn(BaseModel):
@@ -85,6 +86,24 @@ def create_router(prefix, manage):
     ):
         row = channels.save_channel(db, ctx, data, channel_id)
         return {"id": row.id}
+
+    @router.get("/{channel_id}/model-capabilities")
+    def model_capabilities(
+        channel_id: uuid.UUID,
+        ctx: Annotated[ProjectContext, Depends(MANAGE)],
+        db: Annotated[Session, Depends(get_db, scope="function")],
+        model: str = Query(min_length=1, max_length=128),
+        modality: Literal["text", "image", "video"] = "text",
+        protocol: str = Query(max_length=64),
+        sdk_provider: str = Query(default="openai", max_length=40),
+    ):
+        return guide(
+            channels.channel(db, ctx.project.id, channel_id),
+            model,
+            modality,
+            protocol,
+            sdk_provider,
+        )
 
     @router.post("/{channel_id}/discover")
     def discover(

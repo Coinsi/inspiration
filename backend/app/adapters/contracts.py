@@ -9,6 +9,7 @@ from typing import BinaryIO, Literal, Self
 from pydantic import BaseModel, Field
 
 from app.registry.base import Registry
+from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 
 # ── 共享数据结构 ──
 
@@ -19,6 +20,7 @@ class Capabilities(BaseModel):
     features: set[str] = Field(default_factory=set)  # img2img/inpaint/controlnet/reference/lora
     max_reference_images: int = 0
     max_reference_videos: int = 0
+    exclusive_frame_references: bool = False
     aspect_ratio_from_image: bool = False
     reference_unavailable_reason: str | None = None
     reference_transports: dict[str, list[Literal["multipart", "data_url", "public_url", "file_id"]]] = Field(default_factory=dict)
@@ -42,8 +44,16 @@ class ReferenceImage(BaseModel):
 
 
 def reference_error(refs: list[ReferenceImage], caps: Capabilities) -> str:
+    if len(refs) > GENERATION_REFERENCE_LIMIT:
+        return f"单次生成的参考素材合计最多 {GENERATION_REFERENCE_LIMIT} 项"
     images = [r for r in refs if r.kind == "image"]
     videos = [r for r in refs if r.kind == "video"]
+    if caps.exclusive_frame_references:
+        frames = [r.role for r in refs if r.role in ("first_frame", "last_frame")]
+        if frames and len(frames) != len(refs):
+            return "首尾帧与普通参考素材是两种生成方式，请选择其中一种"
+        if frames and (frames.count("first_frame") != 1 or frames.count("last_frame") > 1):
+            return "请添加一张首帧图片，可再加一张尾帧图片"
     if images and len(images) > caps.max_reference_images:
         return (caps.reference_unavailable_reason
                 or f"当前模型最多支持 {caps.max_reference_images} 张参考图")

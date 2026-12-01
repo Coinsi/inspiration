@@ -3,7 +3,7 @@ import { AssistantConversation } from "./AssistantConversation";
 import { useConversationStream } from "./useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
 import { referenceDetailPath, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
-import { referenceInput } from "./referenceInput";
+import { referenceInput, referenceItemLimit } from "./referenceInput";
 import { referenceProblem } from "./referenceProblem";
 import { useConversationAttachments } from "./useConversationAttachments";
 import { ComposerAttachmentTray, ConversationAddMenu, ConversationAttachmentPicker, MessageAttachments, type MessageAttachmentItem } from "./ConversationAttachments";
@@ -208,7 +208,8 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const [fileDrag, setFileDrag] = useState(false);
   const [composerCollapsed, setComposerCollapsed] = useState(false);
   const composerBodyId = useId();
-  const attachments = useConversationAttachments(projectId, scopeKey);
+  const itemLimit = referenceItemLimit(mode);
+  const attachments = useConversationAttachments(projectId, scopeKey, itemLimit);
   const [skillOpen, setSkillOpen] = useState(false);
   const [workOpen, setWorkOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -770,7 +771,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     if (params.has("reference")) {
       if (!item.reference_available) return;
       const exists = media.refs.some(ref => ref.id === item.id && ref.source_type !== "media_version");
-      if (!exists && media.refs.length + attachments.items.length >= 8) {
+      if (!exists && media.refs.length + attachments.items.length >= itemLimit) {
         setComposerNotice("参考内容已满，请移除一项再添加。");
         return;
       }
@@ -817,7 +818,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   };
   const useOutput = (output: MediaOutput, nextMode: CreationMode, selection?: MediaReferenceSelection) => {
     const exists = media.refs.some(ref => ref.id === output.id && ref.source_type !== "media_version");
-    if (!exists && media.refs.length + attachments.items.length >= 8) { setComposerNotice("参考内容已满，请移除一项再添加。"); return; }
+    if (!exists && media.refs.length + attachments.items.length >= itemLimit) { setComposerNotice("参考内容已满，请移除一项再添加。"); return; }
     rememberComposer("已添加这份参考，现有内容已保留。");
     const range = selection?.startSeconds !== undefined && selection?.endSeconds !== undefined
       ? ` ${selection.startSeconds.toFixed(2)}–${selection.endSeconds.toFixed(2)} 秒` : "";
@@ -830,7 +831,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     if (!item.id) return;
     const exists = "filename" in item ? attachments.items.some(value => value.attachment?.id === item.id) : media.refs.some(value => value.id === item.id && value.source_type === item.source_type);
     if (exists) { setComposerNotice("这份内容已在输入框中。"); focusComposer(); return; }
-    if (media.refs.length + attachments.items.length >= 8) { setComposerNotice("参考内容已满，请移除一项再添加。"); focusComposer(); return; }
+    if (media.refs.length + attachments.items.length >= itemLimit) { setComposerNotice("参考内容已满，请移除一项再添加。"); focusComposer(); return; }
     rememberComposer("已再次引用，现有输入已保留。");
     if ("filename" in item) attachments.addSaved(item, media.refs.length);
     else media.setRefs(current => [...current, { ...item, role: "reference" }]);
@@ -1570,7 +1571,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 </div>
         )}
       </div>
-      <ConversationAttachmentPicker mode={mode} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < 8 ? [...current, item] : current)} />
+      <ConversationAttachmentPicker mode={mode} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />
       {contextOpen && (
         <ConversationObjectDialog
           projectId={projectId}

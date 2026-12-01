@@ -1,6 +1,6 @@
 import { api, apiUpload } from "@/lib/api";
 import { digest, fileFingerprint, fileMediaType, type MediaType } from "@/lib/library";
-import type { ReferenceRole } from "./referenceInput";
+import { GENERATION_REFERENCE_LIMIT, type ReferenceRole } from "./referenceInput";
 
 export type ConversationAttachment = {
   id: string;
@@ -54,7 +54,7 @@ export function restoreAttachmentDrafts(raw: string | null): AttachmentDraft[] {
   try {
     const parsed = JSON.parse(raw || "[]");
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(item => item && typeof item.client_id === "string" && typeof item.filename === "string" && ["image", "video", "audio"].includes(item.kind)).slice(0, 8)
+    return parsed.filter(item => item && typeof item.client_id === "string" && typeof item.filename === "string" && ["image", "video", "audio"].includes(item.kind)).slice(0, GENERATION_REFERENCE_LIMIT)
       .map(({ preview_url: _preview, ...item }) => ({
         ...item,
         state: ["preparing", "uploading"].includes(item.state) ? "paused" : item.state,

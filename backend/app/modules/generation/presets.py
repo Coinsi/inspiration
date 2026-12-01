@@ -110,7 +110,8 @@ PRESETS["ark"]["models"].update(
             "model": "doubao-seedance-2-0-260128",
             "protocol": "ark_video",
             "modality": "video",
-            "max_reference_images": 2,
+            "max_reference_images": 9,
+            "max_reference_videos": 3,
             "max_video_seconds": 15,
             "parameters": {
                 "duration": [5, 4, 6, 8, 10, 12, 15],

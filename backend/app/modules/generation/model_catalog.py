@@ -464,12 +464,14 @@ def aggregate(db, row):
         modalities={row.modality} if row.modality != "text" else set(), strict_parameters=True
     )
     image_ratio_policies: set[bool] = set()
+    frame_policies = []
     for item in candidates:
         if not item["capabilities"]:
             continue
         c = Capabilities(**item["capabilities"])
         if c.max_reference_images:
             image_ratio_policies.add(c.aspect_ratio_from_image)
+            frame_policies.append(c.exclusive_frame_references)
         if c.reference_unavailable_reason:
             caps.reference_unavailable_reason = c.reference_unavailable_reason
         caps.features |= c.features
@@ -487,6 +489,7 @@ def aggregate(db, row):
         caps.reference_unavailable_reason = None
     # A fixed ratio must still be routable when another image-capable channel accepts it.
     caps.aspect_ratio_from_image = image_ratio_policies == {True}
+    caps.exclusive_frame_references = bool(frame_policies) and all(frame_policies)
     return caps
 
 

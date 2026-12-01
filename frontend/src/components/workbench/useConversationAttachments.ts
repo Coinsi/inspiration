@@ -4,9 +4,9 @@ import {
   persistedAttachmentDrafts, restoreAttachmentDrafts, uploadConversationAttachment,
   validateAttachmentFile, type AttachmentDraft, type ConversationAttachment,
 } from "./attachmentUpload";
-import type { ReferenceRole } from "./referenceInput";
+import { CHAT_ATTACHMENT_LIMIT, type ReferenceRole } from "./referenceInput";
 
-export function useConversationAttachments(projectId: string, scopeKey: string) {
+export function useConversationAttachments(projectId: string, scopeKey: string, maxItems = CHAT_ATTACHMENT_LIMIT) {
   const key = `${scopeKey}.attachments`;
   const read = (scope: string) => { try { return restoreAttachmentDrafts(localStorage.getItem(scope)); } catch { return []; } };
   const [stored, setStored] = useState(() => ({ key, items: read(key) }));
@@ -105,9 +105,9 @@ export function useConversationAttachments(projectId: string, scopeKey: string) 
     setError("");
     const drafts: { item: AttachmentDraft; file: File }[] = [];
     const errors: string[] = [];
-    const capacity = Math.max(0, 8 - latest.current.items.length - occupied);
+    const capacity = Math.max(0, maxItems - latest.current.items.length - occupied);
     Array.from(selected).forEach(file => {
-      if (drafts.length >= capacity) { errors.push("每次最多添加 8 项内容。"); return; }
+      if (drafts.length >= capacity) { errors.push(`本次最多添加 ${maxItems} 项内容。`); return; }
       try {
         const kind = validateAttachmentFile(file);
         const id = crypto.randomUUID();
@@ -122,7 +122,7 @@ export function useConversationAttachments(projectId: string, scopeKey: string) 
   };
   const addSaved = (attachment: ConversationAttachment, occupied = 0) => {
     if (latest.current.items.some(item => item.attachment?.id === attachment.id)) return;
-    if (latest.current.items.length + occupied >= 8) { setError("每次最多添加 8 项内容。"); return; }
+    if (latest.current.items.length + occupied >= maxItems) { setError(`本次最多添加 ${maxItems} 项内容。`); return; }
     write(key, list => [...list, { client_id: crypto.randomUUID(), filename: attachment.filename, kind: attachment.kind, size_bytes: attachment.size_bytes, role: attachment.role || "reference", state: "ready", attachment }]);
   };
   const remove = (draft: AttachmentDraft) => {

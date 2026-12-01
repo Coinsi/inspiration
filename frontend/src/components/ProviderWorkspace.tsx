@@ -1,5 +1,6 @@
 import { ProviderMediaTest } from "./ProviderMediaTest";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ModelCapabilitySummary, useModelGuide } from "./ModelCapabilitySummary";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,6 +70,20 @@ type WorkspaceProps = {
   | { personal: true; projectId?: string }
 );
 
+export function useProviderTemplates(platform: boolean) {
+  return useQuery({
+    queryKey: ["provider-templates", platform],
+    queryFn: () => api.get<ProviderTemplate[]>(
+      platform ? "/admin/model-provider-templates" : "/model-provider-templates",
+    ),
+  });
+}
+
+export function findChannelTemplate(channel: Channel, templates: ProviderTemplate[]) {
+  return templates.find(t => t.id === channel.provider_template_id) ??
+    templates.find(t => t.endpoint && t.endpoint.replace(/\/$/, "") === channel.endpoint.replace(/\/$/, ""));
+}
+
 export function ProviderWorkspace({
   projectId = "",
   personal = false,
@@ -124,15 +139,7 @@ export function ProviderWorkspace({
     queryFn: () => api.get<Catalog>(base),
     enabled: !personal || !!me,
   });
-  const templates = useQuery({
-    queryKey: ["provider-templates", platform],
-    queryFn: () =>
-      api.get<ProviderTemplate[]>(
-        platform
-          ? "/admin/model-provider-templates"
-          : "/model-provider-templates",
-      ),
-  });
+  const templates = useProviderTemplates(platform);
   const refresh = async () => {
     await Promise.all(
       (personal
@@ -150,16 +157,7 @@ export function ProviderWorkspace({
   const directory = templates.data || [];
   const matches = (name: string) =>
     name.toLowerCase().includes(search.toLowerCase());
-  function channelTemplate(channel: Channel) {
-    return (
-      directory.find((t) => t.id === channel.provider_template_id) ??
-      directory.find(
-        (t) =>
-          !!t.endpoint &&
-          t.endpoint.replace(/\/$/, "") === channel.endpoint.replace(/\/$/, ""),
-      )
-    );
-  }
+  const channelTemplate = (channel: Channel) => findChannelTemplate(channel, directory);
 
   const supportsPurpose = (channel: Channel) =>
     channel.models.some((model) => model.modality === purpose) ||
@@ -502,6 +500,11 @@ function ProviderConnection({
   );
   const selectedSuggestion = suggested.find((m) => m.model === code.trim());
   const selectedDirectoryModel = codes?.find((model) => model.id === code.trim());
+  const qc = useQueryClient();
+  const selectedModel = matchingConfigured[0];
+  const guide = useModelGuide(base, dirty ? undefined : channel, code, purpose,
+    selectedModel?.protocol || connectionProtocol(endpoint, purpose, code, defaults?.protocol),
+    selectedModel?.sdk_provider || defaults?.sdk_provider);
   const documentedCount = codes?.filter((model) => model.source === "documentation").length ?? 0;
   const save = useMutation({
     mutationFn: () =>
@@ -555,6 +558,7 @@ function ProviderConnection({
       setNotice("");
     },
     onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["model-capabilities", base, channel?.id] });
       const matching = directoryEntries(r).filter(
         (m) => !m.outputs?.length || m.outputs.includes(purpose),
       );
@@ -735,9 +739,13 @@ function ProviderConnection({
             {selectedSuggestion?.lifecycle_note && (
               <small>{selectedSuggestion.lifecycle_note}</small>
             )}
-            {selectedDirectoryModel?.note && (
+            {selectedDirectoryModel?.note && selectedDirectoryModel.note !== guide.data?.usage_note && (
               <small>{selectedDirectoryModel.note}</small>
             )}
+            {channel && !dirty && code.trim() && <ModelCapabilitySummary query={guide} modality={purpose}
+              configured={selectedModel && { images: purpose === "text" ? selectedModel.input_capabilities?.max_images ?? 0 :
+                selectedModel.max_reference_images, videos: selectedModel.max_reference_videos ?? 0,
+                audioClips: purpose === "text" ? selectedModel.input_capabilities?.max_audio_clips : 0 }} />}
             {selectedOtherPurpose && (
               <small role="status">
                 此型号属于「{selectedOtherPurpose}」。
@@ -791,6 +799,8 @@ function ProviderConnection({
         <div className="provider-test-column">
           {purpose !== "text" && (
             <ProviderMediaTest
+              base={base}
+              channel={channel}
               projectId={projectId}
               personal={personal}
               purpose={purpose}

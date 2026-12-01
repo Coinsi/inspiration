@@ -20,9 +20,13 @@ export const textInputCapabilities: ModelInputCapabilities = {
 export function ModelInputCapabilitiesFields({
   value,
   onChange,
+  allowedInputs,
+  maxImages = 16,
 }: {
   value: ModelInputCapabilities;
   onChange: (value: ModelInputCapabilities) => void;
+  allowedInputs?: string[];
+  maxImages?: number;
 }) {
   const image = value.modalities.includes("image");
   const audio = value.modalities.includes("audio");
@@ -34,7 +38,7 @@ export function ModelInputCapabilitiesFields({
       ...value,
       modalities,
       ...(kind === "image"
-        ? { max_images: checked ? 4 : 0 }
+        ? { max_images: checked ? Math.min(1, maxImages) : 0 }
         : {
             max_audio_clips: checked ? 1 : 0,
             max_audio_seconds: checked ? 15 : 0,
@@ -50,6 +54,7 @@ export function ModelInputCapabilitiesFields({
         <input
           type="checkbox"
           checked={image}
+          disabled={!image && (maxImages === 0 || (allowedInputs && !allowedInputs.includes("image")))}
           onChange={(event) => toggle("image", event.target.checked)}
         />
         可以理解图片与视频抽帧
@@ -58,6 +63,7 @@ export function ModelInputCapabilitiesFields({
         <input
           type="checkbox"
           checked={audio}
+          disabled={!audio && allowedInputs && !allowedInputs.includes("audio")}
           onChange={(event) => toggle("audio", event.target.checked)}
         />
         可以理解音频片段（WAV）
@@ -71,7 +77,7 @@ export function ModelInputCapabilitiesFields({
                 type="number"
                 required
                 min={1}
-                max={16}
+                max={maxImages}
                 value={value.max_images}
                 onChange={(event) =>
                   onChange({ ...value, max_images: Number(event.target.value) })

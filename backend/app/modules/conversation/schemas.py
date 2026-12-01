@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.generation.workbench import Reference
+from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.skill.schemas import SkillUse
 from app.modules.tools.contracts import Target
 
@@ -39,7 +40,7 @@ class MediaRequest(BaseModel):
     provider: str = Field(min_length=1, max_length=120)
     request_type: Literal["image", "video"]
     provider_params: dict[str, str | int | float | bool] = Field(default_factory=dict)
-    references: list[Reference] = Field(default_factory=list, max_length=8)
+    references: list[Reference] = Field(default_factory=list, max_length=GENERATION_REFERENCE_LIMIT)
 
 
 class AttachmentInput(BaseModel):
@@ -78,8 +79,10 @@ class Send(BaseModel):
     skills: list[SkillUse] = Field(default_factory=list, max_length=3)
     media: MediaRequest | None = None
     production: ProductionControl | None = None
-    attachments: list[AttachmentInput] = Field(default_factory=list, max_length=8)
-    references: list[Reference] = Field(default_factory=list, max_length=8)
+    attachments: list[AttachmentInput] = Field(
+        default_factory=list, max_length=GENERATION_REFERENCE_LIMIT
+    )
+    references: list[Reference] = Field(default_factory=list, max_length=CHAT_ATTACHMENT_LIMIT)
     cut_selection: CutSelection | None = None
 
     @model_validator(mode="after")
@@ -88,8 +91,10 @@ class Send(BaseModel):
             if self.media or self.production or not (self.attachments or self.references):
                 raise ValueError("请填写消息或添加要讨论的附件；生成时请描述创作要求")
             self.content = "请查看这些附件，概括内容并告诉我可以怎样继续使用。"
-        if len(self.attachments) + len(self.references) > 8:
-            raise ValueError("每条消息最多添加 8 项参考内容")
+        limit = GENERATION_REFERENCE_LIMIT if self.media else CHAT_ATTACHMENT_LIMIT
+        references = self.media.references if self.media else self.references
+        if len(self.attachments) + len(references) > limit:
+            raise ValueError(f"本次最多添加 {limit} 项参考内容")
         if len({a.attachment_id for a in self.attachments}) != len(self.attachments):
             raise ValueError("同一附件不能重复添加")
         if self.media and self.references:

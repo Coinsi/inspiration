@@ -16,10 +16,14 @@ import { ACTIVE_JOBS, JOB_LABEL } from "@/lib/task-center";
 import { useAuth } from "@/lib/auth";
 import { Button } from "./ui/button";
 import { SelectField } from "./ui/select-field";
-import type { Model } from "./ModelChannels";
+import type { Model, Channel } from "./ModelChannels";
+import { type ModelGuide, useModelGuide } from "./ModelCapabilitySummary";
 import { useConversationAttachments } from "./workbench/useConversationAttachments";
+import { GENERATION_REFERENCE_LIMIT } from "./workbench/referenceInput";
 
 type Props = {
+  base: string;
+  channel?: Channel;
   projectId?: string;
   personal?: boolean;
   models: Model[];
@@ -28,6 +32,7 @@ type Props = {
 };
 
 export function ProviderMediaTest({
+  base, channel,
   projectId,
   personal = false,
   models,
@@ -54,6 +59,8 @@ export function ProviderMediaTest({
     ? availableProjects.find((p) => p.id === chosenProject)?.id
     : projectId;
   const model = models.find((m) => m.id === chosenModel) ?? models[0];
+  const { data: guide } = useModelGuide(base, channel, model?.model ?? "", purpose,
+    model?.protocol ?? "", model?.sdk_provider);
   return (
     <section className="provider-models provider-lab">
       <h3 className="provider-panel-title">
@@ -106,6 +113,7 @@ export function ProviderMediaTest({
         projectId={target || ""}
         personal={personal}
         model={model}
+        guide={guide}
         purpose={purpose}
         disabled={disabled || !target || !model}
       />
@@ -125,12 +133,14 @@ function TestForm({
   projectId,
   personal,
   model,
+  guide,
   purpose,
   disabled,
 }: {
   projectId: string;
   personal: boolean;
   model?: Model;
+  guide?: ModelGuide;
   purpose: string;
   disabled: boolean;
 }) {
@@ -142,12 +152,22 @@ function TestForm({
   const files = useConversationAttachments(
     projectId,
     `model-test.${me?.user.id}.${projectId}.${model?.id ?? purpose}`,
+    GENERATION_REFERENCE_LIMIT,
   );
+  const [referenceMode, setReferenceMode] = useState("reference");
+  const referenceUse = guide?.image_use;
+  const videoDeliveryIssue = guide?.video_delivery_issue;
+  const multimodal = referenceUse === "multimodal";
   const framePair =
-    purpose === "video" &&
-    ["ark_video", "openrouter_video", "zhipu_video", "bfl_video", "minimax_h3_video"].includes(
-      model?.protocol ?? "",
-    );
+    purpose === "video" && (referenceUse === "frames" ||
+      (multimodal && referenceMode === "frames"));
+  const imageLimit = Math.min(
+    model?.max_reference_images ?? 0, guide?.limit_images ?? 0, framePair ? 2 : GENERATION_REFERENCE_LIMIT,
+  );
+  const videoLimit = framePair || videoDeliveryIssue ? 0 :
+    Math.min(model?.max_reference_videos ?? 0, guide?.limit_videos ?? 0);
+  const incompatible = files.items.filter(item => item.kind === "image").length > imageLimit ||
+    files.items.filter(item => item.kind === "video").length > videoLimit;
   const ratioFromFrame = model?.protocol === "minimax_h3_video" && files.references.length > 0;
   const [expanded, setExpanded] = useState("");
   const [submitted, setSubmitted] = useState<GenJob>();
@@ -180,6 +200,7 @@ function TestForm({
     mutationFn: async () => {
       if (!model || !projectId || disabled)
         throw new Error("请先完成模型配置。");
+      if (incompatible) throw new Error("已选素材超出此参考方式的范围。");
       const payload = {
         provider: model.provider_name,
         request_type: model.modality,
@@ -190,12 +211,11 @@ function TestForm({
         count: 1,
         use_references: false,
         references:
-          framePair && files.references.length === 2
-            ? files.references.map((r, i) => ({
-                ...r,
-                role: i === 0 ? "first_frame" : "last_frame",
-              }))
-            : files.references,
+          files.references.map((ref, index) => ({
+            ...ref,
+            role: framePair ? (index === 0 ? "first_frame" : "last_frame") :
+              referenceUse === "first_frame" ? "first_frame" : ref.role,
+          })),
       };
       const fingerprint = JSON.stringify(payload);
       if (pending.current.fingerprint !== fingerprint)
@@ -279,6 +299,10 @@ function TestForm({
           ))}
       </div>
       {ratioFromFrame && <small>视频比例沿用参考图。</small>}
+      {multimodal && !!model?.max_reference_images && <label>参考方式
+        <SelectField label="参考方式" disabled={busy} value={referenceMode} onChange={setReferenceMode}
+          options={[{ value: "reference", label: "普通素材参考" }, { value: "frames", label: "首尾帧" }]} />
+      </label>}
       {(!model ||
         model.max_reference_images > 0 ||
         !!model.max_reference_videos) && (
@@ -286,11 +310,12 @@ function TestForm({
           files={files}
           framePair={framePair}
           projectId={projectId}
-          images={model?.max_reference_images ?? 1}
-          videos={model?.max_reference_videos}
-          disabled={disabled || busy}
+          images={imageLimit}
+          videos={videoLimit}
+          disabled={disabled || busy || !referenceUse}
         />
       )}
+      {videoDeliveryIssue && !!model?.max_reference_videos && <small>{videoDeliveryIssue}</small>}
       <div className="provider-test-footer">
         {model && (
           <div className="provider-run-model">
@@ -308,12 +333,13 @@ function TestForm({
                 : "本次生成将使用供应商额度。"}
         </small>
         <Button
-          disabled={disabled || busy || !prompt.trim() || !files.ready}
+          disabled={disabled || busy || !prompt.trim() || !files.ready || incompatible}
           onClick={() => submit.mutate()}
         >
           <Sparkles size={15} />
           {busy ? "生成中…" : "测试生成"}
         </Button>
+        {incompatible && <small role="alert">请移除超出当前参考方式的素材，再开始测试。</small>}
       </div>
       {job.data && (
         <small role="status">

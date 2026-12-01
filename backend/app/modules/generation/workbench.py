@@ -12,6 +12,7 @@ from app.adapters.contracts import ReferenceImage, reference_error
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.models.creation import Creation
 from app.models.generation import GenerationJob
 from app.models.identity import Project
@@ -31,7 +32,7 @@ class Create(schemas.GenerateIn):
     request_key: uuid.UUID
     prompt_override: str = Field(min_length=1, max_length=6000)
     provider: str = Field(min_length=1, max_length=120)
-    references: list[Reference] = Field(default_factory=list, max_length=8)
+    references: list[Reference] = Field(default_factory=list, max_length=GENERATION_REFERENCE_LIMIT)
 
     @field_validator("prompt_override")
     @classmethod

@@ -64,6 +64,23 @@ test('selection limits count local files, saved attachments and references toget
   assert.match(referencePickState(selection, audio).problem, /不支持音频/);
 });
 
+test('multimodal generation accepts nine images and three videos while keeping frames separate', () => {
+  const capabilities = {
+    features: ['first_frame', 'last_frame', 'reference', 'video_reference'],
+    max_reference_images: 9, max_reference_videos: 3, exclusive_frame_references: true,
+  };
+  const state = { mode: 'video', capabilities, references: Array(8).fill(image) };
+  assert.equal(referencePickState(state, image).problem, '');
+  state.references.push(image);
+  assert.match(referencePickState(state, image).problem, /最多支持 9 张/);
+  state.references.push(video, video);
+  assert.equal(referencePickState(state, video).problem, '');
+  state.references.push(video);
+  assert.match(referencePickState(state, video).problem, /最多支持 3 个/);
+  const first = { ...image, role: 'first_frame' };
+  assert.match(referenceProblem(capabilities, [first, video]), /分开使用/);
+});
+
 test('frame-only models choose supported available roles without treating frames as ordinary references', () => {
   const selection = { mode: 'video', capabilities: { features: ['first_frame', 'last_frame'], max_reference_images: 2 }, references: [] };
   assert.deepEqual(referencePickState(selection, image), { role: 'first_frame', problem: '' });

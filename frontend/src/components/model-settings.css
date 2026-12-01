@@ -339,3 +339,21 @@
     font-size: 10px;
   }
 }
+.model-capability-summary {
+  display: grid;
+  gap: .6rem;
+  min-width: 0;
+  padding: .875rem 1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-md, .5rem);
+  background: hsl(var(--card));
+  font-size: .875rem;
+}
+.model-capability-summary dl { display: grid; gap: .5rem; margin: 0; }
+.model-capability-summary header { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+.model-capability-summary header a { font-size: .75rem; }
+.model-capability-summary dl > div { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: .5rem; }
+.model-capability-summary dt, .model-capability-summary small { color: hsl(var(--muted)); }
+.model-capability-summary dd { margin: 0; overflow-wrap: anywhere; font-weight: 400; }
+.model-capability-summary small { display: block; }
+.model-capability-summary a { justify-self: start; text-decoration: underline; text-underline-offset: .2em; }

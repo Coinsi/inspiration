@@ -3,6 +3,7 @@
 import copy
 
 from app.core.errors import Conflict
+from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.attachments import service as attachments
 from app.modules.generation.references import Reference, resolve
 
@@ -26,10 +27,11 @@ def bind_inputs(db, ctx, conversation, message, data):
             continue
         seen[key] = ref.role
         references.append(ref)
-    if len(references) > 8:
-        raise Conflict("每条消息最多添加 8 项参考内容")
+    limit = GENERATION_REFERENCE_LIMIT if data.media else CHAT_ATTACHMENT_LIMIT
+    if len(references) > limit:
+        raise Conflict(f"本次最多添加 {limit} 项参考内容")
     attachment_ids = [r.attachment_id for r in references if r.attachment_id]
-    bound = attachments.bind(db, ctx, attachment_ids, conversation.id, message.id)
+    bound = attachments.bind(db, ctx, attachment_ids, conversation.id, message.id, limit=limit)
     by_id = {str(a["id"]): a for a in bound}
     current, local_descriptors, existing_descriptors = [], [], []
     local_ids = {a.attachment_id for a in data.attachments}

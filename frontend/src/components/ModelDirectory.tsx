@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { modalityNames } from "./ModelCapabilitySummary";
 import { SelectField } from "./ui/select-field";
 import { Modal } from "./ui/modal";
 import { SearchField } from "./ui/search-field";
@@ -26,6 +27,8 @@ export function modelSuggestion(id: string) {
   return { modality: "", protocol: "" };
 }
 
+const purposes = { text: "文字对话", image: "图片生成", video: "视频生成" };
+
 export function ModelDirectory({
   open,
   name,
@@ -42,7 +45,7 @@ export function ModelDirectory({
   open: boolean;
   name: string;
   models: ModelListItem[];
-  added: string[];
+  added: { model: string; modality: string }[];
   truncated: boolean;
   close: () => void;
   select: (code: string, modality: string) => void;
@@ -61,7 +64,7 @@ export function ModelDirectory({
   return (
     <Modal open={open} title={`选择模型 · ${name}`} width={680} onClose={() => { if (!busy) close(); }}>
       <div className="service-model-picker">
-        <p>勾选需要的模型后一起添加。用途只是建议，可调整；实际能力尚未验证。</p>
+        <p>勾选模型，选择要添加的用途。</p>
         <SearchField
           label="搜索服务模型"
           value={query}
@@ -72,30 +75,37 @@ export function ModelDirectory({
           {documentedCount
             ? `接口返回 ${matches.length - documentedCount} 个 · 官方文档 ${documentedCount} 个`
             : `${matches.length} 个模型`} · 此服务已添加{" "}
-          {models.filter((model) => added.includes(model.id)).length} 个
+          {models.filter((model) => added.some(item => item.model === model.id)).length} 个
           {truncated ? " · 目录仅显示前1000项" : ""}
         </div>
         <div className="service-model-picker-list">
           {matches.map((model) => {
             const id = model.id;
-            const installed = added.includes(id);
-            const outputs = model.outputs?.filter((output) => ["text", "image", "video"].includes(output)) ?? [];
-            const type = outputs.length === 1 ? outputs[0] : modelSuggestion(id).modality;
+            const supported = Object.entries(purposes).filter(([kind]) => !model.outputs?.length || model.outputs.includes(kind));
+            const available = supported.filter(([kind]) => !added.some(item => item.model === id && item.modality === kind));
+            const installed = supported.length > 0 && available.length === 0;
+            const suggested = modelSuggestion(id).modality;
+            const type = available.length === 1 ? available[0][0] : available.some(([kind]) => kind === suggested) ? suggested : "";
+            const checked = Object.prototype.hasOwnProperty.call(selected, id);
             return (
               <div key={id} className="model-directory-row">
                 <label className="flex items-center gap-3 min-w-0 flex-1">
-                  <input type="checkbox" aria-label={`选择 ${id}`} disabled={installed || busy} checked={installed || Object.prototype.hasOwnProperty.call(selected, id)} onChange={e => setSelected(current => { if (e.target.checked) return {...current, [id]: type}; const next = {...current}; delete next[id]; return next; })} />
+                  <input type="checkbox" aria-label={`选择 ${id}`} disabled={!available.length || busy} checked={installed || checked} onChange={e => setSelected(current => { if (e.target.checked) return {...current, [id]: type}; const next = {...current}; delete next[id]; return next; })} />
                   <span className="min-w-0">
                     <strong className="break-all">{id}</strong>
                     <small>
                       {model.source === "documentation" && "官方文档 · "}
-                      {installed ? "已添加到此服务" : "账号权限待验证"}
+                      {model.inputs?.length ? "输入 " + model.inputs.map(k => modalityNames[k] ?? k).join("、") + " · " : ""}
+                      {model.outputs?.length ? "输出 " + model.outputs.map(k => modalityNames[k] ?? k).join("、") : "输出类型待确认"}
+                      {installed ? " · 已添加" : !supported.length ? " · 暂无可配置用途" : ""}
                     </small>
                     {model.note && <small>{model.note}</small>}
                   </span>
                 </label>
-                {!installed && Object.prototype.hasOwnProperty.call(selected, id) && <SelectField disabled={busy} label={`${id} 用途`} value={selected[id]} options={[{value: "", label: "选择用途", disabled: true}, {value: "text", label: "文字对话"}, {value: "image", label: "图片生成"}, {value: "video", label: "视频生成"}]} onChange={value => setSelected(current => ({...current, [id]: value}))} />}
-                {!installed && <button type="button" disabled={busy} onClick={() => select(id, type)}>单独配置</button>}
+                {checked && available.length > 0 && <SelectField disabled={busy} label={`${id} 用途`} value={selected[id]}
+                  options={[{value: "", label: "选择用途", disabled: true}, ...available.map(([value, label]) => ({value, label}))]}
+                  onChange={value => setSelected(current => ({...current, [id]: value}))} />}
+                {available.length > 0 && <button type="button" disabled={busy} onClick={() => select(id, type)}>单独配置</button>}
               </div>
             );
           })}

@@ -12,7 +12,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { ComposerReferences, type ComposerReference } from "./ComposerReferences";
 import { attachmentAccept, type AttachmentDraft, type ConversationAttachment } from "./attachmentUpload";
 import type { useConversationAttachments } from "./useConversationAttachments";
-import type { ReferenceRole } from "./referenceInput";
+import { referenceItemLimit, type ReferenceRole } from "./referenceInput";
 import { referencePickState, referenceSelectionHint, type ReferenceCapabilities, type ReferenceSelection } from "./referenceProblem";
 import "./conversation-attachments.css";
 
@@ -226,7 +226,7 @@ export function ConversationAttachmentPicker({ projectId, open, onClose, referen
       {referenceSelectionHint(selection)}
       {mode !== "text" && capabilitiesError && onRetryCapabilities && <button type="button" onClick={onRetryCapabilities}>重新读取</button>}
     </p>
-    {tab === "library" ? <ComposerReferences projectId={projectId} includeVideos includeAudio maxSelected={8 - uploads.items.length} selected={references} pick={pickReference} selection={selection} /> : <>
+    {tab === "library" ? <ComposerReferences projectId={projectId} includeVideos includeAudio maxSelected={referenceItemLimit(mode) - uploads.items.length} selected={references} pick={pickReference} selection={selection} /> : <>
       <p className="attachment-picker-hint">发送过的附件会自动保留在这里，可在后续对话中继续使用。</p>
       <SearchField label="搜索对话附件" placeholder="搜索附件名称" value={query} onValueChange={value => { setQuery(value); setOffset(0); }} />
       {saved.isPending ? <p role="status">正在读取附件…</p> : saved.error ? <p role="alert">{saved.error.message}<button type="button" onClick={() => void saved.refetch()}>重试</button></p> : <div className="composer-reference-grid">{saved.data.items.map(item => {
@@ -246,6 +246,6 @@ export function ConversationAttachmentPicker({ projectId, open, onClose, referen
       {saved.data?.items.length === 0 && <p>还没有匹配的对话附件。直接上传并发送后，就会出现在这里。</p>}
       <div className="attachment-picker-pages"><button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 24))}>上一页</button><button type="button" disabled={!saved.data?.has_more} onClick={() => setOffset(offset + 24)}>下一页</button></div>
     </>}
-    <div className="attachment-picker-done"><span>已添加 {uploads.items.length + references.length} / 8 项</span><button type="button" onClick={onClose}>完成</button></div>
+    <div className="attachment-picker-done"><span>已添加 {uploads.items.length + references.length} / {referenceItemLimit(mode)} 项</span><button type="button" onClick={onClose}>完成</button></div>
   </Modal>;
 }

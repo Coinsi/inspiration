@@ -1,3 +1,9 @@
+export const GENERATION_REFERENCE_LIMIT = 16;
+export const CHAT_ATTACHMENT_LIMIT = 8;
+export function referenceItemLimit(mode: string) {
+  return mode === "text" ? CHAT_ATTACHMENT_LIMIT : GENERATION_REFERENCE_LIMIT;
+}
+
 export type ReferenceRole = "reference" | "first_frame" | "last_frame";
 export type ReferenceSource = "generation" | "media_version" | "attachment";
 export type ReferenceInput = (

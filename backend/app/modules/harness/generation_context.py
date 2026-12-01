@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 
+from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.errors import AppError, Conflict, ProviderError
@@ -38,7 +39,7 @@ summary说明本次沿用什么和改什么，不说已经生成完成。不输�
 class Brief(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(default="", max_length=6000)
-    reference_keys: list[str] = Field(default_factory=list, max_length=8)
+    reference_keys: list[str] = Field(default_factory=list, max_length=GENERATION_REFERENCE_LIMIT)
     summary: str = Field(default="", max_length=600)
     question: str = Field(default="", max_length=1000)
 

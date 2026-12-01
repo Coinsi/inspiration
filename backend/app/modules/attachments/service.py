@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import or_, select
 
 from app.core.config import settings
+from app.core.media_limits import CHAT_ATTACHMENT_LIMIT
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.models.attachment import Attachment
 from app.models.conversation import Conversation, ConversationMessage
@@ -220,7 +221,7 @@ def resolve(db, ctx, attachment_id):
     return describe(item)
 
 
-def bind(db, ctx, ids, conversation_id, message_id):
+def bind(db, ctx, ids, conversation_id, message_id, *, limit=CHAT_ATTACHMENT_LIMIT):
     """Adopt ready files in the same transaction that persists the user's message."""
     conversation = db.scalar(
         select(Conversation).where(
@@ -237,8 +238,8 @@ def bind(db, ctx, ids, conversation_id, message_id):
         or message.role != "user"
     ):
         raise NotFound("对话消息不存在或无权关联附件")
-    if len(ids) > 8:
-        raise CapabilityUnsupported("每条消息最多添加 8 个附件")
+    if len(ids) > limit:
+        raise CapabilityUnsupported(f"本次最多添加 {limit} 个附件")
     # Fixed ordering avoids deadlocks when concurrent conversations reuse multiple files.
     unique = list(dict.fromkeys(uuid.UUID(str(value)) for value in ids))
     locked = {str(value): get(db, ctx, value, lock=True) for value in sorted(unique, key=str)}

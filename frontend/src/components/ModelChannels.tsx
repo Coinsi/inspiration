@@ -1,5 +1,5 @@
 import { useSearchParams } from "react-router-dom";
-import { ProviderWorkspace } from "./ProviderWorkspace";
+import { findChannelTemplate, ProviderWorkspace, useProviderTemplates } from "./ProviderWorkspace";
 import {
   connectionProtocol,
   directoryEntries,
@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import "./model-channels.css";
 import { EditorFrame } from "./ModelEditorFrame";
+import { ModelCapabilitySummary, ReferenceLimitField, useModelGuide } from "./ModelCapabilitySummary";
 import { CreativeModels, PriceFields, type ModelPrice } from "./CreativeModels";
 import { DefaultModels } from "./DefaultModels";
 import "./model-settings.css";
@@ -206,6 +207,7 @@ export function ChannelsPane({
     queryKey: ["model-channels", projectId],
     queryFn: () => api.get<Catalog>(base),
   });
+  const templates = useProviderTemplates(projectId === "platform");
   const [selected, setSelected] = useState("");
   const [channelEdit, setChannelEdit] = useState<Channel | null | undefined>();
   const [modelEdit, setModelEdit] = useState<{
@@ -267,6 +269,7 @@ export function ChannelsPane({
       ),
     onSuccess: (r, id) => {
       addMany.reset();
+      void qc.invalidateQueries({ queryKey: ["model-capabilities", base, id] });
       setDirectory({ channel: id, models: directoryEntries(r), truncated: r.truncated });
       setDirectoryOpen(true);
       setNotice("");
@@ -274,14 +277,17 @@ export function ChannelsPane({
   });
   const batchIds = useRef(new Map<string, string>());
   const addMany = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       channel,
       items,
     }: {
       channel: Channel;
       items: { code: string; modality: string }[];
     }) => {
+      const catalog = templates.data ?? (await templates.refetch({ throwOnError: true })).data ?? [];
+      const routes = findChannelTemplate(channel, catalog)?.routes ?? [];
       const models = items.map((item) => {
+        const route = routes.find(r => r.modality === item.modality);
         const key = `${channel.id}:${item.code}:${item.modality}`;
         if (!batchIds.current.has(key))
           batchIds.current.set(key, crypto.randomUUID());
@@ -289,7 +295,8 @@ export function ChannelsPane({
           name: item.code.slice(0, 100),
           model: item.code,
           modality: item.modality,
-          protocol: connectionProtocol(channel.endpoint, item.modality, item.code),
+          protocol: connectionProtocol(channel.endpoint, item.modality, item.code, route?.protocol),
+          sdk_provider: route?.sdk_provider ?? "openai",
           request_id: batchIds.current.get(key),
         };
       });
@@ -538,7 +545,7 @@ export function ChannelsPane({
           models={directory.models}
           added={data.channels
             .find((c) => c.id === directory.channel)!
-            .models.map((m) => m.model)}
+            .models}
           truncated={directory.truncated}
           close={() => setDirectoryOpen(false)}
           select={(code, modality) => {
@@ -568,6 +575,7 @@ export function ChannelsPane({
           protocols={data.protocols}
           initialCode={modelEdit.code}
           initialModality={modelEdit.modality}
+          routes={findChannelTemplate(modelEdit.channel, templates.data ?? [])?.routes}
           close={() => {
             setDirectoryOpen(!!modelEdit.code);
             setModelEdit(null);
@@ -805,34 +813,56 @@ export function ModelEditor({
   const configured = model ?? suggestion;
   const suggestedModality =
     defaults?.modality || initialModality || modelSuggestion(initialCode).modality;
+  const initialRoute = defaults ?? routes?.find(route => route.modality === suggestedModality);
   const [name, setName] = useState(configured?.name || initialCode.slice(0, 100)),
     [code, setCode] = useState(model?.model || initialCode),
     [protocol, setProtocol] = useState(
       model?.protocol ||
-        connectionProtocol(channel.endpoint, suggestedModality, initialCode, defaults?.protocol),
+        connectionProtocol(channel.endpoint, suggestedModality, initialCode, initialRoute?.protocol),
     ),
     [modality, setModality] = useState(
       model?.modality || suggestedModality,
     ),
     [enabled, setEnabled] = useState(model?.enabled ?? true),
     [isDefault, setDefault] = useState(model?.is_default ?? false),
-    [refs, setRefs] = useState(configured?.max_reference_images ?? 0),
-    [videoRefs, setVideoRefs] = useState(configured?.max_reference_videos ?? 0),
     [mask, setMask] = useState(model?.mask_editing ?? false),
-    [seconds, setSeconds] = useState(configured?.max_video_seconds ?? 12),
     [dirty, setDirty] = useState(false);
-  const [parameters, setParameters] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      Object.entries(configured?.parameters || {}).map(([k, v]) => [
-        k,
-        v.join(", "),
-      ]),
-    ),
-  );
   const [sdkProvider, setSdkProvider] = useState(
-    model?.sdk_provider || defaults?.sdk_provider || "openai",
+    model?.sdk_provider || initialRoute?.sdk_provider || "openai",
   );
   const [protocolChosen, setProtocolChosen] = useState(!!model || !!defaults);
+  const guideQuery = useModelGuide(base, channel, code, modality, protocol, sdkProvider);
+  const guide = guideQuery.data;
+  const selectionKey = JSON.stringify([code.trim(), modality, protocol, sdkProvider]);
+  const [limits, setLimits] = useState<{
+    key: string; images?: number; videos?: number; inputs?: ModelInputCapabilities;
+    seconds?: number; parameters?: Record<string, string>;
+  } | null>(null);
+  const override = limits?.key === selectionKey ? limits : undefined;
+  const savedModel = model?.model === code.trim() && model.modality === modality &&
+    model.protocol === protocol && (model.sdk_provider || "openai") === sdkProvider ? model : null;
+  const refs = override?.images ?? savedModel?.max_reference_images ?? guide?.suggested_images ?? 0;
+  const videoRefs = override?.videos ?? savedModel?.max_reference_videos ?? guide?.suggested_videos ?? 0;
+  const preset = suggestion?.model === code.trim() && suggestion.protocol === protocol ? suggestion : undefined;
+  const seconds = override?.seconds ?? savedModel?.max_video_seconds ?? preset?.max_video_seconds ?? guide?.max_output_seconds ?? 12;
+  const parameters = override?.parameters ?? Object.fromEntries(
+    Object.entries(savedModel?.parameters ?? preset?.parameters ?? guide?.parameters ?? {}).map(([key, values]) => [key, values.join(", ")]),
+  );
+  const recommendedInputs: ModelInputCapabilities = { ...textInputCapabilities, modalities: ["text"] };
+  if (guide?.suggested_images) {
+    recommendedInputs.modalities.push("image");
+    recommendedInputs.max_images = guide.suggested_images;
+  }
+  if (guide?.inputs?.includes("audio") && protocol === "cloud_llm") {
+    recommendedInputs.modalities.push("audio");
+    recommendedInputs.max_audio_clips = 1;
+    recommendedInputs.max_audio_seconds = 15;
+  }
+  const inputCapabilities = override?.inputs ?? savedModel?.input_capabilities ?? recommendedInputs;
+  function updateLimits(changes: Partial<NonNullable<typeof limits>>) {
+    setLimits({ ...override, ...changes, key: selectionKey });
+    setDirty(true);
+  }
   const [requestId] = useState(() => crypto.randomUUID());
   const identityChanged =
     !model || model.model.trim() !== code.trim() || model.modality !== modality;
@@ -845,9 +875,13 @@ export function ModelEditor({
   const expectedOutput = new Map(Object.entries(channel.known_outputs ?? {})).get(
     code.trim(),
   );
-  const wrongPurpose = enabled && expectedOutput && expectedOutput !== modality;
+  const knownOutputs = guide?.outputs_source === "sdk" ? undefined : guide?.outputs;
+  const wrongPurpose = enabled && (knownOutputs ? !knownOutputs.includes(modality) :
+    Boolean(expectedOutput && expectedOutput !== modality));
+  const invalidLimits = !!guide && (modality === "text" ? inputCapabilities.max_images > guide.limit_images :
+    refs > guide.limit_images || videoRefs > guide.limit_videos);
   const canSave =
-    !duplicate && !wrongPurpose && !!name.trim() && !!code.trim() && !!modality && !!protocol;
+    !!guide && !invalidLimits && !duplicate && !wrongPurpose && !!name.trim() && !!code.trim() && !!modality && !!protocol;
   const keys =
     protocols[protocol]?.parameter_keys ??
     (modality === "text"
@@ -861,9 +895,6 @@ export function ModelEditor({
           : protocol === "minimax_video"
             ? ["duration", "resolution"]
             : ["duration", "aspect_ratio", "resolution"]);
-  const [inputCapabilities, setInputCapabilities] = useState(
-    model?.input_capabilities || textInputCapabilities,
-  );
   const save = useMutation({
     mutationFn: () => {
       const params = Object.fromEntries(
@@ -892,7 +923,7 @@ export function ModelEditor({
         request_id: requestId,
         max_reference_images: modality === "text" ? 0 : refs,
         max_reference_videos:
-          modality === "video" && protocol === "video_v1" ? videoRefs : 0,
+          modality === "video" ? videoRefs : 0,
         mask_editing:
           (protocol === "gpt_image" ||
             (protocol === "litellm" &&
@@ -956,7 +987,6 @@ export function ModelEditor({
                 onChange={(e) => {
                   const value = e.target.value;
                   setCode(value);
-                  setInputCapabilities(textInputCapabilities);
                   if (!model && !protocolChosen) {
                     if (!name || name === code.slice(0, 100))
                       setName(value.slice(0, 100));
@@ -965,8 +995,6 @@ export function ModelEditor({
                     setProtocol(
                       connectionProtocol(channel.endpoint, hint.modality, value),
                     );
-                    setParameters({});
-                    setRefs(0);
                     setMask(false);
                     setDefault(false);
                     setPrice({ mode: "unconfigured", amount: "0" });
@@ -992,22 +1020,16 @@ export function ModelEditor({
               setModality(value);
               setProtocolChosen(true);
               setSdkProvider(route?.sdk_provider ?? "openai");
-              setInputCapabilities(textInputCapabilities);
               setProtocol(connectionProtocol(channel.endpoint, value, code, route?.protocol));
-              setParameters({});
-              setRefs(0);
               setMask(false);
               setDefault(false);
               setPrice({ mode: "unconfigured", amount: "0" });
               setDirty(true);
             }}
           />
-          {modality && (
-            <p className="text-sm text-muted-foreground">
-              沿用服务地址和密钥。通用服务使用 OpenAI
-              兼容接口；特殊接口可在高级连接设置中调整。读取模型不代表实际生成能力已验证。
-            </p>
-          )}
+          {modality && protocol && code.trim() && <ModelCapabilitySummary query={guideQuery} modality={modality}
+            configured={{ images: modality === "text" ? inputCapabilities.max_images : refs, videos: videoRefs,
+              audioClips: modality === "text" ? inputCapabilities.max_audio_clips : 0 }} />}
           <details className="model-optional-settings">
             <summary>高级连接设置</summary>
             {modality && (
@@ -1027,8 +1049,6 @@ export function ModelEditor({
                   setProtocol(value);
                   setProtocolChosen(true);
                   setSdkProvider("openai");
-                  setParameters({});
-                  setRefs(0);
                   setMask(false);
                   setDirty(true);
                 }}
@@ -1053,10 +1073,7 @@ export function ModelEditor({
                   }}
                 />
                 <p className="text-xs text-muted-foreground">
-                  选择服务实际使用的接口类型；第三方 OpenAI 兼容网关请选择
-                  OpenAI。 SDK
-                  视频支持文字或单张起始图片；需要参考视频、混合素材时请保留
-                  Video v1 接入。
+                  选择服务实际使用的接口。修改接口后，上方会更新可用的参考方式。
                 </p>
               </>
             )}
@@ -1093,10 +1110,9 @@ export function ModelEditor({
               <summary>输入理解能力 · 图片与音频</summary>
               <ModelInputCapabilitiesFields
                 value={inputCapabilities}
-                onChange={(value) => {
-                  setInputCapabilities(value);
-                  setDirty(true);
-                }}
+                allowedInputs={guide?.inputs_source === "sdk" ? undefined : guide?.inputs}
+                maxImages={guide?.limit_images}
+                onChange={(value) => updateLimits({ inputs: value })}
               />
             </details>
           )}
@@ -1109,49 +1125,17 @@ export function ModelEditor({
                   onChange={setPrice}
                   video={modality === "video"}
                 />}
-                <label>
-                  最多参考图片数
-                  <Input
-                    type="number"
-                    min={0}
-                    max={
-                      protocols[protocol]?.max_refs ??
-                      (protocol === "litellm" && modality === "video"
-                        ? 1
-                        : ((
-                            {
-                              openai_video: 1,
-                              video_v1: 14,
-                              minimax_video: 1,
-                              ark_video: 2,
-                              ark_image: 14,
-                            } as Record<string, number>
-                          )[protocol] ?? 16))
-                    }
-                    value={refs}
-                    onChange={(e) => {
-                      setRefs(Number(e.target.value));
-                      if (!Number(e.target.value)) setMask(false);
-                    }}
-                  />
-                  <small>0 表示不使用参考图；只开启服务实际支持的能力。</small>
-                </label>
-                {protocol === "video_v1" && modality === "video" && (
-                  <label>
-                    最多参考视频数
-                    <Input
-                      type="number"
-                      min={0}
-                      max={10}
-                      value={videoRefs}
-                      onChange={(e) => setVideoRefs(Number(e.target.value))}
-                    />
-                    <small>
-                      0
-                      表示不接收视频；仅对渠道明确支持视频参考的模型启用，可与参考图片混用。
-                    </small>
-                  </label>
-                )}
+                {guide && <>
+                  <ReferenceLimitField kind="image" limit={guide.limit_images} value={refs}
+                    onChange={(images) => { updateLimits({ images }); if (!images) setMask(false); }} />
+                  {modality === "video" && <ReferenceLimitField kind="video" limit={guide.limit_videos}
+                    value={videoRefs} onChange={(videos) => updateLimits({ videos })} />}
+                  {(refs !== guide.suggested_images || videoRefs !== guide.suggested_videos) &&
+                    <Button type="button" variant="ghost" size="sm" className="justify-self-start"
+                      onClick={() => updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos })}>
+                      使用型号建议值
+                    </Button>}
+                </>}
                 {(protocol === "gpt_image" ||
                   (protocol === "litellm" &&
                     modality === "image" &&
@@ -1168,13 +1152,13 @@ export function ModelEditor({
                   )}
                 {modality === "video" && (
                   <label>
-                    最大视频时长（秒）
+                    本连接的生成时长上限（秒）
                     <Input
                       type="number"
                       min={1}
-                      max={120}
+                      max={guide?.max_output_seconds ?? 120}
                       value={seconds}
-                      onChange={(e) => setSeconds(Number(e.target.value))}
+                      onChange={(e) => updateLimits({ seconds: Number(e.target.value) })}
                     />
                   </label>
                 )}
@@ -1185,7 +1169,7 @@ export function ModelEditor({
                       <Input
                         value={parameters[k] || ""}
                         onChange={(e) =>
-                          setParameters((p) => ({ ...p, [k]: e.target.value }))
+                          updateLimits({ parameters: { ...parameters, [k]: e.target.value } })
                         }
                         placeholder={
                           k === "duration"
@@ -1231,7 +1215,7 @@ export function ModelEditor({
             <p role="status">这个模型已配置到当前用途，请编辑已有配置。</p>
           )}
           {wrongPurpose && (
-            <p role="status">此型号用于{kinds[expectedOutput]}，请更正模型用途。</p>
+            <p role="status">型号资料列出的输出不包含当前用途，请重新选择用途。</p>
           )}
           <Button
             type="submit"

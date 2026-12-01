@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, QuotaExceeded
+from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.core.permissions import require
 from app.models.creation import Creation
 from app.models.generation import Generation, GenerationJob
@@ -40,7 +41,9 @@ class GenerateArgs(Strict):
     count: int = Field(default=1, ge=1, le=8)
     params: dict = Field(default_factory=dict)
     provider_params: dict = Field(default_factory=dict)
-    references: list[workbench.Reference] = Field(default_factory=list, max_length=8)
+    references: list[workbench.Reference] = Field(
+        default_factory=list, max_length=GENERATION_REFERENCE_LIMIT
+    )
     skills: list[SkillUse] = Field(default_factory=list, max_length=4)
     work_id: uuid.UUID | None = None
 

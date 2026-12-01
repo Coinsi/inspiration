@@ -488,6 +488,7 @@ def _adopted_first_frame(db, project_id, target_type, target_id, data, caps, ext
         or "first_frame" not in caps.features
         or data.first_frame_id
         or data.source_generation_id
+        or (caps.exclusive_frame_references and extra)
         or any(ref.kind == "image" for ref in extra)
     ):
         return data
@@ -508,7 +509,10 @@ def _adopted_first_frame(db, project_id, target_type, target_id, data, caps, ext
 def _references(db, project_id, target_type, target_id, data, caps, inputs, extra=()):
     explicit = [*extra, *_explicit_references(db, project_id, data, caps)]
     automatic = []
-    if data.use_references and "reference" in caps.features:
+    frame_mode = caps.exclusive_frame_references and any(
+        ref.role in ("first_frame", "last_frame") for ref in explicit
+    )
+    if data.use_references and "reference" in caps.features and not frame_mode:
         if target_type == "shot":
             # Give each visible asset one representative before using spare slots.
             hashes = [h for item in inputs for h in item["hashes"][:1] if h]
@@ -516,7 +520,15 @@ def _references(db, project_id, target_type, target_id, data, caps, inputs, extr
         else:
             automatic = _collect_references(db, project_id, target_type, target_id)
     explicit_hashes = {r.blob_hash for r in explicit}
-    slots = max(0, caps.max_reference_images - sum(r.kind == "image" for r in explicit))
+    from app.core.media_limits import GENERATION_REFERENCE_LIMIT
+
+    slots = max(
+        0,
+        min(
+            caps.max_reference_images - sum(r.kind == "image" for r in explicit),
+            GENERATION_REFERENCE_LIMIT - len(explicit),
+        ),
+    )
     refs = [r for r in automatic if r.blob_hash not in explicit_hashes][:slots] + explicit
     from app.adapters.contracts import reference_error
 

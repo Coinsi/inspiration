@@ -197,7 +197,8 @@ try {
           output_blob_hash: "fixture",
         },
       ]);
-    if (path === "/projects/qa/blobs/fixture" && testMedia === "video")
+    if (path === "/projects/qa/blobs/fixture" && testMedia === "video" &&
+      new URL(route.request().url()).searchParams.get("view") === "playback")
       return route.fulfill({
         path: resolve("public/media/home-reference-updream.mp4"),
         contentType: "video/mp4",
@@ -277,6 +278,20 @@ try {
           openai_video: { name: "OpenAI Videos", types: ["video"] },
         },
       });
+    if (path.endsWith("/model-capabilities")) {
+      const params = new URL(route.request().url()).searchParams;
+      const model = params.get("model");
+      const output = model.startsWith("MiniMax-M3") ? "text" : params.get("modality");
+      const images = output === "text" ? 0 : 1;
+      return ok({
+        inputs: images ? ["text", "image"] : ["text"], outputs: [output],
+        inputs_source: "directory", outputs_source: "directory",
+        model_images: images, limit_images: images, suggested_images: images,
+        model_videos: 0, limit_videos: 0, suggested_videos: 0, combined_limit: 16,
+        image_use: output === "video" ? "first_frame" : "reference",
+        documentation_url: null, parameters: {}, max_output_seconds: null,
+      });
+    }
     if (path.endsWith("/minimax-fixture/discover")) {
       const purpose = new URL(route.request().url()).searchParams.get("purpose");
       const documented = purpose === "image"
@@ -600,6 +615,7 @@ try {
     name: "图片测试模型",
     model: "demo",
     provider_name: "fixture-image",
+    protocol: "gpt_image",
     modality: "image",
     enabled: true,
     parameters: { size: ["1024x1024", "1536x1024"] },
@@ -649,6 +665,7 @@ try {
     name: "视频测试模型",
     model: "demo-video",
     provider_name: "fixture-video",
+    protocol: "openai_video",
     modality: "video",
     enabled: true,
     parameters: { duration: [5, 10] },
@@ -664,7 +681,7 @@ try {
   await page.getByRole("button", { name: "时长（秒）", exact: true }).waitFor();
   await page.getByLabel("描述想生成的内容").fill("窗边的绿植");
   await page.getByRole("button", { name: "测试生成", exact: true }).click();
-  await page.locator(".provider-test-column video[controls]").waitFor();
+  await page.getByRole("button", { name: "播放视频", exact: true }).click();
   await page.locator(".provider-result video").evaluate(
     (video) =>
       video.readyState >= 2 ||

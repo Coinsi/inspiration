@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.adapters.generation.litellm_media import SDK_PROVIDERS
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
@@ -16,7 +16,7 @@ from app.core import audit
 from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
 from app.models.generation import CreativeModel, GenerationJob, ModelChannel, ProviderConfig
-from app.modules.generation import minimax_models
+from app.modules.generation import minimax_models, model_capabilities
 from app.modules.generation.model_catalog import Price
 from app.modules.generation.model_scope import lock_model_scope
 from app.modules.harness.kernel_modalities import InputCapabilities
@@ -145,8 +145,11 @@ class ModelIn(BaseModel):
 
         if self.input_capabilities is not None and self.modality != "text":
             raise ValueError("输入理解能力仅用于文字模型")
-        if self.max_reference_videos and (self.protocol != "video_v1" or self.modality != "video"):
-            raise ValueError("参考视频仅用于支持此能力的 Video v1 视频模型")
+        images, videos, _ = model_capabilities.route_limits(
+            self.protocol, self.model, self.modality
+        )
+        if self.max_reference_videos > videos:
+            raise ValueError(f"此接入最多支持 {videos} 段参考视频")
         if self.price.mode == "per_second" and self.modality != "video":
             raise ValueError("按秒计价仅用于视频")
         if self.modality == "text" and self.price.mode != "unconfigured":
@@ -167,9 +170,7 @@ class ModelIn(BaseModel):
             raise ValueError("Video v1 参考图上限不能超过 14；请按实际渠道能力填写")
         if self.protocol == "video_v1" and not self.parameters.get("duration"):
             raise ValueError("Video v1 必须配置时长选项，避免使用上游默认时长")
-        limits = {"ark_image": 14, "ark_video": 2, "minimax_video": 1}
-        limit = PROTOCOLS[self.protocol].get("max_refs", limits.get(self.protocol, 16))
-        if self.max_reference_images > limit:
+        if self.max_reference_images > images:
             raise ValueError("参考图上限超出该接口支持的范围")
         if self.modality == "text" and (self.parameters or self.max_reference_images):
             raise ValueError("文字模型不使用生成参数与参考图上限")
@@ -257,6 +258,8 @@ def public_model(row, endpoint=None):
 
 
 def catalog(db, project_id):
+    from app.modules.generation import presets
+
     models = list(
         db.scalars(
             select(ProviderConfig)
@@ -296,6 +299,7 @@ def catalog(db, project_id):
             not p.config.get("channel_id") and p.provider_name in PROTOCOLS for p in models
         ),
         "protocols": PROTOCOLS,
+        "suggestions": {p["id"]: p["models"] for p in presets.catalog()},
     }
 
 
@@ -324,6 +328,16 @@ def save_channel(db, ctx, data, channel_id=None):
         row = ModelChannel(id=data.request_id or uuid.uuid4(), project_id=ctx.project.id)
         db.add(row)
     require_matching_credential_origin(row, data)
+    if (
+        row.endpoint != data.endpoint
+        or data.token
+        or data.clear_token
+        or (
+            "provider_template_id" in data.model_fields_set
+            and row.provider_template_id != data.provider_template_id
+        )
+    ):
+        row.directory_capabilities = {}
     row.name, row.endpoint, row.enabled = data.name, data.endpoint, data.enabled
     if "provider_template_id" in data.model_fields_set:
         row.provider_template_id = data.provider_template_id
@@ -357,6 +371,52 @@ def validate_model_output(data, template_id):
         raise CapabilityUnsupported(f"{data.model} 属于「{purpose}」，请更正模型用途")
 
 
+def apply_model_facts(channel, data, *, creating):
+    if not data.enabled:
+        return data
+    facts = model_capabilities.guide(
+        channel, data.model, data.modality, data.protocol, data.sdk_provider
+    )
+    if creating:
+        defaults = {}
+        if data.modality != "text":
+            for unit in ("images", "videos"):
+                field = "max_reference_" + unit
+                if field not in data.model_fields_set:
+                    defaults[field] = facts["suggested_" + unit]
+        elif "input_capabilities" not in data.model_fields_set:
+            kinds = ["text"]
+            images = facts["suggested_images"]
+            if images:
+                kinds.append("image")
+            audio = "audio" in facts.get("inputs", []) and data.protocol == "cloud_llm"
+            if audio:
+                kinds.append("audio")
+            defaults["input_capabilities"] = InputCapabilities(
+                modalities=kinds,
+                max_images=images,
+                max_audio_clips=int(audio),
+                max_audio_seconds=15 if audio else 0,
+            )
+        data = data.model_copy(update=defaults)
+    if (
+        facts.get("outputs_source") in ("directory", "documentation")
+        and data.modality not in facts["outputs"]
+    ):
+        raise CapabilityUnsupported("此型号的资料未列出所选输出类型，请选择对应的模型用途")
+    if (
+        data.max_reference_images > facts["limit_images"]
+        or data.max_reference_videos > facts["limit_videos"]
+    ):
+        raise CapabilityUnsupported("所选参考素材数量超过此型号或当前连接的上限")
+    if data.input_capabilities and facts.get("inputs_source") in ("directory", "documentation"):
+        if data.input_capabilities.max_images > facts["limit_images"]:
+            raise CapabilityUnsupported("图片理解数量超过此型号或当前连接的上限")
+        if set(data.input_capabilities.modalities) - set(facts["inputs"]):
+            raise CapabilityUnsupported("此型号的资料未列出所选输入类型")
+    return data
+
+
 def save_model(db, ctx, channel_id, data, model_id=None):
     lock_model_scope(db, ctx.project.id)
     ch = channel(db, ctx.project.id, channel_id, True)
@@ -382,6 +442,7 @@ def save_model(db, ctx, channel_id, data, model_id=None):
             config={},
         )
     validate_model_output(data, ch.provider_template_id)
+    data = apply_model_facts(ch, data, creating=model_id is None)
     # Channel and scope locks also cover batch writes and concurrent administrators.
     # Existing duplicates retain their IDs so linked defaults and jobs can still be edited.
     if ((row.config.get("model") or "").strip(), profile_modality(row)) != (
@@ -669,9 +730,41 @@ def model_snapshot(db, project_id, name):
 
 
 def discover(db, ctx, channel_id, purpose=None):
-
     ch = channel(db, ctx.project.id, channel_id)
-    return discover_connection(ch, discovery_protocol(db, ch.provider_template_id), purpose=purpose)
+    return read_directory(db, ch, discovery_protocol(db, ch.provider_template_id), purpose)
+
+
+def read_directory(db, ch, protocol, purpose):
+    result = discover_connection(ch, protocol, purpose=purpose)
+    if "details" not in result:
+        return result
+    entries = {
+        item["id"]: {
+            key: item[key]
+            for key in ("inputs", "outputs", "max_reference_images", "max_reference_videos")
+            if key in item and item.get(key + "_source") != "documentation"
+        }
+        for item in result.get("details", [])
+    }
+    cls = type(ch)
+    # Purpose-filtered and paginated reads must not erase the other model families.
+    # A response from an old endpoint must not be attached to a newly changed channel.
+    partial = (
+        result.get("truncated", False)
+        or (purpose and protocol == "openrouter")
+        or (purpose and (
+            getattr(ch, "provider_template_id", None) == "minimax"
+            or ch.endpoint.rstrip("/") in minimax_models.OFFICIAL_ENDPOINTS
+        ))
+    )
+    data = cls.directory_capabilities.op("||")(entries) if partial else entries
+    db.execute(
+        update(cls)
+        .where(cls.id == ch.id, cls.revision == ch.revision)
+        .values(directory_capabilities=data)
+        .execution_options(synchronize_session=False)
+    )
+    return result
 
 
 def check_connection(db, ctx, data, channel_id=None):
@@ -750,7 +843,7 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
         models = payload.get("models" if protocol == "gemini" else "data")
         if protocol == "gemini" and isinstance(models, list):
             models = [
-                {"id": x["name"].removeprefix("models/"), "name": x.get("displayName")}
+                {**x, "id": x["name"].removeprefix("models/"), "name": x.get("displayName")}
                 for x in models
                 if isinstance(x, dict) and isinstance(x.get("name"), str)
             ]
@@ -767,16 +860,12 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
             title = entry.get("name") or entry.get("display_name")
             if isinstance(title, str) and title.strip() and title != code:
                 item["name"] = title.strip()[:160]
-            architecture = entry.get("architecture")
-            outputs = (
-                architecture.get("output_modalities") if isinstance(architecture, dict) else None
-            )
-            if isinstance(outputs, list) and outputs:
-                item["outputs"] = [x for x in outputs if isinstance(x, str)]
-            elif minimax_catalog:
+            item.update(model_capabilities.directory_types(entry, protocol))
+            if "outputs" not in item and minimax_catalog:
                 output = minimax_models.MODEL_OUTPUTS.get(code)
                 if output:
                     item["outputs"] = [output]
+                    item["outputs_source"] = "documentation"
             if official_minimax and code in minimax_models.MEDIA_NOTES:
                 item["note"] = minimax_models.MEDIA_NOTES[code]
             details[code] = item

@@ -1,6 +1,7 @@
 export type ModelListItem = {
   id: string;
   name?: string;
+  inputs?: string[];
   outputs?: string[];
   note?: string;
   source?: "documentation";

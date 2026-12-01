@@ -13,7 +13,9 @@ from app.adapters.contracts import (
     JobHandle,
     Output,
     generation_registry,
+    reference_error,
 )
+from app.adapters.generation.ark_models import ARK_MULTIMODAL
 from app.core.errors import CapabilityUnsupported, ProviderError
 
 
@@ -28,8 +30,14 @@ class NativeMedia(GenerationProvider):
         self.token = token
         self.config = config or {}
 
+    @classmethod
+    def image_limit(cls, model):
+        return cls.max_refs
+
     def capabilities(self):
-        refs = min(self.max_refs, self.config.get("max_reference_images", 0))
+        refs = min(
+            self.image_limit(self.config.get("model")), self.config.get("max_reference_images", 0)
+        )
         features = {"reference", "img2img"} if refs else set()
         if refs and self.modality == "video":
             features.add("first_frame")
@@ -55,13 +63,18 @@ class NativeMedia(GenerationProvider):
         if set(req.provider_params) - self.allowed_parameters:
             raise CapabilityUnsupported("当前模型不支持所选生成参数")
         caps = self.capabilities()
-        if len(req.references) > caps.max_reference_images:
-            raise CapabilityUnsupported("参考图数量超出当前模型上限")
         for key, value in req.provider_params.items():
             if value not in caps.param_schema.get(key, {}).get("enum", []):
                 raise CapabilityUnsupported("当前模型不支持所选参数值，请重新选择")
+        self._validate_references(req.references, caps)
+
+    def _validate_references(self, references, caps):
+        if any(r.kind != "image" for r in references):
+            raise CapabilityUnsupported("当前接口只接受图片参考")
+        if len(references) > caps.max_reference_images:
+            raise CapabilityUnsupported("参考图数量超出当前模型上限")
         if self.modality == "video":
-            roles = [r.role for r in req.references]
+            roles = [r.role for r in references]
             if any(r not in ("ref", "reference", "first_frame", "last_frame") for r in roles):
                 raise CapabilityUnsupported("当前视频接口只支持首帧或首尾帧图片")
             if roles == ["last_frame"] and not self.supports_single_last_frame:
@@ -221,17 +234,60 @@ class ArkVideoProvider(NativeMedia):
     max_refs = 2
     allowed_parameters = {"duration", "resolution", "aspect_ratio"}
 
+    def capabilities(self):
+        caps = super().capabilities()
+        limits = ARK_MULTIMODAL.get(self.config.get("model"))
+        if limits is None:
+            return caps
+        caps.exclusive_frame_references = True
+        caps.max_reference_images = min(limits.images, self.config.get("max_reference_images", 0))
+        videos = min(limits.videos, self.config.get("max_reference_videos", 0))
+        if videos:
+            from app.modules.media.generation_reference import public_base
+
+            if public_base():
+                caps.max_reference_videos = videos
+                caps.features.add("video_reference")
+                caps.reference_transports["video"] = ["public_url"]
+            else:
+                caps.reference_unavailable_reason = "参考视频需要可从公网访问的 HTTPS 素材地址"
+        return caps
+
+    def _validate_references(self, references, caps):
+        if not caps.exclusive_frame_references:
+            return super()._validate_references(references, caps)
+        if problem := reference_error(references, caps):
+            raise CapabilityUnsupported(problem)
+        if any(
+            r.kind == "video" and r.mime and r.mime not in ("video/mp4", "video/quicktime")
+            for r in references
+        ):
+            raise CapabilityUnsupported("方舟视频参考支持 MP4 或 MOV 格式")
+
     def submit(self, req):
         self.validate_request(req)
         content = [{"type": "text", "text": req.prompt}]
+        multimodal = self.config.get("model") in ARK_MULTIMODAL
         for ref in req.references:
-            content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {"url": self._image(ref)},
-                    "role": "first_frame" if ref.role in ("ref", "reference") else ref.role,
-                }
-            )
+            if ref.kind == "video":
+                from app.modules.media.generation_reference import reference_url
+
+                if ref.mime not in ("video/mp4", "video/quicktime"):
+                    raise CapabilityUnsupported("请选择已校验的 MP4 或 MOV 参考视频")
+                content.append(
+                    {
+                        "type": "video_url",
+                        "video_url": {"url": reference_url(ref.blob_hash)},
+                        "role": "reference_video",
+                    }
+                )
+            else:
+                role = ref.role
+                if role in ("ref", "reference"):
+                    role = "reference_image" if multimodal else "first_frame"
+                content.append(
+                    {"type": "image_url", "image_url": {"url": self._image(ref)}, "role": role}
+                )
         body = {"model": self.config["model"], "content": content}
         for key, value in req.provider_params.items():
             body["ratio" if key == "aspect_ratio" else key] = value

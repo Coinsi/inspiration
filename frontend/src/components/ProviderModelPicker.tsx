@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { Input } from "./ui/input";
 import { ModelBrandIcon } from "./workbench/ModelBrandIcon";
+import { modalityNames } from "./ModelCapabilitySummary";
 import type { ModelListItem } from "@/lib/model-connection";
 
 type Props = {
@@ -242,6 +243,10 @@ export function ProviderModelPicker({
                     {displayName(model) !== model.id && (
                       <small>{model.id}</small>
                     )}
+                    {(model.inputs?.length || model.outputs?.length) ? <small>
+                      {[model.inputs?.length && `输入 ${model.inputs.map(kind => modalityNames[kind] || kind).join("、")}`,
+                        model.outputs?.length && `输出 ${model.outputs.map(kind => modalityNames[kind] || kind).join("、")}`].filter(Boolean).join(" · ")}
+                    </small> : null}
                   </span>
                   {showSource && (
                     <small className="provider-option-state">

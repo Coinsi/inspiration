@@ -40,7 +40,7 @@ import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ComposerParameters } from "./ComposerParameters";
 import { composerParameters, type MediaCapabilities } from "./mediaParameters";
 import { referenceProblem } from "./referenceProblem";
-import { referenceInput } from "./referenceInput";
+import { referenceInput, referenceItemLimit } from "./referenceInput";
 import {
   ComposerReferences,
   ReferencePreview,
@@ -132,9 +132,9 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           setImportMessage(
             "这项素材当前不能作为参考，可查看来源任务或复用提示词。",
           );
-        else if (refs.length >= 8 && !refs.some((r) => r.id === item.id))
+        else if (refs.length >= referenceItemLimit(mode) && !refs.some((r) => r.id === item.id))
           setImportMessage(
-            "最多添加 8 项参考素材，请先移除一项后再从素材库选择。",
+            `最多添加 ${referenceItemLimit(mode)} 项参考素材，请先移除一项后再选择。`,
           );
         else {
           setRefs((current) =>
@@ -882,6 +882,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
         title="选择参考内容"
       >
         <ComposerReferences
+          maxSelected={referenceItemLimit(mode)}
+          selection={{ mode, capabilities: caps.data, references: activeRefs }}
           projectId={projectId}
           includeVideos={mode === "video" && !!caps.data?.features.includes("video_reference")}
           selected={refs}
@@ -889,7 +891,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             setRefs((list) =>
               list.some((v) => v.id === item.id)
                 ? list.filter((v) => v.id !== item.id)
-                : list.length < 8
+                : list.length < referenceItemLimit(mode)
                   ? [...list, item]
                   : list,
             );

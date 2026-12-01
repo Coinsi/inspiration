@@ -18,6 +18,7 @@ class PersonalModelService(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(100))
     preset_id: Mapped[str] = mapped_column(String(60))
     provider_template_id: Mapped[str | None] = mapped_column(String(80))
+    directory_capabilities: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     endpoint: Mapped[str] = mapped_column(String(512))
     imported_endpoint: Mapped[str | None] = mapped_column(String(512))
     credentials_encrypted: Mapped[bytes] = mapped_column(LargeBinary)

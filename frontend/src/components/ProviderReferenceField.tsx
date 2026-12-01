@@ -3,6 +3,7 @@ import { Film, ImagePlus, RefreshCw, Replace, X } from "lucide-react";
 import { Modal } from "./ui/modal";
 import { blobUrl } from "@/lib/api";
 import { validateAttachmentFile } from "./workbench/attachmentUpload";
+import { GENERATION_REFERENCE_LIMIT } from "./workbench/referenceInput";
 import type { useConversationAttachments } from "./workbench/useConversationAttachments";
 
 type Attachments = ReturnType<typeof useConversationAttachments>;
@@ -207,7 +208,7 @@ export function ProviderReferenceField({
           })}
         </div>
       )}
-      {items.length < Math.min(8, images + videos) && (
+      {items.length < Math.min(GENERATION_REFERENCE_LIMIT, images + videos) && (
         <button
           type="button"
           className="provider-drop"

@@ -4,6 +4,7 @@ Only the initial submit creates a paid job. Polling reconstructs its route from 
 persisted handle and never needs to replay a prompt or upload.
 """
 
+import json
 import re
 import time
 import uuid
@@ -165,10 +166,18 @@ class XaiImage(SyncImage):
     max_refs = 1
     allowed_parameters = {"aspect_ratio", "resolution"}
 
+    @classmethod
+    def image_limit(cls, model):
+        return 5 if model == "grok-imagine-image-2.0" else cls.max_refs
+
     def submission(self, req):
         body = self.body(req)
         if req.references:
-            body["image"] = {"url": self._image(req.references[0]), "type": "image_url"}
+            images = [{"url": self._image(ref), "type": "image_url"} for ref in req.references]
+            if len(images) == 1:
+                body["image"] = images[0]
+            else:
+                body["images"] = images
             return "/images/edits", body
         return "/images/generations", body
 
@@ -220,17 +229,43 @@ class WaveSpeedImage(JsonMedia):
 class ViduVideo(JsonMedia):
     name = "vidu_video"
     max_refs = 1
+    multi_image_models = {"viduq3-turbo", "viduq2-pro"}
     allowed_parameters = {"duration", "resolution", "aspect_ratio"}
 
     def _headers(self):
         return {"Authorization": "Token " + self.token}
 
+    @classmethod
+    def image_limit(cls, model):
+        return 7 if model in cls.multi_image_models else cls.max_refs
+
+    def capabilities(self):
+        caps = super().capabilities()
+        caps.exclusive_frame_references = self.config.get("model") in self.multi_image_models
+        return caps
+
+    def _validate_references(self, references, caps):
+        if not caps.exclusive_frame_references:
+            return super()._validate_references(references, caps)
+        from app.adapters.contracts import reference_error
+
+        if problem := reference_error(references, caps):
+            raise CapabilityUnsupported(problem)
+
     def submission(self, req):
         body = self.body(req)
-        if req.references:
-            body["images"] = [self._image(req.references[0])]
-            return "/img2video", body
-        return "/text2video", body
+        if not req.references:
+            return "/text2video", body
+        refs = sorted(req.references, key=lambda ref: ref.role == "last_frame")
+        body["images"] = [self._image(ref) for ref in refs]
+        if len(json.dumps(body, ensure_ascii=False).encode()) > 20_000_000:
+            raise CapabilityUnsupported("参考图编码后的请求超过 Vidu 的 20 MB 上限，请缩小图片")
+        if self.config.get("model") in self.multi_image_models:
+            if any(ref.role == "last_frame" for ref in refs):
+                return "/start-end2video", body
+            if all(ref.role in ("reference", "ref") for ref in refs):
+                return "/reference2video", body
+        return "/img2video", body
 
     def accepted(self, reply, path):
         return self.handle(reply.get("task_id"))

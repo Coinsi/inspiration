@@ -11,7 +11,7 @@ from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.models.identity import User
 from app.models.personal_model import PersonalModelService
-from app.modules.generation import channels, minimax_models, personal, presets
+from app.modules.generation import channels, minimax_models, model_capabilities, personal, presets
 from app.modules.generation.personal_endpoints import validate_endpoint
 from app.modules.generation.provider_templates import listing
 
@@ -147,6 +147,8 @@ def update(channel_id: uuid.UUID, data: channels.ChannelIn, user=USER, db=DB):
         return {"id": row.id}
     if data.token or row.endpoint != data.endpoint:
         row.verification = {}
+    if data.token or row.endpoint != data.endpoint or row.provider_template_id != target:
+        row.directory_capabilities = {}
     if data.token:
         row.credentials_encrypted = encrypt(data.token)
     row.name, row.endpoint, row.provider_template_id = data.name, data.endpoint, target
@@ -172,11 +174,23 @@ def discover(
 ):
     row = active_service(db, user.id, channel_id)
     validate_endpoint(db, row.endpoint, row, resolve=True)
-    return channels.discover_connection(
-        row,
-        channels.discovery_protocol(db, template_id(row)),
-        purpose=purpose,
+    return channels.read_directory(
+        db, row, channels.discovery_protocol(db, template_id(row)), purpose
     )
+
+
+@router.get("/{channel_id}/model-capabilities")
+def capability_guide(
+    channel_id: uuid.UUID,
+    model: str = Query(min_length=1, max_length=128),
+    modality: Literal["text", "image", "video"] = "text",
+    protocol: str = Query(max_length=64),
+    sdk_provider: str = Query(default="openai", max_length=40),
+    user=USER,
+    db=DB,
+):
+    channel = active_service(db, user.id, channel_id)
+    return model_capabilities.guide(channel, model, modality, protocol, sdk_provider)
 
 
 def write_model(db, row, key, data, *, editing):
@@ -192,6 +206,7 @@ def write_model(db, row, key, data, *, editing):
         return public_model(row, key)
 
     channels.validate_model_output(data, template_id(row))
+    data = channels.apply_model_facts(row, data, creating=not editing)
     identity = (data.model, data.modality)
     if not previous or (previous["model"].strip(), previous["modality"]) != identity:
         if any(
