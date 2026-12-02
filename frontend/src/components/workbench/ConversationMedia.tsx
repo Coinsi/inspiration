@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
@@ -451,8 +452,8 @@ export function ConversationMediaCard({
         setRangeOpen(false);
       }}>
         <div className="conversation-video-range">
-          <label>开始（秒）<input aria-label={`${resultLabel}讨论开始秒数`} type="number" min="0" max={duration} step="0.01" value={rangeStart} onChange={event => setRangeStart(event.target.value)} /></label>
-          <label>结束（秒）<input aria-label={`${resultLabel}讨论结束秒数`} type="number" min="0" max={duration} step="0.01" value={rangeEnd} onChange={event => setRangeEnd(event.target.value)} /></label>
+          <label>开始（秒）<Input unstyled aria-label={`${resultLabel}讨论开始秒数`} type="number" min="0" max={duration} step="0.01" value={rangeStart} onChange={event => setRangeStart(event.target.value)} /></label>
+          <label>结束（秒）<Input unstyled aria-label={`${resultLabel}讨论结束秒数`} type="number" min="0" max={duration} step="0.01" value={rangeEnd} onChange={event => setRangeEnd(event.target.value)} /></label>
         </div>
         <p>只标记讨论范围，视频文件保持原样。</p>
         <div className="conversation-video-range-actions">

@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useState } from "react";
@@ -487,7 +488,7 @@ export function TimelineTracks({
                   />
                   <label className="text-xs text-muted-foreground">
                     {zh ? "音量 (dB)" : "Gain (dB)"}
-                    <input
+                    <Input unstyled
                       aria-label={zh ? "音量 (dB)" : "Gain (dB)"}
                       type="number"
                       min={-60}

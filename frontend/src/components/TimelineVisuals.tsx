@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
 import { useEffect, useRef, useState } from "react";
@@ -155,7 +156,7 @@ export function TimelineVisuals({
   ) => (
     <label>
       {label}
-      <input
+      <Input unstyled
         type="number"
         aria-label={label}
         min={min}

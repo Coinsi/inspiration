@@ -49,7 +49,15 @@ class StoryboardCastMember(BaseModel):
     removed: bool
 
 
+class StoryboardReference(BaseModel):
+    name: str
+    kind: str
+    source: Literal["asset", "media"]
+    removed: bool
+
+
 class StoryboardShot(ShotOut):
+    references: list[StoryboardReference] = Field(default_factory=list)
     cast: list[StoryboardCastMember] = Field(default_factory=list)
     selected_media: StoryboardMedia | None = None
 

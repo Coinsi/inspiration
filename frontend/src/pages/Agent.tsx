@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { ShotMedia } from "@/components/ShotMedia";
 import { MediaImage } from "@/components/MediaImage";
@@ -521,7 +522,7 @@ export function AgentWorkspace({
                   </label>
                   <label className="text-xs space-y-2 w-32">
                     <span>最多执行轮数</span>
-                    <input
+                    <Input unstyled
                       aria-label="最多执行轮数"
                       className={input}
                       type="number"

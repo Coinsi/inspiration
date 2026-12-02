@@ -1186,3 +1186,190 @@ def test_baseline_preserves_repeated_shot_timing(studio):
         shot_row = next(r for r in rows if r.entity_type == "shot")
         snapshot = db.get(Version, shot_row.version_id).content
         assert [c["duration_ms"] for c in snapshot["timeline_items"]] == [1000, 3000]
+
+
+def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch):
+    import json
+
+    from app.core.crypto import encrypt
+    from app.models.asset import Asset, AssetReferenceImage
+    from app.models.generation import ProviderConfig
+    from app.models.narrative import Chapter, Novel, SceneElement
+    from app.models.shot import ShotAssetRef
+    from app.modules.generation import editing
+    from app.storage import cas
+
+    client, sessions, ids = studio
+    with sessions() as db:
+        shot = db.get(Shot, uuid.UUID(ids["shot"]))
+        scene = db.get(Scene, shot.scene_id)
+        script = db.get(Script, scene.script_id)
+        novel = Novel(project_id=shot.project_id, code="NV-1", title="The Journey")
+        asset = Asset(
+            project_id=shot.project_id, code="A-1", type="character", name="Lin", summary="Courier"
+        )
+        foreign = Asset(project_id=ids["other"], code="A-2", type="prop", name="Foreign prop")
+        db.add_all([novel, asset, foreign])
+        db.flush()
+        chapter = Chapter(novel_id=novel.id, ordinal=1, title="Rain", content="Lin shuts the gate.")
+        db.add(chapter)
+        db.flush()
+        script.source_chapter_id = chapter.id
+        scene.body = "Lin returns through the east gate."
+        later = Scene(
+            project_id=shot.project_id,
+            script_id=script.id,
+            code="SC-2",
+            ordinal=2,
+            title="Ceremony",
+        )
+        db.add(later)
+        db.flush()
+        global_image = cas.put_bytes(db, media_engine.mock_image(0), "image/png")
+        local_image = cas.put_bytes(db, media_engine.mock_image(1), "image/png")
+        asset.representative_blob_hash = global_image.hash
+        default_hash = global_image.hash
+        role = SceneElement(
+            scene_id=scene.id,
+            asset_id=asset.id,
+            kind="character",
+            name="Lin",
+            name_key="lin",
+            direction="wet grey coat",
+            evidence="east gate",
+            reference_hash=local_image.hash,
+        )
+        db.add_all(
+            [
+                role,
+                SceneElement(
+                    scene_id=later.id,
+                    asset_id=asset.id,
+                    kind="character",
+                    name="Lin",
+                    name_key="lin",
+                    direction="gold crown",
+                ),
+                AssetReferenceImage(asset_id=asset.id, blob_hash=global_image.hash),
+                ProviderConfig(
+                    project_id=shot.project_id,
+                    provider_name="cloud_llm",
+                    kind="llm",
+                    enabled=True,
+                    endpoint="https://example.invalid/v1",
+                    credentials_encrypted=encrypt("test"),
+                    config={"model": "test"},
+                ),
+            ]
+        )
+        db.flush()
+        db.add(
+            ShotAssetRef(
+                shot_id=shot.id, asset_id=asset.id, usage={"scene_element_id": str(role.id)}
+            )
+        )
+        shot.storyboard = {
+            "duration_sec": 4.5,
+            "still_prompt": "At the gate",
+            "motion_prompt": "Slow tilt",
+        }
+        scope = {
+            "novel_id": str(novel.id),
+            "chapter_id": str(chapter.id),
+            "script_id": str(script.id),
+            "scene_id": str(scene.id),
+        }
+        target_id, foreign_id, local_hash = str(asset.id), str(foreign.id), local_image.hash
+        db.commit()
+
+    requests = []
+
+    def reply(system, user, *args, **kwargs):
+        requests.append(json.loads(user))
+        return '{"prompt": "ready"}'
+
+    monkeypatch.setattr(editing, "_chat", reply)
+    base = f"/api/v1/projects/{ids['project']}"
+    path = f"{base}/prompts/optimize"
+    asset = {"target_type": "asset", "target_id": target_id}
+    post_ok(client, path, asset)
+    assert "source" not in requests[-1]["production_context"]
+    post_ok(client, path, {**asset, **scope})
+    source = requests[-1]["production_context"]["source"]
+    assert source["novel_excerpt"] == "Lin shuts the gate."
+    assert source["appearances"][0]["direction"] == "wet grey coat"
+    assert "gold crown" not in str(source)
+    post_ok(client, path, {**asset, "chapter_id": scope["chapter_id"]})
+    broad = requests[-1]["production_context"]["source"]
+    assert broad["multiple_scenes"] and "appearances" not in broad
+
+    shot = {"target_type": "shot", "target_id": ids["shot"], "media_type": "video"}
+    post_ok(client, path, {**shot, "prompt": "Side view"})
+    info = requests[-1]["production_context"]
+    assert info["duration_sec"] == 4.5 and "Slow tilt" in info["generation_prompt"]
+    assert "wet grey coat" in info["references"][0]["visible_details"]
+    assert "gold crown" not in str(info)
+    for invalid in (
+        {**asset, "scene_id": str(uuid.uuid4())},
+        {**asset, **scope, "target_id": foreign_id},
+        {**shot, "chapter_id": str(uuid.uuid4())},
+    ):
+        assert client.post(path, json=invalid).status_code == 404
+    assert client.post(path, json={}).status_code == 422
+    assert len(requests) == 4
+
+    from app.models.versioning import Version
+
+    with sessions() as db:
+        version = Version(
+            project_id=uuid.UUID(ids["project"]),
+            entity_type="asset",
+            entity_id=uuid.UUID(target_id),
+            version_no=1,
+            content={"name": "Lin", "summary": "pinned blue jacket"},
+        )
+        db.add(version)
+        db.flush()
+        ref = db.scalar(select(ShotAssetRef).where(ShotAssetRef.shot_id == uuid.UUID(ids["shot"])))
+        ref.ref_mode, ref.pinned_version_id = "pinned", version.id
+        db.commit()
+    post_ok(client, path, shot)
+    assert (
+        "pinned blue jacket"
+        in requests[-1]["production_context"]["references"][0]["visible_details"]
+    )
+    assert "wet grey coat" not in str(requests[-1]["production_context"])
+
+    # The estimator and the saved job receive identical, scoped reference images.
+    original_caps = MockProvider.capabilities
+    monkeypatch.setattr(
+        MockProvider,
+        "capabilities",
+        lambda self: original_caps(self).model_copy(
+            update={"features": {"reference"}, "max_reference_images": 4}
+        ),
+    )
+    estimated = []
+    original_estimate = MockProvider.estimate_cost
+
+    def estimate(self, req):
+        estimated.append((req.prompt, [r.blob_hash for r in req.references]))
+        return original_estimate(self, req)
+
+    monkeypatch.setattr(MockProvider, "estimate_cost", estimate)
+    url = f"{base}/assets/{target_id}"
+    post_ok(client, f"{url}/estimate", scope)
+    assert "wet grey coat" in estimated[-1][0] and estimated[-1][1] == [local_hash]
+    result = post_ok(client, f"{url}/generate", {**scope, "prompt_override": "Side view"})
+    assert result["input_snapshot"]["original_prompt"] == "Side view"
+    assert [r["blob_hash"] for r in result["input_snapshot"]["references"]] == [local_hash]
+    post_ok(client, f"{url}/estimate", {"script_id": scope["script_id"]})
+    assert estimated[-1][1] == []
+    with sessions() as db:
+        appearance = db.scalar(
+            select(SceneElement).where(SceneElement.scene_id == uuid.UUID(scope["scene_id"]))
+        )
+        appearance.reference_hash = None
+        db.commit()
+    post_ok(client, f"{url}/estimate", scope)
+    assert estimated[-1][1] == [default_hash]

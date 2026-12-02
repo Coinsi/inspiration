@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { MaterialProfile } from "@/components/MaterialProfile";
 import { SearchField } from "@/components/ui/search-field";
@@ -161,6 +162,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
     void qc.invalidateQueries({ queryKey: ["library-folders", projectId] });
     void qc.invalidateQueries({ queryKey: ["library", projectId] });
     void qc.invalidateQueries({ queryKey: ["library-item", projectId] });
+    void qc.invalidateQueries({ queryKey: ["scene-shots", projectId] });
     void qc.invalidateQueries({ queryKey: ["media-usages", projectId] });
     void qc.invalidateQueries({ queryKey: ["library-impact", projectId] });
   };
@@ -1110,7 +1112,7 @@ export function LibraryDetail({
                   ].map(([value, setter, label], i) => (
                     <label className="space-y-1 text-xs" key={i}>
                       <span>{label as string}</span>
-                      <input
+                      <Input unstyled
                         aria-label={label as string}
                         type="number"
                         min={0}

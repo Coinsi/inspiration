@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -159,7 +160,7 @@ function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boole
       <p>预留量会在实际用量返回后结算；尚未计量的部分仍占用额度。生成预算：{run.policy.budget_points || 0} 点。</p>
       {allowed ? <form onSubmit={event=>{event.preventDefault();if(valid&&!pending)onApply(Object.fromEntries(resourceFields.map(field=>[field.key,Number(values[field.key])*field.factor])));}}>
         <div className="production-resource-fields">{resourceFields.map(field=><label key={field.key}>{field.label}
-          <input type="number" min={field.min} max={field.max} step={field.factor===1?1:"any"} value={values[field.key]||""} disabled={pending}
+          <Input unstyled type="number" min={field.min} max={field.max} step={field.factor===1?1:"any"} value={values[field.key]||""} disabled={pending}
             onChange={event=>setValues({...values,[field.key]:event.target.value})}/>
         </label>)}</div>
         <small>仅调整本次制作的资源上限，付费生成预算与采用权限保持不变。暂停中的任务需要点击「继续」。</small>
@@ -846,7 +847,7 @@ export function ProductionTask({
           <div className="production-approval">
             <label>
               本次生成预算上限（点）
-              <input
+              <Input unstyled
                 aria-label="本次生成预算上限"
                 type="number"
                 min="0"

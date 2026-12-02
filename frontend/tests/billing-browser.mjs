@@ -779,7 +779,15 @@ try {
   await admin.page
     .getByRole("button", { name: "收款设置", exact: true })
     .click();
-  await admin.page.getByLabel("付款有效期（分钟）").fill("75");
+  const validityMinutes = admin.page.getByLabel("付款有效期（分钟）");
+  await validityMinutes.click();
+  await validityMinutes.press("Backspace");
+  assert.equal(await validityMinutes.inputValue(), "");
+  await validityMinutes.press("7");
+  assert.equal(await validityMinutes.inputValue(), "7");
+  assert.equal(await validityMinutes.evaluate(el => el.validity.rangeUnderflow), true);
+  await validityMinutes.press("5");
+  assert.equal(await validityMinutes.inputValue(), "75");
   await admin.page.getByRole("button", { name: "保存设置" }).click();
   await admin.page.getByText("收款设置已保存").waitFor();
   assert.equal(admin.state.settings.checkout_minutes, 75);

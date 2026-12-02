@@ -1,4 +1,5 @@
 import { ShotNameDialog } from "@/components/ShotNameDialog";
+import { StoryboardShotProduction, type StoryboardReference } from "@/components/StoryboardShotProduction";
 import { ShotBatchControl } from "@/components/ShotBatchControl";
 import { RemovedShotsDialog } from "@/components/RemovedShotsDialog";
 import { ShotActions, ShotDestinations, shotLink, useCanEditShots, useRemoveShots } from "@/components/ShotActions";
@@ -50,7 +51,7 @@ import {
 import { useI18n, type Lang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { useRememberCreativeLocation } from "@/lib/creative-navigation";
-import { shotName } from "@/lib/shotLabels";
+import { plannedDuration, shotName } from "@/lib/shotLabels";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useElapsedSeconds } from "@/lib/useElapsedSeconds";
 import { cn } from "@/lib/utils";
@@ -59,6 +60,7 @@ import "./storyboard-workspace.css";
 type Opt = { v: string; zh: string; en: string };
 type SequenceView = "list" | "gallery" | "editor";
 type SequenceShot = Shot & {
+  references: StoryboardReference[];
   cast: { asset_id: string; name: string; removed: boolean }[];
   selected_media: { blob_hash: string; type: "image" | "video" } | null;
 };
@@ -314,6 +316,10 @@ function StoryboardContent() {
     context.data,
   ]);
   const scene = scenes?.find((s) => s.id === sceneId) ?? null;
+  // A directory search or script filter narrows navigation, not the chapter's running time.
+  const durationScope = scene && allScenes?.filter(item => !item.removed_from_script && (
+    scene.chapter_id ? item.chapter_id === scene.chapter_id : item.script_id === scene.script_id
+  ));
   useRememberCreativeLocation(projectId, scene && visitedSceneId === scene.id ? {
     kind: "scene", id: scene.id, title: scene.title || (lang === "zh" ? `第 ${scene.ordinal} 场` : `Scene ${scene.ordinal}`),
   } : null);
@@ -350,8 +356,18 @@ function StoryboardContent() {
   };
   const patchShot = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
-      api.patch(`${base}/shots/${id}`, body),
-    onSuccess: invalidate,
+      api.patch<Shot>(`${base}/shots/${id}`, body),
+    onSuccess: (updated, { id }) => {
+      // Both the editor and the production workspace must see the saved prompt immediately.
+      const merge = <T extends Shot,>(rows?: T[]) => rows?.map(row => row.id === id
+        ? { ...row, description: updated.description, title: updated.title,
+          storyboard: updated.storyboard, prompt_override: updated.prompt_override }
+        : row);
+      qc.setQueryData<SequenceShot[]>(["scene-shots", projectId, updated.scene_id], merge);
+      qc.setQueriesData<Shot[]>({ queryKey: ["all-shots", projectId] }, merge);
+      void qc.invalidateQueries({ queryKey: ["shot-prompt", projectId, id] });
+      invalidate();
+    },
     onError: (e) => toast.push((e as Error).message, "error"),
   });
   const createShot = useMutation({
@@ -610,6 +626,16 @@ function StoryboardContent() {
           <div className="storyboard-sequence-header">
             <div className="storyboard-scene-heading">
               <h2>{scene ? sceneName : tr("sb.selectScene")}</h2>
+              {scene && durationScope && (
+                <p className="flex flex-wrap gap-x-4 tabular-nums">
+                  <span>{lang === "zh" ? "本场预计" : "Scene estimate"} {plannedDuration([scene], lang === "zh")}</span>
+                  <span>
+                    {scene.chapter_id
+                      ? (lang === "zh" ? "本章预计" : "Chapter estimate")
+                      : (lang === "zh" ? "剧本预计" : "Script estimate")} {plannedDuration(durationScope, lang === "zh")}
+                  </span>
+                </p>
+              )}
               {scene?.removed_from_script && <p className="text-sm text-muted-foreground">{lang === "zh" ? "已从剧本移除，原有镜头保存在这里。" : "Removed from the script. Its shots are kept here."}</p>}
               {scene && shots && !shotsError && (
                 <p>
@@ -837,55 +863,19 @@ function StoryboardContent() {
                       {shotMenu(s)}
                     </div>
                   </div>
-                  <div className="storyboard-shot-body">
-                    <div className="storyboard-shot-visual">
-                      <div className="storyboard-editor-media"><StoryboardFrame projectId={projectId!} shot={s} /></div>
-                      <div className="storyboard-media-footer">
-                        <label className="storyboard-duration">
-                          <span>{lang === "zh" ? "时长" : "Duration"}</span>
-                          <input
-                            aria-label={tr("sb.duration")}
-                            type="number" min={0} step={0.5}
-                            defaultValue={sbVal(s, "duration_sec")}
-                            onBlur={(e) => {
-                              if (e.target.value !== sbVal(s, "duration_sec"))
-                                setSb(s, "duration_sec", e.target.value ? Number(e.target.value) : 0);
-                            }}
-                            placeholder="—"
-                          />
-                          <span>{tr("sb.sec")}</span>
-                        </label>
-                        <button className="storyboard-text-link" onClick={() => setPreview(s)}>
-                          {s.selected_generation_id
-                            ? lang === "zh" ? "预览" : "Preview"
-                            : lang === "zh" ? "详情" : "Details"}
-                        </button>
-                      </div>
-                      <ShotDestinations projectId={projectId!} shotId={s.id} showProduction={!!s.selected_generation_id} />
-                    </div>
-                    <label className="storyboard-description-field">
-                      <span className="storyboard-field-label">{tr("sb.visual")}</span>
-                      <Textarea
-                        defaultValue={s.description}
-                        onBlur={(e) => {
-                          if (e.target.value !== s.description)
-                            patchShot.mutate({ id: s.id, body: { description: e.target.value } });
-                        }}
-                        aria-label={tr("sb.visual")}
-                        placeholder={lang === "zh" ? "描述这个镜头里发生的事…" : "Describe what happens in this shot…"}
-                        rows={5}
-                        className="storyboard-description-input"
-                      />
-                    </label>
-                  </div>
+                  <StoryboardShotProduction projectId={projectId!} shot={s}
+                    references={s.references ?? (s.cast ?? []).map(c => ({ ...c, kind: "character", source: "asset" as const }))}
+                    onSave={body => patchShot.mutateAsync({ id: s.id, body })} onPreview={() => setPreview(s)}>
+                    <StoryboardFrame projectId={projectId!} shot={s} />
+                  </StoryboardShotProduction>
 
                   <details className="storyboard-shot-details">
                     <summary>
                       <SlidersHorizontal size={15} />
                       <span>
                         {lang === "zh"
-                          ? "生成提示词、镜头参数与声音"
-                          : "Prompts, camera & sound"}
+                          ? "画面描述、镜头参数与声音"
+                          : "Description, camera & sound"}
                       </span>
                       <span className="storyboard-parameter-summary">
                         {SELECTS.slice(0, 3).map((f) => {
@@ -902,26 +892,14 @@ function StoryboardContent() {
                           。再次拆镜会继续补全未完成的镜头。
                         </p>
                       )}
-                      {(
-                        [
-                          ["still_prompt", "定格画面提示词"],
-                          ["motion_prompt", "视频动作与运镜"],
-                        ] as const
-                      ).map(([field, label]) => (
-                        <label
-                          key={field}
-                          className="storyboard-description-field"
-                        >
-                          <span className="storyboard-field-label">
-                            {label}
-                          </span>
-                          <Textarea
-                            defaultValue={sbVal(s, field)}
-                            rows={3}
-                            onBlur={(e) => setSb(s, field, e.target.value)}
-                          />
-                        </label>
-                      ))}
+                      <label className="storyboard-description-field">
+                        <span className="storyboard-field-label">{tr("sb.visual")}</span>
+                        <Textarea key={s.id} rows={2} defaultValue={s.description}
+                          onBlur={e => {
+                            if (e.target.value !== s.description)
+                              patchShot.mutate({ id: s.id, body: { description: e.target.value } });
+                          }} />
+                      </label>
                       <label className="text-sm">
                         <input
                           type="checkbox"

@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
@@ -614,7 +615,7 @@ function Workspace({ projectId }: { projectId: string }) {
                   <div className="grid grid-cols-2 gap-3">
                     <label className="space-y-1 text-xs">
                       开始秒数
-                      <input
+                      <Input unstyled
                         aria-label="证据开始秒数"
                         className={field}
                         type="number"
@@ -627,7 +628,7 @@ function Workspace({ projectId }: { projectId: string }) {
                     </label>
                     <label className="space-y-1 text-xs">
                       结束秒数
-                      <input
+                      <Input unstyled
                         aria-label="证据结束秒数"
                         className={field}
                         type="number"

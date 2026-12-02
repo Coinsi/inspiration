@@ -11,7 +11,7 @@ from app.adapters.contracts import EntityDraft, ShotSubject, StoryboardShotSugge
 from app.adapters.decomposition.mock import MockDecomposer
 from app.models.asset import Asset
 from app.models.generation import GenerationJob
-from app.models.narrative import Scene, SceneElement, Script
+from app.models.narrative import Chapter, Novel, Scene, SceneElement, Script
 from app.models.shot import Shot, ShotAssetRef
 from app.modules.narrative import service
 from tests.test_library_migrations import (  # noqa: F401
@@ -23,6 +23,49 @@ from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 def block(key, kind, text):
     return {"id": key, "block_type": kind, "text": text}
+
+
+def test_storyboard_planned_time_tracks_live_shots_and_chapter_scope(studio):
+    client, sessions, ids = studio
+    root = f"/api/v1/projects/{ids['project']}"
+    with sessions() as db:
+        shot = db.get(Shot, uuid.UUID(ids["shot"]))
+        scene = db.get(Scene, shot.scene_id)
+        script = db.get(Script, scene.script_id)
+        novel = Novel(project_id=scene.project_id, code="N1", title="雪夜")
+        db.add(novel)
+        db.flush()
+        chapter, second = [Chapter(novel_id=novel.id, ordinal=n) for n in (1, 2)]
+        db.add_all([chapter, second])
+        db.flush()
+        script.source_chapter_id = chapter.id
+        # Scene-level provenance wins when a script covers more than one chapter.
+        db.add(Scene(project_id=scene.project_id, script_id=script.id, ordinal=2,
+                     code="S2", adapted_from_chapter_id=second.id))
+        for i, duration in enumerate(("5.5", "pending", 0, "NaN", -2), start=2):
+            db.add(Shot(project_id=scene.project_id, scene_id=scene.id, ordinal=i,
+                        code=f"SH-T{i}", storyboard={"duration_sec": duration}))
+        db.commit()
+        chapter_id, scene_id = str(chapter.id), str(scene.id)
+
+    def timing():
+        response = client.get(root + "/scenes", params={"chapter_id": chapter_id})
+        assert response.is_success, response.text
+        [row] = response.json()
+        assert row["id"] == scene_id and row["chapter_id"] == chapter_id
+        return row["shot_count"], row["timed_shot_count"], row["planned_seconds"]
+
+    assert timing() == (6, 1, 5.5)
+    new_shot = post_ok(client, f"{root}/scenes/{scene_id}/shots", {})
+    assert timing() == (7, 1, 5.5)
+    assert client.patch(f"{root}/shots/{new_shot['id']}",
+                        json={"storyboard": {"duration_sec": 1.25}}).is_success
+    assert timing() == (7, 2, 6.75)
+    selection = {"shot_ids": [new_shot["id"]]}
+    post_ok(client, f"{root}/scenes/{scene_id}/shots/remove", selection)
+    assert timing() == (6, 1, 5.5)
+    post_ok(client, f"{root}/scenes/{scene_id}/shots/restore", selection)
+    assert timing() == (7, 2, 6.75)
 
 
 def test_script_counts_only_its_live_roster_and_shot_references_including_legacy(studio):

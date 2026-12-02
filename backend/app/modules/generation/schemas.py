@@ -60,7 +60,18 @@ class QuotaOverview(BaseModel):
     member: QuotaOut | None
 
 
-class GenerateIn(BaseModel):
+class StorySourceScope(BaseModel):
+    novel_id: uuid.UUID | None = None
+    chapter_id: uuid.UUID | None = None
+    script_id: uuid.UUID | None = None
+    scene_id: uuid.UUID | None = None
+
+    @property
+    def has_source_scope(self) -> bool:
+        return any((self.scene_id, self.script_id, self.chapter_id, self.novel_id))
+
+
+class GenerateIn(StorySourceScope):
     variation_key: uuid.UUID | None = None
     skills: list[SkillUse] = Field(default_factory=list, max_length=4)
     provider: str = "mock"
@@ -139,8 +150,10 @@ class PromptImageReference(BaseModel):
     id: uuid.UUID
 
 
-class OptimizePromptIn(BaseModel):
-    prompt: str = Field(min_length=1, max_length=8000)
+class OptimizePromptIn(StorySourceScope):
+    prompt: str = Field(default="", max_length=10000)
+    target_type: Literal["asset", "shot"] | None = None
+    target_id: uuid.UUID | None = None
     mode: Literal["expand", "refine", "style", "reference", "model-adapt"] = "refine"
     media_type: Literal["image", "video"] = "image"
     style: str = Field(default="", max_length=1000)
@@ -149,7 +162,7 @@ class OptimizePromptIn(BaseModel):
 
 
 class OptimizedPrompt(BaseModel):
-    prompt: str = Field(min_length=1, max_length=12000)
+    prompt: str = Field(min_length=1, max_length=10000)
     avoid: str = Field(default="", max_length=4000)
     explanation: str = Field(default="", max_length=4000)
     assumptions: list[Annotated[str, Field(max_length=1000)]] = Field(

@@ -4,7 +4,7 @@ import uuid
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Float, case, cast, func, or_, select
 from sqlalchemy.orm import Session, defer
 
 from app.adapters.contracts import SCRIPT_BLOCK_TYPES, decomposition_registry, parser_registry
@@ -231,41 +231,56 @@ def list_all_scenes(
     novel_id: uuid.UUID | None = None,
     chapter_id: uuid.UUID | None = None,
 ) -> list[schemas.SceneListItem]:
-    """分镜工作台:全项目场景 + 镜头数 + 章节/小说上下文,支持按小说/章节筛选。"""
-    cnt = (
-        select(Shot.scene_id.label("sid"), func.count().label("cnt"))
-        .where(Shot.deleted_at.is_(None))
+    """Return each scene with its source and the planned duration of its live shots."""
+    # Storyboards are editable JSON. Legacy durations can be text or empty.
+    raw_duration = Shot.storyboard["duration_sec"].astext
+    seconds = case(
+        (func.pg_input_is_valid(raw_duration, "double precision"), cast(raw_duration, Float)),
+    )
+    planned_seconds = case(((seconds > 0) & (seconds < float("inf")), seconds))
+    timing = (
+        select(
+            Shot.scene_id,
+            func.count().label("shot_count"),
+            func.count(planned_seconds).label("timed_shot_count"),
+            func.sum(planned_seconds).label("planned_seconds"),
+        )
+        .where(Shot.project_id == project_id, Shot.deleted_at.is_(None))
         .group_by(Shot.scene_id)
         .subquery()
     )
     stmt = (
         select(
             Scene,
-            Chapter.id,
-            Chapter.ordinal,
-            Chapter.title,
-            Novel.id,
-            Novel.title,
-            func.coalesce(cnt.c.cnt, 0),
-            Script.title,
+            Chapter.id.label("chapter_id"),
+            Chapter.ordinal.label("chapter_ordinal"),
+            Chapter.title.label("chapter_title"),
+            Novel.id.label("novel_id"),
+            Novel.title.label("novel_title"),
+            func.coalesce(timing.c.shot_count, 0).label("shot_count"),
+            func.coalesce(timing.c.timed_shot_count, 0).label("timed_shot_count"),
+            func.coalesce(timing.c.planned_seconds, 0).label("planned_seconds"),
+            Script.title.label("script_title"),
         )
         .select_from(Scene).join(Script, Script.id == Scene.script_id)
         .options(defer(Scene.script_blocks), defer(Scene.legacy_body))
-        .outerjoin(Chapter, Scene.adapted_from_chapter_id == Chapter.id)
+        .outerjoin(
+            Chapter, func.coalesce(Scene.adapted_from_chapter_id, Script.source_chapter_id) == Chapter.id
+        )
         .outerjoin(Novel, Chapter.novel_id == Novel.id)
-        .outerjoin(cnt, cnt.c.sid == Scene.id)
+        .outerjoin(timing, timing.c.scene_id == Scene.id)
         .where(Scene.project_id == project_id, Scene.deleted_at.is_(None),
-               or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None), cnt.c.cnt > 0))
+               or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None), timing.c.shot_count > 0))
     )
     if chapter_id is not None:
-        stmt = stmt.where(Scene.adapted_from_chapter_id == chapter_id)
+        stmt = stmt.where(Chapter.id == chapter_id)
     if novel_id is not None:
         stmt = stmt.where(Chapter.novel_id == novel_id)
 
     out: list[schemas.SceneListItem] = []
-    for sc, ch_id, ch_ord, ch_title, nv_id, nv_title, shot_count, script_title in db.execute(
-        stmt.order_by(Scene.script_id, Scene.script_position.asc().nulls_last(), Scene.ordinal, Scene.id)
-    ):
+    stmt = stmt.order_by(Scene.script_id, Scene.script_position.asc().nulls_last(), Scene.ordinal, Scene.id)
+    for row in db.execute(stmt):
+        sc = row.Scene
         out.append(
             schemas.SceneListItem(
                 id=sc.id,
@@ -273,15 +288,17 @@ def list_all_scenes(
                 ordinal=sc.ordinal,
                 title=sc.title,
                 summary=sc.summary,
-                shot_count=shot_count,
+                shot_count=row.shot_count,
+                timed_shot_count=row.timed_shot_count,
+                planned_seconds=row.planned_seconds,
                 script_id=sc.script_id,
-                script_title=script_title,
+                script_title=row.script_title,
                 removed_from_script=sc.removed_from_script,
-                chapter_id=ch_id,
-                chapter_ordinal=ch_ord,
-                chapter_title=ch_title,
-                novel_id=nv_id,
-                novel_title=nv_title,
+                chapter_id=row.chapter_id,
+                chapter_ordinal=row.chapter_ordinal,
+                chapter_title=row.chapter_title,
+                novel_id=row.novel_id,
+                novel_title=row.novel_title,
             )
         )
     return out

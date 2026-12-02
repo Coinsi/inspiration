@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
+import type { StoryScope } from "@/lib/story-scope";
 import {
   ImageReferencePicker,
   type PromptReference,
@@ -24,6 +25,7 @@ export function PromptOptimizer({
   mediaType,
   targetType,
   targetId,
+  scope,
   provider,
   onClose,
   onApply,
@@ -33,6 +35,7 @@ export function PromptOptimizer({
   mediaType: string;
   targetType: "shot" | "asset";
   targetId: string;
+  scope?: StoryScope;
   provider: string;
   onClose: () => void;
   onApply: (value: string) => void;
@@ -47,6 +50,9 @@ export function PromptOptimizer({
     mutationFn: () =>
       api.post<Result>(`/projects/${projectId}/prompts/optimize`, {
         prompt: original,
+        target_type: targetType,
+        target_id: targetId,
+        ...scope,
         mode,
         media_type: mediaType,
         style,
@@ -76,7 +82,7 @@ export function PromptOptimizer({
           aria-label={zh ? "原始想法" : "Original idea"}
           className="mt-1 w-full rounded-md border bg-bg p-2 text-sm"
           rows={4}
-          maxLength={8000}
+          maxLength={10000}
           value={original}
           disabled={optimize.isPending}
           onChange={(e) => {
@@ -155,7 +161,6 @@ export function PromptOptimizer({
       )}
       <Button
         disabled={
-          !original.trim() ||
           optimize.isPending ||
           (mode === "style" && !style.trim()) ||
           (mode === "reference" && !references.length)
@@ -196,7 +201,7 @@ export function PromptOptimizer({
             <textarea
               aria-label={zh ? "优化结果" : "Optimized prompt"}
               rows={5}
-              maxLength={12000}
+              maxLength={10000}
               value={result.prompt}
               onChange={(e) => setResult({ ...result, prompt: e.target.value })}
               className="mt-1 w-full rounded-md border bg-bg p-2"
@@ -221,7 +226,7 @@ export function PromptOptimizer({
           )}
           <div className="flex justify-end">
             <Button
-              disabled={!result.prompt.trim()}
+              disabled={!result.prompt.trim() || result.prompt.length > 10000}
               onClick={() => {
                 onApply(result.prompt);
                 onClose();

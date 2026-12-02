@@ -306,7 +306,7 @@ function StoryBibleWorkspace() {
           <div className="story-extract-controls">
             <label>
               起始章
-              <input
+              <Input unstyled
                 type="number"
                 min={1}
                 value={fromCh}
@@ -317,7 +317,7 @@ function StoryBibleWorkspace() {
             </label>
             <label>
               结束章
-              <input
+              <Input unstyled
                 type="number"
                 min={1}
                 value={toCh}

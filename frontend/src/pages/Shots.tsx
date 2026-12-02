@@ -127,6 +127,7 @@ function ShotsWorkspace() {
       boardScroll.current = document.querySelector("main")?.scrollTop ?? 0;
     const next = new URLSearchParams(search);
     next.set("shot", s.id);
+    if (s.id !== requestedShot) next.delete("media");
     if (!keepTab) {
       next.set("tab", "gen");
       next.delete("workspace");
@@ -827,6 +828,8 @@ function ShotsWorkspace() {
                       targetType="shot"
                       targetId={open.id}
                       shot={open}
+                      initialMediaType={search.get("media") === "video" ? "video" : "image"}
+                      useStoryboardPrompt={search.get("from") === "storyboard" && ["image", "video"].includes(search.get("media") ?? "")}
                       onChooseReferences={section => {
                         const next = new URLSearchParams(search);
                         next.set("workspace", mtab);

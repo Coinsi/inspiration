@@ -257,17 +257,20 @@
 .storyboard-icon-button { display: inline-grid; flex: none; place-items: center; width: 30px; height: 32px; border-radius: 7px; color: hsl(var(--muted)); transition: background-color 160ms, color 160ms; }
 .storyboard-icon-button:hover { color: hsl(var(--fg)); background: hsl(var(--elevated)); }
 .storyboard-icon-button:disabled { opacity: .3; cursor: not-allowed; }
-.storyboard-shot-body { display: grid; grid-template-columns: minmax(200px, .9fr) minmax(0, 1.1fr); gap: 24px; }
+.storyboard-shot-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: 20px; }
 .storyboard-shot-visual { min-width: 0; }
+.storyboard-shot-production { display: grid; align-content: start; min-width: 0; gap: 12px; }
+.storyboard-shot-production textarea { max-height: 26rem; }
+.storyboard-references { display: grid; gap: 6px; margin-top: 2px; padding-top: 12px; border-top: 1px solid hsl(var(--border) / .65); }
+.storyboard-reference-names { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.storyboard-reference-names a { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; min-width: 0; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.storyboard-reference-names a:hover { text-decoration: underline; }
 .storyboard-editor-media { aspect-ratio: 16 / 9; border-radius: 11px; overflow: hidden; border: 1px solid hsl(var(--border) / .55); }
 .storyboard-media-footer { justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 9px; }
 .storyboard-duration { display: inline-flex; align-items: center; gap: 6px; color: hsl(var(--muted)); font-size: 12px; }
-.storyboard-duration input { width: 52px; min-height: 30px; padding: 3px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: hsl(var(--fg)); font-size: 13px; font-variant-numeric: tabular-nums; }
-.storyboard-duration input:hover { border-color: hsl(var(--border)); background: hsl(var(--surface)); }
-.storyboard-duration input:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.storyboard-duration input { width: 4.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 .storyboard-description-field { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
 .storyboard-field-label { font-size: 12px; font-weight: 400; line-height: 1.6; color: hsl(var(--muted)); }
-.storyboard-workspace .storyboard-description-input { min-height: 166px; flex: 1; padding: 13px 15px; border-color: hsl(var(--border) / .55); border-radius: 10px; background: hsl(var(--surface) / .65); font-size: 15px; line-height: 1.85; }
 .storyboard-shot-details { margin-top: 22px; border-top: 1px solid hsl(var(--border) / .5); }
 .storyboard-shot-details > summary { min-height: 42px; padding: 10px 0 0; border-radius: 6px; font-size: 13px; }
 .storyboard-shot-details > summary:hover,
@@ -279,7 +282,7 @@
 .storyboard-sound-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
 .storyboard-dialogue-field { grid-column: 1 / -1; }
 
-@container storyboard-sequence (max-width: 540px) {
+@container storyboard-sequence (max-width: 650px) {
   .storyboard-shot-body { grid-template-columns: 1fr; gap: 20px; }
   .storyboard-spec-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .storyboard-parameter-summary { display: none; }
@@ -289,7 +292,7 @@
 @media (min-width: 1600px) {
   .storyboard-workspace { padding-left: 36px; padding-right: 36px; }
   .storyboard-layout { grid-template-columns: 240px minmax(0, 1fr); gap: 36px; }
-  .storyboard-shot-body { grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr); }
+
 }
 
 @media (max-width: 900px) {
@@ -321,7 +324,7 @@
   .storyboard-icon-button { width: 32px; height: 40px; }
   .storyboard-shot-order { gap: 0; }
   .storyboard-sound-fields { grid-template-columns: 1fr; }
-  .storyboard-workspace .storyboard-description-input,
+  .storyboard-shot-production textarea,
   .storyboard-duration input,
   .storyboard-labelled-field input,
   .storyboard-labelled-field textarea { font-size: 16px; }
@@ -336,7 +339,6 @@
   .storyboard-gallery-actions { margin-top: 7px; }
   .storyboard-shot-links a { min-height: 42px; }
   .storyboard-editor-list .storyboard-shot-body { gap: 10px; }
-  .storyboard-workspace .storyboard-description-input { min-height: 96px; }
   .storyboard-shot-editor { margin-bottom: 18px; padding-bottom: 14px; }
   .storyboard-shot-header { margin-bottom: 10px; }
   .storyboard-shot-details { margin-top: 12px; }

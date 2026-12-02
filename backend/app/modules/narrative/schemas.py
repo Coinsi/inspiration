@@ -55,6 +55,8 @@ class SceneListItem(BaseModel):
     title: str | None
     summary: str | None
     shot_count: int = 0
+    timed_shot_count: int = 0
+    planned_seconds: float = 0
     script_id: uuid.UUID | None = None
     script_title: str | None = None
     removed_from_script: bool = False

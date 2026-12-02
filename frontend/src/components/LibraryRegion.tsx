@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useRef, useState } from "react";
 import type { SearchBBox } from "@/lib/library";
 import { useI18n } from "@/lib/i18n";
@@ -118,7 +119,7 @@ export function LibraryRegionSelector({
                 }[key]
               }
             </span>
-            <input
+            <Input unstyled
               type="number"
               min={key === "w" || key === "h" ? 1 : 0}
               max={100}

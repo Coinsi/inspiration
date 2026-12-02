@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SiteBanner, SiteContent } from "./types";
@@ -15,7 +16,7 @@ export function BannerEditor({ content, edit, busy, mediaField }: {
     <p className="website-editor-hint">最多 12 张，建议上传 16:9 横图。图片原样保存；不填跳转链接时只展示。保存草稿后可预览，发布后才对访客生效。</p>
     <label className="website-field"><span><input type="checkbox" checked={content.banner_autoplay ?? true} disabled={busy}
       onChange={e => edit({ ...content, banner_autoplay: e.target.checked })} /> 自动轮播</span></label>
-    <label className="website-field">切换间隔（秒）<input type="number" min={3} max={30} value={content.banner_interval ?? 6} disabled={busy}
+    <label className="website-field">切换间隔（秒）<Input unstyled type="number" min={3} max={30} value={content.banner_interval ?? 6} disabled={busy}
       onChange={e => edit({ ...content, banner_interval: Math.min(30, Math.max(3, Number(e.target.value) || 6)) })} /></label>
     {banners.map((b, i) => <div key={b.id} className="website-feature-editor">
       <div className="website-order-row"><strong>轮播图 {i + 1}</strong>

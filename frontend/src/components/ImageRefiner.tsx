@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -185,7 +186,7 @@ export function ImageRefiner({
             ].map((label, i) => (
               <label key={i} className="text-xs text-muted-foreground">
                 {label}
-                <input
+                <Input unstyled
                   type="number"
                   min={i < 2 ? 0 : 1}
                   max={100}

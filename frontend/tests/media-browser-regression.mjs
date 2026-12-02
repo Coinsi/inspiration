@@ -558,6 +558,105 @@ try {
       assert.deepEqual(writes, []);
     },
   );
+  await scenario("storyboard prompt editing, shot references and video handoff", async ({ page, writes }) => {
+    const shot = { ...shots[0], title: "风雨街口", selected_generation_id: "g1",
+      selected_media: { type: "video", blob_hash: "street-film" },
+      references: [{ name: "温岚", kind: "character", source: "asset" },
+        { name: "雨夜街景", kind: "video", source: "media" }], storyboard: { duration_sec: 5 } };
+    const edits = [];
+    let rejected = false;
+    await page.route("**/api/v1/projects/p/scenes/s/shots", route => route.fulfill({ json: [shot] }));
+    await page.route("**/api/v1/projects/p/shots", route => route.fulfill({ json: [shot] }));
+    await page.route("**/api/v1/projects/p/shots/s1", route => {
+      if (route.request().method() === "PATCH") {
+        if (rejected) return route.fulfill({ status: 503, json: { error: { message: "保存失败" } } });
+        const edit = route.request().postDataJSON();
+        edits.push(edit);
+        Object.assign(shot.storyboard, edit.storyboard);
+      }
+      return route.fulfill({ json: shot });
+    });
+    await page.route("**/api/**/blobs/street-film*", async route => {
+      const flavor = new URL(route.request().url()).searchParams.toString();
+      return route.fulfill({ response: await page.request.get(base + "/media/home-reference-updream." +
+        (flavor.includes("thumbnail") ? "jpg" : "mp4")) });
+    });
+    await page.route("**/shots/s1/compose-prompt*", route => route.fulfill({ json: {
+      final_prompt: shot.storyboard.motion_prompt || "", parts: [], overridden: false,
+    } }));
+    await page.goto(base + "/projects/p/storyboard");
+    await page.getByRole("tab", { name: "编辑", exact: true }).click();
+    const row = page.locator(".storyboard-shot-editor").first();
+    const duration = row.getByLabel("镜头预计时长");
+    await duration.fill("-1");
+    await duration.press("Enter");
+    await row.getByRole("alert").waitFor();
+    assert.equal(edits.length, 0);
+    await duration.fill("6.5");
+    await duration.press("Enter");
+    await page.waitForFunction(() => !document.querySelector(".storyboard-duration input").disabled);
+    assert.equal(edits.length, 1);
+    assert.equal(edits[0].storyboard.duration_sec, 6.5);
+    const video = row.locator("video");
+    await video.waitFor();
+    const playback = await video.evaluate(async el => {
+      el.muted = true;
+      await el.play();
+      const result = !el.paused;
+      el.pause();
+      return result;
+    });
+    assert.equal(playback, true);
+    assert.match(await row.getByRole("link", { name: /雨夜街景/ }).getAttribute("href"), /ref=media/);
+    await row.getByRole("button", { name: "生成提示词", exact: true }).click();
+    const prompt = row.getByRole("textbox", { name: "视频提示词" });
+    await page.waitForFunction(el => el.value === "优化后的画面", await prompt.elementHandle());
+    assert.equal(writes.at(-1).body.target_id, shot.id);
+    assert.equal(writes.at(-1).body.media_type, "video");
+    await prompt.fill("温岚沿雨夜街口前行，侧前方中景跟拍。");
+    await row.getByRole("tab", { name: "图片提示词" }).click();
+    assert.equal(await row.getByRole("textbox", { name: "图片提示词" }).inputValue(), "");
+    await row.getByRole("tab", { name: "视频提示词" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({ path: out + "/storyboard-editor-desktop.png" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await row.scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: out + "/storyboard-editor-mobile.png" });
+    rejected = true;
+    await row.getByRole("button", { name: "生成视频", exact: true }).click();
+    await page.getByText(/保存失败/).last().waitFor();
+    assert.equal(await prompt.inputValue(), "温岚沿雨夜街口前行，侧前方中景跟拍。");
+    rejected = false;
+    await row.getByRole("button", { name: "生成视频", exact: true }).click();
+    await page.waitForURL("**/shots?**media=video**");
+    assert.equal(edits.at(-1).storyboard.motion_prompt, "温岚沿雨夜街口前行，侧前方中景跟拍。");
+    await page.getByPlaceholder("温岚沿雨夜街口前行，侧前方中景跟拍。").waitFor();
+    assert.ok(!writes.some(w => w.path.endsWith("/generate")));
+  });
+  await scenario("a legacy shared shot prompt remains explicit and editable", async ({ page }) => {
+    const shot = { ...shots[0], prompt_override: "已确认的共用提示词" };
+    const edits = [];
+    await page.route("**/projects/p/scenes/s/shots", route => route.fulfill({ json: [shot] }));
+    await page.route("**/projects/p/shots/s1", route => {
+      const edit = route.request().postDataJSON();
+      edits.push(edit);
+      Object.assign(shot, edit);
+      return route.fulfill({ json: shot });
+    });
+    await page.goto(base + "/projects/p/storyboard");
+    await page.getByRole("tab", { name: "编辑", exact: true }).click();
+    const row = page.locator(".storyboard-shot-editor").first();
+    await row.getByText(/修改会同时用于图片和视频/).waitFor();
+    const video = row.getByRole("textbox", { name: "视频提示词" });
+    assert.equal(await video.inputValue(), shot.prompt_override);
+    await video.fill("使用微弱的侧光。");
+    await row.getByRole("button", { name: "保存提示词" }).click();
+    await row.getByRole("button", { name: "保存提示词" }).waitFor({ state: "hidden" });
+    await row.getByRole("tab", { name: "图片提示词" }).click();
+    assert.equal(await row.getByRole("textbox", { name: "图片提示词" }).inputValue(), "使用微弱的侧光。");
+    assert.deepEqual(edits, [{ prompt_override: "使用微弱的侧光。" }]);
+  });
   await scenario("read-only storyboard members can use both reading views", async ({ page, writes }) => {
     await page.goto(`${base}/projects/p/storyboard`);
     await page.getByRole("list", { name: "镜头清单" }).waitFor();
@@ -573,8 +672,9 @@ try {
     "visual optimizer, explicit adoption and version comparison",
     async ({ page, writes }) => {
       await page.goto(`${base}/tests/fixtures/generation-panel.html`);
+      await page.getByRole("button", { name: "提示词工具", exact: true }).click();
       await page
-        .getByRole("button", { name: "优化提示词", exact: true })
+        .getByRole("button", { name: "高级优化", exact: true })
         .click();
       await page.getByLabel("原始想法").fill("一个人物站在窗边");
       await page.getByRole("button", { name: "结合参考", exact: true }).click();

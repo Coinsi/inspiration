@@ -54,6 +54,7 @@ export function ShotMediaReferences({
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`${base}/usages/${id}`),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["scene-shots", projectId] });
       void qc.invalidateQueries({ queryKey: ["media-usages", projectId] });
       void qc.invalidateQueries({ queryKey: ["library", projectId] });
       void qc.invalidateQueries({ queryKey: ["library-item", projectId] });

@@ -1,4 +1,4 @@
-import type { Shot } from "./api";
+import type { SceneListItem, Shot } from "./api";
 
 export function shotName(shot: Pick<Shot, "title" | "ordinal">, zh = true) {
   return (
@@ -28,4 +28,34 @@ export function shotChoice(shot: Shot, zh = true) {
 
 export function shotChoices(shots: Shot[], zh = true) {
   return shots.map((shot) => shotChoice(shot, zh));
+}
+
+export function plannedDuration(scenes: SceneListItem[], zh: boolean) {
+  let seconds = 0;
+  let shotCount = 0;
+  let timedCount = 0;
+  let emptyScenes = 0;
+  for (const scene of scenes) {
+    seconds += scene.planned_seconds;
+    shotCount += scene.shot_count;
+    timedCount += scene.timed_shot_count;
+    if (!scene.shot_count) emptyScenes++;
+  }
+  if (!shotCount) return zh ? "待分镜" : "No shots yet";
+  if (!timedCount) return zh ? "时长待定" : "Duration TBD";
+
+  const rounded = Math.round(seconds * 100) / 100;
+  const minutes = Math.floor(rounded / 60);
+  const rest = Number((rounded % 60).toFixed(2));
+  const time = rounded === 0 ? (zh ? "< 0.01 秒" : "< 0.01s") : [
+    minutes ? `${minutes}${zh ? " 分" : "m"}` : "",
+    rest || !minutes ? `${rest}${zh ? " 秒" : "s"}` : "",
+  ].filter(Boolean).join(" ");
+  const missing = shotCount - timedCount;
+  const pending = [
+    missing ? (zh ? `${missing} 镜待定` : `${missing} untimed`) : "",
+    emptyScenes ? (zh ? `${emptyScenes} 场未分镜` : `${emptyScenes} scenes without shots`) : "",
+  ].filter(Boolean).join(zh ? "，" : ", ");
+  if (!pending) return time;
+  return zh ? `${time}（${pending}）` : `${time} (${pending})`;
 }

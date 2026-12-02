@@ -84,6 +84,15 @@
   :is(input, textarea, select) {
     max-width: 100%;
   }
+  input[type="number"] {
+    appearance: textfield;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
   :is(input, textarea)::placeholder {
     color: hsl(var(--faint));
   }

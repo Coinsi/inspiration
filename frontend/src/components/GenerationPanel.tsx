@@ -12,6 +12,8 @@ import { ShotFrameStage } from "@/components/ShotFrameStage";
 import { ShotProductionReferences } from "@/components/ShotProductionReferences";
 import { useCanEditShots } from "@/components/ShotActions";
 import { PromptOptimizer } from "@/components/PromptOptimizer";
+import { ContextPromptAction } from "@/components/ContextPromptAction";
+import type { StoryScope } from "@/lib/story-scope";
 import { PromptLibrary } from "@/components/PromptLibrary";
 import { JobStatus } from "@/components/JobStatus";
 import { apiUpload } from "@/lib/api";
@@ -66,6 +68,10 @@ function GenerationPanelContent({
   targetId,
   defaults,
   shot,
+  scope,
+  contextLabel,
+  initialMediaType = "image",
+  useStoryboardPrompt,
   onChooseReferences,
 }: {
   projectId: string;
@@ -73,6 +79,10 @@ function GenerationPanelContent({
   targetId: string;
   defaults?: CreativeDefaults;
   shot?: Shot;
+  scope?: StoryScope;
+  contextLabel?: string;
+  initialMediaType?: "image" | "video";
+  useStoryboardPrompt?: boolean;
   onChooseReferences?: (section: "assets" | "media") => void;
 }) {
   const base = `/projects/${projectId}`;
@@ -88,7 +98,7 @@ function GenerationPanelContent({
   const toast = useToast();
   const { t: tr, lang } = useI18n();
   const zh = lang === "zh";
-  const [type, setType] = useState("image");
+  const [type, setType] = useState<string>(initialMediaType);
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [count, setCount] = useState(
     targetType === "asset"
@@ -198,8 +208,15 @@ function GenerationPanelContent({
     else if (caps?.modalities.length === 1) setType(caps.modalities[0]);
   }, [singleVideo, caps, targetType]);
   const [controls, setControls] = useState<Record<string, string | number>>({});
+  const scopeKey = new URLSearchParams(scope).toString();
+  const draftSuffix = useStoryboardPrompt ? ".storyboard." + type : type === "video" ? ".video" : "";
+  const draftSource = useStoryboardPrompt && shot ? JSON.stringify([
+    shot.prompt_override, shot.description, shot.storyboard?.still_prompt,
+    type === "video" ? shot.storyboard?.motion_prompt : null,
+  ]) : undefined;
   const { prompt, setPrompt, storageError } = useGenerationDraft(
-    `generation.draft.${me!.user.id}.${projectId}.${targetType}.${targetId}`,
+    `generation.draft.${me!.user.id}.${projectId}.${targetType}.${targetId}${draftSuffix}${scopeKey ? "." + scopeKey : ""}`,
+    draftSource,
   );
   const [resultFilter, setResultFilter] = useState("all");
   const composedPrompt = useQuery({
@@ -262,6 +279,7 @@ function GenerationPanelContent({
     ...(lastFrame ? [{ role: "last_frame" }] : []),
   ]);
   const payload = {
+    ...scope,
     skills: skills.map(({ id, revision }) => ({ id, revision })),
     provider,
     request_type: type,
@@ -451,6 +469,7 @@ function GenerationPanelContent({
           mediaType={type}
           targetType={targetType}
           targetId={targetId}
+          scope={scope}
           provider={provider}
           onClose={() => setOptimizing(false)}
           onApply={setPrompt}
@@ -474,12 +493,7 @@ function GenerationPanelContent({
               <Sparkles size={18} />
             </span>
             <div>
-              <h3>{shot ? (zh ? "生成画面" : "Generate frame") : (zh ? "把想法变成画面" : "Bring your idea into frame")}</h3>
-              {!shot && <p>
-                {zh
-                  ? "写下指令，选择参考，再开始创作。"
-                  : "Add a prompt, choose a reference, then create."}
-              </p>}
+              <h3>{shot ? (zh ? "镜头制作" : "Shot production") : (zh ? "制作概念图" : "Create concept art")}</h3>
             </div>
           </div>
           {(capsError || providersError) && (
@@ -637,42 +651,21 @@ function GenerationPanelContent({
                       ? zh
                         ? "沿用已采用的镜头画面作为首帧"
                         : "Use the adopted still as the first frame"
-                      : tr("gen.useRefs")}
+                      : scopeKey ? (zh ? "使用所选范围内的参考图" : "Use references from this story selection") : tr("gen.useRefs")}
                   </label>
                 )}
               </div>
             </div>
 
             <div className="generation-prompt-fields">
-              {(!shot || promptToolsOpen) && <SkillPicker
-                projectId={projectId}
-                value={skills}
-                onChange={setSkills}
-              />}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="generation-field-title">
-                  {shot ? (zh ? "画面提示词" : "Frame prompt") : (zh ? "创作指令" : "Your prompt")}
+                  {type === "video" ? (zh ? "视频提示词" : "Video prompt") : (zh ? "画面提示词" : "Image prompt")}
                 </span>
-                {shot && <Button size="sm" variant="ghost" aria-expanded={promptToolsOpen}
-                  onClick={() => setPromptToolsOpen(!promptToolsOpen)}>
-                  {zh ? "提示词工具" : "Prompt tools"}{skills.length > 0 ? ` (${skills.length})` : ""}
-                </Button>}
-                {(!shot || promptToolsOpen) && <><Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setPromptLibraryOpen(true)}
-                >
-                  {zh ? "从提示词库添加" : "Prompt library"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setOptimizing(true)}
-                >
-                  <Sparkles size={13} />
-                  {zh ? "优化提示词" : "Optimize prompt"}
-                </Button></>}
+                <ContextPromptAction projectId={projectId} targetType={targetType} targetId={targetId}
+                  mediaType={type === "video" ? "video" : "image"} scope={scope} value={prompt} onApply={setPrompt} disabled={!canProduce} />
               </div>
+              {contextLabel && <p className="break-words text-xs text-muted-foreground">{contextLabel}</p>}
               <Modal
                 open={promptLibraryOpen}
                 onClose={() => setPromptLibraryOpen(false)}
@@ -704,9 +697,6 @@ function GenerationPanelContent({
                 />
               </Modal>
               <label className="block text-xs text-muted-foreground">
-                {!shot && (zh
-                  ? "本次生成指令（留空使用镜头 / 资产提示词）"
-                  : "Prompt override (leave empty to use source prompt)")}
                 <textarea
                   aria-label={zh ? "本次生成指令" : "Generation prompt"}
                   className="generation-prompt"
@@ -714,8 +704,8 @@ function GenerationPanelContent({
                   maxLength={10000}
                   placeholder={
                     composedPrompt.data?.final_prompt || (zh
-                      ? "描述主体、动作、环境与光线…"
-                      : "Describe the subject, action, setting and light…")
+                      ? "写下这次的要求，或直接生成提示词…"
+                      : "Add instructions or draft a prompt from context…")
                   }
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -734,8 +724,8 @@ function GenerationPanelContent({
                       : shot && composedPrompt.data?.final_prompt
                         ? (zh ? "使用镜头提示词" : "Using the shot prompt")
                       : zh
-                        ? "留空时沿用对象的提示词"
-                        : "Leave empty to use the object's prompt"}
+                        ? "留空时使用当前设定"
+                        : "Uses the current setup when empty"}
                 </span>
                 {shot && !prompt && composedPrompt.data?.final_prompt && composedPrompt.data.final_prompt.length <= 10000
                   ? <button className="studio-link" onClick={() => setPrompt(composedPrompt.data.final_prompt)}>
@@ -745,6 +735,31 @@ function GenerationPanelContent({
               {shot && !prompt && composedPrompt.isError && <p role="alert" className="text-xs text-danger">
                 {composedPrompt.error.message} <button className="underline" onClick={() => void composedPrompt.refetch()}>{zh ? "重试" : "Retry"}</button>
               </p>}
+              <div className="flex flex-wrap items-center gap-1">
+                <Button size="sm" variant="ghost" aria-expanded={promptToolsOpen} onClick={() => setPromptToolsOpen(!promptToolsOpen)}>
+                  {zh ? "提示词工具" : "Prompt tools"}{skills.length > 0 ? ` (${skills.length})` : ""}
+                </Button>
+                {(!shot || promptToolsOpen) && <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPromptLibraryOpen(true)}
+                >
+                  {zh ? "从提示词库添加" : "Prompt library"}
+                </Button>}
+                {promptToolsOpen && <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setOptimizing(true)}
+                >
+                  <Sparkles size={13} />
+                  {zh ? "高级优化" : "Advanced refinement"}
+                </Button>}
+              </div>
+              {promptToolsOpen && <SkillPicker
+                projectId={projectId}
+                value={skills}
+                onChange={setSkills}
+              />}
               {type === "image" && caps?.features.includes("img2img") && (!shot || settingsOpen || sourceId) && (
                 <label className="block text-xs">
                   {zh ? "参考已有图片进行 AI 重绘" : "AI edit source"}
@@ -1479,7 +1494,7 @@ export default function GenerationPanel(
   if (loading || !me) return null;
   return (
     <GenerationPanelContent
-      key={`${me.user.id}.${props.projectId}.${props.targetType}.${props.targetId}`}
+      key={JSON.stringify([me.user.id, props.projectId, props.targetType, props.targetId, props.scope, props.initialMediaType, props.useStoryboardPrompt])}
       {...props}
       defaults={preferences.data}
     />

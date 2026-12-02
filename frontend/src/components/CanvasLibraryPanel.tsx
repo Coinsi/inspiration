@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
 import { shotChoices } from "@/lib/shotLabels";
@@ -223,7 +224,7 @@ export function CanvasLibraryPanel({
           <>
             <label>
               开始（秒）
-              <input
+              <Input unstyled
                 aria-label="片段开始秒"
                 type="number"
                 min="0"
@@ -239,7 +240,7 @@ export function CanvasLibraryPanel({
             </label>
             <label>
               结束（秒）
-              <input
+              <Input unstyled
                 aria-label="片段结束秒"
                 type="number"
                 min="0.1"

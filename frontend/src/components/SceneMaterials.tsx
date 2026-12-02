@@ -19,18 +19,9 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { sceneLabel } from "@/lib/scene-label";
 
-const fields = ["novel_id", "chapter_id", "script_id", "scene_id"] as const;
+import { storyScopeFields as fields } from "@/lib/story-scope";
 type Field = (typeof fields)[number];
 type Option = { value: string; label: string };
-
-export function storyScope(params: URLSearchParams) {
-  const result = new URLSearchParams();
-  for (const field of fields) {
-    const value = params.get(field);
-    if (value) result.set(field, value);
-  }
-  return result;
-}
 
 type ElementUse = {
   id: string;
@@ -363,6 +354,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
               assetId,
               location.pathname + location.search,
               "ref",
+              { scene_id: sceneId },
             )}
           >
             {zh ? "查看素材与参考图" : "Open asset and reference images"}

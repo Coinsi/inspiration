@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -558,7 +559,7 @@ function Editor({
                 </Button>
                 <label className="min-w-0 flex-1 text-xs">
                   <span className="sr-only">开始秒数</span>
-                  <input
+                  <Input unstyled
                     aria-label={`字幕 ${offset + i + 1} 开始秒数`}
                     className={field}
                     type="number"
@@ -577,7 +578,7 @@ function Editor({
                 <span className="text-xs text-muted-foreground">→</span>
                 <label className="min-w-0 flex-1 text-xs">
                   <span className="sr-only">结束秒数</span>
-                  <input
+                  <Input unstyled
                     aria-label={`字幕 ${offset + i + 1} 结束秒数`}
                     className={field}
                     type="number"

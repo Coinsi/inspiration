@@ -66,7 +66,7 @@ export function ShotProductionReferences({ projectId, shot, onManage }: {
         item.scene_element_id && !item.unavailable && item.ref_mode !== "pinned" ? setEditing(item) : onManage()
       }>{content}</button>;
     }
-    return <Link key={key} className="shot-ref-row" to={assetPath(projectId, item.asset_id, origin, "ref")}>{content}</Link>;
+    return <Link key={key} className="shot-ref-row" to={assetPath(projectId, item.asset_id, origin, "ref", { scene_id: shot.scene_id })}>{content}</Link>;
   }
 
   return <section className="shot-ref-summary" aria-label={zh ? "本镜头参考" : "Shot references"}>

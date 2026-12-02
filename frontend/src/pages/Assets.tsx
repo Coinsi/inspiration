@@ -25,7 +25,8 @@ import {
 } from "@/components/AssetActions";
 import AssetGraph from "@/components/AssetGraph";
 import { MaterialTabs } from "@/components/MaterialTabs";
-import { SceneMaterials, storyScope } from "@/components/SceneMaterials";
+import { SceneMaterials } from "@/components/SceneMaterials";
+import { storyScope } from "@/lib/story-scope";
 import { MediaImage } from "@/components/MediaImage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

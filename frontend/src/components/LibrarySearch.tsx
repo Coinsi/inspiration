@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
 import "./library-annotation.css";
@@ -1206,7 +1207,7 @@ export function LibraryAnnotation({
             <div className="annotation-range">
               <label>
                 {zh ? "开始（秒）" : "Start (s)"}
-                <input
+                <Input unstyled
                   aria-label={zh ? "标注开始时间" : "Annotation start"}
                   type="number"
                   min="0"
@@ -1220,7 +1221,7 @@ export function LibraryAnnotation({
               </label>
               <label>
                 {zh ? "结束（秒）" : "End (s)"}
-                <input
+                <Input unstyled
                   aria-label={zh ? "标注结束时间" : "Annotation end"}
                   type="number"
                   min="0"

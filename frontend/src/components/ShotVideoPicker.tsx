@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
@@ -70,6 +71,7 @@ export function ShotVideoPicker({
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["media-usages", projectId, shotId] }),
+        qc.invalidateQueries({ queryKey: ["scene-shots", projectId] }),
         qc.invalidateQueries({ queryKey: ["library-item", projectId] }),
         qc.invalidateQueries({ queryKey: ["materials", projectId] }),
       ]);
@@ -213,7 +215,7 @@ export function ShotVideoPicker({
               <>
                 <label className="text-sm">
                   起点（秒）
-                  <input
+                  <Input unstyled
                     aria-label="引用起点秒"
                     type="number"
                     min="0"
@@ -225,7 +227,7 @@ export function ShotVideoPicker({
                 </label>
                 <label className="text-sm">
                   终点（秒）
-                  <input
+                  <Input unstyled
                     aria-label="引用终点秒"
                     type="number"
                     min="0"

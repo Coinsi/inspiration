@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useEffect, useState } from "react";
 /** Keep decimal/empty drafts local; one committed edit remains one undo step. */
 export function TimelineTimeInput({
@@ -31,7 +32,7 @@ export function TimelineTimeInput({
     setDraft(String((accepted ?? ms) / 1000));
   };
   return (
-    <input
+    <Input unstyled
       {...props}
       type="number"
       step={0.1}

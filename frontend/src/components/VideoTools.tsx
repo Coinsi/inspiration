@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, blobUrl, type GenJob, type Generation } from "@/lib/api";
@@ -195,7 +196,7 @@ export function VideoTools({
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-2 text-sm">
                   <span>{zh ? "开始（秒）" : "Start (s)"}</span>
-                  <input
+                  <Input unstyled
                     type="number"
                     min="0"
                     step="0.01"
@@ -206,7 +207,7 @@ export function VideoTools({
                 </label>
                 <label className="space-y-2 text-sm">
                   <span>{zh ? "结束（秒）" : "End (s)"}</span>
-                  <input
+                  <Input unstyled
                     type="number"
                     min="0.1"
                     step="0.01"

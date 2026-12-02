@@ -82,7 +82,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
                   {assets.map(asset => (
                     <li key={asset.id} className="py-2.5">
                       <Link className="studio-link text-sm font-medium" to={assetPath(
-                        projectId, asset.id, location.pathname + location.search,
+                        projectId, asset.id, location.pathname + location.search, "usages", { script_id: scriptId },
                       )}>{asset.name}</Link>
                       <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                         {asset.scene_ids.map(id => (

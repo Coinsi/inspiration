@@ -113,7 +113,7 @@ try {
   await page.goto(
     `${base}/projects/${project}/assets/${comparisonAsset.id}?tab=gen`,
   );
-  await page.getByRole("button", { name: "优化提示词", exact: true }).waitFor();
+  await page.getByRole("button", { name: /^(生成|优化)提示词$/ }).waitFor();
   const labels = page.locator("label").filter({ hasText: "加入比较" });
   if (comparisonAsset.gen_count >= 2) await labels.nth(1).waitFor();
   if ((await labels.count()) >= 2) {
@@ -130,8 +130,8 @@ try {
     report.realComparison = true;
   }
   await page.goto(`${base}/projects/${project}/assets/${candidate.id}?tab=gen`);
-  await page.getByRole("button", { name: "优化提示词", exact: true }).waitFor();
-  await page.getByRole("button", { name: "优化提示词", exact: true }).click();
+  await page.getByRole("button", { name: "提示词工具", exact: true }).click();
+  await page.getByRole("button", { name: "高级优化", exact: true }).click();
   await page
     .getByLabel("原始想法")
     .fill(

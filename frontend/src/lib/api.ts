@@ -429,6 +429,8 @@ export interface SceneListItem {
   title: string | null;
   summary: string | null;
   shot_count: number;
+  timed_shot_count: number;
+  planned_seconds: number;
   script_id?: string | null;
   script_title?: string | null;
   removed_from_script?: boolean;

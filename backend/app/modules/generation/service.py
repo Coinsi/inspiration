@@ -506,7 +506,26 @@ def _adopted_first_frame(db, project_id, target_type, target_id, data, caps, ext
     return data
 
 
-def _references(db, project_id, target_type, target_id, data, caps, inputs, extra=()):
+def _production_inputs(db, project_id, target_type, target_id, data):
+    """Resolve once per estimate/submission so the prompt and photos describe the same look."""
+    inputs = _shot_inputs(db, project_id, target_type, target_id)
+    prompt = _final_prompt(
+        db, project_id, target_type, target_id, data.prompt_override, data.request_type, inputs
+    )
+    if not data.has_source_scope:
+        return inputs, prompt, None
+    if target_type != "asset":
+        raise CapabilityUnsupported("仅生成素材时需要指定来源范围，镜头会沿用所属场次")
+    from app.models.asset import Asset
+    from app.modules.generation.prompt_context import scoped_asset
+
+    source = scoped_asset(db, project_id, db.get(Asset, target_id), data)
+    if not data.prompt_override:
+        prompt = "\n".join(p for p in [prompt, *source.prompt_parts()] if p)
+    return inputs, prompt, source.reference_hashes
+
+
+def _references(db, project_id, target_type, target_id, data, caps, inputs, extra=(), *, scoped_hashes=None):
     explicit = [*extra, *_explicit_references(db, project_id, data, caps)]
     automatic = []
     frame_mode = caps.exclusive_frame_references and any(
@@ -517,6 +536,8 @@ def _references(db, project_id, target_type, target_id, data, caps, inputs, extr
             # Give each visible asset one representative before using spare slots.
             hashes = [h for item in inputs for h in item["hashes"][:1] if h]
             automatic = [ReferenceImage(blob_hash=h, role="ref") for h in dict.fromkeys(hashes)]
+        elif scoped_hashes is not None:
+            automatic = [ReferenceImage(blob_hash=h, role="ref") for h in scoped_hashes]
         else:
             automatic = _collect_references(db, project_id, target_type, target_id)
     explicit_hashes = {r.blob_hash for r in explicit}
@@ -547,8 +568,7 @@ def estimate(
     # Serialize connection removal with new generation submissions.
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
-    inputs = _shot_inputs(db, ctx.project.id, target_type, target_id)
-    prompt = _final_prompt(db, ctx.project.id, target_type, target_id, gen_in.prompt_override, gen_in.request_type, inputs)
+    inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)
     from app.modules.identity.preferences import guide
 
     prompt = guide(db, ctx.project.id, prompt, "generation")
@@ -557,7 +577,7 @@ def estimate(
     prompt, used_skills = compose_skills(db, ctx.project.id, gen_in.skills, prompt)
     caps = provider.capabilities()
     gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps)
-    refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs)
+    refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs, scoped_hashes=scoped_hashes)
     gen_in = _validated_input(gen_in, caps, refs)
     est = provider.estimate_cost(_build_request(prompt, gen_in, refs))
     return schemas.EstimateOut(points=est.points, detail=est.detail)
@@ -618,8 +638,7 @@ def submit(
             f"供应商 {gen_in.provider} 不支持 {gen_in.request_type.value}",
             {"modalities": list(caps.modalities)},
         )
-    inputs = _shot_inputs(db, ctx.project.id, target_type, target_id)
-    prompt = _final_prompt(db, ctx.project.id, target_type, target_id, gen_in.prompt_override, gen_in.request_type, inputs)
+    inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)
     original_prompt = prompt
     from app.modules.identity.preferences import guide
 
@@ -637,7 +656,8 @@ def submit(
         prompt, used_skills = compose_documents(skill_snapshot, prompt)
 
     gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps, extra_references or [])
-    refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs, extra_references or [])
+    refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs,
+                       extra_references or [], scoped_hashes=scoped_hashes)
     gen_in = _validated_input(gen_in, caps, refs)
     req = _build_request(prompt, gen_in, refs)
     req.mask = mask

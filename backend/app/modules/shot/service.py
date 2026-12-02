@@ -2,7 +2,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.core import audit
@@ -11,6 +11,7 @@ from app.core.errors import Conflict, NotFound
 from app.models.asset import Asset
 from app.models.enums import AssetType, ProductionStatus
 from app.models.generation import Generation
+from app.models.library import LibraryMedia, MediaUsage, MediaVersion
 from app.models.narrative import Chapter, Novel, Scene
 from app.models.shot import Shot, ShotAssetRef
 from app.modules.shot import breakdown, schemas
@@ -85,24 +86,40 @@ def storyboard_shots(
             item.selected_media = schemas.StoryboardMedia(type=media_type, blob_hash=blob_hash)
         shots[shot.id] = item
     if shots:
-        # A scene roster may contain off-screen characters. Use confirmed shot links only.
-        cast = db.execute(
-            select(ShotAssetRef.shot_id, Asset.id, Asset.name, Asset.deleted_at)
+        # Load actual per-shot references for the entire sequence in one round trip.
+        assets = (
+            select(
+                ShotAssetRef.shot_id, Asset.id.label("item_id"),
+                Asset.name, Asset.type.label("kind"),
+                literal("asset").label("source"), Asset.deleted_at.is_not(None).label("removed"),
+                (ShotAssetRef.role == "character").label("cast_role"),
+                ShotAssetRef.ordinal.label("position"), ShotAssetRef.id.label("ref_id"),
+            )
             .join(Asset, Asset.id == ShotAssetRef.asset_id)
-            .where(
-                ShotAssetRef.shot_id.in_(shots.keys()),
-                ShotAssetRef.role == "character",
-                Asset.project_id == project_id,
-                Asset.type == AssetType.character,
-            )
-            .order_by(ShotAssetRef.shot_id, ShotAssetRef.ordinal, ShotAssetRef.id)
+            .where(ShotAssetRef.shot_id.in_(shots), Asset.project_id == project_id)
         )
-        for shot_id, asset_id, name, deleted_at in cast:
-            shots[shot_id].cast.append(
-                schemas.StoryboardCastMember(
-                    asset_id=asset_id, name=name, removed=deleted_at is not None,
-                )
+        media = (
+            select(
+                MediaUsage.shot_id, LibraryMedia.id, LibraryMedia.name, MediaVersion.media_type,
+                literal("media"), LibraryMedia.deleted_at.is_not(None), literal(False),
+                literal(0), MediaUsage.id,
             )
+            .join(MediaVersion, MediaVersion.id == MediaUsage.version_id)
+            .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+            .where(MediaUsage.shot_id.in_(shots), LibraryMedia.project_id == project_id)
+        )
+        references = assets.union_all(media).subquery()
+        for row in db.execute(select(references).order_by(
+            references.c.shot_id, references.c.source, references.c.position, references.c.ref_id,
+        )):
+            shot = shots[row.shot_id]
+            shot.references.append(schemas.StoryboardReference(
+                name=row.name, kind=row.kind, source=row.source, removed=row.removed,
+            ))
+            if row.cast_role and row.kind == AssetType.character:
+                shot.cast.append(schemas.StoryboardCastMember(
+                    asset_id=row.item_id, name=row.name, removed=row.removed,
+                ))
     return list(shots.values())
 
 

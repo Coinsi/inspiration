@@ -80,6 +80,10 @@ def test_removal_and_recovery_preserve_production_and_references(studio):
     restored_rows = client.get(shots).json()
     assert [x["id"] for x in restored_rows] == [shot_id, other["id"]]
     assert restored_rows[0]["cast"] == [{"asset_id": asset["id"], "name": "旅人", "removed": False}]
+    assert restored_rows[0]["references"] == [
+        {"name": "旅人", "kind": "character", "source": "asset", "removed": False},
+        {"name": "原片段", "kind": "video", "source": "media", "removed": False},
+    ]
     assert restored_rows[0]["selected_media"] == {
         "type": generation["output_type"], "blob_hash": generation["output_blob_hash"],
     }
@@ -131,6 +135,7 @@ def test_storyboard_cast_uses_only_confirmed_shot_links(studio):
 
         result = storyboard_shots(db, uuid.UUID(ids["project"]), uuid.UUID(scene_id))
         assert [[member.name for member in row.cast] for row in result] == [["秦禹", "老周"], []]
+        assert [r.kind for r in result[0].references] == ["character", "prop", "character"]
         assert len(statements) <= 3
     client.delete(root + f"/assets/{second['id']}").raise_for_status()
     assert client.get(scene_shots).json()[0]["cast"] == [

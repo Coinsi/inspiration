@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
 import { assetChoices } from "@/lib/assetChoices";
@@ -365,7 +366,7 @@ export function CanvasInspector({
                   ))}
                   <label className="block text-xs space-y-2">
                     <span>候选数量</span>
-                    <input
+                    <Input unstyled
                       className={field}
                       type="number"
                       min={1}

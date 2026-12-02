@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
 import { shotChoices } from "@/lib/shotLabels";
@@ -67,7 +68,7 @@ function NumberField({
   return (
     <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
       <span>{label}</span>
-      <input
+      <Input unstyled
         aria-label={label}
         type="number"
         className={input}

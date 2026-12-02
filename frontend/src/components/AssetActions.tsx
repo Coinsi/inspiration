@@ -9,8 +9,11 @@ import { api, type Asset } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
-export function assetPath(projectId: string, assetId: string, returnTo: string, tab = "usages") {
-  const params = new URLSearchParams();
+import { storyScope, type StoryScope } from "@/lib/story-scope";
+
+export function assetPath(projectId: string, assetId: string, returnTo: string, tab = "usages", scope?: StoryScope) {
+  const source = new URL(returnTo, window.location.origin);
+  const params = scope ? new URLSearchParams(scope) : storyScope(source.searchParams);
   if (tab !== "usages") params.set("tab", tab);
   params.set("return", returnTo);
   return `/projects/${projectId}/assets/${assetId}?${params}`;

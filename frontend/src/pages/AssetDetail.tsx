@@ -28,8 +28,10 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
 import { useRememberCreativeLocation } from "@/lib/creative-navigation";
+import { storyScope, type StoryScope } from "@/lib/story-scope";
+import { sceneLabel } from "@/lib/scene-label";
 import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
-import { api, apiUpload, blobUrl, type Asset, type AssetVersion, type RefImage } from "@/lib/api";
+import { api, apiUpload, blobUrl, type Asset, type AssetVersion, type RefImage, type SceneListItem } from "@/lib/api";
 
 export default function AssetDetail() {
   const { projectId, assetId } = useParams();
@@ -67,6 +69,28 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
       ? local.pathname + local.search + local.hash
       : base + "/assets";
   const { canEdit, canLock } = useAssetPermissions(projectId);
+  // Old links carried the filters only in their return address.
+  const filters = storyScope(searchParams);
+  if (!filters.size && local.pathname === base + "/assets") {
+    storyScope(local.searchParams).forEach((value, key) => filters.set(key, value));
+  }
+  const promptScope: StoryScope = Object.fromEntries(filters);
+  const scenes = useQuery({
+    queryKey: ["scenes-all", projectId, "", ""],
+    queryFn: () => api.get<SceneListItem[]>(base + "/scenes"),
+    enabled: tab === "gen" && filters.size > 0,
+    staleTime: 60_000,
+  });
+  const scopedScene = filters.size ? scenes.data?.find(row =>
+    (!promptScope.scene_id || row.id === promptScope.scene_id) &&
+    (!promptScope.script_id || row.script_id === promptScope.script_id) &&
+    (!promptScope.chapter_id || row.chapter_id === promptScope.chapter_id) &&
+    (!promptScope.novel_id || row.novel_id === promptScope.novel_id)) : undefined;
+  const scopeLabel = promptScope.scene_id ? (scopedScene ? sceneLabel(scopedScene, zh) : zh ? "所选场次" : "Selected scene")
+    : promptScope.script_id ? (scopedScene?.script_title || (zh ? "所选剧本" : "Selected script"))
+    : promptScope.chapter_id ? (scopedScene?.chapter_title || (zh ? "所选章节" : "Selected chapter"))
+    : promptScope.novel_id ? (scopedScene?.novel_title || (zh ? "所选小说" : "Selected novel"))
+    : (zh ? "通用设定" : "Base appearance");
   const trash = useAssetTrash(projectId, () => {
     const target = new URL(returnTo, window.location.origin);
     if (target.searchParams.get("preview") === assetId) target.searchParams.delete("preview");
@@ -341,7 +365,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                 asset={asset}
                 canEdit={canEdit}
                 returnTo={here}
-                initialScene={local.searchParams.get("scene_id")}
+                initialScene={promptScope.scene_id}
               />
             </Tabs.Content>
             {tab === "info" && (
@@ -497,7 +521,8 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
             </Tabs.Content>
 
             <Tabs.Content value="gen">
-              <GenerationPanel projectId={projectId!} targetType="asset" targetId={asset.id} />
+              <GenerationPanel projectId={projectId} targetType="asset" targetId={asset.id}
+                scope={filters.size ? promptScope : undefined} contextLabel={[asset.name, scopeLabel].join(" · ")} />
             </Tabs.Content>
 
             {tab === "ai" && (

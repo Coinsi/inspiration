@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { Modal } from "./ui/modal";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { useAutoSaveTimeline, useTimelineDraft } from "@/lib/use-timeline-draft";
@@ -1415,7 +1416,7 @@ function TimelineDraft({
                 {c.transition && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     {zh ? "转场时长 (s)" : "Transition duration (s)"}
-                    <input
+                    <Input unstyled
                       aria-label={`${zh ? "转场时长" : "Transition duration"} ${i + 1}`}
                       type="number"
                       step={0.1}
@@ -1443,7 +1444,7 @@ function TimelineDraft({
                 )}
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   {zh ? "在片段内第" : "Split at"}
-                  <input
+                  <Input unstyled
                     aria-label={`${zh ? "拆分位置" : "Split position"} ${i + 1}`}
                     type="number"
                     min={0.1}

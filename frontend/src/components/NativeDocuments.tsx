@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -223,7 +224,7 @@ export function NativeDocuments({
           {(["width", "height"] as const).map((key) => (
             <label key={key} className="text-sm">
               {key === "width" ? "画布宽度" : "画布高度"}
-              <input
+              <Input unstyled
                 type="number"
                 min={1}
                 max={32768}
@@ -257,7 +258,7 @@ export function NativeDocuments({
             {track.name} · {track.clips.length} 个片段
           </span>
           <span>音量（dB）</span>
-          <input
+          <Input unstyled
             type="number"
             min={-120}
             max={24}
