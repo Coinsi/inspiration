@@ -13,6 +13,7 @@
   margin-bottom: 32px;
 }
 .writing-library-header h1 {
+  font-family: var(--font-editorial);
   margin: 8px 0;
   font-size: 30px;
   font-weight: 600;
@@ -186,6 +187,7 @@
   gap: 12px;
 }
 .writing-editor-header h1 {
+  font-family: var(--font-editorial);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

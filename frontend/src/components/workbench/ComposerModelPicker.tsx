@@ -28,7 +28,7 @@ function family(model: ProviderConfig) {
 }
 function badges(model: ProviderConfig) {
   const schema = (model.config.param_schema ||
-    model.capabilities.param_schema ||
+    model.capabilities?.param_schema ||
     {}) as Record<string, { enum?: unknown[] }>;
   const tags: string[] = [];
   if (schema.resolution?.enum?.length)
@@ -37,7 +37,7 @@ function badges(model: ProviderConfig) {
     tags.push(schema.size.enum.slice(0, 3).join(" / "));
   if (schema.duration?.enum?.length)
     tags.push(`最长 ${Math.max(...schema.duration.enum.map(Number))} 秒`);
-  if (Number(model.capabilities.max_reference_images) > 0)
+  if (Number(model.capabilities?.max_reference_images) > 0)
     tags.push("支持参考图");
   return tags.slice(0, 3);
 }
@@ -92,15 +92,19 @@ export function ComposerModelPicker({
     !selectedLabel.toLowerCase().includes(brand.toLowerCase())
       ? `${brand} · ${selectedLabel}`
       : selectedLabel;
+  const query = search.trim().toLowerCase();
+  const visibleLabel = loading ? "读取模型…" : selectedLabel || (value ? "模型不可用，请重选" : "选择模型");
   const visible = models.filter((m) =>
-    `${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)}`
+    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)}`
       .toLowerCase()
-      .includes(search.trim().toLowerCase()),
+      .includes(query),
   );
   const groups = [...new Set(visible.map(family))];
   const hasMultipleFamilies = new Set(models.map(family)).size > 1;
   const preferredGroup = group || brand;
   const active = groups.includes(preferredGroup) ? preferredGroup : groups[0];
+  const showFamilies = hasMultipleFamilies && !query;
+  const options = showFamilies ? visible.filter((model) => family(model) === active) : visible;
   const close = () => {
     onOpenChange(false);
     trigger.current?.focus({ preventScroll: true });
@@ -108,7 +112,8 @@ export function ComposerModelPicker({
   useLayoutEffect(() => {
     if (!open) return;
     const viewport = window.visualViewport;
-    const positionPanel = () => {
+    const positionPanel = (event?: Event) => {
+      if (event?.target instanceof Node && panel.current?.contains(event.target)) return;
       const rect = trigger.current?.getBoundingClientRect();
       if (!rect) return;
       const left = viewport?.offsetLeft ?? 0;
@@ -181,8 +186,7 @@ export function ComposerModelPicker({
         ref={trigger}
         className="composer-control composer-model-trigger"
         type="button"
-        aria-label="选择创作模型"
-        aria-describedby={id + "-value"}
+        aria-label={`选择创作模型 · ${loading ? visibleLabel : triggerLabel || visibleLabel}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -193,11 +197,7 @@ export function ComposerModelPicker({
         <span className="composer-brand-mark">
           {selected ? <ModelBrandIcon brand={brand} size={18} /> : <Cpu size={18} aria-hidden="true" />}
         </span>
-        <span id={id + "-value"}>
-          {loading
-            ? "读取模型…"
-            : triggerLabel || (value ? "模型不可用，请重选" : "选择模型")}
-        </span>
+        <span>{visibleLabel}</span>
         <ChevronDown size={14} className={open ? "is-open" : ""} />
       </button>
       {open &&
@@ -206,11 +206,13 @@ export function ComposerModelPicker({
             ref={panel}
             id={id}
             tabIndex={-1}
-            className="composer-model-menu"
+            className="studio-popup composer-model-menu"
+            data-state="open"
             style={position}
             role="dialog"
             aria-label="选择创作模型"
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
@@ -230,7 +232,7 @@ export function ComposerModelPicker({
                 return;
               }
               if (
-                e.key === "ArrowLeft" &&
+                e.key === "ArrowLeft" && showFamilies &&
                 (e.target as HTMLElement).getAttribute("role") === "option"
               ) {
                 e.preventDefault();
@@ -299,7 +301,7 @@ export function ComposerModelPicker({
               </p>
             ) : (
               <div className="composer-model-columns">
-                {hasMultipleFamilies && (
+                {showFamilies && (
                   <nav className="composer-model-families" aria-label="模型系列">
                     {groups.map((name) => {
                       const items = visible.filter((m) => family(m) === name);
@@ -335,12 +337,9 @@ export function ComposerModelPicker({
                 <div
                   className="composer-model-list"
                   role="listbox"
-                  aria-label={`${active}模型`}
-                  key={active}
+                  aria-label={query ? "模型搜索结果" : `${active}模型`}
                 >
-                  {visible
-                    .filter((m) => family(m) === active)
-                    .map((model) => (
+                  {options.map((model) => (
                       <button
                         key={model.provider_name}
                         type="button"

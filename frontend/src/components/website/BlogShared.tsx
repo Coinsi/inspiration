@@ -57,17 +57,15 @@ export function BlogCover({
       className={`journal-art journal-art-${categories.indexOf(article.category as (typeof categories)[number])}`}
       aria-hidden="true"
     >
-      <span>INSPIRATION / JOURNAL</span>
       <div className="journal-art-sheets">
         <i />
         <i />
         <i>
-          <BookOpen strokeWidth={1} size={42} />
-          <b>{article.category}</b>
-          <small>STORIES IN THE MAKING</small>
+          <small>{article.category}</small>
+          <b>{article.title}</b>
+          {article.author && <span>{article.author}</span>}
         </i>
       </div>
-      <em>每一个想法，都值得被认真记录。</em>
     </div>
   );
 }

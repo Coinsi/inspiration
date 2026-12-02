@@ -529,8 +529,7 @@ try {
   await page.getByLabel("显示名称", { exact: true }).fill("团队网关");
   const template = page.getByRole("dialog", { name: "新增供应商模板" });
   const icon = template.getByRole("button", {
-    name: "供应商图标",
-    exact: true,
+    name: /^供应商图标(?: · |$)/,
   });
   await icon.click();
   const search = template.getByRole("combobox", { name: "搜索供应商图标" });
@@ -540,8 +539,7 @@ try {
   await search.press("Enter");
   assert.match(await icon.innerText(), /MiniMax/);
   const directoryMethod = template.getByRole("button", {
-    name: "模型列表读取方式",
-    exact: true,
+    name: /^模型列表读取方式(?: · |$)/,
   });
   await directoryMethod.click();
   await template
@@ -556,7 +554,7 @@ try {
   await capability.getByRole("button", { name: /视频生成/ }).click();
   await template.getByLabel("启用视频生成", { exact: true }).check();
   await template
-    .getByRole("button", { name: "视频生成接入协议", exact: true })
+    .getByRole("button", { name: /^视频生成接入协议(?: · |$)/ })
     .click();
   await template
     .getByRole("option", { name: "OpenAI Videos", exact: true })
@@ -605,7 +603,7 @@ try {
     false,
   );
   await existingTemplate
-    .getByRole("button", { name: "模型列表读取方式", exact: true })
+    .getByRole("button", { name: /^模型列表读取方式(?: · |$)/ })
     .click();
   await existingTemplate
     .getByRole("option", { name: "OpenAI 兼容", exact: true })
@@ -660,7 +658,7 @@ try {
   await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
   await page.getByRole("button", { name: "图片生成", exact: true }).click();
   await page.getByRole("button", { name: "OpenAI", exact: true }).click();
-  await page.getByRole("button", { name: "测试项目", exact: true }).click();
+  await page.getByRole("button", { name: /^测试项目(?: · |$)/ }).click();
   await page.getByRole("option", { name: "测试项目 A" }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   const input = page.getByLabel("参考图（可选）", { exact: true });
@@ -710,10 +708,10 @@ try {
   await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
   await page.getByRole("button", { name: "视频生成", exact: true }).click();
   await page.getByRole("button", { name: "OpenAI", exact: true }).click();
-  await page.getByRole("button", { name: "测试项目", exact: true }).click();
+  await page.getByRole("button", { name: /^测试项目(?: · |$)/ }).click();
   await page.getByRole("option", { name: "测试项目 A" }).click();
   await page.getByRole("button", { name: /添加参考图/ }).waitFor();
-  await page.getByRole("button", { name: "时长（秒）", exact: true }).waitFor();
+  await page.getByRole("button", { name: /^时长（秒）(?: · |$)/ }).waitFor();
   await page.getByLabel("描述想生成的内容").fill("窗边的绿植");
   await page.getByRole("button", { name: "测试生成", exact: true }).click();
   await page.getByRole("button", { name: "播放视频", exact: true }).click();

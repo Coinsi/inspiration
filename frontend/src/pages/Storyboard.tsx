@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   GripVertical,
   Loader2,
+  Maximize2,
   Plus,
   Sparkles,
   Trash2,
@@ -782,6 +783,12 @@ function StoryboardContent() {
                 <article key={s.id} className="storyboard-gallery-shot" data-selected={selecting && selection.ids.includes(s.id)}>
                   <div className="storyboard-gallery-media">
                     <StoryboardFrame projectId={projectId!} shot={s} />
+                    {s.selected_media?.type === "image" && !selecting && (
+                      <button type="button" className="storyboard-frame-preview" onClick={() => setPreview(s)}
+                        aria-label={`${lang === "zh" ? "放大画面" : "Enlarge frame"} · ${shotName(s, lang === "zh")}`}>
+                        <Maximize2 size={16} aria-hidden="true" />
+                      </button>
+                    )}
                     <div className="storyboard-frame-number">{selectBox(s)}{String(s.ordinal).padStart(2, "0")}</div>
                   </div>
                   <div className="storyboard-gallery-title">
@@ -1028,7 +1035,7 @@ function StoryboardFrame({ projectId, shot }: { projectId: string; shot: Sequenc
   const media = shot.selected_media;
   const name = shotName(shot, lang === "zh");
   if (media?.type === "image") {
-    return <MediaImage src={blobUrl(projectId, media.blob_hash, "display")} alt={name} deferUntilVisible />;
+    return <MediaImage src={blobUrl(projectId, media.blob_hash, "display")} alt={name} deferUntilVisible showLoadingLabel />;
   }
   if (media?.type === "video") {
     return <MediaVideo src={blobUrl(projectId, media.blob_hash, "playback")}

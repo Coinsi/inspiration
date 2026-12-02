@@ -256,11 +256,7 @@ export default function Projects() {
                     className="project-card group relative"
                     data-project-id={p.id}
                   >
-                    <Link
-                      to={`/projects/${p.id}/${launchRoute}`}
-                      className="flex h-full flex-col"
-                      aria-label={p.name}
-                    >
+                    <div className="flex h-full flex-col">
                       <div
                         className="project-card-cover relative flex h-36 shrink-0 items-center justify-center overflow-hidden bg-elevated"
                         data-tone={p.id.charCodeAt(p.id.length - 1) % 3}
@@ -273,13 +269,16 @@ export default function Projects() {
                             loading="lazy"
                           />
                         ) : (
-                          <span className="project-cover-monogram" aria-hidden="true">
-                            {Array.from(p.name).slice(0, 2).join("")}
-                          </span>
+                          <div className="project-cover-type">
+                            <span className="project-cover-monogram" aria-hidden="true">{Array.from(p.name).slice(0, 2).join("")}</span>
+                            <span className="project-cover-code" title={p.code}>{p.code}</span>
+                          </div>
                         )}
                       </div>
                       <div className="flex flex-1 flex-col gap-2 p-5">
-                        <div className="truncate font-medium" title={p.name}>{p.name}</div>
+                        <h2 className="line-clamp-2 break-words text-lg font-semibold [font-family:var(--font-editorial)]">
+                          <Link className="project-card-link" title={p.name} to={`/projects/${p.id}/${launchRoute}`}>{p.name}</Link>
+                        </h2>
                         {p.description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{p.description}</p>}
                         <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
                           <span className="font-medium text-foreground">{zh ? "进入创作 →" : "Open project →"}</span>
@@ -290,7 +289,7 @@ export default function Projects() {
                           </span>
                         </div>
                       </div>
-                    </Link>
+                    </div>
                     {editable.has(p.id) && (
                       <div className="project-card-actions">
                         <ActionMenu label={zh ? `${p.name}的更多操作` : `More actions for ${p.name}`}>

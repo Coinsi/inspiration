@@ -14,6 +14,8 @@ import {
   ScrollText,
   Settings,
   Trash2,
+  Import,
+  ImagePlay,
   Type,
   Users,
 } from "lucide-react";
@@ -33,7 +35,7 @@ export const WORKSPACE_GROUPS = [
         to: "workbench",
         label: "nav.workbench",
         icon: LayoutDashboard,
-        keywords: "工作台 概览 overview home",
+        keywords: "工作台 对话 聊天 创作 发消息 助手 生成 chat conversation compose assistant overview home",
       },
     ],
   },
@@ -75,6 +77,24 @@ export const WORKSPACE_GROUPS = [
         icon: Images,
         keywords:
           "素材 资产 角色 人物 场景 道具 图片 参考 asset character image reference",
+      },
+      {
+        to: "generated",
+        label: "nav.generatedLibrary",
+        icon: ImagePlay,
+        keywords: "AI 生成素材 历史 结果 generated media results",
+      },
+      {
+        to: "assets/import",
+        label: "nav.assetImport",
+        icon: Import,
+        keywords: "导入素材 角色 场景 导入 import assets",
+      },
+      {
+        to: "assets/trash",
+        label: "nav.trash",
+        icon: Trash2,
+        keywords: "回收站 删除 恢复 trash restore",
       },
       {
         to: "skills",
@@ -169,12 +189,4 @@ export const WORKSPACE_GROUPS = [
   },
 ];
 
-export const WORKSPACE_DESTINATIONS = [
-  ...WORKSPACE_GROUPS.flatMap((group) => group.items),
-  {
-    to: "assets/trash",
-    label: "nav.trash",
-    icon: Trash2,
-    keywords: "回收站 删除 恢复 trash restore",
-  },
-];
+export const WORKSPACE_DESTINATIONS = WORKSPACE_GROUPS.flatMap((group) => group.items);

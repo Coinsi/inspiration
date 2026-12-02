@@ -1,7 +1,7 @@
 .download-page :is(a, button):focus-visible { outline: 2px solid hsl(var(--fg)); outline-offset: 4px; }
 .download-main { max-width: 1200px; padding-top: 64px; }
-.download-heading { margin-bottom: 44px; }
-.download-heading h1 { margin: 0; font-size: clamp(30px, 3.2vw, 43px); font-weight: 500; line-height: 1.3; letter-spacing: -.5px; }
+.download-heading { margin-bottom: 38px; padding-bottom: 32px; border-bottom: 1px solid var(--portal-line); }
+.download-heading h1 { margin: 0; font-family: var(--font-editorial); font-size: clamp(32px, 4.1vw, 60px); font-weight: 600; line-height: 1.3; letter-spacing: -.5px; }
 .download-heading > p:last-child { margin: 18px 0 0; color: hsl(var(--muted)); font-size: 16px; line-height: 1.8; max-width: 650px; }
 .download-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .download-section-heading h2, .download-help > h2 { margin: 0; font-size: 20px; font-weight: 500; }
@@ -12,7 +12,7 @@
 .download-release-status p { margin: 0; }
 .download-retry { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; background: none; border: 0; text-decoration: underline; text-underline-offset: 4px; min-height: 40px; }
 .download-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.download-platform { display: flex; flex-direction: column; padding: 28px; border: 1px solid hsl(var(--border)); border-radius: 18px; background: hsl(var(--surface)); }
+.download-platform { display: flex; flex-direction: column; padding: 28px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--surface)); }
 .download-platform-icon { margin-bottom: 24px; color: hsl(var(--muted)); }
 .download-platform h3 { margin: 0; font-size: 25px; line-height: 1.4; font-weight: 500; }
 .download-platform h3 span { display: block; margin-top: 5px; color: hsl(var(--muted)); font-size: 14px; font-weight: 400; }
@@ -37,7 +37,7 @@
   .download-help > div { gap: 30px; }
 }
 @media (max-width: 680px) {
-  .download-heading { margin-bottom: 32px; }
+  .download-heading { margin-bottom: 24px; padding-bottom: 24px; }
   .download-heading h1 { font-size: 30px; }
   .download-heading > p:last-child { font-size: 14px; }
   .download-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }

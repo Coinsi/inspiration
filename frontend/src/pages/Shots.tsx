@@ -221,11 +221,10 @@ function ShotsWorkspace() {
             {visibleShots.slice(0, railLimit).map((s) => (
               <button
                 key={s.id}
-                aria-label={`打开镜头 ${s.title || "未命名镜头"}`}
                 aria-current={s.id === open.id ? "true" : undefined}
                 onClick={() => openShot(s)}
               >
-                <span className="shot-rail-thumb">
+                <span className="shot-rail-thumb" aria-hidden="true">
                   {s.selected_generation_id ? (
                     <ShotMedia
                       projectId={projectId!}

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { ChevronDown, Clock3, SlidersHorizontal } from "lucide-react";
 import { parameterValueLabel } from "./mediaParameters";
 
@@ -24,14 +26,37 @@ export function ComposerParameters({
 }) {
   const [open, setOpen] = useState<"picture" | "duration" | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const anchor = root.current?.querySelector<HTMLButtonElement>(`[data-parameter="${open}"]`);
+    const panel = menu.current;
+    if (!open || !anchor || !panel) return;
+    let active = true;
+    const stop = autoUpdate(anchor, panel, () => {
+      void computePosition(anchor, panel, {
+        strategy: "fixed", placement: "top-start",
+        middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12 }),
+          size({ padding: 12, apply: ({ availableHeight }) => {
+            panel.style.maxHeight = `${Math.min(320, Math.max(0, availableHeight))}px`;
+          } }),
+        ],
+      }).then(({ x, y }) => {
+        if (!active) return;
+        Object.assign(panel.style, { left: `${x}px`, top: `${y}px`, visibility: "visible" });
+        if (document.activeElement === anchor) {
+          (panel.querySelector<HTMLElement>('[aria-pressed="true"]') ?? panel).focus({ preventScroll: true });
+        }
+      });
+    });
     const close = (e: Event) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(null);
+      if (!root.current?.contains(e.target as Node) && !panel.contains(e.target as Node)) setOpen(null);
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("focusin", close);
     return () => {
+      active = false;
+      stop();
       document.removeEventListener("pointerdown", close);
       document.removeEventListener("focusin", close);
     };
@@ -60,7 +85,9 @@ export function ComposerParameters({
           type="button"
           data-parameter="picture"
           className="composer-control"
-          aria-label="画面参数"
+          aria-label={`画面参数 · ${pictureLabels.join(" · ")}`}
+          aria-haspopup="dialog"
+          aria-controls={open === "picture" ? id : undefined}
           aria-expanded={open === "picture"}
           disabled={disabled}
           onClick={() => setOpen(open === "picture" ? null : "picture")}
@@ -75,7 +102,9 @@ export function ComposerParameters({
           type="button"
           data-parameter="duration"
           className="composer-control"
-          aria-label="视频时长"
+          aria-label={`视频时长 · ${controls.duration} 秒`}
+          aria-haspopup="dialog"
+          aria-controls={open === "duration" ? id : undefined}
           aria-expanded={open === "duration"}
           disabled={disabled}
           onClick={() => setOpen(open === "duration" ? null : "duration")}
@@ -85,11 +114,24 @@ export function ComposerParameters({
           <ChevronDown size={13} />
         </button>
       )}
-      {open && (
+      {open && createPortal(
         <div
-          className="composer-parameter-menu"
-          role="group"
+          className="studio-popup composer-parameter-menu"
+          data-state="open"
+          id={id}
+          ref={menu}
+          tabIndex={-1}
+          role="dialog"
           aria-label={open === "picture" ? "画面参数" : "视频时长"}
+          onKeyDown={event => {
+            if (event.key !== "Tab") return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll("button:not(:disabled)"));
+            const edge = event.shiftKey ? buttons[0] : buttons[buttons.length - 1];
+            if (edge && document.activeElement !== edge) return;
+            if (event.shiftKey) event.preventDefault();
+            root.current?.querySelector<HTMLButtonElement>(`[data-parameter="${open}"]`)?.focus();
+            setOpen(null);
+          }}
         >
           {open === "picture" && ratioFromImage && (
             <small>画面比例沿用参考图</small>
@@ -115,7 +157,8 @@ export function ComposerParameters({
                 </div>
               </fieldset>
             ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

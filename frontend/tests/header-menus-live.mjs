@@ -50,7 +50,7 @@ try {
     await page.locator("aside").getByText("Demo 用户", { exact: true }).count(),
     0,
   );
-  await nav.getByRole("button", { name: "展开创作工具", exact: true }).click();
+  await nav.getByRole("button", { name: "展开工具", exact: true }).click();
   await nav.getByRole("link", { name: "技能库", exact: true }).waitFor();
   await nav.getByRole("link", { name: "提示词", exact: true }).waitFor();
   const account = page.getByRole("button", { name: "用户菜单", exact: true });
@@ -59,7 +59,7 @@ try {
   const menu = page.getByRole("menu", { name: "用户菜单", exact: true });
   await menu.waitFor();
   await page.waitForFunction(
-    () => document.activeElement?.textContent === "账户信息",
+    () => document.activeElement?.textContent === "个人设置",
   );
   await page.keyboard.press("End");
   await page.waitForFunction(
@@ -67,17 +67,17 @@ try {
   );
   await page.keyboard.press("Escape");
   assert.equal(await account.getAttribute("aria-expanded"), "false");
-  assert.ok(await account.evaluate((e) => e === document.activeElement));
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "用户菜单");
   await account.click();
   await shot("account-menu-dark");
-  await menu.getByRole("menuitem", { name: "账户信息", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "账户与偏好", exact: true });
+  await menu.getByRole("menuitem", { name: "个人设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "个人设置", exact: true });
   await dialog.waitFor();
-  await dialog.getByText("Demo 用户", { exact: true }).first().waitFor();
+  assert.ok(await dialog.getByRole("textbox", { name: /昵称/ }).inputValue());
   await shot("account-info");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  assert.ok(await account.evaluate((e) => e === document.activeElement));
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "用户菜单");
   await account.click();
   await menu.getByRole("menuitem", { name: "外观与语言", exact: true }).click();
   await dialog.getByRole("button", { name: "浅色", exact: true }).click();
@@ -85,9 +85,11 @@ try {
     await page.evaluate(() => localStorage.getItem("inspiration_theme")),
     "light",
   );
-  await dialog.getByLabel("界面语言", { exact: true }).selectOption("en");
-  await page.getByRole("dialog", { name: "Account & preferences" }).waitFor();
-  await page.getByLabel("Language", { exact: true }).selectOption("zh");
+  await dialog.getByRole("button", { name: /界面语言/ }).click();
+  await dialog.getByRole("option", { name: "English", exact: true }).click();
+  await page.getByRole("dialog", { name: "Personal settings" }).waitFor();
+  await page.getByRole("button", { name: /^Language/ }).click();
+  await page.getByRole("option", { name: "简体中文", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.reload();
   await account.waitFor();
@@ -101,13 +103,12 @@ try {
     "Account menu moved to header; keyboard and focus return work; theme/language persist without changing project",
   );
   const projectButton = page.getByRole("button", {
-    name: "项目菜单",
-    exact: true,
+    name: /^项目菜单 · /,
   });
   await projectButton.click();
   await shot("project-menu-light");
   await page
-    .getByRole("menu", { name: "项目菜单", exact: true })
+    .getByRole("menu", { name: /^项目菜单 · / })
     .getByRole("menuitem", { name: "项目资料与封面", exact: true })
     .click();
   await page.getByRole("heading", { name: "项目设置", exact: true }).waitFor();
@@ -144,7 +145,7 @@ try {
   await page.goto(root + "/canvas");
   await account.waitFor();
   await projectButton.click();
-  await page.getByRole("menu", { name: "项目菜单", exact: true }).waitFor();
+  await page.getByRole("menu", { name: /^项目菜单 · / }).waitFor();
   await page.keyboard.press("Escape");
   await shot("canvas-header");
   await page.goto(root + "/workbench");
@@ -155,7 +156,7 @@ try {
   assert.ok(box.x >= 0 && box.x + box.width <= 390);
   await page.keyboard.press("Escape");
   await projectButton.click();
-  const pm = page.getByRole("menu", { name: "项目菜单", exact: true });
+  const pm = page.getByRole("menu", { name: /^项目菜单 · / });
   await pm.waitFor();
   box = await pm.boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 390);
@@ -184,7 +185,7 @@ try {
   assert.equal(await account.getAttribute("aria-expanded"), "false");
   await account.click();
   await menu.getByRole("menuitem", { name: "退出登录", exact: true }).click();
-  await page.waitForURL("**/login");
+  await page.waitForURL(url => url.pathname === "/login");
   assert.equal(
     await page.evaluate(() => localStorage.getItem("inspiration_token")),
     null,

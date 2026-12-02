@@ -108,17 +108,17 @@ try{
  await page.waitForFunction(text=>document.querySelector('textarea')?.value===text,retryInput.content);
  await tray.getByRole('button',{name:'预览 原始构图.webp',exact:true}).waitFor();
  await tray.getByRole('button',{name:'预览 原始生成图',exact:true}).waitFor();
- assert.match(await page.getByRole('button',{name:'本轮创作方式',exact:true}).innerText(),/图片/);
+ assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/图片/);
  await page.getByRole('button',{name:'撤销',exact:true}).click();
  assert.equal(await composer.inputValue(),'这段草稿先保留。');
  assert.equal(await tray.locator('.conversation-attachment-card').count(),2);
  await tray.getByRole('button',{name:'预览 角色参考.webp',exact:true}).waitFor();
  assert.equal(await tray.getByRole('button',{name:'预览 原始构图.webp',exact:true}).count(),0);
- assert.match(await page.getByRole('button',{name:'本轮创作方式',exact:true}).innerText(),/对话/);
+ assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/对话/);
  assert.equal(writes.length,0);
  await page.screenshot({path:resolve(out,'restored-undo-desktop.png'),fullPage:true});
  await answer.locator('.conversation-result-more > summary').click();
- await page.getByRole('button',{name:'本轮创作方式',exact:true}).click();
+ await page.getByRole('button',{name:/^本轮创作方式/}).click();
  await page.getByRole('option',{name:'图片',exact:true}).click();
  const longDraft=Array.from({length:30},(_,index)=>`第${index+1}段：镜头缓慢推进人物，保留雨夜氛围与背景层次。`).join('\n');
  await composer.fill(longDraft);
@@ -142,7 +142,7 @@ try{
   await composer.waitFor({state:'visible'});
   assert.equal(await composer.inputValue(),longDraft);
   assert.equal(await tray.locator('.conversation-attachment-card').count(),2);
-  assert.match(await page.getByRole('button',{name:'本轮创作方式',exact:true}).innerText(),/图片/);
+  assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/图片/);
   await page.getByRole('button',{name:'收起输入框',exact:true}).click();
   await page.getByRole('button',{name:'再次引用 图片',exact:true}).click();
   await composer.waitFor({state:'visible'});
@@ -164,7 +164,7 @@ try{
  await page.getByRole('article',{name:'正在发送的消息',exact:true}).waitFor({state:'detached'});
  assert.equal(await composer.inputValue(),'');
  assert.equal(await tray.count(),0);
- assert.match(await page.getByRole('button',{name:'本轮创作方式',exact:true}).innerText(),/对话/);
+ assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/对话/);
  await composer.fill('接下来先讨论音乐。');
  await page.getByRole('button',{name:'发送消息',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('textarea')?.value==='');
@@ -254,6 +254,7 @@ async function checkMobileModelSelection(page, url) {
   const catalog = [
     { provider_name: 'text-model', kind: 'llm', display_name: '对话模型', config: {} },
     { provider_name: 'image-model', kind: 'generation', display_name: imageName, config: { modality: 'image' } },
+    { provider_name: 'image-alternative', kind: 'generation', display_name: 'Imagen · 创作团队的概念图模型', config: { modality: 'image' } },
     { provider_name: 'video-model', kind: 'generation', display_name: '视频模型', config: { modality: 'video' } },
   ].map(model => ({ ...model, enabled: true, capabilities: {} }));
   const draft = '保留草稿，用横构图画海边的灯塔。';
@@ -284,7 +285,7 @@ async function checkMobileModelSelection(page, url) {
     return route.fallback();
   });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  const picker = page.getByRole('button', { name: '选择创作模型', exact: true });
+  const picker = page.getByRole('button', { name: /^选择创作模型/ });
   const changeModel = page.getByRole('button', { name: '重新选择模型', exact: true });
   const mode = page.getByRole('button', { name: '本轮创作方式' });
   const send = page.getByRole('button', { name: '发送消息' });
@@ -304,6 +305,8 @@ async function checkMobileModelSelection(page, url) {
   assert.ok(await dialog.evaluate(el => el.contains(document.activeElement) && document.activeElement.tagName !== 'INPUT'));
   assert.equal(await dialog.getByRole('option').count(), 1);
   const search = dialog.getByRole('searchbox', { name: '搜索模型' });
+  await search.fill('创作团队');
+  assert.equal(await dialog.getByRole('option').count(), 2, 'search exposes matching models from every family');
   await search.fill('没有这个模型');
   await dialog.getByText('没有匹配的模型，试试其他名称。').waitFor();
   await search.fill('Seedream');

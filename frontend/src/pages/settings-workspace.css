@@ -90,6 +90,9 @@
   background: hsl(var(--elevated));
   color: hsl(var(--fg));
 }
+.settings-sidebar button[aria-current="page"] small {
+  color: hsl(var(--muted));
+}
 .settings-sidebar button[aria-current="page"] > svg:first-child {
   color: hsl(var(--primary));
 }

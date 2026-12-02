@@ -177,8 +177,7 @@ try {
     "Full selection, right alignment, equal vertical gaps and undo persist",
   );
   await page.getByRole("button", { name: "画布工具", exact: true }).click();
-  await page.getByRole("button", { name: "开启网格吸附", exact: true }).click();
-  await page.getByRole("button", { name: "画布工具", exact: true }).click();
+  await page.getByRole("menuitem", { name: "开启网格吸附", exact: true }).click();
   await page
     .locator('.react-flow__node[data-id="note"] .canvas-node-title')
     .click();

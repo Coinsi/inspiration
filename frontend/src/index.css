@@ -33,6 +33,10 @@
   --danger-fg: 0 0% 10%;
   --info: 211 40% 70%;
   --ring: 155 12% 73%;
+  --font-editorial: "Noto Serif CJK SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --menu-radius: 16px;
+  --menu-highlight: hsl(240 4% 24%);
+  --menu-shadow: 0 14px 36px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .18);
 }
 .light {
   color-scheme: light;
@@ -56,6 +60,8 @@
   --danger-fg: 0 0% 100%;
   --info: 211 55% 39%;
   --ring: 155 16% 34%;
+  --menu-highlight: hsl(240 6% 95%);
+  --menu-shadow: 0 12px 32px rgb(31 34 33 / .1), 0 2px 6px rgb(31 34 33 / .07);
 }
 @layer base {
   * {
@@ -465,8 +471,12 @@
     border-color 0.18s;
 }
 .project-card:focus-within { border-color: hsl(var(--border-strong)); }
+.project-card-link::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: 15px; }
+.project-card-link:focus-visible { outline: none; }
+.project-card-link:focus-visible::after { outline: 2px solid hsl(var(--ring)); outline-offset: -3px; }
 .project-card-actions {
   position: absolute;
+  z-index: 2;
   top: 10px;
   right: 10px;
   border: 1px solid hsl(var(--border));
@@ -482,13 +492,33 @@
 }
 .project-card-cover {
   --cover-tint: 207 25% 51%;
-  background: linear-gradient(120deg, hsl(var(--cover-tint) / .35), transparent), hsl(var(--elevated));
+  background: linear-gradient(115deg, hsl(var(--cover-tint) / .46), hsl(var(--cover-tint) / .17)), hsl(var(--elevated));
 }
 .project-card-cover[data-tone="1"] { --cover-tint: 34 28% 48%; }
 .project-card-cover[data-tone="2"] { --cover-tint: 157 23% 44%; }
+.project-cover-type {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 28px 14px 21px;
+  border-left: 6px solid hsl(var(--cover-tint) / .7);
+}
+.project-cover-code {
+  overflow: hidden;
+  padding-top: 7px;
+  border-top: 1px solid hsl(var(--fg) / .24);
+  color: hsl(var(--fg) / .8);
+  font: 500 11px/1.4 ui-monospace, monospace;
+  letter-spacing: .065em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .project-cover-monogram {
-  font-family: "Songti SC", "Noto Serif CJK SC", SimSun, Georgia, serif;
-  font-size: 3rem;
+  font-family: var(--font-editorial);
+  font-size: clamp(2.7rem, 4vw, 3.8rem);
   font-weight: 400;
   line-height: 1.1;
   letter-spacing: .04em;
@@ -554,6 +584,7 @@
   right: 40px;
 }
 .login-story h1 {
+  font-family: var(--font-editorial);
   font-size: clamp(32px, 3.2vw, 52px);
   line-height: 1.4;
   letter-spacing: -0.04em;
@@ -561,7 +592,7 @@
   margin: 22px 0;
 }
 .login-story > p:last-of-type {
-  color: #ffffffa6;
+  color: #ffffffe0;
   font-size: 14px;
   line-height: 1.95;
 }

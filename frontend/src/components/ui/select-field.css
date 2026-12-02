@@ -47,7 +47,9 @@
   display: flex;
   flex-direction: column;
   position: fixed;
-  inset: auto;
+  inset: 0 auto auto 0;
+  width: max-content;
+  max-height: 320px;
   margin: 0;
   z-index: 160;
   box-sizing: border-box;
@@ -55,12 +57,10 @@
   overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid hsl(var(--border) / 0.8);
-  border-radius: 16px;
+  border-radius: var(--menu-radius);
   background: hsl(var(--card));
   color: hsl(var(--fg));
-  box-shadow:
-    0 12px 40px #0002,
-    0 2px 8px #0001;
+  box-shadow: var(--menu-shadow);
   outline: none;
 }
 .studio-select-list {
@@ -101,6 +101,7 @@
   outline: none;
 }
 .studio-select-option {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -110,12 +111,12 @@
   cursor: pointer;
   font-size: 14px;
 }
-.studio-select-popup[data-select-popup]:focus-visible {
+.studio-select-list[role="listbox"]:focus-visible {
   /* Keyboard focus is shown on the active option, not a second outer box. */
   outline: none;
 }
 .studio-select-option[data-active] {
-  background: hsl(var(--elevated));
+  background: var(--menu-highlight);
 }
 .studio-select-option[aria-selected="true"] .studio-select-copy > span {
   font-weight: 600;
@@ -144,17 +145,40 @@
 }
 .studio-select-copy small {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   color: hsl(var(--muted));
   margin-top: 4px;
   line-height: 1.5;
 }
 .studio-select-check {
-  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  flex: 0 0 18px;
   color: hsl(var(--primary));
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-select-chevron {
     transition: none;
   }
+}
+.studio-select-trigger[aria-expanded="true"] {
+  border-color: hsl(var(--border-strong));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-select-popup[data-side] { animation: select-reveal 120ms ease-out; }
+  @keyframes select-reveal { from { opacity: .55; } to { opacity: 1; } }
+}
+@media (forced-colors: active) {
+  .studio-select-option[data-active] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+.studio-select-popup[data-keyboard] .studio-select-option[data-active]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  border-radius: 2px;
+  background: hsl(var(--ring));
+  transform: translateY(-50%);
 }

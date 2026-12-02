@@ -93,10 +93,15 @@ async function phoneInteractions(context, variant, repeat) {
     assert.equal(await page.getByRole("button", { name: "列表", exact: true }).getAttribute("aria-pressed"), "true");
     await shot("assets-list");
     await page.getByRole("button", { name: "筛选", exact: true }).click();
-    await page.getByRole("button", { name: "按标签筛选", exact: true }).click();
+    await page.getByRole("button", { name: /^按标签筛选(?: · |$)/ }).click();
     const filter = page.getByRole("listbox", { name: "按标签筛选", exact: true });
     await filter.waitFor();
     await bounded(filter);
+    const selected = await filter.getByRole("option", { selected: true }).innerText();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await filter.getByRole("option", { selected: true }).innerText(), selected);
+    assert.equal(await filter.locator("[data-active]").count(), 1);
+    assert.equal(await filter.evaluate(el => getComputedStyle(el).outlineStyle), "none");
     await shot("assets-filter");
     await filter.getByRole("option", { name: "开场", exact: true }).click();
     await page.getByRole("button", { name: "林间旅人的更多操作", exact: true }).click();
@@ -120,12 +125,22 @@ async function phoneInteractions(context, variant, repeat) {
     await reader.waitFor({ state: "hidden" });
     result.checks.push("skill reader opens, file drawer switches reference, closes");
     await visit("/canvas?canvas=canvas-1");
-    await page.getByRole("button", { name: "添加内容", exact: true }).click();
-    await page.locator(".canvas-add-menu").waitFor();
-    await bounded(page.locator(".canvas-add-menu"));
+    const addContent = page.getByRole("button", { name: "添加内容", exact: true });
+    const addMenu = page.getByRole("menu", { name: "添加内容", exact: true });
+    await addContent.click();
+    await addMenu.waitFor();
+    await bounded(addMenu);
     await shot("canvas-add-menu");
-    await page.getByRole("button", { name: "添加内容", exact: true }).click();
-    await page.locator(".canvas-add-menu").waitFor({ state: "hidden" });
+    await addContent.click();
+    await addMenu.waitFor({ state: "hidden" });
+    await addContent.press("ArrowDown");
+    const commands = addMenu.getByRole("menuitem");
+    await commands.first().waitFor();
+    await page.keyboard.press("End");
+    assert.ok(await commands.last().evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Escape");
+    await addMenu.waitFor({ state: "hidden" });
+    assert.ok(await addContent.evaluate(el => el === document.activeElement));
     await page.getByRole("button", { name: "展开属性面板", exact: true }).click();
     const canvasPanel = page.getByLabel("画布属性与记录", { exact: true });
     await canvasPanel.waitFor();
@@ -140,7 +155,7 @@ async function phoneInteractions(context, variant, repeat) {
     assert.equal(await page.getByLabel("画布名称", { exact: true }).inputValue(), canvasName);
     result.checks.push("canvas add menu and inspector open/close; failed save preserves name draft");
     await visit("/director");
-    await page.getByRole("button", { name: "预演场景", exact: true }).click();
+    await page.getByRole("button", { name: /^预演场景(?: · |$)/ }).click();
     await page.getByRole("option", { name: /窗边对话预演/ }).click();
     await page.getByRole("button", { name: "场景与布景", exact: true }).click();
     await page.getByRole("button", { name: "旅人", exact: true }).click();
@@ -213,7 +228,7 @@ try {
           assert.equal(await page.getByRole("button", { name: "回收站", exact: true }).count(), 0);
         }
         if (name === "director") {
-          await page.getByRole("button", { name: "预演场景", exact: true }).click();
+          await page.getByRole("button", { name: /^预演场景(?: · |$)/ }).click();
           await page.getByRole("option", { name: /窗边对话预演/ }).click();
         }
         await page.waitForTimeout(name === "director" ? 700 : 250);

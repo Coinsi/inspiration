@@ -175,3 +175,9 @@ assistant-ui 接入后通过 TypeScript 和适配器测试；浏览器确认输�
 - 剧本中的一次戏称为「场次」，跨场复用的地点素材称为「场景」。剧本页按已关联的资产统计，保存分镜前写明将新增或补入的内容，失败的场次可独立重试。
 - 从章节打开剧本时可以返回原章和阅读位置。项目概览区分「继续上次编辑」和「建议下一步」，前者定位到具体创作对象。
 - 未选定画面的场次优先呈现镜头清单，保留用户主动选择的视图。制作单镜时同屏呈现当前画面、所用参考和生成操作，更多参数按需展开。
+
+## 作品展示与浮层细节（2026-12-03）
+
+公开页、博客、项目封面与创作对话共用一套编辑标题字体。中文标题优先使用本地宋体或明体，正文、参数和长列表使用无衬线。让作品图决定页面的主要色彩；通过留白、裁切和标题层级表达创作氛围。作品陈列参考 Laper；常驻工具栏的密度与层级参考 Linear 的改版说明。[Laper](https://laper.ai/) · [Linear 的界面改版](https://linear.app/now/how-we-redesigned-the-linear-ui)
+
+单选菜单在右侧预留对勾的位置。加粗和对勾标明已保存的选择，浅色底标明正在查看的行；使用方向键时，行首另有短焦点标记。长选项可以换行，触屏行高至少 44px。浮层定位使用 Floating UI，操作菜单沿用 Radix。菜单和弹窗的入场反馈控制在 120–150ms，同时尊重系统的减少动态效果设置。[WAI 列表框](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) · [Floating UI](https://floating-ui.com/docs/computeposition) · [Radix Dropdown Menu](https://www.radix-ui.com/primitives/docs/components/dropdown-menu)

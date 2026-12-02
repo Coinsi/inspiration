@@ -183,7 +183,7 @@ try {
   await page.goto(`${base}${root}/workbench?view=chat`);
   const draft = page.getByRole("textbox", { name: "对话消息" });
   await draft.fill("检查个人模型设置时保留的草稿");
-  await page.getByRole("button", { name: "选择创作模型", exact: true }).click();
+  await page.getByRole("button", { name: /^选择创作模型/ }).click();
   await page.getByRole("button", { name: "连接或管理模型服务", exact: true }).click();
   const services = page.getByRole("dialog", { name: "我的模型服务", exact: true });
   await services.getByRole("navigation", { name: "模型用途" }).waitFor();

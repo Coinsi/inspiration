@@ -72,7 +72,6 @@ export default function AdminTasks() {
       </Heading>
       <div className="admin-filters">
         <SearchBox
-          key={search}
           initial={search}
           placeholder="搜索项目名称、用户昵称或任务编号"
           onSearch={(v) => set("search", v)}

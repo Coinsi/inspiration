@@ -152,7 +152,7 @@ export default function AppShell() {
     "h-11 w-11 md:h-8 md:w-8 rounded-md hover:bg-elevated flex items-center justify-center text-muted-foreground shrink-0 transition-colors";
   const activeStage = WORKSPACE_STAGES.find((stage) =>
     stage.routes.includes(
-      ["assets", "assets/trash", "library", "evidence", "generated"].includes(
+      ["assets", "assets/import", "assets/trash", "library", "evidence", "generated"].includes(
         destination?.to ?? "",
       )
         ? "materials"
@@ -381,6 +381,7 @@ export default function AppShell() {
             align="left"
             className="flex-1 sm:flex-none sm:max-w-64"
             label={lang === "zh" ? "项目菜单" : "Project menu"}
+            triggerLabel={[lang === "zh" ? "项目菜单" : "Project menu", project?.name ?? "Inspiration", narrow && pageTitle].filter(Boolean).join(" · ")}
             trigger={
               <>
                 <span className="min-w-0 text-left">
@@ -503,6 +504,7 @@ export default function AppShell() {
         <WorkspaceNavigator
           key={projectId}
           projectId={projectId}
+          onNavigate={() => setMobileOpen(false)}
           onClose={() => setNavigatorOpen(false)}
         />
       )}

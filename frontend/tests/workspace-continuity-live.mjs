@@ -101,14 +101,14 @@ try {
   check(
     "List and gallery have compact no-artwork rows; bounded pages, detail and reload preserve page",
   );
-  await page.getByRole("button", { name: "素材排序", exact: true }).click();
+  await page.getByRole("button", { name: /^素材排序 · / }).click();
   await page.getByRole("option", { name: "名称 A → Z", exact: true }).click();
   await assetRows.filter({ hasText: "素材001" }).waitFor();
   assert.equal(await assetRows.count(), 48);
   await page.reload();
   await assetRows.first().waitFor();
   assert.equal(
-    await page.getByRole("button", { name: "素材排序", exact: true }).innerText(),
+    await page.getByRole("button", { name: /^素材排序 · / }).innerText(),
     "名称 A → Z",
   );
   const nav = page.getByRole("navigation", { name: "工作区功能", exact: true });
@@ -123,7 +123,7 @@ try {
     await page.getByRole("button", { name: "选择本页", exact: true }).count(),
     0,
   );
-  assert.equal(await page.getByLabel("素材排序", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^素材排序 · / }).count(), 0);
   await page.getByRole("button", { name: "素材工具与更多操作" }).click();
   await page.getByRole("menuitem", { name: "目录与批量管理", exact: true }).click();
   await page.getByRole("button", { name: "新建目录", exact: true }).click();

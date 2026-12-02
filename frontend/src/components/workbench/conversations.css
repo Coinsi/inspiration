@@ -242,15 +242,17 @@
   border-radius: 8px;
 }
 .conversation-list-item:hover,
-.conversation-list-item:focus-within,
-.conversation-list-item[data-selected] {
-  background: hsl(var(--primary) / 0.08);
+.conversation-list-item:focus-within {
+  background: var(--menu-highlight, hsl(var(--elevated)));
+}
+.conversation-list-item[data-selected] .conversation-row-select {
+  font-weight: 650;
 }
 .conversation-row-select {
   display: flex;
   align-items: center;
   gap: 9px;
-  width: 100%;
+  flex: 1;
   min-width: 0;
   padding: 11px 10px;
   text-align: left;
@@ -269,28 +271,14 @@
 .conversation-row-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
-  position: absolute;
-  right: 4px;
-  top: 7px;
-  visibility: hidden;
-}
-.conversation-list-item:hover > .conversation-row-actions,
-.conversation-list-item:focus-within > .conversation-row-actions,
-.conversation-list-item[data-selected] > .conversation-row-actions {
-  visibility: visible;
-}
-.conversation-list-item:hover .conversation-row-select,
-.conversation-list-item:focus-within .conversation-row-select,
-.conversation-list-item[data-selected] .conversation-row-select {
-  padding-right: 60px;
+  margin-inline-end: 3px;
 }
 .conversation-row-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 27px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border-radius: 6px;
   color: hsl(var(--muted));
 }
@@ -299,6 +287,9 @@
   color: hsl(var(--fg));
 }
 .conversation-rename {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   width: 100%;
   padding: 5px;
 }
@@ -313,23 +304,18 @@
   font-size: 13px;
 }
 .conversation-rename .conversation-row-actions {
-  position: static;
-  visibility: visible;
-  justify-content: flex-end;
-  margin-top: 3px;
+  flex-shrink: 0;
 }
 .conversation-row-error {
   width: 100%;
   padding: 4px 8px 8px;
   font-size: 11px;
-  color: hsl(var(--destructive));
+  color: hsl(var(--danger));
 }
 @media (hover: none) {
-  .conversation-list-item > .conversation-row-actions {
-    visibility: visible;
-  }
-  .conversation-row-select {
-    padding-right: 60px;
+  .conversation-row-actions button {
+    width: 44px;
+    height: 44px;
   }
 }
 .conversation-list > p {
@@ -660,8 +646,9 @@
   max-width: 230px;
 }
 .conversation-picker-results {
-  min-height: 180px;
-  max-height: 48vh;
+  min-height: 0;
+  max-height: 48dvh;
+  overscroll-behavior: contain;
   overflow: auto;
   padding: 0 24px 16px;
 }
@@ -671,17 +658,16 @@
   gap: 15px;
   width: 100%;
   padding: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 3px;
   text-align: left;
-  border: 1px solid hsl(var(--border));
-  border-radius: 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
 }
 .conversation-object-row:hover {
-  background: hsl(var(--surface) / 0.5);
+  background: var(--menu-highlight, hsl(var(--surface) / .6));
 }
 .conversation-object-row[aria-pressed="true"] {
-  background: hsl(var(--primary) / 0.055);
-  border-color: hsl(var(--primary) / 0.5);
+  background: var(--menu-highlight, hsl(var(--primary) / .065));
 }
 .conversation-object-cover {
   display: flex;
@@ -719,9 +705,10 @@
 }
 .conversation-object-copy strong {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
+.conversation-object-row[aria-pressed="true"] strong { font-weight: 700; }
 .conversation-object-copy > span {
   font-size: 12px;
   color: hsl(var(--muted));

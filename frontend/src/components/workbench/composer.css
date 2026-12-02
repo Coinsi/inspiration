@@ -287,8 +287,8 @@
   background: hsl(var(--card));
   color: hsl(var(--fg));
   border: 1px solid hsl(var(--border) / 0.5);
-  border-radius: 18px;
-  box-shadow: 0 14px 42px #0002;
+  border-radius: var(--menu-radius, 16px);
+  box-shadow: var(--menu-shadow, 0 14px 42px #0002);
 }
 .composer-model-search {
   margin: 12px;
@@ -327,10 +327,9 @@
   margin-top: 4px;
 }
 .composer-model-families button[aria-pressed="true"] {
-  background: hsl(var(--elevated) / 0.85);
-  border-color: hsl(var(--border) / 0.7);
+  background: var(--menu-highlight, hsl(var(--elevated) / .8));
 }
-.composer-model-families button:hover {
+.composer-model-families button:hover:not([aria-pressed="true"]) {
   background: hsl(var(--elevated) / 0.6);
 }
 .composer-family-icon {
@@ -354,6 +353,7 @@
 }
 .composer-model-list {
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .composer-model-list > button {
   display: flex;
@@ -361,16 +361,18 @@
   gap: 12px;
   width: 100%;
   text-align: left;
-  padding: 8px 12px;
+  padding: 11px 12px;
   min-height: 48px;
   border-radius: 12px;
 }
 .composer-model-list > button + button {
   margin-top: 4px;
 }
-.composer-model-list > button:hover,
-.composer-model-list > button[aria-selected="true"] {
-  background: hsl(var(--elevated) / 0.7);
+.composer-model-list > button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--menu-highlight, hsl(var(--elevated) / .8));
+}
+.composer-model-list > button[aria-selected="true"] strong {
+  font-weight: 700;
 }
 .composer-model-list button:disabled {
   opacity: 0.5;
@@ -384,10 +386,6 @@
   height: 32px;
   flex: none;
 }
-.composer-model-list > button[aria-selected="true"] .composer-model-icon {
-  border-radius: 8px;
-  background: hsl(var(--card));
-}
 .composer-model-copy {
   flex: 1;
   min-width: 0;
@@ -395,7 +393,7 @@
 .composer-model-list strong {
   display: block;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 21px;
   margin-bottom: 2px;
   overflow-wrap: anywhere;
@@ -431,9 +429,9 @@
 .composer-model-price {
   font-size: 11px;
   font-weight: 550;
-  color: #a47913;
-  border: 1px solid #a4791330;
-  background: #a479130a;
+  color: hsl(var(--fg));
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--surface) / .55);
   padding: 3px 7px;
   border-radius: 6px;
   max-width: 130px;
@@ -469,6 +467,7 @@
   gap: 8px;
   width: 100%;
   min-height: 44px;
+  min-height: 44px;
 }
 .composer-model-menu footer button > svg:last-child {
   margin-left: auto;
@@ -479,19 +478,19 @@
   outline-offset: -2px;
 }
 .composer-parameter-menu {
-  position: absolute;
-  z-index: 35;
-  bottom: calc(100% + 12px);
-  right: 0;
+  position: fixed;
+  visibility: hidden;
+  z-index: 75;
   width: 290px;
-  max-width: calc(100vw - 48px);
-  max-height: 300px;
+  max-width: calc(100vw - 24px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 18px;
   border: 1px solid hsl(var(--border) / 0.65);
-  border-radius: 18px;
+  border-radius: var(--menu-radius, 16px);
   background: hsl(var(--card));
-  box-shadow: 0 14px 42px #0002;
+  color: hsl(var(--fg));
+  box-shadow: var(--menu-shadow, 0 14px 42px #0002);
 }
 .composer-parameter-menu fieldset + fieldset {
   margin-top: 18px;
@@ -923,16 +922,7 @@
     order: 3;
   }
 
-  .composer-parameter-menu {
-    position: fixed;
-    left: 16px;
-    right: 16px;
-    top: 50%;
-    bottom: auto;
-    transform: translateY(-50%);
-    width: auto;
-    max-height: 60dvh;
-  }
+  .composer-parameter-menu button { min-height: 44px; }
   .composer-reference-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

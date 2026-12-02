@@ -236,6 +236,10 @@
   background: hsl(var(--success) / 0.1);
   color: hsl(var(--success));
 }
+.admin-badge.danger {
+  background: hsl(var(--danger) / 0.1);
+  color: hsl(var(--danger));
+}
 .admin-badge.warn {
   background: hsl(var(--warning) / 0.1);
   color: hsl(var(--warning));
@@ -250,30 +254,13 @@
 .admin-search {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 3px 5px 3px 12px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 9px;
-  background: hsl(var(--card));
+  gap: 8px;
   flex: 1;
-  min-width: 240px;
+  min-width: min(240px, 100%);
   max-width: 520px;
 }
-.admin-search svg {
-  color: hsl(var(--muted));
-  flex-shrink: 0;
-}
-.admin-search input {
-  min-width: 0;
+.admin-search .search-field {
   flex: 1;
-  background: transparent;
-  outline: none;
-  padding: 7px 0;
-  font-size: 13px;
-}
-.admin-search:focus-within {
-  outline: 2px solid hsl(var(--primary) / 0.4);
-  outline-offset: 2px;
 }
 .admin-filter-note {
   padding: 8px 0 16px;

@@ -700,12 +700,11 @@ function ProviderConnection({
                 <Button
                   type="button"
                   variant="outline"
-                  aria-label="读取模型列表"
                   disabled={!channel || dirty || busy}
                   onClick={() => discover.mutate()}
                 >
                   <RefreshCw size={14} />
-                  {discover.isPending ? "读取中…" : "拉取"}
+                  {discover.isPending ? "读取中…" : "读取模型列表"}
                 </Button>
               )}
             </div>

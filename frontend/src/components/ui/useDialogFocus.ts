@@ -41,7 +41,7 @@ export function useDialogFocus(open: boolean, onClose: () => void) {
       // The open popup handles its own keys before the containing dialog.
       if ((e.target as HTMLElement)?.closest("[data-select-popup], [data-action-menu]")) return;
       // Let search consume Escape to clear its query before closing the overlay.
-      if (e.isComposing) return;
+      if (e.isComposing || (e.key === "Escape" && (e.target as HTMLElement)?.closest("[data-escape-local]"))) return;
       if (
         e.key === "Escape" &&
         (e.target as HTMLElement)?.matches("[data-search-input]") &&

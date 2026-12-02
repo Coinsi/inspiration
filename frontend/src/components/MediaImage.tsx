@@ -9,6 +9,7 @@ type MediaImageProps = {
   className?: string;
   priority?: boolean;
   deferUntilVisible?: boolean;
+  showLoadingLabel?: boolean;
   onDimensions?: (width: number, height: number) => void;
 };
 
@@ -21,6 +22,7 @@ function MediaImageContent({
   className,
   priority,
   deferUntilVisible,
+  showLoadingLabel = false,
   onDimensions,
 }: MediaImageProps) {
   const { lang } = useI18n();
@@ -30,6 +32,7 @@ function MediaImageContent({
   const [attempt, setAttempt] = useState(0);
   const container = useRef<HTMLDivElement>(null);
   const [nearby, setNearby] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const deferred = deferUntilVisible && !priority && typeof IntersectionObserver !== "undefined";
   useEffect(() => {
     const node = container.current;
@@ -43,6 +46,11 @@ function MediaImageContent({
     observer.observe(node);
     return () => observer.disconnect();
   }, [deferred, src]);
+  useEffect(() => {
+    if (!showLoadingLabel || state !== "loading" || (deferred && !nearby)) return;
+    const timer = setTimeout(() => setWaiting(true), 1200);
+    return () => clearTimeout(timer);
+  }, [showLoadingLabel, state, deferred, nearby]);
   const retryTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(retryTimer.current), []);
   function onError() {
@@ -92,11 +100,11 @@ function MediaImageContent({
           ) : (
             <ImageOff className="h-6 w-6" strokeWidth={1.5} />
           )}
-          <span className="text-xs" hidden={state === "loading"}>
+          <span className="relative text-xs" hidden={state === "loading" && !waiting}>
             {state === "loading"
               ? lang === "zh"
-                ? "加载画面…"
-                : "Loading image…"
+                ? "正在准备画面…"
+                : "Preparing preview…"
               : src
                 ? lang === "zh"
                   ? "图片暂不可用"

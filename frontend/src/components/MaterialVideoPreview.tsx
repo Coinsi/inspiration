@@ -103,7 +103,7 @@ export function MaterialVideoPreview({
         }}
       >
         {poster ? (
-          <MediaImage src={poster} alt={label} priority={priority} deferUntilVisible />
+          <MediaImage src={poster} alt={label} priority={priority} deferUntilVisible showLoadingLabel />
         ) : (
           <span className="material-video-placeholder">
             <Film size={32} />

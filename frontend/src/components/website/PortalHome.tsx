@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Box, Clapperboard, FileText, Images, Pause, Play, Plus, Users } from "lucide-react";
@@ -39,6 +39,16 @@ function safeHref(value: string) {
   if (/[\u0000-\u001f\\]/.test(value)) return "";
   if (value.startsWith("/") && !value.startsWith("//")) return value;
   try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? value : ""; } catch { return ""; }
+}
+
+function BannerLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+  const url = new URL(href, window.location.origin);
+  // Editors can also link to media, downloads, or server endpoints on this origin.
+  const publicPage = /^\/(?:blog(?:\/[^/.]+)?|projects|login|register|billing|download)?\/?$/.test(url.pathname);
+  if (url.origin === window.location.origin && publicPage) {
+    return <Link to={url.pathname + url.search + url.hash} className={className}>{children}</Link>;
+  }
+  return <a href={href} className={className} rel="noopener noreferrer">{children}</a>;
 }
 
 export function PortalHome({ content: c, mediaTypes, preview = false, authenticated = false }: {
@@ -122,17 +132,22 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
         <div className="portal-banner-track" ref={track} onScroll={() => {
           const rail = track.current; if (!rail) return;
-          const children = Array.from(rail.children) as HTMLElement[];
-          let closest = 0;
-          children.forEach((el, i) => { if (Math.abs(el.offsetLeft - rail.offsetLeft - rail.scrollLeft) < Math.abs(children[closest].offsetLeft - rail.offsetLeft - rail.scrollLeft)) closest = i; });
-          setActive(rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 4 ? pages - 1 : Math.min(closest, pages - 1));
+          const first = rail.children[0] as HTMLElement | undefined;
+          const second = rail.children[1] as HTMLElement | undefined;
+          if (!first || !second) return;
+          const step = second.offsetLeft - first.offsetLeft;
+          const lastPage = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 4;
+          setActive(lastPage ? pages - 1 : Math.min(Math.round(rail.scrollLeft / step), pages - 1));
         }}>
           {banners.map((b, i) => {
             const videoBanner = mediaTypes[b.media_id ?? ""]?.startsWith("video/");
             const href = safeHref(b.href);
-            const body = <><div className={`portal-banner-art portal-scene-${i % 3}`}>{b.media_id && media(b.media_id, b.title)}</div><div className="portal-banner-copy"><small>{c.brand}</small><h2>{b.title}</h2><p>{b.description}</p>{href && !videoBanner && <ArrowRight size={20} />}</div></>;
+            const body = <><div className={`portal-banner-art portal-scene-${i % 3}`}>{b.media_id && media(b.media_id, b.title)}</div><div className="portal-banner-copy"><h2>{b.title}</h2><p>{b.description}</p>{href && !videoBanner && <ArrowRight size={20} />}</div></>;
             return <article key={b.id} className="portal-banner" aria-label={`${i + 1} / ${banners.length} ${b.title}`}>
-              {href && !videoBanner ? <a href={href} rel="noopener noreferrer">{body}</a> : <>{body}{href && <a className="portal-video-link" href={href}>了解更多 <ArrowRight size={14} /></a>}</>}
+              {href && !videoBanner ? <BannerLink href={href}>{body}</BannerLink> : <>
+                {body}
+                {href && <BannerLink className="portal-video-link" href={href}>了解更多 <ArrowRight size={14} /></BannerLink>}
+              </>}
             </article>;
           })}
         </div>
@@ -144,7 +159,12 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
           const { icon: FeatureIcon, label, route } = featureLinks[f.key];
           const href = destination(route);
           return <article key={f.key}>
-            {f.media_id ? <div className="portal-feature-cover">{media(f.media_id, f.title)}</div> : <Link to={href} className="portal-feature-cover portal-feature-symbol"><FeatureIcon size={44} strokeWidth={1} /><span>{label}</span></Link>}
+            {f.media_id ? <div className="portal-feature-cover">{media(f.media_id, f.title)}</div> : (
+              <Link to={href} className="portal-feature-cover portal-feature-study" data-feature={f.key}>
+                <div className="portal-study-samples" aria-hidden="true"><i /><i /><i /></div>
+                <span className="portal-study-caption"><FeatureIcon size={15} strokeWidth={1.6} />{label}</span>
+              </Link>
+            )}
             <Link to={href}><h3>{f.title} <ArrowRight size={15} /></h3></Link><p>{f.description}</p>
           </article>;
         })}</div>

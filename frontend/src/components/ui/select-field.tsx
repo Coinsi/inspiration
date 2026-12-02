@@ -5,9 +5,10 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
+import { useI18n } from "@/lib/i18n";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,15 @@ type Choice = {
   disabled?: boolean;
 };
 
+function revealActiveOption(box: HTMLDivElement | null) {
+  const item = box?.querySelector("[data-active]");
+  if (!box || !item) return;
+  const row = item.getBoundingClientRect();
+  const bounds = box.getBoundingClientRect();
+  if (row.top < bounds.top) box.scrollTop -= bounds.top - row.top;
+  else if (row.bottom > bounds.bottom) box.scrollTop += row.bottom - bounds.bottom;
+}
+
 /** Single-choice field with a themed, viewport-bounded list and native-like keyboard navigation. */
 export function SelectField({
   label,
@@ -34,7 +44,7 @@ export function SelectField({
   title,
   menuWidth = 240,
   searchable = false,
-  placeholder = "请选择",
+  placeholder: suppliedPlaceholder,
   searchPlaceholder,
 }: {
   label?: string;
@@ -49,6 +59,8 @@ export function SelectField({
   placeholder?: string;
   searchPlaceholder?: string;
 }) {
+  const zh = useI18n().lang === "zh";
+  const placeholder = suppliedPlaceholder ?? (zh ? "请选择" : "Choose an option");
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -58,14 +70,11 @@ export function SelectField({
   const [query, setQuery] = useState("");
   const [fieldLabel, setFieldLabel] = useState(label);
   const [active, setActive] = useState(0);
-  const [position, setPosition] = useState<CSSProperties>({
-    left: 0,
-    top: 0,
-    width: menuWidth,
-    maxHeight: 320,
-  });
+  const keyboardNavigation = useRef(true);
   const typed = useRef({ text: "", at: 0 });
   const chosen = options.find((o) => o.value === value);
+  const currentLabel = chosen?.selectedLabel || chosen?.label || placeholder;
+  const searchLabel = searchPlaceholder ?? (zh ? `搜索${fieldLabel ?? ""}` : `Search ${fieldLabel ?? "options"}`);
   const term = query.trim().toLowerCase();
   const visible = options
     .map((option, index) => ({ option, index }))
@@ -78,6 +87,7 @@ export function SelectField({
   const enabled = visible
     .filter(({ option }) => !option.disabled)
     .map(({ index }) => index);
+  useEffect(() => { if (!open) setQuery(""); }, [open]);
   const available = options.some((option) => !option.disabled);
   const close = (restore = false) => {
     setOpen(false);
@@ -104,6 +114,7 @@ export function SelectField({
           ? enabled[enabled.length - 1]
           : enabled[0],
     );
+    keyboardNavigation.current = true;
     typed.current = { text: "", at: 0 };
     setQuery("");
     setOpen(true);
@@ -114,62 +125,61 @@ export function SelectField({
       disabled ||
       trigger.current?.matches(":disabled") ||
       !option ||
-      option.disabled
+      !enabled.includes(index)
     )
       return;
     onChange(option.value);
     close(true);
   };
   useLayoutEffect(() => {
-    if (!open) return;
-    // The top layer escapes clipping/transform contexts, including drawers.
-    popup.current?.setAttribute("popover", "manual");
-    popup.current?.showPopover?.();
-    const place = () => {
-      const rect = trigger.current?.getBoundingClientRect();
-      if (!rect) return;
-      const dialog = trigger.current?.closest('[role="dialog"], dialog')?.getBoundingClientRect();
-      const leftEdge = Math.max(12, (dialog?.left ?? 0) + 8);
-      const rightEdge = Math.min(window.innerWidth - 12, (dialog?.right ?? window.innerWidth) - 8);
-      const width = Math.min(
-        Math.max(menuWidth, rect.width),
-        rightEdge - leftEdge,
-      );
-      const below = window.innerHeight - rect.bottom - 16;
-      const above = rect.top - 16;
-      const desired = Math.min(
-        320,
-        (list.current?.scrollHeight ?? 320) +
-          (search.current?.parentElement?.offsetHeight ?? 0) +
-          14,
-      );
-      const upward = below < desired && above > below;
-      const maxHeight = Math.max(48, Math.min(320, upward ? above : below));
-      setPosition({
-        left: Math.max(leftEdge, Math.min(rect.left, rightEdge - width)),
-        top: upward ? "auto" : rect.bottom + 6,
-        bottom: upward ? window.innerHeight - rect.top + 6 : "auto",
-        width,
-        maxHeight,
+    const anchor = trigger.current;
+    const panel = popup.current;
+    if (!open || !anchor || !panel) return;
+    panel.setAttribute("popover", "manual");
+    panel.showPopover?.();
+    panel.toggleAttribute("data-keyboard", anchor.matches(":focus-visible"));
+    const dialog = anchor.closest<HTMLElement>('[role="dialog"], dialog');
+    const bounds = { padding: 8, boundary: dialog ? [dialog] : [] };
+    let live = true;
+    let firstPlacement = true;
+    const stop = autoUpdate(anchor, panel, () => {
+      void computePosition(anchor, panel, {
+        placement: "bottom-start",
+        strategy: "fixed",
+        middleware: [
+          offset(6),
+          flip(bounds),
+          shift(bounds),
+          size({ ...bounds, apply({ availableWidth, availableHeight, rects }) {
+            if (!live) return;
+            panel.style.width = `${Math.max(0, Math.min(Math.max(menuWidth, rects.reference.width), availableWidth))}px`;
+            panel.style.maxHeight = `${Math.max(0, Math.min(320, availableHeight))}px`;
+          } }),
+        ],
+      }).then(({ x, y, placement }) => {
+        if (!live) return;
+        panel.style.left = `${x}px`;
+        panel.style.top = `${y}px`;
+        panel.dataset.side = placement.split("-")[0];
+        if (firstPlacement) {
+          firstPlacement = false;
+          revealActiveOption(list.current);
+        }
       });
-    };
-    place();
-    (search.current ?? list.current)?.focus({ preventScroll: true });
-    window.addEventListener("resize", place);
-    const scroll = (e: Event) => {
-      if (!popup.current?.contains(e.target as Node)) place();
-    };
-    window.addEventListener("scroll", scroll, true);
+    });
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) setOpen(false);
     });
-    if (trigger.current) observer.observe(trigger.current);
+    observer.observe(anchor);
     return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", scroll, true);
+      live = false;
+      stop();
       observer.disconnect();
     };
-  }, [open, menuWidth, options.length]);
+  }, [open, menuWidth]);
+  useLayoutEffect(() => {
+    if (open) (search.current ?? list.current)?.focus({ preventScroll: true });
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const outside = (e: Event) => {
@@ -191,17 +201,12 @@ export function SelectField({
     else if (open && !enabled.includes(active)) setActive(enabled[0] ?? -1);
   }, [disabled, available, enabled, open, active]);
   useEffect(() => {
-    const box = list.current;
-    const option = box?.querySelector(`[data-index="${active}"]`);
-    if (!open || !box || !option) return;
-    const row = option.getBoundingClientRect();
-    const bounds = box.getBoundingClientRect();
-    if (row.top < bounds.top) box.scrollTop -= bounds.top - row.top;
-    else if (row.bottom > bounds.bottom)
-      box.scrollTop += row.bottom - bounds.bottom;
-  }, [active, open, position.width]);
+    if (open && keyboardNavigation.current) revealActiveOption(list.current);
+  }, [active, open]);
   function keys(e: KeyboardEvent<HTMLDivElement>) {
     if (e.nativeEvent.isComposing) return;
+    keyboardNavigation.current = true;
+    popup.current?.setAttribute("data-keyboard", "");
     const inSearch = e.target === search.current;
     if (inSearch && [" ", "Home", "End"].includes(e.key)) return;
     if (
@@ -267,7 +272,7 @@ export function SelectField({
         type="button"
         className={cn("studio-select-trigger", className)}
         title={title}
-        aria-label={label}
+        aria-label={label && (label === currentLabel ? label : `${label} · ${currentLabel}`)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -283,7 +288,7 @@ export function SelectField({
         }}
       >
         {chosen?.icon}
-        <span>{chosen?.selectedLabel || chosen?.label || placeholder}</span>
+        <span>{currentLabel}</span>
         <ChevronDown size={14} className="studio-select-chevron" />
       </button>
       {open &&
@@ -292,7 +297,6 @@ export function SelectField({
             ref={popup}
             data-select-popup
             className="studio-select-popup"
-            style={position}
             onKeyDown={keys}
           >
             {searchable && (
@@ -308,8 +312,8 @@ export function SelectField({
                   aria-activedescendant={
                     active >= 0 ? `${id}-${active}` : undefined
                   }
-                  aria-label={searchPlaceholder || `搜索${fieldLabel}`}
-                  placeholder={searchPlaceholder || `搜索${fieldLabel}`}
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
                   autoComplete="off"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -337,7 +341,12 @@ export function SelectField({
                   data-index={i}
                   data-active={i === active || undefined}
                   className="studio-select-option"
-                  onPointerMove={() => !o.disabled && setActive(i)}
+                  onPointerMove={(event) => {
+                    if (event.pointerType === "touch" || o.disabled) return;
+                    keyboardNavigation.current = false;
+                    popup.current?.removeAttribute("data-keyboard");
+                    setActive(i);
+                  }}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -351,15 +360,15 @@ export function SelectField({
                     <span>{o.label}</span>
                     {o.description && <small>{o.description}</small>}
                   </span>
-                  {o.value === value && (
-                    <Check size={16} className="studio-select-check" />
-                  )}
+                  <span className="studio-select-check" aria-hidden="true">
+                    {o.value === value && <Check size={17} strokeWidth={2.4} />}
+                  </span>
                 </div>
               ))}
             </div>
             {!visible.length && (
               <p className="studio-select-empty" role="status">
-                没有匹配项
+                {zh ? "没有匹配项" : "No matching options"}
               </p>
             )}
           </div>,

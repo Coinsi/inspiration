@@ -6,6 +6,7 @@
   margin: 4px 0 24px;
 }
 .materials-heading h1 {
+  font-family: var(--font-editorial);
   font-size: 26px;
   font-weight: 650;
   letter-spacing: -0.03em;
@@ -71,6 +72,7 @@
   .materials-mobile-view { display: none; }
 }
 .materials-toolbar {
+  scroll-margin-top: 16px;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -137,7 +139,7 @@
     box-shadow 0.15s,
     border-color 0.15s;
 }
-.material-tile:hover {
+.material-tile:is(:hover,:focus-within) {
   border-color: hsl(var(--border));
   box-shadow: 0 8px 24px hsl(var(--fg) / 0.035);
 }
@@ -163,10 +165,12 @@
   position: absolute;
   bottom: 10px;
   left: 10px;
-  font-size: 10px;
-  padding: 4px 7px;
-  border-radius: 6px;
-  background: #161616b8;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgb(17 21 24 / .85);
   color: #fff;
   pointer-events: none;
   z-index: 2;
@@ -186,7 +190,7 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 45px;
+  min-height: 1.6em;
   overflow-wrap: anywhere;
 }
 .material-tile-meta > p {

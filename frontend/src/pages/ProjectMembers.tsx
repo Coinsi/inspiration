@@ -1,4 +1,4 @@
-import { StudioSelect } from "@/components/ui/studio-select";
+import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -236,6 +236,11 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
       }
     }
   }
+  const roleOptions = roles.map((r) => ({
+    value: r.id,
+    label: zh ? r.zh : r.en,
+    description: zh ? r.desc : r.eng,
+  }));
   const label = (id: string) => {
     const r = roles.find((r) => r.id === id);
     return r ? (zh ? r.zh : r.en) : id;
@@ -428,12 +433,13 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
                           {zh ? "所有者" : "Owner"}
                         </span>
                       ) : canManage && !protectedMember ? (
-                        <StudioSelect
-                          aria-label={`${zh ? "调整角色" : "Role for"} ${nameOf(m)}`}
+                        <SelectField
+                          label={`${zh ? "调整角色" : "Role for"} ${nameOf(m)}`}
                           disabled={busy}
                           value={m.role}
-                          onValueChange={async (selectedValue) => {
-                            const next = selectedValue;
+                          options={roleOptions}
+                          menuWidth={320}
+                          onChange={async (next) => {
                             if (
                               !(await confirm({
                                 title: zh
@@ -454,13 +460,7 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
                               zh ? "成员角色已更新" : "Role updated",
                             );
                           }}
-                        >
-                          {roles.map((r) => (
-                            <option value={r.id} key={r.id}>
-                              {zh ? r.zh : r.en}
-                            </option>
-                          ))}
-                        </StudioSelect>
+                        />
                       ) : (
                         <span>{label(m.role)}</span>
                       )}
@@ -639,18 +639,14 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
             <>
               <label>
                 {zh ? "项目角色" : "Project role"}
-                <StudioSelect
-                  aria-label={zh ? "项目角色" : "Project role"}
+                <SelectField
+                  label={zh ? "项目角色" : "Project role"}
                   value={role}
                   disabled={busy}
-                  onValueChange={(selectedValue) => setRole(selectedValue)}
-                >
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {zh ? r.zh : r.en}
-                    </option>
-                  ))}
-                </StudioSelect>
+                  options={roleOptions}
+                  menuWidth={320}
+                  onChange={setRole}
+                />
               </label>
               <p className="members-role-description">
                 {zh

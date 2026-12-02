@@ -69,7 +69,6 @@ export default function AdminUsers() {
       />
       <div className="admin-filters">
         <SearchBox
-          key={search}
           initial={search}
           placeholder="搜索昵称、用户名或邮箱"
           onSearch={(v) => set("search", v)}

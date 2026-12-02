@@ -73,7 +73,7 @@ export default function Works() {
     <div className="mx-auto w-full max-w-7xl space-y-8 p-4 md:p-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">作品</h1>
+          <h1 className="text-3xl font-semibold tracking-tight [font-family:var(--font-editorial)]">作品</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             从创作到定稿，在这里查看每份作品的内容与版本。
           </p>
@@ -95,12 +95,14 @@ export default function Works() {
         </p>
       )}
       {works.data?.length === 0 && (
-        <div className="rounded-2xl border bg-surface px-6 py-20 text-center">
-          <Film className="mx-auto mb-5 h-10 w-10 text-muted-foreground" />
-          <h2 className="text-xl font-medium">创建你的第一份作品</h2>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-            先为作品起个名字，再到剪辑成片中保存候选。预览确认后，已采用的内容会保留在这里。
-          </p>
+        <div className="grid overflow-hidden rounded-xl border bg-surface sm:grid-cols-[minmax(180px,2fr)_3fr]">
+          <div aria-hidden="true" className="h-32 bg-[url('/images/studio-scenes.webp')] bg-[length:300%_auto] bg-[position:50%_57%] sm:h-full sm:min-h-52" />
+          <div className="self-center p-6 sm:p-9">
+            <h2 className="text-2xl font-semibold [font-family:var(--font-editorial)]">创建你的第一份作品</h2>
+            <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">
+              先为作品起个名字，再到剪辑成片中保存候选。预览确认后，已采用的内容会保留在这里。
+            </p>
+          </div>
         </div>
       )}
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -108,10 +110,10 @@ export default function Works() {
           <Link
             key={work.id}
             to={`${base}/works/${work.id}`}
-            className="group rounded-2xl border bg-surface p-6 transition-colors hover:border-primary/50 hover:bg-muted/20"
+            className="group flex min-w-0 flex-col rounded-xl border bg-surface p-5 transition-colors hover:border-primary/50 focus-visible:border-primary md:p-6"
           >
-            <div className="mb-7 flex items-center justify-between">
-              <span className="rounded-xl bg-primary/10 p-3 text-primary">
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <span className="rounded-md border p-2.5 text-muted-foreground">
                 <Film size={23} />
               </span>
               <span className="text-xs text-muted-foreground">
@@ -120,11 +122,11 @@ export default function Works() {
                   : "尚未采用版本"}
               </span>
             </div>
-            <h2 className="truncate text-xl font-semibold">{work.title}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <h2 className="line-clamp-2 break-words text-xl font-semibold leading-snug [font-family:var(--font-editorial)]" title={work.title}>{work.title}</h2>
+            <p className="mb-5 mt-2 text-sm text-muted-foreground">
               {work.script_id ? "已关联剧本" : "独立作品"}
             </p>
-            <div className="mt-6 flex items-center justify-between border-t pt-4 text-sm text-muted-foreground">
+            <div className="mt-auto flex items-center justify-between border-t pt-4 text-sm text-muted-foreground group-hover:text-foreground">
               <span>查看内容与候选</span>
               <ArrowUpRight size={18} />
             </div>
@@ -231,7 +233,7 @@ function WorkDetail({
       </Link>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="break-words text-3xl font-semibold">
+          <h1 className="break-words text-3xl font-semibold [font-family:var(--font-editorial)]">
             {work?.title || (works ? "作品不可用" : "读取作品…")}
           </h1>
           <p className="mt-3 text-sm text-muted-foreground">

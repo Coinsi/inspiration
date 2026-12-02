@@ -188,7 +188,7 @@ export default function Login() {
             type="button"
             onClick={() => setLang(zh ? "en" : "zh")}
             className="studio-icon-button login-language-button"
-            aria-label={t("login.switchLanguage")}
+            aria-label={`${t("login.languageName")} · ${t("login.switchLanguage")}`}
             title={t("login.switchLanguage")}
           >
             <Languages size={18} aria-hidden="true" />

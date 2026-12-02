@@ -34,7 +34,6 @@ export function SkillInstallCard({
       className="knowledge-import-card"
       disabled={disabled}
       onClick={onClick}
-      aria-label="安装技能"
     >
       <span>
         <Plus size={28} strokeWidth={1.4} />

@@ -64,10 +64,15 @@ function TaskPage({ projectId }: { projectId: string }) {
       : search.get("kind") || "generation";
   const [draft, setDraft] = useState(term),
     detailRef = useRef<HTMLElement>(null);
+  const rowOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => setDraft(term), [term]);
   useEffect(() => {
-    if (open && window.innerWidth < 1150)
-      detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (!open) return;
+    if (rowOpener.current) detailRef.current?.focus({ preventScroll: true });
+    if (window.matchMedia("(max-width: 1150px)").matches) {
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      detailRef.current?.scrollIntoView({ block: "start", behavior: reduceMotion ? "instant" : "smooth" });
+    }
   }, [open]);
   const toast = useToast(),
     confirm = useConfirm(),
@@ -159,6 +164,8 @@ function TaskPage({ projectId }: { projectId: string }) {
   };
   const counts = query.data?.counts,
     all = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : undefined;
+  const hasFilters = Boolean(term || category || operation || status);
+  const resetFilters = () => navigate({ search: "", category: "", operation: "", status: "", page: "" });
   const filters = [
     { key: "", label: zh ? "全部" : "All", count: all },
     {
@@ -285,12 +292,10 @@ function TaskPage({ projectId }: { projectId: string }) {
             </option>
           ))}
         </StudioSelect>
-        {(term || category || operation || status) && (
+        {hasFilters && (
           <button
             className="task-reset"
-            onClick={() =>
-              navigate({ search: "", category: "", operation: "", status: "", page: "" })
-            }
+            onClick={resetFilters}
           >
             {zh ? "清除筛选" : "Clear filters"}
           </button>
@@ -298,6 +303,7 @@ function TaskPage({ projectId }: { projectId: string }) {
       </div>
       <div
         className="task-status-filters"
+        role="group"
         aria-label={zh ? "任务状态" : "Task status"}
       >
         {filters.map((f) => (
@@ -348,14 +354,14 @@ function TaskPage({ projectId }: { projectId: string }) {
               <Activity />
               <h2>
                 {zh
-                  ? term || status || category || operation
+                  ? hasFilters
                     ? "没有符合条件的任务"
                     : "从一次创作开始"
                   : "No tasks found"}
               </h2>
               <p>
                 {zh
-                  ? term || status || category || operation
+                  ? hasFilters
                     ? "调整搜索或筛选条件后再试。"
                     : "对话、生成、画布、素材处理与导出记录都会保留在这里。"
                   : "Generate media or adjust your filters."}
@@ -366,6 +372,10 @@ function TaskPage({ projectId }: { projectId: string }) {
                   onClick={() => navigate({ page: "" })}
                 >
                   {zh ? "返回第一页" : "First page"}
+                </Button>
+              ) : hasFilters ? (
+                <Button variant="outline" onClick={resetFilters}>
+                  {zh ? "重置筛选并查看全部" : "Reset and view all tasks"}
                 </Button>
               ) : (
                 <Link to={`${base}/shots`}>
@@ -380,7 +390,11 @@ function TaskPage({ projectId }: { projectId: string }) {
               data-task-id={j.id}
               className={`task-row ${open === j.id ? "is-selected" : ""}`}
               aria-pressed={open === j.id}
-              onClick={() => select(j.id, j.kind)}
+              onClick={(event) => {
+                rowOpener.current = event.currentTarget;
+                if (open === j.id) detailRef.current?.focus();
+                else select(j.id, j.kind);
+              }}
             >
               <span className={`task-type-icon status-${j.status}`}>
                 {j.kind === "creative" || j.kind === "adaptation" ? (
@@ -483,6 +497,7 @@ function TaskPage({ projectId }: { projectId: string }) {
         <aside
           hidden={!open}
           ref={detailRef}
+          tabIndex={-1}
           className={`task-detail ${open ? "is-open" : ""}`}
           aria-label={zh ? "任务详情" : "Task details"}
         >
@@ -491,7 +506,11 @@ function TaskPage({ projectId }: { projectId: string }) {
             {open && (
               <button
                 aria-label={zh ? "关闭任务详情" : "Close task details"}
-                onClick={() => select("")}
+                onClick={() => {
+                  select("");
+                  rowOpener.current?.focus();
+                  rowOpener.current = null;
+                }}
               >
                 <X size={16} />
               </button>

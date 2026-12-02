@@ -7,7 +7,7 @@ import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui
 import { useAuth } from "@/lib/auth";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -82,7 +82,9 @@ function Collection({ projectId }: { projectId: string }) {
   const kind = params.get("kind") || "",
     source = params.get("source") || "",
     query = params.get("q") || "";
-  const page = Math.max(0, Number(params.get("page")) || 0);
+  const requestedPage = Number(params.get("page"));
+  const page = Number.isSafeInteger(requestedPage) ? Math.max(0, requestedPage) : 0;
+  const filters = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState(query);
   const media = params.get("media") || "",
     generation = params.get("generation") || "",
@@ -131,6 +133,11 @@ function Collection({ projectId }: { projectId: string }) {
       v ? next.set(k, v) : next.delete(k);
     if (!("page" in patch)) next.delete("page");
     setParams(next);
+  };
+  const changePage = (nextPage: number) => {
+    choose({ page: String(nextPage) });
+    filters.current?.focus({ preventScroll: true });
+    filters.current?.scrollIntoView({ block: "start" });
   };
   const changeView = (tab: string) => choose({ tab, media: "", generation: "", attachment: "" });
   useEffect(() => setSearch(query), [query]);
@@ -285,7 +292,7 @@ function Collection({ projectId }: { projectId: string }) {
         <LibraryProcessing projectId={projectId} />
       ) : (
         <>
-          <div className="materials-toolbar">
+          <div className="materials-toolbar" role="region" aria-label="素材筛选" ref={filters} tabIndex={-1}>
             <div role="group" aria-label="素材类型" className="materials-kinds">
               {[
                 ["", "全部"],
@@ -419,6 +426,7 @@ function Collection({ projectId }: { projectId: string }) {
                               alt={item.name}
                               priority={index === 0}
                               deferUntilVisible
+                              showLoadingLabel
                             />
                           ) : item.kind === "video" ? (
                             <Film size={34} />
@@ -503,7 +511,7 @@ function Collection({ projectId }: { projectId: string }) {
               <Button
                 variant="outline"
                 disabled={page === 0}
-                onClick={() => choose({ page: String(page - 1) })}
+                onClick={() => changePage(page - 1)}
               >
                 上一页
               </Button>
@@ -513,7 +521,7 @@ function Collection({ projectId }: { projectId: string }) {
               <Button
                 variant="outline"
                 disabled={(page + 1) * 24 >= list.data.total}
-                onClick={() => choose({ page: String(page + 1) })}
+                onClick={() => changePage(page + 1)}
               >
                 下一页
               </Button>

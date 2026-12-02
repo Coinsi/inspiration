@@ -1,5 +1,7 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ActionMenuItem } from "@/components/ui/header-menu";
 import { StudioSelect } from "@/components/ui/studio-select";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
@@ -214,6 +216,40 @@ function CanvasList({ projectId }: { projectId: string }) {
     </div>
   );
 }
+function CanvasMenu({ label, trigger, open, onOpenChange, className, children }: {
+  label: string;
+  trigger: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
+      <DropdownMenu.Trigger asChild>
+        <Button variant="ghost" aria-label={label}>{trigger}</Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          aria-label={label}
+          data-action-menu
+          className={`studio-popup canvas-command-menu ${className}`}
+          align="start"
+          sideOffset={8}
+          collisionPadding={10}
+          loop
+          onKeyDown={(e) => e.stopPropagation()}
+          onCloseAutoFocus={(e) => {
+            if (document.activeElement?.closest('[aria-modal="true"]')) e.preventDefault();
+          }}
+        >
+          {children}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 function Editor({
   projectId,
   canvasId,
@@ -1560,15 +1596,72 @@ function Editor({
             }}
           >
             <div className="canvas-addbar">
-              <Button
-                variant="ghost"
-                aria-label="添加内容"
-                aria-expanded={addOpen}
-                onClick={() => setAddOpen((v) => !v)}
+              <CanvasMenu
+                label="添加内容"
+                trigger={<><Plus size={19} /><span>添加</span></>}
+                className="canvas-add-menu"
+                open={addOpen}
+                onOpenChange={(next) => {
+                  if (next) setToolsOpen(false);
+                  setAddOpen(next);
+                }}
               >
-                <Plus size={19} />
-                <span>添加</span>
-              </Button>
+                <ActionMenuItem disabled={busy} onSelect={() => add("text")}>
+                  <FileText size={18} />
+                  <span>
+                    创意文字<small>故事、提示词与镜头笔记</small>
+                  </span>
+                </ActionMenuItem>
+                <ActionMenuItem
+                  disabled={busy}
+                  onSelect={() => {
+                    setMaterialOpen(true);
+                    setAddOpen(false);
+                  }}
+                >
+                  <Images size={18} />
+                  <span>
+                    引用素材<small>图片、视频与声音版本</small>
+                  </span>
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => add("asset")}>
+                  <Boxes size={18} />
+                  <span>
+                    角色与资产<small>引用设定与代表版本</small>
+                  </span>
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => add("shot")}>
+                  <Film size={18} />
+                  <span>
+                    镜头引用<small>关联镜头说明与已有作品</small>
+                  </span>
+                </ActionMenuItem>
+                {(["image", "video", "audio"] as const).map((type) => (
+                  <ActionMenuItem
+                    key={type}
+                    disabled={busy}
+                    onSelect={() => add("generate", type)}
+                  >
+                    {type === "image" ? (
+                      <ImagePlus size={18} />
+                    ) : type === "video" ? (
+                      <Film size={18} />
+                    ) : (
+                      <Music size={18} />
+                    )}
+                    <span>
+                      {
+                        {
+                          image: "图片创作",
+                          video: "视频创作",
+                          audio: "声音创作",
+                        }[type]
+                      }
+                      <small>连接参考，准备新一轮生成</small>
+                    </span>
+                  </ActionMenuItem>
+                ))}
+              </CanvasMenu>
               <Button
                 variant="ghost"
                 disabled={busy}
@@ -1577,58 +1670,61 @@ function Editor({
                 <Images size={17} />
                 项目素材
               </Button>
-              <Button variant="ghost" onClick={() => setToolsOpen(!toolsOpen)}>
-                画布工具
-              </Button>
-              {toolsOpen && (
-                <div className="canvas-tools-menu">
-                  <strong>创作与整理</strong>
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      document.getElementById("canvas-direct-file")?.click()
-                    }
-                  >
-                    导入本地文件
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setLibraryOpen(true);
-                      setToolsOpen(false);
-                    }}
-                  >
-                    从项目素材库选取
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setImageStudio({});
-                      setToolsOpen(false);
-                    }}
-                  >
-                    自由绘图
-                  </button>
-                  <button disabled={busy} onClick={() => void copyNodes()}>
-                    复制选中节点
-                  </button>
-                  <button disabled={busy} onClick={() => void pasteNodes()}>
-                    粘贴节点
-                  </button>
-                  <button disabled={busy} onClick={() => setSnap(!snap)}>
-                    {snap ? "关闭" : "开启"}网格吸附
-                  </button>
-                  <button
-                    disabled={working}
-                    onClick={() => void exportBundle()}
-                  >
-                    导出离线作品包
-                  </button>
-                  <button onClick={() => void shareLink()}>
-                    复制项目只读链接
-                  </button>
-                </div>
-              )}
+              <CanvasMenu
+                label="画布工具"
+                trigger="画布工具"
+                className="canvas-tools-menu"
+                open={toolsOpen}
+                onOpenChange={(next) => {
+                  if (next) setAddOpen(false);
+                  setToolsOpen(next);
+                }}
+              >
+                <ActionMenuItem
+                  disabled={busy}
+                  onSelect={() =>
+                    document.getElementById("canvas-direct-file")?.click()
+                  }
+                >
+                  导入本地文件
+                </ActionMenuItem>
+                <ActionMenuItem
+                  disabled={busy}
+                  onSelect={() => {
+                    setLibraryOpen(true);
+                    setToolsOpen(false);
+                  }}
+                >
+                  从项目素材库选取
+                </ActionMenuItem>
+                <ActionMenuItem
+                  disabled={busy}
+                  onSelect={() => {
+                    setImageStudio({});
+                    setToolsOpen(false);
+                  }}
+                >
+                  自由绘图
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => void copyNodes()}>
+                  复制选中节点
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => void pasteNodes()}>
+                  粘贴节点
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => setSnap(!snap)}>
+                  {snap ? "关闭" : "开启"}网格吸附
+                </ActionMenuItem>
+                <ActionMenuItem
+                  disabled={working}
+                  onSelect={() => void exportBundle()}
+                >
+                  导出离线作品包
+                </ActionMenuItem>
+                <ActionMenuItem onSelect={() => void shareLink()}>
+                  复制项目只读链接
+                </ActionMenuItem>
+              </CanvasMenu>
               <input
                 id="canvas-direct-file"
                 type="file"
@@ -1640,66 +1736,6 @@ function Editor({
                   e.target.value = "";
                 }}
               />
-              {addOpen && (
-                <div className="canvas-add-menu">
-                  <p>从这里开始创作</p>
-                  <button disabled={busy} onClick={() => add("text")}>
-                    <FileText size={18} />
-                    <span>
-                      创意文字<small>故事、提示词与镜头笔记</small>
-                    </span>
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setMaterialOpen(true);
-                      setAddOpen(false);
-                    }}
-                  >
-                    <Images size={18} />
-                    <span>
-                      引用素材<small>图片、视频与声音版本</small>
-                    </span>
-                  </button>
-                  <button disabled={busy} onClick={() => add("asset")}>
-                    <Boxes size={18} />
-                    <span>
-                      角色与资产<small>引用设定与代表版本</small>
-                    </span>
-                  </button>
-                  <button disabled={busy} onClick={() => add("shot")}>
-                    <Film size={18} />
-                    <span>
-                      镜头引用<small>关联镜头说明与已有作品</small>
-                    </span>
-                  </button>
-                  {(["image", "video", "audio"] as const).map((type) => (
-                    <button
-                      key={type}
-                      disabled={busy}
-                      onClick={() => add("generate", type)}
-                    >
-                      {type === "image" ? (
-                        <ImagePlus size={18} />
-                      ) : type === "video" ? (
-                        <Film size={18} />
-                      ) : (
-                        <Music size={18} />
-                      )}
-                      <span>
-                        {
-                          {
-                            image: "图片创作",
-                            video: "视频创作",
-                            audio: "声音创作",
-                          }[type]
-                        }
-                        <small>连接参考，准备新一轮生成</small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
             {graph.nodes.filter((n) => n.selected).length > 1 && (
               <div className="canvas-selection-actions">
@@ -1915,6 +1951,7 @@ function Editor({
                       selected: x.id === n.id,
                     })),
                   }));
+                  setAddOpen(false);
                   setToolsOpen(true);
                 }
               }}

@@ -537,7 +537,7 @@ function SkillWorkspace({
             ))}
           </div>
         ) : groups.length ? (
-          groups.map((g, index) => {
+          groups.map((g) => {
             const Icon = categoryIcons[g.key as keyof typeof categoryIcons];
             return (
               <section className="knowledge-group" key={g.key}>
@@ -549,12 +549,6 @@ function SkillWorkspace({
                   <span>{g.items.length} 项</span>
                 </div>
                 <div className="knowledge-grid">
-                  {index === 0 && !archived && canEdit && (
-                    <SkillInstallCard
-                      disabled={busy}
-                      onClick={() => setInstallOpen(true)}
-                    />
-                  )}{" "}
                   {g.items.map((s) => (
                     <article
                       className="knowledge-card knowledge-cover-card"

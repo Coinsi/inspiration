@@ -73,7 +73,7 @@
 }
 .task-status-filters {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 .task-status-filters button {
@@ -86,6 +86,7 @@
   color: hsl(var(--muted));
   font-size: 13px;
 }
+.task-status-filters button:hover { background: hsl(var(--elevated)); color: hsl(var(--fg)); }
 .task-status-filters button[aria-pressed="true"] {
   background: hsl(var(--card));
   border-color: hsl(var(--border));
@@ -93,7 +94,8 @@
 }
 .task-status-filters span {
   min-width: 20px;
-  font-size: 11px;
+  text-align: center;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   background: hsl(var(--elevated));
   border-radius: 4px;
@@ -508,9 +510,13 @@
     flex: 1;
   }
   .task-status-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.8rem), 1fr));
     gap: 2px;
   }
   .task-status-filters button {
+    justify-content: space-between;
+    text-align: left;
     padding: 8px;
     gap: 5px;
     font-size: 12px;

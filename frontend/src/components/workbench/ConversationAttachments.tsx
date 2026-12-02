@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { Check, FileAudio, Film, FolderOpen, ImageOff, ImagePlus, Loader2, Paperclip, Play, RotateCcw, Upload, X } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
@@ -153,58 +154,35 @@ export function MessageAttachments({ projectId, attachments = [], references = [
   </>;
 }
 
-const addMenuWidth = 208;
-
 export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }: { disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void; onObjects: () => void }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [position, setPosition] = useState({ left: 12, bottom: 70, width: addMenuWidth });
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const rect = root.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = Math.min(addMenuWidth, window.innerWidth - 24);
-      setPosition({
-        width,
-        left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
-        bottom: window.innerHeight - rect.top + 10,
-      });
-    };
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open]);
-  useEffect(() => { if (!open) return; const close = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); }; document.addEventListener("pointerdown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", escape); }; }, [open]);
   return (
-    <div className="conversation-add-menu" ref={root}>
-      <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Paperclip size={17} /><span>添加内容</span>
-      </button>
-      {open && (
-        <div className="conversation-add-options" role="menu" style={position}>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); input.current?.click(); }}>
-            <Upload size={16} aria-hidden="true" />
-            <span>上传</span>
-            <small>本地文件</small>
+    <div className="conversation-add-menu">
+      <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Trigger asChild>
+          <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled}>
+            <Paperclip size={17} /><span>添加内容</span>
           </button>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); onLibrary(); }}>
-            <ImagePlus size={16} aria-hidden="true" />
-            <span>选取</span>
-            <small>素材与对话附件</small>
-          </button>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); onObjects(); }}>
-            <FolderOpen size={16} aria-hidden="true" />
-            <span>引用</span>
-            <small>剧本、镜头与设定</small>
-          </button>
-        </div>
-      )}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="studio-popup conversation-add-options" data-action-menu
+            side="top" align="start" sideOffset={8} collisionPadding={12} loop
+            onCloseAutoFocus={event => {
+              if (document.activeElement?.closest('[aria-modal="true"]')) event.preventDefault();
+            }}
+          >
+            <DropdownMenu.Item onSelect={() => input.current?.click()}>
+              <Upload size={16} aria-hidden="true" /><span>上传</span><small>本地文件</small>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={onLibrary}>
+              <ImagePlus size={16} aria-hidden="true" /><span>选取</span><small>素材与对话附件</small>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={onObjects}>
+              <FolderOpen size={16} aria-hidden="true" /><span>引用</span><small>剧本、镜头与设定</small>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
       <input ref={input} type="file" accept={attachmentAccept} multiple hidden onChange={event => { if (event.target.files) onFiles(event.target.files); event.target.value = ""; }} />
     </div>
   );

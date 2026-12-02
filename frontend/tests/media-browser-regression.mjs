@@ -342,7 +342,7 @@ try {
       assert.equal(await page.getByRole("button", { name: "素材排序" }).count(), 0);
       await filters.click();
       await page.getByRole("button", { name: "素材排序" }).waitFor();
-      await page.getByRole("button", { name: "类型", exact: true }).click();
+      await page.getByRole("button", { name: /^类型(?: · |$)/ }).click();
       await page.getByRole("option", { name: "角色", exact: true }).click();
       await filters.click();
       assert.equal(await filters.innerText(), "筛选 · 1");
@@ -466,7 +466,7 @@ try {
     await page.getByRole("heading", { name: "暂无参考图 47", exact: true }).waitFor();
     await open("角色01").waitFor();
     assert.equal(await open("角色48").count(), 0);
-    await button("素材排序").click();
+    await page.getByRole("button", { name: /^素材排序 · / }).click();
     await page.getByRole("option", { name: "名称 Z → A", exact: true }).click();
     assert.equal(await page.getByRole("row").filter({ has: open("角色48") }).count(), 1);
     assert.equal(await open("角色01").count(), 0);
@@ -515,7 +515,7 @@ try {
     await page.getByText("当前结果 1 项", { exact: true }).waitFor();
     await button("新建").click();
     const dialog = page.getByRole("dialog", { name: "新建" });
-    await dialog.getByRole("button", { name: "类型", exact: true }).click();
+    await dialog.getByRole("button", { name: /^类型(?: · |$)/ }).click();
     await page.getByRole("option", { name: "道具", exact: true }).click();
     await dialog.getByRole("textbox", { name: "名称", exact: true }).fill("铜铃");
     await Promise.all([

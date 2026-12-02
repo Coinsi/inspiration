@@ -1,3 +1,25 @@
+.studio-popup[data-action-menu] {
+  padding: 6px;
+  border: 1px solid hsl(var(--border) / .8);
+  border-radius: var(--menu-radius);
+  background: hsl(var(--card));
+  box-shadow: var(--menu-shadow);
+  overscroll-behavior: contain;
+}
+.studio-menu-item {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.studio-menu-item[data-highlighted] {
+  outline: none;
+  background: var(--menu-highlight);
+}
+@media (pointer: coarse) { .studio-menu-item { min-height: 44px; } }
+@media (forced-colors: active) {
+  .studio-menu-item[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* Shared controls retain their desktop density; touch surfaces get finger-sized targets. */
 .studio-modal-panel { max-height: min(100%, 90dvh); }
 @media (prefers-reduced-motion: no-preference) {

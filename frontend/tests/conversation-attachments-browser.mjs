@@ -133,7 +133,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.conversation-attachment-card').length === 2);
   // Saved attachments display the editable title, keeping the filename in metadata.
   assert.equal(await page.getByRole('button', { name: '预览 other', exact: true }).count(), 1);
-  const picture = page.getByRole('button', { name: '画面参数', exact: true });
+  const picture = page.getByRole('button', { name: /^画面参数/ });
   assert.match(await picture.innerText(), /沿用图片比例/);
   await page.getByRole('button', { name: '移除 other', exact: true }).click();
   assert.match(await picture.innerText(), /9:16/, 'the remaining ordinary attachment permits a fixed ratio');
@@ -143,7 +143,7 @@ try {
   await page.getByRole('button', { name: '自动比例', exact: true }).waitFor();
   await page.getByRole('button', { name: '1080p', exact: true }).click();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '视频时长', exact: true }).click();
+  await page.getByRole('button', { name: /^视频时长/ }).click();
   await page.getByRole('button', { name: '30 秒', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '添加内容', exact: true }).click();

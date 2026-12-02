@@ -135,40 +135,26 @@
 .canvas-addbar > button {
   font-size: 12px;
 }
-.canvas-add-menu {
-  position: absolute;
-  top: calc(100% + 9px);
-  left: 0;
-  width: 258px;
-  padding: 8px;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
-  border-radius: 16px;
-  box-shadow: 0 15px 45px #0004;
+.canvas-command-menu {
+  z-index: 110;
+  width: min(17rem, var(--radix-dropdown-menu-content-available-width));
+  max-height: min(34rem, var(--radix-dropdown-menu-content-available-height));
+  overflow: auto;
+  color: hsl(var(--fg));
 }
-.canvas-add-menu > p {
-  padding: 8px 10px;
-  font-size: 10px;
+.canvas-command-menu [role="menuitem"] > svg {
+  flex: none;
   color: hsl(var(--muted));
-}
-.canvas-add-menu > button {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 12px;
-  width: 100%;
-  border-radius: 10px;
-  text-align: left;
-  font-size: 13px;
-}
-.canvas-add-menu > button:hover {
-  background: hsl(var(--elevated));
 }
 .canvas-add-menu small {
   display: block;
-  font-size: 10px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
   color: hsl(var(--muted));
-  margin-top: 4px;
+}
+.canvas-addbar > button[data-state="open"] {
+  background: hsl(var(--elevated));
 }
 .canvas-bottom-tools {
   position: absolute;
@@ -604,11 +590,6 @@
     height: 44px;
     padding-inline: 10px;
   }
-  .canvas-add-menu {
-    max-height: max(120px, min(420px, calc(100dvh - 440px)));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
   .canvas-bottom-tools {
     bottom: 10px;
     padding: 4px;
@@ -712,10 +693,6 @@
   text-overflow: ellipsis;
 }
 
-.canvas-add-menu {
-  max-height: min(580px, calc(100dvh - 300px));
-  overflow: auto;
-}
 
 .canvas-grid-tool {
   display: grid;
@@ -1007,40 +984,7 @@
   margin-top: 10px;
 }
 
-.canvas-tools-menu {
-  position: absolute;
-  top: 52px;
-  left: 180px;
-  width: 244px;
-  padding: 12px;
-  border: 1px solid hsl(var(--border-strong));
-  border-radius: 14px;
-  background: hsl(var(--card));
-  box-shadow: 0 12px 40px #0005;
-  z-index: 40;
-  max-height: calc(100dvh - 310px);
-  overflow: auto;
-}
-.canvas-tools-menu strong {
-  display: block;
-  padding: 8px;
-  font-size: 12px;
-  color: hsl(var(--muted));
-}
-.canvas-tools-menu button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 10px;
-  border-radius: 8px;
-  font-size: 12px;
-}
-.canvas-tools-menu button:hover {
-  background: hsl(var(--elevated));
-}
-.canvas-tools-menu button:disabled {
-  opacity: 0.4;
-}
+.canvas-tools-menu { width: min(15rem, var(--radix-dropdown-menu-content-available-width)); }
 .canvas-notice {
   position: absolute;
   z-index: 70;
@@ -1210,12 +1154,6 @@
   color: hsl(var(--fg));
 }
 @media (max-width: 720px) {
-  .canvas-tools-menu {
-    left: 0;
-    max-width: calc(100vw - 70px);
-    max-height: max(120px, min(380px, calc(100dvh - 440px)));
-    overscroll-behavior: contain;
-  }
   .canvas-reuse-toggle {
     max-width: none;
     flex: 1 0 100%;

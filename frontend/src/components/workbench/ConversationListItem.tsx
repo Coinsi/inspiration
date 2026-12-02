@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   Archive,
@@ -26,6 +26,8 @@ export function ConversationListItem({
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const [title, setTitle] = useState(conversation.title);
   const save = useMutation({
     mutationFn: (data: { title?: string; archived?: boolean }) =>
@@ -35,6 +37,11 @@ export function ConversationListItem({
       await onSaved();
     },
   });
+  useEffect(() => {
+    if (editing || save.isPending || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    renameButton.current?.focus({ preventScroll: true });
+  }, [editing, save.isPending]);
   const commit = () => {
     if (!title.trim() || save.isPending) return;
     if (title.trim() === conversation.title) {
@@ -58,6 +65,7 @@ export function ConversationListItem({
         >
           <input
             autoFocus
+            data-escape-local
             aria-label="对话名称"
             value={title}
             maxLength={120}
@@ -65,8 +73,9 @@ export function ConversationListItem({
             onChange={(e) => setTitle(e.target.value)}
             disabled={save.isPending}
             onKeyDown={(e) => {
-              if (e.key === "Escape" && !save.isPending) {
+              if (e.key === "Escape" && !e.nativeEvent.isComposing && !save.isPending) {
                 e.preventDefault();
+                e.stopPropagation();
                 setEditing(false);
                 save.reset();
               }
@@ -111,11 +120,13 @@ export function ConversationListItem({
           </button>
           <div className="conversation-row-actions">
             <button
+              ref={renameButton}
               aria-label={`重命名对话：${conversation.title}`}
               title="重命名"
               disabled={disabled || save.isPending}
               onClick={() => {
                 setTitle(conversation.title);
+                restoreFocus.current = true;
                 save.reset();
                 setEditing(true);
               }}

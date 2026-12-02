@@ -62,7 +62,7 @@
   font-weight: 500;
 }
 .narrative-cover-initial {
-  font: 400 30px/1.1 "Songti SC", "Noto Serif CJK SC", SimSun, Georgia, serif;
+  font: 400 32px/1.1 var(--font-editorial);
 }
 .narrative-cover-type > small {
   font-size: 11px;
@@ -73,6 +73,7 @@
   padding: 10px 28px 10px 0;
 }
 .narrative-card-title h2 {
+  font-family: var(--font-editorial);
   font-size: 17px;
   font-weight: 600;
   line-height: 1.5;

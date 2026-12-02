@@ -1,5 +1,5 @@
 import { SearchField } from "@/components/ui/search-field";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -19,6 +19,7 @@ export default function Blog() {
   const rawOffset = Number(params.get("offset"));
   const offset = Number.isSafeInteger(rawOffset) ? Math.max(0, rawOffset) : 0;
   const [search, setSearch] = useState(q);
+  const toolbar = useRef<HTMLDivElement>(null);
   useEffect(() => setSearch(q), [q]);
   useEffect(() => {
     const old = document.title;
@@ -34,6 +35,11 @@ export default function Blog() {
         `/blog?${new URLSearchParams({ q, offset: String(offset), ...(category ? { category } : {}) })}`,
       ),
   });
+  function changePage(nextOffset: number) {
+    setParams({ ...Object.fromEntries(params), offset: String(nextOffset) });
+    toolbar.current?.focus({ preventScroll: true });
+    toolbar.current?.scrollIntoView({ block: "start" });
+  }
   function filter(next: Record<string, string>) {
     setParams({ ...Object.fromEntries(params), offset: "0", ...next });
   }
@@ -44,7 +50,7 @@ export default function Blog() {
           <h1>创作手记</h1>
           <p>工作台的新进展，以及从灵感走向作品的方法。</p>
         </header>
-        <div className="journal-toolbar">
+        <div className="journal-toolbar" ref={toolbar} tabIndex={-1} aria-label="文章筛选" role="region">
           <nav aria-label="文章分类">
             {["全部", ...categories].map((c) => (
               <button
@@ -102,12 +108,7 @@ export default function Blog() {
             <nav className="journal-pagination" aria-label="文章分页">
               <button
                 disabled={!offset}
-                onClick={() =>
-                  setParams({
-                    ...Object.fromEntries(params),
-                    offset: String(Math.max(0, offset - 9)),
-                  })
-                }
+                onClick={() => changePage(Math.max(0, offset - 9))}
               >
                 <ArrowLeft size={14} />
                 上一页
@@ -118,12 +119,7 @@ export default function Blog() {
               </span>
               <button
                 disabled={offset + 9 >= query.data.total}
-                onClick={() =>
-                  setParams({
-                    ...Object.fromEntries(params),
-                    offset: String(offset + 9),
-                  })
-                }
+                onClick={() => changePage(offset + 9)}
               >
                 下一页
                 <ArrowRight size={14} />
@@ -145,7 +141,7 @@ export default function Blog() {
             {q || category ? (
               <button onClick={() => setParams({})}>查看全部文章</button>
             ) : (
-              <Link to="/">先去探索工作台 →</Link>
+              <Link to="/projects">先去探索工作台 →</Link>
             )}
           </div>
         )}

@@ -81,7 +81,7 @@
 }
 
 .scene-panel-caption {
-  --title-size: clamp(22px, 2.4cqi, 29px);
+  --title-size: clamp(25px, 3.15cqi, 41px);
   --caption-gap: 3px;
   position: absolute;
   inset: auto clamp(12px, 1.6cqi, 20px) 18px;
@@ -101,6 +101,7 @@
 }
 
 .scene-panel-caption strong {
+  font-family: var(--font-editorial);
   width: max-content;
   white-space: nowrap;
   font-size: var(--title-size);
@@ -169,7 +170,7 @@
     line-height: 1.25;
   }
   .scene-mobile-caption > span { font-size: 12px; color: hsl(var(--muted)); }
-  .scene-mobile-caption strong { font-size: 16px; font-weight: 600; }
+  .scene-mobile-caption strong { font-family: var(--font-editorial); font-size: 19px; font-weight: 600; }
   .scene-panels { flex: none; gap: 4px; }
   .scene-panel, .scene-panel[aria-pressed="true"] {
     --photo-width: 100%;

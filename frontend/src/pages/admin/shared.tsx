@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { Search, RefreshCw } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
+import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 
 export const kinds: Record<string, string> = {
@@ -114,17 +115,13 @@ export function Badge({ value }: { value: string }) {
     uncertain: "受理状态不明",
     submission_unknown: "受理状态不明",
   };
-  const tone = [
-    "failed",
-    "unavailable",
-    "disabled",
-    "needs_attention",
-    "uncertain",
-  ].includes(value)
-    ? "warn"
-    : ["ok", "ready", "succeeded", "completed", "active"].includes(value)
-      ? "good"
-      : "neutral";
+  const tone = ["failed", "unavailable"].includes(value)
+    ? "danger"
+    : ["needs_attention", "needs_review", "needs_plan_approval", "uncertain", "submission_unknown"].includes(value)
+      ? "warn"
+      : ["ok", "ready", "succeeded", "completed", "active"].includes(value)
+        ? "good"
+        : "neutral";
   return (
     <span className={`admin-badge ${tone}`}>{labels[value] || value}</span>
   );
@@ -139,6 +136,7 @@ export function SearchBox({
   onSearch: (v: string) => void;
 }) {
   const [text, setText] = useState(initial);
+  useEffect(() => setText(initial), [initial]);
   return (
     <form
       className="admin-search"
@@ -147,14 +145,14 @@ export function SearchBox({
         onSearch(text.trim());
       }}
     >
-      <Search size={17} />
-      <input
-        aria-label={placeholder}
+      <SearchField
+        label={placeholder}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onValueChange={setText}
+        onClear={() => { if (initial) onSearch(""); }}
         placeholder={placeholder}
       />
-      <Button variant="ghost" type="submit">
+      <Button variant="outline" type="submit">
         搜索
       </Button>
     </form>
@@ -187,13 +185,13 @@ export function Pager({
     <footer className="admin-pager">
       <span>
         共 {total} 条
-        {total > 0 && ` · ${offset + 1}–${Math.min(offset + 25, total)}`}
+        {offset < total && ` · ${offset + 1}–${Math.min(offset + 25, total)}`}
       </span>
       <div>
         <Button
           variant="outline"
           disabled={offset === 0}
-          onClick={() => onPage(Math.max(0, offset - 25))}
+          onClick={() => onPage(Math.max(0, Math.min(offset - 25, Math.floor((total - 1) / 25) * 25)))}
         >
           上一页
         </Button>

@@ -1,0 +1,22 @@
+.navigator-layer { padding: min(12dvh, 100px) 16px 16px; }
+.navigator-panel { border-radius: var(--menu-radius); box-shadow: var(--menu-shadow); }
+.navigator-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px 0 20px; }
+.navigator-heading h2 { font: 600 19px/1.4 var(--font-editorial); }
+.navigator-query { padding: 3px 14px 12px; border-bottom: 1px solid hsl(var(--border)); }
+.navigator-query .search-field { width: 100%; }
+.navigator-results { max-height: 52dvh; padding: 6px; }
+.navigator-group { margin: 10px 12px 3px; color: hsl(var(--muted)); font-size: 12px; font-weight: 600; }
+.navigator-result { display: flex; align-items: center; gap: 12px; min-height: 41px; padding: 9px 13px; border-radius: 10px; }
+.navigator-result > svg { flex: none; color: hsl(var(--muted)); }
+.navigator-result > span { flex: 1; }
+.navigator-result small { font-size: 12px; color: hsl(var(--muted)); }
+.navigator-result:hover, .navigator-result:focus-visible { background: var(--menu-highlight); }
+.navigator-result:focus-visible { outline-offset: -2px; }
+.navigator-keys { align-items: center; gap: 18px; border-top: 1px solid hsl(var(--border)); padding: 10px 18px; color: hsl(var(--muted)); font-size: 12px; }
+.navigator-keys span, .navigator-keys kbd { display: inline-flex; align-items: center; gap: 3px; }
+.navigator-keys kbd { justify-content: center; height: 19px; min-width: 19px; padding: 0 3px; border: 1px solid hsl(var(--border)); border-radius: 4px; font: inherit; }
+@media (max-width: 767px) {
+  .studio-modal-layer.navigator-layer { padding-top: max(12px, env(safe-area-inset-top)); }
+  .navigator-results { max-height: 58dvh; }
+  .navigator-result { min-height: 44px; }
+}

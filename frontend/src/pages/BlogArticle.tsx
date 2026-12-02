@@ -29,7 +29,6 @@ export default function BlogArticle() {
             <ArrowLeft size={14} />
             所有文章
           </Link>
-          <span>INSPIRATION / JOURNAL</span>
         </div>
         {query.isLoading ? (
           <div className="journal-loading" role="status">
@@ -52,7 +51,6 @@ export default function BlogArticle() {
             <ArticleBody article={query.data} date={query.data.published_at} />
             <div className="journal-reader-next">
               <div>
-                <span className="site-eyebrow">TAKE THE NEXT STEP</span>
                 <h2>让读到的灵感，成为下一次创作。</h2>
               </div>
               <Link className="site-text-link" to="/projects">

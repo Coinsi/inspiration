@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { ShotMedia } from "@/components/ShotMedia";
+import { navigateTabs } from "@/lib/tab-navigation";
 
 export type ConversationTarget = { target_type: string; target_id: string };
 export function useConversationObjects(projectId: string, enabled: boolean) {
@@ -134,6 +135,7 @@ export function ConversationObjectDialog({
         className="conversation-picker-tabs"
         role="tablist"
         aria-label="内容类型"
+        onKeyDown={navigateTabs}
       >
         {[
           ["script", "剧本"],
@@ -144,6 +146,7 @@ export function ConversationObjectDialog({
             key={id}
             role="tab"
             aria-selected={kind === id}
+            tabIndex={kind === id ? 0 : -1}
             onClick={() => {
               setKind(id);
               setScript("");

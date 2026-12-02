@@ -71,7 +71,7 @@ export default function Download() {
               <p>{description}</p>
               <div className="download-platform-action">
                 {asset ? <a className="download-button" href={asset.url} target="_blank" rel="noopener noreferrer"><DownloadIcon size={17} />{label}</a> : <button className="download-button" disabled>{release.isPending ? "获取安装包中…" : !release.data && !release.isError ? "尚未发布" : "暂不可下载"}</button>}
-                <span className="download-file-meta">{asset ? [id === "windows-x64" ? "EXE 安装包" : "DMG 安装包", fileSize(asset.size)].filter(Boolean).join(" · ") : release.isPending ? "请稍候" : "可通过 GitHub 查看发布情况"}</span>
+                {asset && <span className="download-file-meta">{[id === "windows-x64" ? "EXE 安装包" : "DMG 安装包", fileSize(asset.size)].filter(Boolean).join(" · ")}</span>}
               </div>
             </article>;
           })}

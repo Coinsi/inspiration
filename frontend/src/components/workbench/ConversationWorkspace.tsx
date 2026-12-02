@@ -50,6 +50,14 @@ import {
   PanelBottomClose,
   PanelLeft,
   Clapperboard,
+  PencilLine,
+  BookOpen,
+  Focus,
+  Palette,
+  Mountain,
+  Camera,
+  Footprints,
+  ScanFace,
   Type,
   Image,
   Video,
@@ -94,6 +102,32 @@ const TaskInspector = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
 );
 const modeLabels: Record<CreationMode, string> = { text: "对话", image: "图片", video: "视频" };
+const beginnings = {
+  text: {
+    title: "今天，想创作些什么？",
+    starters: [
+      { label: "梳理一个想法", icon: PencilLine, prompt: "我有一个创作想法，请先和我讨论故事方向。" },
+      { label: "打磨故事与人物", icon: BookOpen, prompt: "我想打磨故事和人物，请先帮我梳理值得改进的地方。" },
+      { label: "构思镜头画面", icon: Clapperboard, prompt: "我想构思一组镜头，请先和我讨论画面、情绪与节奏。" },
+    ],
+  },
+  image: {
+    title: "想让什么画面成形？",
+    starters: [
+      { label: "场景概念图", icon: Mountain, prompt: "生成一张场景概念图：清晨的露天车站，薄雾还未散去，第一束光落在长椅上。" },
+      { label: "人物肖像", icon: ScanFace, prompt: "生成一张人物肖像：一位夜班结束的年轻放映员，侧脸被银幕的反光照亮。" },
+      { label: "探索色彩", icon: Palette, prompt: "生成一幅以靛蓝和琥珀色为主调的电影画面，用光影表现雨后街道的宁静。" },
+    ],
+  },
+  video: {
+    title: "想让哪个瞬间动起来？",
+    starters: [
+      { label: "设计运镜", icon: Camera, prompt: "镜头沿着空荡的剧院缓缓推进，越过座椅，最终停在舞台中央的一盏灯上。" },
+      { label: "人物动作", icon: Footprints, prompt: "固定中景，人物走到窗边停下，抬起手又轻轻放下，以自然光表现这个瞬间。" },
+      { label: "光影变化", icon: Focus, prompt: "一个安静的长镜头，阳光穿过窗帘，云影缓缓扫过桌面上一封未拆的信。" },
+    ],
+  },
+};
 type CutSelection = { timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
 type Target = { target_type: string; target_id: string };
 type Message = {
@@ -223,6 +257,8 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   );
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const extraControls = useRef<HTMLDivElement>(null);
   const expandComposerButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (composerCollapsed) expandComposerButton.current?.focus({ preventScroll: true });
@@ -381,13 +417,24 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   }, [scopeKey]);
   useEffect(() => {
     if (!moreOpen) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setMoreOpen(false); };
-    const outside = (event: PointerEvent) => {
-      const element = event.target as Element;
-      if (!element.closest(".conversation-extra-controls, .conversation-more, [role='dialog'], [role='listbox']")) setMoreOpen(false);
+    extraControls.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      setMoreOpen(false);
+      moreButton.current?.focus({ preventScroll: true });
     };
-    window.addEventListener("keydown", close); document.addEventListener("pointerdown", outside);
-    return () => { window.removeEventListener("keydown", close); document.removeEventListener("pointerdown", outside); };
+    const outside = (event: Event) => {
+      const element = event.target as Element;
+      if (!element.closest(".conversation-extra-controls, .conversation-more, [role='dialog'], [role='listbox'], [data-select-popup]")) setMoreOpen(false);
+    };
+    window.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      window.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
   }, [moreOpen]);
   const blocked = !!latest && active.has(latest.status) && latest.execution_kind !== "production";
   const select = (id: string) => {
@@ -867,7 +914,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     >
     <ThreadPrimitive.Root asChild>
     <section
-      className={`conversation-workspace integrated-history ${!messages.length ? "is-empty" : ""}`}
+      className={`conversation-workspace integrated-history ${!messages.length && !submission ? "is-empty" : ""}`}
       aria-label="创作对话"
     >
       {navigationHost && createPortal(
@@ -1066,7 +1113,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             }
           }}
         >
-          <div ref={messageContent} style={{ display: "flow-root" }} onClickCapture={event => {
+          <div ref={messageContent} className="conversation-reading-column" onClickCapture={event => {
             const trigger = (event.target as Element).closest("summary, button[aria-expanded]");
             if (!trigger || !event.currentTarget.contains(trigger)) return;
             const opening = trigger.tagName === "SUMMARY"
@@ -1096,8 +1143,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           {!messages.length && !submission &&
             (!selected || (detail.isSuccess && !detail.isPending)) && (
               <div className="conversation-empty">
-                <h3><Clapperboard aria-hidden="true" />今天，想创作些什么？</h3>
-
+                <h3>{beginnings[mode].title}</h3>
               </div>
             )}
           <ThreadPrimitive.Messages>{({ message }) => {
@@ -1430,7 +1476,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 retry={() => void providers.refetch()}
               />
             </div>
-            <div className={`conversation-extra-controls${moreOpen ? " is-open" : ""}`} id="conversation-extra-controls">
+            <div className={`conversation-extra-controls${moreOpen ? " is-open" : ""}`} id="conversation-extra-controls" ref={extraControls}>
               {mode !== "text" && (
                 <ConversationMediaControls
                   projectId={projectId}
@@ -1444,7 +1490,11 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 className="conversation-tool conversation-tool-plain"
                 type="button"
                 disabled={busy}
-                onClick={() => { setSkillOpen(true); setMoreOpen(false); }}
+                onClick={() => {
+                  if (moreOpen) moreButton.current?.focus({ preventScroll: true });
+                  setSkillOpen(true);
+                  setMoreOpen(false);
+                }}
                 title="选用已有的创作方法"
               >
                 <Sparkles size={17} />
@@ -1453,7 +1503,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             </div>
             <div className="conversation-compose-actions">
               <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => { setMode("text"); setContextOpen(true); }} />
-              <button type="button" className="conversation-tool conversation-more" aria-label="创作设置" aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
+              <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label="创作设置" aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
               {latest?.execution_kind === "production" && ["queued", "running"].includes(latest.context.production?.status || "") &&
                 <button type="button" className="conversation-tool" aria-label="停止后续步骤" title="停止后续步骤；已提交的生成仍可能完成" disabled={control.isPending}
                   onClick={() => control.mutate({message: latest, action: "cancel"})}><Square size={17} /></button>}
@@ -1540,35 +1590,18 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           )}
           </div>
         </div></ComposerPrimitive.Root>
-        {!messages.length && (!selected || detail.isSuccess) && (
-                <div className="conversation-starters">
-                  {[
-                    [
-                      "梳理一个想法",
-                      "我有一个创作想法，请先和我讨论故事方向。",
-                    ],
-                    [
-                      "打磨故事与人物",
-                      "我想打磨故事和人物，请先帮我梳理值得改进的地方。",
-                    ],
-                    [
-                      "构思镜头画面",
-                      "我想构思一组镜头，请先和我讨论画面、情绪与节奏。",
-                    ],
-                  ].map(([label, text]) => (
-                    <button
-                      key={label}
-                      disabled={busy || !!detail.data?.archived}
-                      onClick={() => {
-                        setDraft(text);
-                        setMode("text");
-                        focusComposer();
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+        {!messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
+          <div className="conversation-starters" role="group" aria-label={`${modeLabels[mode]}灵感`}>
+            {beginnings[mode].starters.map(({ label, prompt, icon: Icon }) => (
+              <button type="button" key={label} disabled={busy} onClick={() => {
+                setDraft(prompt);
+                focusComposer();
+              }}>
+                <Icon size={15} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
         )}
       </div>
       <ConversationAttachmentPicker mode={mode} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />

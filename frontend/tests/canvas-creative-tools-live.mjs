@@ -110,7 +110,7 @@ try {
       await page.getByRole("button", { name: "画布工具", exact: true }).click();
     await page
       .locator(".canvas-tools-menu")
-      .getByRole("button", { name: label, exact: true })
+      .getByRole("menuitem", { name: label, exact: true })
       .click();
   };
   const fit = async () => {

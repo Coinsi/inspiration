@@ -1,131 +1,109 @@
 import { useState } from "react";
-import { ArrowUpRight, X } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ChevronRight, CornerDownLeft, X } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
-import { WORKSPACE_DESTINATIONS } from "@/lib/workspace-navigation";
+import { WORKSPACE_DESTINATIONS, WORKSPACE_GROUPS } from "@/lib/workspace-navigation";
 import { useI18n } from "@/lib/i18n";
 import { SearchField } from "@/components/ui/search-field";
+import "./workspace-navigator.css";
 
 export function WorkspaceNavigator({
-  projectId,
-  onClose,
+  projectId, onClose, onNavigate,
 }: {
   projectId: string;
   onClose: () => void;
+  onNavigate: () => void;
 }) {
   const { t, lang } = useI18n();
   const zh = lang === "zh";
+  const location = useLocation();
   const [search, setSearch] = useState("");
   const ref = useDialogFocus(true, onClose);
   const label = (item: (typeof WORKSPACE_DESTINATIONS)[number]) =>
     item.to === "assets/trash" ? (zh ? "回收站" : "Trash") : t(item.label);
-  const results = WORKSPACE_DESTINATIONS.filter((item) =>
-    `${label(item)} ${item.keywords}`
-      .toLocaleLowerCase()
-      .includes(search.trim().toLocaleLowerCase()),
-  );
+  const query = search.trim().toLocaleLowerCase();
+  const terms = query.split(/\s+/);
+  const labelMatch = (item: (typeof WORKSPACE_DESTINATIONS)[number]) =>
+    Number(label(item).toLocaleLowerCase().includes(query));
+  const matches = WORKSPACE_DESTINATIONS.filter((item) => {
+    const haystack = (label(item) + " " + item.keywords).toLocaleLowerCase();
+    return terms.every(term => haystack.includes(term));
+  }).sort((a, b) => labelMatch(b) - labelMatch(a));
+  const groups = query
+    ? [{ title: "", items: matches }]
+    : WORKSPACE_GROUPS;
+  const results = () => Array.from(ref.current?.querySelectorAll<HTMLAnchorElement>("[data-destination]") ?? []);
   return (
-    <div
-      className="studio-modal-layer fixed inset-0 z-[100] flex items-start justify-center bg-black/50 px-4 pt-[12vh]"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="navigator-title"
-        className="studio-modal-panel flex min-h-0 w-full max-w-xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
-      >
-        <div className="shrink-0 border-b p-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 id="navigator-title" className="text-sm font-medium">
-              {zh
-                ? "快速导航 · 当前项目"
-                : "Quick navigation · current project"}
-            </h2>
-            <button
-              onClick={onClose}
-              aria-label={zh ? "关闭快速导航" : "Close quick navigation"}
-              className="h-11 w-11 flex shrink-0 items-center justify-center rounded-lg p-2 text-muted-foreground hover:bg-elevated"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <SearchField
-            autoFocus
-            data-autofocus
-            label={zh ? "查找功能" : "Find a tool"}
-            value={search}
-            onValueChange={setSearch}
-            placeholder={
-              zh
-                ? "前往素材、分镜、剪辑、模型设置…"
-                : "Find assets, storyboard, editing, settings…"
-            }
+    <div className="studio-modal-layer navigator-layer fixed inset-0 z-[100] flex items-start justify-center bg-black/50"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="navigator-title"
+        data-escape-local={search ? "" : undefined}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !search || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setSearch("");
+          ref.current?.querySelector<HTMLInputElement>("[data-search-input]")?.focus();
+        }}
+        className="studio-modal-panel navigator-panel flex min-h-0 w-full max-w-xl flex-col overflow-hidden border bg-card">
+        <header className="navigator-heading">
+          <h2 id="navigator-title">{zh ? "快速导航" : "Quick navigation"}</h2>
+          <button type="button" onClick={onClose} aria-label={zh ? "关闭快速导航" : "Close quick navigation"}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated">
+            <X size={17} aria-hidden />
+          </button>
+        </header>
+        <div className="navigator-query">
+          <SearchField autoFocus data-autofocus label={zh ? "查找功能" : "Find a tool"}
+            value={search} onValueChange={setSearch}
+            placeholder={zh ? "搜索当前项目的功能…" : "Search tools in this project…"}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results.length) {
+              if (!matches.length) return;
+              if (e.key === "Enter") { e.preventDefault(); results()[0]?.click(); }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                ref.current?.querySelector<HTMLAnchorElement>("[data-destination]")?.click();
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                ref.current
-                  ?.querySelector<HTMLAnchorElement>("[data-destination]")
-                  ?.focus();
+                const links = results();
+                links[e.key === "ArrowUp" ? links.length - 1 : 0]?.focus();
               }
-            }}
-          />
+            }} />
         </div>
-        <div
-          className="min-h-0 max-h-[52dvh] flex-1 overflow-y-auto p-2"
+        <div className="navigator-results min-h-0 overflow-y-auto overscroll-contain"
           onKeyDown={(e) => {
-            if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
-            const links = Array.from(
-              ref.current?.querySelectorAll<HTMLAnchorElement>(
-                "[data-destination]",
-              ) ?? [],
-            );
-            const index = links.indexOf(
-              document.activeElement as HTMLAnchorElement,
-            );
-            if (index < 0 || !links.length) return;
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+            const links = results();
+            const index = links.indexOf(e.target as HTMLAnchorElement);
+            if (index < 0) return;
             e.preventDefault();
-            links[
-              (index + (e.key === "ArrowDown" ? 1 : -1) + links.length) %
-                links.length
-            ]?.focus();
-          }}
-        >
-          {results.map((item) => (
-            <Link
-              key={item.to}
-              data-destination
-              to={`/projects/${projectId}/${item.to}`}
-              onClick={onClose}
-              className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-elevated focus-visible:bg-elevated"
-            >
-              <item.icon className="h-4 w-4 text-muted-foreground" />
-              <span className="flex-1">{label(item)}</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-faint" />
-            </Link>
-          ))}
-          {!results.length && (
-            <p
-              role="status"
-              className="p-8 text-center text-sm text-muted-foreground"
-            >
-              {zh
-                ? "没有匹配的功能，换个关键词试试。"
-                : "No matching tools. Try another keyword."}
-            </p>
-          )}
+            const next = e.key === "Home" ? 0 : e.key === "End" ? links.length - 1 :
+              (index + (e.key === "ArrowDown" ? 1 : -1) + links.length) % links.length;
+            links[next]?.focus();
+          }}>
+          {groups.map(group => <div key={group.title}>
+            {group.title && <h3 className="navigator-group">{t(group.title)}</h3>}
+            {group.items.map(item => {
+              const to = `/projects/${projectId}/${item.to}`;
+              const current = location.pathname === to;
+              return <Link key={item.to} data-destination to={to} aria-current={current ? "page" : undefined}
+                onClick={() => { onNavigate(); onClose(); }} className="navigator-result">
+                <item.icon size={17} aria-hidden />
+                <span>{label(item)}</span>
+                {current && <small>{zh ? "当前页" : "Current"}</small>}
+                <ChevronRight size={14} aria-hidden />
+              </Link>;
+            })}
+          </div>)}
+          {!matches.length && <p role="status" className="p-8 text-center text-sm text-muted-foreground">
+            {zh ? "没有匹配的功能，换个关键词试试。" : "No matching tools. Try another keyword."}
+          </p>}
         </div>
-        <p className="hidden border-t px-4 py-3 text-xs text-muted-foreground md:block">
-          {zh
-            ? "↑ ↓ 选择 · Enter 打开 · 输入时 Esc 清空，再按关闭"
-            : "↑ ↓ select · Enter open · Esc clears the search, then closes"}
-        </p>
+        {query && matches.length > 0 && <span role="status" className="sr-only">
+          {zh ? `找到 ${matches.length} 项功能` : `${matches.length} matching tools`}
+        </span>}
+        <footer className="navigator-keys hidden md:flex">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {zh ? "选择" : "Select"}</span>
+          <span><kbd><CornerDownLeft size={12} /></kbd> {zh ? "打开" : "Open"}</span>
+          <span><kbd>Esc</kbd> {search ? (zh ? "清空" : "Clear") : (zh ? "关闭" : "Close")}</span>
+        </footer>
       </div>
     </div>
   );

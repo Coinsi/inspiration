@@ -36,7 +36,7 @@ export function ArticleBody({
         <h1>{article.title}</h1>
         <p>{article.excerpt}</p>
         <div className="journal-byline">
-          <span className="journal-author-mark">I</span>
+          <span className="journal-author-mark" aria-hidden="true">{Array.from(article.author.trim())[0] || "I"}</span>
           <span>
             {article.author}
             <small>
