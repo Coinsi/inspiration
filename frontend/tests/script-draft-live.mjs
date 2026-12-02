@@ -15,6 +15,23 @@ try{
  await call('put',path+'/blocks',{expected_revision:script.content_revision,blocks:script.content_blocks.map(b=>b.block_type==='action'?{...b,text:'另一位作者的新稿'}:b)});
  const rejected=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/blocks'));await page.getByRole('button',{name:'保存',exact:true}).click();assert.equal((await rejected).status(),409);await page.getByRole('button',{name:'载入新版本',exact:true}).waitFor();assert.equal(await action.inputValue(),'我的未保存改稿');assert.equal((await call('get',path)).content_blocks[1].text,'另一位作者的新稿');await page.screenshot({path:`${out}/script-conflict.png`,animations:'disabled'});
  await page.getByRole('button',{name:'载入新版本',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'确定',exact:true}).click();assert.equal(await action.inputValue(),'另一位作者的新稿');
- await action.fill('核对后的合并稿');const saved=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/blocks'));await page.keyboard.press('Control+s');assert.ok((await saved).ok());await page.waitForTimeout(300);assert.equal((await call('get',path)).content_blocks[1].text,'核对后的合并稿');await page.reload();assert.equal(await page.getByRole('button',{name:'恢复剧本草稿',exact:true}).count(),0);assert.equal(await action.inputValue(),'核对后的合并稿');
+ await action.fill('核对后的合并稿');
+ const unexpectedWrites = [];
+ const interceptHiddenSave = route => {
+   unexpectedWrites.push(route.request().method());
+   return route.abort();
+ };
+ await page.route('**/scripts/*/blocks', interceptHiddenSave);
+ await page.getByRole('button', {name: '查找功能', exact: true}).click();
+ const navigator = page.getByRole('dialog', {name: '快速导航', exact: true});
+ await navigator.waitFor();
+ await page.keyboard.press('Control+s');
+ await page.keyboard.press('Escape');
+ await navigator.waitFor({state: 'hidden'});
+ assert.deepEqual(unexpectedWrites, []);
+ assert.equal(await action.inputValue(), '核对后的合并稿');
+ await page.unroute('**/scripts/*/blocks', interceptHiddenSave);
+ await action.focus();
+ const saved=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/blocks'));await page.keyboard.press('Control+s');assert.ok((await saved).ok());await page.waitForTimeout(300);assert.equal((await call('get',path)).content_blocks[1].text,'核对后的合并稿');await page.reload();assert.equal(await page.getByRole('button',{name:'恢复剧本草稿',exact:true}).count(),0);assert.equal(await action.inputValue(),'核对后的合并稿');
  await page.screenshot({path:`${out}/script-saved.png`,animations:'disabled'});assert.deepEqual(errors,[]);await writeFile(`${out}/report.json`,JSON.stringify({passed:true,project:p.id,script:s.id,checks:['Unsaved draft survives reload','Stale save returns conflict and preserves both local and server text','Explicit reload followed by current-revision save succeeds'],errors},null,2));console.log('Script draft persistence and concurrent editing passed');
 }catch(e){await page.screenshot({path:`${out}/failure.png`,fullPage:true});throw e}finally{await browser.close()}

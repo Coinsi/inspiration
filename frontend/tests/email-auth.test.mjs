@@ -13,7 +13,7 @@ await mkdir(cache, { recursive: true });
 const output = new URL('auth.mjs', cache);
 await build({
   stdin: {
-    contents: 'export { AuthProvider } from "./lib/auth"; export { I18nProvider } from "./lib/i18n"; export { ThemeProvider } from "./lib/theme"; export { default as Login } from "./pages/Login";',
+    contents: 'export { AuthProvider, useAuth } from "./lib/auth"; export { I18nProvider } from "./lib/i18n"; export { ThemeProvider } from "./lib/theme"; export { default as Login } from "./pages/Login";',
     resolveDir: fileURLToPath(new URL('../src/', import.meta.url)),
     loader: 'tsx',
   },
@@ -35,7 +35,7 @@ await build({
     },
   }],
 });
-const { AuthProvider, I18nProvider, ThemeProvider, Login } = await import(output.href);
+const { AuthProvider, useAuth, I18nProvider, ThemeProvider, Login } = await import(output.href);
 const originalGlobals = Object.fromEntries(['fetch', 'localStorage', 'sessionStorage', 'window', 'document'].map(key => [key, globalThis[key]]));
 const cleanups = [];
 
@@ -73,7 +73,8 @@ async function renderLogin(path, handleRequest, options = {}) {
   client.setQueryData(['auth-providers'], providers);
   let destination;
   let navigate;
-  function PathProbe() { destination = useLocation(); navigate = useNavigate(); return null; }
+  let visibleAccount;
+  function PathProbe() { visibleAccount = useAuth().me?.user.email; destination = useLocation(); navigate = useNavigate(); return null; }
   let view;
   await act(async () => {
     view = create(React.createElement(QueryClientProvider, { client }, React.createElement(I18nProvider, null,
@@ -90,7 +91,7 @@ async function renderLogin(path, handleRequest, options = {}) {
     )));
   });
   cleanups.push(async () => { await act(async () => view.unmount()); client.clear(); });
-  return { view, requests, redirects, navigate: path => navigate(path), get destination() { return destination.pathname + destination.search; } };
+  return { view, requests, redirects, navigate: path => navigate(path), get accountEmail() { return visibleAccount; }, get destination() { return destination.pathname + destination.search; } };
 }
 
 async function fillCredentials(view, email = 'creator@example.com', password = 'a-good-password') {
@@ -131,6 +132,42 @@ test('email login sends only email and password and returns to the requested pro
   }]);
   assert.equal(localStorage.getItem('inspiration_token'), 'email-login-token');
   assert.equal(page.destination, '/projects/story?tab=assets');
+});
+
+test('registration preserves long pasted passwords and validates Unicode characters and bytes before submission', async () => {
+  const page = await renderLogin('/register', () => { throw new Error('Invalid password reached the server'); });
+  for (const [value, message] of [['a'.repeat(73), /72/], ['字'.repeat(25), /72/], ['😀'.repeat(7), /8/]]) {
+    await fillCredentials(page.view, 'new@example.com', value);
+    const field = page.view.root.findByProps({ type: 'password' });
+    assert.equal(field.props.maxLength, undefined);
+    await submit(page.view);
+    assert.equal(field.props.value, value);
+    assert.equal(field.props['aria-invalid'], true);
+    assert.match(page.view.root.findByProps({ role: 'alert' }).children.join(''), message);
+  }
+  assert.equal(page.requests.filter(request => request.method === 'POST').length, 0);
+});
+
+test('retrying a failed automatic sign-in does not register the account twice', async () => {
+  let loginCalls = 0;
+  const page = await renderLogin('/register?next=%2Fprojects%2Fstory', request => {
+    if (request.url.endsWith('/auth/register')) return response({ user_id: 'new-user' }, 201);
+    if (request.url.endsWith('/auth/login')) {
+      loginCalls++;
+      if (loginCalls === 1) return response({ error: { message: '服务暂不可用' } }, 503);
+      return response({ access_token: 'registration-retry-token' });
+    }
+    throw new Error(`Unexpected request: ${request.url}`);
+  });
+  await fillCredentials(page.view);
+  await submit(page.view);
+  assert.equal(page.destination, '/login?next=%2Fprojects%2Fstory');
+  assert.equal(page.view.root.findByProps({ type: 'email' }).props.value, 'creator@example.com');
+  assert.match(page.view.root.findByProps({ role: 'status' }).children.join(''), /账户已创建/);
+  await submit(page.view);
+  assert.equal(page.requests.filter(request => request.url.endsWith('/auth/register')).length, 1);
+  assert.equal(loginCalls, 2);
+  assert.equal(page.destination, '/projects/story');
 });
 
 test('registration submits two fields then signs in automatically without requesting a nickname', async () => {
@@ -240,6 +277,39 @@ test('desktop Google login and registration wait for the native bridge and accep
     assert.deepEqual(page.redirects, []);
   }
 });
+
+for (const pending of ['password response', 'profile confirmation']) {
+  test(`leaving during ${pending} prevents an old login from replacing a newer account`, async () => {
+    const oldResponse = deferred();
+    const oldProfile = { user: { id: 'old-user', email: 'old@example.com' }, memberships: [] };
+    const newProfile = { user: { id: 'new-user', email: 'new@example.com' }, memberships: [] };
+    const page = await renderLogin('/login', request => {
+      if (request.url.endsWith('/auth/register')) return response({ id: 'new-user' }, 201);
+      if (request.url.endsWith('/auth/login')) {
+        if (request.body.email === 'old@example.com')
+          return pending === 'password response' ? oldResponse.promise : response({ access_token: 'old-token' });
+        return response({ access_token: 'new-token', me: newProfile });
+      }
+      throw new Error(`Unexpected request: ${request.url}`);
+    }, { me: () => oldResponse.promise });
+    await fillCredentials(page.view, 'old@example.com');
+    let oldSubmission;
+    await act(async () => { oldSubmission = page.view.root.findByType('form').props.onSubmit({ preventDefault() {} }); });
+    if (pending === 'profile confirmation') assert.equal(localStorage.getItem('inspiration_token'), 'old-token');
+    await act(async () => { page.navigate('/register'); });
+    assert.equal(localStorage.getItem('inspiration_token'), null);
+    await fillCredentials(page.view, 'new@example.com');
+    await submit(page.view);
+    assert.equal(localStorage.getItem('inspiration_token'), 'new-token');
+    await act(async () => {
+      oldResponse.resolve(response(pending === 'password response' ? { access_token: 'old-token', me: oldProfile } : oldProfile));
+      await oldSubmission;
+    });
+    assert.equal(localStorage.getItem('inspiration_token'), 'new-token');
+    assert.equal(page.accountEmail, 'new@example.com');
+    assert.equal(page.destination, '/projects');
+  });
+}
 
 test('cancelled desktop results cannot overwrite a newer sign-in', async () => {
   const attempts = [deferred(), deferred()];

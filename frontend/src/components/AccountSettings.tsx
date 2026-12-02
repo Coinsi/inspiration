@@ -1,5 +1,5 @@
 import { StudioSelect } from "@/components/ui/studio-select";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import {
@@ -15,6 +15,7 @@ import {
 import { api, apiUpload, setToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { newPasswordLengthError } from "@/lib/password-length";
 import { useTheme } from "@/lib/theme";
 import { isGeneratedUsername } from "@/lib/username";
 import { Avatar } from "@/components/ui/avatar";
@@ -72,6 +73,14 @@ function SettingsContent({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [invalidField, setInvalidField] = useState<"username" | "password" | "repeat" | null>(null);
+  const usernameInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const repeatInput = useRef<HTMLInputElement>(null);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!busy && (notice || error)) feedback.current?.focus();
+  }, [busy, notice, error]);
   const [googleBusy, setGoogleBusy] = useState(false);
   const providers = useQuery({
     queryKey: ["auth-providers"],
@@ -187,6 +196,7 @@ function SettingsContent({
               aria-current={panel === key ? "page" : undefined}
               onClick={() => {
                 onSelect(key);
+                setInvalidField(null);
                 setError("");
                 setNotice("");
               }}
@@ -203,12 +213,12 @@ function SettingsContent({
             </Suspense>
           )}
           {error && (
-            <p role="alert" className="account-message error">
+            <p ref={feedback} tabIndex={-1} role="alert" className="account-message error">
               {error}
             </p>
           )}
           {notice && (
-            <p role="status" className="account-message">
+            <p ref={feedback} tabIndex={-1} role="status" className="account-message">
               <Check size={16} />
               {notice}
             </p>
@@ -296,11 +306,9 @@ function SettingsContent({
                     !/^[A-Za-z0-9_.-]{3,64}$/.test(nextUsername)
                   ) {
                     setNotice("");
-                    setError(
-                      zh
-                        ? "请填写 3–64 个字符的用户名，可用英文字母、数字、下划线、点和连字符。"
-                        : "Use 3–64 letters, digits, underscores, dots or hyphens for the username.",
-                    );
+                    setError("");
+                    setInvalidField("username");
+                    usernameInput.current?.focus();
                     return;
                   }
                   void perform(
@@ -352,21 +360,29 @@ function SettingsContent({
                   <label>
                     {zh ? "用户名" : "Username"}
                     <input
+                      ref={usernameInput}
+                      aria-invalid={invalidField === "username" || undefined}
                       autoCapitalize="none"
                       autoComplete="off"
                       spellCheck={false}
                       maxLength={64}
                       value={username}
                       disabled={busy}
-                      onChange={(e) => setUsername(e.target.value)}
+                      onChange={(e) => { setUsername(e.target.value); setInvalidField(null); }}
                       placeholder={zh ? "例如 story_writer" : "e.g. story_writer"}
-                      aria-describedby="account-username-hint"
+                      aria-describedby={invalidField === "username" ? "account-username-error account-username-hint" : "account-username-hint"}
                     />
                   </label>
+                  {invalidField === "username" && (
+                    <p className="account-field-error" id="account-username-error" role="alert">
+                      {zh ? "请填写 3–64 个字符的用户名，可用英文字母、数字、下划线、点和连字符。"
+                        : "Use 3–64 letters, digits, underscores, dots or hyphens for the username."}
+                    </p>
+                  )}
                   <p className="account-hint" id="account-username-hint">
                     {zh
-                      ? "别人可以用用户名把你添加到项目。改名后，用新用户名或邮箱登录。"
-                      : "Others can add you to projects with your username. After changing it, sign in with your new username or email."}
+                      ? "别人可以用用户名把你添加到项目。登录时请使用注册邮箱。"
+                      : "Others can add you to projects with your username. Use your registered email to sign in."}
                   </p>
                 </div>
                 <div className="account-readonly">
@@ -422,12 +438,16 @@ function SettingsContent({
                       className="account-form"
                       onSubmit={(e) => {
                         e.preventDefault();
+                        setError("");
+                        setNotice("");
+                        if (newPasswordLengthError(password, zh)) {
+                          setInvalidField("password");
+                          passwordInput.current?.focus();
+                          return;
+                        }
                         if (password !== repeat) {
-                          setError(
-                            zh
-                              ? "两次输入的新密码不一致"
-                              : "Passwords do not match",
-                          );
+                          setInvalidField("repeat");
+                          repeatInput.current?.focus();
                           return;
                         }
                         void perform(
@@ -468,27 +488,42 @@ function SettingsContent({
                           autoComplete="new-password"
                           required
                           minLength={8}
-                          maxLength={72}
+                          ref={passwordInput}
+                          aria-invalid={invalidField === "password" || undefined}
+                          aria-describedby={invalidField === "password" ? "account-password-error" : undefined}
                           value={password}
                           disabled={busy}
-                          onChange={(e) => setPassword(e.target.value)}
+                          onChange={(e) => { setPassword(e.target.value); setInvalidField(null); }}
                         />
                       </label>
+                      {invalidField === "password" && (
+                        <p className="account-field-error" id="account-password-error" role="alert">
+                          {newPasswordLengthError(password, zh)}
+                        </p>
+                      )}
                       <label>
                         {zh ? "确认新密码" : "Confirm new password"}
                         <input
                           type="password"
                           autoComplete="new-password"
                           required
+                          ref={repeatInput}
+                          aria-invalid={invalidField === "repeat" || undefined}
+                          aria-describedby={invalidField === "repeat" ? "account-repeat-error" : undefined}
                           value={repeat}
                           disabled={busy}
-                          onChange={(e) => setRepeat(e.target.value)}
+                          onChange={(e) => { setRepeat(e.target.value); if (invalidField === "repeat") setInvalidField(null); }}
                         />
                       </label>
+                      {invalidField === "repeat" && (
+                        <p className="account-field-error" id="account-repeat-error" role="alert">
+                          {zh ? "两次输入的新密码不一致" : "Passwords do not match"}
+                        </p>
+                      )}
                       <p className="account-hint">
                         {zh
-                          ? "至少8位。修改后，其他设备的登录会失效。"
-                          : "At least 8 characters. Other devices will be signed out."}
+                          ? "至少 8 个字符，最多 72 字节。修改后，其他设备的登录会失效。"
+                          : "At least 8 characters, up to 72 bytes. Other devices will be signed out."}
                       </p>
                       <div className="account-footer">
                         <Button

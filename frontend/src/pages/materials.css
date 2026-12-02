@@ -596,3 +596,13 @@
 .skeleton-line { height: 12px; margin: 16px 16px 0; width: 65%; border-radius: 4px; }
 .skeleton-line.short { width: 35%; margin-top: 10px; }
 @media (max-width: 600px) { .pending-upload-row { gap: 10px; flex-wrap: wrap; }.pending-upload-copy { flex-basis: 100%; }.pending-uploads { padding: 14px; } }
+
+.material-detail-status {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 20px;
+  color: hsl(var(--muted));
+  overflow-wrap: anywhere;
+}

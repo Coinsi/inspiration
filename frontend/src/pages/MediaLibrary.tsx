@@ -725,21 +725,23 @@ function LibraryContent({ projectId }: { projectId: string }) {
   );
 }
 
-export function LibraryDetail({
-  projectId,
-  item,
-  onClose,
-  onUpload,
-  onChange,
-  segment,
-}: {
+type LibraryDetailProps = {
   projectId: string;
   item: LibraryMedia;
-  onClose: () => void;
   onUpload: () => void;
   onChange: () => void;
   segment?: SegmentResult | null;
-}) {
+};
+
+function LibraryDetail({ onClose, ...props }: LibraryDetailProps & { onClose: () => void }) {
+  return (
+    <Modal open title={props.item.name} onClose={onClose} width={1120} bodyClassName="library-viewer-body">
+      <LibraryDetailContent {...props} />
+    </Modal>
+  );
+}
+
+export function LibraryDetailContent({ projectId, item, onUpload, onChange, segment }: LibraryDetailProps) {
   const zh = useI18n().lang === "zh",
     [params] = useSearchParams();
   const location = useLocation();
@@ -825,13 +827,6 @@ export function LibraryDetail({
   });
   return (
     <>
-      <Modal
-        open
-        title={item.name}
-        onClose={onClose}
-        width={1120}
-        bodyClassName="library-viewer-body"
-      >
         <div className="library-viewer">
           <section
             className="library-viewer-media"
@@ -1307,7 +1302,6 @@ export function LibraryDetail({
             </section>
           </aside>
         </div>
-      </Modal>
       {annotating && v && (
         <Modal
           open

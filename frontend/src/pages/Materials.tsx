@@ -7,7 +7,7 @@ import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui
 import { useAuth } from "@/lib/auth";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -50,7 +50,7 @@ import { useToast } from "@/components/ui/toast";
 import type { GeneratedMaterial } from "./GeneratedLibrary";
 
 const Detail = lazy(() =>
-  import("./MediaLibrary").then((m) => ({ default: m.LibraryDetail })),
+  import("./MediaLibrary").then((m) => ({ default: m.LibraryDetailContent })),
 );
 const Impact = lazy(() =>
   import("./MediaLibrary").then((m) => ({ default: m.ImpactDialog })),
@@ -127,13 +127,15 @@ function Collection({ projectId }: { projectId: string }) {
     next.set(key, value);
     return `${root}/workbench?${next}`;
   };
-  const choose = (patch: Record<string, string>) => {
+  const choose = useCallback((patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch))
       v ? next.set(k, v) : next.delete(k);
-    if (!("page" in patch)) next.delete("page");
+    if (["q", "kind", "source", "tab"].some(key => (next.get(key) || "") !== (params.get(key) || ""))) {
+      next.delete("page");
+    }
     setParams(next);
-  };
+  }, [params, setParams]);
   const changePage = (nextPage: number) => {
     choose({ page: String(nextPage) });
     filters.current?.focus({ preventScroll: true });
@@ -145,7 +147,7 @@ function Collection({ projectId }: { projectId: string }) {
     if (search === query) return;
     const timer = setTimeout(() => choose({ q: search }), 300);
     return () => clearTimeout(timer);
-  }, [search, query]);
+  }, [search, query, choose]);
   const list = useQuery({
     ...materialCatalog(projectId, deleted, kind, source, query, page),
     enabled: tab !== "search" && tab !== "processing",
@@ -157,7 +159,7 @@ function Collection({ projectId }: { projectId: string }) {
       choose({
         page: String(Math.max(0, Math.ceil(list.data.total / 24) - 1)),
       });
-  }, [list.data, page]);
+  }, [list.data, page, choose]);
   const detail = useQuery({
     queryKey: ["library-item", projectId, media],
     queryFn: () => api.get<LibraryMedia>(`${base}/items/${media}`),
@@ -432,6 +434,8 @@ function Collection({ projectId }: { projectId: string }) {
                             <Film size={34} />
                           ) : item.kind === "audio" ? (
                             <AudioLines size={34} />
+                          ) : item.kind === "image" ? (
+                            <span className="grid justify-items-center gap-2 text-xs"><ImageIcon size={28} />暂无预览图</span>
                           ) : (
                             <Users size={34} />
                           )}
@@ -529,49 +533,27 @@ function Collection({ projectId }: { projectId: string }) {
           )}
         </>
       )}
-      {((detail.isError && media) || (generated.isError && generation) || (attached.isError && attachment)) && (
-        <div role="alert" className="materials-error">
-          {detail.error?.message || generated.error?.message || attached.error?.message}
-          <Button
-            onClick={() => {
-              if (media) void detail.refetch();
-              if (attachment) void attached.refetch();
-              if (generation) void generated.refetch();
-            }}
-          >
-            重试
-          </Button>
-          <Button variant="ghost" onClick={closeDetail}>
-            关闭
-          </Button>
-        </div>
-      )}
-      {media && detail.data?.deleted_at && (
-        <div className="materials-error" role="status">
-          这份素材已在回收站。
-          <Button onClick={() => choose({ tab: "trash", media: "" })}>
-            前往回收站
-          </Button>
-          <Button variant="ghost" onClick={closeDetail}>
-            关闭
-          </Button>
-        </div>
-      )}
+      <Modal open={!!media} title={detail.data?.name || "素材详情"} width={detail.data && !detail.data.deleted_at ? 1120 : 480} onClose={closeDetail}
+        bodyClassName={detail.data && !detail.data.deleted_at ? "library-viewer-body" : "min-h-0 overflow-auto"}>
+        {!detail.data ? <DetailStatus error={detail.error} retry={() => void detail.refetch()} /> :
+          detail.data.deleted_at ? <div className="materials-error" role="status">
+            这份素材已在回收站。
+            <Button onClick={() => choose({ tab: "trash", media: "" })}>前往回收站</Button>
+          </div> : <Suspense fallback={<DetailStatus />}>
+            <Detail
+              key={`${media}:${segment?.id || ""}:${params.get("version") || ""}`}
+              projectId={projectId}
+              item={detail.data}
+              segment={segment}
+              onUpload={() => {
+                closeDetail();
+                setUpload({ mediaId: media });
+              }}
+              onChange={refresh}
+            />
+          </Suspense>}
+      </Modal>
       <Suspense fallback={<p role="status">正在打开素材…</p>}>
-        {media && detail.data && !detail.data.deleted_at && (
-          <Detail
-            key={`${media}:${segment?.id || ""}:${params.get("version") || ""}`}
-            projectId={projectId}
-            item={detail.data}
-            segment={segment}
-            onClose={closeDetail}
-            onUpload={() => {
-              closeDetail();
-              setUpload({ mediaId: media });
-            }}
-            onChange={refresh}
-          />
-        )}
         {impact && (
           <Impact
             projectId={projectId}
@@ -582,7 +564,7 @@ function Collection({ projectId }: { projectId: string }) {
         )}
       </Suspense>
       <Modal
-        open={!!generation && !!generated.data}
+        open={!!generation}
         title={
           <span className="flex items-center gap-4">
             {fromConversation && (
@@ -597,10 +579,11 @@ function Collection({ projectId }: { projectId: string }) {
             <span>素材详情</span>
           </span>
         }
-        width={1180}
+        width={generated.data ? 1180 : 480}
         bodyClassName="material-result-body"
         onClose={closeDetail}
       >
+        {!generated.data && <DetailStatus error={generated.error} retry={() => void generated.refetch()} />}
         {generated.data && (
           <div className="material-result-detail">
             <div className="material-result-preview">
@@ -760,8 +743,9 @@ function Collection({ projectId }: { projectId: string }) {
           </div>
         )}
       </Modal>
-      <Modal open={!!attachment && !!attached.data} title="对话附件" width={1100}
+      <Modal open={!!attachment} title="对话附件" width={attached.data ? 1100 : 480}
         bodyClassName="material-result-body" onClose={closeDetail}>
+        {!attached.data && <DetailStatus error={attached.error} retry={() => void attached.refetch()} />}
         {attached.data && <div className="material-result-detail">
           <div className="material-result-preview">
             {attached.data.kind === "image" ? <MediaPreview
@@ -845,4 +829,15 @@ function Collection({ projectId }: { projectId: string }) {
       )}
     </div>
   );
+}
+
+
+function DetailStatus({ error, retry }: { error?: Error | null; retry?: () => void }) {
+  return error ? <div role="alert" className="material-detail-status">
+    <p>{error.message}</p>
+    <Button variant="outline" onClick={event => {
+      event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+      retry?.();
+    }}>重试</Button>
+  </div> : <p className="material-detail-status" role="status">正在打开素材…</p>;
 }

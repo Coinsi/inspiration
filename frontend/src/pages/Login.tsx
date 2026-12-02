@@ -10,13 +10,14 @@ import {
   Moon,
   Sun,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { newPasswordLengthError } from "@/lib/password-length";
 import { useTheme } from "@/lib/theme";
 import { LoginBackground } from "@/components/LoginBackground";
 import { preloadEntry } from "@/lib/preload-entry";
@@ -30,7 +31,8 @@ export default function Login() {
   const requestedPath = new URLSearchParams(location.search).get("next") || "";
   const returnPath = safeAuthNext(requestedPath);
   const enteringAdmin = returnPath.startsWith("/admin/");
-  const [email, setEmail] = useState("");
+  const registeredEmail: string | undefined = location.state?.registeredEmail;
+  const [email, setEmail] = useState(registeredEmail ?? "");
   const { t, lang, setLang } = useI18n(),
     zh = lang === "zh";
   const { theme, toggle } = useTheme();
@@ -38,6 +40,10 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [passwordLengthInvalid, setPasswordLengthInvalid] = useState(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const errorMessage = useRef<HTMLParagraphElement>(null);
+  const passwordAttempt = useRef<AbortController | null>(null);
   const [passwordBusy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const desktopAttempt = useRef<AbortController | null>(null);
@@ -53,8 +59,15 @@ export default function Login() {
   const showGoogle = google && (!registering || google.registration_enabled);
 
   useEffect(() => {
+    if (error && !busy) errorMessage.current?.focus();
+  }, [error, busy]);
+
+  useLayoutEffect(() => {
     setGoogleBusy(false);
+    setBusy(false);
     return () => {
+      passwordAttempt.current?.abort();
+      passwordAttempt.current = null;
       const attempt = desktopAttempt.current;
       if (!attempt) return;
       desktopAttempt.current = null;
@@ -105,25 +118,43 @@ export default function Login() {
   }
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || !email.trim() || !password) return;
-    if (registering && new TextEncoder().encode(password).length > 72) {
-      setError(zh ? "密码不能超过72字节" : "Password must not exceed 72 bytes");
+    if (busy || passwordAttempt.current || !email.trim() || !password) return;
+    if (registering && newPasswordLengthError(password, zh)) {
+      setError(null);
+      setPasswordLengthInvalid(true);
+      passwordInput.current?.focus();
       return;
     }
+    const attempt = new AbortController();
+    passwordAttempt.current = attempt;
+    let created = false;
     setBusy(true);
     setError(null);
     try {
-      if (registering)
+      if (registering) {
         await api.post("/auth/register", {
           email: email.trim(),
           password,
-        });
-      await login(email.trim(), password);
-      navigate(returnPath, { replace: true });
+        }, { signal: attempt.signal });
+        created = true;
+      }
+      if (passwordAttempt.current !== attempt) return;
+      await login(email.trim(), password, attempt.signal);
+      if (passwordAttempt.current === attempt) navigate(returnPath, { replace: true });
     } catch (err) {
+      if (passwordAttempt.current !== attempt) return;
+      if (created) {
+        setShowPassword(false);
+        navigate(`/login?next=${encodeURIComponent(returnPath)}`, {
+          replace: true, state: { registeredEmail: email.trim() },
+        });
+      }
       setError(err instanceof ApiError ? err.message : t("login.failed"));
     } finally {
-      setBusy(false);
+      if (passwordAttempt.current === attempt) {
+        passwordAttempt.current = null;
+        setBusy(false);
+      }
     }
   }
   return (
@@ -230,8 +261,13 @@ export default function Login() {
                 ? "你的故事、素材与灵感，都在这里。"
                 : "Your stories, references and ideas are waiting."}
           </p>
+          {!registering && registeredEmail && (
+            <p role="status" className="mt-4 text-sm text-foreground">
+              {zh ? "账户已创建，请登录以继续。" : "Your account has been created. Sign in to continue."}
+            </p>
+          )}
           {error && (
-            <p role="alert" className="mt-5 rounded-lg border border-danger/20 bg-danger/10 p-3 text-sm text-danger">
+            <p ref={errorMessage} tabIndex={-1} role="alert" className="mt-5 rounded-lg border border-danger/20 bg-danger/10 p-3 text-sm text-danger">
               {error}
             </p>
           )}
@@ -291,19 +327,20 @@ export default function Login() {
               <div className="login-field">
                 <LockKeyhole size={17} />
                 <input
+                  ref={passwordInput}
                   id="login-password"
                   type={showPassword ? "text" : "password"}
                   autoComplete={
                     registering ? "new-password" : "current-password"
                   }
-                  aria-describedby={registering ? "password-guidance" : undefined}
+                  aria-invalid={registering && passwordLengthInvalid || undefined}
+                  aria-describedby={registering ? (passwordLengthInvalid ? "password-guidance password-length-error" : "password-guidance") : undefined}
                   minLength={registering ? 8 : undefined}
-                  maxLength={registering ? 72 : undefined}
                   required
                   disabled={busy}
                   placeholder={t("login.password")}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => { setPassword(e.target.value); setPasswordLengthInvalid(false); }}
                 />
                 <button
                   type="button"
@@ -323,9 +360,14 @@ export default function Login() {
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              {registering && passwordLengthInvalid && (
+                <p id="password-length-error" role="alert" className="mt-2 text-sm text-danger">
+                  {newPasswordLengthError(password, zh)}
+                </p>
+              )}
               {registering && (
                 <p id="password-guidance" className="mt-2 text-xs text-muted-foreground">
-                  {zh ? "密码至少8位。" : "At least 8 characters."}
+                  {zh ? "密码至少 8 个字符，最多 72 字节。" : "At least 8 characters, up to 72 bytes."}
                 </p>
               )}
             </div>
@@ -365,6 +407,7 @@ export default function Login() {
               onClick={() => {
                 setError(null);
                 setPassword("");
+                setPasswordLengthInvalid(false);
                 setShowPassword(false);
               }}
             >

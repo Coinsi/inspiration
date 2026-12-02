@@ -314,6 +314,35 @@ async function checkMobileModelSelection(page, url) {
   await page.waitForFunction(() => !document.querySelector('.conversation-send')?.disabled);
   assert.equal(await input.inputValue(), draft);
   assert.equal(await changeModel.count(), 0);
+  await picker.tap();
+  const manage = dialog.getByRole('button', { name: '连接或管理模型服务' });
+  await manage.focus();
+  await page.keyboard.press('Tab');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(await page.getByRole('button', { name: '添加内容' }).evaluate(button => button === document.activeElement));
+  await picker.tap();
+  await search.focus();
+  await page.keyboard.press('Shift+Tab');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(await picker.evaluate(button => button === document.activeElement));
+
+  await mode.tap();
+  await page.getByRole('option', { name: '对话', exact: true }).tap();
+  const longDraft = '镜'.repeat(6001);
+  await input.fill(longDraft);
+  await mode.tap();
+  await page.getByRole('option', { name: '图片', exact: true }).tap();
+  assert.equal(await input.inputValue(), longDraft);
+  await page.getByText('最多 6000 字，请减少 1 字后发送。', { exact: true }).waitFor();
+  assert.ok(await send.isDisabled());
+  assert.equal(await input.getAttribute('aria-invalid'), 'true');
+  const unicodeDraft = '🎬'.repeat(6000);
+  await input.fill(unicodeDraft);
+  assert.equal(await input.inputValue(), unicodeDraft);
+  assert.equal(await input.getAttribute('aria-invalid'), null);
+  await page.waitForFunction(() => !document.querySelector('.conversation-send')?.disabled);
+  assert.equal(submitted, undefined);
+  await input.fill(draft);
   for (const width of [320, 360, 390, 430, 767]) {
     await page.setViewportSize({ width, height: 844 });
     const controls = [mode, picker, page.getByRole('button', { name: '添加内容' }), page.getByRole('button', { name: '创作设置' }), send];

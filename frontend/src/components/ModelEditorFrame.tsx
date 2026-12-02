@@ -48,11 +48,8 @@ export function EditorFrame({
   const dialog = useDialogFocus(true, () => void dismiss());
   useEffect(() => {
     mounted.current = true;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
       mounted.current = false;
-      document.body.style.overflow = overflow;
     };
   }, []);
   return createPortal(

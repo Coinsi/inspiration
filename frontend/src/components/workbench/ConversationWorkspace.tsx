@@ -765,7 +765,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     }
     const incoming = location.state?.creativeGoal;
     if (typeof incoming !== "string" || !incoming.trim()) return;
-    setDraft(incoming.slice(0, 8000));
+    setDraft(incoming);
     focusComposer();
     navigate(location.pathname + location.search, {
       replace: true,
@@ -781,8 +781,14 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     loadOlder.error;
   const busy = send.isPending || retryTurn.isPending || editRetry.isPending;
   const attachmentProblem = mode === "text" ? "" : referenceProblem(media.capabilities, [...media.refs, ...attachments.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })));
+  // Match the API's Unicode character count for the trimmed text we submit.
+  const draftLimit = mode === "text" ? 8000 : 6000;
+  const draftLength = useMemo(() => Array.from(draft.trim()).length, [draft]);
+  const overLimit = draftLength > draftLimit;
+  const showLength = draftLength >= draftLimit - 100;
+  const lengthHintId = `${composerBodyId}-length`;
   const ready =
-    !busy &&
+    !overLimit && !busy &&
     list.isSuccess &&
     !blocked &&
     (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0))) &&
@@ -1189,7 +1195,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                   disabled={busy || blocked || !!detail.data?.archived}
                   onReply={text => {
                     const next = draft.trim() ? `${draft}\n\n${text}` : text;
-                    if (next.length > 8000) throw new Error("输入框内容较长，请整理后再加入这份选择。");
+                    if (Array.from(next.trim()).length > 8000) throw new Error("输入框内容较长，请整理后再加入这份选择。");
                     setMode("text"); setDraft(next); focusComposer();
                   }}
                 >
@@ -1445,7 +1451,8 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 void send.mutateAsync(draft).catch(() => undefined);
               }
             }}
-            maxLength={mode === "text" ? 8000 : 6000}
+            aria-invalid={overLimit || undefined}
+            aria-describedby={showLength ? lengthHintId : undefined}
             disabled={!!detail.data?.archived || busy}
           />
           <div className="conversation-compose-tools">
@@ -1502,7 +1509,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
               </button>
             </div>
             <div className="conversation-compose-actions">
-              <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => { setMode("text"); setContextOpen(true); }} />
+              <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => setContextOpen(true)} />
               <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label="创作设置" aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
               {latest?.execution_kind === "production" && ["queued", "running"].includes(latest.context.production?.status || "") &&
                 <button type="button" className="conversation-tool" aria-label="停止后续步骤" title="停止后续步骤；已提交的生成仍可能完成" disabled={control.isPending}
@@ -1546,6 +1553,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
               </div>
             </div>
           </div>
+          {showLength && (
+            <p id={lengthHintId} className={`conversation-draft-length ${overLimit ? "text-danger" : "text-muted-foreground"}`}>
+              {overLimit
+                ? zh ? `最多 ${draftLimit} 字，请减少 ${draftLength - draftLimit} 字后发送。` : `Remove ${draftLength - draftLimit} characters to send (limit ${draftLimit}).`
+                : zh ? `${draftLength} / ${draftLimit} 字` : `${draftLength} / ${draftLimit} characters`}
+            </p>
+          )}
           {ongoing && !send.isPending && <p className="conversation-compose-context">可继续讨论；本次生成仍按原要求进行。</p>}
           {attachments.error && <p className="conversation-attachment-notice" role="alert">{attachments.error}</p>}
           {attachmentProblem && <p className="conversation-attachment-notice" role="alert">{attachmentProblem}</p>}
@@ -1610,7 +1624,11 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           projectId={projectId}
           catalog={objects}
           value={targets}
-          onChange={setTargets}
+          mediaMode={mode !== "text"}
+          onChange={next => {
+            setTargets(next);
+            if (next.length) setMode("text");
+          }}
           onClose={() => setContextOpen(false)}
         />
       )}

@@ -71,6 +71,7 @@ export function SelectField({
   const [fieldLabel, setFieldLabel] = useState(label);
   const [active, setActive] = useState(0);
   const keyboardNavigation = useRef(true);
+  const touchOpen = useRef(false);
   const typed = useRef({ text: "", at: 0 });
   const chosen = options.find((o) => o.value === value);
   const currentLabel = chosen?.selectedLabel || chosen?.label || placeholder;
@@ -178,7 +179,10 @@ export function SelectField({
     };
   }, [open, menuWidth]);
   useLayoutEffect(() => {
-    if (open) (search.current ?? list.current)?.focus({ preventScroll: true });
+    if (!open) return;
+    // Touch users can browse the choices before deciding to bring up a keyboard.
+    const target = touchOpen.current ? list.current : (search.current ?? list.current);
+    target?.focus({ preventScroll: true });
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -226,7 +230,10 @@ export function SelectField({
     else if (e.key === "End" && enabled.length)
       setActive(enabled[enabled.length - 1]);
     else if (e.key === "Enter" || e.key === " ") pick(active);
-    else if (e.key === "Escape") close(true);
+    else if (e.key === "Escape") {
+      if (inSearch && query) setQuery("");
+      else close(true);
+    }
     else if (e.key === "Tab") {
       const dialog = trigger.current?.closest('[role="dialog"]');
       if (dialog) {
@@ -277,8 +284,14 @@ export function SelectField({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         disabled={disabled || !available}
-        onClick={() => (open ? close() : show())}
+        onPointerDown={(e) => { touchOpen.current = e.pointerType === "touch" || e.pointerType === "pen"; }}
+        onClick={(e) => {
+          if (e.detail === 0) touchOpen.current = false;
+          if (open) close();
+          else show();
+        }}
         onKeyDown={(e) => {
+          touchOpen.current = false;
           if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
             e.preventDefault();
             show(e.key === "ArrowUp" || e.key === "End");

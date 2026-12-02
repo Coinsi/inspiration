@@ -30,6 +30,7 @@ export function Modal({
   return createPortal(
     <div
       hidden={!open}
+      data-maximized={big || undefined}
       className={`studio-modal-layer fixed inset-0 z-[100] flex items-start justify-center p-4 sm:p-8 ${!open ? "!hidden" : ""}`}
     >
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
@@ -41,10 +42,7 @@ export function Modal({
         aria-label={title ? undefined : (zh ? "对话框" : "Dialog")}
         tabIndex={-1}
         className="studio-modal-panel relative z-10 flex flex-col rounded-xl border border-border bg-card shadow-2xl w-full"
-        style={{
-          maxWidth: big ? "min(1180px, 95vw)" : width,
-          height: big ? "min(90dvh, 100%)" : "auto",
-        }}
+        style={big ? undefined : { maxWidth: width }}
       >
         <div className="studio-modal-heading flex items-center justify-between px-5 h-14 border-b border-border shrink-0">
           <div id={titleId} className="min-w-0 truncate font-medium">

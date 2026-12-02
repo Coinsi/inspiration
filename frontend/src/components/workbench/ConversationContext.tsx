@@ -98,12 +98,14 @@ export function ConversationObjectDialog({
   projectId,
   catalog,
   value,
+  mediaMode,
   onChange,
   onClose,
 }: {
   projectId: string;
   catalog: ReturnType<typeof useConversationObjects>;
   value: ConversationTarget[];
+  mediaMode: boolean;
   onChange: (value: ConversationTarget[]) => void;
   onClose: () => void;
 }) {
@@ -279,7 +281,7 @@ export function ConversationObjectDialog({
               onClose();
             }}
           >
-            确认选择
+            {mediaMode && selection.length > 0 ? "引用并切换到对话" : "确认选择"}
           </Button>
         </div>
       </footer>

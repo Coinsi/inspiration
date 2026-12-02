@@ -939,3 +939,11 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+
+.conversation-draft-length {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

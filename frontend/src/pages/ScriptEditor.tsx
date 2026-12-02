@@ -233,7 +233,11 @@ function ScriptEditorWorkspace() {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        if (event.defaultPrevented || event.isComposing) return;
         event.preventDefault();
+        const overlayOpen = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]'))
+          .some(dialog => dialog.getClientRects().length > 0);
+        if (overlayOpen || (event.target instanceof Element && event.target.closest("[data-action-menu], [data-select-popup]"))) return;
         if (baseline && dirty && !save.isPending && !serverChanged)
           save.mutate({
             blocks: stripKeys(blocks),

@@ -14,7 +14,7 @@ import { exchangeGoogleSession, startDesktopGoogleAuth, type GoogleAuthResult } 
 interface AuthState {
   me: Me | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, signal?: AbortSignal) => Promise<void>;
   completeGoogleLogin: () => Promise<Pick<GoogleAuthResult, "next" | "linked">>;
   loginWithDesktopGoogle: (next: string, language: "zh" | "en", signal: AbortSignal) => Promise<string>;
   logout: () => Promise<void>;
@@ -55,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signal?.throwIfAborted();
     setToken(accessToken);
     setMe(null);
-    // Keep the sign-in controls available while a desktop attempt can still be cancelled.
+    // Keep the sign-in controls available while a sign-in attempt can still be cancelled.
     if (!signal) queryClient.clear();
     const cancel = () => {
       if (getToken() === accessToken) {
@@ -99,15 +99,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result.next;
   }, [acceptSession]);
 
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, signal?: AbortSignal) {
     const { access_token, me: session } = await api.post<{ access_token: string; me?: Me }>(
       "/auth/login",
       {
         email: email.trim(),
         password,
       },
+      { signal },
     );
-    await acceptSession(access_token, session);
+    await acceptSession(access_token, session, signal);
     // Start the landing data request without delaying sign-in or navigation.
     void queryClient.prefetchQuery({
       queryKey: ["projects"], queryFn: () => api.get("/projects"), staleTime: 30_000, retry: false,

@@ -182,7 +182,7 @@ export default function AppShell() {
       <aside
         id="workspace-sidebar"
         ref={mobileRef}
-        role={narrow ? "dialog" : undefined}
+        role={narrow && mobileOpen ? "dialog" : undefined}
         aria-modal={narrow && mobileOpen ? true : undefined}
         aria-label={lang === "zh" ? "项目导航" : "Project navigation"}
         className={cn(

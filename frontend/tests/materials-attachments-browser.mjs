@@ -43,8 +43,9 @@ try{
  await page.goto(home);await page.getByRole('button',{name:'预览 镜头风格参考',exact:true}).waitFor();
  await page.screenshot({path:resolve(out,'catalog-light.png'),fullPage:true});
  assert.deepEqual([...requestedViews],['thumbnail']);
+ const display=page.waitForRequest(r=>r.url().includes('/blobs/')&&new URL(r.url()).searchParams.get('view')==='display');
  await page.getByRole('button',{name:'预览 镜头风格参考',exact:true}).click();
- const detail=page.getByRole('dialog',{name:'对话附件',exact:true});await detail.waitFor();
+ const detail=page.getByRole('dialog',{name:'对话附件',exact:true});await display;await detail.getByRole('heading',{name:asset.title,exact:true}).waitFor();
  await page.screenshot({path:resolve(out,'detail-light.png'),fullPage:true});
  assert.deepEqual([...requestedViews],['thumbnail','display']);
  const downloadUrl=new URL(await detail.getByRole('link',{name:'下载原文件'}).getAttribute('href'),home);
@@ -68,5 +69,42 @@ try{
  await detail.getByRole('link',{name:'返回来源对话',exact:true}).click();await page.getByTestId('location').waitFor();assert.match(await page.getByTestId('location').textContent(),/ordinal=5/);
  await page.goBack();await page.evaluate(()=>{document.documentElement.className='dark'});await page.screenshot({path:resolve(out,'detail-dark.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:resolve(out,'detail-mobile.png'),fullPage:true});
+ // Keep the originating page and focus even when initial loading fails and the user retries.
+ const pagedItem = {id: 'page-two', name: '第二页素材', source: 'attachment', kind: 'image', status: 'ready', tags: [], created_at: asset.saved_at};
+ const catalog = Array.from({length: 24}, (_, index) => ({...pagedItem, id: 'first-' + index, name: '素材 ' + index})).concat(pagedItem);
+ await page.route('**/library/materials?**', route => {
+   const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+   return route.fulfill({json: {items: catalog.slice(offset, offset + 24), total: catalog.length}});
+ });
+ let releaseRequest;
+ const gate = new Promise(resolve => {releaseRequest = resolve;});
+ let failed = false;
+ await page.route('**/attachments/page-two', async route => {
+   if (!failed) {
+     await gate;
+     failed = true;
+     return route.fulfill({status: 503, json: {error: {message: '附件暂时不可用'}}});
+   }
+   return route.fulfill({json: {...asset, id: pagedItem.id, title: pagedItem.name}});
+ });
+ await page.goto(home);
+ await page.getByRole('button', {name: '下一页', exact: true}).click();
+ const opener = page.getByRole('button', {name: '预览 第二页素材', exact: true});
+ await opener.focus();
+ await opener.press('Enter');
+ await detail.getByRole('status').filter({hasText: '正在打开素材'}).waitFor();
+ releaseRequest();
+ await detail.getByRole('alert').filter({hasText: '附件暂时不可用'}).waitFor();
+ await detail.getByRole('button', {name: '重试', exact: true}).click();
+ await detail.getByRole('heading', {name: pagedItem.name, exact: true}).waitFor();
+ await page.keyboard.press('Escape');
+ await detail.waitFor({state: 'hidden'});
+ assert.equal(new URL(page.url()).searchParams.get('page'), '1');
+ assert.ok(await opener.evaluate(el => el === document.activeElement));
+ await page.getByRole('searchbox', {name: '搜索全部素材'}).fill('素材');
+ await page.getByRole('button', {name: '图片', exact: true}).click();
+ await page.waitForURL(url => url.searchParams.get('q') === '素材');
+ assert.equal(new URL(page.url()).searchParams.get('kind'), 'image');
+ assert.equal(new URL(page.url()).searchParams.get('page'), null);
  assert.deepEqual(errors,[]);console.log('Materials attachment source, card/detail, metadata rename without filename change, tags, creative handoff, original message link and light/dark/mobile layout passed.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

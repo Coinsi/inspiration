@@ -364,6 +364,7 @@ try {
   await picker.fill("custom-model");
   await page.getByText("没有匹配项，可直接添加输入的 ID。").waitFor();
   await picker.fill("my-text-model");
+  const previousOverflow = await page.evaluate(() => document.body.style.overflow);
   await page
     .getByRole("button", { name: "添加到文字与理解", exact: true })
     .click();
@@ -378,6 +379,8 @@ try {
     exact: true,
   });
   await configuredRow.waitFor();
+  assert.equal(await page.evaluate(() => document.body.style.overflow), previousOverflow,
+    "Saving a model must restore scrolling on the parent page");
   assert.equal(
     (await configuredRow.innerText()).match(/my-text-model/g)?.length,
     1,

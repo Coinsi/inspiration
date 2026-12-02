@@ -219,6 +219,18 @@ export function ComposerModelPicker({
                 close();
                 return;
               }
+              if (e.key === "Tab") {
+                const fields = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+                  "input:not(:disabled), button:not(:disabled)",
+                )).filter(field => field.getClientRects().length > 0);
+                const edge = e.shiftKey ? fields[0] : fields[fields.length - 1];
+                if (e.target === edge || (e.shiftKey && e.target === e.currentTarget)) {
+                  // Resume Tab order beside the trigger when leaving the body portal.
+                  if (e.shiftKey) e.preventDefault();
+                  close();
+                }
+                return;
+              }
               const isGroup = (e.target as HTMLElement).hasAttribute(
                 "data-model-group",
               );
@@ -413,7 +425,7 @@ export function ComposerModelPicker({
                 <button
                   type="button"
                   onClick={() => {
-                    onOpenChange(false);
+                    close();
                     manage();
                   }}
                 >

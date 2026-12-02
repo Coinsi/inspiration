@@ -147,6 +147,12 @@
   justify-content: flex-end;
   padding-top: 5px;
 }
+.account-form [aria-invalid="true"] { border-color: hsl(var(--danger)); }
+.account-field-error {
+  color: hsl(var(--danger));
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .account-message {
   display: flex;
   align-items: center;
