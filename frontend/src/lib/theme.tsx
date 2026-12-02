@@ -17,6 +17,8 @@ function apply(theme: Theme) {
   const el = document.documentElement;
   el.classList.remove("dark", "light");
   el.classList.add(theme);
+  const meta = document.head?.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = `hsl(${getComputedStyle(el).getPropertyValue("--bg").trim()})`;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

@@ -186,10 +186,14 @@
 @media (max-width: 640px) {
   .account-settings {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    align-content: start;
     gap: 18px;
   }
   .account-settings-nav {
     display: flex;
+    overflow-x: auto;
+    scrollbar-width: thin;
     gap: 4px;
     border-right: 0;
     border-bottom: 1px solid hsl(var(--border));
@@ -200,8 +204,9 @@
   }
   .account-settings-nav > button {
     width: auto;
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 auto;
+    min-height: 44px;
+    margin: 0;
     gap: 6px;
     padding: 10px 5px;
     justify-content: center;

@@ -1,17 +1,25 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useRef, type RefObject, type ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "@/lib/utils";
 
-/** Small navigation menu: outside click, Escape, arrow keys and focus return. */
+function MenuSurface({ opener, ...props }: DropdownMenu.DropdownMenuContentProps & {
+  opener: RefObject<HTMLButtonElement>;
+}) {
+  return <DropdownMenu.Content collisionPadding={8} loop data-action-menu
+    onCloseAutoFocus={event => {
+      // A menu action may have moved focus into a newly opened dialog.
+      const dialog = document.activeElement?.closest('[aria-modal="true"]');
+      if (dialog && !dialog.contains(opener.current)) event.preventDefault();
+    }}
+    {...props}
+  />;
+}
+
+/** Header and object menus share Radix placement, roving focus and dismissal. */
 export function HeaderMenu({
-  label,
-  trigger,
-  children,
-  align = "right",
-  className = "",
+  label, trigger, children, align = "right", className,
 }: {
   label: string;
   trigger: ReactNode;
@@ -19,107 +27,31 @@ export function HeaderMenu({
   align?: "left" | "right";
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null),
-    button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null),
-    id = useId(),
-    location = useLocation();
-  useEffect(() => setOpen(false), [location.pathname, location.search]);
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() =>
-      menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(),
-    );
-    const outside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", outside);
-    };
-  }, [open]);
-  const close = () => {
-    button.current?.focus();
-    setOpen(false);
-  };
+  const opener = useRef<HTMLButtonElement>(null);
   return (
-    <div
-      ref={root}
-      className={`relative min-w-0 ${className}`}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false);
-      }}
-    >
-      <button
-        ref={button}
-        type="button"
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        className="flex h-11 md:h-9 max-w-full items-center gap-2 rounded-lg px-2 text-sm hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setOpen(true);
-          }
-          if (e.key === "Escape") close();
-        }}
-      >
-        {trigger}
-      </button>
-      {open && (
-        <div
-          ref={menu}
-          id={id}
-          role="menu"
+    <DropdownMenu.Root modal={false}>
+      <div className={cn("min-w-0", className)}>
+        <DropdownMenu.Trigger ref={opener} type="button" aria-label={label} title={label}
+          className="flex h-11 md:h-9 max-w-full items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-elevated data-[state=open]:bg-elevated">
+          {trigger}
+        </DropdownMenu.Trigger>
+      </div>
+      <DropdownMenu.Portal>
+        <MenuSurface opener={opener} align={align === "left" ? "start" : "end"} sideOffset={6}
           aria-label={label}
-          className={`absolute top-full z-[70] mt-2 w-64 max-w-[calc(100vw-32px)] max-h-[min(70dvh,480px)] overflow-y-auto overscroll-contain rounded-xl border bg-card p-2 shadow-xl ${align === "right" ? "right-0" : "left-0"}`}
-          onClick={(e) => {
-            if ((e.target as HTMLElement).closest('[role="menuitem"]')) close();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            }
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key))
-              return;
-            e.preventDefault();
-            const items = Array.from(
-              menu.current?.querySelectorAll<HTMLElement>(
-                '[role="menuitem"]',
-              ) ?? [],
-            );
-            const current = items.indexOf(
-              document.activeElement as HTMLElement,
-            );
-            const next =
-              e.key === "Home"
-                ? 0
-                : e.key === "End"
-                  ? items.length - 1
-                  : (current +
-                      (e.key === "ArrowDown" ? 1 : -1) +
-                      items.length) %
-                    items.length;
-            items[next]?.focus();
-          }}
-        >
+          className="studio-popup z-[110] w-64 max-w-[calc(100vw-16px)] max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-xl border bg-card p-1.5 shadow-xl">
           {children}
-        </div>
-      )}
-    </div>
+        </MenuSurface>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
-export const headerMenuItem =
-  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-elevated focus:bg-elevated focus:outline-none";
+export function HeaderMenuItem({ children }: { children: ReactNode }) {
+  return <DropdownMenu.Item asChild className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm outline-none data-[highlighted]:bg-elevated">
+    {children}
+  </DropdownMenu.Item>;
+}
 
 /** Object actions use Radix for keyboard navigation, focus and viewport collision handling. */
 export function ActionMenu({ label, children, trigger }: {
@@ -137,16 +69,11 @@ export function ActionMenu({ label, children, trigger }: {
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} loop data-action-menu
-          aria-label={label}
-          onCloseAutoFocus={event => {
-            const dialog = document.activeElement?.closest('[aria-modal="true"]');
-            if (dialog && !dialog.contains(opener.current)) event.preventDefault();
-          }}
-          className="z-[110] min-w-44 max-w-[calc(100vw-16px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-lg border bg-card p-1 shadow-lg"
+        <MenuSurface opener={opener} align="end" sideOffset={4} aria-label={label}
+          className="studio-popup z-[110] min-w-44 max-w-[calc(100vw-16px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-lg border bg-card p-1 shadow-lg"
           onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
           {children}
-        </DropdownMenu.Content>
+        </MenuSurface>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );

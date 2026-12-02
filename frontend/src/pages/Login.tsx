@@ -296,6 +296,7 @@ export default function Login() {
                   autoComplete={
                     registering ? "new-password" : "current-password"
                   }
+                  aria-describedby={registering ? "password-guidance" : undefined}
                   minLength={registering ? 8 : undefined}
                   maxLength={registering ? 72 : undefined}
                   required
@@ -323,7 +324,7 @@ export default function Login() {
                 </button>
               </div>
               {registering && (
-                <p className="mt-2 text-xs text-muted-foreground">
+                <p id="password-guidance" className="mt-2 text-xs text-muted-foreground">
                   {zh ? "密码至少8位。" : "At least 8 characters."}
                 </p>
               )}
@@ -335,7 +336,7 @@ export default function Login() {
             >
               {passwordBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {passwordBusy
-                ? t("login.submitting")
+                ? registering ? (zh ? "正在创建账户…" : "Creating account…") : t("login.submitting")
                 : registering
                   ? zh
                     ? "创建账户并开始创作"
@@ -364,6 +365,7 @@ export default function Login() {
               onClick={() => {
                 setError(null);
                 setPassword("");
+                setShowPassword(false);
               }}
             >
               {registering

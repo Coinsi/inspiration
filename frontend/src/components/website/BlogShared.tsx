@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, BookOpen, Clapperboard } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { SiteMedia } from "./SiteMedia";
-import { GitHubLink } from "./GitHubLink";
+import { PublicHeader, PublicFooter } from "./PublicNavigation";
 import "./landing.css";
 import "./blog.css";
 
@@ -122,48 +122,10 @@ export function BlogFrame({ children }: { children: ReactNode }) {
   const brand = data?.content.brand || "Inspiration";
   return (
     <div className="site-root journal-root">
-      <header className="site-nav">
-        <div className="site-nav-inner">
-          <Link to="/" className="site-brand">
-            <Clapperboard size={26} />
-            {brand}
-          </Link>
-          <div className="journal-nav">
-            <Link to="/">产品官网</Link>
-            <Link to="/blog" aria-current="page">
-              博客
-            </Link>
-            <Link to="/download">下载</Link>
-          </div>
-          <Link
-            className="site-button small"
-            to={me ? "/projects" : "/register"}
-          >
-            {me ? "进入工作台" : "开始创作"}
-            <ArrowUpRight size={14} />
-          </Link>
-        </div>
-      </header>
+      <PublicHeader brand={brand} active="blog" projectUrl={me ? "/projects" : "/login?next=%2Fprojects"}
+        accountUrl={me ? "/projects" : "/register"} accountLabel={me ? "进入工作台" : "开始创作"} mainId="journal-main" />
       {children}
-      <footer className="journal-footer site-contained">
-        <Link to="/" className="site-brand">
-          {brand}
-        </Link>
-        <p>
-          {data?.content.footer || "为认真创作的人，留一个让灵感生长的地方。"}
-        </p>
-        <div>
-          <span>
-            © {new Date().getFullYear()} {brand}
-          </span>
-          <Link to="/blog">创作手记</Link>
-          <Link to="/download">客户端下载</Link>
-          <GitHubLink />
-          <Link to="/">
-            返回官网 <ArrowUpRight size={13} />
-          </Link>
-        </div>
-      </footer>
+      <PublicFooter brand={brand} footer={data?.content.footer} />
     </div>
   );
 }

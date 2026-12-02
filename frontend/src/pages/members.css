@@ -9,12 +9,6 @@
   justify-content: space-between;
   gap: 20px;
 }
-.members-eyebrow {
-  font-size: 10px;
-  letter-spacing: 0.18em;
-  color: hsl(var(--faint));
-  margin-bottom: 12px;
-}
 .members-heading h1 {
   font-size: 28px;
   letter-spacing: -0.03em;
@@ -295,6 +289,10 @@
   .members-row {
     padding: 16px 12px;
     gap: 9px;
+  }
+  .members-remove, .members-role .studio-select-trigger {
+    min-height: 44px;
+    min-width: 44px;
   }
   .members-role .studio-select-trigger {
     max-width: 95px;

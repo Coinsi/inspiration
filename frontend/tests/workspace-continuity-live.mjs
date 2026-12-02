@@ -124,17 +124,15 @@ try {
     0,
   );
   assert.equal(await page.getByLabel("素材排序", { exact: true }).count(), 0);
-  await page
-    .getByRole("button", { name: "目录与批量管理", exact: true })
-    .click();
+  await page.getByRole("button", { name: "素材工具与更多操作" }).click();
+  await page.getByRole("menuitem", { name: "目录与批量管理", exact: true }).click();
   await page.getByRole("button", { name: "新建目录", exact: true }).click();
   await page.getByLabel("目录名称", { exact: true }).fill("镜头参考");
   await page.getByRole("button", { name: "保存目录", exact: true }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal((await call("get", root + "/library/folders")).length, 1);
-  await page
-    .getByRole("button", { name: "目录与批量管理", exact: true })
-    .click();
+  await page.getByRole("button", { name: "素材工具与更多操作" }).click();
+  await page.getByRole("menuitem", { name: "收起目录与批量管理", exact: true }).click();
   await shot("library-empty-dark");
   await page.goto(base + root + "/transcriptions");
   await page.getByRole("heading", { name: "先放入一段视频" }).waitFor();

@@ -11,7 +11,8 @@ try {
  const call=async(method,path,data)=>{const r=await context.request[method](`${base}/api/v1${path}`,{headers,data});assert.ok(r.ok(),await r.text());return r.json()};
  const p=await call('post','/projects',{code:'FOLDER-'+Date.now(),name:'素材整理验收 · 目录与批量移动'}),root=`/projects/${p.id}`,lib=root+'/library';
  await context.addInitScript(t=>{localStorage.setItem('inspiration_token',t);localStorage.setItem('inspiration_lang','zh')},token);await page.goto(base+lib);
- await page.getByRole('button',{name:'目录与批量管理',exact:true}).click();
+ await page.getByRole('button',{name:'素材工具与更多操作',exact:true}).click();
+ await page.getByRole('menuitem',{name:'目录与批量管理',exact:true}).click();
  const create=async name=>{await page.getByRole('button',{name:'新建目录',exact:true}).click();await page.getByLabel('目录名称',{exact:true}).fill(name);const wait=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/library/folders'));await page.getByRole('button',{name:'保存目录',exact:true}).click();const response=await wait;assert.ok(response.ok());const f=await response.json();await page.waitForFunction(id=>document.querySelector('select[aria-label="当前素材目录"]')?.value===id,f.id);return f};
  const parent=await create('第一集'),child=await create('海边');assert.equal(child.parent_id,parent.id);
  await page.getByRole('button',{name:'导入视频',exact:true}).click();await page.getByLabel('选择视频文件',{exact:true}).setInputFiles({name:'归档验收.mp4',mimeType:'video/mp4',buffer:await readFile(process.env.VIDEO_FIXTURE)});

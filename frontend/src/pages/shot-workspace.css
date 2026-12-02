@@ -73,10 +73,10 @@
 }
 .shot-rail-list strong {
   font-weight: 500;
-  font-size: 12px;
+  font-size: 14px;
 }
 .shot-rail-list small {
-  font-size: 10px;
+  font-size: 12px;
   color: hsl(var(--muted));
   margin-top: 3px;
 }

@@ -104,7 +104,7 @@ export default function AdminUsers() {
         <section className="admin-panel">
           {q.data.items.length ? (
             <div className="admin-table-scroll">
-              <table>
+              <table className="admin-resource-table" role="table" aria-label="用户账号">
                 <thead>
                   <tr>
                     <th>用户</th>
@@ -129,13 +129,23 @@ export default function AdminUsers() {
                         </button>
                         <small>{u.email}</small>
                       </td>
-                      <td>{roles[u.role]}</td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">角色</span>
+                        {roles[u.role]}
+                      </td>
+                      <td>
+                        <span className="admin-resource-label" aria-hidden="true">状态</span>
                         <Badge value={u.is_active ? "active" : "disabled"} />
                       </td>
-                      <td>{date(u.created_at)}</td>
-                      <td>{date(u.last_login_at)}</td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">注册时间</span>
+                        {date(u.created_at)}
+                      </td>
+                      <td>
+                        <span className="admin-resource-label" aria-hidden="true">最近登录</span>
+                        {date(u.last_login_at)}
+                      </td>
+                      <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => set("user", u.id)}

@@ -1,6 +1,5 @@
 import { StudioSelect } from "@/components/ui/studio-select";
-import { PersonalModelServices } from "./PersonalModelServices";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import {
@@ -25,6 +24,10 @@ import { useConfirm } from "@/components/ui/confirm";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
 import { googleAuthError, startGoogleAuth, type AuthProviders } from "@/lib/google-auth";
 import "./account-settings.css";
+
+const PersonalModelServices = lazy(() => import("./PersonalModelServices").then(module => ({
+  default: module.PersonalModelServices,
+})));
 
 export function AccountSettings(props: {
   panel: string | null;
@@ -194,7 +197,11 @@ function SettingsContent({
           ))}
         </nav>
         <section className="account-settings-content">
-          {panel === "models" && <PersonalModelServices />}
+          {panel === "models" && (
+            <Suspense fallback={<p role="status">{zh ? "正在读取模型服务…" : "Loading model services…"}</p>}>
+              <PersonalModelServices />
+            </Suspense>
+          )}
           {error && (
             <p role="alert" className="account-message error">
               {error}
@@ -533,7 +540,7 @@ function SettingsContent({
           )}
           {panel === "preferences" && (
             <>
-              <h2>{zh ? "熟悉的创作环境" : "Your creative environment"}</h2>
+              <h2>{zh ? "外观与语言" : "Appearance and language"}</h2>
               <p className="account-description">
                 {zh
                   ? "自动保存到当前浏览器，在不同项目间共用。"

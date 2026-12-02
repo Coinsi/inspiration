@@ -295,7 +295,7 @@ function ShotsWorkspace() {
               >
                 <ChevronLeft size={16} />
               </button>
-              <span className="text-[10px] text-faint">
+              <span className="text-xs tabular-nums text-muted-foreground">
                 {currentIndex >= 0 ? currentIndex + 1 : "—"}/
                 {sceneShots.length}
               </span>

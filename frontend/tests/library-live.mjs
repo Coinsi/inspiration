@@ -282,9 +282,9 @@ try {
     .getByRole("button", { name: "确定", exact: true })
     .click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "回收站", exact: true }).click();
-  await page.getByRole("button", { name: "恢复视频", exact: true }).click();
-  await page.getByRole("button", { name: "全部视频", exact: true }).click();
+  await page.getByRole("link", { name: "回收站", exact: true }).click();
+  await page.getByRole("button", { name: "恢复", exact: true }).click();
+  await page.goto(base + project + "/library");
   await page.getByRole("button", { name: "预览与引用", exact: true }).waitFor();
   check("Delete blocked while referenced; release → trash → restore works");
   // Leave one useful example reference in the QA project for manual review.

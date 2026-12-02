@@ -11,8 +11,9 @@ import {
   Search,
   Pencil,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
 import { api, blobUrl, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -47,17 +48,19 @@ export default function Projects() {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("newest");
   const zh = lang === "zh";
-  const visible = (projects ?? [])
-    .filter((p) =>
-      `${p.name} ${p.code} ${p.description ?? ""}`
-        .toLocaleLowerCase()
-        .includes(search.trim().toLocaleLowerCase()),
-    )
-    .sort((a, b) =>
-      sort === "name"
-        ? a.name.localeCompare(b.name, lang)
-        : Date.parse(b.created_at) - Date.parse(a.created_at),
-    );
+  const newestFirst = useMemo(() => [...(projects ?? [])].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  ), [projects]);
+  const ordered = useMemo(() => sort === "name"
+    ? [...newestFirst].sort((a, b) => a.name.localeCompare(b.name, lang))
+    : newestFirst, [newestFirst, sort, lang]);
+  const term = search.trim().toLocaleLowerCase();
+  const visible = term ? ordered.filter(p =>
+    `${p.name} ${p.code} ${p.description ?? ""}`.toLocaleLowerCase().includes(term),
+  ) : ordered;
+  const editable = useMemo(() => new Set(
+    me?.memberships.filter(m => m.role === "admin").map(m => m.project_id),
+  ), [me?.memberships]);
   const [coverProject, setCoverProject] = useState<Project | null>(null);
   const confirm = useConfirm();
   const [trashOpen, setTrashOpen] = useState(false),
@@ -131,10 +134,7 @@ export default function Projects() {
           </a>
           <button
             className="home-nav w-full"
-            onClick={() => {
-              setOpen(true);
-              document.getElementById("project-list")?.scrollIntoView();
-            }}
+            onClick={() => setOpen(true)}
           >
             <Plus size={18} />
             {tr("proj.new")}
@@ -144,9 +144,7 @@ export default function Projects() {
           {zh ? "最近创建" : "RECENT PROJECTS"}
         </p>
         <div className="mt-3 space-y-1 overflow-y-auto">
-          {[...(projects ?? [])]
-            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-            .slice(0, 5)
+          {newestFirst.slice(0, 5)
             .map((p) => (
               <Link
                 key={p.id}
@@ -179,11 +177,10 @@ export default function Projects() {
           <StudioScenes />
           <section id="project-list" className="space-y-6 scroll-mt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-semibold tracking-tight">
-                  {zh ? "继续你的创作" : "Pick up your story"}
-                </h2>
-              </div>
+              <h2 className="flex items-baseline gap-2 text-xl font-semibold tracking-tight">
+                {tr("proj.title")}
+                {!isError && projects && <span className="text-sm font-normal tabular-nums text-muted-foreground">{projects.length}</span>}
+              </h2>
               <Button onClick={() => setOpen(true)} aria-expanded={open}>
                 <Plus className="h-4 w-4 mr-1" /> {tr("proj.new")}
               </Button>
@@ -209,40 +206,32 @@ export default function Projects() {
               />
             )}
 
-            <div className="home-project-toolbar flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-              <h2 className="text-sm font-semibold">
-                {tr("proj.title")}{" "}
-                <span className="ml-2 font-normal text-faint">
-                  {!isError && projects ? projects.length : "—"}
-                </span>
-              </h2>
-              <div className="home-project-filters flex flex-wrap gap-2">
-                <Button className="home-project-trash" variant="ghost" onClick={() => setTrashOpen(true)}>
-                  <Trash2 size={15} />
-                  {zh ? "回收站" : "Trash"}
-                </Button>
-                <SearchField
-                  id="project-search"
-                  label={zh ? "搜索项目" : "Search projects"}
-                  value={search}
-                  onValueChange={setSearch}
-                  placeholder={
-                    zh ? "搜索项目名称或编号" : "Search name or code"
-                  }
-                  className="home-project-search w-full sm:w-64"
-                />
-                <StudioSelect
-                  aria-label={zh ? "项目排序" : "Sort projects"}
-                  value={sort}
-                  onValueChange={(selectedValue) => setSort(selectedValue)}
-                  className="home-project-sort rounded-lg border bg-card px-3 py-2 text-xs"
-                >
-                  <option value="newest">
-                    {zh ? "最新创建" : "Newest created"}
-                  </option>
-                  <option value="name">{zh ? "按名称" : "By name"}</option>
-                </StudioSelect>
-              </div>
+            <div className="home-project-toolbar flex flex-wrap items-center gap-2 border-b pb-4">
+              <SearchField
+                id="project-search"
+                label={zh ? "搜索项目" : "Search projects"}
+                value={search}
+                onValueChange={setSearch}
+                placeholder={
+                  zh ? "搜索项目名称或编号" : "Search name or code"
+                }
+                className="home-project-search w-full sm:w-64"
+              />
+              <StudioSelect
+                aria-label={zh ? "项目排序" : "Sort projects"}
+                value={sort}
+                onValueChange={(selectedValue) => setSort(selectedValue)}
+                className="home-project-sort rounded-lg border bg-card px-3 py-2 text-xs"
+              >
+                <option value="newest">
+                  {zh ? "最新创建" : "Newest created"}
+                </option>
+                <option value="name">{zh ? "按名称" : "By name"}</option>
+              </StudioSelect>
+              <Button className="home-project-trash ml-auto" variant="ghost" title={zh ? "回收站" : "Trash"} onClick={() => setTrashOpen(true)}>
+                <Trash2 size={15} />
+                <span className="max-[480px]:sr-only">{zh ? "回收站" : "Trash"}</span>
+              </Button>
             </div>
 
             {isError ? (
@@ -269,12 +258,12 @@ export default function Projects() {
                   >
                     <Link
                       to={`/projects/${p.id}/${launchRoute}`}
-                      className="block"
+                      className="flex h-full flex-col"
                       aria-label={p.name}
                     >
                       <div
-                        className="project-card-cover relative flex h-36 items-center justify-center overflow-hidden bg-elevated"
-                        data-tone={p.code.length % 3}
+                        className="project-card-cover relative flex h-36 shrink-0 items-center justify-center overflow-hidden bg-elevated"
+                        data-tone={p.id.charCodeAt(p.id.length - 1) % 3}
                       >
                         {p.cover_blob_hash ? (
                           <img
@@ -284,20 +273,15 @@ export default function Projects() {
                             loading="lazy"
                           />
                         ) : (
-                          <span className="text-4xl font-light tracking-widest text-foreground/60">
-                            {p.name.slice(0, 2)}
+                          <span className="project-cover-monogram" aria-hidden="true">
+                            {Array.from(p.name).slice(0, 2).join("")}
                           </span>
                         )}
                       </div>
-                      <div className="p-5">
-                        <div className="truncate font-medium">{p.name}</div>
-                        <p className="mt-2 line-clamp-2 min-h-10 text-xs leading-5 text-muted-foreground">
-                          {p.description ||
-                            (zh
-                              ? "整理故事与素材，继续你的创作。"
-                              : "Develop your story and bring your references together.")}
-                        </p>
-                        <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3 text-[11px] text-faint">
+                      <div className="flex flex-1 flex-col gap-2 p-5">
+                        <div className="truncate font-medium" title={p.name}>{p.name}</div>
+                        {p.description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{p.description}</p>}
+                        <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
                           <span className="font-medium text-foreground">{zh ? "进入创作 →" : "Open project →"}</span>
                           <span>
                             {new Date(p.created_at).toLocaleDateString(
@@ -307,30 +291,18 @@ export default function Projects() {
                         </div>
                       </div>
                     </Link>
-                    {me?.memberships.some(
-                      (m) => m.project_id === p.id && m.role === "admin",
-                    ) && (
-                      <button
-                        className="project-card-delete-action"
-                        disabled={!!deleting}
-                        aria-label={`${zh ? "删除项目" : "Delete project"} · ${p.name}`}
-                        title={zh ? "删除项目" : "Delete project"}
-                        onClick={() => void removeProject(p)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                    {me?.memberships.some(
-                      (m) => m.project_id === p.id && m.role === "admin",
-                    ) && (
-                      <button
-                        className="project-card-cover-action"
-                        aria-label={`${zh ? "编辑项目" : "Edit project"} · ${p.name}`}
-                        onClick={() => setCoverProject(p)}
-                      >
-                        <Pencil size={15} />
-                        {zh ? "编辑项目" : "Edit project"}
-                      </button>
+                    {editable.has(p.id) && (
+                      <div className="project-card-actions">
+                        <ActionMenu label={zh ? `${p.name}的更多操作` : `More actions for ${p.name}`}>
+                          <ActionMenuItem onSelect={() => setCoverProject(p)}>
+                            <Pencil />{zh ? "编辑项目" : "Edit project"}
+                          </ActionMenuItem>
+                          <ActionMenuSeparator />
+                          <ActionMenuItem danger disabled={!!deleting} onSelect={() => void removeProject(p)}>
+                            <Trash2 />{zh ? "删除项目" : "Delete project"}
+                          </ActionMenuItem>
+                        </ActionMenu>
+                      </div>
                     )}
                   </article>
                 ))}

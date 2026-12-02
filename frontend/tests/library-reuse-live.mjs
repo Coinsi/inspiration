@@ -22,7 +22,7 @@ try {
   await call('post',sourceLib+`/versions/${version.id}/complete`);
   let ready;for(let i=0;i<120;i++){ready=await call('get',sourceLib+`/versions/${version.id}`);if(['ready','failed'].includes(ready.status))break;await page.waitForTimeout(500)}assert.equal(ready.status,'ready');
   await context.addInitScript(t=>{localStorage.setItem('inspiration_token',t);localStorage.setItem('inspiration_lang','zh')},token);
-  await page.goto(base+targetLib);await page.getByRole('button',{name:'从其他项目复用',exact:true}).click();
+  await page.goto(base+targetLib);await page.getByRole('button',{name:'素材工具与更多操作',exact:true}).click();await page.getByRole('menuitem',{name:'从其他项目复用',exact:true}).click();
   await page.getByLabel('来源项目',{exact:true}).selectOption(source.id);
   await page.getByLabel('复用视频版本',{exact:true}).selectOption(version.id);
   await page.getByRole('button',{name:'加入当前项目',exact:true}).waitFor();
@@ -50,7 +50,7 @@ try {
   await call('post',sourceLib+`/${version.media_id}/trash`);await call('post',targetLib+`/${grant.media_id}/restore`);
   const range=await context.request.get(`${base}/api/v1${dst}/blobs/${ready.original_hash}`,{headers:{...headers,Range:'bytes=0-31'}});assert.equal(range.status(),206);assert.deepEqual(await range.body(),bytes.subarray(0,32));
   await call('post',sourceLib+`/${version.media_id}/restore`);
-  await page.setViewportSize({width:390,height:844});await page.goto(base+targetLib);await page.getByRole('button',{name:'从其他项目复用',exact:true}).click();await page.getByLabel('来源项目',{exact:true}).selectOption(source.id);await page.getByLabel('复用视频版本',{exact:true}).selectOption(version.id);
+  await page.setViewportSize({width:390,height:844});await page.goto(base+targetLib);await page.getByRole('button',{name:'素材工具与更多操作',exact:true}).click();await page.getByRole('menuitem',{name:'从其他项目复用',exact:true}).click();await page.getByLabel('来源项目',{exact:true}).selectOption(source.id);await page.getByLabel('复用视频版本',{exact:true}).selectOption(version.id);
   await page.evaluate(()=>{document.documentElement.classList.remove('dark');document.documentElement.classList.add('light')});
   assert.ok(await page.getByRole('dialog').evaluate(e=>e.scrollWidth<=e.clientWidth));await page.screenshot({path:`${out}/reuse-mobile-light.png`,fullPage:true,animations:'disabled'});
   assert.deepEqual(errors,[]);await writeFile(`${out}/report.json`,JSON.stringify({passed:true,sourceProject:source.id,targetProject:target.id,sourceVersion:version.id,sourceMedia:version.media_id,...grant,shot:shot.id,checks:['Real original uploaded and processed once','Browser reuses fixed version and decodes shared proxy in destination','Destination shot pins selected segment; repeated import is idempotent','Original retention lists destination and rejects deletion; destination shot also protects own media','Removing destination usage and trashing it releases source retention','Destination restoration still streams original bytes after source item is trashed','390px light and desktop dark picker'],errors},null,2));console.log('Cross-project reuse live flow passed');

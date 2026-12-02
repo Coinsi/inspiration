@@ -15,7 +15,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   ChevronDown,
-  Check,
   Download,
   Film,
   Image as ImageIcon,
@@ -33,7 +32,7 @@ import {
   type LibraryMedia,
   type MediaVersion,
 } from "@/lib/library";
-import { MaterialTabs } from "@/components/MaterialTabs";
+import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
 import { AdoptMaterial } from "@/components/AdoptMaterial";
 import { MaterialVideoPreview } from "@/components/MaterialVideoPreview";
 import { MediaImage } from "@/components/MediaImage";
@@ -47,7 +46,6 @@ import { LibraryReuse } from "@/components/LibraryReuse";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useConfirm } from "@/components/ui/confirm";
-import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import type { GeneratedMaterial } from "./GeneratedLibrary";
 
@@ -69,12 +67,6 @@ const kindNames = {
   audio: "音频",
   entity: "角色与场景",
 };
-const materialViews = [
-  { key: "browse", label: "浏览素材" },
-  { key: "search", label: "查找片段" },
-  { key: "processing", label: "处理进度" },
-];
-
 export default function Materials() {
   const { projectId } = useParams();
   return <Collection key={projectId} projectId={projectId!} />;
@@ -275,21 +267,10 @@ function Collection({ projectId }: { projectId: string }) {
       <div className="materials-navigation">
         <MaterialTabs projectId={projectId} />
         {!deleted && (
-          <div className="materials-views">
-            <Tabs label="素材视图" value={tab} tabs={materialViews} onChange={changeView} />
-            <ActionMenu label="素材工具与更多操作" trigger={<>
-              <span className="materials-tool-label">{tab === "browse" ? "工具" : materialViews.find(view => view.key === tab)?.label}</span>
-              <ChevronDown size={14} />
-            </>}>
-              {materialViews.map(view => <ActionMenuItem key={view.key} className="materials-mobile-view"
-                onSelect={() => changeView(view.key)}>
-                {view.label}{view.key === tab && <Check className="ml-auto" />}
-              </ActionMenuItem>)}
-              <div className="materials-mobile-view"><ActionMenuSeparator /></div>
-              {canEdit && <ActionMenuItem onSelect={() => setReuse(true)}>从其他项目复用</ActionMenuItem>}
-              <ActionMenuItem asChild><Link to={`${root}/library`}>管理文件与版本</Link></ActionMenuItem>
-            </ActionMenu>
-          </div>
+          <MaterialViewTools view={tab} onChange={changeView}>
+            {canEdit && <ActionMenuItem onSelect={() => setReuse(true)}>从其他项目复用</ActionMenuItem>}
+            <ActionMenuItem asChild><Link to={`${root}/library`}>管理文件与版本</Link></ActionMenuItem>
+          </MaterialViewTools>
         )}
       </div>
       {tab === "search" ? (

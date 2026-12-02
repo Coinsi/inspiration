@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, BookOpen, Box, Clapperboard, Download, FileText, Home, Images, Moon, Pause, Play, Plus, Sun, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Box, Clapperboard, FileText, Images, Pause, Play, Plus, Users } from "lucide-react";
 import { api } from "@/lib/api";
-import { useTheme } from "@/lib/theme";
+import { useInViewport } from "@/lib/use-in-viewport";
 import { SiteMedia } from "./SiteMedia";
-import { GitHubLink } from "./GitHubLink";
+import { PublicHeader, PublicFooter } from "./PublicNavigation";
 import type { SiteBanner, SiteContent } from "./types";
 import type { BlogList } from "./BlogShared";
 import "./portal.css";
+
+const featureLinks = {
+  story: { label: "剧本与故事", icon: FileText, route: "scripts" },
+  canvas: { label: "自由画布", icon: Plus, route: "canvas" },
+  library: { label: "角色与素材", icon: Images, route: "assets" },
+  edit: { label: "剪辑成片", icon: Clapperboard, route: "cuts" },
+};
 
 export const defaultBanners: SiteBanner[] = [
   { id: "canvas", title: "让想法，在画布上相遇", description: "整理故事、角色与镜头，开启你的创作。", media_id: null, href: "/projects", enabled: true },
@@ -37,7 +44,6 @@ function safeHref(value: string) {
 export function PortalHome({ content: c, mediaTypes, preview = false, authenticated = false }: {
   content: SiteContent; mediaTypes: Record<string, string>; preview?: boolean; authenticated?: boolean;
 }) {
-  const { theme, toggle } = useTheme();
   const reduced = useReducedMotion();
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -46,6 +52,8 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
   const [active, setActive] = useState(0);
   const [pages, setPages] = useState(1);
   const track = useRef<HTMLDivElement>(null);
+  const hero = useRef<HTMLDivElement>(null);
+  const heroInView = useInViewport(hero);
   const banners = (c.banners ?? defaultBanners).filter(b => b.enabled);
   const bannerKey = banners.map(b => b.id).join("|");
   const articles = useQuery({ queryKey: ["blog-home"], queryFn: () => api.get<BlogList>("/blog?limit=3") });
@@ -97,15 +105,14 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
   return <div className="portal-home" onClickCapture={preview ? e => {
     if ((e.target as HTMLElement).closest("a")) e.preventDefault();
   } : undefined}>
-    <header className="portal-nav">
-      <Link className="portal-brand" to="/"><Clapperboard size={27} />{c.brand}</Link>
-      <nav aria-label="全局导航"><Link to="/" aria-current="page"><Home size={17} />首页</Link><Link to={destination()}><Images size={17} />项目</Link><Link to="/blog"><BookOpen size={17} />博客</Link><Link to="/download"><Download size={17} />下载</Link><GitHubLink /></nav>
-      <div className="portal-account"><button aria-label={theme === "dark" ? "切换浅色" : "切换深色"} onClick={toggle}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button><Link to={authenticated ? "/projects" : "/login"}>{authenticated ? "进入工作台" : "注册 / 登录"}<ArrowRight size={15} /></Link></div>
-    </header>
-    <main>
+    <PublicHeader brand={c.brand} active="home" projectUrl={destination()}
+      accountUrl={authenticated ? "/projects" : "/login"} accountLabel={authenticated ? "进入工作台" : "注册 / 登录"} mainId="portal-main" />
+    <main id="portal-main" tabIndex={-1}>
       <section className="portal-hero">
-        <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt="首页主视觉" background playing={!reduced && visible} /></div>
+        <div className="portal-hero-frame" ref={hero}>
+        <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt="首页主视觉" background playing={!reduced && visible && heroInView} /></div>
         <div className="portal-hero-copy">{c.announcement && <p className="portal-announcement">{c.announcement}</p>}<h1>{c.title}</h1><p>{c.subtitle}</p></div>
+        </div>
         <div className="portal-launch" aria-label="快速创作">
           <Link className="portal-launch-main" to={destination("canvas")}><span className="portal-canvas-art" aria-hidden="true"><i /><i /><Plus size={28} /></span><strong>新建画布</strong><span>让想法自由展开 <ArrowRight size={15} /></span></Link>
           {[{ name: "3D 预演台", route: "director", icon: Box }, { name: "创作剧本", route: "scripts", icon: FileText }, { name: "设计角色", route: "bible", icon: Users }, { name: "拆分分镜", route: "storyboard", icon: Clapperboard }].map(({ name, route, icon: Icon }) => <Link className="portal-launch-small" key={route} to={destination(route)}><span>{name}</span><Icon size={34} strokeWidth={1.1} /><ArrowRight className="portal-launch-arrow" size={16} /></Link>)}
@@ -121,10 +128,11 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
           setActive(rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 4 ? pages - 1 : Math.min(closest, pages - 1));
         }}>
           {banners.map((b, i) => {
+            const videoBanner = mediaTypes[b.media_id ?? ""]?.startsWith("video/");
             const href = safeHref(b.href);
-            const body = <><div className={`portal-banner-art portal-scene-${i % 3}`}>{b.media_id && media(b.media_id, b.title)}</div><div className="portal-banner-copy"><small>{c.brand}</small><h2>{b.title}</h2><p>{b.description}</p>{href && <ArrowRight size={20} />}</div></>;
+            const body = <><div className={`portal-banner-art portal-scene-${i % 3}`}>{b.media_id && media(b.media_id, b.title)}</div><div className="portal-banner-copy"><small>{c.brand}</small><h2>{b.title}</h2><p>{b.description}</p>{href && !videoBanner && <ArrowRight size={20} />}</div></>;
             return <article key={b.id} className="portal-banner" aria-label={`${i + 1} / ${banners.length} ${b.title}`}>
-              {href && !mediaTypes[b.media_id ?? ""]?.startsWith("video/") ? <a href={href} rel="noopener noreferrer">{body}</a> : <>{body}{href && <a className="portal-video-link" href={href}>了解更多 <ArrowRight size={14} /></a>}</>}
+              {href && !videoBanner ? <a href={href} rel="noopener noreferrer">{body}</a> : <>{body}{href && <a className="portal-video-link" href={href}>了解更多 <ArrowRight size={14} /></a>}</>}
             </article>;
           })}
         </div>
@@ -132,11 +140,11 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
       </section>}
       {c.sections.some(s => s.key === "features" && s.enabled) && <section className="portal-capabilities portal-width">
         <div className="portal-section-heading"><h2>{c.features_title}</h2><Link to={destination()}>进入创作 <ArrowRight size={16} /></Link></div>
-        <div className="portal-feature-grid">{c.features.map((f, i) => {
-          const FeatureIcon = [FileText, Plus, Images, Clapperboard][i];
-          const href = destination(({ story: "scripts", canvas: "canvas", library: "assets", edit: "cuts" })[f.key]);
+        <div className="portal-feature-grid">{c.features.map(f => {
+          const { icon: FeatureIcon, label, route } = featureLinks[f.key];
+          const href = destination(route);
           return <article key={f.key}>
-            {f.media_id ? <div className="portal-feature-cover">{media(f.media_id, f.title)}</div> : <Link to={href} className="portal-feature-cover portal-feature-symbol"><FeatureIcon size={44} strokeWidth={1} /><span>{["剧本与故事", "自由画布", "角色与素材", "剪辑成片"][i]}</span></Link>}
+            {f.media_id ? <div className="portal-feature-cover">{media(f.media_id, f.title)}</div> : <Link to={href} className="portal-feature-cover portal-feature-symbol"><FeatureIcon size={44} strokeWidth={1} /><span>{label}</span></Link>}
             <Link to={href}><h3>{f.title} <ArrowRight size={15} /></h3></Link><p>{f.description}</p>
           </article>;
         })}</div>
@@ -145,6 +153,6 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
         {articles.data?.items.length ? <div className="portal-blog-grid">{articles.data.items.map(a => <Link key={a.slug} to={`/blog/${a.slug}`}><span>{a.category}</span><h3>{a.title}</h3><p>{a.excerpt}</p><span>阅读全文 <ArrowRight size={15} /></span></Link>)}</div> : <p className="portal-journal-empty">{articles.error ? "文章暂时未能加载。" : "创作指南、产品更新与灵感笔记。"}<Link to="/blog">前往博客 <ArrowRight size={15} /></Link></p>}
       </section>
     </main>
-    <footer className="portal-footer portal-width"><Link className="portal-brand" to="/"><Clapperboard size={22} />{c.brand}</Link><p>{c.footer}</p><Link to="/blog">博客</Link><Link to="/download">客户端下载</Link><GitHubLink /><small>© {new Date().getFullYear()} {c.brand}</small></footer>
+    <PublicFooter brand={c.brand} footer={c.footer} />
   </div>;
 }

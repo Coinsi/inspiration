@@ -502,7 +502,7 @@
     margin-bottom: 16px;
   }
   .materials-heading h1 { font-size: 24px; }
-  .materials-navigation { margin-bottom: 16px; }
+  .materials-navigation { margin-bottom: 16px; column-gap: 6px; }
   .materials-total { margin: 12px 0; }
   .materials-toolbar > .search-field { min-width: 0; width: 100%; }
   .materials-toolbar > .studio-select-trigger { max-width: 112px; }

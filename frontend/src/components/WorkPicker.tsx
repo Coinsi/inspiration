@@ -1,6 +1,7 @@
 import { SelectField } from "./ui/select-field";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api, type Script } from "@/lib/api";
 import { Modal } from "./ui/modal";
@@ -81,11 +82,12 @@ export function WorkPicker({
         </label>
       )}
       <Button
-        variant="ghost"
-        size="sm"
+        variant={createOnly ? "default" : "ghost"}
+        size={createOnly ? "default" : "sm"}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
+        {createOnly && <Plus size={16} aria-hidden />}
         新建作品
       </Button>
       {chosen && !createOnly && (

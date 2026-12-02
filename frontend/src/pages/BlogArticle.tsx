@@ -23,7 +23,7 @@ export default function BlogArticle() {
   }, [query.data]);
   return (
     <BlogFrame>
-      <main className="site-contained">
+      <main id="journal-main" tabIndex={-1} className="site-contained">
         <div className="journal-breadcrumb">
           <Link to="/blog">
             <ArrowLeft size={14} />

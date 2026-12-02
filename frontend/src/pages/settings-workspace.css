@@ -1,4 +1,5 @@
 .settings-workspace {
+  container: settings / inline-size;
   max-width: 1500px;
   margin: auto;
   padding: 32px 36px 60px;
@@ -78,7 +79,7 @@
 }
 .settings-sidebar small {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 3px;
   color: hsl(var(--faint));
 }
@@ -181,6 +182,13 @@
   place-items: center;
   color: hsl(var(--faint));
 }
+.settings-project-cover:has(> svg) {
+  width: 64px;
+  height: 64px;
+  color: hsl(var(--accent));
+  background: hsl(var(--accent) / 0.08);
+}
+.settings-project-cover:has(> svg) svg { width: 28px; }
 .settings-project-cover img {
   width: 100%;
   height: 100%;
@@ -383,6 +391,8 @@
   .settings-workspace {
     padding: 20px 14px 40px;
   }
+}
+@container settings (max-width: 730px) {
   .settings-hero {
     gap: 10px;
     margin-bottom: 20px;
@@ -397,7 +407,7 @@
     font-size: 23px;
   }
   .settings-hero p {
-    font-size: 11px;
+    font-size: 13px;
   }
   .settings-project-badge {
     display: none;
@@ -445,6 +455,10 @@
     padding: 16px;
     gap: 16px;
   }
+  .settings-project-card:has(.settings-project-cover > svg) {
+    flex-direction: row;
+    align-items: center;
+  }
   .settings-project-cover {
     width: 100%;
     max-height: 180px;
@@ -485,15 +499,6 @@
   .settings-content .model-center-heading > button {
     flex-shrink: 0;
   }
-  .skill-card-grid {
-    grid-template-columns: 1fr;
-  }
-  .skill-related-links {
-    gap: 14px;
-  }
-  .skill-related-links > span {
-    width: 100%;
-  }
   .settings-connection-card {
     padding: 18px;
     gap: 12px;
@@ -504,5 +509,17 @@
   }
   .settings-save-row {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .skill-card-grid {
+    grid-template-columns: 1fr;
+  }
+  .skill-related-links {
+    gap: 14px;
+  }
+  .skill-related-links > span {
+    width: 100%;
   }
 }

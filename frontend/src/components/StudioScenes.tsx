@@ -120,19 +120,24 @@ export function StudioScenes() {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [scrolling, setScrolling] = useState(false);
+  const gallery = useRef<HTMLElement>(null);
+  const [inView, setInView] = useState(false);
   const [visible, setVisible] = useState(!document.hidden);
   const [reduced, setReduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const current = scenes[selected][lang];
-  const rotating = !paused && !hovered && !focused && !scrolling && visible && !reduced;
+  const rotating = !paused && !hovered && !focused && !scrolling && visible && inView && !reduced;
 
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const motion = () => setReduced(media.matches);
     const visibility = () => setVisible(!document.hidden);
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    if (gallery.current) observer.observe(gallery.current);
     media.addEventListener("change", motion);
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      observer.disconnect();
       media.removeEventListener("change", motion);
       document.removeEventListener("visibilitychange", visibility);
     };
@@ -161,7 +166,7 @@ export function StudioScenes() {
 
   const playbackLabel = paused ? (zh ? "继续轮播" : "Play slideshow") : (zh ? "暂停轮播" : "Pause slideshow");
   return (
-    <section className="home-hero" aria-labelledby={heading} aria-roledescription={zh ? "轮播图" : "carousel"}
+    <section ref={gallery} className="home-hero" aria-labelledby={heading} aria-roledescription={zh ? "轮播图" : "carousel"}
       onFocusCapture={e => setFocused(e.target.matches(":focus-visible"))}
       onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
       <header className="scene-heading">

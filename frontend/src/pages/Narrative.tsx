@@ -394,7 +394,7 @@ function NarrativeWorkspace() {
               返回故事
             </button>
           )}
-          <span className="writing-eyebrow">STORY / 故事</span>
+
           <h1>{novelId ? detail?.title || "阅读故事" : tr("nar.title")}</h1>
           {!novelId && <p>从一本小说开始，阅读、整理，再把故事写成剧本。</p>}
         </div>

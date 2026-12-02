@@ -4,12 +4,6 @@
   margin: auto;
   padding: 38px 40px 60px;
 }
-.writing-eyebrow {
-  display: block;
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  color: hsl(var(--muted));
-}
 .writing-library-header {
   display: flex;
   flex-wrap: wrap;

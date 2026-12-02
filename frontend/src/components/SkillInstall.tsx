@@ -41,7 +41,6 @@ export function SkillInstallCard({
       </span>
       <strong>安装技能</strong>
       <p>Markdown、ZIP 技能包或 GitHub</p>
-      <small>把现成的创作方法加入技能库</small>
     </button>
   );
 }

@@ -56,6 +56,14 @@ async function phoneInteractions(context, variant, repeat) {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "打开导航", undefined, { timeout: 3000 });
     assert.equal(await page.getByRole("button", { name: "打开导航", exact: true }).evaluate(el => el === document.activeElement), true);
     result.checks.push("navigation opens, fits, closes with Escape and restores focus");
+    await page.getByRole("button", { name: "查找功能", exact: true }).click();
+    const searchTools = page.getByRole("searchbox", { name: "查找功能", exact: true });
+    await searchTools.fill("画布");
+    await searchTools.press("Enter");
+    await page.waitForURL(`**/projects/${projectId}/canvas`);
+    await page.goBack();
+    await page.getByLabel("对话消息", { exact: true }).waitFor();
+    result.checks.push("quick navigation opens the filtered tool with Enter and Back returns to chat");
     const draft = `手机草稿 ${repeat}：从雨夜重逢开始，安排三个开场镜头。`;
     await page.getByLabel("对话消息", { exact: true }).fill(draft);
     await page.reload({ waitUntil: "networkidle" });
@@ -84,6 +92,7 @@ async function phoneInteractions(context, variant, repeat) {
     await page.getByRole("button", { name: "列表", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "列表", exact: true }).getAttribute("aria-pressed"), "true");
     await shot("assets-list");
+    await page.getByRole("button", { name: "筛选", exact: true }).click();
     await page.getByRole("button", { name: "按标签筛选", exact: true }).click();
     const filter = page.getByRole("listbox", { name: "按标签筛选", exact: true });
     await filter.waitFor();
@@ -191,7 +200,18 @@ try {
       const item = { variant: variant.name, name, errors };
       try {
         await page.goto(`${base}${name === "projects" ? path : `/projects/${projectId}${path}`}`, { waitUntil: "networkidle" });
-        await page.waitForFunction(() => document.body.innerText.length > 100);
+        await page.locator(name === "projects" ? ".home-content" : "#main-content > :not(.workspace-loading)").first().waitFor();
+        if (name === "materials") await page.getByText("晨光参考图", { exact: true }).first().waitFor();
+        if (name === "library" && variant.isMobile) {
+          const title = page.getByRole("heading", { name: "晨光参考图", exact: true });
+          await title.waitFor();
+          const bounds = await title.boundingBox();
+          item.firstTitleBottom = bounds && Math.round(bounds.y + bounds.height);
+          assert.ok(bounds && bounds.y >= 0 && item.firstTitleBottom <= variant.viewport.height, "First file name fits in the initial mobile viewport");
+          const trash = page.getByRole("navigation", { name: "素材导航" }).getByRole("link", { name: "回收站" });
+          assert.equal(await trash.getAttribute("href"), `/projects/${projectId}/materials?tab=trash`);
+          assert.equal(await page.getByRole("button", { name: "回收站", exact: true }).count(), 0);
+        }
         if (name === "director") {
           await page.getByRole("button", { name: "预演场景", exact: true }).click();
           await page.getByRole("option", { name: /窗边对话预演/ }).click();
@@ -209,7 +229,7 @@ try {
         });
         item.screenshot = `${variant.name}-${name}.png`;
         await page.screenshot({ path: resolve(out, item.screenshot), fullPage: true });
-        item.passed = !errors.length && item.metrics.document <= variant.viewport.width + 1 && item.metrics.body <= variant.viewport.width + 1 && item.metrics.textLength > 100;
+        item.passed = !errors.length && item.metrics.document <= variant.viewport.width + 1 && item.metrics.body <= variant.viewport.width + 1 && item.metrics.textLength > 0;
       } catch (e) { item.failure = e.message; item.passed = false; await page.screenshot({ path: resolve(out, `${variant.name}-${name}-failure.png`), fullPage: true }).catch(() => {}); }
       cases.push(item);
       await saveReport();

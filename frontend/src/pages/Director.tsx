@@ -28,7 +28,7 @@ import "./director.css";
 import { navigateTabs } from "@/lib/tab-navigation";
 import { api, apiUpload, getToken, type Shot } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import {
   DirectorViewport,
@@ -443,16 +443,13 @@ function Workspace({ projectId }: { projectId: string }) {
     <div className={`director-page ${focused ? "is-focused" : ""}`}>
       <header className="director-page-header">
         <div>
-          <p className="text-[9px] tracking-[.2em] text-muted-foreground">
-            DIRECTOR STUDIO
-          </p>
           <h1 className="flex items-center gap-2 text-base font-semibold">
             <Camera className="h-4 w-4" />
             导演台
           </h1>
         </div>
-        <Link to={root + "/storyboard"}>
-          <Button variant="outline">回到分镜</Button>
+        <Link className={buttonVariants({ variant: "outline" })} to={root + "/storyboard"}>
+          回到分镜
         </Link>
       </header>
       {error && (

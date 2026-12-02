@@ -64,23 +64,7 @@ export default function AdminOverview() {
       ) : !q.data ? (
         <Loading />
       ) : (
-        <>
-          <Stats
-            items={[
-              {
-                label: "注册用户",
-                value: q.data.users,
-                note: `近 7 天新增 ${q.data.new_users_7d} 人`,
-              },
-              { label: "使用中的项目", value: q.data.projects },
-              { label: "进行中的任务", value: q.data.active_tasks },
-              {
-                label: "需要关注",
-                value: q.data.attention_tasks,
-                note: "含历史失败及待处理任务",
-              },
-            ]}
-          />
+        <div className="admin-overview">
           <section className="admin-panel">
             <div className="admin-section-title">
               <div>
@@ -116,6 +100,22 @@ export default function AdminOverview() {
           <Stats
             items={[
               {
+                label: "注册用户",
+                value: q.data.users,
+                note: `近 7 天新增 ${q.data.new_users_7d} 人`,
+              },
+              { label: "使用中的项目", value: q.data.projects },
+              { label: "进行中的任务", value: q.data.active_tasks },
+              {
+                label: "需要关注",
+                value: q.data.attention_tasks,
+                note: "含历史失败及待处理任务",
+              },
+            ]}
+          />
+          <Stats
+            items={[
+              {
                 label: "近 7 天有登录记录",
                 value: q.data.active_users_7d,
                 note: "仅统计开始记录后的成功登录",
@@ -136,7 +136,7 @@ export default function AdminOverview() {
             用量沿用现有内部计量单位，不代表人民币或供应商账单。数据更新于{" "}
             {date(q.data.as_of)}。
           </Notice>
-        </>
+        </div>
       )}
     </>
   );

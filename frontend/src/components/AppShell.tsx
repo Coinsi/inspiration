@@ -27,7 +27,7 @@ import {
 } from "react-router-dom";
 import { AccountMenu } from "@/components/AccountMenu";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
-import { HeaderMenu, headerMenuItem } from "@/components/ui/header-menu";
+import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
 import { api, type Project } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
@@ -58,7 +58,7 @@ export default function AppShell() {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        if (document.querySelector('[aria-modal="true"]') && !navigatorOpen)
+        if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some(dialog => dialog.getClientRects().length) && !navigatorOpen)
           return;
         event.preventDefault();
         setNavigatorOpen((open) => !open);
@@ -141,6 +141,12 @@ export default function AppShell() {
         : destination
           ? t(destination.label)
           : "Inspiration";
+
+  useEffect(() => {
+    const previous = document.title;
+    document.title = [pageTitle, project?.name, "Inspiration"].filter(Boolean).join(" · ");
+    return () => { document.title = previous; };
+  }, [pageTitle, project?.name]);
 
   const iconBtn =
     "h-11 w-11 md:h-8 md:w-8 rounded-md hover:bg-elevated flex items-center justify-center text-muted-foreground shrink-0 transition-colors";
@@ -259,7 +265,7 @@ export default function AppShell() {
               <span className="flex-1 text-left">
                 {lang === "zh" ? "导航" : "Quick navigation"}
               </span>
-              <kbd className="text-[10px] text-faint">⌘ / Ctrl K</kbd>
+              <kbd className="studio-shortcut hidden md:inline-flex">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
             </>
           )}
         </button>
@@ -288,12 +294,12 @@ export default function AppShell() {
                     title={lang === "zh" ? stage.zh : stage.en}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "flex flex-1 min-w-0 rounded-xl transition-colors",
+                      "studio-stage-link flex flex-1 min-w-0 rounded-xl transition-colors",
                       compact
                         ? "flex-col items-center justify-center gap-1 py-2 text-[10px]"
                         : "items-center gap-3 px-3 py-2.5 text-sm",
                       active
-                        ? "bg-elevated text-foreground font-medium"
+                        ? "is-current text-foreground font-medium"
                         : "text-muted-foreground hover:bg-elevated",
                     )}
                   >
@@ -302,12 +308,12 @@ export default function AppShell() {
                   </NavLink>
                   {!compact && (stage.items.length > 1 || (stage.id === "home" && active)) && (
                     <button
-                      aria-label={`${lang === "zh" ? "展开" : "Expand"}${lang === "zh" ? stage.zh : stage.en}`}
+                      aria-label={lang === "zh" ? `${expanded ? "收起" : "展开"}${stage.zh}` : `${expanded ? "Collapse" : "Expand"} ${stage.en}`}
                       aria-expanded={expanded}
                       onClick={() =>
                         setExpandedStage(expanded ? null : stage.id)
                       }
-                      className="p-2 rounded-lg hover:bg-elevated"
+                      className="studio-stage-toggle p-2 rounded-lg hover:bg-elevated"
                     >
                       <ChevronRight
                         size={13}
@@ -353,7 +359,7 @@ export default function AppShell() {
         </nav>
       </aside>
 
-      <div ref={workspaceRef} className="flex min-w-0 flex-1 flex-col">
+      <div ref={workspaceRef} className="studio-shell-content flex min-w-0 flex-1 flex-col">
         <header className="workspace-header flex min-h-16 shrink-0 items-center gap-1.5 sm:gap-3 bg-bg px-3 md:px-8">
           <button
             className={cn(iconBtn, "md:hidden")}
@@ -420,26 +426,21 @@ export default function AppShell() {
             ].map(([to, label, Icon]) => {
               const MenuIcon = Icon as typeof Settings2;
               return (
-                <NavLink
-                  role="menuitem"
-                  className={headerMenuItem}
-                  key={to as string}
-                  to={`/projects/${projectId}/${to}`}
-                >
-                  <MenuIcon size={16} />
-                  {label as string}
-                </NavLink>
+                <HeaderMenuItem key={to as string}>
+                  <NavLink to={`/projects/${projectId}/${to}`}>
+                    <MenuIcon size={16} />
+                    {label as string}
+                  </NavLink>
+                </HeaderMenuItem>
               );
             })}
             <div className="border-t mt-1 pt-1">
-              <NavLink
-                role="menuitem"
-                className={headerMenuItem}
-                to="/projects"
-              >
-                <Folder size={16} />
-                {lang === "zh" ? "切换项目" : "Switch project"}
-              </NavLink>
+              <HeaderMenuItem>
+                <NavLink to="/projects">
+                  <Folder size={16} />
+                  {lang === "zh" ? "切换项目" : "Switch project"}
+                </NavLink>
+              </HeaderMenuItem>
             </div>
           </HeaderMenu>
           <ChevronRight className="hidden sm:block h-3 w-3 shrink-0 text-faint" />

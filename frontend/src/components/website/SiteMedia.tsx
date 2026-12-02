@@ -80,11 +80,11 @@ export function SiteMedia({
       muted={background}
       loop={background}
       playsInline
-      preload="metadata"
+      preload={background && poster && !playing ? "none" : "metadata"}
       aria-label={alt}
       onError={() => setError(true)}
     />
   ) : (
-    <img src={source} alt={alt} loading="lazy" onError={() => setError(true)} />
+    <img src={source} alt={alt} loading={background ? "eager" : "lazy"} onError={() => setError(true)} />
   );
 }

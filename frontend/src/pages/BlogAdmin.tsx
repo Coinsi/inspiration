@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { api, apiUpload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useConfirm } from "@/components/ui/confirm";
 import { ArticleBody } from "@/components/website/ArticleBody";
@@ -27,6 +27,7 @@ import {
 import type { SiteAsset } from "@/components/website/types";
 import "./website-admin.css";
 import "./blog-admin.css";
+import { Heading } from "./admin/shared";
 import { useAdminUnsaved } from "./admin/navigation";
 
 interface Post {
@@ -119,17 +120,12 @@ function PostList() {
     <div className="website-admin">
       <AdminHeader />
       <main className="blog-admin-list">
-        <header className="blog-admin-heading">
-          <div>
-            <p className="site-eyebrow">JOURNAL / EDITORIAL DESK</p>
-            <h1>把值得分享的，写下来。</h1>
-            <p>教程、产品进展和创作中的思考，在这里成为下一篇文章。</p>
-          </div>
-          <Link to="/admin/blog/new" className="site-button">
+        <Heading title="博客文章" description="撰写文章、预览草稿，并管理官网博客的发布状态。">
+          <Link to="/admin/blog/new" className={buttonVariants()}>
             <Plus size={16} />
             写新文章
           </Link>
-        </header>
+        </Heading>
         <div className="blog-admin-filters">
           <button
             aria-pressed={!archived}
@@ -149,7 +145,7 @@ function PostList() {
           >
             已归档
           </button>
-          <span>{list.data?.total || 0} 篇</span>
+          {list.data && <span>{list.data.total} 篇</span>}
         </div>
         {error && <p role="alert">{error}</p>}
         {list.isLoading ? (
@@ -434,7 +430,7 @@ function Editor({ id }: { id: string }) {
       </AdminHeader>
       <div className="website-admin-bar">
         <div>
-          <span className="website-state">
+          <span className={dirty ? "website-state dirty" : "website-state"} role="status">
             {dirty
               ? "有未保存的修改"
               : post?.published
@@ -492,8 +488,8 @@ function Editor({ id }: { id: string }) {
       ) : (
         <main className="blog-editor-layout">
           <section className="blog-editor-paper">
-            <div className="blog-editor-label">JOURNAL / DRAFT</div>
-            <label className="sr-only" htmlFor="article-title">
+            <h1 className="sr-only">{post ? "编辑博客文章" : "撰写博客文章"}</h1>
+            <label className="blog-editor-label" htmlFor="article-title">
               文章标题
             </label>
             <textarea

@@ -11,7 +11,7 @@ import {
   useLibraryVersion,
 } from "@/components/LibraryVersionPicker";
 import { useAuth } from "@/lib/auth";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { MediaSegmentPlayer } from "@/components/MediaSegmentPlayer";
 import { useConfirm } from "@/components/ui/confirm";
 type Cue = { id: string; start_ms: number; end_ms: number; text: string };
@@ -96,9 +96,6 @@ function Workspace({ projectId }: { projectId: string }) {
     <div className="studio-page space-y-5">
       <header className="flex flex-wrap justify-between gap-3">
         <div>
-          <p className="mb-2 text-[10px] tracking-[.2em] text-primary">
-            TRANSCRIPT STUDIO
-          </p>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <Captions className="h-6 w-6" />
             转写与字幕
@@ -107,8 +104,8 @@ function Workspace({ projectId }: { projectId: string }) {
             把原片声音整理成字幕草稿，核对文字和时间后，用于台词检索或导出剪辑。
           </p>
         </div>
-        <Link to={root + "/library"}>
-          <Button variant="outline">返回视频素材</Button>
+        <Link className={buttonVariants({ variant: "outline" })} to={root + "/library"}>
+          返回视频素材
         </Link>
       </header>
       {error && (
@@ -263,7 +260,7 @@ function Workspace({ projectId }: { projectId: string }) {
             value={run.data.completed}
           />
           {run.data.error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-danger">
               {run.data.error}
             </p>
           )}
@@ -484,7 +481,7 @@ function Editor({
         </Button>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -494,12 +491,12 @@ function Editor({
         </p>
       )}
       {invalid && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-danger">
           请检查空字幕、结束早于开始或超出原片的时间。
         </p>
       )}
       {run.revision !== revision && (
-        <p className="text-xs text-destructive">
+        <p className="text-xs text-danger">
           服务端已有新版本，当前草稿仍保留；请核对后重新载入。
         </p>
       )}

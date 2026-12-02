@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LOGIN_APPEARANCE } from "@/lib/login-appearance";
 import { useI18n } from "@/lib/i18n";
+import { useInViewport } from "@/lib/use-in-viewport";
 
 export function LoginBackground() {
   const { lang } = useI18n(),
@@ -11,6 +12,17 @@ export function LoginBackground() {
   const [poster, setPoster] = useState<"loading" | "ready" | "failed">("loading");
   const [playback, setPlayback] = useState<"waiting" | "playing" | "failed">("waiting");
   const [startVideo, setStartVideo] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const visible = useInViewport(container);
+  const [pageActive, setPageActive] = useState(!document.hidden);
+  const saveData = (navigator as Navigator & { connection?: { saveData: boolean } }).connection?.saveData;
+  const shouldPlay = visible && pageActive && !saveData && !reducedMotion;
+  useEffect(() => {
+    const update = () => setPageActive(!document.hidden);
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const changed = () => {
@@ -21,16 +33,21 @@ export function LoginBackground() {
     return () => preference.removeEventListener("change", changed);
   }, []);
   useEffect(() => {
-    if (reducedMotion || poster === "loading") return;
+    if (!shouldPlay || startVideo || poster === "loading") return;
     // Paint the small cover and login form before starting the decorative video.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => setStartVideo(true));
     });
     return () => cancelAnimationFrame(frame);
-  }, [poster, reducedMotion]);
-  const showVideo = startVideo && !reducedMotion;
+  }, [poster, shouldPlay, startVideo]);
+  const showVideo = startVideo && !reducedMotion && !saveData;
+  useEffect(() => {
+    if (!video.current || !showVideo) return;
+    if (shouldPlay) void video.current.play().catch(() => {});
+    else video.current.pause();
+  }, [showVideo, shouldPlay]);
   return (
-    <>
+    <div ref={container} className="absolute inset-0 overflow-hidden">
       {poster !== "failed" && (
         <img
           className="login-video-poster"
@@ -46,7 +63,7 @@ export function LoginBackground() {
           className="login-background-video"
           style={{ opacity: playback === "playing" ? 1 : 0 }}
           src={LOGIN_APPEARANCE.videoUrl}
-          autoPlay
+          ref={video}
           muted
           loop
           playsInline
@@ -63,6 +80,6 @@ export function LoginBackground() {
             : "Video unavailable. Showing the cover."}
         </span>
       )}
-    </>
+    </div>
   );
 }

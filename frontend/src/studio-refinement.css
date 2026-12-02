@@ -1,7 +1,7 @@
 /* Approved round-07 workspace proportions. Shared tokens live in index.css. */
 .studio-shell { padding: 8px 8px 8px 0; background: hsl(var(--surface)); }
 .studio-shell .studio-sidebar { margin: 0; border-radius: 0; }
-.studio-shell > div.flex { border-radius: 14px; overflow: hidden; background: hsl(var(--bg)); }
+.studio-shell-content { border-radius: 14px; overflow: hidden; background: hsl(var(--bg)); }
 .studio-sidebar-header { display: flex; align-items: center; gap: 10px; height: 72px; flex-shrink: 0; padding: 0 16px 0 26px; }
 .studio-sidebar-toggle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 36px; width: 36px; height: 36px; padding: 0; border-radius: 9px; color: hsl(var(--muted)); transition: background 160ms, color 160ms; }
 .studio-sidebar-toggle:hover { background: hsl(var(--elevated)); color: hsl(var(--fg)); }
@@ -9,11 +9,18 @@
 .studio-sidebar-brand .studio-brand-mark { width: 28px; height: 28px; flex-shrink: 0; }
 .studio-shell .studio-brand-mark, .studio-home .studio-brand-mark { background: transparent; color: hsl(var(--fg)); box-shadow: none; border: 0; }
 .studio-shell .studio-brand-mark svg, .studio-home .studio-brand-mark svg { width: 27px; height: 27px; }
-.studio-sidebar nav > div > div > a { font-size: 16px; font-weight: 400; border-radius: 9px; }
-.studio-sidebar nav > div > div > a.flex-col { font-size: 12px; }
-.studio-sidebar nav > div > div > a > svg { width: 21px; height: 21px; }
-.studio-sidebar nav > div > div > button { transition: background 160ms; }
-.studio-sidebar nav > div > div > button svg { transition: transform 160ms; }
+.studio-stage-link { font-size: 16px; font-weight: 400; border-radius: 9px; }
+.studio-stage-link.flex-col { font-size: 12px; }
+.studio-stage-link > svg { width: 21px; height: 21px; }
+.studio-stage-toggle { transition: background 160ms; }
+.studio-stage-toggle svg { transition: transform 160ms; }
+.studio-stage-link.is-current {
+  background: hsl(var(--accent) / .13);
+  color: hsl(var(--fg));
+  font-weight: 550;
+}
+.studio-stage-link.is-current > svg { color: hsl(var(--accent)); }
+.studio-shortcut { align-items: center; border: 1px solid hsl(var(--border-strong) / .6); border-radius: 4px; padding: 0 4px; color: hsl(var(--muted)); font-size: 11px; line-height: 1.5; }
 .shell-conversations { margin: 6px 8px 12px 26px; padding-left: 12px; border-left: 1px solid hsl(var(--border)); }
 .shell-conversation-list { display: flex; flex-direction: column; gap: 2px; }
 .shell-conversation-list > button { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; text-align: left; font-size: 13px; color: hsl(var(--muted)); border-radius: 7px; transition: background 160ms, color 160ms; }
@@ -33,13 +40,11 @@
   .workspace-header { padding-top: env(safe-area-inset-top); }
   .workspace-header button[aria-haspopup="menu"] { min-height: 44px; }
   .studio-shell .app-main { overscroll-behavior-y: contain; padding-bottom: env(safe-area-inset-bottom); }
-  .studio-shell > div.flex, .home-main { border-radius: 0; }
-  .home-project-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-  .home-project-filters { display: contents; }
-  .home-project-toolbar > h2 { grid-row: 1; grid-column: 1; }
-  .home-project-trash { grid-row: 1; grid-column: 2; justify-self: end; }
-  .home-project-search { grid-row: 2; grid-column: 1; min-width: 0; }
-  .home-project-sort { grid-row: 2; grid-column: 2; }
+  .studio-shell-content, .home-main { border-radius: 0; }
+  .home-project-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .home-project-search { min-width: 0; }
+  .home-project-trash { min-width: 44px; padding-inline: 8px; }
+
   .studio-shell .studio-sidebar {
     background: hsl(var(--surface));
     width: min(300px, calc(100vw - 48px));
@@ -58,9 +63,9 @@
   .creative-project { max-width: none; min-width: 0; flex-basis: 100%; order: 1; }
   .creative-project .studio-select-trigger { max-width: none; }
 }
-@keyframes studio-drawer-enter { from { transform: translateX(-20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes studio-drawer-enter { from { transform: translateX(-24px); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) {
-  .shell-conversation-list > button, .studio-sidebar-toggle, .studio-sidebar nav > div > div > button svg { transition: none; }
+  .shell-conversation-list > button, .studio-sidebar-toggle, .studio-stage-toggle svg { transition: none; }
   .studio-shell .studio-sidebar { animation: none; }
 }
 .workspace-loading { padding: clamp(24px, 4vw, 48px); width: 100%; }

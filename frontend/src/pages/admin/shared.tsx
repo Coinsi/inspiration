@@ -168,7 +168,8 @@ export function useFilters() {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
-    if (key !== "offset") next.delete("offset");
+    // Opening a record leaves the list and its current page in place.
+    if (!["offset", "user", "detail"].includes(key)) next.delete("offset");
     setParams(next);
   };
   return { params, set, offset };

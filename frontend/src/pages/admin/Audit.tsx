@@ -77,7 +77,7 @@ export default function AdminAudit() {
         <section className="admin-panel">
           {q.data.items.length ? (
             <div className="admin-table-scroll">
-              <table>
+              <table className="admin-resource-table" role="table" aria-label="平台操作记录">
                 <thead>
                   <tr>
                     <th>操作</th>
@@ -94,6 +94,7 @@ export default function AdminAudit() {
                         <strong>{actions[r.action] || r.action}</strong>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">操作者</span>
                         {r.user_id ? (
                           <Link to={`/admin/users?user=${r.user_id}`}>
                             {r.user_name}
@@ -103,6 +104,7 @@ export default function AdminAudit() {
                         )}
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">对象</span>
                         {r.target_name ||
                           {
                             user: "用户账号",
@@ -118,8 +120,14 @@ export default function AdminAudit() {
                           <small>{r.target_id || r.id}</small>
                         </details>
                       </td>
-                      <td>{date(r.created_at)}</td>
-                      <td>{r.reason || "—"}</td>
+                      <td>
+                        <span className="admin-resource-label" aria-hidden="true">时间</span>
+                        {date(r.created_at)}
+                      </td>
+                      <td>
+                        <span className="admin-resource-label" aria-hidden="true">原因</span>
+                        {r.reason || "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

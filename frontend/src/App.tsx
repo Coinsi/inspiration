@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, useLayoutEffect, useRef } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 const AppShell = lazy(() => import("@/components/AppShell"));
 import { useAuth } from "@/lib/auth";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
@@ -67,6 +67,17 @@ function Protected() {
 
 export default function App() {
   useMobileViewport();
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
+  const previousPath = useRef(pathname);
+  useLayoutEffect(() => {
+    const changed = pathname !== previousPath.current;
+    previousPath.current = pathname;
+    if (!changed || navigationType === "POP" || hash) return;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    // Electron scrolls the web root below its native title bar.
+    document.getElementById("root")?.scrollTo({ top: 0, behavior: "instant" });
+  }, [pathname, hash, navigationType]);
   return (
     <Suspense fallback={<WorkspaceLoading />}>
       <Routes>

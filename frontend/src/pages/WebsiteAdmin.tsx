@@ -12,6 +12,7 @@ import {
   LayoutTemplate,
   Loader2,
   Plus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Upload,
@@ -271,7 +272,7 @@ function Editor() {
       </header>
       <div className="website-admin-bar">
         <div>
-          <span className={dirty ? "website-state dirty" : "website-state"}>
+          <span role="status" className={dirty ? "website-state dirty" : "website-state"}>
             <i />
             {dirty ? "有未保存的修改" : "草稿已保存"}
           </span>
@@ -279,6 +280,9 @@ function Editor() {
             线上版本 {state.published_revision || "初始内容"} · 草稿版本{" "}
             {state.version}
           </small>
+          <Button variant="ghost" disabled={busy} onClick={() => void reload()} aria-label="载入最新草稿" title="载入最新草稿">
+            <RefreshCw size={15} />
+          </Button>
         </div>
         <div>
           <Button
@@ -387,9 +391,6 @@ function Editor() {
             <div className="website-admin-help">
               <strong>先编辑，再发布。</strong>
               <p>保存草稿不会影响官网。预览确认后，再发布给所有访客。</p>
-              <button onClick={() => void reload()} disabled={busy}>
-                载入最新草稿
-              </button>
             </div>
           </aside>
           <main>

@@ -130,7 +130,7 @@ export default function AdminTasks() {
         <section className="admin-panel">
           {q.data.items.length ? (
             <div className="admin-table-scroll">
-              <table>
+              <table className="admin-resource-table" role="table" aria-label="平台任务">
                 <thead>
                   <tr>
                     <th>任务</th>
@@ -151,12 +151,15 @@ export default function AdminTasks() {
                         <small>{date(t.created_at)}</small>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">状态</span>
                         <Badge value={t.status} />
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">所属项目</span>
                         <span title={t.project_id}>{t.project_name}</span>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">发起用户</span>
                         {t.user_id ? (
                           <Link
                             className="admin-text-link"
@@ -168,8 +171,11 @@ export default function AdminTasks() {
                           "未记录"
                         )}
                       </td>
-                      <td>{date(t.updated_at)}</td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">最近更新</span>
+                        {date(t.updated_at)}
+                      </td>
+                      <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => set("detail", `${t.kind}:${t.id}`)}

@@ -6,11 +6,16 @@
   display: flex;
   align-items: center;
   gap: 24px;
+  overflow-x: auto;
+  scrollbar-width: thin;
   border-bottom: 1px solid hsl(var(--border));
   margin-bottom: 26px;
 }
 .model-settings-nav > button {
-  padding: 0 0 13px;
+  flex: none;
+  padding: 8px 2px 11px;
+  min-height: 44px;
+  white-space: nowrap;
   border-bottom: 2px solid transparent;
   font-size: 13px;
   color: hsl(var(--muted));

@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import { PortalHome } from "@/components/website/PortalHome";
 import type { SiteContent } from "@/components/website/types";
@@ -25,26 +27,19 @@ export default function Landing() {
       document.title = title;
     };
   }, [site.data]);
-  if (site.isLoading)
+  if (!site.data)
     return (
-      <div
-        className="site-root"
-        style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}
-      >
-        Inspiration · 正在准备创作现场…
-      </div>
-    );
-  if (site.error || !site.data)
-    return (
-      <div
-        className="site-root"
-        style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}
-      >
-        <div role="alert">
-          <p>官网内容暂时未能加载。</p>
-          <button onClick={() => void site.refetch()}>重新加载</button>
-        </div>
-      </div>
+      <main className="portal-status">
+        {site.isLoading ? <p role="status">正在加载官网…</p> : <>
+          <h1 role="alert">官网内容暂时无法加载</h1>
+          <div>
+            <Button disabled={site.isFetching} onClick={() => void site.refetch()}>
+              {site.isFetching ? "正在重试…" : "重新加载"}
+            </Button>
+            <Link to={me ? "/projects" : "/login"}>进入工作台</Link>
+          </div>
+        </>}
+      </main>
     );
   return (
     <PortalHome

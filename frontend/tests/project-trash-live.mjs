@@ -44,7 +44,8 @@ try {
   await page.getByLabel("搜索项目", { exact: true }).fill(p.name);
   const card = page.locator(`[data-project-id="${p.id}"]`);
   await card.scrollIntoViewIfNeeded();
-  await card.getByRole("button", { name: /删除项目/ }).click();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
   const confirmation = page.getByRole("alertdialog");
   await confirmation.waitFor();
   await page.screenshot({
@@ -71,12 +72,14 @@ try {
       json: { error: { message: "验收：响应中断，请重试" } },
     });
   });
-  await card.getByRole("button", { name: /删除项目/ }).click();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
   await confirmation
     .getByRole("button", { name: "移入回收站", exact: true })
     .click();
-  await page.getByText(/验收：响应中断，请重试/).waitFor();
-  await card.getByRole("button", { name: /删除项目/ }).click();
+  await page.getByText("验收：响应中断，请重试", { exact: true }).waitFor();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "删除项目", exact: true }).click();
   await confirmation
     .getByRole("button", { name: "移入回收站", exact: true })
     .click();
@@ -91,15 +94,9 @@ try {
   await page.reload();
   await page.getByLabel("搜索项目", { exact: true }).fill(p.name);
   await page.getByText("没有匹配的项目", { exact: true }).waitFor();
-  assert.equal(
-    await page
-      .getByLabel("创作所在项目", { exact: true })
-      .locator(`option[value="${p.id}"]`)
-      .count(),
-    0,
-  );
+  assert.equal(await page.getByRole("link", { name: p.name, exact: true }).count(), 0);
   checks.push(
-    "Deletion persists after reload, removes creation choices and blocks the old project URL; retry is idempotent",
+    "Deletion persists after reload, removes project links and blocks the old project URL; retry is idempotent",
   );
   await page.getByRole("button", { name: "回收站", exact: true }).click();
   const trash = page.getByRole("dialog", { name: "项目回收站", exact: true }),

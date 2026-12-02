@@ -1,6 +1,7 @@
 import { useDialogFocus } from "./useDialogFocus";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
+import { useI18n } from "@/lib/i18n";
 import { createPortal } from "react-dom";
 
 export function Modal({
@@ -20,7 +21,9 @@ export function Modal({
   keepMounted?: boolean;
   bodyClassName?: string;
 }) {
+  const zh = useI18n().lang === "zh";
   const [big, setBig] = useState(false);
+  const sizeLabel = big ? (zh ? "还原" : "Restore size") : (zh ? "最大化" : "Maximize");
   const titleId = useId();
   const dialogRef = useDialogFocus(open, onClose);
   if (!open && !keepMounted) return null;
@@ -29,14 +32,13 @@ export function Modal({
       hidden={!open}
       className={`studio-modal-layer fixed inset-0 z-[100] flex items-start justify-center p-4 sm:p-8 ${!open ? "!hidden" : ""}`}
     >
-      {/* 不透明底:完全遮住背景,随主题变色 */}
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        aria-label={title ? undefined : "Dialog"}
+        aria-label={title ? undefined : (zh ? "对话框" : "Dialog")}
         tabIndex={-1}
         className="studio-modal-panel relative z-10 flex flex-col rounded-xl border border-border bg-card shadow-2xl w-full"
         style={{
@@ -52,8 +54,8 @@ export function Modal({
             <button
               onClick={() => setBig((b) => !b)}
               className="h-8 w-8 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground"
-              title={big ? "还原" : "最大化"}
-              aria-label={big ? "还原" : "最大化"}
+              title={sizeLabel}
+              aria-label={sizeLabel}
             >
               {big ? (
                 <Minimize2 className="h-4 w-4" />
@@ -64,8 +66,8 @@ export function Modal({
             <button
               onClick={onClose}
               className="h-8 w-8 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground"
-              title="关闭"
-              aria-label="关闭"
+              title={zh ? "关闭" : "Close"}
+              aria-label={zh ? "关闭" : "Close"}
             >
               <X className="h-4 w-4" />
             </button>

@@ -1,5 +1,5 @@
-import { useState, type MouseEvent } from "react";
-import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
   ArrowUpRight,
@@ -35,6 +35,18 @@ export default function AdminShell() {
   const [dirty, setDirty] = useState(false);
   const confirm = useConfirm(),
     navigate = useNavigate();
+  const navRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const navRect = nav.getBoundingClientRect();
+    const linkRect = active.getBoundingClientRect();
+    if (linkRect.left < navRect.left || linkRect.right > navRect.right) {
+      nav.scrollLeft += linkRect.left - navRect.left - (nav.clientWidth - linkRect.width) / 2;
+    }
+  }, [pathname, me?.user.is_platform_admin]);
   const guard = async (e: MouseEvent) => {
     const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
     if (
@@ -76,6 +88,7 @@ export default function AdminShell() {
     );
   return (
     <AdminUnsavedContext.Provider value={setDirty}>
+      <a className="skip-link" href="#admin-content">跳至管理内容</a>
       <div className="admin-shell" onClickCapture={(e) => void guard(e)}>
         <aside className="admin-sidebar">
           <Link to="/admin" className="admin-brand">
@@ -84,7 +97,7 @@ export default function AdminShell() {
               Inspiration<small>管理后台</small>
             </span>
           </Link>
-          <nav aria-label="管理后台导航">
+          <nav ref={navRef} aria-label="管理后台导航">
             {entries.map(([path, label, Icon], i) => (
               <div key={path}>
                 {(i === 0 || i === 5 || i === 7) && (
@@ -112,7 +125,6 @@ export default function AdminShell() {
             <span className="admin-role">
               {me.user.platform_role === "admin" ? "平台管理员" : "超级管理员"}
             </span>
-            <p>平台管理与创作空间独立</p>
           </div>
         </aside>
         <div className="admin-workspace">
@@ -128,7 +140,7 @@ export default function AdminShell() {
               <AccountMenu />
             </div>
           </header>
-          <div className="admin-content">
+          <div className="admin-content" id="admin-content" role="region" aria-label="管理内容" tabIndex={-1}>
             <Outlet />
           </div>
         </div>

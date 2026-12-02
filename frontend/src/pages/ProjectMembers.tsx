@@ -288,12 +288,11 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
     <div className="members-page">
       <header className="members-heading">
         <div>
-          <p className="members-eyebrow">PROJECT COLLABORATION</p>
-          <h1>{zh ? "一起，把故事做出来" : "Create together"}</h1>
+          <h1>{zh ? "项目成员" : "Project members"}</h1>
           <p>
             {zh
-              ? "管理项目成员，让每个人清楚自己的工作范围。"
-              : "Bring people into your project with clear responsibilities."}
+              ? "查看项目成员、角色与协作权限。"
+              : "View project members, roles and permissions."}
           </p>
         </div>
         {canManage && (
@@ -342,7 +341,7 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
       )}
       <section className="members-panel">
         <div className="members-toolbar">
-          <h2>{zh ? "项目成员" : "Project members"}</h2>
+          <h2>{zh ? "成员名单" : "Member directory"}</h2>
           <form
             className="members-search"
             onSubmit={(e) => {

@@ -1,11 +1,11 @@
-import { Languages, LogOut, UserRound, ChevronDown, Coins } from "lucide-react";
+import { Languages, LogOut, UserRound, ChevronDown, Coins, Globe2, ShieldCheck } from "lucide-react";
 import { Link, useMatch, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { isGeneratedUsername } from "@/lib/username";
 import { Avatar } from "@/components/ui/avatar";
 import { AccountSettings } from "@/components/AccountSettings";
-import { HeaderMenu, headerMenuItem } from "@/components/ui/header-menu";
+import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
 
 export function AccountMenu() {
   const { me, logout, logoutError } = useAuth(),
@@ -26,7 +26,7 @@ export function AccountMenu() {
   return (
     <>
       {logoutError && (
-        <p role="alert" className="text-xs text-destructive max-w-64">
+        <p role="alert" className="text-xs text-danger max-w-64">
           {logoutError}
         </p>
       )}
@@ -52,41 +52,45 @@ export function AccountMenu() {
             <p className="truncate mt-1 text-xs text-muted-foreground">@{username}</p>
           )}
         </div>
-        <button
-          role="menuitem"
-          className={headerMenuItem}
-          onClick={() => show("profile")}
-        >
-          <UserRound size={16} />
-          {zh ? "个人设置" : "Personal settings"}
-        </button>
-        <button
-          role="menuitem"
-          className={headerMenuItem}
-          onClick={() => show("preferences")}
-        >
-          <Languages size={16} />
-          {zh ? "外观与语言" : "Appearance & language"}
-        </button>
-        <Link role="menuitem" className={headerMenuItem} to={`/billing?${billingSearch}`}>
-          <Coins size={16} />
-          {zh ? "积分与账单" : "Points & billing"}
-        </Link>
-        {me?.user.is_platform_admin && (
-          <Link role="menuitem" className={headerMenuItem} to="/admin">
+        <HeaderMenuItem>
+          <button onClick={() => show("profile")}>
             <UserRound size={16} />
-            {zh ? "平台管理" : "Platform admin"}
-          </Link>
-        )}
-        <Link role="menuitem" className={headerMenuItem} to="/">
-          <UserRound size={16} />
-          {zh ? "产品官网" : "Website"}
-        </Link>
-        <div className="border-t mt-1 pt-1">
-          <button role="menuitem" className={headerMenuItem} onClick={logout}>
-            <LogOut size={16} />
-            {zh ? "退出登录" : "Sign out"}
+            {zh ? "个人设置" : "Personal settings"}
           </button>
+        </HeaderMenuItem>
+        <HeaderMenuItem>
+          <button onClick={() => show("preferences")}>
+            <Languages size={16} />
+            {zh ? "外观与语言" : "Appearance & language"}
+          </button>
+        </HeaderMenuItem>
+        <HeaderMenuItem>
+          <Link to={`/billing?${billingSearch}`}>
+            <Coins size={16} />
+            {zh ? "积分与账单" : "Points & billing"}
+          </Link>
+        </HeaderMenuItem>
+        {me?.user.is_platform_admin && (
+          <HeaderMenuItem>
+            <Link to="/admin">
+              <ShieldCheck size={16} />
+              {zh ? "平台管理" : "Platform admin"}
+            </Link>
+          </HeaderMenuItem>
+        )}
+        <HeaderMenuItem>
+          <Link to="/">
+            <Globe2 size={16} />
+            {zh ? "产品官网" : "Website"}
+          </Link>
+        </HeaderMenuItem>
+        <div className="border-t mt-1 pt-1">
+          <HeaderMenuItem>
+            <button onClick={logout}>
+              <LogOut size={16} />
+              {zh ? "退出登录" : "Sign out"}
+            </button>
+          </HeaderMenuItem>
         </div>
       </HeaderMenu>
       <AccountSettings

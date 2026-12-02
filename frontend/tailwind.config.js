@@ -23,7 +23,7 @@ export default {
         accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-fg))" },
         success: "hsl(var(--success))",
         warning: "hsl(var(--warning))",
-        danger: "hsl(var(--danger))",
+        danger: { DEFAULT: "hsl(var(--danger))", foreground: "hsl(var(--danger-fg))" },
         info: "hsl(var(--info))",
         ring: "hsl(var(--ring))",
       },

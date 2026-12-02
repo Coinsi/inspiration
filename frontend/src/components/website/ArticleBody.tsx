@@ -50,20 +50,15 @@ export function ArticleBody({
           <BlogCover article={article} preview={preview} />
         </div>
       )}
-      <div className="journal-reading-layout">
-        <aside className="journal-toc">
+      <div className="journal-reading-layout" data-with-toc={headings.length > 0}>
+        {headings.length > 0 && <nav className="journal-toc" aria-label="本文目录">
           <p>本文目录</p>
-          {headings.length ? (
-            headings.map((h) => (
+          {headings.map((h) => (
               <a key={h.id} href={`#${h.id}`}>
                 {h.text}
               </a>
-            ))
-          ) : (
-            <span>从这里，开始阅读。</span>
-          )}
-          <span className="journal-toc-end">READ. THINK. CREATE.</span>
-        </aside>
+            ))}
+        </nav>}
         <div className="journal-prose">
           <Markdown
             remarkPlugins={[remarkGfm]}

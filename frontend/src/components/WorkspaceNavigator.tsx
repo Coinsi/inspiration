@@ -26,7 +26,7 @@ export function WorkspaceNavigator({
   );
   return (
     <div
-      className="studio-modal-layer fixed inset-0 z-[100] flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-sm"
+      className="studio-modal-layer fixed inset-0 z-[100] flex items-start justify-center bg-black/50 px-4 pt-[12vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -65,7 +65,10 @@ export function WorkspaceNavigator({
                 : "Find assets, storyboard, editing, settings…"
             }
             onKeyDown={(e) => {
-              if (e.key === "ArrowDown") {
+              if (e.key === "Enter" && results.length) {
+                e.preventDefault();
+                ref.current?.querySelector<HTMLAnchorElement>("[data-destination]")?.click();
+              } else if (e.key === "ArrowDown") {
                 e.preventDefault();
                 ref.current
                   ?.querySelector<HTMLAnchorElement>("[data-destination]")
@@ -118,7 +121,7 @@ export function WorkspaceNavigator({
             </p>
           )}
         </div>
-        <p className="border-t px-4 py-3 text-xs text-faint">
+        <p className="hidden border-t px-4 py-3 text-xs text-muted-foreground md:block">
           {zh
             ? "↑ ↓ 选择 · Enter 打开 · 输入时 Esc 清空，再按关闭"
             : "↑ ↓ select · Enter open · Esc clears the search, then closes"}

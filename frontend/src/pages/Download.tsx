@@ -1,12 +1,11 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, BookOpen, Clapperboard, Download as DownloadIcon, Home, Images, Laptop, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Download as DownloadIcon, Laptop, Monitor, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { useTheme } from "@/lib/theme";
 import { DESKTOP_RELEASES_URL, getDesktopRelease, type DesktopRelease } from "@/lib/desktop-releases";
-import { GitHubLink } from "@/components/website/GitHubLink";
+import { PublicHeader, PublicFooter } from "@/components/website/PublicNavigation";
 import "@/components/website/portal.css";
 import "@/components/website/download.css";
 
@@ -22,7 +21,6 @@ function fileSize(bytes: number) {
 
 export default function Download() {
   const { me } = useAuth();
-  const { theme, toggle } = useTheme();
   const website = useQuery({
     queryKey: ["public-website"],
     queryFn: () => api.get<{ content: { brand: string; footer: string } }>("/website"),
@@ -45,21 +43,8 @@ export default function Download() {
   }, [brand]);
 
   return <div className="portal-home download-page">
-    <a className="download-skip" href="#download-options">跳到下载选项</a>
-    <header className="portal-nav">
-      <Link className="portal-brand" to="/"><Clapperboard size={27} />{brand}</Link>
-      <nav aria-label="全局导航">
-        <Link to="/"><Home size={17} />首页</Link>
-        <Link to={destination}><Images size={17} />项目</Link>
-        <Link to="/blog"><BookOpen size={17} />博客</Link>
-        <Link to="/download" aria-current="page"><DownloadIcon size={17} />下载</Link>
-        <GitHubLink />
-      </nav>
-      <div className="portal-account">
-        <button aria-label={theme === "dark" ? "切换浅色" : "切换深色"} onClick={toggle}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button>
-        <Link to={me ? "/projects" : "/login"}>{me ? "进入工作台" : "注册 / 登录"}<ArrowRight size={15} /></Link>
-      </div>
-    </header>
+    <PublicHeader brand={brand} active="download" projectUrl={destination} accountUrl={me ? "/projects" : "/login"}
+      accountLabel={me ? "进入工作台" : "注册 / 登录"} mainId="download-options" skipLabel="跳到下载选项" />
     <main className="download-main portal-width">
       <header className="download-heading">
         <h1>下载 Inspiration 桌面端</h1>
@@ -105,11 +90,6 @@ export default function Download() {
         </div>
       </section>
     </main>
-    <footer className="portal-footer portal-width">
-      <Link className="portal-brand" to="/"><Clapperboard size={22} />{brand}</Link>
-      <p>{website.data?.content.footer || "为认真创作的人，留一个让灵感生长的地方。"}</p>
-      <Link to="/blog">博客</Link><Link to="/download">客户端下载</Link><GitHubLink />
-      <small>© {new Date().getFullYear()} {brand}</small>
-    </footer>
+    <PublicFooter brand={brand} footer={website.data?.content.footer} />
   </div>;
 }

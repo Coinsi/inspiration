@@ -29,7 +29,7 @@
   background: hsl(var(--elevated));
 }
 .studio-select-trigger:focus-visible {
-  outline: 2px solid hsl(var(--primary) / 0.65);
+  outline: 2px solid hsl(var(--ring));
   outline-offset: 3px;
 }
 .studio-select-trigger:disabled {

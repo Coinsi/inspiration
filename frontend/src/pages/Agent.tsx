@@ -226,9 +226,6 @@ export function AgentWorkspace({
       {!embedded && (
         <header className="page-heading">
           <div>
-            <div className="mb-2 text-xs tracking-widest text-muted-foreground">
-              EXECUTION HISTORY
-            </div>
             <h1 className="flex items-center gap-2">
               <Bot size={24} />
               助理任务记录

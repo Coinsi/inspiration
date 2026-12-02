@@ -11,7 +11,7 @@ import {
   LibraryVersionPicker,
   useLibraryVersion,
 } from "@/components/LibraryVersionPicker";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { MediaSegmentPlayer } from "@/components/MediaSegmentPlayer";
 import { MediaImage } from "@/components/MediaImage";
 import { useConfirm } from "@/components/ui/confirm";
@@ -216,9 +216,6 @@ function Workspace({ projectId }: { projectId: string }) {
     <div className="studio-page space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="mb-2 text-[10px] tracking-[.2em] text-primary">
-            CHARACTERS & EVIDENCE
-          </p>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <Users className="h-6 w-6" />
             人物与片段
@@ -228,13 +225,14 @@ function Workspace({ projectId }: { projectId: string }) {
           </p>
         </div>
         <Link
+          className={buttonVariants({ variant: "outline" })}
           to={
             params.get("return")?.startsWith(root + "/")
               ? params.get("return")!
               : root + "/materials"
           }
         >
-          <Button variant="outline">返回素材</Button>
+          返回素材
         </Link>
       </header>
       {params.get("asset") && (

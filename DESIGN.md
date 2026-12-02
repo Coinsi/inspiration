@@ -2,7 +2,7 @@
 
 ## 平台管理后台补充（2026-11-16）
 
-- `/admin` 使用独立侧栏及顶栏，保留现有中性明暗主题。平台运营、内容发布、系统管理分组；创作空间单独返回。
+- 管理后台（/admin）使用独立侧栏及顶栏，保留现有中性明暗主题。平台运营、内容发布、系统管理分组；创作空间单独返回。
 - 优先展示异常对象和明确动作，不将私人创作内容放进运营列表。表格分页、搜索、空态、失败重试、弹窗操作及状态反馈使用统一样式。
 - 官网、博客复用原编辑能力，移除重复品牌外壳，保留草稿/发布区分、局部导航与未保存提醒。
 - 用户详情信息紧凑，操作按钮完整可见；服务检查结果紧邻触发按钮。手机侧栏转为可横向滚动导航，保留明确信息层级。
@@ -21,6 +21,15 @@
 - 标题约 28–43px、常规或轻字重；一级导航 16px；按钮 14px；正文按场景 14–17px。中文不额外拉开字距。
 - 输入区最大宽度 880px，22px 圆角，浅边框配轻阴影。内容区利用留白，不额外增加说明或装饰卡片。
 - 使用已有 Lucide 图标；按钮、导航与输入焦点约 160ms 反馈，支持减少动效设置。
+
+## 全站交互细节（2026-12-03）
+
+- 公开首页、博客与下载页复用同一组导航。首页把画面留给作品，阅读页把宽度留给正文。手机上也保留项目、博客、下载和账号入口。
+- 工作区用低饱和灰绿标记当前阶段，二级工具和对话历史使用较小字号。快速导航支持中文输入、方向键和 Enter，手机隐藏桌面快捷键提示。
+- 菜单和通知复用 Radix。弹层轻微上移 4px 淡入，用 150ms 提示层级变化；减少动态效果时直接呈现。通知可关闭，指针停留或键盘聚焦时保留供阅读。
+- 键盘焦点使用明暗主题各自的灰绿描边。危险操作的填色和文字分别取语义颜色，菜单始终保留操作名称。项目卡上的更多操作常显，取消后焦点回到原卡片。
+- 密集列表把次要数据放入详情。手机优先保留对象、状态和操作，长表格在自身容器内滚动；打开并关闭详情时保留原有列表筛选和分页。
+- [Adobe Spectrum 的内容层级](https://spectrum.adobe.com/foundations/composition/attention-hierarchy) 与 [IBM Carbon 的动效说明](https://carbondesignsystem.com/elements/motion/overview/) 是这次调整的参考。
 
 ## 导航与历史
 
@@ -42,17 +51,17 @@
 
 ## 生成式 UI（官方组件集）
 
-完整引入 `@assistant-ui/generative-ui@0.0.6` 的35种默认组件，使用官方 registry 样式、地图和流程图实现，保留 MIT 许可。通过 `generative-library.tsx` 统一输入标签与默认按钮样式；样式映射到现有深浅色变量。地图使用 OpenStreetMap 底图，需要网络。生成式界面模块按需加载。
+完整引入 `@assistant-ui/generative-ui@0.0.6` 的35种默认组件，使用官方 registry 样式、地图和流程图实现，保留 MIT 许可。通过 `frontend/src/components/workbench/generative-library.tsx` 统一输入标签与默认按钮样式；样式映射到现有深浅色变量。地图使用 OpenStreetMap 底图，需要网络。生成式界面模块按需加载。
 
 后端登记 `present` 工具，使用从固定版本导出的官方 JSON Schema 校验组件树，并限制体积、深度、链接协议与动作。成功工具步骤通过 `ConversationMessage.context.ui_blocks` 保存，不新增数据库列；历史恢复及下一轮模型上下文带回组件树。仅创作对话提供该工具，独立 Agent 不会展示无法承载的界面。
 
 交互仅登记 `reply`：表单收集字段，按钮/选择把内容加入当前草稿，由用户发送后继续。不会直接执行模型给出的端点、代码或任意业务动作；保存、修改、生成仍由已有工具和审阅流程处理。未提交的字段编辑是组件本地状态；确认到输入框后使用既有草稿持久化。
 
-开发预览：`/generative-ui-preview.html`，包含全部组件的固定测试数据与明暗切换，不连接真实生成，也不写入用户项目。它用于检查组件能力，不是模型生成结果。
+开发预览入口 /generative-ui-preview.html，包含全部组件的固定测试数据与明暗切换，不连接真实生成，也不写入用户项目。它用于检查组件能力，不是模型生成结果。
 
 验证：前端 `test:generative` 检查35种组件渲染、协议同步及回复动作；`test:assistant` 检查运行时行为。后端隔离 PostgreSQL schema 测试覆盖 present 执行、保存、重新读取、后续上下文与原对话/Agent 回归。浏览器验证表单收集、标签切换、地图/流程图、深浅色和窄屏。当前运行的后端进程需要由其启动者重启以加载工具（Windows 拒绝本会话停止进程）；未发起真实模型或媒体计费请求。
 
-维护：升级官方包后显式运行 `npm run sync:generative` 更新 registry 文件和后端 schema，并检查生成差异。官方展示组件位于 `frontend/src/components/assistant-ui/elements`，项目适配位于 `generative-library.tsx` / `generative-ui.css`。
+维护：升级官方包后显式运行 `npm run sync:generative` 更新 registry 文件和后端 schema，并检查生成差异。官方展示组件位于 `frontend/src/components/assistant-ui/elements`，项目适配位于 `frontend/src/components/workbench/generative-library.tsx` / `frontend/src/components/workbench/generative-ui.css`。
 
 ## 此前验证
 
@@ -118,7 +127,7 @@ assistant-ui 接入后通过 TypeScript 和适配器测试；浏览器确认输�
 ### 样板与验收
 
 - 业务入口：项目 → 创作 → 对话。
-- 开发预览：`generative-ui-preview.html`，复用业务回答、媒体结果和任务状态组件；场景文案与媒体数据为测试内容。
+- 开发预览：`frontend/generative-ui-preview.html`，复用业务回答、媒体结果和任务状态组件；场景文案与媒体数据为测试内容。
 - 验证图文建议、双方案、可编辑人物设定、分镜表格、媒体结果、等待和失败恢复，覆盖明暗主题及 390px 窄屏。
 - 本轮截图与交互记录：`.runtime/ui-proof/answer-redesign/`。
 - 验收包含完整工作台的测试消息：常规步骤折叠、失败与待确认事项保留、展开还原、继续控制与完成记录折叠；没有触发线上生成或写入作品数据。

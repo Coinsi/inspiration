@@ -13,6 +13,11 @@
 .knowledge-cover-card > .knowledge-card-main { padding: 0 20px; }
 .knowledge-cover-card > .knowledge-card-footer { margin: 18px 20px; }
 .knowledge-cover-button:hover img { transform: scale(1.025); }
+@media (max-width: 760px) {
+  .knowledge-cover-button .effect-cover:has(.effect-cover-empty) { aspect-ratio: auto; }
+  .knowledge-cover-button .effect-cover-empty { min-height: 44px; flex-direction: row; gap: 8px; }
+  .knowledge-cover-button .effect-cover-empty svg { width: 17px; height: 17px; }
+}
 
 .effect-cover-original {
   aspect-ratio: auto;

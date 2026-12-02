@@ -106,11 +106,12 @@ try {
     path: out + "/project-card.png",
     animations: "disabled",
   });
-  await card.getByRole("button", { name: /设置封面/ }).click();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
   await dialog
     .getByLabel("上传项目封面", { exact: true })
     .setInputFiles(media + "/reference-b.jpg");
-  await dialog.getByRole("button", { name: "保存封面", exact: true }).click();
+  await dialog.getByRole("button", { name: "保存修改", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   let project = await call("/projects/" + created.id);
   assert.notEqual(project.cover_blob_hash, created.cover_blob_hash);
@@ -126,13 +127,15 @@ try {
   checks.push(
     "Existing-project cover replacement persists after reload without changing project code",
   );
-  await card.getByRole("button", { name: /设置封面/ }).click();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
   await dialog.getByLabel("移除封面", { exact: true }).click();
-  await dialog.getByRole("button", { name: "保存封面", exact: true }).click();
+  await dialog.getByRole("button", { name: "保存修改", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   assert.equal((await call("/projects/" + created.id)).cover_blob_hash, null);
   assert.equal(await card.locator("img").count(), 0);
-  await card.getByRole("button", { name: /设置封面/ }).click();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
   await dialog
     .getByLabel("上传项目封面", { exact: true })
     .setInputFiles({
@@ -140,13 +143,13 @@ try {
       mimeType: "image/png",
       buffer: Buffer.from("bad image"),
     });
-  await dialog.getByRole("button", { name: "保存封面", exact: true }).click();
+  await dialog.getByRole("button", { name: "保存修改", exact: true }).click();
   await dialog.getByRole("alert").waitFor();
   assert.equal((await call("/projects/" + created.id)).cover_blob_hash, null);
   await dialog
     .getByLabel("上传项目封面", { exact: true })
     .setInputFiles(media + "/reference-a.jpg");
-  await dialog.getByRole("button", { name: "保存封面", exact: true }).click();
+  await dialog.getByRole("button", { name: "保存修改", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   checks.push(
     "Remove, invalid image rejection and corrected-file retry keep project intact",
@@ -155,7 +158,8 @@ try {
   assert.ok(
     await page.locator("html").evaluate((e) => e.classList.contains("light")),
   );
-  await card.getByRole("button", { name: /设置封面/ }).click();
+  await card.getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "编辑项目", exact: true }).click();
   await page.screenshot({
     path: out + "/cover-light.png",
     animations: "disabled",

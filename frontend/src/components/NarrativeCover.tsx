@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  BookOpen,
-  FileText,
   ImagePlus,
-  MoreHorizontal,
   Pencil,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { api, apiUpload, blobUrl } from "@/lib/api";
+import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "./ui/header-menu";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/modal";
 import { useToast } from "./ui/toast";
@@ -37,12 +35,8 @@ export function NarrativeCover({ projectId, kind, title, hash }: CoverProps) {
         />
       ) : (
         <div className="narrative-cover-type">
-          <span>{kind === "novel" ? "故事" : "剧本"}</span>
-          {kind === "novel" ? (
-            <BookOpen size={40} strokeWidth={1} />
-          ) : (
-            <FileText size={40} strokeWidth={1} />
-          )}
+          <span className="narrative-cover-kind">{kind === "novel" ? "故事" : "剧本"}</span>
+          <span aria-hidden="true" className="narrative-cover-initial">{Array.from(title.trim())[0]}</span>
           {failed && <small>封面暂时无法加载</small>}
         </div>
       )}
@@ -62,16 +56,6 @@ export function NarrativeCoverEditor({
   actions?: { rename: () => void; remove: () => void; removing: boolean };
 }) {
   const [open, setOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const dismiss = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [menuOpen]);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [remove, setRemove] = useState(false);
@@ -131,111 +115,31 @@ export function NarrativeCoverEditor({
     setRemove(false);
     setFile(next);
   };
+  function editCover() {
+    setFile(null);
+    setRemove(false);
+    setError("");
+    save.reset();
+    setOpen(true);
+  }
   return (
     <>
-      <div
-        className="narrative-actions"
-        ref={menuRef}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node))
-            setMenuOpen(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            setMenuOpen(false);
-            menuRef.current
-              ?.querySelector<HTMLButtonElement>(".narrative-more")
-              ?.focus();
-          }
-          if (
-            ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) &&
-            menuOpen
-          ) {
-            e.preventDefault();
-            const items = Array.from(
-              menuRef.current?.querySelectorAll<HTMLButtonElement>(
-                '[role="menuitem"]:not(:disabled)',
-              ) ?? [],
-            );
-            const index = items.indexOf(
-              document.activeElement as HTMLButtonElement,
-            );
-            items[
-              e.key === "Home"
-                ? 0
-                : e.key === "End"
-                  ? items.length - 1
-                  : (index + (e.key === "ArrowUp" ? -1 : 1) + items.length) %
-                    items.length
-            ]?.focus();
-          }
-        }}
-      >
-        {actions && (
-          <button
-            type="button"
-            className="narrative-more"
-            aria-label={`更多操作：${title}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            <MoreHorizontal size={19} />
-          </button>
-        )}
-        {(!actions || menuOpen) && (
-          <div
-            className={actions ? "narrative-action-menu" : undefined}
-            role={actions ? "menu" : undefined}
-            aria-label={actions ? `${title}的操作` : undefined}
-          >
-            <button
-              type="button"
-              className="narrative-cover-edit"
-              aria-label={`设置封面：${title}`}
-              role={actions ? "menuitem" : undefined}
-              onClick={() => {
-                setMenuOpen(false);
-                setFile(null);
-                setRemove(false);
-                setError("");
-                save.reset();
-                setOpen(true);
-              }}
-            >
-              <ImagePlus size={14} />
-              {hash ? "更换封面" : "添加封面"}
-            </button>
-            {actions && (
-              <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.rename();
-                  }}
-                >
-                  <Pencil size={14} />
-                  重命名
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="narrative-action-danger"
-                  disabled={actions.removing}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    actions.remove();
-                  }}
-                >
-                  <Trash2 size={14} />
-                  {kind === "novel" ? "移入回收站" : "删除剧本"}
-                </button>
-              </>
-            )}
-          </div>
+      <div className="narrative-actions">
+        {actions ? (
+          <ActionMenu label={`更多操作：${title}`}>
+            <ActionMenuItem onSelect={editCover} aria-label={`设置封面：${title}`}>
+              <ImagePlus />{hash ? "更换封面" : "添加封面"}
+            </ActionMenuItem>
+            <ActionMenuItem onSelect={actions.rename}><Pencil />重命名</ActionMenuItem>
+            <ActionMenuSeparator />
+            <ActionMenuItem danger disabled={actions.removing} onSelect={actions.remove}>
+              <Trash2 />{kind === "novel" ? "移入回收站" : "删除剧本"}
+            </ActionMenuItem>
+          </ActionMenu>
+        ) : (
+          <Button type="button" size="sm" variant="outline" aria-label={`设置封面：${title}`} onClick={editCover}>
+            <ImagePlus size={15} />{hash ? "更换封面" : "添加封面"}
+          </Button>
         )}
       </div>
       <Modal

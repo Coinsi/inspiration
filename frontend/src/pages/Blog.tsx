@@ -39,22 +39,10 @@ export default function Blog() {
   }
   return (
     <BlogFrame>
-      <main className="site-contained journal-main">
+      <main id="journal-main" tabIndex={-1} className="site-contained journal-main">
         <header className="journal-heading">
-          <span className="site-eyebrow">THE INSPIRATION JOURNAL</span>
-          <h1>
-            创作不止于工具，
-            <br />
-            <em>也在每一次思考里。</em>
-          </h1>
-          <div>
-            <p>
-              分享工作台的新进展，也记录从灵感走向作品的方法。
-              <br />
-              慢慢读，让下一个想法找到起点。
-            </p>
-            <span>创作指南 / 产品更新 / 灵感笔记</span>
-          </div>
+          <h1>创作手记</h1>
+          <p>工作台的新进展，以及从灵感走向作品的方法。</p>
         </header>
         <div className="journal-toolbar">
           <nav aria-label="文章分类">
@@ -81,7 +69,7 @@ export default function Blog() {
               onClear={() => filter({ q: "" })}
               value={search}
               onValueChange={(value) => setSearch(value)}
-              placeholder="寻找一个灵感…"
+              placeholder="搜索文章标题或内容"
               maxLength={150}
             />
             <button aria-label="搜索文章">搜索</button>

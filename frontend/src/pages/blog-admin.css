@@ -3,23 +3,6 @@
   margin: auto;
   padding: 55px 35px;
 }
-.blog-admin-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 30px;
-  margin-bottom: 40px;
-}
-.blog-admin-heading h1 {
-  font-size: 30px;
-  font-weight: 400;
-  margin: 16px 0;
-}
-.blog-admin-heading > div > p:last-child {
-  font-size: 13px;
-  color: hsl(var(--muted));
-  line-height: 1.8;
-}
 .blog-admin-filters {
   display: flex;
   align-items: center;
@@ -85,7 +68,7 @@
   padding: 5px 10px;
   border-radius: 20px;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 12px;
 }
 .blog-admin-row .blog-status.live {
   color: hsl(var(--success));
@@ -130,10 +113,10 @@
   min-width: 0;
 }
 .blog-editor-label {
-  font: 9px monospace;
-  letter-spacing: 0.16em;
-  color: hsl(var(--faint));
-  margin-bottom: 25px;
+  display: block;
+  font-size: 13px;
+  color: hsl(var(--muted));
+  margin-bottom: 8px;
 }
 .blog-title-input {
   background: transparent;
@@ -277,12 +260,6 @@
   .blog-editor-settings > section:last-child {
     grid-column: 1/-1;
   }
-  .blog-admin-heading {
-    align-items: flex-start;
-  }
-  .blog-admin-heading h1 {
-    font-size: 25px;
-  }
   .blog-admin-row {
     gap: 15px;
   }
@@ -300,10 +277,6 @@
   .blog-admin-list {
     padding: 35px 20px;
   }
-  .blog-admin-heading {
-    flex-direction: column;
-    gap: 22px;
-  }
   .blog-editor-layout {
     padding: 15px;
   }
@@ -318,9 +291,6 @@
   }
   .blog-admin-preview {
     padding: 0 15px;
-  }
-  .blog-admin-row .blog-status {
-    font-size: 9px;
   }
   .blog-admin-row h2 {
     font-size: 16px;

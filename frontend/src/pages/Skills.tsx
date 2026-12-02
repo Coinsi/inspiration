@@ -370,16 +370,10 @@ function SkillWorkspace({
   );
   return (
     <div className="knowledge-page">
-      <section className="knowledge-hero" aria-labelledby="knowledge-title">
-        <span className="knowledge-hero-badge">
-          <Sparkles size={13} /> 创作工具箱
-        </span>
+      <header className="knowledge-hero">
         <h1 id="knowledge-title">技能库</h1>
-        <p>把灵感、经验与创作方法，变成随时可用的技能。</p>
-        <span className="knowledge-hero-note">
-          <span /> 从故事构思，到每一个镜头
-        </span>
-      </section>
+        <p>管理项目技能，或从方法模板中选择适合当前作品的创作方法。</p>
+      </header>
       <div className="knowledge-toolbar">
         <div className="knowledge-tabs" role="tablist" aria-label="技能库范围">
           {scopes.map((s, i) => {
@@ -443,7 +437,7 @@ function SkillWorkspace({
             disabled={busy || !canEdit}
             onClick={() => setInstallOpen(true)}
           >
-            <Plus size={16} />
+            <FileUp size={16} />
             安装技能
           </Button>
           <Button

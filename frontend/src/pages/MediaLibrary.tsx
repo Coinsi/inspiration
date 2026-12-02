@@ -6,13 +6,12 @@ import { MaterialShotPicker } from "@/components/MaterialShotPicker";
 import "./library-detail.css";
 import { SelectField } from "@/components/ui/select-field";
 import { Lightbox } from "@/components/ImageViewer";
-import { MaterialTabs } from "@/components/MaterialTabs";
+import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
-  useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
@@ -26,6 +25,7 @@ import {
   ChevronRight,
   Maximize2,
   Plus,
+  SlidersHorizontal,
   LayoutGrid,
   List,
   Play,
@@ -81,7 +81,6 @@ export default function MediaLibrary() {
 function LibraryContent({ projectId }: { projectId: string }) {
   const { canEdit } = useAssetPermissions(projectId);
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const folder = params.get("folder") || "all";
   const folderId = ["all", "root"].includes(folder) ? null : folder;
   const [selection, setSelection] = useState<Record<string, string | null>>({});
@@ -113,9 +112,8 @@ function LibraryContent({ projectId }: { projectId: string }) {
     }, 250);
     return () => clearTimeout(timer);
   }, [search]);
-  const [view, setView] = useState<"videos" | "search" | "processing">(
-    "videos",
-  );
+  const [view, setView] = useState("browse");
+  const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false);
   const [organizing, setOrganizing] = usePersistentState(
     `library.organizing.${projectId}`,
     false,
@@ -187,17 +185,29 @@ function LibraryContent({ projectId }: { projectId: string }) {
             {zh ? "文件与版本管理" : "Files & versions"}
           </h1>
         </div>
-        {canEdit && <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setReuseOpen(true)}>
-            {zh ? "从其他项目复用" : "Reuse from another project"}
-          </Button>
+        {canEdit && (
           <Button onClick={() => setUpload({})}>
             <Plus className="h-4 w-4" />
             {zh ? "导入素材" : "Import media"}
           </Button>
-        </div>}
+        )}
       </header>
-      <div className="materials-navigation"><MaterialTabs projectId={projectId} /></div>
+      <div className="materials-navigation">
+        <MaterialTabs projectId={projectId} />
+        <MaterialViewTools view={view} onChange={setView}>
+          <ActionMenuItem onSelect={() => {
+            setOrganizing(view !== "browse" || !organizing);
+            setView("browse");
+          }}>
+            {view === "browse" && organizing
+              ? zh ? "收起目录与批量管理" : "Close folder management"
+              : zh ? "目录与批量管理" : "Folders & bulk actions"}
+          </ActionMenuItem>
+          {canEdit && <ActionMenuItem onSelect={() => setReuseOpen(true)}>
+            {zh ? "从其他项目复用" : "Reuse from another project"}
+          </ActionMenuItem>}
+        </MaterialViewTools>
+      </div>
       {params.get("media") && (detail.isError || detail.data?.deleted_at) && (
         <p
           role="status"
@@ -208,29 +218,6 @@ function LibraryContent({ projectId }: { projectId: string }) {
             : "The original is unavailable or in the trash. Independent frames and clips are retained."}
         </p>
       )}
-      <div className="mb-5 flex flex-wrap gap-2 border-b pb-3">
-        <Button
-          variant={view === "videos" ? "default" : "ghost"}
-          size="sm"
-          onClick={() => setView("videos")}
-        >
-          {zh ? "我的素材" : "My media"}
-        </Button>
-        <Button
-          variant={view === "search" ? "default" : "ghost"}
-          size="sm"
-          onClick={() => setView("search")}
-        >
-          {zh ? "搜索素材" : "Search media"}
-        </Button>
-        <Button
-          variant={view === "processing" ? "default" : "ghost"}
-          size="sm"
-          onClick={() => setView("processing")}
-        >
-          {zh ? "素材处理" : "Processing"}
-        </Button>
-      </div>
       {view === "processing" ? (
         <LibraryProcessing projectId={projectId} />
       ) : view === "search" ? (
@@ -244,7 +231,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
       ) : (
         <>
           <div
-            className="mb-4 flex flex-wrap gap-2"
+            className="mb-2 flex flex-wrap gap-2"
             role="group"
             aria-label={zh ? "素材类型" : "Media type"}
           >
@@ -268,45 +255,15 @@ function LibraryContent({ projectId }: { projectId: string }) {
               </Button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2 mb-4">
+          {folder !== "all" && (
             <Button
               variant="ghost"
               size="sm"
-              aria-expanded={organizing}
-              onClick={() => setOrganizing(!organizing)}
+              onClick={() => chooseFolder("all")}
             >
-              {zh ? "目录与批量管理" : "Folders & bulk actions"}
-              {Object.keys(selection).length
-                ? ` · ${Object.keys(selection).length}`
-                : ""}
+              {zh ? "查看全部目录" : "All folders"}
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                navigate(`/projects/${projectId}/materials?tab=trash`);
-                setSelection({});
-                setPage(0);
-              }}
-            >
-              {deleted
-                ? zh
-                  ? "返回素材"
-                  : "Back to media"
-                : zh
-                  ? "回收站"
-                  : "Trash"}
-            </Button>
-            {folder !== "all" && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => chooseFolder("all")}
-              >
-                {zh ? "查看全部目录" : "All folders"}
-              </Button>
-            )}
-          </div>
+          )}
           {organizing && (
             <LibraryOrganization
               projectId={projectId}
@@ -327,64 +284,65 @@ function LibraryContent({ projectId }: { projectId: string }) {
               }
             />
           )}
-          {(!!list.data?.total || !!search || deleted || folder !== "all") && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface p-3">
-              <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
-                <SearchField
-                  label={zh ? "搜索素材" : "Search media"}
-                  value={search}
-                  onValueChange={setSearch}
-                  placeholder={
-                    zh ? "搜索名称、说明或标签" : "Find media by name"
-                  }
-                  className="w-full sm:w-64 max-w-full"
-                />
-                <StudioSelect
-                  aria-label={zh ? "素材排序" : "Sort media"}
-                  className="h-9 rounded-md border bg-bg px-2 text-xs"
-                  value={sort}
-                  onValueChange={(selectedValue) => {
-                    setSort(selectedValue);
-                    setPage(0);
-                  }}
-                >
-                  <option value="recent">{zh ? "最近导入" : "Newest"}</option>
-                  <option value="oldest">{zh ? "最早导入" : "Oldest"}</option>
-                  <option value="name">{zh ? "按名称" : "Name"}</option>
-                </StudioSelect>
-                <div
-                  className="flex rounded-lg border p-0.5"
-                  role="group"
-                  aria-label={zh ? "素材显示方式" : "Media layout"}
-                >
-                  {(["grid", "list"] as const).map((mode) => (
-                    <Button
-                      key={mode}
-                      size="sm"
-                      variant={layout === mode ? "outline" : "ghost"}
-                      aria-pressed={layout === mode}
-                      aria-label={
-                        mode === "grid"
-                          ? zh
-                            ? "网格视图"
-                            : "Grid view"
-                          : zh
-                            ? "列表视图"
-                            : "List view"
-                      }
-                      onClick={() => setLayout(mode)}
-                    >
-                      {mode === "grid" ? (
-                        <LayoutGrid className="h-4 w-4" />
-                      ) : (
-                        <List className="h-4 w-4" />
-                      )}
-                    </Button>
-                  ))}
-                </div>
+          <div className="library-catalog-tools">
+            <SearchField
+              label={zh ? "搜索素材" : "Search media"}
+              value={search}
+              onValueChange={setSearch}
+              placeholder={zh ? "名称、说明或标签" : "Name, description or tag"}
+              className="library-catalog-search"
+            />
+            <Button className="library-display-toggle" variant="outline" size="sm"
+              aria-expanded={displayOptionsOpen} aria-controls="library-display-options"
+              onClick={() => setDisplayOptionsOpen(!displayOptionsOpen)}>
+              <SlidersHorizontal size={16} />{zh ? "显示" : "Display"}
+            </Button>
+            <div id="library-display-options" className={`library-display-options${displayOptionsOpen ? " is-open" : ""}`}>
+              <StudioSelect
+                aria-label={zh ? "素材排序" : "Sort media"}
+                className="h-9 rounded-md border bg-bg px-2 text-xs"
+                value={sort}
+                onValueChange={(selectedValue) => {
+                  setSort(selectedValue);
+                  setPage(0);
+                }}
+              >
+                <option value="recent">{zh ? "最近导入" : "Newest"}</option>
+                <option value="oldest">{zh ? "最早导入" : "Oldest"}</option>
+                <option value="name">{zh ? "按名称" : "Name"}</option>
+              </StudioSelect>
+              <div
+                className="flex rounded-lg border p-0.5"
+                role="group"
+                aria-label={zh ? "素材显示方式" : "Media layout"}
+              >
+                {(["grid", "list"] as const).map((mode) => (
+                  <Button
+                    key={mode}
+                    size="sm"
+                    variant={layout === mode ? "outline" : "ghost"}
+                    aria-pressed={layout === mode}
+                    aria-label={
+                      mode === "grid"
+                        ? zh
+                          ? "网格视图"
+                          : "Grid view"
+                        : zh
+                          ? "列表视图"
+                          : "List view"
+                    }
+                    onClick={() => setLayout(mode)}
+                  >
+                    {mode === "grid" ? (
+                      <LayoutGrid className="h-4 w-4" />
+                    ) : (
+                      <List className="h-4 w-4" />
+                    )}
+                  </Button>
+                ))}
               </div>
             </div>
-          )}
+          </div>
           {action.error && (
             <p role="alert" className="mb-3 text-sm text-danger">
               {action.error.message}
@@ -426,7 +384,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                   ? "上传后自动制作轻量预览；选择起止时间，即可引用到镜头。原有角色与场景仍在资产库中。"
                   : "Previews are prepared after upload. Select a time range and reference it from a shot. Characters and scenes remain in Assets."}
               </p>
-              {!deleted && !search && (
+              {canEdit && !deleted && !search && (
                 <Button onClick={() => setUpload({})}>
                   {zh ? "选择素材" : "Choose media"}
                 </Button>
@@ -434,10 +392,11 @@ function LibraryContent({ projectId }: { projectId: string }) {
             </div>
           ) : (
             <>
-              <p className="mb-3 text-xs text-muted-foreground">
-                {zh
-                  ? `共 ${list.data?.total || 0} 项 · 当前 ${page * 24 + 1}–${page * 24 + filtered.length} 项 · 引用固定到所选版本`
-                  : `${list.data?.total || 0} results · ${page * 24 + 1}–${page * 24 + filtered.length} shown · version-pinned references`}
+              <p className="mb-2 text-xs text-muted-foreground">
+                {zh ? `共 ${list.data.total} 项` : `${list.data.total} results`}
+                {list.data.total > 24 && (zh
+                  ? ` · 当前 ${page * 24 + 1}–${page * 24 + filtered.length} 项`
+                  : ` · ${page * 24 + 1}–${page * 24 + filtered.length} shown`)}
               </p>
               <div
                 className={
@@ -461,7 +420,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                         : Film;
                   return (
                     <article
-                      className={`group overflow-hidden rounded-xl border bg-card transition-colors hover:border-primary/40 ${layout === "list" ? "sm:grid sm:grid-cols-[220px_minmax(0,1fr)]" : ""}`}
+                      className={`group overflow-hidden rounded-xl border bg-card transition-colors hover:border-primary/40 ${layout === "list" ? "grid grid-cols-[minmax(76px,26%)_minmax(0,1fr)] items-start sm:grid-cols-[220px_minmax(0,1fr)]" : ""}`}
                       key={item.id}
                     >
                       <div className="relative aspect-video bg-elevated">
@@ -1542,7 +1501,7 @@ export function ImpactDialog({
             )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={onClose}>{zh ? "取消" : "Cancel"}</Button>
-              <Button className="bg-danger text-white hover:bg-danger/90"
+              <Button className="bg-danger text-danger-foreground hover:bg-danger/90"
                 disabled={!impact.data.can_trash || trash.isPending || remove.isPending}
                 onClick={() => trash.mutate()}>
                 {zh ? "移入回收站" : "Move to trash"}

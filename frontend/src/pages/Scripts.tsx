@@ -74,7 +74,7 @@ function ScriptLibrary() {
       )}
       <header className="writing-library-header">
         <div>
-          <span className="writing-eyebrow">STORY & SCREENPLAY</span>
+
           <h1>{tr("scripts.title")}</h1>
           <p>从一个故事，到每一场戏。让想法在这里成为剧本。</p>
         </div>
