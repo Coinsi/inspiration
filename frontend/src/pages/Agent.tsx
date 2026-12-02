@@ -23,6 +23,7 @@ import {
   Clock3,
   Loader2,
   Play,
+  RefreshCw,
   Plus,
   Send,
   ShieldCheck,
@@ -159,17 +160,22 @@ export function AgentWorkspace({
     queryKey: ["agent-run", projectId, selected],
     queryFn: () => api.get<Run>(`${base}/runs/${selected}`),
     enabled: !!selected && !creating,
-    refetchInterval: 1500,
+    refetchInterval: (query) =>
+      ["succeeded", "canceled"].includes(query.state.data?.status ?? "") ? false : 1500,
   });
+  const showComposer = !taskOnly && (creating || (embedded && !selected && list.isSuccess));
   const assets = useQuery({
+    enabled: showComposer,
     queryKey: ["agent-assets", projectId],
     queryFn: () => api.get<Asset[]>(`${root}/assets`),
   });
   const shots = useQuery({
+    enabled: showComposer,
     queryKey: ["agent-shots", projectId],
     queryFn: () => api.get<Shot[]>(`${root}/shots`),
   });
   const scripts = useQuery({
+    enabled: showComposer,
     queryKey: ["agent-scripts", projectId],
     queryFn: () => api.get<{ id: string; title: string }[]>(`${root}/scripts`),
   });
@@ -221,24 +227,23 @@ export function AgentWorkspace({
     setGoal("");
   }
   const run = detail.data;
+  const emptyHistory = !embedded && !selected && list.isSuccess && offset === 0;
+  const showHistoryList = !embedded && !emptyHistory && (!list.isError || !!list.data || offset > 0);
   return (
     <div className={embedded ? "space-y-4" : "studio-page !max-w-none"}>
       {!embedded && (
         <header className="page-heading">
           <div>
-            <h1 className="flex items-center gap-2">
-              <Bot size={24} />
-              助理任务记录
-            </h1>
-            <p>查看以往执行过程和待审阅修改。新的讨论从工作台开始。</p>
+            <h1>助理任务记录</h1>
+            {!emptyHistory && <p>查看以往执行过程和待审阅修改。新的讨论从工作台开始。</p>}
           </div>
-          <Link
+          {!emptyHistory && <Link
             className="inline-flex items-center gap-2 text-sm text-primary"
             to={`${root}/workbench?view=chat`}
           >
             <Plus size={16} />
             返回创作对话
-          </Link>
+          </Link>}
         </header>
       )}
       {embedded && !taskOnly && (
@@ -266,21 +271,17 @@ export function AgentWorkspace({
         </p>
       )}
       {(error || list.error) && (
-        <p
-          role="alert"
-          className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger"
-        >
-          {error || list.error?.message}
-        </p>
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+          <span>{error || list.error?.message}</span>
+          {list.error && (
+            <Button variant="outline" size="sm" disabled={list.isFetching} onClick={() => void list.refetch()}>
+              <RefreshCw size={14} />重试加载记录
+            </Button>
+          )}
+        </div>
       )}
-      <div
-        className={
-          embedded
-            ? "min-w-0"
-            : "grid min-w-0 gap-5 xl:grid-cols-[240px_minmax(0,1fr)]"
-        }
-      >
-        {!embedded && (
+      <div className={showHistoryList ? "grid min-w-0 gap-5 xl:grid-cols-[240px_minmax(0,1fr)]" : "min-w-0"}>
+        {showHistoryList && (
           <aside className="min-w-0 rounded-xl border border-border bg-card p-3 xl:max-h-[calc(100dvh-225px)] xl:overflow-auto">
             <h2 className="px-2 py-2 text-xs text-muted-foreground">
               任务记录
@@ -289,20 +290,21 @@ export function AgentWorkspace({
               <p className="p-3 text-sm">载入中…</p>
             ) : !list.data?.length ? (
               <p className="p-3 text-sm text-muted-foreground">
-                每次创作过程都会保留在这里。
+                这一页没有任务记录。
               </p>
             ) : (
               <div className="flex gap-2 overflow-x-auto xl:block xl:space-y-2">
                 {list.data?.map((r) => (
                   <button
                     key={r.id}
+                    aria-current={selected === r.id && !creating ? "true" : undefined}
                     onClick={() => {
                       selectRun(r.id);
                       setCreating(false);
                     }}
                     className={`w-52 shrink-0 rounded-lg border p-3 text-left xl:w-full ${selected === r.id && !creating ? "border-primary/40 bg-primary/10" : "border-transparent hover:bg-elevated"}`}
                   >
-                    <div className="line-clamp-2 text-sm leading-6">
+                    <div className="line-clamp-2 break-words text-sm leading-6">
                       {r.goal}
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -334,17 +336,16 @@ export function AgentWorkspace({
           </aside>
         )}
         <section className="min-w-0">
-          {!embedded && !selected && !list.isLoading ? (
-            <p className="p-6 text-sm text-muted-foreground">
-              还没有执行记录。
-              <Link
-                className="ml-2 text-primary"
-                to={`${root}/workbench?view=chat`}
-              >
-                前往工作台开始对话 →
+          {emptyHistory ? (
+            <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card p-6 text-center">
+              <Bot size={28} className="text-muted-foreground" aria-hidden="true" />
+              <h2 className="text-lg font-semibold">还没有助理任务记录</h2>
+              <p className="text-sm text-muted-foreground">在创作对话中启动任务后，可以在这里查看执行步骤和审阅结果。</p>
+              <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline" to={`${root}/workbench?view=chat`}>
+                前往创作对话 <ChevronRight size={15} aria-hidden="true" />
               </Link>
-            </p>
-          ) : !taskOnly && (creating || (!selected && !list.isLoading)) ? (
+            </div>
+          ) : !selected && !showComposer && !list.isLoading ? null : showComposer ? (
             <div className="mx-auto max-w-3xl rounded-2xl border border-border bg-card p-5 md:p-8 space-y-5">
               <div className="flex gap-3">
                 <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -557,9 +558,12 @@ export function AgentWorkspace({
               </div>
             </div>
           ) : detail.error ? (
-            <p role="alert" className="text-danger">
-              {detail.error.message}
-            </p>
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+              <span>{detail.error.message}</span>
+              <Button variant="outline" size="sm" disabled={detail.isFetching} onClick={() => void detail.refetch()}>
+                <RefreshCw size={14} />重试加载任务
+              </Button>
+            </div>
           ) : !run ? (
             <p className="p-8 text-muted-foreground">正在载入创作过程…</p>
           ) : (

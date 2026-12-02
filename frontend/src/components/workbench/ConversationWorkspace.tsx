@@ -1,4 +1,5 @@
 import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
+import { beginnings } from "./conversationBeginnings";
 import { AssistantConversation } from "./AssistantConversation";
 import { useConversationStream } from "./useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
@@ -49,20 +50,12 @@ import {
   Loader2,
   PanelBottomClose,
   PanelLeft,
-  Clapperboard,
-  PencilLine,
-  BookOpen,
-  Focus,
-  Palette,
-  Mountain,
-  Camera,
-  Footprints,
-  ScanFace,
   Type,
   Image,
   Video,
   Paperclip,
   Sparkles,
+  TextCursorInput,
   ChevronDown,
   ChevronUp,
   Plus,
@@ -102,32 +95,6 @@ const TaskInspector = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
 );
 const modeLabels: Record<CreationMode, string> = { text: "对话", image: "图片", video: "视频" };
-const beginnings = {
-  text: {
-    title: "今天，想创作些什么？",
-    starters: [
-      { label: "梳理一个想法", icon: PencilLine, prompt: "我有一个创作想法，请先和我讨论故事方向。" },
-      { label: "打磨故事与人物", icon: BookOpen, prompt: "我想打磨故事和人物，请先帮我梳理值得改进的地方。" },
-      { label: "构思镜头画面", icon: Clapperboard, prompt: "我想构思一组镜头，请先和我讨论画面、情绪与节奏。" },
-    ],
-  },
-  image: {
-    title: "想让什么画面成形？",
-    starters: [
-      { label: "场景概念图", icon: Mountain, prompt: "生成一张场景概念图：清晨的露天车站，薄雾还未散去，第一束光落在长椅上。" },
-      { label: "人物肖像", icon: ScanFace, prompt: "生成一张人物肖像：一位夜班结束的年轻放映员，侧脸被银幕的反光照亮。" },
-      { label: "探索色彩", icon: Palette, prompt: "生成一幅以靛蓝和琥珀色为主调的电影画面，用光影表现雨后街道的宁静。" },
-    ],
-  },
-  video: {
-    title: "想让哪个瞬间动起来？",
-    starters: [
-      { label: "设计运镜", icon: Camera, prompt: "镜头沿着空荡的剧院缓缓推进，越过座椅，最终停在舞台中央的一盏灯上。" },
-      { label: "人物动作", icon: Footprints, prompt: "固定中景，人物走到窗边停下，抬起手又轻轻放下，以自然光表现这个瞬间。" },
-      { label: "光影变化", icon: Focus, prompt: "一个安静的长镜头，阳光穿过窗帘，云影缓缓扫过桌面上一封未拆的信。" },
-    ],
-  },
-};
 type CutSelection = { timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
 type Target = { target_type: string; target_id: string };
 type Message = {
@@ -263,6 +230,28 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   useLayoutEffect(() => {
     if (composerCollapsed) expandComposerButton.current?.focus({ preventScroll: true });
   }, [composerCollapsed]);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    function keepSendVisible() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const editor = input.current;
+        if (!editor || editor !== document.activeElement || !viewport || viewport.scale !== 1 ||
+            viewport.width > 767 || viewport.height > 540) return;
+        const send = editor.closest(".conversation-compose")?.querySelector(".conversation-send");
+        if (send && send.getBoundingClientRect().bottom > viewport.offsetTop + viewport.height) {
+          send.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+      });
+    }
+    viewport.addEventListener("resize", keepSendVisible);
+    return () => {
+      viewport.removeEventListener("resize", keepSendVisible);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   function focusComposer() {
     setComposerCollapsed(false);
     requestAnimationFrame(() => {
@@ -1032,14 +1021,14 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           <div className="conversation-heading-title">
             <button
               className="conversation-sidebar-toggle"
-              aria-label="全部对话"
+              aria-label={zh ? "全部对话" : "All conversations"}
               aria-controls="conversation-sidebar"
               aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
             >
               <PanelLeft size={18} />
             </button>
-            <h2>{detail.data?.title || "新的对话"}</h2>
+            <h2>{detail.data?.title || (zh ? "新的对话" : "New conversation")}</h2>
             {detail.data?.archived && (
               <span className="conversation-archive-label">已归档</span>
             )}
@@ -1054,10 +1043,10 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 update.isPending ||
                 (!!selected && !detail.isSuccess)
               }
-              title={workName || "可选：将讨论关联到一份作品"}
+              title={workName || (zh ? "可选：将讨论关联到一份作品" : "Link this conversation to a work")}
             >
               <FolderOpen size={15} />
-              <span>{workName || (workId ? "已关联作品" : "关联作品")}</span>
+              <span>{workName || (workId ? (zh ? "已关联作品" : "Linked work") : (zh ? "关联作品" : "Link work"))}</span>
               <ChevronDown size={13} />
             </button>
           </div>
@@ -1149,7 +1138,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           {!messages.length && !submission &&
             (!selected || (detail.isSuccess && !detail.isPending)) && (
               <div className="conversation-empty">
-                <h3>{beginnings[mode].title}</h3>
+                <h3>{zh ? beginnings[mode].title : beginnings[mode].englishTitle}</h3>
               </div>
             )}
           <ThreadPrimitive.Messages>{({ message }) => {
@@ -1429,17 +1418,17 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             maxRows={6}
             cancelOnEscape={false}
             autoFocus={false}
-            aria-label="对话消息"
+            aria-label={zh ? "对话消息" : "Chat message"}
             placeholder={
               detail.data?.archived
-                ? "恢复对话后可继续"
+                ? (zh ? "恢复对话后可继续" : "Restore this conversation to continue")
                 : blocked
-                  ? "可以先写下想法，当前任务结束后继续发送…"
+                  ? (zh ? "可以先写下想法，当前任务结束后继续发送…" : "Draft your next message while the current task finishes…")
                   : mode === "image"
-                    ? "描述想生成的画面，也可以引用上面的图片继续修改…"
+                    ? (zh ? "描述想生成的画面，也可以引用上面的图片继续修改…" : "Describe the image, or add a reference to refine it…")
                     : mode === "video"
-                      ? "描述镜头、动作和氛围，直接生成一段视频…"
-                      : awaitingReply ? "回复上面的问题，或告诉我想调整的地方…" : ongoing ? "继续补充要求，或讨论下一步…" : "聊聊想法，或一起完善故事和镜头…"
+                      ? (zh ? "描述镜头、动作和氛围，直接生成一段视频…" : "Describe the shot, movement and mood of your video…")
+                      : awaitingReply ? (zh ? "回复上面的问题，或告诉我想调整的地方…" : "Reply to the question or describe what you want to change…") : ongoing ? (zh ? "继续补充要求，或讨论下一步…" : "Add more details, or discuss the next step…") : (zh ? "聊聊想法，或一起完善故事和镜头…" : "Share an idea, develop a story, or explore a shot…")
             }
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -1458,16 +1447,16 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           <div className="conversation-compose-tools">
             <div className="conversation-model-controls">
               <SelectField
-                label="本轮创作方式"
+                label={zh ? "本轮创作方式" : "Creation mode"}
                 className="composer-control composer-mode-select"
                 menuWidth={152}
                 value={mode}
                 disabled={busy}
                 onChange={(value) => setMode(value as CreationMode)}
                 options={[
-                  { value: "text", label: modeLabels.text, icon: <Type size={17} aria-hidden="true" /> },
-                  { value: "image", label: modeLabels.image, icon: <Image size={17} aria-hidden="true" /> },
-                  { value: "video", label: modeLabels.video, icon: <Video size={17} aria-hidden="true" /> },
+                  { value: "text", label: zh ? modeLabels.text : "Chat", icon: <Type size={17} aria-hidden="true" /> },
+                  { value: "image", label: zh ? modeLabels.image : "Image", icon: <Image size={17} aria-hidden="true" /> },
+                  { value: "video", label: zh ? modeLabels.video : "Video", icon: <Video size={17} aria-hidden="true" /> },
                 ]}
               />
               <ComposerModelPicker
@@ -1534,7 +1523,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                   <button
                     type="button"
                     className="conversation-send"
-                    aria-label="发送附件"
+                    aria-label={zh ? "发送附件" : "Send attachments"}
                     disabled={!ready}
                     onClick={() => void send.mutateAsync("").catch(() => undefined)}
                   >
@@ -1544,7 +1533,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                   <ComposerPrimitive.Send
                     className="conversation-send"
                     type="button"
-                    aria-label="发送消息"
+                    aria-label={zh ? "发送消息" : "Send message"}
                     disabled={!ready}
                   >
                     {send.isPending ? <Loader2 size={19} className="conversation-spinner" /> : <ArrowUp size={19} />}
@@ -1605,14 +1594,16 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           </div>
         </div></ComposerPrimitive.Root>
         {!messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
-          <div className="conversation-starters" role="group" aria-label={`${modeLabels[mode]}灵感`}>
-            {beginnings[mode].starters.map(({ label, prompt, icon: Icon }) => (
+          <div className="conversation-starters" role="group" aria-label={zh ? `${modeLabels[mode]}灵感` : "Creative prompts"}>
+            <p className="conversation-starters-instruction">{zh ? "选择一个起点，填入提示词" : "Choose a starting point to fill the prompt"}</p>
+            {beginnings[mode].starters.map(({ label, prompt, englishLabel, englishPrompt, frame }) => (
               <button type="button" key={label} disabled={busy} onClick={() => {
-                setDraft(prompt);
+                setDraft(zh ? prompt : englishPrompt);
                 focusComposer();
               }}>
-                <Icon size={15} aria-hidden="true" />
-                <span>{label}</span>
+                <span className="conversation-still" aria-hidden="true"
+                  style={{ backgroundImage: `url("${new URL(`./stills/${frame}.webp`, import.meta.url).href}")` }} />
+                <span className="conversation-still-caption">{zh ? label : englishLabel}<TextCursorInput size={14} aria-hidden="true" /></span>
               </button>
             ))}
           </div>

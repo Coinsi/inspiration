@@ -126,7 +126,9 @@ function QuotasPanel({ isSuper }: { isSuper: boolean }) {
               </table>
             </div>
           ) : (
-            <Empty>当前没有匹配的用量上限。</Empty>
+            <Empty resetTo={user || project ? "/admin/quotas" : undefined}>
+              {user || project ? "没有符合当前筛选条件的用量上限" : "当前页没有用量上限记录"}
+            </Empty>
           )}
           <Pager
             total={q.data.total}

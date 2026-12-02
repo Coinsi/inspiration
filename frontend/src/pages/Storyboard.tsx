@@ -20,6 +20,8 @@ import {
   ArrowUpRight,
   Clapperboard,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Film,
   ImageOff,
   ArchiveRestore,
@@ -215,7 +217,7 @@ function StoryboardContent() {
     `sb.search.${projectId}`,
     "",
   );
-  const [preview, setPreview] = useState<SequenceShot | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const canEdit = useCanEditShots(projectId!);
   const [selection, setSelection] = useState<{ sceneId: string; ids: string[] } | null>(null);
   const [sceneTool, setSceneTool] = useState<"visuals" | "batch" | "removed" | null>(null);
@@ -327,7 +329,7 @@ function StoryboardContent() {
   useEffect(() => {
     setSelection(null);
     setSceneTool(null);
-    setPreview(null);
+    setPreviewId(null);
     setRenaming(null);
   }, [sceneId]);
 
@@ -752,7 +754,7 @@ function StoryboardContent() {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <h3><button type="button" onClick={() => setPreview(s)}
+                          <h3><button type="button" onClick={() => setPreviewId(s.id)}
                             aria-label={`${lang === "zh" ? "快速预览" : "Quick preview"} ${name}`}>{name}</button></h3>
                           {action && <p>{action}</p>}
                         </div>
@@ -784,7 +786,7 @@ function StoryboardContent() {
                   <div className="storyboard-gallery-media">
                     <StoryboardFrame projectId={projectId!} shot={s} />
                     {s.selected_media?.type === "image" && !selecting && (
-                      <button type="button" className="storyboard-frame-preview" onClick={() => setPreview(s)}
+                      <button type="button" className="storyboard-frame-preview" onClick={() => setPreviewId(s.id)}
                         aria-label={`${lang === "zh" ? "放大画面" : "Enlarge frame"} · ${shotName(s, lang === "zh")}`}>
                         <Maximize2 size={16} aria-hidden="true" />
                       </button>
@@ -792,7 +794,7 @@ function StoryboardContent() {
                     <div className="storyboard-frame-number">{selectBox(s)}{String(s.ordinal).padStart(2, "0")}</div>
                   </div>
                   <div className="storyboard-gallery-title">
-                    <h3><button onClick={() => setPreview(s)} aria-label={`${lang === "zh" ? "快速预览" : "Quick preview"} ${shotName(s, lang === "zh")}`}>
+                    <h3><button onClick={() => setPreviewId(s.id)} aria-label={`${lang === "zh" ? "快速预览" : "Quick preview"} ${shotName(s, lang === "zh")}`}>
                       {shotName(s, lang === "zh")}
                     </button></h3>
                     {shotMenu(s)}
@@ -869,7 +871,7 @@ function StoryboardContent() {
                   </div>
                   <StoryboardShotProduction projectId={projectId!} shot={s}
                     references={s.references ?? (s.cast ?? []).map(c => ({ ...c, kind: "character", source: "asset" as const }))}
-                    onSave={body => patchShot.mutateAsync({ id: s.id, body })} onPreview={() => setPreview(s)}>
+                    onSave={body => patchShot.mutateAsync({ id: s.id, body })} onPreview={() => setPreviewId(s.id)}>
                     <StoryboardFrame projectId={projectId!} shot={s} />
                   </StoryboardShotProduction>
 
@@ -987,55 +989,121 @@ function StoryboardContent() {
           onClose={() => setRenaming(null)}
         />
       )}
-      {preview && (
-        <Modal
-          open
-          title={
-            preview.title || (lang === "zh" ? "未命名镜头" : "Untitled shot")
-          }
-          onClose={() => setPreview(null)}
-          width={960}
-        >
-          <div className={cn("grid gap-5", preview.selected_generation_id && "md:grid-cols-[1.3fr_1fr]")}>
-            {preview.selected_generation_id && (
-              <div className="aspect-video overflow-hidden rounded-lg border">
-                <StoryboardFrame projectId={projectId!} shot={preview} />
-              </div>
-            )}
-            <div className="min-w-0 space-y-3">
-              <p className="text-xs text-muted-foreground">
-                {scene?.title} · {shotProgressLabel(preview, lang === "zh")}
-              </p>
-              <p className="whitespace-pre-wrap break-words text-sm leading-7">
-                {preview.description}
-              </p>
-              {[
-                ["dialogue", tr("sb.dialogue")],
-                ["audio", tr("sb.audio")],
-                ["notes", tr("sb.notes")],
-              ].map(([k, title]) =>
-                sbVal(preview, k) ? (
-                  <p key={k} className="break-words text-xs leading-6">
-                    <strong>{title}：</strong>
-                    {sbVal(preview, k)}
-                  </p>
-                ) : null,
-              )}
-              <ShotDestinations projectId={projectId!} shotId={preview.id} />
-            </div>
-          </div>
-        </Modal>
+      {previewId && shots && (
+        <ShotReview projectId={projectId!} shots={shots} currentId={previewId}
+          sceneName={scene?.title} onSelect={setPreviewId} onClose={() => setPreviewId(null)} />
       )}
     </div>
   );
 }
 
-function StoryboardFrame({ projectId, shot }: { projectId: string; shot: SequenceShot }) {
+function ShotReview({ projectId, shots, currentId, sceneName, onSelect, onClose }: {
+  projectId: string;
+  shots: SequenceShot[];
+  currentId: string;
+  sceneName?: string | null;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+}) {
+  const { lang, t } = useI18n();
+  const zh = lang === "zh";
+  const review = useRef<HTMLDivElement>(null);
+  const index = shots.findIndex(item => item.id === currentId);
+  const shot = shots[index];
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target;
+      if (!(target instanceof Element) || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      if (!review.current?.closest('[role="dialog"]')?.contains(target) || target.closest('video, input, textarea, [role="slider"]')) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const next = shots[index + (event.key === "ArrowLeft" ? -1 : 1)];
+      if (next) onSelect(next.id);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shots, index, onSelect]);
+
+  if (!shot) return null;
+  const previous = shots[index - 1], next = shots[index + 1];
+  const specs = SELECTS.slice(0, 3).flatMap(field => {
+    const option = field.options.find(item => item.v === shot.storyboard?.[field.key]);
+    return option ? [label(option, lang)] : [];
+  });
+  const duration = shot.storyboard?.duration_sec;
+  if (duration) specs.push(zh ? `${duration} 秒` : `${duration}s`);
+  return (
+    <Modal open title={sceneName || (zh ? "分镜预览" : "Storyboard preview")} width={1080}
+      onClose={onClose} bodyClassName="storyboard-review-scroll">
+      <div className="storyboard-review" ref={review}>
+        <ReviewStage key={shot.id} projectId={projectId} shot={shot} />
+        <div className="storyboard-review-caption">
+          <div className="storyboard-review-heading">
+            <div className="storyboard-review-identity" aria-live="polite" aria-atomic="true">
+              <span className="storyboard-review-slate">{zh ? "镜头" : "Shot"} {String(shot.ordinal).padStart(2, "0")}</span>
+              <h2>{shotName(shot, zh)}</h2>
+            </div>
+            {shots.length > 1 && (
+              <div className="storyboard-review-navigation" role="group" aria-label={zh ? "浏览场内镜头" : "Browse scene shots"}>
+                <button type="button" aria-label={zh ? "上一镜" : "Previous shot"} aria-keyshortcuts="ArrowLeft"
+                  aria-disabled={!previous} onClick={() => previous && onSelect(previous.id)}>
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </button>
+                <span>{index + 1} / {shots.length}</span>
+                <button type="button" aria-label={zh ? "下一镜" : "Next shot"} aria-keyshortcuts="ArrowRight"
+                  aria-disabled={!next} onClick={() => next && onSelect(next.id)}>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="storyboard-review-notes">
+            <div>
+              {shot.description && <p className="storyboard-review-description">{shot.description}</p>}
+              <div className="storyboard-review-specs">
+                <span>{shotProgressLabel(shot, zh)}</span>
+                {specs.map(spec => <span key={spec}>{spec}</span>)}
+              </div>
+              {[
+                ["dialogue", t("sb.dialogue")], ["audio", t("sb.audio")], ["notes", t("sb.notes")],
+              ].map(([key, title]) => {
+                const value = shot.storyboard?.[key];
+                return value ? <p className="storyboard-review-note" key={key}><strong>{title}</strong>{String(value)}</p> : null;
+              })}
+            </div>
+            <ShotDestinations projectId={projectId} shotId={shot.id} />
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ReviewStage({ projectId, shot }: { projectId: string; shot: SequenceShot }) {
+  const [aspect, setAspect] = useState<number>();
+  return (
+    <div className="storyboard-review-stage" style={{ aspectRatio: aspect ?? 16 / 9 }}
+      onLoadedMetadataCapture={event => {
+        const video = event.target;
+        if (video instanceof HTMLVideoElement && video.videoHeight) setAspect(video.videoWidth / video.videoHeight);
+      }}>
+      <StoryboardFrame projectId={projectId} shot={shot}
+        onDimensions={(width, height) => { if (height) setAspect(width / height); }} />
+    </div>
+  );
+}
+function StoryboardFrame({ projectId, shot, onDimensions }: {
+  projectId: string;
+  shot: SequenceShot;
+  onDimensions?: (width: number, height: number) => void;
+}) {
   const { lang } = useI18n();
   const media = shot.selected_media;
   const name = shotName(shot, lang === "zh");
   if (media?.type === "image") {
-    return <MediaImage src={blobUrl(projectId, media.blob_hash, "display")} alt={name} deferUntilVisible showLoadingLabel />;
+    return <MediaImage src={blobUrl(projectId, media.blob_hash, "display")} alt={name}
+      onDimensions={onDimensions} deferUntilVisible={!onDimensions} priority={Boolean(onDimensions)} showLoadingLabel />;
   }
   if (media?.type === "video") {
     return <MediaVideo src={blobUrl(projectId, media.blob_hash, "playback")}

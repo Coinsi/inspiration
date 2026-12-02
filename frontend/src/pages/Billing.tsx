@@ -597,6 +597,7 @@ export default function Billing() {
           <>
             <section
               className="billing-wallet"
+              aria-busy={wallet.isLoading}
               aria-label={zh ? "个人积分" : "Your points"}
             >
               <div>
@@ -607,11 +608,13 @@ export default function Billing() {
                 <strong>
                   {wallet.data ? points(wallet.data.available, zh) : "—"}
                 </strong>
-                <small>
-                  {zh
-                    ? `其中赠送积分 ${points(wallet.data?.grant_available ?? 0, zh)}`
-                    : `${points(wallet.data?.grant_available ?? 0, zh)} gift points included`}
-                </small>
+                {wallet.data?.grant_available != null && (
+                  <small>
+                    {zh
+                      ? `其中赠送积分 ${points(wallet.data.grant_available, zh)}`
+                      : `${points(wallet.data.grant_available, zh)} gift points included`}
+                  </small>
+                )}
               </div>
               <div>
                 <span>{zh ? "预留积分" : "Reserved points"}</span>
@@ -846,7 +849,7 @@ export default function Billing() {
             <section className="billing-section">
               <div className="billing-section-heading">
                 <h2>{zh ? "付款订单" : "Payment orders"}</h2>
-                <span>{orders.data?.length ?? 0}</span>
+                <span>{orders.data?.length ?? "—"}</span>
               </div>
               {orders.error && (
                 <BillingError
@@ -930,6 +933,14 @@ export default function Billing() {
                 <h2>{zh ? "积分记录" : "Points activity"}</h2>
                 <span>{zh ? "最近 50 条" : "Latest 50 entries"}</span>
               </div>
+              {wallet.isLoading && (
+                <p className="billing-empty" role="status">
+                  {zh ? "正在加载积分记录…" : "Loading points activity…"}
+                </p>
+              )}
+              {wallet.error && (
+                <BillingError error={wallet.error} retry={() => void wallet.refetch()} zh={zh} />
+              )}
               {wallet.data?.entries.length === 0 && (
                 <p className="billing-empty">
                   {zh ? "还没有积分变动记录" : "No points activity yet"}

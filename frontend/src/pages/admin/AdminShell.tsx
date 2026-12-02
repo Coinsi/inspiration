@@ -4,6 +4,8 @@ import {
   Activity,
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
+  Newspaper,
   LayoutDashboard,
   Server,
   Settings2,
@@ -24,8 +26,9 @@ const entries = [
   ["/admin/models", "模型服务", Server],
   ["/admin/tasks", "任务中心", Activity],
   ["/admin/quotas", "用量与积分", Wallet],
+  ["/admin/billing", "支付与积分", CreditCard],
   ["/admin/website", "官网内容", BookOpen],
-  ["/admin/blog", "博客文章", BookOpen],
+  ["/admin/blog", "博客文章", Newspaper],
   ["/admin/system", "系统状态", Settings2],
   ["/admin/audit", "操作记录", ShieldCheck],
 ] as const;
@@ -35,18 +38,23 @@ export default function AdminShell() {
   const [dirty, setDirty] = useState(false);
   const confirm = useConfirm(),
     navigate = useNavigate();
-  const navRef = useRef<HTMLElement>(null);
+  const [navOpen, setNavOpen] = useState(false);
+  const navTrigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
+  const visibleEntries = entries.filter(([path]) =>
+    path !== "/admin/billing" || me?.user.platform_role == null || me.user.platform_role === "super",
+  );
+  const currentSection = visibleEntries.find(([path]) =>
+    pathname === path || (path !== "/admin" && pathname.startsWith(path + "/")),
+  )?.[1] ?? "概览";
+  const navUsed = useRef(false);
   useEffect(() => {
-    const nav = navRef.current;
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
-    const navRect = nav.getBoundingClientRect();
-    const linkRect = active.getBoundingClientRect();
-    if (linkRect.left < navRect.left || linkRect.right > navRect.right) {
-      nav.scrollLeft += linkRect.left - navRect.left - (nav.clientWidth - linkRect.width) / 2;
+    setNavOpen(false);
+    if (navUsed.current) {
+      document.getElementById("admin-content")?.focus({ preventScroll: true });
+      navUsed.current = false;
     }
-  }, [pathname, me?.user.is_platform_admin]);
+  }, [pathname]);
   const guard = async (e: MouseEvent) => {
     const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
     if (
@@ -73,6 +81,7 @@ export default function AdminShell() {
     )
       return;
     setDirty(false);
+    if (navOpen && link.closest("#admin-navigation")) navUsed.current = true;
     if (target.origin === location.origin)
       navigate(target.pathname + target.search + target.hash);
     else location.assign(target.href);
@@ -90,36 +99,53 @@ export default function AdminShell() {
     <AdminUnsavedContext.Provider value={setDirty}>
       <a className="skip-link" href="#admin-content">跳至管理内容</a>
       <div className="admin-shell" onClickCapture={(e) => void guard(e)}>
-        <aside className="admin-sidebar">
-          <Link to="/admin" className="admin-brand">
-            <ShieldCheck size={25} />
-            <span>
-              Inspiration<small>管理后台</small>
-            </span>
-          </Link>
-          <nav ref={navRef} aria-label="管理后台导航">
-            {entries.map(([path, label, Icon], i) => (
+        <aside className="admin-sidebar" onKeyDown={(event) => {
+          if (event.key === "Escape" && navOpen) {
+            setNavOpen(false);
+            navTrigger.current?.focus();
+          }
+        }}>
+          <div className="admin-sidebar-heading">
+            <Link to="/admin" className="admin-brand">
+              <ShieldCheck size={25} />
+              <span>
+                Inspiration<small>管理后台</small>
+              </span>
+            </Link>
+            <button
+              ref={navTrigger}
+              className="admin-nav-toggle"
+              type="button"
+              aria-label={`管理导航，当前为${currentSection}`}
+              aria-expanded={navOpen}
+              aria-controls="admin-navigation"
+              onClick={() => setNavOpen((open) => !open)}
+            >
+              {currentSection}<ChevronDown size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <nav id="admin-navigation" aria-label="管理后台导航" data-open={navOpen}>
+            {visibleEntries.map(([path, label, Icon]) => (
               <div key={path}>
-                {(i === 0 || i === 5 || i === 7) && (
+                {["/admin", "/admin/website", "/admin/system"].includes(path) && (
                   <p className="admin-nav-group">
-                    {i === 0 ? "平台运营" : i === 5 ? "内容发布" : "系统管理"}
+                    {path === "/admin" ? "平台运营" : path === "/admin/website" ? "内容发布" : "系统管理"}
                   </p>
                 )}
-                <NavLink to={path} end={path === "/admin"}>
-                  <Icon size={17} />
+                <NavLink to={path} end={path === "/admin"} onClick={(event) => {
+                  if (!navOpen || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  if (pathname === path) {
+                    setNavOpen(false);
+                    navTrigger.current?.focus();
+                  } else {
+                    navUsed.current = true;
+                  }
+                }}>
+                  <Icon size={17} aria-hidden="true" />
                   <span>{label}</span>
                 </NavLink>
               </div>
             ))}
-            {(me.user.platform_role == null ||
-              me.user.platform_role === "super") && (
-              <div>
-                <NavLink to="/admin/billing">
-                  <CreditCard size={17} />
-                  <span>支付与积分</span>
-                </NavLink>
-              </div>
-            )}
           </nav>
           <div className="admin-sidebar-foot">
             <span className="admin-role">

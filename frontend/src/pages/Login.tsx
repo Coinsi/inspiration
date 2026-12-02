@@ -176,9 +176,6 @@ export default function Login() {
           </span>
         </div>
         <div className="login-story">
-          <p className="text-[11px] tracking-[.24em] text-white/60">
-            {t("login.storyEyebrow")}
-          </p>
           <h1>
             {zh ? (
               <>
@@ -203,11 +200,6 @@ export default function Login() {
               ? "在这里，开始你的下一场创作。"
               : "Your next creative chapter starts here."}
           </p>
-          <div className="login-frame-line">
-            <span>INSPIRATION</span>
-            <span />
-            <span>{zh ? "让灵感开始流动" : "LET YOUR IDEAS FLOW"}</span>
-          </div>
         </div>
       </section>
       <section className="login-pane">

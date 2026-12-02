@@ -32,7 +32,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import AssistPanel from "@/components/AssistPanel";
@@ -203,7 +203,8 @@ function ScriptEditorWorkspace() {
       (n, b) => n + b.text.replace(/\s/g, "").length,
       0,
     );
-    return { scenes, characters: chars.size, dialogues, words };
+    const sceneNumbers = new Map(scenes.map((s, i) => [s.key, i + 1]));
+    return { scenes, sceneNumbers, characters: chars.size, dialogues, words };
   }, [blocks]);
 
   const save = useMutation({
@@ -837,6 +838,8 @@ function ScriptEditorWorkspace() {
                       <BlockRow
                         key={b.key}
                         block={b}
+                        sceneNumber={stats.sceneNumbers.get(b.key)}
+                        readingFont={readingFont}
                         onChange={(patch) => update(b.key, patch)}
                         onRemove={() => removeBlock(b.key)}
                         onInsertAfter={() => insertAfter(b.key)}
@@ -1114,12 +1117,16 @@ function ScriptEditorWorkspace() {
 
 function BlockRow({
   block,
+  sceneNumber,
+  readingFont,
   onChange,
   onRemove,
   onInsertAfter,
   onFocus,
 }: {
   block: ScriptBlock & { key: number };
+  sceneNumber?: number;
+  readingFont: string;
   onChange: (patch: Partial<ScriptBlock>) => void;
   onRemove: () => void;
   onInsertAfter: () => void;
@@ -1184,8 +1191,14 @@ function BlockRow({
           </button>
         </div>
       </details>
+      {sceneNumber && (
+        <span className="writing-paper-scene-number" aria-hidden="true">
+          {String(sceneNumber).padStart(2, "0")}
+        </span>
+      )}
       <AutoTextarea
         value={block.text}
+        layoutKey={`${readingFont}-${block.block_type}`}
         onChange={(v) => onChange({ text: v })}
         className="writing-block-input"
         placeholder={tr(`se.bt.${block.block_type}`)}
@@ -1194,50 +1207,49 @@ function BlockRow({
   );
 }
 
+function fitTextarea(input: HTMLTextAreaElement) {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+
 function AutoTextarea({
   value,
   onChange,
   className,
   placeholder,
+  layoutKey,
 }: {
   value: string;
   onChange: (v: string) => void;
   className?: string;
   placeholder?: string;
+  layoutKey: string;
 }) {
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const input = textareaRef.current;
+    if (input && !CSS.supports("field-sizing", "content")) fitTextarea(input);
+  }, [value, layoutKey]);
   useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    let lastWidth = textarea.clientWidth;
+    const input = textareaRef.current;
+    if (!input || CSS.supports("field-sizing", "content")) return;
+    let width = input.clientWidth;
     const observer = new ResizeObserver(() => {
-      if (textarea.clientWidth === lastWidth) return;
-      lastWidth = textarea.clientWidth;
-      textarea.style.height = "auto";
-      textarea.style.height = `${textarea.scrollHeight}px`;
+      if (input.clientWidth === width) return;
+      width = input.clientWidth;
+      fitTextarea(input);
     });
-    observer.observe(textarea);
+    observer.observe(input);
     return () => observer.disconnect();
   }, []);
   return (
     <textarea
+      ref={textareaRef}
       value={value}
       placeholder={placeholder}
       aria-label={placeholder}
       onChange={(e) => onChange(e.target.value)}
       rows={1}
-      ref={(el) => {
-        textareaRef.current = el;
-        if (el) {
-          el.style.height = "auto";
-          el.style.height = `${el.scrollHeight}px`;
-        }
-      }}
-      onInput={(e) => {
-        const el = e.currentTarget;
-        el.style.height = "auto";
-        el.style.height = `${el.scrollHeight}px`;
-      }}
       className={className}
     />
   );

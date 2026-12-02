@@ -47,8 +47,14 @@ export default function Download() {
       accountLabel={me ? "进入工作台" : "注册 / 登录"} mainId="download-options" skipLabel="跳到下载选项" />
     <main className="download-main portal-width">
       <header className="download-heading">
-        <h1>下载 Inspiration 桌面端</h1>
-        <p>把创作工作台放在桌面。登录同一账号，继续你的项目与创作。</p>
+        <div className="download-intro">
+          <h1>下载 Inspiration <span>桌面端</span></h1>
+          <p>把创作工作台放在桌面。登录同一账号，继续你的项目与创作。</p>
+          <Link className="download-text-link" to={destination}>打开网页版<ArrowRight size={15} /></Link>
+        </div>
+        <div className="download-product-preview">
+          <img src="/images/desktop-editing.webp" width="920" height="561" alt="Inspiration 剪辑工作台中的镜头素材、影片预览和时间线" />
+        </div>
       </header>
       <section id="download-options" aria-labelledby="download-options-title" className="download-options" tabIndex={-1}>
         <div className="download-section-heading">
@@ -85,7 +91,7 @@ export default function Download() {
         <h2 id="download-help-title">开始之前</h2>
         <div>
           <article><h3>Mac 应该选哪个版本？</h3><p>打开 Apple 菜单中的「关于本机」。显示 Apple M 系列芯片，选择 Apple Silicon；显示 Intel 处理器，选择 Intel。</p></article>
-          <article><h3>也可以继续使用网页版</h3><p>桌面端需要联网使用。手机或暂时不方便安装时，直接在浏览器中进入创作工作台。</p><Link className="download-text-link" to={destination}>打开网页版<ArrowRight size={15} /></Link></article>
+          <article><h3>也可以继续使用网页版</h3><p>桌面端需要联网使用。手机或暂时不方便安装时，直接在浏览器中进入创作工作台。</p></article>
           <article className="download-install-note"><h3>安装时的系统提示</h3><p>当前 Windows 安装包未做代码签名，Mac 安装包未做公证，安装时系统可能显示安全提示。请确认安装包来自本页链接的官方 GitHub 发布页。</p></article>
         </div>
       </section>

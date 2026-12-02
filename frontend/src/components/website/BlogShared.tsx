@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
+import { ArrowRight, BookOpen } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { SiteMedia } from "./SiteMedia";
@@ -84,9 +84,6 @@ export function BlogCard({
     >
       <div className="journal-card-cover">
         <BlogCover article={article} />
-        <span className="journal-card-arrow">
-          <ArrowUpRight size={20} />
-        </span>
       </div>
       <div className="journal-card-copy">
         <div className="journal-meta">

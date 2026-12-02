@@ -256,6 +256,9 @@ try {
     await menu.getByRole("option", { name: /沿河驻地/ }).waitFor();
     await page.screenshot({ path: out + "/shot-references-desktop.png" });
     await search.press("Escape");
+    assert.equal(await search.inputValue(), "");
+    await search.press("Escape");
+    await menu.waitFor({ state: "hidden" });
     assert.equal(attempts.length, 0);
     await page.setViewportSize({ width: 390, height: 844 });
     await choose.click();

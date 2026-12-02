@@ -38,7 +38,7 @@ export function Reservations() {
       {query.data?.length === 0 && <Empty>没有需要人工处理的积分预留</Empty>}
       {!!query.data?.length && (
         <div className="admin-table-scroll">
-          <table className="billing-orders-table">
+          <table className="admin-resource-table" role="table" aria-label="积分预留">
             <thead>
               <tr>
                 <th>任务 / 用户</th>
@@ -59,8 +59,12 @@ export function Reservations() {
                       用户 {item.user_id}
                     </small>
                   </td>
-                  <td>{points(item.units)}</td>
                   <td>
+                    <span className="admin-resource-label" aria-hidden="true">预留积分</span>
+                    {points(item.units)}
+                  </td>
+                  <td>
+                    <span className="admin-resource-label" aria-hidden="true">任务状态</span>
                     {(
                       {
                         succeeded: "已完成",
@@ -70,8 +74,11 @@ export function Reservations() {
                       } as Record<string, string>
                     )[item.job_status] ?? item.job_status}
                   </td>
-                  <td>{billingDate(item.updated_at)}</td>
                   <td>
+                    <span className="admin-resource-label" aria-hidden="true">更新时间</span>
+                    {billingDate(item.updated_at)}
+                  </td>
+                  <td className="admin-resource-actions">
                     <Button variant="ghost" onClick={() => select(item)}>
                       处理预留
                     </Button>

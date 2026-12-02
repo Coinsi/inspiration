@@ -25,6 +25,23 @@ import { ProjectTrashDialog } from "@/components/ProjectTrashDialog";
 import { useConfirm } from "@/components/ui/confirm";
 import { ProjectDialog } from "@/components/ProjectDialog";
 
+function ProjectCover({ project, label }: { project: Project; label: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="project-card-cover project-jacket" data-tone={project.id.charCodeAt(project.id.length - 1) % 3}>
+      {project.cover_blob_hash && !failed ? (
+        <img className="project-cover-image" src={blobUrl(project.id, project.cover_blob_hash, "thumbnail")}
+          alt={label} loading="lazy" onError={() => setFailed(true)} />
+      ) : (
+        <div className="project-jacket-type">
+          <span className="project-jacket-code" title={project.code}>{project.code}</span>
+          <span className="project-jacket-initials" aria-hidden="true">{Array.from(project.name.trim()).slice(0, 2).join("")}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Projects() {
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
@@ -257,24 +274,7 @@ export default function Projects() {
                     data-project-id={p.id}
                   >
                     <div className="flex h-full flex-col">
-                      <div
-                        className="project-card-cover relative flex h-36 shrink-0 items-center justify-center overflow-hidden bg-elevated"
-                        data-tone={p.id.charCodeAt(p.id.length - 1) % 3}
-                      >
-                        {p.cover_blob_hash ? (
-                          <img
-                            className="project-cover-image"
-                            src={blobUrl(p.id, p.cover_blob_hash, "thumbnail")}
-                            alt={`${p.name} · ${zh ? "项目封面" : "Project cover"}`}
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="project-cover-type">
-                            <span className="project-cover-monogram" aria-hidden="true">{Array.from(p.name).slice(0, 2).join("")}</span>
-                            <span className="project-cover-code" title={p.code}>{p.code}</span>
-                          </div>
-                        )}
-                      </div>
+                      <ProjectCover key={p.cover_blob_hash || "jacket"} project={p} label={`${p.name} · ${zh ? "项目封面" : "Project cover"}`} />
                       <div className="flex flex-1 flex-col gap-2 p-5">
                         <h2 className="line-clamp-2 break-words text-lg font-semibold [font-family:var(--font-editorial)]">
                           <Link className="project-card-link" title={p.name} to={`/projects/${p.id}/${launchRoute}`}>{p.name}</Link>

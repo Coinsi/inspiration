@@ -368,7 +368,7 @@
   scrollbar-gutter: stable;
 }
 .writing-paper {
-  max-width: 960px;
+  max-width: 840px;
   min-height: 100%;
   margin: auto;
   padding: 42px 46px 68px;
@@ -383,7 +383,26 @@
   border-radius: 4px;
 }
 .writing-block[data-block-type="scene_heading"] {
-  margin: 30px 0 14px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  margin: 30px 0 10px;
+  padding-top: 9px;
+  border-top: 1px solid hsl(var(--border) / .72);
+}
+.writing-paper-scene-number {
+  margin-top: 5px;
+  min-width: 2em;
+  padding: 2px 4px;
+  border: 1px solid hsl(var(--border));
+  color: hsl(var(--muted));
+  font: 500 12px/1.55 var(--font-mono, ui-monospace), monospace;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.writing-block[data-block-type="scene_heading"] .writing-block-menu {
+  top: 16px;
 }
 .writing-block:first-child {
   margin-top: 0;
@@ -397,6 +416,8 @@
 }
 .writing-block-input {
   display: block;
+  field-sizing: content;
+  min-width: 0;
   width: 100%;
   resize: none;
   overflow: hidden;

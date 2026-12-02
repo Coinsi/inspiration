@@ -1,8 +1,11 @@
 .download-page :is(a, button):focus-visible { outline: 2px solid hsl(var(--fg)); outline-offset: 4px; }
 .download-main { max-width: 1200px; padding-top: 64px; }
-.download-heading { margin-bottom: 38px; padding-bottom: 32px; border-bottom: 1px solid var(--portal-line); }
+.download-heading { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,.95fr); align-items: center; gap: clamp(22px,4vw,62px); margin-bottom: 34px; padding-bottom: 34px; border-bottom: 1px solid var(--portal-line); }
+.download-product-preview { overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: 9px; background: #202022; }
+.download-product-preview img { display: block; width: 100%; height: auto; }
 .download-heading h1 { margin: 0; font-family: var(--font-editorial); font-size: clamp(32px, 4.1vw, 60px); font-weight: 600; line-height: 1.3; letter-spacing: -.5px; }
-.download-heading > p:last-child { margin: 18px 0 0; color: hsl(var(--muted)); font-size: 16px; line-height: 1.8; max-width: 650px; }
+.download-heading h1 span { white-space: nowrap; }
+.download-intro > p { margin: 18px 0 8px; color: hsl(var(--muted)); font-size: 16px; line-height: 1.8; max-width: 42ch; }
 .download-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .download-section-heading h2, .download-help > h2 { margin: 0; font-size: 20px; font-weight: 500; }
 .download-text-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; font-size: 14px; text-underline-offset: 4px; }
@@ -37,9 +40,10 @@
   .download-help > div { gap: 30px; }
 }
 @media (max-width: 680px) {
-  .download-heading { margin-bottom: 24px; padding-bottom: 24px; }
+  .download-heading { grid-template-columns: 1fr; gap: 18px; margin-bottom: 24px; padding-bottom: 24px; }
   .download-heading h1 { font-size: 30px; }
-  .download-heading > p:last-child { font-size: 14px; }
+  .download-intro > p { font-size: 14px; margin-block: 10px 0; }
+  .download-product-preview { width: min(100%,440px); }
   .download-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   .download-section-heading .download-text-link { min-height: 36px; }
   .download-platforms { grid-template-columns: 1fr; }

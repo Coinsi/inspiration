@@ -578,7 +578,19 @@
   overflow-wrap: anywhere;
 }
 .billing-table-id {
+  display: block;
+  max-width: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: ui-monospace, monospace;
+}
+@container admin-table (max-width: 700px) {
+  .billing-table-id {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .billing-admin .admin-table-scroll {
   position: relative;
@@ -871,35 +883,6 @@
   border-radius: 9px;
 }
 @media (max-width: 700px) {
-  .billing-admin .billing-orders-table thead {
-    display: none;
-  }
-  .billing-admin .billing-orders-table tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 15px;
-    padding: 18px;
-    border-bottom: 1px solid hsl(var(--border));
-  }
-  .billing-admin .billing-orders-table tr:last-child {
-    border-bottom: 0;
-  }
-  .billing-admin .billing-orders-table td {
-    padding: 0;
-    border: 0;
-    max-width: none;
-    min-width: 0;
-  }
-  .billing-admin .billing-orders-table td:first-child,
-  .billing-admin .billing-orders-table td:last-child {
-    grid-column: 1 / -1;
-  }
-  .billing-admin .billing-orders-table td:last-child {
-    text-align: right;
-  }
-  .billing-admin .billing-orders-table .billing-table-note {
-    max-width: none;
-  }
   .billing-page {
     padding: 28px 18px 48px;
   }

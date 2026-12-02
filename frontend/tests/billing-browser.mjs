@@ -647,7 +647,7 @@ try {
     .waitFor();
   await user.page.getByRole("button", { name: "关闭", exact: true }).click();
   await user.page.getByRole("link", { name: "我的会员", exact: true }).click();
-  assert.match(await user.page.locator(".billing-wallet").innerText(), /240/);
+  await user.page.locator(".billing-wallet").filter({ hasText: /240/ }).waitFor();
   assert.match(user.page.url(), /section=memberships/);
   await user.page.getByRole("link", { name: "订单记录", exact: true }).click();
   await user.page.locator(".billing-order-row").first().click();
@@ -735,7 +735,7 @@ try {
     .click();
   await admin.page.getByRole("button", { name: "添加支付渠道" }).click();
   await admin.page
-    .getByRole("button", { name: "支付服务商", exact: true })
+    .getByRole("button", { name: /^支付服务商(?: ·|$)/ })
     .click();
   await admin.page
     .getByRole("option", { name: "微信支付 Native", exact: true })
@@ -765,7 +765,7 @@ try {
   await admin.page.getByRole("cell", { name: "新微信渠道" }).waitFor();
   await admin.page.getByRole("button", { name: "添加支付渠道" }).click();
   await admin.page
-    .getByRole("button", { name: "支付服务商", exact: true })
+    .getByRole("button", { name: /^支付服务商(?: ·|$)/ })
     .click();
   await admin.page
     .getByRole("option", { name: "微信支付 Native", exact: true })
@@ -985,32 +985,32 @@ try {
   assert.equal(
     (
       await easy.page
-        .getByRole("button", { name: "支付服务商", exact: true })
+        .getByRole("button", { name: /^支付服务商(?: ·|$)/ })
         .innerText()
     ).trim(),
     "易支付",
   );
   assert.match(
     await easy.page
-      .getByRole("button", { name: "支付方式", exact: true })
+      .getByRole("button", { name: /^支付方式(?: ·|$)/ })
       .innerText(),
     /支付宝/,
   );
   assert.match(
     await easy.page
-      .getByRole("button", { name: "付款入口", exact: true })
+      .getByRole("button", { name: /^付款入口(?: ·|$)/ })
       .innerText(),
     /二维码/,
   );
   assert.match(
     await easy.page
-      .getByRole("button", { name: "退款成功返回码", exact: true })
+      .getByRole("button", { name: /^退款成功返回码(?: ·|$)/ })
       .innerText(),
     /1/,
   );
   assert.equal(
     await easy.page
-      .getByRole("button", { name: "币种", exact: true })
+      .getByRole("button", { name: /^币种(?: ·|$)/ })
       .isDisabled(),
     true,
   );
@@ -1026,7 +1026,7 @@ try {
     ["付款入口", "收银台"],
     ["退款成功返回码", "0"],
   ]) {
-    await easy.page.getByRole("button", { name, exact: true }).click();
+    await easy.page.getByRole("button", { name: new RegExp("^" + name + "(?: ·|$)") }).click();
     await easy.page.getByRole("option", { name: option, exact: true }).click();
   }
   easy.state.failProvider = true;
@@ -1043,7 +1043,7 @@ try {
   );
   assert.match(
     await easy.page
-      .getByRole("button", { name: "付款入口", exact: true })
+      .getByRole("button", { name: /^付款入口(?: ·|$)/ })
       .innerText(),
     /收银台/,
   );
@@ -1082,7 +1082,7 @@ try {
   assert.equal(await easy.page.getByLabel("商户密钥").inputValue(), "");
   assert.match(
     await easy.page
-      .getByRole("button", { name: "退款成功返回码", exact: true })
+      .getByRole("button", { name: /^退款成功返回码(?: ·|$)/ })
       .innerText(),
     /1/,
   );
@@ -1128,7 +1128,7 @@ try {
     true,
   );
   await easy.page
-    .getByRole("button", { name: "商户实际退款结果", exact: true })
+    .getByRole("button", { name: /^商户实际退款结果(?: ·|$)/ })
     .click();
   await easy.page
     .getByRole("option", { name: "已核实退款成功", exact: true })
@@ -1193,7 +1193,7 @@ try {
     .getByRole("button", { name: "核实商户退款结果", exact: true })
     .click();
   await easy.page
-    .getByRole("button", { name: "商户实际退款结果", exact: true })
+    .getByRole("button", { name: /^商户实际退款结果(?: ·|$)/ })
     .click();
   await easy.page
     .getByRole("option", { name: "已核实未发生退款", exact: true })
@@ -1498,7 +1498,7 @@ try {
     await member.page.locator(".billing-memberships").innerText(),
     /200/,
   );
-  assert.match(await member.page.locator(".billing-wallet").innerText(), /120/);
+  await member.page.locator(".billing-wallet").filter({ hasText: /120/ }).waitFor();
   await member.page.reload();
   await member.page
     .getByRole("heading", { name: "我的会员", exact: true })
@@ -2008,7 +2008,7 @@ try {
     .getByLabel("期内积分额度", { exact: false })
     .fill("3600");
   await annualAdmin.page
-    .getByRole("button", { name: "对照月付套餐", exact: true })
+    .getByRole("button", { name: /^对照月付套餐(?: ·|$)/ })
     .click();
   for (const excluded of ["人民币月付", "高额度月付", "季度套餐"]) {
     assert.equal(
@@ -2064,7 +2064,7 @@ try {
     .click();
   assert.match(
     await annualAdmin.page
-      .getByRole("button", { name: "对照月付套餐", exact: true })
+      .getByRole("button", { name: /^对照月付套餐(?: ·|$)/ })
       .innerText(),
     /美元月付草稿/,
   );
@@ -2083,7 +2083,7 @@ try {
     .getByLabel("期内积分额度", { exact: false })
     .fill("3600");
   await annualAdmin.page
-    .getByRole("button", { name: "期限单位", exact: true })
+    .getByRole("button", { name: /^期限单位(?: ·|$)/ })
     .click();
   await annualAdmin.page
     .getByRole("option", { name: "天", exact: true })
@@ -2118,7 +2118,7 @@ try {
     .getByRole("button", { name: "编辑会员套餐 对照年付套餐", exact: true })
     .click();
   await annualAdmin.page
-    .getByRole("button", { name: "对照月付套餐", exact: true })
+    .getByRole("button", { name: /^对照月付套餐(?: ·|$)/ })
     .click();
   await annualAdmin.page
     .getByRole("option", { name: "独立设置参考价", exact: true })

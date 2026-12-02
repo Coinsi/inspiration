@@ -47,6 +47,7 @@ export default function AdminTasks() {
     user = params.get("user_id") || "",
     project = params.get("project_id") || "",
     detail = params.get("detail") || "";
+  const filtered = Boolean(search || state || kind || project || user);
   const query = new URLSearchParams({ state, search, offset: String(offset) });
   if (kind) query.set("kind", kind);
   if (user) query.set("user_id", user);
@@ -188,7 +189,9 @@ export default function AdminTasks() {
               </table>
             </div>
           ) : (
-            <Empty />
+            <Empty resetTo={filtered ? "/admin/tasks" : undefined}>
+              {filtered ? "没有符合当前筛选条件的任务" : "当前页没有任务记录"}
+            </Empty>
           )}
           <Pager
             offset={offset}

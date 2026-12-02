@@ -85,11 +85,6 @@ export function ArticleBody({
           >
             {article.body}
           </Markdown>
-          <div className="journal-endmark">
-            <span />
-            END OF NOTE
-            <span />
-          </div>
         </div>
       </div>
     </article>

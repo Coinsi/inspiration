@@ -1,0 +1,21 @@
+.login-art .login-story { right: 80px; }
+.login-art .login-story h1 { margin: 0 0 14px; }
+.login-film-control {
+  position: absolute;
+  z-index: 3;
+  right: 24px;
+  bottom: 30px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: white;
+  border: 1px solid rgb(255 255 255 / .55);
+  border-radius: 50%;
+  background: rgb(11 16 18 / .75);
+}
+.login-film-control:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+@media(max-width:767px) {
+  .login-film-control { bottom: 20px; right: 18px; }
+  .login-art .login-story h1 { margin: 0; }
+}

@@ -518,7 +518,7 @@ function Editor({ id }: { id: string }) {
                 }
               />
             </label>
-            <div className="blog-format-toolbar" aria-label="正文格式">
+            <div className="blog-format-toolbar" role="group" aria-label="正文格式">
               <button disabled={readonly} onClick={() => insert("\n## ", "\n")}>
                 标题
               </button>

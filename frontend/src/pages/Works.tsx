@@ -158,6 +158,7 @@ function WorkDetail({
   const setTab = (value: WorkTab) => setQuery(previous => {
     const next = new URLSearchParams(previous);
     next.set("view", value);
+    next.delete("change");
     return next;
   }, { replace: true });
   const [offset, setOffset] = useState(0);
@@ -239,8 +240,7 @@ function WorkDetail({
           <p className="mt-3 text-sm text-muted-foreground">
             {current.data?.revision
               ? `当前采用版本 ${current.data.revision}`
-              : "尚未采用内容"}{" "}
-            · 候选与已采用内容分别保留
+              : "尚未采用内容"}
           </p>
         </div>
         {work?.script_id && (
@@ -259,7 +259,7 @@ function WorkDetail({
         </div>
       )}
       {work && <WorkEditing projectId={projectId} workId={workId} />}
-      <nav aria-label="作品内容" className="flex flex-wrap gap-1 border-b pb-2">
+      <nav aria-label="作品内容" className="grid grid-cols-2 gap-1 border-b pb-2 min-[410px]:flex min-[410px]:flex-wrap">
         {(
           [
             ["current", "已采用内容"],
@@ -274,7 +274,6 @@ function WorkDetail({
               setTab(key);
               setOffset(0);
               setRevision(null);
-              setSelected("");
             }}
             aria-current={tab === key ? "page" : undefined}
             className={`rounded-lg px-4 py-2 text-sm ${tab === key ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted"}`}
@@ -295,6 +294,7 @@ function WorkDetail({
             history.data?.map((h) => (
               <button
                 key={h.revision}
+                aria-pressed={revision === h.revision}
                 className={`${linkStyle} ${revision === h.revision ? "border-primary text-primary" : ""}`}
                 onClick={() => setRevision(h.revision)}
               >
@@ -408,6 +408,7 @@ function WorkDetail({
             {changes.data?.map((c) => (
               <button
                 key={c.id}
+                aria-pressed={selected === c.id}
                 onClick={() => setSelected(c.id)}
                 className={`w-full rounded-xl border p-4 text-left ${selected === c.id ? "border-primary bg-primary/5" : "bg-surface hover:bg-muted"}`}
               >
@@ -435,7 +436,9 @@ function WorkDetail({
                 />
               )}
             {(!detail.data || detail.data.timeline_update.timeline_id) && (
-              <div className="flex min-h-64 items-center justify-center overflow-hidden rounded-2xl bg-black/90 text-white/70">
+              <div className={detail.data?.preview?.blob_hash
+                ? "overflow-hidden rounded-xl bg-black"
+                : "rounded-xl border bg-surface text-muted-foreground"}>
                 {detail.data?.preview?.blob_hash ? (
                   <MediaVideo
                     src={blobUrl(projectId, detail.data.preview.blob_hash, "playback")}
@@ -445,11 +448,11 @@ function WorkDetail({
                 ) : (
                   <p
                     role="status"
-                    className="flex items-center gap-2 p-8 text-center text-sm"
+                    className="flex items-center gap-3 px-4 py-5 text-sm"
                   >
-                    {detail.isFetching && (
-                      <Loader2 size={18} className="animate-spin" />
-                    )}
+                    {detail.isFetching
+                      ? <Loader2 size={18} aria-hidden="true" className="shrink-0 animate-spin" />
+                      : <Film size={18} aria-hidden="true" className="shrink-0" />}
                     {!selected
                       ? "选择候选查看预览"
                       : ["pending", "running", "submitted"].includes(

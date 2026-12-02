@@ -7,7 +7,6 @@ import {
   Badge,
   bytes,
   date,
-  Empty,
   ErrorNotice,
   Heading,
   Loading,
@@ -65,73 +64,65 @@ export default function AdminOverview() {
         <Loading />
       ) : (
         <div className="admin-overview">
-          <section className="admin-panel">
-            <div className="admin-section-title">
-              <div>
-                <h2>需要关注的任务</h2>
-                <p>查看问题，定位到具体处理环节。</p>
-              </div>
+          <section className="admin-panel admin-queue" aria-labelledby="queue-heading">
+            <div className="admin-queue-lead">
+              <h2 id="queue-heading">需要关注的任务</h2>
+              <strong className={q.data.attention_tasks ? "has-attention" : ""}>
+                {amount(q.data.attention_tasks)}
+              </strong>
+              <p>含历史失败及待处理任务</p>
               <Link to="/admin/tasks?state=attention">
-                查看全部 <ArrowUpRight size={15} />
+                查看任务 <ArrowUpRight size={16} aria-hidden="true" />
               </Link>
             </div>
-            {q.data.recent_attention.length ? (
-              <div className="admin-issue-list">
-                {q.data.recent_attention.map((t) => (
-                  <Link
-                    key={`${t.kind}:${t.id}`}
-                    to={`/admin/tasks?kind=${t.kind}&search=${t.id}&detail=${t.id}`}
-                  >
-                    <div>
-                      <strong>{t.title}</strong>
-                      <small>
-                        {t.project_name} · {t.user_name} · {date(t.created_at)}
-                      </small>
-                    </div>
-                    <Badge value={t.status} />
-                    <ArrowUpRight size={17} />
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <Empty>目前没有需要关注的任务</Empty>
-            )}
+            <div className="admin-queue-list">
+              {q.data.recent_attention.length ? (
+                <>
+                  <h3>最近需要关注</h3>
+                  <div className="admin-issue-list">
+                    {q.data.recent_attention.map((t) => (
+                      <Link
+                        key={`${t.kind}:${t.id}`}
+                        to={`/admin/tasks?${new URLSearchParams({ kind: t.kind, search: t.id, detail: t.id })}`}
+                      >
+                        <div>
+                          <strong title={t.title}>{t.title}</strong>
+                          <small>
+                            <span title={`${t.project_name} · ${t.user_name}`}>{t.project_name} · {t.user_name}</span>
+                            <time dateTime={t.created_at}>{date(t.created_at)}</time>
+                          </small>
+                        </div>
+                        <Badge value={t.status} />
+                        <ArrowUpRight size={16} aria-hidden="true" />
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="admin-queue-empty">目前没有需要关注的任务</p>
+              )}
+              <Link className="admin-queue-active" to="/admin/tasks?state=active">
+                <span>进行中的任务</span>
+                <strong>{amount(q.data.active_tasks)}</strong>
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
           </section>
-          <Stats
-            items={[
-              {
-                label: "注册用户",
-                value: q.data.users,
-                note: `近 7 天新增 ${q.data.new_users_7d} 人`,
-              },
-              { label: "使用中的项目", value: q.data.projects },
-              { label: "进行中的任务", value: q.data.active_tasks },
-              {
-                label: "需要关注",
-                value: q.data.attention_tasks,
-                note: "含历史失败及待处理任务",
-              },
-            ]}
-          />
-          <Stats
-            items={[
-              {
-                label: "近 7 天有登录记录",
-                value: q.data.active_users_7d,
-                note: "仅统计开始记录后的成功登录",
-              },
-              {
-                label: "已登记文件体积",
-                value: bytes(q.data.storage_bytes),
-                note: "文件去重后统计，不等于存储账单",
-              },
-              {
-                label: "近 7 天已记录实际用量",
-                value: amount(q.data.usage_7d.recorded_actual),
-                note: `${q.data.usage_7d.unknown_jobs} 个任务尚无实际用量记录`,
-              },
-            ]}
-          />
+          <section aria-labelledby="adoption-heading">
+            <h2 className="admin-overview-subheading" id="adoption-heading">用户与项目</h2>
+            <Stats items={[
+              { label: "注册用户", value: amount(q.data.users), note: `近 7 天新增 ${amount(q.data.new_users_7d)} 人` },
+              { label: "使用中的项目", value: amount(q.data.projects) },
+              { label: "近 7 天有登录记录", value: amount(q.data.active_users_7d), note: "仅统计开始记录后的成功登录" },
+            ]} />
+          </section>
+          <section aria-labelledby="usage-heading">
+            <h2 className="admin-overview-subheading" id="usage-heading">存储与用量</h2>
+            <Stats items={[
+              { label: "已登记文件体积", value: bytes(q.data.storage_bytes), note: "文件去重后统计，不等于存储账单" },
+              { label: "近 7 天已记录实际用量", value: amount(q.data.usage_7d.recorded_actual), note: `${amount(q.data.usage_7d.unknown_jobs)} 个任务尚无实际用量记录` },
+            ]} />
+          </section>
           <Notice>
             用量沿用现有内部计量单位，不代表人民币或供应商账单。数据更新于{" "}
             {date(q.data.as_of)}。

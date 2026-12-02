@@ -147,10 +147,12 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       ["approved", "in_cut"].includes(s.production_status),
     ).length ?? 0;
   const withoutOutput = shots.data?.find((s) => !s.selected_generation_id);
-  const cover =
+  const coverAsset =
     assets.data?.find(
       (a) => a.representative_blob_hash && a.type === "character",
     ) ?? assets.data?.find((a) => a.representative_blob_hash);
+  const customCover = project.data?.cover_blob_hash;
+  const cover = customCover || coverAsset?.representative_blob_hash;
   const core = [novels, scripts, assets, shots, timelines];
   const ready = core.every((q) => q.isSuccess && !q.isError);
   const coreError = core.some((q) => q.isError);
@@ -287,7 +289,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       {view === "chat" && <ConversationWorkspace projectId={projectId} />}
       {view === "overview" && (
         <>
-          <header className="page-heading items-center">
+          <header className="page-heading workbench-overview-heading items-center">
             <div className="min-w-0">
               <h2 className="text-xl font-semibold tracking-tight">
                 {project.data?.name ??
@@ -339,17 +341,18 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
               )}
             </div>
             {cover && (
-              <div className="workbench-cover relative hidden min-h-[200px] overflow-hidden md:block">
-                  <MediaImage
-                    src={blobUrl(projectId, cover.representative_blob_hash!, "display")}
-                    priority
-                    alt={cover.name}
-                  />
-                  <div className="absolute bottom-4 right-4 rounded-lg bg-black/70 px-3 py-1.5 text-xs text-white">
-                    {zh ? "项目资产 · " : "Project asset · "}
-                    {cover.name}
-                  </div>
-              </div>
+              <figure className="workbench-cover">
+                <MediaImage src={blobUrl(projectId, cover, "display")} priority alt="" />
+                {customCover || !coverAsset ? (
+                  <figcaption className="workbench-cover-caption">{zh ? "项目封面" : "Project cover"}</figcaption>
+                ) : (
+                  <Link className="workbench-cover-link" to={`${base}/assets/${coverAsset.id}`}>
+                    <span className="workbench-cover-caption">
+                      {zh ? "项目资产 · " : "Project asset · "}{coverAsset.name}<ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                )}
+              </figure>
             )}
           </section>
           <section aria-labelledby="workflow-heading">
@@ -363,7 +366,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                   : "Project overview · start at any stage"}
               </span>
             </div>
-            <div className="grid auto-cols-[176px] grid-flow-col gap-3 overflow-x-auto pb-2 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-2 sm:overflow-visible xl:grid-cols-5">
+            <div className="workbench-stages grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               {stages.map((stage, index) => (
                 <Link
                   key={stage.to}
@@ -380,7 +383,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                       className="h-5 w-5 text-muted-foreground group-hover:text-primary"
                       strokeWidth={1.6}
                     />
-                    <span className="font-code text-[11px] text-faint">
+                    <span className="font-code text-[11px] text-muted-foreground">
                       0{index + 1}
                     </span>
                   </div>

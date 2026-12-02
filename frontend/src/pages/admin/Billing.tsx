@@ -287,7 +287,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
           </div>
           {filtered.length ? (
             <div className="admin-table-scroll">
-              <table className="billing-orders-table">
+              <table className="admin-resource-table" role="table" aria-label="付款订单">
                 <thead>
                   <tr>
                     <th>订单 / 用户</th>
@@ -305,13 +305,14 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                     <tr key={item.id}>
                       <td>
                         <span className="billing-table-id" title={item.id}>
-                          {item.id.slice(0, 12)}
+                          {item.id}
                         </span>
                         <small className="billing-table-note">
                           {item.user_email || item.user_id}
                         </small>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">套餐</span>
                         {item.pack_name}
                         <small className="billing-table-note">
                           {item.type === "membership"
@@ -321,12 +322,14 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                         </small>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">付款金额</span>
                         {money(item.amount_minor, item.currency)}
                         <small className="billing-table-note">
                           {item.provider_name}
                         </small>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">状态</span>
                         <span className={`billing-status is-${item.status}`}>
                           {paymentOrderLabel(item)}
                         </span>
@@ -336,8 +339,11 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                           </small>
                         )}
                       </td>
-                      <td>{billingDate(item.created_at)}</td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">创建时间</span>
+                        {billingDate(item.created_at)}
+                      </td>
+                      <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => {

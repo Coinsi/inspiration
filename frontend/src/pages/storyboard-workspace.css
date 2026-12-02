@@ -215,8 +215,11 @@
   .storyboard-reading-thumb { width: 64px; }
 }
 
-.storyboard-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 30px 22px; }
+.storyboard-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 30px 22px; }
 .storyboard-gallery-shot { min-width: 0; }
+.storyboard-gallery-shot:only-child { width: min(100%, 680px); }
+.storyboard-gallery-media:has(img) > div:first-child { background: #131719; }
+.storyboard-gallery-media img { object-fit: contain; }
 .storyboard-gallery-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid hsl(var(--border) / .55); border-radius: 12px; }
 .storyboard-frame-preview { position: absolute; inset: 0; display: flex; justify-content: end; align-items: end; padding: 10px; cursor: zoom-in; }
 .storyboard-frame-preview svg { box-sizing: content-box; padding: 7px; border-radius: 50%; background: rgb(15 18 22 / .8); color: white; }
@@ -354,4 +357,62 @@
 
 @media (prefers-reduced-motion: reduce) {
   .storyboard-workspace *, .storyboard-workspace *::before, .storyboard-workspace *::after { transition: none; }
+}
+
+/* View the entire frame against a neutral surround before moving to the next shot. */
+.storyboard-review-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.storyboard-review { min-width: 0; }
+.storyboard-review-stage {
+  display: grid;
+  place-items: stretch;
+  width: 100%;
+  height: clamp(12rem, min(54dvh, 52vw), 38rem);
+  padding: clamp(8px, 1.3vw, 18px);
+  background: #131719;
+}
+.storyboard-review-stage > div:has(img),
+.storyboard-review-stage video { background: transparent; }
+.storyboard-review-stage img,
+.storyboard-review-stage video { object-fit: contain; }
+.storyboard-review-stage .storyboard-empty-frame {
+  align-self: stretch;
+  min-height: 0;
+  border: 1px solid #41484b;
+  border-radius: 2px;
+  background: #1d2225;
+  color: #c8cdd0;
+}
+.storyboard-review-stage .storyboard-empty-frame strong { color: #f6f6f3; }
+.storyboard-review-stage a.storyboard-empty-frame:hover { background: #252b2e; }
+.storyboard-review-stage:has(.text-muted-foreground) .text-muted-foreground { color: #c8cdd0; }
+.storyboard-review-stage > div.bg-elevated { background: #191e20; }
+.storyboard-review-caption { padding: 18px clamp(16px, 3vw, 36px) 24px; }
+.storyboard-review-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.storyboard-review-identity { min-width: 0; }
+.storyboard-review-slate,
+.storyboard-review-navigation > span { color: hsl(var(--muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
+.storyboard-review-identity h2 { margin-top: 2px; font: 600 clamp(20px, 2vw, 30px)/1.35 var(--font-editorial); overflow-wrap: anywhere; }
+.storyboard-review-navigation {
+  display: flex; flex: none; align-items: center; gap: 4px;
+  border: 1px solid hsl(var(--border)); border-radius: 9px;
+}
+.storyboard-review-navigation button { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 7px; }
+.storyboard-review-navigation button[aria-disabled="true"] { color: hsl(var(--faint)); opacity: .6; cursor: default; }
+.storyboard-review-navigation button[aria-disabled="false"]:hover { background: hsl(var(--surface)); }
+.storyboard-review-navigation button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -3px; }
+.storyboard-review-notes { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 28px; margin-top: 12px; }
+.storyboard-review-description { font-size: 15px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.storyboard-review-specs { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 5px; color: hsl(var(--muted)); font-size: 12px; }
+.storyboard-review-notes .storyboard-shot-links { flex-shrink: 0; }
+.storyboard-review-note { margin-top: 8px; line-height: 1.65; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.storyboard-review-note strong { margin-right: 8px; font-weight: 600; }
+@media (max-width: 650px) {
+  .storyboard-review-stage { height: auto; min-height: 150px; max-height: 58dvh; }
+  .storyboard-review-notes { flex-direction: column; }
+  .storyboard-review-caption { padding: 14px 16px 18px; }
+  .storyboard-review-navigation { gap: 2px; }
+  .storyboard-review-navigation button { width: 34px; height: 40px; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .storyboard-review-stage { height: 43dvh; min-height: 110px; }
 }

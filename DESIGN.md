@@ -181,3 +181,9 @@ assistant-ui 接入后通过 TypeScript 和适配器测试；浏览器确认输�
 公开页、博客、项目封面与创作对话共用一套编辑标题字体。中文标题优先使用本地宋体或明体，正文、参数和长列表使用无衬线。让作品图决定页面的主要色彩；通过留白、裁切和标题层级表达创作氛围。作品陈列参考 Laper；常驻工具栏的密度与层级参考 Linear 的改版说明。[Laper](https://laper.ai/) · [Linear 的界面改版](https://linear.app/now/how-we-redesigned-the-linear-ui)
 
 单选菜单在右侧预留对勾的位置。加粗和对勾标明已保存的选择，浅色底标明正在查看的行；使用方向键时，行首另有短焦点标记。长选项可以换行，触屏行高至少 44px。浮层定位使用 Floating UI，操作菜单沿用 Radix。菜单和弹窗的入场反馈控制在 120–150ms，同时尊重系统的减少动态效果设置。[WAI 列表框](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) · [Floating UI](https://floating-ui.com/docs/computeposition) · [Radix Dropdown Menu](https://www.radix-ui.com/primitives/docs/components/dropdown-menu)
+
+### 画面与操作
+
+空对话中的静帧对应本轮对话、图片或视频的三条建议。图注明确写出点选将填入提示词，输入焦点随之回到草稿；进入历史对话后让出阅读空间。低于 600px 的可视高度使用文字入口。项目概览优先展示用户上传的封面；若展示项目资产，则整幅画面与图注共同链接到该资产。保持这两种图像操作在图标和文案上的区分。
+
+公开页和登录页的背景视频可暂停。分镜浏览按原始宽高比展示完整画面；长剧本连续输入时只更新正在编辑的段落。手机上的项目制作阶段按顺序纵向排列，避免用户需要横向寻找其余入口。[W3C 内容重排](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) · [W3C 动态内容控制](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)

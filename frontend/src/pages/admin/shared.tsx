@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 
@@ -82,10 +82,17 @@ export function Loading() {
 }
 export function Empty({
   children = "没有符合条件的记录",
+  resetTo,
 }: {
   children?: ReactNode;
+  resetTo?: string;
 }) {
-  return <div className="admin-empty">{children}</div>;
+  return (
+    <div className="admin-empty">
+      {children}
+      {resetTo && <Link className="admin-empty-reset" to={resetTo}>清除筛选</Link>}
+    </div>
+  );
 }
 export function Badge({ value }: { value: string }) {
   const labels: Record<string, string> = {

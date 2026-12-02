@@ -54,6 +54,7 @@ export default function AdminUsers() {
     status = params.get("status") || "all",
     selected = params.get("user") || "",
     accountRole = params.get("role") || "all";
+  const filtered = Boolean(search || status !== "all" || accountRole !== "all");
   const q = useQuery({
     queryKey: ["admin", "users", search, status, accountRole, offset],
     queryFn: () =>
@@ -158,7 +159,9 @@ export default function AdminUsers() {
               </table>
             </div>
           ) : (
-            <Empty />
+            <Empty resetTo={filtered ? "/admin/users" : undefined}>
+              {filtered ? "没有符合当前筛选条件的用户" : "当前页没有用户记录"}
+            </Empty>
           )}
           <Pager
             offset={offset}

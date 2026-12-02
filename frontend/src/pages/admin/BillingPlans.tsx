@@ -74,7 +74,7 @@ export function BillingPlans() {
         {plans.data?.length === 0 && <Empty>还没有会员套餐</Empty>}
         {!!plans.data?.length && (
           <div className="admin-table-scroll">
-            <table className="billing-orders-table">
+            <table className="admin-resource-table" role="table" aria-label="会员套餐">
               <thead>
                 <tr>
                   <th>会员套餐</th>
@@ -98,19 +98,24 @@ export function BillingPlans() {
                         </small>
                       </td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">售价 / 期限</span>
                         {money(plan.amount_minor, plan.currency)}
                         <small className="billing-table-note">
                           {membershipDuration(plan)}
                         </small>
                       </td>
-                      <td>{points(plan.credits)} 积分</td>
                       <td>
+                        <span className="admin-resource-label" aria-hidden="true">期内额度</span>
+                        {points(plan.credits)} 积分
+                      </td>
+                      <td>
+                        <span className="admin-resource-label" aria-hidden="true">状态 / 排序</span>
                         {plan.active ? "在售" : "已下架"}
                         <small className="billing-table-note">
                           排序 {plan.sort_order}
                         </small>
                       </td>
-                      <td>
+                      <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => setEdit(plan)}

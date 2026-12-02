@@ -56,6 +56,8 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
 }) {
   const reduced = useReducedMotion();
   const [paused, setPaused] = useState(false);
+  const [heroPaused, setHeroPaused] = useState(() =>
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState(!document.hidden);
@@ -64,6 +66,8 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
   const track = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLDivElement>(null);
   const heroInView = useInViewport(hero);
+  const [promosInView, setPromosInView] = useState(false);
+  const heroIsVideo = !c.hero_media_id || mediaTypes[c.hero_media_id]?.startsWith("video/");
   const banners = (c.banners ?? defaultBanners).filter(b => b.enabled);
   const bannerKey = banners.map(b => b.id).join("|");
   const articles = useQuery({ queryKey: ["blog-home"], queryFn: () => api.get<BlogList>("/blog?limit=3") });
@@ -85,7 +89,7 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
   }, [bannerKey]);
   useEffect(() => {
     const rail = track.current;
-    if (!rail) return;
+    if (!rail) { setPromosInView(false); return; }
     const update = () => {
       const first = rail.children[0] as HTMLElement | undefined;
       const second = rail.children[1] as HTMLElement | undefined;
@@ -94,14 +98,16 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
       setActive(0); rail.scrollTo({ left: 0 });
     };
     const observer = new ResizeObserver(update); observer.observe(rail); update();
-    return () => observer.disconnect();
+    const visibility = new IntersectionObserver(([entry]) => setPromosInView(entry.isIntersecting));
+    visibility.observe(rail);
+    return () => { observer.disconnect(); visibility.disconnect(); };
   }, [bannerKey]);
   useEffect(() => {
     const update = () => setVisible(!document.hidden);
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
-  const rotating = (c.banner_autoplay ?? true) && !paused && !hovered && !focused && !reduced && visible && !preview;
+  const rotating = (c.banner_autoplay ?? true) && promosInView && !paused && !hovered && !focused && !reduced && visible && !preview;
   useEffect(() => {
     if (!rotating || pages < 2) return;
     const timer = window.setInterval(() => {
@@ -120,13 +126,18 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
     <main id="portal-main" tabIndex={-1}>
       <section className="portal-hero">
         <div className="portal-hero-frame" ref={hero}>
-        <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt="首页主视觉" background playing={!reduced && visible && heroInView} /></div>
-        <div className="portal-hero-copy">{c.announcement && <p className="portal-announcement">{c.announcement}</p>}<h1>{c.title}</h1><p>{c.subtitle}</p></div>
+          <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt="首页主视觉" background playing={!reduced && !heroPaused && visible && heroInView} /></div>
+          <div className="portal-hero-copy">
+            {c.announcement && <p className="portal-announcement">{c.announcement}</p>}
+            <h1>{c.title}</h1>
+            <p className="portal-hero-subtitle">{c.subtitle}</p>
+            <Link className="portal-launch-main" to={destination("canvas")}>新建画布 <ArrowRight size={17} /></Link>
+          </div>
+          {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? "播放背景视频" : "暂停背景视频"} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
         </div>
-        <div className="portal-launch" aria-label="快速创作">
-          <Link className="portal-launch-main" to={destination("canvas")}><span className="portal-canvas-art" aria-hidden="true"><i /><i /><Plus size={28} /></span><strong>新建画布</strong><span>让想法自由展开 <ArrowRight size={15} /></span></Link>
-          {[{ name: "3D 预演台", route: "director", icon: Box }, { name: "创作剧本", route: "scripts", icon: FileText }, { name: "设计角色", route: "bible", icon: Users }, { name: "拆分分镜", route: "storyboard", icon: Clapperboard }].map(({ name, route, icon: Icon }) => <Link className="portal-launch-small" key={route} to={destination(route)}><span>{name}</span><Icon size={34} strokeWidth={1.1} /><ArrowRight className="portal-launch-arrow" size={16} /></Link>)}
-        </div>
+        <nav className="portal-launch" aria-label="快速创作">
+          {[{ name: "3D 预演台", route: "director", icon: Box }, { name: "创作剧本", route: "scripts", icon: FileText }, { name: "设计角色", route: "bible", icon: Users }, { name: "拆分分镜", route: "storyboard", icon: Clapperboard }].map(({ name, route, icon: Icon }) => <Link className="portal-launch-small" key={route} to={destination(route)}><Icon size={21} strokeWidth={1.55} /><span>{name}</span><ArrowRight className="portal-launch-arrow" size={16} /></Link>)}
+        </nav>
       </section>
       {!!banners.length && <section className="portal-promos portal-width" role="region" aria-roledescription="轮播图" aria-label="活动推荐"
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
