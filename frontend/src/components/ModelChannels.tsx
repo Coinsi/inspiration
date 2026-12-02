@@ -38,6 +38,8 @@ import {
   type ModelInputCapabilities,
 } from "./ModelInputCapabilities";
 
+type OutputParameters = Record<string, (string | number)[]>;
+
 export type Model = {
   id: string;
   provider_name: string;
@@ -53,7 +55,8 @@ export type Model = {
   max_reference_videos?: number;
   mask_editing: boolean;
   max_video_seconds: number;
-  parameters: Record<string, (string | number)[]>;
+  parameters: OutputParameters;
+  configured_parameters?: OutputParameters;
   price: ModelPrice;
   input_capabilities?: ModelInputCapabilities;
   verification?: ModelVerification;
@@ -100,6 +103,23 @@ const paramNames: Record<string, string> = {
   aspect_ratio: "画面比例",
   resolution: "清晰度",
 };
+
+function parameterHint(key: string, inherited: (string | number)[] | undefined, maxSeconds: number) {
+  if (!inherited?.length) {
+    if (key === "duration") return "如：4, 8, 12";
+    if (key === "size") return "如：1280x720, 720x1280";
+    return "多个选项用逗号分隔";
+  }
+  if (key === "duration") {
+    const durations = inherited.map(Number).filter(n => n <= maxSeconds).sort((a, b) => a - b);
+    if (!durations.length) return "当前时长上限内没有可选值";
+    const last = durations[durations.length - 1];
+    if (durations.length > 1 && last - durations[0] === durations.length - 1)
+      return `沿用 ${durations[0]}–${last} 秒`;
+    return `沿用 ${durations.join(", ")} 秒`;
+  }
+  return `沿用 ${inherited.join(", ")}`;
+}
 
 export function ModelChannels({
   projectId,
@@ -845,9 +865,16 @@ export function ModelEditor({
   const videoRefs = override?.videos ?? savedModel?.max_reference_videos ?? guide?.suggested_videos ?? 0;
   const preset = suggestion?.model === code.trim() && suggestion.protocol === protocol ? suggestion : undefined;
   const seconds = override?.seconds ?? savedModel?.max_video_seconds ?? preset?.max_video_seconds ?? guide?.max_output_seconds ?? 12;
-  const parameters = override?.parameters ?? Object.fromEntries(
-    Object.entries(savedModel?.parameters ?? preset?.parameters ?? guide?.parameters ?? {}).map(([key, values]) => [key, values.join(", ")]),
-  );
+  const inheritsParameters = guide?.inherits_output_parameters;
+  // Inherited choices belong to the model. Saving an unrelated edit must not pin them to this connection.
+  const configuredParameters = savedModel?.configured_parameters ?? savedModel?.parameters ??
+    (inheritsParameters ? {} : preset?.parameters ?? guide?.parameters ?? {});
+  const parameters = {
+    ...Object.fromEntries(Object.entries(configuredParameters).map(([key, values]) => [key, values.join(", ")])),
+    ...override?.parameters,
+  };
+  const documentedDurations = inheritsParameters ? guide.parameters.duration?.map(Number) : undefined;
+  const minimumSeconds = documentedDurations?.length ? Math.min(...documentedDurations) : 1;
   const recommendedInputs: ModelInputCapabilities = { ...textInputCapabilities, modalities: ["text"] };
   if (guide?.suggested_images) {
     recommendedInputs.modalities.push("image");
@@ -904,8 +931,9 @@ export function ModelEditor({
             k,
             parameters[k]
               .split(/[,，]/)
-              .map((v) => (k === "duration" ? Number(v.trim()) : v.trim()))
-              .filter((v) => v !== ""),
+              .map(v => v.trim())
+              .filter(Boolean)
+              .map(v => k === "duration" ? Number(v) : v),
           ]),
       );
       const body = {
@@ -1155,7 +1183,7 @@ export function ModelEditor({
                     本连接的生成时长上限（秒）
                     <Input
                       type="number"
-                      min={1}
+                      min={minimumSeconds}
                       max={guide?.max_output_seconds ?? 120}
                       value={seconds}
                       onChange={(e) => updateLimits({ seconds: Number(e.target.value) })}
@@ -1169,21 +1197,17 @@ export function ModelEditor({
                       <Input
                         value={parameters[k] || ""}
                         onChange={(e) =>
-                          updateLimits({ parameters: { ...parameters, [k]: e.target.value } })
+                          updateLimits({ parameters: { ...override?.parameters, [k]: e.target.value } })
                         }
-                        placeholder={
-                          k === "duration"
-                            ? "如：4, 8, 12"
-                            : k === "size"
-                              ? "如：1280x720, 720x1280"
-                              : "多个选项用逗号分隔"
-                        }
+                        placeholder={parameterHint(k, inheritsParameters ? guide.parameters[k] : undefined, seconds)}
                       />
                     </label>
                   ))}
                 </div>
                 <small>
-                  只填写渠道支持的选项；留空沿用上游默认，不会猜测模型能力。
+                  {inheritsParameters
+                    ? "留空使用型号支持的选项。要限制此连接可选的范围，请用逗号分隔填写。"
+                    : "多个选项用逗号分隔，留空使用服务商默认设置。"}
                 </small>
               </div>
             </details>

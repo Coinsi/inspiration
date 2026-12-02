@@ -15,7 +15,7 @@ from app.adapters.contracts import (
     generation_registry,
     reference_error,
 )
-from app.adapters.generation.ark_models import ARK_MULTIMODAL
+from app.adapters.generation import ark_models
 from app.core.errors import CapabilityUnsupported, ProviderError
 
 
@@ -234,13 +234,22 @@ class ArkVideoProvider(NativeMedia):
     max_refs = 2
     allowed_parameters = {"duration", "resolution", "aspect_ratio"}
 
+    def __init__(self, endpoint=None, token=None, config=None, **kwargs):
+        config = ark_models.video_profile(
+            {**(config or {}), "protocol": self.name, "modality": self.modality}, endpoint
+        )
+        super().__init__(endpoint, token, config, **kwargs)
+
     def capabilities(self):
         caps = super().capabilities()
-        limits = ARK_MULTIMODAL.get(self.config.get("model"))
+        limits = ark_models.ARK_MULTIMODAL.get(self.config.get("model"))
         if limits is None:
             return caps
         caps.exclusive_frame_references = True
         caps.max_reference_images = min(limits.images, self.config.get("max_reference_images", 0))
+        caps.aspect_ratio_from_first_frame = bool(
+            caps.max_reference_images and self.config.get("aspect_ratio_from_first_frame")
+        )
         videos = min(limits.videos, self.config.get("max_reference_videos", 0))
         if videos:
             from app.modules.media.generation_reference import public_base
@@ -252,6 +261,41 @@ class ArkVideoProvider(NativeMedia):
             else:
                 caps.reference_unavailable_reason = "参考视频需要可从公网访问的 HTTPS 素材地址"
         return caps
+
+    def validate_request(self, req):
+        self._validated_output_parameters(req)
+
+    def _validated_output_parameters(self, req):
+        super().validate_request(req)
+        params = dict(req.provider_params)
+        # Resolved and frozen official profiles include this policy (also False on 2.0).
+        # A gateway with the same model name must keep its own parameter contract.
+        if "aspect_ratio_from_first_frame" not in self.config:
+            return params
+        model = ark_models.ARK_MULTIMODAL[self.config["model"]]
+        frame_ratio = self.config["aspect_ratio_from_first_frame"] and any(
+            ref.role == "first_frame" for ref in req.references
+        )
+        if frame_ratio and params.get("aspect_ratio") not in (None, "adaptive"):
+            raise CapabilityUnsupported("首帧或首尾帧生成时，画面比例由首帧决定")
+        labels = {"duration": "时长", "resolution": "分辨率", "aspect_ratio": "画面比例"}
+        for key, documented in model.parameters(model.seconds).items():
+            allowed = self.config["param_schema"][key]["enum"]
+            if not allowed:
+                raise CapabilityUnsupported(
+                    f"此模型没有可用的{labels[key]}，请检查模型服务中的限制"
+                )
+            if key in params or (frame_ratio and key == "aspect_ratio"):
+                continue
+            # Ark may choose any duration automatically, but resolution and ratio have
+            # fixed upstream defaults (the first documented option). Honor channel caps
+            # even for older callers that send no output parameters.
+            upstream_default_allowed = (
+                set(allowed) == set(documented) if key == "duration" else documented[0] in allowed
+            )
+            if not upstream_default_allowed:
+                params[key] = allowed[0]
+        return params
 
     def _validate_references(self, references, caps):
         if not caps.exclusive_frame_references:
@@ -265,9 +309,9 @@ class ArkVideoProvider(NativeMedia):
             raise CapabilityUnsupported("方舟视频参考支持 MP4 或 MOV 格式")
 
     def submit(self, req):
-        self.validate_request(req)
+        params = self._validated_output_parameters(req)
         content = [{"type": "text", "text": req.prompt}]
-        multimodal = self.config.get("model") in ARK_MULTIMODAL
+        multimodal = self.config.get("model") in ark_models.ARK_MULTIMODAL
         for ref in req.references:
             if ref.kind == "video":
                 from app.modules.media.generation_reference import reference_url
@@ -289,7 +333,7 @@ class ArkVideoProvider(NativeMedia):
                     {"type": "image_url", "image_url": {"url": self._image(ref)}, "role": role}
                 )
         body = {"model": self.config["model"], "content": content}
-        for key, value in req.provider_params.items():
+        for key, value in params.items():
             body["ratio" if key == "aspect_ratio" else key] = value
         data = self._request("POST", "/contents/generations/tasks", json=body)
         if not isinstance(data.get("id"), str) or not data["id"]:

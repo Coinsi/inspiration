@@ -22,6 +22,7 @@ class Capabilities(BaseModel):
     max_reference_videos: int = 0
     exclusive_frame_references: bool = False
     aspect_ratio_from_image: bool = False
+    aspect_ratio_from_first_frame: bool = False
     reference_unavailable_reason: str | None = None
     reference_transports: dict[str, list[Literal["multipart", "data_url", "public_url", "file_id"]]] = Field(default_factory=dict)
     max_video_seconds: float | None = None
@@ -29,7 +30,13 @@ class Capabilities(BaseModel):
 
     def parameters_for_references(self, params: dict, refs: list["ReferenceImage"]) -> dict:
         # Older clients may send a text-to-video ratio even when the frame determines it.
-        if self.aspect_ratio_from_image and any(ref.kind == "image" for ref in refs):
+        if "aspect_ratio" in params and any(
+            ref.kind == "image" and (
+                self.aspect_ratio_from_image
+                or (self.aspect_ratio_from_first_frame and ref.role in ("first_frame", "last_frame"))
+            )
+            for ref in refs
+        ):
             return {key: value for key, value in params.items() if key != "aspect_ratio"}
         return params
 

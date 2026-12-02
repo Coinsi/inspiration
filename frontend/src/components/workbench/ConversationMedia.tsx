@@ -57,7 +57,7 @@ export function useConversationMedia(
   key: string,
   mode: CreationMode,
   providers: ProviderConfig[],
-  attachments: ReadonlyArray<{ kind?: string }>,
+  attachments: ReadonlyArray<{ kind?: string; role?: string }>,
 ) {
   const [choices, setChoices] = usePersistentState<Record<string, string>>(
     `${key}.mediaModels`,

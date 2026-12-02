@@ -112,6 +112,13 @@ const picture = await readFile(
 );
 let attachment;
 let generations = 0;
+const seedance = "doubao-seedance-2-5-260628";
+const seedanceParameters = {
+  duration: Array.from({ length: 27 }, (_, n) => n + 4),
+  resolution: ["720p", "480p", "1080p", "4k"],
+  aspect_ratio: ["adaptive", "16:9", "9:16"],
+};
+let savedSeedanceParameters;
 let testMedia = "image";
 let personal = false;
 let personalChannels = [];
@@ -290,6 +297,8 @@ try {
         model_videos: 0, limit_videos: 0, suggested_videos: 0, combined_limit: 16,
         image_use: output === "video" ? "first_frame" : "reference",
         documentation_url: null, parameters: {}, max_output_seconds: null,
+        ...(model === seedance && { inherits_output_parameters: true,
+          aspect_ratio_from_first_frame: true, parameters: seedanceParameters, max_output_seconds: 30 }),
       });
     }
     if (path.endsWith("/minimax-fixture/discover")) {
@@ -317,6 +326,10 @@ try {
       const b = route.request().postDataJSON();
       channels[0].models.push({ ...b, id: "profile", revision: 1 });
       return ok(channels[0].models[0]);
+    }
+    if (path.endsWith("/ark-fixture/models/seedance") && method === "PUT") {
+      savedSeedanceParameters = route.request().postDataJSON().parameters;
+      return ok({});
     }
     return route.fulfill({
       status: 404,
@@ -399,9 +412,31 @@ try {
     })),
   });
   await page.getByRole("button", { name: "视频生成", exact: true }).click();
+  channels.push({
+    ...channels[0], id: "ark-fixture", name: "方舟测试连接", provider_template_id: "ark",
+    endpoint: "https://ark.cn-beijing.volces.com/api/v3",
+    models: [{
+      ...channels[0].models[0], id: "seedance", name: seedance, model: seedance,
+      protocol: "ark_video", modality: "video", max_video_seconds: 12,
+      parameters: { ...seedanceParameters, resolution: ["720p"] },
+      configured_parameters: { resolution: ["720p"] },
+    }],
+  });
   assert.equal(new URL(page.url()).searchParams.get("purpose"), "video");
   await page.reload();
   await page.getByRole("button", { name: "视频生成", pressed: true }).waitFor();
+  await directory.getByRole("button", { name: "方舟测试连接", exact: true }).click();
+  await page.getByRole("button", { name: `编辑 ${seedance}`, exact: true }).click();
+  const arkEditor = page.getByRole("dialog", { name: "编辑模型" });
+  await arkEditor.getByText("使用首帧时，画面比例跟随首帧。").waitFor();
+  await arkEditor.getByText("高级选项 · 参考图、生成参数与费用", { exact: true }).click();
+  assert.equal(await arkEditor.getByLabel("清晰度", { exact: true }).inputValue(), "720p");
+  await arkEditor.getByPlaceholder("沿用 4–12 秒", { exact: true }).waitFor();
+  await arkEditor.getByLabel("本连接的生成时长上限（秒）").fill("8");
+  await arkEditor.getByPlaceholder("沿用 4–8 秒", { exact: true }).waitFor();
+  await arkEditor.getByRole("button", { name: "保存模型" }).click();
+  await arkEditor.waitFor({ state: "hidden" });
+  assert.deepEqual(savedSeedanceParameters, { resolution: ["720p"] });
   await directory.getByRole("button", { name: "MiniMax", exact: true }).click();
   await page
     .getByRole("button", { name: "编辑 MiniMax-M3", exact: true })

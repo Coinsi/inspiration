@@ -39,8 +39,8 @@ try {
     if (path === '/providers') return ok([{ provider_name: 'text-model', kind: 'llm', enabled: true, config: { is_default: true, label: '文字模型', model: 'text' } }, { provider_name: 'video-model', kind: 'generation', enabled: true, config: { modality: 'video', model: 'video' } }]);
     if (path.endsWith('/capabilities')) return ok({
       modalities: ['video'], features: ['reference', 'first_frame'], max_reference_images: 2,
-      max_reference_videos: 0, aspect_ratio_from_image: true,
-      param_schema: { aspect_ratio: { enum: ['16:9', '9:16'] }, resolution: { enum: ['768P'] }, duration: { enum: [4] } },
+      max_reference_videos: 0, aspect_ratio_from_first_frame: true,
+      param_schema: { aspect_ratio: { enum: ['adaptive', '16:9', '9:16'] }, resolution: { enum: ['720p', '1080p'] }, duration: { enum: Array.from({ length: 27 }, (_, i) => i + 4) } },
     });
     if (path === '/works') return ok([]);
     if (path === '/workbench/references') return ok({ items: [libraryFrame], has_more: false });
@@ -55,8 +55,10 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/projects/fixture/workbench`);
   const files = page.locator('.conversation-add-menu input[type=file]');
   await files.setInputFiles({ name: 'character.webp', mimeType: 'image/webp', buffer: png });
+  const firstSend = page.waitForResponse(r => r.url().endsWith('/messages') && r.request().method() === 'POST');
   await page.getByRole('button', { name: '发送附件', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.message-attachment-preview').length === 1);
+  await firstSend;
+  await page.waitForFunction(() => document.querySelectorAll('.message-attachment-preview').length === 1 && !document.querySelector('.conversation-attachment-card'));
   assert.equal(sends.length, 1); assert.equal(sends[0].content, ''); assert.equal(sends[0].attachments.length, 1);
   assert.equal(await page.locator('.conversation-attachment-card').count(), 0);
   assert.doesNotMatch(await page.getByRole('group', { name: '消息附件' }).innerText(), /character\.webp/);
@@ -134,12 +136,21 @@ try {
   const picture = page.getByRole('button', { name: '画面参数', exact: true });
   assert.match(await picture.innerText(), /沿用图片比例/);
   await page.getByRole('button', { name: '移除 other', exact: true }).click();
+  assert.match(await picture.innerText(), /9:16/, 'the remaining ordinary attachment permits a fixed ratio');
   await page.getByRole('button', { name: '移除 character.webp', exact: true }).click();
   assert.match(await picture.innerText(), /9:16/);
+  await picture.click();
+  await page.getByRole('button', { name: '自动比例', exact: true }).waitFor();
+  await page.getByRole('button', { name: '1080p', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '视频时长', exact: true }).click();
+  await page.getByRole('button', { name: '30 秒', exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '添加内容', exact: true }).click();
   await page.getByRole('menuitem', { name: '选取 素材与对话附件', exact: true }).click();
   await page.getByRole('button', { name: '引用 落日', exact: true }).click();
   await page.getByRole('button', { name: '完成', exact: true }).click();
+  assert.match(await picture.innerText(), /9:16/, 'ordinary library references also permit a fixed ratio');
   await page.getByRole('button', { name: '参考用途' }).click();
   await page.getByRole('option', { name: '首帧', exact: true }).click();
   await picture.click();
@@ -151,7 +162,7 @@ try {
   await page.getByRole('button', { name: '发送消息' }).click();
   await sent;
   assert.deepEqual(sends.at(-1).media.references, [{ generation_id: libraryFrame.id, role: 'first_frame' }]);
-  assert.deepEqual(sends.at(-1).media.provider_params, { duration: 4, resolution: '768P' });
+  assert.deepEqual(sends.at(-1).media.provider_params, { duration: 30, resolution: '1080p' });
   assert.deepEqual(errors, []);
   console.log('Attachment upload, reuse, retries, mobile layout and library first-frame video submission passed.');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

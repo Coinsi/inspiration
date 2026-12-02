@@ -40,11 +40,12 @@ def public_model(row, key):
             enabled=spec.get("enabled", True),
             kind="llm" if spec["modality"] == "text" else "generation",
             config={
-                **personal.profile(spec, row.endpoint),
+                **personal.saved_profile(spec),
                 "revision": row.revision,
                 "is_default": False,
             },
-        )
+        ),
+        row.endpoint,
     )
     model["verification"] = row.verification.get(key, {"status": "unverified"})
     return model
@@ -222,7 +223,10 @@ def write_model(db, row, key, data, *, editing):
     # Older presets omit defaults. Opening and saving them must not invalidate in-flight jobs.
     if previous is not None:
         current = public_model(row, key)
-        if all(current.get(k) == v for k, v in spec.items()):
+        if all(
+            current.get("configured_parameters" if k == "parameters" else k) == v
+            for k, v in spec.items()
+        ):
             return current
     row.models = {**row.models, key: spec}
     row.verification = {k: v for k, v in row.verification.items() if k != key}

@@ -20,6 +20,7 @@ import type { Model, Channel } from "./ModelChannels";
 import { type ModelGuide, useModelGuide } from "./ModelCapabilitySummary";
 import { useConversationAttachments } from "./workbench/useConversationAttachments";
 import { GENERATION_REFERENCE_LIMIT } from "./workbench/referenceInput";
+import { parameterValueLabel, ratioFollowsImage } from "./workbench/mediaParameters";
 
 type Props = {
   base: string;
@@ -168,7 +169,15 @@ function TestForm({
     Math.min(model?.max_reference_videos ?? 0, guide?.limit_videos ?? 0);
   const incompatible = files.items.filter(item => item.kind === "image").length > imageLimit ||
     files.items.filter(item => item.kind === "video").length > videoLimit;
-  const ratioFromFrame = model?.protocol === "minimax_h3_video" && files.references.length > 0;
+  const references = files.references.map((ref, index) => ({
+    ...ref,
+    role: framePair ? (index === 0 ? "first_frame" : "last_frame") :
+      referenceUse === "first_frame" ? "first_frame" : ref.role,
+  }));
+  const ratioFromFrame = ratioFollowsImage({
+    aspect_ratio_from_image: model?.protocol === "minimax_h3_video",
+    aspect_ratio_from_first_frame: guide?.aspect_ratio_from_first_frame,
+  }, references);
   const [expanded, setExpanded] = useState("");
   const [submitted, setSubmitted] = useState<GenJob>();
   const pending = useRef({ fingerprint: "", key: "" });
@@ -210,12 +219,7 @@ function TestForm({
           : params,
         count: 1,
         use_references: false,
-        references:
-          files.references.map((ref, index) => ({
-            ...ref,
-            role: framePair ? (index === 0 ? "first_frame" : "last_frame") :
-              referenceUse === "first_frame" ? "first_frame" : ref.role,
-          })),
+        references,
       };
       const fingerprint = JSON.stringify(payload);
       if (pending.current.fingerprint !== fingerprint)
@@ -282,7 +286,7 @@ function TestForm({
                   { value: "", label: "模型默认" },
                   ...values.map((v) => ({
                     value: String(v),
-                    label: String(v),
+                    label: parameterValueLabel(key, v),
                   })),
                 ]}
                 onChange={(v) =>

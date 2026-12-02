@@ -10,6 +10,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, update
 
+from app.adapters.generation import ark_models
 from app.adapters.generation.litellm_media import SDK_PROVIDERS
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
 from app.core import audit
@@ -126,6 +127,8 @@ class ModelIn(BaseModel):
     mask_editing: bool = False
     max_video_seconds: float = Field(default=10, ge=1, le=120, allow_inf_nan=False)
     parameters: dict[str, list[str | int]] = Field(default_factory=dict)
+    # Older editors echo public model fields on PUT. This read-only field is never saved.
+    configured_parameters: dict[str, list[str | int]] | None = Field(default=None, exclude=True)
     price: Price = Field(default_factory=Price)
 
     @model_validator(mode="after")
@@ -234,8 +237,15 @@ def profile_modality(row):
     return row.config.get("modality") or ("text" if row.kind == "llm" else "image")
 
 
+def video_profile(config, endpoint):
+    if config.get("protocol") == "ark_video":
+        return ark_models.video_profile(config, endpoint)
+    return minimax_models.video_profile(config, endpoint)
+
+
 def public_model(row, endpoint=None):
-    c = minimax_models.video_profile(row.config or {}, endpoint)
+    config = row.config or {}
+    c = video_profile(config, endpoint)
     return {
         "id": row.id,
         "provider_name": row.provider_name,
@@ -253,6 +263,9 @@ def public_model(row, endpoint=None):
         "mask_editing": c.get("mask_editing", False),
         "max_video_seconds": c.get("max_video_seconds", 10),
         "parameters": {k: v.get("enum", []) for k, v in c.get("param_schema", {}).items()},
+        "configured_parameters": {
+            k: v.get("enum", []) for k, v in config.get("param_schema", {}).items()
+        },
         "price": c.get("price", {"mode": "unconfigured", "amount": "0"}),
     }
 
@@ -380,6 +393,12 @@ def apply_model_facts(channel, data, *, creating):
     if creating:
         defaults = {}
         if data.modality != "text":
+            if (
+                data.protocol == "ark_video"
+                and facts.get("inherits_output_parameters")
+                and "max_video_seconds" not in data.model_fields_set
+            ):
+                defaults["max_video_seconds"] = facts["max_output_seconds"]
             for unit in ("images", "videos"):
                 field = "max_reference_" + unit
                 if field not in data.model_fields_set:
@@ -399,6 +418,15 @@ def apply_model_facts(channel, data, *, creating):
                 max_audio_seconds=15 if audio else 0,
             )
         data = data.model_copy(update=defaults)
+    if data.protocol == "ark_video" and facts.get("inherits_output_parameters"):
+        durations = facts["parameters"]["duration"]
+        if not min(durations) <= data.max_video_seconds <= max(durations):
+            raise CapabilityUnsupported(
+                f"此型号的最大时长须在 {min(durations)} 至 {max(durations)} 秒之间"
+            )
+        for key, values in data.parameters.items():
+            if any(v not in facts["parameters"].get(key, []) for v in values):
+                raise CapabilityUnsupported(f"此型号不支持所填的 {key} 选项")
     if (
         facts.get("outputs_source") in ("directory", "documentation")
         and data.modality not in facts["outputs"]
@@ -611,7 +639,7 @@ def resolved(db, row):
             provider_name=row.provider_name,
             endpoint=row.endpoint,
             credentials_encrypted=row.credentials_encrypted,
-            config=minimax_models.video_profile(c, row.endpoint),
+            config=video_profile(c, row.endpoint),
             enabled=row.enabled,
             channel_name="",
         )
@@ -621,7 +649,7 @@ def resolved(db, row):
         provider_name=row.provider_name,
         endpoint=ch.endpoint,
         credentials_encrypted=ch.credentials_encrypted,
-        config=minimax_models.video_profile(c, ch.endpoint),
+        config=video_profile(c, ch.endpoint),
         enabled=row.enabled and ch.enabled,
         channel_name=ch.name,
     )

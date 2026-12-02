@@ -5,7 +5,7 @@ from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 
-from app.adapters.generation.ark_models import ARK_MULTIMODAL
+from app.adapters.generation.ark_models import ARK_MULTIMODAL, official_video_model
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.modules.generation import minimax_models
@@ -371,4 +371,22 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
     )
     result["parameters"] = docs.get("parameters") or preset.get("parameters", {})
     result["max_output_seconds"] = docs.get("max_output_seconds") or preset.get("max_video_seconds")
+    if modality == "video":
+        if protocol == "ark_video" and (ark := official_video_model(channel.endpoint, model)):
+            result.update(
+                parameters=ark.parameters(ark.seconds),
+                max_output_seconds=ark.seconds,
+                inherits_output_parameters=True,
+                aspect_ratio_from_first_frame=ark.ratio_from_first_frame,
+            )
+        elif model in minimax_models.H3_VIDEO_MODELS:
+            profile = minimax_models.video_profile(
+                {"modality": modality, "protocol": protocol, "model": model}, channel.endpoint
+            )
+            if profile.get("param_schema"):
+                result.update(
+                    parameters={k: v["enum"] for k, v in profile["param_schema"].items()},
+                    max_output_seconds=profile["max_video_seconds"],
+                    inherits_output_parameters=True,
+                )
     return result

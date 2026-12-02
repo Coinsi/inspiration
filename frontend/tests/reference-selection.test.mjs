@@ -48,6 +48,26 @@ test('image-driven video ratios follow the current references while preserving t
   assert.deepEqual(composerParameters(mixed, preferences, [image]).controls, preferences);
 });
 
+test('Seedance frame inputs inherit the ratio; text and ordinary multimodal references keep the selection', () => {
+  const model = {
+    aspect_ratio_from_first_frame: true,
+    param_schema: {
+      aspect_ratio: { enum: ['adaptive', '9:16'] },
+      duration: { enum: [5, 30] },
+      resolution: { enum: ['720p', '1080p'] },
+    },
+  };
+  const saved = Object.freeze({ aspect_ratio: '9:16', duration: 30, resolution: '1080p' });
+  for (const refs of [[], [image], [{ kind: 'image' }], [image, video]]) {
+    assert.deepEqual(composerParameters(model, saved, refs).controls, saved);
+  }
+  for (const refs of [[{ role: 'first_frame' }], [{ ...image, role: 'first_frame' }, { ...image, role: 'last_frame' }]]) {
+    const { ratioFromImage, controls } = composerParameters(model, saved, refs);
+    assert.equal(ratioFromImage, true);
+    assert.deepEqual(controls, { duration: 30, resolution: '1080p' });
+  }
+});
+
 test('ordinary img2img and frame-only inputs follow the backend capability contract', () => {
   assert.equal(referenceProblem({ features: ['img2img'], max_reference_images: 1 }, [image]), '');
   const frames = { features: ['first_frame', 'last_frame'], max_reference_images: 2 };

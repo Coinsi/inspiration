@@ -23,6 +23,8 @@ export type ModelGuide = {
   image_use: "reference" | "first_frame" | "frames" | "multimodal" | "subject" | "understanding";
   documentation_url: string | null;
   parameters: Record<string, (string | number)[]>;
+  inherits_output_parameters?: boolean;
+  aspect_ratio_from_first_frame?: boolean;
   max_output_seconds: number | null;
   video_delivery_issue?: string;
   usage_note?: string;
@@ -99,8 +101,9 @@ export function ModelCapabilitySummary({ query, modality, configured }: {
       {modality !== "text" && <div><dt>生成规格</dt><dd>{[
         facts.max_output_seconds ? `最长 ${facts.max_output_seconds} 秒` : "",
         (facts.parameters.resolution ?? facts.parameters.size)?.join(" / "),
-        facts.parameters.aspect_ratio?.join(" / "),
-      ].filter(Boolean).join(" · ") || (modality === "image" ? "尺寸资料待补充" : "时长、尺寸资料待补充")}</dd></div>}
+        facts.parameters.aspect_ratio?.map(ratio => ratio === "adaptive" ? "自动" : ratio).join(" / "),
+      ].filter(Boolean).join(" · ") || (modality === "image" ? "尺寸资料待补充" : "时长、尺寸资料待补充")}
+        {facts.aspect_ratio_from_first_frame && <small>使用首帧时，画面比例跟随首帧。</small>}</dd></div>}
       {configured && <div><dt>当前设置</dt><dd>{[
         configured.images ? `图片 ${configured.images} 张` : "",
         configured.videos ? `视频 ${configured.videos} 段` : "",

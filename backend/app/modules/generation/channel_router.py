@@ -19,6 +19,11 @@ def create_router(prefix, manage):
     router = APIRouter(prefix=prefix, tags=["model-channels"])
     MANAGE = manage
 
+    def save_model(db, ctx, channel_id, data, model_id=None):
+        row = channels.save_model(db, ctx, channel_id, data, model_id)
+        endpoint = channels.channel(db, ctx.project.id, channel_id).endpoint
+        return channels.public_model(row, endpoint)
+
     @router.get("")
     def catalog(
         ctx: ProjectContext = Depends(MANAGE), db: Session = Depends(get_db, scope="function")
@@ -54,10 +59,7 @@ def create_router(prefix, manage):
         ctx: ProjectContext = Depends(MANAGE),
         db: Session = Depends(get_db, scope="function"),
     ):
-        return [
-            channels.public_model(channels.save_model(db, ctx, channel_id, item))
-            for item in data.models
-        ]
+        return [save_model(db, ctx, channel_id, item) for item in data.models]
 
     @router.post("/import-legacy")
     def import_legacy(
@@ -121,7 +123,7 @@ def create_router(prefix, manage):
         ctx: ProjectContext = Depends(MANAGE),
         db: Session = Depends(get_db, scope="function"),
     ):
-        return channels.public_model(channels.save_model(db, ctx, channel_id, data))
+        return save_model(db, ctx, channel_id, data)
 
     @router.put("/{channel_id}/models/{model_id}")
     def update_model(
@@ -131,7 +133,7 @@ def create_router(prefix, manage):
         ctx: ProjectContext = Depends(MANAGE),
         db: Session = Depends(get_db, scope="function"),
     ):
-        return channels.public_model(channels.save_model(db, ctx, channel_id, data, model_id))
+        return save_model(db, ctx, channel_id, data, model_id)
 
     @router.delete("/{channel_id}", status_code=204)
     def remove(

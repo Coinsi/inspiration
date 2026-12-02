@@ -1,4 +1,5 @@
 import { SelectField } from "@/components/ui/select-field";
+import { parameterValueLabel, ratioFollowsImage, type MediaCapabilities } from "./workbench/mediaParameters";
 import {
   useCreativeDefaults,
   type CreativeDefaults,
@@ -179,17 +180,14 @@ function GenerationPanelContent({
     queryKey: ["capabilities", projectId, provider],
     enabled: !!provider,
     queryFn: () =>
-      api.get<{
-        modalities: string[];
-        features: string[];
-        param_schema: Record<string, { enum?: (string | number)[] }>;
-      }>(`${base}/providers/${provider}/capabilities`),
+      api.get<MediaCapabilities>(`${base}/providers/${provider}/capabilities`),
   });
   const supportsVideo = caps?.modalities.includes("video") ?? false;
   const selectedModel = providerConfigs?.find(
     (p) => p.provider_name === provider,
   );
   const singleVideo =
+    selectedModel?.config.protocol === "ark_video" ||
     selectedModel?.config.protocol === "openai_video" ||
     selectedModel?.config.protocol === "video_v1" ||
     (selectedModel?.config.protocol === "routed" &&
@@ -257,6 +255,12 @@ function GenerationPanelContent({
     useRefs,
     skills,
   ]);
+  const firstFrame = type === "video" && caps?.features.includes("first_frame") ? firstId || undefined : undefined;
+  const lastFrame = type === "video" && caps?.features.includes("last_frame") ? lastId || undefined : undefined;
+  const ratioFromFrame = ratioFollowsImage(caps, [
+    ...(firstFrame ? [{ role: "first_frame" }] : []),
+    ...(lastFrame ? [{ role: "last_frame" }] : []),
+  ]);
   const payload = {
     skills: skills.map(({ id, revision }) => ({ id, revision })),
     provider,
@@ -266,19 +270,15 @@ function GenerationPanelContent({
       useRefs &&
       !(type === "image" && sourceId && caps?.features.includes("img2img")),
     prompt_override: prompt.trim() || undefined,
-    provider_params: controls,
+    provider_params: ratioFromFrame
+      ? Object.fromEntries(Object.entries(controls).filter(([name]) => name !== "aspect_ratio"))
+      : controls,
     source_generation_id:
       type === "image" && caps?.features.includes("img2img")
         ? sourceId || undefined
         : undefined,
-    first_frame_id:
-      type === "video" && caps?.features.includes("first_frame")
-        ? firstId || undefined
-        : undefined,
-    last_frame_id:
-      type === "video" && caps?.features.includes("last_frame")
-        ? lastId || undefined
-        : undefined,
+    first_frame_id: firstFrame,
+    last_frame_id: lastFrame,
   };
 
   const payloadSignature = useRef("");
@@ -808,10 +808,12 @@ function GenerationPanelContent({
                   >
                     {(type === "image"
                       ? ["size", "quality"]
-                      : singleVideo
-                        ? ["duration", "size"]
-                        : ["duration", "aspect_ratio", "resolution"]
+                      : ["duration", "size", "aspect_ratio", "resolution"].filter(
+                        name => caps?.param_schema[name]?.enum?.length,
+                      )
                     ).map((name) => {
+                      if (name === "aspect_ratio" && ratioFromFrame)
+                        return <span className="text-xs" key={name}>{zh ? "画面比例沿用参考图" : "Aspect ratio follows the image"}</span>;
                       const values = caps?.param_schema[name]?.enum || [];
                       return (
                         <label key={name} className="text-xs">
@@ -861,7 +863,7 @@ function GenerationPanelContent({
                               },
                               ...values.map((v) => ({
                                 value: String(v),
-                                label: String(v),
+                                label: parameterValueLabel(name, v, zh),
                               })),
                             ]}
                           />

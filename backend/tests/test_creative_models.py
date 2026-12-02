@@ -9,6 +9,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.adapters.generation.ark_models import ARK_ENDPOINT
 from app.adapters.generation.mock import MockProvider
 from app.core.errors import ProviderError
 from app.models.generation import GenerationJob, ModelChannel, ProviderConfig, Quota
@@ -44,6 +45,46 @@ def pair(studio, **options):
         add(client, root, two, protocol="mock", model="two", **options),
     ]
     return client, root, profiles
+
+
+def test_seedance_and_h3_routes_preserve_ratio_by_input_role(studio):
+    client, _, ids = studio
+    root, channel = setup(client, ids["project"], endpoint=ARK_ENDPOINT)
+    seedance = add(
+        client, root, channel,
+        model="doubao-seedance-2-5-260628",
+        modality="video",
+        protocol="ark_video",
+        max_video_seconds=30,
+        max_reference_images=2,
+    )
+    _, channel = setup(client, ids["project"], name="MiniMax", endpoint="https://api.minimax.cn/v1")
+    h3 = add(
+        client, root, channel,
+        model="MiniMax-H3",
+        modality="video",
+        protocol="minimax_h3_video",
+        max_reference_images=2,
+    )
+    routed = group(client, root, [seedance, h3], modality="video")
+    caps = client.get(f"{root}/providers/{routed['provider_name']}/capabilities").json()
+    assert caps["aspect_ratio_from_first_frame"] and not caps["aspect_ratio_from_image"]
+    assert 30 in caps["param_schema"]["duration"]["enum"]
+
+    # A saved fixed ratio is valid for a general reference on Seedance. A first
+    # frame sets its own ratio on both routes, including when an old client sends one.
+    eligible_routes = {"reference": {seedance["id"]}, "first_frame": {seedance["id"], h3["id"]}}
+    for role, expected in eligible_routes.items():
+        response = client.post(
+            f"{root}/creative-models/{routed['id']}/simulate",
+            json={
+                "request_type": "video", "prompt": "A quiet street",
+                "provider_params": {"duration": 6, "aspect_ratio": "9:16"},
+                "references": [{"blob_hash": "fixture", "role": role}],
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert {route["profile_id"] for route in response.json()["candidates"]} == expected
 
 
 def generate(client, root, ids, model, **options):

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Clock3, SlidersHorizontal } from "lucide-react";
+import { parameterValueLabel } from "./mediaParameters";
 
 const labels: Record<string, string> = {
   size: "画面尺寸",
@@ -36,7 +37,7 @@ export function ComposerParameters({
     };
   }, [open]);
   const picture = Object.keys(controls).filter((key) => key !== "duration");
-  const pictureLabels = picture.map((key) => controls[key]);
+  const pictureLabels = picture.map((key) => parameterValueLabel(key, controls[key]));
   if (ratioFromImage) pictureLabels.push("沿用图片比例");
   const selected = open === "duration" ? ["duration"] : picture;
   return (
@@ -107,7 +108,7 @@ export function ComposerParameters({
                       aria-pressed={controls[key] === value}
                       onClick={() => onChange(key, value)}
                     >
-                      {value}
+                      {parameterValueLabel(key, value)}
                       {key === "duration" ? " 秒" : ""}
                     </button>
                   ))}
