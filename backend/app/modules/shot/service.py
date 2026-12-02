@@ -168,8 +168,8 @@ def list_all_shots(
     return out
 
 
-def get(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID) -> Shot:
-    return _get(db, project_id, shot_id)
+def get(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID, *, lock=False) -> Shot:
+    return _get(db, project_id, shot_id, lock=lock)
 
 
 def update(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, data: schemas.ShotUpdate) -> Shot:

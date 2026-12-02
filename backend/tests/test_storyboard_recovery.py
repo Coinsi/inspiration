@@ -1,18 +1,168 @@
 """Scene-scoped storyboard operations on isolated PostgreSQL schemas."""
 
 # ruff: noqa: F811
+import runpy
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from sqlalchemy import event, func, select
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import event, func, select, text
 
 from app.models.generation import GenerationJob
 from app.models.identity import AuditLog, Membership
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.narrative import Scene, Script
+from app.models.review import Review
 from app.models.shot import Shot
 from app.modules.shot.service import storyboard_shots
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
+
+
+def test_review_tracks_selected_version_without_manual_transitions(studio):
+    client, _, ids = studio
+    root = f"/api/v1/projects/{ids['project']}"
+    shot_id = ids["shot"]
+    path = f"{root}/shots/{shot_id}"
+
+    def selected_frame():
+        post_ok(
+            client, path + "/generate", {"provider": "mock", "variation_key": str(uuid.uuid4())}
+        )
+        versions = client.get(
+            root + "/generations", params={"target_id": shot_id, "target_type": "shot"}
+        ).json()
+        generation_id = next(version["id"] for version in versions if not version["is_selected"])
+        client.post(root + f"/generations/{generation_id}/select").raise_for_status()
+        return generation_id
+
+    def request_review(frame_id):
+        return post_ok(
+            client,
+            root + "/reviews",
+            {
+                "target_id": shot_id,
+                "expected_selected_generation_id": frame_id,
+            },
+        )
+
+    def decide(review, approve):
+        post_ok(client, root + f"/reviews/{review['id']}/decide", {"approve": approve})
+
+    def status():
+        return client.get(path).json()["production_status"]
+
+    # Preproduction content can be reviewed before an image exists.
+    description = request_review(None)
+    assert status() == "pending_review"
+    decide(description, False)
+    assert status() == "revising"
+    first = selected_frame()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reviews = list(pool.map(request_review, [first, first]))
+    assert reviews[0] == reviews[1] and reviews[0]["generation_id"] == first
+    assert status() == "pending_review"
+
+    second = selected_frame()
+    assert second != first and status() == "concept"
+    client.post(root + f"/generations/{first}/select").raise_for_status()
+    assert status() == "pending_review"
+    client.post(root + f"/generations/{second}/select").raise_for_status()
+    assert status() == "concept"
+    assert (
+        client.post(
+            root + "/reviews",
+            json={
+                "target_id": shot_id,
+                "expected_selected_generation_id": first,
+            },
+        ).status_code
+        == 409
+    )
+    current = request_review(second)
+    decide(reviews[0], True)
+    assert status() == "pending_review"
+    decide(current, True)
+    assert status() == "approved"
+    # Re-selecting this exact output keeps its approval.
+    client.post(root + f"/generations/{second}/select").raise_for_status()
+    assert status() == "approved"
+
+
+def test_review_migration_only_applies_known_current_outcomes(studio):
+    _, sessions, ids = studio
+    upgrade = runpy.run_path(
+        str(Path(__file__).parents[1] / "alembic/versions/0074_current_frame_reviews.py")
+    )["upgrade"]
+    current, previous = uuid.uuid4(), uuid.uuid4()
+    cases = [
+        ("to_design", [current], "approved", "approved"),
+        ("concept", [current], "rejected", "revising"),
+        ("generating", [current], "pending", "pending_review"),
+        ("to_design", [previous], "approved", "to_design"),
+        ("to_design", [current, None], "approved", "to_design"),
+        ("in_cut", [current], "approved", "in_cut"),
+    ]
+    with sessions.begin() as db:
+        schema = db.connection().get_execution_options()["schema_translate_map"][None]
+        assert schema.startswith("test_media_")
+        db.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+        original = db.get(Shot, uuid.UUID(ids["shot"]))
+        shots = []
+        for n, (initial_state, frames, decision, _) in enumerate(cases):
+            shot = Shot(
+                scene_id=original.scene_id,
+                project_id=original.project_id,
+                code=f"T-{n}",
+                ordinal=n + 2,
+                production_status=initial_state,
+                selected_generation_id=current,
+            )
+            db.add(shot)
+            db.flush()
+            shots.append(shot)
+            for index, frame in enumerate(frames, start=1):
+                db.add(
+                    Review(
+                        project_id=shot.project_id,
+                        target_type="shot",
+                        target_id=shot.id,
+                        generation_id=frame,
+                        status=decision,
+                        round_no=index,
+                    )
+                )
+        db.flush()
+        # Legacy concurrent submits could produce two decisions for the same round.
+        ambiguous = Shot(
+            scene_id=original.scene_id,
+            project_id=original.project_id,
+            code="T-dup",
+            ordinal=50,
+            production_status="to_design",
+            selected_generation_id=current,
+        )
+        db.add(ambiguous)
+        db.flush()
+        for decision in ("approved", "rejected"):
+            db.add(
+                Review(
+                    project_id=ambiguous.project_id,
+                    target_type="shot",
+                    target_id=ambiguous.id,
+                    generation_id=current,
+                    round_no=1,
+                    status=decision,
+                )
+            )
+        db.flush()
+        with Operations.context(MigrationContext.configure(db.connection())):
+            upgrade()
+            upgrade()
+        db.expire_all()
+        assert [shot.production_status for shot in shots] == [case[3] for case in cases]
+        assert ambiguous.production_status == "to_design"
 
 
 def test_removal_and_recovery_preserve_production_and_references(studio):

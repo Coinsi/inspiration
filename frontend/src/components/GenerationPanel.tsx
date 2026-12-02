@@ -67,6 +67,9 @@ function GenerationPanelContent({
   targetType,
   targetId,
   defaults,
+  coverHash,
+  coverPending,
+  onSetCover,
   shot,
   scope,
   contextLabel,
@@ -78,6 +81,9 @@ function GenerationPanelContent({
   targetType: "shot" | "asset";
   targetId: string;
   defaults?: CreativeDefaults;
+  coverHash?: string | null;
+  coverPending?: boolean;
+  onSetCover?: (id: string) => void;
   shot?: Shot;
   scope?: StoryScope;
   contextLabel?: string;
@@ -417,9 +423,9 @@ function GenerationPanelContent({
   });
 
   const selectLabel =
-    targetType === "asset" ? tr("gen.setAvatar") : tr("gen.pick");
+    targetType === "asset" ? tr("gen.useAssetReference") : tr("gen.pick");
   const selectedLabel =
-    targetType === "asset" ? tr("gen.curAvatar") : tr("gen.picked");
+    targetType === "asset" ? tr("gen.currentAssetReference") : tr("gen.picked");
   const visibleGens = (gens ?? []).filter(
     (g) =>
       resultFilter === "all" ||
@@ -1433,11 +1439,19 @@ function GenerationPanelContent({
                           fill={g.is_favorite ? "currentColor" : "none"}
                         />
                       </button>
+                      {onSetCover && g.output_type === "image" && g.output_blob_hash && (
+                        <Button size="sm" variant="ghost" disabled={coverPending || coverHash === g.output_blob_hash}
+                          onClick={() => onSetCover(g.id)}>
+                          {coverHash === g.output_blob_hash
+                            ? (zh ? "当前封面" : "Current cover")
+                            : (zh ? "设为封面" : "Use as cover")}
+                        </Button>
+                      )}
                       <button
                         className={`text-xs font-medium transition ${g.is_selected ? "text-primary" : "text-muted-foreground hover:text-primary"}`}
                         onClick={() => select.mutate(g.id)}
                         disabled={!canProduce || select.isPending || g.is_selected}
-                        hidden={g.output_type === "audio"}
+                        hidden={g.output_type === "audio" || (targetType === "asset" && g.output_type !== "image")}
                       >
                         {g.is_selected ? selectedLabel : selectLabel}
                       </button>

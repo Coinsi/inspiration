@@ -124,7 +124,10 @@ def get_blob(
                 )
                 .exists(),
                 select(Asset.id)
-                .where(Asset.project_id == project_id, Asset.representative_blob_hash == blob_hash)
+                .where(
+                    Asset.project_id == project_id,
+                    or_(Asset.representative_blob_hash == blob_hash, Asset.portrait_blob_hash == blob_hash),
+                )
                 .exists(),
                 select(AssetReferenceImage.id)
                 .join(Asset, Asset.id == AssetReferenceImage.asset_id)

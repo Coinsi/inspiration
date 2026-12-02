@@ -93,6 +93,16 @@ def look_image(meta, look):
     return images.get(look) if isinstance(images, dict) else None
 
 
+def selected_reference_hashes(data, look, scene_reference=None):
+    if scene_reference:
+        return [scene_reference]
+    hashes = data.get("reference_hashes", [data.get("representative_blob_hash")])
+    if not look:
+        return hashes
+    chosen = look_image(data.get("metadata") or {}, look)
+    return [chosen] if chosen and chosen in hashes else []
+
+
 def resolved(db, shot, *, preview=False):
     from app.modules.narrative.scene_elements import roster
     elements = {str(e.id): e for e in roster(db, shot.scene_id)}
@@ -130,12 +140,7 @@ def resolved(db, shot, *, preview=False):
         meta = data.get("metadata") or {}
         look = usage.get("look", "")
         traits = visual_traits(meta, look)
-        hashes = data.get("reference_hashes", [data.get("representative_blob_hash")])
-        if look:
-            chosen = look_image(meta, look)
-            hashes = [chosen] if chosen and chosen in hashes else []
-        if local and local.reference_hash:
-            hashes = [local.reference_hash]
+        hashes = selected_reference_hashes(data, look, local.reference_hash if local else None)
         # A broad description may belong to another period or include off-camera details.
         use_description = not look and not (usage.get("aspects") and traits)
         parts = [data["name"]]

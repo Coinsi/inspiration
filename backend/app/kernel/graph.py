@@ -71,9 +71,9 @@ class GraphService:
         )
 
     # ── 资产反查 ──
-    def asset_usages(self, asset_id: uuid.UUID) -> list[dict]:
+    def asset_usages(self, asset_id: uuid.UUID, *, scene_ids=None) -> list[dict]:
         """该资产被哪些镜头引用。"""
-        rows = self.db.execute(
+        query = (
             active_asset_shot_refs(
                 Shot.id.label("shot_id"), Shot.code.label("shot_code"),
                 Shot.title.label("shot_title"), Shot.ordinal.label("shot_ordinal"),
@@ -93,7 +93,10 @@ class GraphService:
                 Scene.ordinal, Scene.id, Shot.ordinal, Shot.id,
                 ShotAssetRef.ordinal, ShotAssetRef.id,
             )
-        ).mappings()
+        )
+        if scene_ids is not None:
+            query = query.where(Scene.id.in_(scene_ids))
+        rows = self.db.execute(query).mappings()
         return [
             {
                 **row,

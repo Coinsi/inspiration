@@ -11,10 +11,12 @@ export function ShotMedia({
   projectId,
   shot,
   thumbnail = false,
+  contain = false,
 }: {
   projectId: string;
   shot: Shot;
   thumbnail?: boolean;
+  contain?: boolean;
 }) {
   const { lang } = useI18n();
   const { data, isLoading, isError } = useQuery({
@@ -33,7 +35,7 @@ export function ShotMedia({
         src={blobUrl(projectId, hash, thumbnail ? "thumbnail" : "display")}
         alt={shotName(shot, lang === "zh")}
         className={
-          thumbnail ? "[&_span]:sr-only [&_svg]:h-4 [&_svg]:w-4" : undefined
+          thumbnail ? "[&_span]:sr-only [&_svg]:h-4 [&_svg]:w-4" : contain ? "[&_img]:object-contain" : undefined
         }
       />
     );

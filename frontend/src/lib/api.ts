@@ -223,6 +223,17 @@ export const ASSET_TYPE_LABEL: Record<string, string> = {
   model_lora: "模型/LoRA",
 };
 
+export interface AssetLook {
+  kind: "scene" | "shared" | "named" | "pinned";
+  name: string | null;
+  reference_hash: string | null;
+  direction?: string | null;
+}
+
+export interface AssetScopeLook extends AssetLook {
+  shot_count: number;
+}
+
 export interface Asset {
   id: string;
   code: string;
@@ -232,12 +243,14 @@ export interface Asset {
   status: string;
   current_version_id: string | null;
   representative_blob_hash: string | null;
+  portrait_blob_hash?: string | null;
   metadata: Record<string, unknown>;
   tags: string[];
   created_at: string;
   ref_count?: number;
   gen_count?: number;
   shot_count?: number;
+  usage_scope?: { scene_count: number; shot_count: number; looks: AssetScopeLook[] } | null;
 }
 
 export interface AssetVersion {
@@ -592,6 +605,7 @@ export function blobUrl(projectId: string, hash: string, view?: MediaView): stri
 
 export interface Review {
   id: string;
+  generation_id: string | null;
   status: string;
   round_no: number;
   decision: string | null;
@@ -625,13 +639,4 @@ export const PRODUCTION_STATUS_LABEL: Record<string, string> = {
   revising: "返修",
   approved: "定版",
   in_cut: "已入剪",
-};
-export const NEXT_STATUS: Record<string, string[]> = {
-  to_design: ["concept"],
-  concept: ["generating"],
-  generating: ["pending_review"],
-  pending_review: ["approved", "revising"],
-  revising: ["generating"],
-  approved: ["in_cut"],
-  in_cut: [],
 };

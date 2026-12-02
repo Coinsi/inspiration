@@ -98,7 +98,7 @@ export function WorkspaceNavigator({
             <Link
               key={item.to}
               data-destination
-              to={`/projects/${projectId}/${item.to}${item.to === "shots" ? "?view=status" : ""}`}
+              to={`/projects/${projectId}/${item.to}`}
               onClick={onClose}
               className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-elevated focus-visible:bg-elevated"
             >

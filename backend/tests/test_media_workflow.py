@@ -1280,6 +1280,7 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
             "scene_id": str(scene.id),
         }
         target_id, foreign_id, local_hash = str(asset.id), str(foreign.id), local_image.hash
+        ceremony_id = str(later.id)
         db.commit()
 
     requests = []
@@ -1291,6 +1292,28 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
     monkeypatch.setattr(editing, "_chat", reply)
     base = f"/api/v1/projects/{ids['project']}"
     path = f"{base}/prompts/optimize"
+    cast = base + "/assets"
+    in_chapter, = client.get(
+        cast, params={"usage_scope": True, "chapter_id": scope["chapter_id"]}
+    ).json()
+    assert in_chapter["usage_scope"] == {"scene_count": 2, "shot_count": 1, "looks": []}
+    in_scene, = client.get(cast, params={"usage_scope": True, **scope}).json()
+    scene_look = {
+        "kind": "scene", "name": None, "reference_hash": local_hash,
+        "direction": "wet grey coat", "shot_count": 1,
+    }
+    assert in_scene["usage_scope"] == {"scene_count": 1, "shot_count": 1, "looks": [scene_look]}
+    scene_uses = client.get(f"{cast}/{target_id}/appearances", params=scope).json()
+    assert [row["scene_id"] for row in scene_uses] == [scope["scene_id"]]
+    assert [s["id"] for s in scene_uses[0]["shots"]] == [ids["shot"]]
+    assert scene_uses[0]["shots"][0]["looks"] == [
+        {"kind": "scene", "name": None, "reference_hash": local_hash, "direction": "wet grey coat"}
+    ]
+    ceremony, = client.get(cast, params={"usage_scope": True, "scene_id": ceremony_id}).json()
+    assert ceremony["usage_scope"]["looks"] == [{
+        "kind": "shared", "name": None, "reference_hash": default_hash,
+        "direction": "gold crown", "shot_count": 0,
+    }]
     asset = {"target_type": "asset", "target_id": target_id}
     post_ok(client, path, asset)
     assert "source" not in requests[-1]["production_context"]
@@ -1333,6 +1356,11 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
         ref = db.scalar(select(ShotAssetRef).where(ShotAssetRef.shot_id == uuid.UUID(ids["shot"])))
         ref.ref_mode, ref.pinned_version_id = "pinned", version.id
         db.commit()
+    in_scene, = client.get(cast, params={"usage_scope": True, **scope}).json()
+    assert in_scene["usage_scope"]["looks"] == [
+        {**scene_look, "shot_count": 0},
+        {"kind": "pinned", "name": "v1", "reference_hash": None, "direction": None, "shot_count": 1},
+    ]
     post_ok(client, path, shot)
     assert (
         "pinned blue jacket"
@@ -1373,3 +1401,16 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
         db.commit()
     post_ok(client, f"{url}/estimate", scope)
     assert estimated[-1][1] == [default_hash]
+
+    # Removing a scene from the screenplay preserves the actual look of its retained shots.
+    with sessions() as db:
+        scene = db.get(Scene, uuid.UUID(scope["scene_id"]))
+        scene.script_anchor, scene.script_position = "former-scene", None
+        appearance = db.scalar(select(SceneElement).where(SceneElement.scene_id == scene.id))
+        appearance.reference_hash = local_hash
+        ref = db.scalar(select(ShotAssetRef).where(ShotAssetRef.shot_id == uuid.UUID(ids["shot"])))
+        ref.ref_mode, ref.pinned_version_id = "floating", None
+        db.commit()
+    historical, = client.get(f"{url}/appearances", params=scope).json()
+    assert historical["removed_from_script"] and not historical["members"]
+    assert historical["shots"][0]["looks"][0]["reference_hash"] == local_hash

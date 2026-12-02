@@ -21,6 +21,7 @@ class Asset(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):
     status: Mapped[VersionStatus] = mapped_column(String(16), default=VersionStatus.draft)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     representative_blob_hash: Mapped[str | None] = mapped_column(String(128), ForeignKey("blob.hash"))
+    portrait_blob_hash: Mapped[str | None] = mapped_column(String(128), ForeignKey("blob.hash", ondelete="SET NULL"))
     meta: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     tags: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
     scope: Mapped[str] = mapped_column(String(16), default="project")  # EXT-05 预留

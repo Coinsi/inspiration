@@ -51,7 +51,7 @@ import {
 import { useI18n, type Lang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { useRememberCreativeLocation } from "@/lib/creative-navigation";
-import { plannedDuration, shotName } from "@/lib/shotLabels";
+import { plannedDuration, shotName, shotProgressLabel } from "@/lib/shotLabels";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useElapsedSeconds } from "@/lib/useElapsedSeconds";
 import { cn } from "@/lib/utils";
@@ -463,9 +463,6 @@ function StoryboardContent() {
           <Clapperboard size={21} strokeWidth={1.6} />
           <h1>{lang === "zh" ? "分镜" : "Storyboard"}</h1>
         </div>
-        <Link className="storyboard-text-link" to={`${base}/shots?view=status`}>
-          {lang === "zh" ? "制作进度" : "Production progress"} <span aria-hidden>↗</span>
-        </Link>
       </header>
 
       {(novelsQuery.isError || novelQuery.isError) && (
@@ -1000,7 +997,7 @@ function StoryboardContent() {
             )}
             <div className="min-w-0 space-y-3">
               <p className="text-xs text-muted-foreground">
-                {scene?.title} · {tr(`status.${preview.production_status}`)}
+                {scene?.title} · {shotProgressLabel(preview, lang === "zh")}
               </p>
               <p className="whitespace-pre-wrap break-words text-sm leading-7">
                 {preview.description}

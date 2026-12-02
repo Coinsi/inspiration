@@ -10,14 +10,16 @@ from app.kernel.graph import GraphService
 from app.models.enums import VersionStatus
 from app.models.narrative import Chapter, Novel, Scene, SceneElement, Script
 from app.modules.asset import schemas, service
+from app.modules.asset.usage_scope import StoryScope, scene_look_groups
 
 
 def list_appearances(
-    db: Session, project_id: UUID, asset_id: UUID
+    db: Session, project_id: UUID, asset_id: UUID, scope: StoryScope | None = None
 ) -> list[schemas.AssetAppearance]:
-    service.get(db, project_id, asset_id)
+    asset = service.get(db, project_id, asset_id)
     shots_by_scene: dict[UUID, dict[str, schemas.AppearanceShot]] = defaultdict(dict)
-    for ref in GraphService(db).asset_usages(asset_id):
+    scene_ids = scope.scene_ids() if scope and scope.filtered else None
+    for ref in GraphService(db).asset_usages(asset_id, scene_ids=scene_ids):
         shots = shots_by_scene[UUID(ref["scene_id"])]
         key = ref["shot_id"]
         if key not in shots:
@@ -33,7 +35,7 @@ def list_appearances(
         Script.deleted_at.is_(None),
         or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)),
     )
-    rows = db.execute(
+    query = (
         select(
             Scene.id,
             Scene.title,
@@ -91,8 +93,10 @@ def list_appearances(
             SceneElement.id,
         )
     )
+    if scene_ids is not None:
+        query = query.where(Scene.id.in_(scene_ids))
     result: dict[UUID, schemas.AssetAppearance] = {}
-    for row in rows:
+    for row in db.execute(query):
         if row.id not in result:
             result[row.id] = schemas.AssetAppearance(
                 scene_id=row.id,
@@ -117,4 +121,11 @@ def list_appearances(
                     reference_hash=row.reference_hash,
                 )
             )
+    if scope and scope.scene_id in shots_by_scene:
+        shots = shots_by_scene[scope.scene_id]
+        for look, shot_ids in scene_look_groups(db, scope, [asset]).get(asset_id, []):
+            for shot_id in shot_ids:
+                shot = shots.get(str(shot_id))
+                if shot:
+                    shot.looks.append(look)
     return list(result.values())

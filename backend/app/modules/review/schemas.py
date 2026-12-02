@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import AnnotationKind, ReviewStatus
 
@@ -11,6 +11,7 @@ class ReviewIn(BaseModel):
     target_type: str = "shot"  # shot/generation
     target_id: uuid.UUID
     generation_id: uuid.UUID | None = None
+    expected_selected_generation_id: uuid.UUID | None = None
 
 
 class ReviewOut(BaseModel):

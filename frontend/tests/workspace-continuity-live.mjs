@@ -75,32 +75,38 @@ try {
       summary: "为雨夜的场景和人物保留创作描述。",
     });
   await page.goto(base + root + "/assets");
-  await page.locator("main article").first().waitFor();
-  assert.equal(await page.locator("main article").count(), 48);
+  const assetRows = page.getByRole("row").filter({ has: page.getByRole("link", { name: /^打开 / }) });
+  await assetRows.first().waitFor();
+  assert.equal(await assetRows.count(), 48);
   assert.equal(await page.getByText("暂无代表图", { exact: true }).count(), 0);
   assert.ok(
-    (await page.locator("main article").first().boundingBox()).height < 330,
+    (await assetRows.first().boundingBox()).height < 110,
   );
+  assert.equal(await page.getByRole("button", { name: "列表", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "图览", exact: true }).click();
+  await page.getByRole("heading", { name: /暂无参考图/ }).waitFor();
+  assert.equal(await assetRows.count(), 48);
+  await page.getByRole("button", { name: "列表", exact: true }).click();
   await shot("assets-dark");
   await page.getByRole("button", { name: "下一页", exact: true }).click();
-  assert.equal(await page.locator("main article").count(), 7);
+  assert.equal(await assetRows.count(), 7);
   await page
     .getByRole("link", { name: /^打开 / })
     .first()
     .click();
   await page.getByRole("link", { name: "返回角色与场景" }).click();
   await page.reload();
-  await page.locator("main article").first().waitFor();
-  assert.equal(await page.locator("main article").count(), 7);
+  await assetRows.first().waitFor();
+  assert.equal(await assetRows.count(), 7);
   check(
-    "Asset cards have compact no-artwork state; bounded pages, preview and reload preserve page",
+    "List and gallery have compact no-artwork rows; bounded pages, detail and reload preserve page",
   );
   await page.getByRole("button", { name: "素材排序", exact: true }).click();
   await page.getByRole("option", { name: "名称 A → Z", exact: true }).click();
-  await page.locator("main article").filter({ hasText: "素材001" }).waitFor();
-  assert.equal(await page.locator("main article").count(), 48);
+  await assetRows.filter({ hasText: "素材001" }).waitFor();
+  assert.equal(await assetRows.count(), 48);
   await page.reload();
-  await page.locator("main article").first().waitFor();
+  await assetRows.first().waitFor();
   assert.equal(
     await page.getByRole("button", { name: "素材排序", exact: true }).innerText(),
     "名称 A → Z",
@@ -108,16 +114,16 @@ try {
   const nav = page.getByRole("navigation", { name: "工作区功能", exact: true });
   assert.ok((await nav.getByRole("link").count()) <= 12);
   await nav
-    .getByRole("button", { name: "展开创作工具", exact: true })
+    .getByRole("button", { name: "展开工具", exact: true })
     .click();
   await nav.getByRole("link", { name: "技能库", exact: true }).waitFor();
   await page.goto(base + root + "/library");
-  await page.getByRole("heading", { name: "把第一段视频放进来" }).waitFor();
+  await page.getByRole("heading", { name: "导入第一份创作素材" }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "选择本页", exact: true }).count(),
     0,
   );
-  assert.equal(await page.getByLabel("视频排序", { exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("素材排序", { exact: true }).count(), 0);
   await page
     .getByRole("button", { name: "目录与批量管理", exact: true })
     .click();
@@ -179,19 +185,10 @@ try {
     scroll,
   );
   await page.goto(base + root + "/shots?view=status");
-  await page.getByLabel("制作状态看板").waitFor();
-  assert.equal(
-    await page.getByLabel("制作状态看板").getByRole("button", { name: /^更多镜头操作/ }).count(),
-    40,
-  );
-  await page.getByRole("button", { name: /加载更多（40/ }).click();
-  assert.equal(
-    await page.getByLabel("制作状态看板").getByRole("button", { name: /^更多镜头操作/ }).count(),
-    80,
-  );
-  check(
-    "Returning to storyboard restores scroll; production board hides empty columns and bounds initial cards",
-  );
+  await page.waitForURL(url => url.pathname === root + "/storyboard");
+  await page.getByRole("region", { name: "分镜序列" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "制作进度" }).count(), 0);
+  check("Returning to storyboard restores scroll; old production-board bookmarks open the storyboard");
   const fragment = await call("post", root + "/prompt-fragments", {
     name: "晨光",
     text: "柔和晨光",
@@ -344,7 +341,7 @@ try {
   assert.equal((await call("get", root + "/agent/runs")).length, 1);
   await assistant.getByTitle("关闭", { exact: true }).click();
   await page.goto(base + root + "/assets");
-  await page.locator("main article").first().waitFor();
+  await assetRows.first().waitFor();
   assert.ok(
     await page.locator("main").evaluate((e) => e.scrollWidth <= e.clientWidth),
   );

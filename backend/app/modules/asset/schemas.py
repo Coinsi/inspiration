@@ -1,6 +1,7 @@
 """asset DTO。"""
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,8 +24,30 @@ class AssetUpdate(BaseModel):
     tags: list[str] | None = None
 
 
+class PortraitSource(BaseModel):
+    source: Literal["reference", "generation"]
+    id: uuid.UUID
+
+
 class BatchDeleteIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class AssetLook(BaseModel):
+    kind: Literal["scene", "shared", "named", "pinned"]
+    name: str | None
+    reference_hash: str | None
+    direction: str | None = None
+
+
+class AssetScopeLook(AssetLook):
+    shot_count: int
+
+
+class AssetUsageScope(BaseModel):
+    scene_count: int = 0
+    shot_count: int = 0
+    looks: list[AssetScopeLook] = Field(default_factory=list)
 
 
 class AssetOut(BaseModel):
@@ -36,15 +59,18 @@ class AssetOut(BaseModel):
     status: VersionStatus
     current_version_id: uuid.UUID | None
     representative_blob_hash: str | None
+    portrait_blob_hash: str | None = None
     metadata: dict
     tags: list[str]
     created_at: datetime
     ref_count: int = 0  # 参考图数(列表页角标)
     gen_count: int = 0  # 概念图(生成结果)数
     shot_count: int = 0  # 引用本资产的镜头数(图谱气泡大小/列表排序)
+    usage_scope: AssetUsageScope | None = None
 
     @classmethod
-    def of(cls, a, *, ref_count: int = 0, gen_count: int = 0, shot_count: int = 0) -> "AssetOut":
+    def of(cls, a, *, ref_count: int = 0, gen_count: int = 0, shot_count: int = 0,
+           usage_scope: AssetUsageScope | None = None) -> "AssetOut":
         # ORM 列属性名为 meta(映射 DB 列 metadata),此处显式转换避免别名歧义
         return cls(
             id=a.id,
@@ -55,12 +81,14 @@ class AssetOut(BaseModel):
             status=a.status,
             current_version_id=a.current_version_id,
             representative_blob_hash=a.representative_blob_hash,
+            portrait_blob_hash=a.portrait_blob_hash,
             metadata=a.meta or {},
             tags=a.tags or [],
             created_at=a.created_at,
             ref_count=ref_count,
             gen_count=gen_count,
             shot_count=shot_count,
+            usage_scope=usage_scope,
         )
 
 
@@ -85,6 +113,7 @@ class AppearanceShot(BaseModel):
     title: str | None
     ordinal: int
     pinned_versions: list[int] = Field(default_factory=list)
+    looks: list[AssetLook] = Field(default_factory=list)
 
 
 class AssetAppearance(BaseModel):

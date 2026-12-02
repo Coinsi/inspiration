@@ -16,6 +16,7 @@ from app.models.narrative import Scene, Script
 from app.models.shot import Shot
 from app.models.work import CreativeWork
 from app.modules.generation import jobs
+from app.modules.review.service import selected_frame_status
 
 
 class Adopt(BaseModel):
@@ -92,7 +93,7 @@ def select_output(db, ctx, g, expected=None, check_expected=False):
     if g.target_type not in ("shot", "asset"):
         raise CapabilityUnsupported("请先选择要采用到的镜头或角色与场景")
     target = jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
-    db.refresh(target)
+    db.refresh(target, with_for_update=g.target_type == "shot")
     if not g.output_blob_hash or g.output_type not in ("image", "video"):
         raise CapabilityUnsupported("请选择已生成完成的图片或视频")
     if g.target_type == "asset" and g.output_type != "image":
@@ -108,6 +109,8 @@ def select_output(db, ctx, g, expected=None, check_expected=False):
     if g.target_type == "shot":
         freeze_timeline_sources(db, ctx, target.id, previous)
         target.selected_generation_id = g.id
+        # Any review or cut of the previous frame stays attached to that version.
+        target.production_status = selected_frame_status(db, target, g.id)
     else:
         target.representative_blob_hash = g.output_blob_hash
         from app.modules.asset.service import commit_version

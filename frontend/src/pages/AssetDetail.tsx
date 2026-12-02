@@ -205,6 +205,20 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
     },
     onError: (e) => toast.push(e.message, "error"),
   });
+  const setPortrait = useMutation({
+    mutationFn: (source: { source: "reference" | "generation"; id: string } | null) => {
+      const path = `${base}/assets/${assetId}/portrait`;
+      return source ? api.put(path, source) : api.del(path);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["asset", assetId] }),
+        qc.invalidateQueries({ queryKey: ["assets", projectId] }),
+      ]);
+      toast.push(zh ? "已更新封面" : "Cover updated", "success");
+    },
+    onError: (error) => toast.push(error.message, "error"),
+  });
   const upload = useMutation({
     mutationFn: (file: File) => {
       const fd = new FormData();
@@ -234,9 +248,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
   if (!asset) return <p className="p-6 text-muted-foreground">{tr("common.loading")}</p>;
   const locked = asset.status === "locked";
   const readOnly = locked || !canEdit;
-  const cover = asset.representative_blob_hash
-    ? blobUrl(projectId!, asset.representative_blob_hash, "thumbnail")
-    : null;
+  const coverHash = asset.portrait_blob_hash ?? asset.representative_blob_hash;
   const typeName = tr(`asset.${asset.type}`);
   const appearancesLabel =
     asset.type === "character"
@@ -267,13 +279,15 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
       </Link>
       <div className="max-w-[960px]">
         <header className="mb-5 flex flex-wrap items-start gap-x-5 gap-y-3">
-          {cover && asset.representative_blob_hash ? (
+          {coverHash ? (
             <ZoomableImage
-              src={blobUrl(projectId, asset.representative_blob_hash)}
-              previewSrc={cover}
-              alt={zh ? `放大${asset.name}的参考图` : `Enlarge reference image for ${asset.name}`}
+              src={blobUrl(projectId, coverHash)}
+              previewSrc={blobUrl(projectId, coverHash, "thumbnail")}
+              alt={zh ? `放大${asset.name}的目录封面` : `Enlarge cover for ${asset.name}`}
               filename={asset.name}
-              className="h-24 w-20 shrink-0 rounded-lg bg-elevated object-contain sm:h-32 sm:w-24"
+              className={asset.type === "character"
+                ? "size-20 shrink-0 rounded-lg bg-elevated object-cover object-[center_30%] sm:size-24"
+                : "h-20 w-28 shrink-0 rounded-lg bg-elevated object-cover sm:h-24 sm:w-36"}
             />
           ) : (
             <Avatar name={asset.name} size={56} className="shrink-0" />
@@ -365,7 +379,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                 asset={asset}
                 canEdit={canEdit}
                 returnTo={here}
-                initialScene={promptScope.scene_id}
+                scope={filters}
               />
             </Tabs.Content>
             {tab === "info" && (
@@ -487,6 +501,17 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               >
                 <Upload className="h-4 w-4 mr-1" /> {tr("detail.uploadRef")}
               </Button>
+              {!!asset.gen_count && !readOnly && (
+                <Button size="sm" variant="ghost" className="mb-4 ml-2" onClick={() => setTab("gen")}>
+                  {zh ? "从概念图选封面" : "Choose cover from concept art"}
+                </Button>
+              )}
+              {asset.portrait_blob_hash && !readOnly && (
+                <Button size="sm" variant="ghost" className="mb-4 ml-2" disabled={setPortrait.isPending}
+                  onClick={() => setPortrait.mutate(null)}>
+                  {zh ? "恢复默认封面" : "Restore default cover"}
+                </Button>
+              )}
               {refQuery.isError ? (
                 <div role="alert" className="flex items-center gap-2 text-sm text-danger">
                   {tr("common.loadFailed")}
@@ -507,6 +532,14 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                         filename={`${asset.name}-ref-${i + 1}`}
                         className="aspect-square w-full object-contain rounded-lg border bg-elevated"
                       />
+                      {r.blob_hash === coverHash ? (
+                        <p className="mt-1.5 text-xs text-muted-foreground">{zh ? "当前封面" : "Current cover"}</p>
+                      ) : !readOnly && (
+                        <Button size="sm" variant="ghost" disabled={setPortrait.isPending}
+                          onClick={() => setPortrait.mutate({ source: "reference", id: r.id })}>
+                          {zh ? "设为封面" : "Use as cover"}
+                        </Button>
+                      )}
                       {r.note && (
                         <figcaption className="mt-1 break-words text-sm text-muted-foreground">
                           {r.note}
@@ -522,6 +555,8 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
 
             <Tabs.Content value="gen">
               <GenerationPanel projectId={projectId} targetType="asset" targetId={asset.id}
+                coverHash={coverHash} coverPending={setPortrait.isPending}
+                onSetCover={readOnly ? undefined : (id) => setPortrait.mutate({ source: "generation", id })}
                 scope={filters.size ? promptScope : undefined} contextLabel={[asset.name, scopeLabel].join(" · ")} />
             </Tabs.Content>
 

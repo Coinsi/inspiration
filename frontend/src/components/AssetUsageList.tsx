@@ -4,13 +4,14 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SceneLook } from "@/components/SceneMaterials";
 import { Button } from "@/components/ui/button";
-import { api, blobUrl, type Asset } from "@/lib/api";
+import { api, blobUrl, type Asset, type AssetLook } from "@/lib/api";
+import { assetLookLabel } from "@/lib/asset-look";
 import { useI18n } from "@/lib/i18n";
 import { sceneLabel } from "@/lib/scene-label";
 import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
 
 type Member = { id: string; name: string; direction_excerpt: string; reference_hash: string | null };
-type Shot = { id: string; title: string | null; ordinal: number; pinned_versions: number[] };
+type Shot = { id: string; title: string | null; ordinal: number; pinned_versions: number[]; looks?: AssetLook[] };
 type Appearance = {
   scene_id: string;
   title: string | null;
@@ -38,29 +39,45 @@ function storyLabel(scene: Appearance, zh: boolean) {
   return [scene.novel_title, chapter].filter(Boolean).join(" · ");
 }
 
+function singleSceneLook(scene: Appearance, asset: Asset) {
+  if (scene.members.length !== 1) return null;
+  const [member] = scene.members;
+  const kind = member.reference_hash ? "scene" : "shared";
+  const image = member.reference_hash || asset.representative_blob_hash;
+  // A shot may pin an older version or apply a different look to this character.
+  // Show the list if those shots cannot all be edited through the scene appearance.
+  const matchesRoster = scene.shots.every(shot => shot.looks?.every(look =>
+    look.kind === kind && !look.name && look.reference_hash === image &&
+    (look.direction || "").startsWith(member.direction_excerpt) &&
+    Boolean(look.direction) === Boolean(member.direction_excerpt)
+  ));
+  return matchesRoster ? { scene, member } : null;
+}
+
 export function AssetUsageList({
   projectId,
   asset,
   canEdit,
   returnTo,
-  initialScene,
+  scope,
 }: {
   projectId: string;
   asset: Asset;
   canEdit: boolean;
   returnTo: string;
-  initialScene?: string | null;
+  scope: URLSearchParams;
 }) {
   const { lang, t } = useI18n();
   const zh = lang === "zh";
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<{ scene: Appearance; member: Member } | null>(null);
   const base = "/projects/" + projectId;
+  const scopeKey = scope.toString();
   const query = useQuery({
-    queryKey: ["asset-usages", projectId, asset.id, "appearances"],
-    queryFn: () => api.get<Appearance[]>(base + "/assets/" + asset.id + "/appearances"),
+    queryKey: ["asset-usages", projectId, asset.id, "appearances", scopeKey],
+    queryFn: () => api.get<Appearance[]>(base + "/assets/" + asset.id + "/appearances" + (scopeKey ? "?" + scopeKey : "")),
   });
-  useWorkspaceScroll(`asset.usages.${projectId}.${asset.id}`, query.isSuccess);
+  useWorkspaceScroll(`asset.usages.${projectId}.${asset.id}.${scopeKey}`, query.isSuccess);
   if (query.isPending)
     return (
       <p role="status" className="py-4 text-sm text-muted-foreground">
@@ -79,7 +96,7 @@ export function AssetUsageList({
   if (!query.data.length)
     return (
       <p className="py-4 text-sm text-muted-foreground">
-        {asset.type === "character"
+        {scopeKey ? (zh ? "当前范围没有关联场次或镜头。" : "No linked scenes or shots in this selection.") : asset.type === "character"
           ? zh
             ? "这个角色还没有关联场次或镜头。"
             : "This character has no linked scenes or shots yet."
@@ -96,7 +113,19 @@ export function AssetUsageList({
     if (group) group.push(scene);
     else scripts.set(key, [scene]);
   }
-  const selectedScene = params.get("scene") || initialScene;
+  const selectedScene = params.get("scene") || scope.get("scene_id");
+  const requestedScene = params.get("edit_look") === "1" && scope.has("scene_id")
+    ? query.data.find(row => row.scene_id === scope.get("scene_id"))
+    : undefined;
+  const editor = editing || (requestedScene && singleSceneLook(requestedScene, asset));
+  function closeEditor() {
+    setEditing(null);
+    if (params.has("edit_look")) {
+      const next = new URLSearchParams(params);
+      next.delete("edit_look");
+      setParams(next, { replace: true });
+    }
+  }
   function shotPath(scene: Appearance, shot: Shot) {
     const back = new URL(returnTo, window.location.origin);
     back.searchParams.set("scene", scene.scene_id);
@@ -181,13 +210,22 @@ export function AssetUsageList({
                             <li key={shot.id}>
                               <Link
                                 to={shotPath(scene, shot)}
-                                className="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm hover:bg-elevated focus-visible:ring-2 focus-visible:ring-primary"
+                                className="flex min-h-11 flex-wrap items-center gap-2 rounded-md px-2 text-sm hover:bg-elevated focus-visible:ring-2 focus-visible:ring-primary"
                               >
                                 <span className="shrink-0 text-muted-foreground">{ordinal}</span>
                                 {shot.title && shot.title !== ordinal && (
                                   <span className="min-w-0 break-words">{shot.title}</span>
                                 )}
-                                {!!shot.pinned_versions.length && (
+                                {shot.looks?.map(look => (
+                                  <span key={`${look.kind}/${look.name}/${look.reference_hash}/${look.direction}`} title={look.direction || undefined} className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                    {look.reference_hash && (
+                                      <img alt="" loading="lazy" className="size-7 shrink-0 rounded object-cover"
+                                        src={blobUrl(projectId, look.reference_hash, "thumbnail")} />
+                                    )}
+                                    {assetLookLabel(look, zh)}
+                                  </span>
+                                ))}
+                                {!shot.looks?.length && !!shot.pinned_versions.length && (
                                   <span className="text-xs text-muted-foreground">
                                     {zh
                                       ? `使用第 ${shot.pinned_versions.join("、")} 版`
@@ -216,21 +254,21 @@ export function AssetUsageList({
           </section>
         );
       })}
-      {editing && (
+      {editor && (
         <SceneLook
           projectId={projectId}
-          sceneId={editing.scene.scene_id}
-          memberId={editing.member.id}
-          memberName={editing.member.name}
+          sceneId={editor.scene.scene_id}
+          memberId={editor.member.id}
+          memberName={editor.member.name}
           appearance={{
-            sceneLabel: [editing.scene.script_title, sceneLabel(editing.scene, zh)]
+            sceneLabel: [editor.scene.script_title, sceneLabel(editor.scene, zh)]
               .filter(Boolean)
               .join(" · "),
             assetId: asset.id,
             cover: asset.representative_blob_hash,
           }}
-          canEdit={canEdit && !editing.scene.locked}
-          onClose={() => setEditing(null)}
+          canEdit={canEdit && !editor.scene.locked}
+          onClose={closeEditor}
         />
       )}
     </div>

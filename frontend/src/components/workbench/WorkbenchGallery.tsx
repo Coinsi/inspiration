@@ -17,7 +17,7 @@ import {
   type NovelDetail,
 } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { shotName, shotChoice } from "@/lib/shotLabels";
+import { shotName, shotChoice, shotProgressLabel } from "@/lib/shotLabels";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { cn } from "@/lib/utils";
 export function WorkbenchGallery({
@@ -225,7 +225,7 @@ export function WorkbenchGallery({
                                 : "outline"
                             }
                           >
-                            {t(`status.${shot.production_status}`)}
+                            {shotProgressLabel(shot, zh)}
                           </Badge>
                         </div>
                         <Link

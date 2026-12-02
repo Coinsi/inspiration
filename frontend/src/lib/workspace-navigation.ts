@@ -11,7 +11,6 @@ import {
   Film,
   Images,
   LayoutDashboard,
-  LayoutGrid,
   ScrollText,
   Settings,
   Trash2,
@@ -111,13 +110,7 @@ export const WORKSPACE_GROUPS = [
         to: "storyboard",
         label: "nav.storyboard",
         icon: Clapperboard,
-        keywords: "分镜 故事板 storyboard",
-      },
-      {
-        to: "shots",
-        label: "nav.shots",
-        icon: LayoutGrid,
-        keywords: "镜头 生成 视频 shot generate video",
+        keywords: "分镜 镜头 故事板 制作进度 storyboard shot production progress",
       },
       {
         to: "agent",

@@ -36,10 +36,8 @@ export function shotLink(
   projectId: string,
   shotId: string,
   tab: string,
-  source: "storyboard" | "status" = "storyboard",
 ) {
-  const search = new URLSearchParams({ shot: shotId, tab });
-  search.set(source === "status" ? "view" : "from", source);
+  const search = new URLSearchParams({ shot: shotId, tab, from: "storyboard" });
   return `/projects/${projectId}/shots?${search}`;
 }
 
@@ -71,14 +69,12 @@ export function ShotDestinations({
 export function ShotActions({
   projectId,
   shot,
-  source,
   canEdit,
   onRename,
   onRemove,
 }: {
   projectId: string;
   shot: Shot;
-  source?: "storyboard" | "status";
   canEdit: boolean;
   onRename: () => void;
   onRemove: () => void;
@@ -89,19 +85,19 @@ export function ShotActions({
       label={`${zh ? "更多镜头操作" : "More shot actions"} · ${shotName(shot, zh)}`}
     >
       <ActionMenuItem asChild>
-        <Link to={shotLink(projectId, shot.id, "overview", source)}>
+        <Link to={shotLink(projectId, shot.id, "overview")}>
           <Clapperboard />
           {zh ? "查看镜头" : "View shot"}
         </Link>
       </ActionMenuItem>
       <ActionMenuItem asChild>
-        <Link to={shotLink(projectId, shot.id, "refs", source)}>
+        <Link to={shotLink(projectId, shot.id, "refs")}>
           <Images />
           {zh ? "参考素材" : "References"}
         </Link>
       </ActionMenuItem>
       <ActionMenuItem asChild>
-        <Link to={shotLink(projectId, shot.id, "review", source)}>
+        <Link to={shotLink(projectId, shot.id, "review")}>
           <ClipboardCheck />
           {zh ? "审阅镜头" : "Review shot"}
         </Link>

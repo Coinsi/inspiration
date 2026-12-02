@@ -6,6 +6,18 @@ export function shotName(shot: Pick<Shot, "title" | "ordinal">, zh = true) {
   );
 }
 
+export function shotProgressLabel(shot: Pick<Shot, "production_status" | "selected_generation_id">, zh = true) {
+  switch (shot.production_status) {
+    case "pending_review": return zh ? "待审阅" : "In review";
+    case "approved": return zh ? "审阅通过" : "Approved";
+    case "revising": return zh ? "待修改" : "Changes requested";
+    case "in_cut": return zh ? "已入剪" : "In cut";
+    default: return shot.selected_generation_id
+      ? (zh ? "已选定画面" : "Frame selected")
+      : (zh ? "待选定画面" : "No frame selected");
+  }
+}
+
 export function shotChoice(shot: Shot, zh = true) {
   const position = zh ? `第 ${shot.ordinal} 镜` : `Shot ${shot.ordinal}`;
   return {

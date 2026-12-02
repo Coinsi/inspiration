@@ -1,7 +1,7 @@
 """asset 业务逻辑:CRUD + 版本 + 参考图 + 回收站 + 影响分析。"""
 import uuid
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
@@ -12,9 +12,12 @@ from app.kernel.graph import GraphService, active_asset_shot_refs
 from app.kernel.versioning import VersioningService
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.consistency import VisualIdentity
+from app.models.generation import Generation, GenerationJob
+from app.models.material import GeneratedMaterialState
 from app.models.enums import AssetType, RefMode, VersionStatus
 from app.models.versioning import Version
 from app.modules.asset import schemas
+from app.modules.asset.usage_scope import StoryScope
 from app.platform import coding
 from app.storage import cas
 
@@ -104,8 +107,7 @@ def update(db: Session, ctx: ProjectContext, asset_id: uuid.UUID, data: schemas.
 def list_assets(
     db: Session, project_id: uuid.UUID, *, type_: AssetType | None = None,
     status: VersionStatus | None = None, q: str | None = None, tag: str | None = None,
-    deleted: bool = False, chapter_id: uuid.UUID | None = None,
-    novel_id: uuid.UUID | None = None, script_id: uuid.UUID | None = None, scene_id: uuid.UUID | None = None,
+    deleted: bool = False, scope: StoryScope | None = None,
 ) -> list[Asset]:
     stmt = select(Asset).where(Asset.project_id == project_id)
     stmt = stmt.where(Asset.deleted_at.is_not(None)) if deleted else stmt.where(Asset.deleted_at.is_(None))
@@ -117,30 +119,13 @@ def list_assets(
         stmt = stmt.where(Asset.name.ilike(f"%{q}%"))
     if tag:
         stmt = stmt.where(Asset.tags.any(tag))
-    if any([chapter_id, novel_id, script_id, scene_id]):
-        from app.models.narrative import Chapter, Scene, SceneElement
-        from app.models.shot import ShotAssetRef
-        scope = select(Scene.id).where(Scene.project_id == project_id, Scene.deleted_at.is_(None))
-        if not scene_id:
-            scope = scope.where(or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)))
-        if novel_id:
-            scope = scope.join(Chapter, Chapter.id == Scene.adapted_from_chapter_id).where(Chapter.novel_id == novel_id)
-        if chapter_id:
-            scope = scope.where(Scene.adapted_from_chapter_id == chapter_id)
-        if script_id:
-            scope = scope.where(Scene.script_id == script_id)
-        if scene_id:
-            scope = scope.where(Scene.id == scene_id)
-        scope = scope.correlate(None)
-        shots = active_asset_shot_refs(ShotAssetRef.asset_id).where(Scene.id.in_(scope))
-        elements = select(SceneElement.asset_id).where(SceneElement.active.is_(True), SceneElement.scene_id.in_(scope))
-        stmt = stmt.where(Asset.id.in_(shots.union(elements)))
+    if scope and scope.filtered:
+        stmt = stmt.where(Asset.id.in_(select(scope.links().c.asset_id)))
     return list(db.scalars(stmt.order_by(Asset.created_at.desc())))
 
 
 def asset_counts(db: Session, asset_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int, int]]:
     """批量取每个资产的(参考图数, 概念图数, 引用镜头数),供列表/图谱角标。"""
-    from app.models.generation import Generation
     from app.models.shot import ShotAssetRef
 
     if not asset_ids:
@@ -248,6 +233,41 @@ def add_reference_image(
     db.flush()
     commit_version(db, ctx, a.id, "添加参考图")
     return ref
+
+
+def set_portrait(
+    db: Session, ctx: ProjectContext, asset_id: uuid.UUID, source: schemas.PortraitSource | None,
+) -> None:
+    asset = _get(db, ctx.project.id, asset_id, for_update=True)
+    if asset.status == VersionStatus.locked:
+        raise Locked("资产已锁定，不可更换封面")
+    blob_hash = None
+    if source:
+        if source.source == "reference":
+            query = select(AssetReferenceImage.blob_hash).where(
+                AssetReferenceImage.asset_id == asset.id, AssetReferenceImage.id == source.id,
+            )
+        else:
+            query = (
+                select(Generation.output_blob_hash)
+                .join(GenerationJob, Generation.job_id == GenerationJob.id)
+                .outerjoin(GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id)
+                .where(
+                    Generation.id == source.id, Generation.project_id == ctx.project.id,
+                    Generation.target_type == "asset", Generation.target_id == asset.id,
+                    Generation.output_type == "image", GenerationJob.status == "succeeded",
+                    GeneratedMaterialState.deleted_at.is_(None),
+                )
+            )
+        blob_hash = db.scalar(query)
+        if not blob_hash:
+            raise NotFound("未找到属于当前资产的图片")
+    if asset.portrait_blob_hash == blob_hash:
+        return
+    asset.portrait_blob_hash = blob_hash
+    audit.record(db, action="asset.portrait", user_id=ctx.user.id, project_id=ctx.project.id,
+                 target_type=ENTITY, target_id=asset.id, detail=source.model_dump(mode="json") if source else {})
+    db.flush()
 
 
 def list_reference_images(db: Session, project_id: uuid.UUID, asset_id: uuid.UUID) -> list[AssetReferenceImage]:

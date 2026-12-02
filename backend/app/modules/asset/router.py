@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.models.enums import AssetType, VersionStatus
-from app.modules.asset import appearances, schemas, service
+from app.modules.asset import appearances, schemas, service, usage_scope as asset_usage
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["asset"])
@@ -46,10 +46,12 @@ def list_assets(
     novel_id: uuid.UUID | None = None,
     script_id: uuid.UUID | None = None,
     scene_id: uuid.UUID | None = None,
+    usage_scope: bool = False,
 ):
-    items = service.list_assets(db, ctx.project.id, type_=type, status=status, q=q, tag=tag,
-                               chapter_id=chapter_id, novel_id=novel_id, script_id=script_id, scene_id=scene_id)
+    scope = asset_usage.StoryScope(ctx.project.id, novel_id, chapter_id, script_id, scene_id)
+    items = service.list_assets(db, ctx.project.id, type_=type, status=status, q=q, tag=tag, scope=scope)
     counts = service.asset_counts(db, [a.id for a in items])
+    usage = asset_usage.summarize(db, scope, items) if usage_scope else {}
     zero = (0, 0, 0)
     return [
         schemas.AssetOut.of(
@@ -57,6 +59,7 @@ def list_assets(
             ref_count=counts.get(a.id, zero)[0],
             gen_count=counts.get(a.id, zero)[1],
             shot_count=counts.get(a.id, zero)[2],
+            usage_scope=usage.get(a.id),
         )
         for a in items
     ]
@@ -130,6 +133,21 @@ def upload_reference_image(
     return schemas.ReferenceImageOut.model_validate(ref)
 
 
+@router.put("/assets/{asset_id}/portrait", status_code=204)
+def set_asset_portrait(
+    asset_id: uuid.UUID, data: schemas.PortraitSource,
+    ctx: ProjectContext = Depends(EDIT), db: Session = Depends(get_db, scope="function"),
+):
+    service.set_portrait(db, ctx, asset_id, data)
+
+
+@router.delete("/assets/{asset_id}/portrait", status_code=204)
+def reset_asset_portrait(
+    asset_id: uuid.UUID, ctx: ProjectContext = Depends(EDIT), db: Session = Depends(get_db, scope="function"),
+):
+    service.set_portrait(db, ctx, asset_id, None)
+
+
 @router.get("/assets/{asset_id}/reference-images", response_model=list[schemas.ReferenceImageOut])
 def list_reference_images(
     asset_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")
@@ -161,8 +179,17 @@ def rollback_asset(
 
 # ── 反查 / 影响分析 ──
 @router.get("/assets/{asset_id}/appearances", response_model=list[schemas.AssetAppearance])
-def asset_appearances(asset_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
-    return appearances.list_appearances(db, ctx.project.id, asset_id)
+def asset_appearances(
+    asset_id: uuid.UUID,
+    ctx: ProjectContext = Depends(get_project_context),
+    db: Session = Depends(get_db, scope="function"),
+    chapter_id: uuid.UUID | None = None,
+    novel_id: uuid.UUID | None = None,
+    script_id: uuid.UUID | None = None,
+    scene_id: uuid.UUID | None = None,
+):
+    scope = asset_usage.StoryScope(ctx.project.id, novel_id, chapter_id, script_id, scene_id)
+    return appearances.list_appearances(db, ctx.project.id, asset_id, scope)
 
 
 @router.get("/assets/{asset_id}/usages")

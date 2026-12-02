@@ -120,16 +120,17 @@ export default function AppShell() {
     queryFn: () => api.get<Project[]>("/projects"),
   });
   const project = projects?.find((p) => p.id === projectId);
+  const shotWorkspace = location.pathname === `/projects/${projectId}/shots`;
+  const destinationPath = shotWorkspace ? `/projects/${projectId}/storyboard` : location.pathname;
   const destination = [...WORKSPACE_DESTINATIONS]
     .sort((a, b) => b.to.length - a.to.length)
     .find(
       (item) =>
-        location.pathname === `/projects/${projectId}/${item.to}` ||
-        location.pathname.startsWith(`/projects/${projectId}/${item.to}/`),
+        destinationPath === `/projects/${projectId}/${item.to}` ||
+        destinationPath.startsWith(`/projects/${projectId}/${item.to}/`),
     );
   const pageTitle =
-    destination?.to === "shots" &&
-    new URLSearchParams(location.search).has("shot")
+    shotWorkspace && new URLSearchParams(location.search).has("shot")
       ? lang === "zh"
         ? "镜头创作"
         : "Shot creation"
@@ -330,16 +331,11 @@ export default function AppShell() {
                       <NavLink
                         key={it.to}
                         end
-                        to={`/projects/${projectId}/${it.to}${it.to === "shots" ? "?view=status" : ""}`}
+                        to={`/projects/${projectId}/${it.to}`}
                         className={() =>
                           cn(
                             "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px]",
-                            (destination?.to === "shots" &&
-                            new URLSearchParams(location.search).has("shot") &&
-                            new URLSearchParams(location.search).get("view") !==
-                              "status"
-                              ? "storyboard"
-                              : destination?.to) === it.to
+                            destination?.to === it.to
                               ? "bg-primary/10 text-primary"
                               : "text-muted-foreground hover:bg-elevated",
                           )

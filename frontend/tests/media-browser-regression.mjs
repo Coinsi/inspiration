@@ -295,19 +295,14 @@ try {
       await page
         .getByRole("link", { name: "打开 Beta", exact: true })
         .waitFor();
-      assert.match(await page.locator("article").first().innerText(), /Beta/);
-      const tops = await page.locator("main article").evaluateAll(nodes => nodes.map(node => ({
-        heading: node.querySelector("h2").getBoundingClientRect().top,
-        actions: node.querySelector('[aria-haspopup="menu"]').getBoundingClientRect().top,
-        bottom: node.getBoundingClientRect().bottom,
-      })));
-      for (const metric of ["heading", "actions", "bottom"]) {
-        assert.ok(Math.max(...tops.map(row => row[metric])) - Math.min(...tops.map(row => row[metric])) < 2,
-          `Cards with and without covers align at their ${metric}`);
-      }
+      const rows = page.getByRole("row").filter({ has: page.getByRole("link", { name: /^打开 / }) });
+      assert.match(await rows.first().innerText(), /Beta/);
+      assert.equal(await rows.count(), 3);
+      const heights = await rows.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+      assert.ok(Math.max(...heights) < 110, "All entries remain compact, including unillustrated characters");
       await page.getByRole("button", { name: "素材排序" }).click();
       await page.getByRole("option", { name: "名称 A → Z", exact: true }).click();
-      assert.match(await page.locator("article").first().innerText(), /Alpha/);
+      assert.match(await rows.first().innerText(), /Alpha/);
       await page
         .getByRole("link", { name: "打开 Alpha", exact: true })
         .click();
@@ -333,11 +328,25 @@ try {
       await page.getByText("已选 0", { exact: true }).waitFor();
       await page.getByRole("button", { name: "清除筛选", exact: true }).click();
       await page.getByRole("button", { name: "退出选择", exact: true }).click();
-      await page.getByRole("button", { name: "卡片", exact: true }).click();
+      await page.getByRole("button", { name: "图览", exact: true }).click();
+      await page.getByRole("heading", { name: /暂无参考图 2/ }).waitFor();
+      await page.getByRole("heading", { name: "Alpha", exact: true }).waitFor();
+      assert.equal(await rows.count(), 2, "Only unillustrated assets stay in the compact list");
       await page
         .getByRole("link", { name: "打开 Alpha", exact: true })
         .waitFor();
       await page.screenshot({ path: `${out}/assets-fixture.png` });
+      await page.setViewportSize({ width: 390, height: 844 });
+      const filters = page.getByRole("button", { name: /^筛选/ });
+      assert.equal(await filters.getAttribute("aria-expanded"), "false");
+      assert.equal(await page.getByRole("button", { name: "素材排序" }).count(), 0);
+      await filters.click();
+      await page.getByRole("button", { name: "素材排序" }).waitFor();
+      await page.getByRole("button", { name: "类型", exact: true }).click();
+      await page.getByRole("option", { name: "角色", exact: true }).click();
+      await filters.click();
+      assert.equal(await filters.innerText(), "筛选 · 1");
+      await page.getByRole("button", { name: "角色画像" }).waitFor();
       assert.deepEqual(writes, []);
     },
   );
@@ -444,6 +453,34 @@ try {
     await page.getByRole("tab", { name: "出场与镜头" }).waitFor();
     assert.equal(await page.getByText(/昨天的任务失败|刚才的任务失败/).count(), 0);
   }, { catalog: [asset("actor", "秦禹")] });
+  await scenario("gallery prioritizes artwork across pages and keeps the selected order within each group", async ({ page }) => {
+    await page.goto(base + "/projects/p/assets");
+    const button = name => page.getByRole("button", { name, exact: true });
+    const open = name => page.getByRole("link", { name: "打开 " + name, exact: true });
+    await open("角色01").waitFor();
+    assert.equal(await open("角色49").count(), 0);
+    await button("下一页").click();
+    await open("角色49").waitFor();
+    await button("图览").click();
+    await page.getByRole("heading", { name: "角色49", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "暂无参考图 47", exact: true }).waitFor();
+    await open("角色01").waitFor();
+    assert.equal(await open("角色48").count(), 0);
+    await button("素材排序").click();
+    await page.getByRole("option", { name: "名称 Z → A", exact: true }).click();
+    assert.equal(await page.getByRole("row").filter({ has: open("角色48") }).count(), 1);
+    assert.equal(await open("角色01").count(), 0);
+    await button("下一页").click();
+    await open("角色01").waitFor();
+    assert.equal(await open("角色49").count(), 0);
+    await button("列表").click();
+    await open("角色49").waitFor();
+  }, {
+    catalog: Array.from({ length: 49 }, (_, i) => ({
+      ...asset("actor" + i, "角色" + String(i + 1).padStart(2, "0"), "draft", 49 - i),
+      representative_blob_hash: i === 48 ? "hash4" : null,
+    })),
+  });
   await scenario("page selection preserves other pages and skips locked items", async ({ page, writes }) => {
     await page.goto(base + "/projects/p/assets");
     await page.getByRole("button", { name: "选择", exact: true }).click();
@@ -494,8 +531,9 @@ try {
     await page.getByText("当前结果 1 项", { exact: true }).waitFor();
     assert.equal(await search.inputValue(), "Alpha");
     assert.equal(await button("角色").getAttribute("aria-pressed"), "true");
-    assert.equal(await page.locator("main article").count(), 1);
-    assert.match(await page.locator("main article").innerText(), /Alpha/);
+    const rows = page.getByRole("row").filter({ has: page.getByRole("link", { name: /^打开 / }) });
+    assert.equal(await rows.count(), 1);
+    assert.match(await rows.innerText(), /Alpha/);
     assert.deepEqual(writes, [{ path: "/projects/p/assets", body: { name: "铜铃", type: "prop", tags: [], metadata: {} } }]);
   }, { allowCreate: true });
   await scenario("asset errors and retry", async ({ page, setBroken }) => {
@@ -503,7 +541,7 @@ try {
     await page.goto(`${base}/projects/p/assets`);
     await page.getByRole("alert").waitFor();
     assert.equal(
-      await page.getByText("素材数量暂不可用", { exact: true }).count(),
+      await page.getByRole("status").filter({ hasText: "素材数量暂不可用" }).count(),
       1,
     );
     setBroken("");
@@ -710,9 +748,8 @@ try {
       await page.getByRole("dialog", { name: "图片版本比较" }).waitFor();
       await page.screenshot({ path: `${out}/version-compare.png` });
       const choose = page
-        .getByRole("dialog")
-        .getByRole("button")
-        .filter({ hasText: "设为" });
+        .getByRole("dialog", { name: "图片版本比较" })
+        .getByRole("button", { name: "用作通用参考图", exact: true });
       await choose.click();
       const confirmation = page.getByRole("alertdialog", { name: "更换当前采用版本？" });
       const adopted = page.waitForResponse(response =>
