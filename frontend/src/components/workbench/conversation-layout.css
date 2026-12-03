@@ -11,6 +11,7 @@
 .conversation-history-panel .conversation-list { max-height: 50dvh; min-height: 100px; }
 .conversation-history-panel .conversation-list-tools { font-size: 13px; }
 .integrated-history .conversation-compose {
+  container: chat-composer / inline-size;
   max-width: var(--writing-width);
   border-radius: 18px;
   background: hsl(var(--card));
@@ -20,7 +21,13 @@
 }
 .integrated-history .conversation-compose textarea { font-size: 17px; }
 .light .integrated-history .conversation-compose { box-shadow: 0 10px 22px -12px #23372c30, 0 2px 5px #23372c09; }
-.integrated-history .conversation-compose-tools { gap: 8px; }
+/* Keep the primary actions on the same baseline as the prompt options. */
+.integrated-history .conversation-compose-tools { flex-wrap: nowrap; gap: 6px; }
+.conversation-compose-tools .composer-model-picker { max-width: 240px; }
+.conversation-compose-tools .composer-model-picker .composer-model-trigger { max-width: 100%; }
+.conversation-compose-tools .composer-parameters { flex-wrap: nowrap; }
+.conversation-compose-tools .composer-parameters [data-parameter="picture"] { min-width: 0; }
+.conversation-compose-tools .composer-parameters [data-parameter="duration"] { flex: none; }
 .integrated-history .conversation-tool { border: 1px solid hsl(var(--border)); border-radius: 10px; padding: 8px 12px; font-size: 14px; background: hsl(var(--bg) / .45); }
 .integrated-history .conversation-tool-plain {
   border-color: transparent;
@@ -131,7 +138,6 @@
   .integrated-history .conversation-compose { padding: 14px; border-radius: 16px; }
   .integrated-history .conversation-tool { padding: 8px; min-height: 44px; }
   .integrated-history .conversation-send { width: 44px; height: 44px; }
-  .integrated-history .conversation-compose-tools { flex-wrap: wrap; }
   .integrated-history .conversation-compose textarea { font-size: 16px; }
   .integrated-history .conversation-heading { padding: 8px 12px; flex-wrap: wrap; }
   .integrated-history :is(.conversation-work-trigger, .conversation-heading-title > button, .composer-model-trigger, .composer-control) { min-height: 44px; }
@@ -181,7 +187,8 @@
 .conversation-connection { align-self: center; margin: 6px 14px; color: hsl(var(--muted)); font-size: 12px; }
 .conversation-connection button { text-decoration: underline; margin-left: 8px; }
 .conversation-submitting { display: flex; align-items: center; gap: 8px; padding: 12px 0; color: hsl(var(--muted)); font-size: 13px; }
-@media (max-width: 767px) {
+/* An open sidebar or browser zoom can make a desktop composer as narrow as a phone. */
+@container chat-composer (max-width: 690px) {
   .conversation-extra-controls { display: none; }
   .conversation-extra-controls.is-open {
     display: flex;
@@ -218,6 +225,9 @@
   }
   .conversation-compose-actions { flex: 1 0 auto; }
   .conversation-compose-actions .conversation-tool { min-width: 40px; min-height: 40px; }
+  .conversation-compose-tools .composer-parameters { flex-wrap: wrap; }
+}
+@media (max-width: 767px) {
   .integrated-history .conversation-compose textarea { min-height: 62px; font-size: 16px; }
   .conversation-compose-context { line-height: 1.5; }
   .conversation-composer-notice { align-items: flex-start; }

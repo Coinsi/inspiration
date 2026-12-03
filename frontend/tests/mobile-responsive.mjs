@@ -13,7 +13,7 @@ await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true, channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
 const routes = [
   ["projects", "/projects"], ["chat", "/workbench"], ["overview", "/workbench?view=overview"],
-  ["chat-history", "/workbench?conversation=chat-fixture"],
+  ["chat-history", "/workbench?conversation=chat-fixture"], ["video-toolbar", "/workbench?conversation=chat-fixture"],
   ["assets", "/assets"], ["materials", "/materials"], ["library", "/library"], ["tasks", "/tasks"],
   ["canvas", "/canvas?canvas=canvas-1"], ["director", "/director"], ["cuts", "/cuts?timeline=timeline-1"],
   ["skills", "/skills"], ["prompts", "/prompts"], ["settings", "/settings"],
@@ -28,6 +28,63 @@ const interactions = [];
 const fixtureAudits = [];
 async function saveReport() {
   await writeFile(resolve(out, "report.json"), JSON.stringify({ base, fixtureOnly: true, generatedAt: new Date().toISOString(), cases, interactions, fixtureAudits }, null, 2));
+}
+const videoModel = "doubao-seedance-2-5-260628";
+async function installVideoModel(page) {
+  const providers = `**/api/v1/projects/${projectId}/providers`;
+  await page.route(providers, route => route.fulfill({ json: [{
+    provider_name: videoModel, display_name: videoModel, kind: "generation", enabled: true,
+    config: { model: videoModel, label: videoModel, modality: "video", is_default: true },
+  }] }));
+  await page.route(`${providers}/${videoModel}/capabilities`, route => route.fulfill({ json: {
+    modalities: ["video"], features: [], param_schema: {
+      resolution: { enum: ["720p", "1080p"] }, aspect_ratio: { enum: ["adaptive", "16:9"] },
+      duration: { enum: [4, 8] },
+    },
+  } }));
+}
+
+async function checkVideoToolbar(page, variant) {
+  await page.getByRole("button", { name: /本轮创作方式/ }).click();
+  await page.getByRole("option", { name: "视频", exact: true }).click();
+  const model = page.getByRole("button", { name: new RegExp(`选择创作模型.*${videoModel}`) });
+  await model.click();
+  const fullName = page.getByRole("option", { name: new RegExp(videoModel) });
+  await fullName.click();
+  const settings = page.getByRole("button", { name: "创作设置", exact: true });
+  const compact = await settings.isVisible();
+  if (compact) await settings.click();
+  const picture = page.getByRole("button", { name: /画面参数.*720p.*自动比例/ });
+  const duration = page.getByRole("button", { name: "视频时长 · 4 秒" });
+  await picture.waitFor();
+  await duration.click();
+  await page.getByRole("button", { name: "8 秒", exact: true }).click();
+  await page.getByRole("button", { name: "4 秒", exact: true }).click();
+  await page.keyboard.press("Escape");
+  if (compact && await settings.getAttribute("aria-expanded") === "true") await settings.click();
+  const toolbar = page.locator(".conversation-compose-tools");
+  const send = page.getByRole("button", { name: "发送消息", exact: true });
+  const draft = page.getByRole("textbox", { name: "对话消息" });
+  await draft.fill("雨夜街头的一个长镜头");
+  assert.equal(await send.isEnabled(), true, "The video draft can be sent");
+  await draft.fill("");
+  const [modelBox, sendBox, toolBox] = await Promise.all([model.boundingBox(), send.boundingBox(), toolbar.boundingBox()]);
+  assert.ok(modelBox && sendBox && toolBox);
+  for (const rect of [modelBox, sendBox]) {
+    assert.ok(rect.x >= toolBox.x - 1 && rect.x + rect.width <= toolBox.x + toolBox.width + 1, "Video controls fit inside the composer");
+  }
+  if (!compact) {
+    for (const label of [model.getByText(videoModel, { exact: true }), picture.getByText("720p · 自动比例", { exact: true })]) {
+      const size = await label.evaluate(el => ({ visible: el.clientWidth, full: el.scrollWidth }));
+      assert.ok(size.visible > 0 && size.full <= size.visible + 1,
+        `Wide composers display the complete model and video parameters (visible ${size.visible}px of ${size.full}px)`);
+    }
+  }
+  if (!variant.isMobile) {
+    assert.ok(sendBox.y < modelBox.y + modelBox.height && modelBox.y < sendBox.y + sendBox.height,
+      `Video model and Send should share a row (model y=${modelBox.y}, Send y=${sendBox.y}, toolbar width=${toolBox.width})`);
+  }
+  return { width: toolBox.width, modelY: modelBox.y, sendY: sendBox.y, compact };
 }
 async function phoneInteractions(context, variant, repeat) {
   const page = await context.newPage(), errors = [];
@@ -243,8 +300,20 @@ try {
       page.on("pageerror", e => errors.push(e.message));
       const item = { variant: variant.name, name, errors };
       try {
+        if (name === "video-toolbar") await installVideoModel(page);
         await page.goto(`${base}${name === "projects" ? path : `/projects/${projectId}${path}`}`, { waitUntil: "networkidle" });
         await page.locator(name === "projects" ? ".home-content" : "#main-content > :not(.workspace-loading)").first().waitFor();
+        if (name === "video-toolbar") {
+          item.toolbar = await checkVideoToolbar(page, variant);
+          if (!variant.isMobile) {
+            assert.equal(item.toolbar.compact, false, "Wide composers show video parameters inline");
+            await page.setViewportSize({ width: 1024, height: 768 });
+            item.narrowToolbar = await checkVideoToolbar(page, variant);
+            assert.equal(item.narrowToolbar.compact, true, "Narrow desktop composers expose extra settings on demand");
+            await page.screenshot({ path: resolve(out, "desktop-1024-video-toolbar.png"), animations: "disabled" });
+            await page.setViewportSize(variant.viewport);
+          }
+        }
         if (name === "materials") await page.getByText("晨光参考图", { exact: true }).first().waitFor();
         if (name === "library" && variant.isMobile) {
           const title = page.getByRole("heading", { name: "晨光参考图", exact: true });
