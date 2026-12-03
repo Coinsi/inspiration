@@ -20,7 +20,7 @@ from app.core.errors import CapabilityUnsupported, NotFound
 from app.models.enums import JobStatus, QuotaScope
 from app.models.generation import Generation, GenerationJob, ProviderConfig, Quota
 from app.models.identity import Membership, Project
-from app.modules.generation import schemas
+from app.modules.generation import asset_sheets, schemas
 from app.modules.generation.channels import model_snapshot
 from app.modules.shot import service as shot_service
 from app.storage import cas
@@ -565,6 +565,8 @@ def estimate(
     target_type: str,
     target_id: uuid.UUID,
     gen_in: schemas.GenerateIn,
+    *,
+    character_preset: dict | None = None,
 ) -> schemas.EstimateOut:
     # Serialize connection removal with new generation submissions.
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
@@ -579,8 +581,9 @@ def estimate(
     caps = provider.capabilities()
     gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps)
     refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs, scoped_hashes=scoped_hashes)
+    prompt, gen_in, sheet = asset_sheets.prepare(db, target_type, target_id, gen_in, caps, prompt, character_preset)
     gen_in = _validated_input(gen_in, caps, refs)
-    est = provider.estimate_cost(_build_request(prompt, gen_in, refs))
+    est = asset_sheets.estimate_cost(provider, _build_request(prompt, gen_in, refs), sheet)
     return schemas.EstimateOut(points=est.points, detail=est.detail)
 
 
@@ -659,10 +662,13 @@ def submit(
     gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps, extra_references or [])
     refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs,
                        extra_references or [], scoped_hashes=scoped_hashes)
+    sheet = None
+    if mask is None:
+        prompt, gen_in, sheet = asset_sheets.prepare(db, target_type, target_id, gen_in, caps, prompt, character_preset)
     gen_in = _validated_input(gen_in, caps, refs)
     req = _build_request(prompt, gen_in, refs)
     req.mask = mask
-    est = provider.estimate_cost(req)
+    est = asset_sheets.estimate_cost(provider, req, sheet)
 
     from app.modules.generation.jobs import reserve_check
     from app.modules.media.generation_reference import public_base
@@ -685,9 +691,10 @@ def submit(
             "prompt": prompt,
             "skills": used_skills,
             "original_prompt": original_prompt,
+            **({"asset_sheet": sheet} if sheet else {}),
             "request_type": gen_in.request_type.value,
             "params": gen_in.params,
-            "provider_params": gen_in.provider_params,
+            "provider_params": req.provider_params,
             "count": gen_in.count,
             "references": [
                 {"blob_hash": r.blob_hash, "role": r.role, "kind": r.kind} for r in refs

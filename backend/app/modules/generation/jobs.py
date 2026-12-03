@@ -797,7 +797,6 @@ def execute(db, job_id):
                 if out.type != req.request_type:
                     raise ValueError("供应商返回的媒体类型与请求不一致")
                 data, dimensions = media_engine.validate_output(data, out.type)
-                media_details.append(dimensions)
                 requested_size = snap.get("provider_params", {}).get("size")
                 if dimensions and requested_size and "x" in str(requested_size):
                     actual_size = f"{dimensions['width']}x{dimensions['height']}"
@@ -806,6 +805,11 @@ def execute(db, job_id):
                             f"供应商未遵守请求尺寸 {requested_size}，实际返回 {actual_size}；"
                             "请核对网关支持的参数"
                         )
+                if out.type == "image" and snap.get("asset_sheet"):
+                    from app.modules.generation.asset_sheets import finish
+
+                    data, dimensions = finish(data, snap["asset_sheet"])
+                media_details.append(dimensions)
                 outputs.append((data, out.type))
             cost_raw = result.cost_raw or {}
         # Check the complete batch before even its first CAS write. Local tools

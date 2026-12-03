@@ -2,9 +2,10 @@
 
 from app.core.errors import CapabilityUnsupported
 from app.modules.generation import jobs, schemas, service
+from app.modules.generation.asset_sheets import CHARACTER
 
 # Keys are persisted in job history. Changing instructions requires a version bump.
-VERSION = 1
+VERSION = 2
 PRESETS = {
     "view": {
         "front": ("正面", "Front", "正面平视，面部正对镜头。"),
@@ -37,7 +38,7 @@ PRESETS = {
         "three_view": (
             "正侧背三视图",
             "Three-view sheet",
-            "一张横向角色设定参考板，恰好三个等宽区域，从左到右依次为正面、鼻尖朝画面左侧的严格侧面、背面。三个区域是同一个角色，均为完整全身、自然站立、平视、相同身高比例，头顶与脚底对齐，人物互不重叠，不裁切头脚。纯浅灰背景，无文字、标签、道具或额外人物。",
+            CHARACTER + "\n采用 3:2 横幅构图。",
         ),
     },
 }
@@ -103,7 +104,7 @@ def prepare(db, ctx, gen_id, data):
 
 def preview(db, ctx, gen_id, data):
     source, request, preset = prepare(db, ctx, gen_id, data)
-    estimate = service.estimate(db, ctx, source.target_type, source.target_id, request)
+    estimate = service.estimate(db, ctx, source.target_type, source.target_id, request, character_preset=preset)
     return {
         "prompt": request.prompt_override,
         "points": estimate.points,

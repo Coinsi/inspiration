@@ -1062,6 +1062,36 @@ def test_quota_includes_pending_jobs(studio, monkeypatch):
     assert r.status_code == 402
 
 
+def test_default_asset_sheets_use_their_own_brief_and_deliver_a_standard_canvas(studio):
+    from app.models.storage import Blob
+    from app.storage import cas
+
+    client, sessions, ids = studio
+    base = f"/api/v1/projects/{ids['project']}"
+    for kind, phrase in [
+        ("character", "同一角色白底三视图"),
+        ("prop", "单件道具"),
+        ("location", "单幅无人场景"),
+    ]:
+        asset = post_ok(client, base + "/assets", {"name": kind, "type": kind})
+        url = f"{base}/assets/{asset['id']}"
+        body = {"provider": "mock", "prompt_override": "依照本场设定"}
+        estimate = post_ok(client, url + "/estimate", body)
+        job = post_ok(client, url + "/generate", body)
+        assert job["status"] == "succeeded" and estimate["points"] == job["estimated_cost"]
+        snap = job["input_snapshot"]
+        assert snap["asset_sheet"] == kind
+        assert phrase in snap["prompt"] and body["prompt_override"] in snap["prompt"]
+        result = client.get(f"{base}/generations?target_type=asset&target_id={asset['id']}").json()[0]
+        assert result["input_refs"]["actual_media"] == {"width": 1536, "height": 1024}
+        with sessions() as db, Image.open(io.BytesIO(cas.read_bytes(db.get(Blob, result["output_blob_hash"])))) as image:
+            assert image.size == (1536, 1024)
+            assert (image.getpixel((0, 0)) == (255, 255, 255)) == (kind != "location")
+    custom = post_ok(client, url + "/generate", {**body, "provider_params": {"size": "640x360"}})
+    assert "asset_sheet" not in custom["input_snapshot"]
+    assert custom["input_snapshot"]["provider_params"]["size"] == "640x360"
+
+
 def test_provider_dimension_mismatch_is_visible(studio):
     client, _, ids = studio
     base = f"/api/v1/projects/{ids['project']}"

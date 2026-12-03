@@ -100,6 +100,11 @@ function GenerationPanelContent({
 }) {
   const base = `/projects/${projectId}`;
   const t = `${targetType}s`; // shots | assets
+  const { data: asset } = useQuery({
+    queryKey: ["asset", targetId, projectId],
+    queryFn: () => api.get<{ type: string }>(`${base}/assets/${targetId}`),
+    enabled: targetType === "asset",
+  });
   const qc = useQueryClient();
   const { me } = useAuth();
   const confirm = useConfirm();
@@ -114,6 +119,11 @@ function GenerationPanelContent({
   const { t: tr, lang } = useI18n();
   const zh = lang === "zh";
   const [type, setType] = useState<string>(initialMediaType);
+  const sheetLabel = type === "image" && targetType === "asset" ? ({
+    character: zh ? "白底角色三视图" : "White-background character turnaround",
+    prop: zh ? "白底道具设定图" : "Isolated prop sheet",
+    location: zh ? "无人场景设定图" : "Unpopulated environment study",
+  } as Record<string, string>)[asset?.type ?? ""] : undefined;
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const countGroup = useId();
   const [count, setCount] = useState(
@@ -409,7 +419,7 @@ function GenerationPanelContent({
     references: promptReferences,
     use_automatic_references: useRefs,
     duration_seconds: type === "video" && controls.duration ? Number(controls.duration) : undefined,
-    aspect_ratio: !ratioFromFrame && controls.aspect_ratio ? String(controls.aspect_ratio) : undefined,
+    aspect_ratio: !ratioFromFrame && controls.aspect_ratio ? String(controls.aspect_ratio) : sheetLabel && !controls.size ? "3:2" : undefined,
     resolution: controls.resolution || controls.size ? String(controls.resolution || controls.size) : undefined,
   };
   const needsModel = !modelAvailable || (!!caps && !caps.modalities.includes(type));
@@ -477,7 +487,8 @@ function GenerationPanelContent({
               <Sparkles size={18} />
             </span>
             <div>
-              <h3>{shot ? (zh ? "镜头制作" : "Shot production") : (zh ? "制作概念图" : "Create concept art")}</h3>
+              <h3>{sheetLabel ?? (shot ? (zh ? "镜头制作" : "Shot production") : (zh ? "制作概念图" : "Create concept art"))}</h3>
+              {sheetLabel && <p className="text-xs text-muted-foreground">{controls.size || "1536 × 1024"}{!controls.size && (zh ? " · 统一横幅" : " · Landscape sheet")}</p>}
             </div>
           </div>
           {(capsError || providersError) && (
@@ -1175,7 +1186,7 @@ function GenerationPanelContent({
                           src={blobUrl(projectId, g.output_blob_hash)}
                           previewSrc={blobUrl(projectId, g.output_blob_hash, "thumbnail")}
                           filename={sourceLabel(g.id)}
-                          className="aspect-video w-full bg-elevated object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          className={`w-full bg-elevated ${sheetLabel ? "aspect-[3/2] object-contain" : "aspect-video object-cover transition-transform duration-300 group-hover:scale-[1.03]"}`}
                         />
                       ))}
                     <div className="flex items-center justify-between gap-2 px-2 pt-2 text-[10px] text-muted-foreground">

@@ -281,7 +281,10 @@ def for_target(db, project_id, data):
     if data.target_type == "shot":
         return _shot_context(db, project_id, target, data)
     asset_prompt = service._final_prompt(db, project_id, "asset", target.id, None)
+    from app.modules.generation.asset_sheets import BRIEFS
+
     context = {
+        **({"sheet_composition": BRIEFS[target.type]} if data.media_type == "image" and target.type in BRIEFS else {}),
         "name": target.name,
         "asset_type": target.type,
         "generation_prompt": asset_prompt if asset_prompt not in {target.name, data.prompt} else "",
