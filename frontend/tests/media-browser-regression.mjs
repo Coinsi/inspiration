@@ -338,6 +338,11 @@ try {
       await page
         .getByRole("link", { name: "打开 Alpha", exact: true })
         .waitFor();
+      const cover = page.getByRole("link", { name: "打开 Alpha", exact: true }).locator("img");
+      await cover.waitFor();
+      const bounds = await cover.boundingBox();
+      assert.ok(Math.abs(bounds.width / bounds.height - 1.5) < 0.03);
+      assert.equal(await cover.evaluate(img => getComputedStyle(img).objectFit), "contain");
       await page.screenshot({ path: `${out}/assets-fixture.png` });
       await page.setViewportSize({ width: 390, height: 844 });
       const filters = page.getByRole("button", { name: /^筛选/ });
@@ -349,7 +354,7 @@ try {
       await page.getByRole("option", { name: "角色", exact: true }).click();
       await filters.click();
       assert.equal(await filters.innerText(), "筛选 · 1");
-      await page.getByRole("button", { name: "角色画像" }).waitFor();
+      await page.getByRole("button", { name: "角色图册" }).waitFor();
       assert.deepEqual(writes, []);
     },
   );

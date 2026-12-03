@@ -5,7 +5,7 @@ from app.modules.generation import jobs, schemas, service
 from app.modules.generation.asset_sheets import CHARACTER
 
 # Keys are persisted in job history. Changing instructions requires a version bump.
-VERSION = 2
+VERSION = 3
 PRESETS = {
     "view": {
         "front": ("正面", "Front", "正面平视，面部正对镜头。"),

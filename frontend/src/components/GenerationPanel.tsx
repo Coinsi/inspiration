@@ -488,7 +488,9 @@ function GenerationPanelContent({
             </span>
             <div>
               <h3>{sheetLabel ?? (shot ? (zh ? "镜头制作" : "Shot production") : (zh ? "制作概念图" : "Create concept art"))}</h3>
-              {sheetLabel && <p className="text-xs text-muted-foreground">{controls.size || "1536 × 1024"}{!controls.size && (zh ? " · 统一横幅" : " · Landscape sheet")}</p>}
+              {sheetLabel && <p className="text-xs text-muted-foreground">{controls.size || "1536 × 1024"} · {asset?.type === "character"
+                ? (zh ? "头肩特写 + 正、侧、背全身" : "Portrait + front, side and back views")
+                : (zh ? "横幅设定图" : "Landscape sheet")}</p>}
             </div>
           </div>
           {(capsError || providersError) && (

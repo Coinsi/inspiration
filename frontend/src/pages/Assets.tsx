@@ -228,7 +228,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
   const otherTypes = ASSET_TYPES.filter((k) => !commonTypes.includes(k));
   const choices: [View, typeof List, string][] = [
     ["list", List, t("assets.viewList")],
-    ["cards", LayoutGrid, filter === "character" ? (zh ? "角色画像" : "Portraits") : (zh ? "图览" : "Gallery")],
+    ["cards", LayoutGrid, filter === "character" ? (zh ? "角色图册" : "Character gallery") : (zh ? "图览" : "Gallery")],
     ["graph", Share2, t("assets.viewGraph")],
   ];
   const sortOptions = [

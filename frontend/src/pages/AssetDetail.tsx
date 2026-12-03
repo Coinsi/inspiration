@@ -286,7 +286,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               alt={zh ? `放大${asset.name}的目录封面` : `Enlarge cover for ${asset.name}`}
               filename={asset.name}
               className={asset.type === "character"
-                ? "size-20 shrink-0 rounded-lg bg-elevated object-cover object-[center_30%] sm:size-24"
+                ? "h-20 w-28 shrink-0 rounded-lg bg-elevated object-contain sm:h-24 sm:w-36"
                 : "h-20 w-28 shrink-0 rounded-lg bg-elevated object-cover sm:h-24 sm:w-36"}
             />
           ) : (

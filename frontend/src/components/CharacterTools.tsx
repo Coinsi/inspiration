@@ -108,8 +108,8 @@ export function CharacterTools({
           )}
           <p className="text-xs leading-relaxed text-muted-foreground">
             {zh
-              ? "结果保存为新版本。模型可能改变五官、服装细节或画风，请逐张检查后再钦定。三视图是一张正面、侧面、背面参考板；未展示的身体与背面细节由模型推演。"
-              : "Results become new variants. Check identity, costume and style before selecting. The three-view sheet is one image; unseen body and back details are inferred."}
+              ? "三视图左侧是头肩特写，右侧依次是正面、侧面和背面全身。结果保存为新版本，背面细节由模型推演，请核对后采用。"
+              : "The sheet shows a head-and-shoulders portrait on the left and front, side and back full-body views on the right. Review inferred details before adopting the new version."}
           </p>
         </div>
         <div className="min-w-0 space-y-4">

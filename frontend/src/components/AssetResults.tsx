@@ -47,10 +47,10 @@ function Artwork({ asset, tools, thumbnail }: ResultProps & { thumbnail?: boolea
   const hashes = previewHashes(asset, tools.inScene).slice(0, 2);
   const Missing = asset.type === "character" ? UserRound : Image;
   return (
-    <div className={`flex overflow-hidden bg-elevated ${thumbnail ? "size-11 shrink-0 rounded-md" : asset.type === "character" ? "aspect-square" : "aspect-video"}`}>
+    <div className={`flex overflow-hidden bg-elevated ${thumbnail ? "h-11 w-16 shrink-0 rounded-md" : asset.type === "character" ? "aspect-[3/2]" : "aspect-video"}`}>
       {hashes.length ? hashes.map(hash => (
         <MediaImage key={hash} src={blobUrl(tools.projectId, hash, "thumbnail")} alt=""
-          className={`min-w-0 flex-1 ${asset.type === "character" ? "[&_img]:object-[center_30%]" : ""} ${thumbnail ? "[&_span]:sr-only" : ""}`} />
+          className={`min-w-0 flex-1 ${asset.type === "character" ? "[&_img]:object-contain" : ""} ${thumbnail ? "[&_span]:sr-only" : ""}`} />
       )) : <Missing size={20} strokeWidth={1.5} className="m-auto text-muted-foreground" aria-hidden />}
     </div>
   );
@@ -168,7 +168,7 @@ export function AssetGallery({ assets, tools }: ResultsProps) {
   const zh = lang === "zh";
   const { illustrated, missing } = groupByArtwork(assets, tools.inScene);
   return <div className="space-y-5">
-    {illustrated.length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+    {illustrated.length > 0 && <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
       {illustrated.map(asset => {
         const selected = tools.selecting && tools.selected.has(asset.id);
         return <Card key={asset.id} className={`flex min-w-0 flex-col overflow-hidden shadow-none ${selected ? "border-primary ring-1 ring-primary" : ""}`}>
