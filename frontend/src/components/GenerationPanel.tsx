@@ -25,8 +25,9 @@ import { MediaAudio } from "@/components/MediaAudio";
 import { VideoTools } from "@/components/VideoTools";
 import { CharacterTools } from "@/components/CharacterTools";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  Check,
   Star,
   Sparkles,
   ImagePlus,
@@ -97,6 +98,8 @@ function GenerationPanelContent({
   const { me } = useAuth();
   const confirm = useConfirm();
   const composerRef = useRef<HTMLElement>(null);
+  const referencePreview = useRef<HTMLDivElement>(null);
+  const promptInput = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const providerFieldRef = useRef<HTMLDivElement>(null);
   const canEditShot = useCanEditShots(projectId);
@@ -106,6 +109,7 @@ function GenerationPanelContent({
   const zh = lang === "zh";
   const [type, setType] = useState<string>(initialMediaType);
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const countGroup = useId();
   const [count, setCount] = useState(
     targetType === "asset"
       ? (defaults?.image_count ?? 4)
@@ -132,6 +136,18 @@ function GenerationPanelContent({
     queryKey: ["providers", projectId],
     queryFn: () => api.get<ProviderConfig[]>(`${base}/providers`),
   });
+  const providerNames = useMemo(
+    () => new Map(providerConfigs?.map((config) => [config.provider_name, config.display_name])),
+    [providerConfigs],
+  );
+  function providerName(key: string) {
+    return providerNames.get(key) || PROVIDER_LABEL[key] || key;
+  }
+  function resultProviderName(key: string) {
+    if (key === "mock") return zh ? "测试素材" : "Test media";
+    if (key === "library") return zh ? "来自素材库" : "From library";
+    return providerName(key);
+  }
   const [providerOverride, setProviderOverride] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -231,7 +247,6 @@ function GenerationPanelContent({
     enabled: !!shot,
   });
   const [sourceId, setSourceId] = useState("");
-  const [firstId, setFirstId] = useState("");
   const [lastId, setLastId] = useState("");
   const [editing, setEditing] = useState<Generation | null>(null);
   const [videoTools, setVideoTools] = useState<Generation | null>(null);
@@ -257,12 +272,8 @@ function GenerationPanelContent({
   }, [caps, type, supportsVideo]);
   useEffect(() => {
     setControls({});
-    setFirstId("");
     setLastId("");
   }, [provider, type]);
-  useEffect(() => {
-    setSourceId("");
-  }, [provider]);
   useEffect(() => {
     setEst(null);
     setEstimateNote("");
@@ -272,13 +283,17 @@ function GenerationPanelContent({
     controls,
     prompt,
     sourceId,
-    firstId,
     lastId,
     count,
     useRefs,
     skills,
   ]);
-  const firstFrame = type === "video" && caps?.features.includes("first_frame") ? firstId || undefined : undefined;
+  const useAsFrame = type === "video" && !!caps?.features.includes("first_frame");
+  const supportsReference = !!caps && caps.modalities.includes(type) && caps.max_reference_images !== 0
+    && (useAsFrame || caps.features.some(feature => feature === "img2img" || feature === "reference"));
+  const referenceBlocked = !!sourceId && !supportsReference;
+  const firstFrame = useAsFrame && supportsReference ? sourceId || undefined : undefined;
+  const explicitSource = supportsReference && !useAsFrame ? sourceId || undefined : undefined;
   const lastFrame = type === "video" && caps?.features.includes("last_frame") ? lastId || undefined : undefined;
   const ratioFromFrame = ratioFollowsImage(caps, [
     ...(firstFrame ? [{ role: "first_frame" }] : []),
@@ -290,17 +305,12 @@ function GenerationPanelContent({
     provider,
     request_type: type,
     count,
-    use_references:
-      useRefs &&
-      !(type === "image" && sourceId && caps?.features.includes("img2img")),
+    use_references: useRefs && !explicitSource,
     prompt_override: prompt.trim() || undefined,
     provider_params: ratioFromFrame
       ? Object.fromEntries(Object.entries(controls).filter(([name]) => name !== "aspect_ratio"))
       : controls,
-    source_generation_id:
-      type === "image" && caps?.features.includes("img2img")
-        ? sourceId || undefined
-        : undefined,
+    source_generation_id: explicitSource,
     first_frame_id: firstFrame,
     last_frame_id: lastFrame,
   };
@@ -437,8 +447,13 @@ function GenerationPanelContent({
   const reference = gens?.find((g) => g.id === sourceId);
   const labels = useMemo(() => generationLabels(gens || [], zh), [gens, zh]);
   const sourceLabel = (id: string) => labels.get(id) || (zh ? "其他素材" : "Other source");
+  const referenceOptions = useMemo(() => [
+    { value: "", label: zh ? "不指定" : "None" },
+    ...(gens ?? []).filter(g => g.output_type === "image" && g.output_blob_hash)
+      .map(g => ({ value: g.id, label: labels.get(g.id)! })),
+  ], [gens, labels, zh]);
   const needsModel = !!shot && !provider;
-  const submitDisabled = generate.isPending || (needsModel ? !providerConfigs : !caps || !providerOptions.includes(provider));
+  const submitDisabled = generate.isPending || (referenceBlocked && !needsModel) || (needsModel ? !providerConfigs : !caps || !providerOptions.includes(provider));
   const useVersionPrompt = async (g: Generation) => {
     const original = g.input_refs?.original_prompt ?? g.prompt_snapshot;
     if (
@@ -523,12 +538,7 @@ function GenerationPanelContent({
                           : "Default model"}
                     </span>}
                     <strong>
-                      {selectedModel?.display_name ||
-                        (provider
-                          ? PROVIDER_LABEL[provider] || provider
-                          : zh
-                            ? "尚未设置默认模型"
-                            : "No default model")}
+                      {provider ? providerName(provider) : zh ? "尚未设置默认模型" : "No default model"}
                     </strong>
                     <small>
                       {count}{" "}
@@ -616,32 +626,27 @@ function GenerationPanelContent({
                   }}
                   options={providerOptions.map((p) => ({
                     value: p,
-                    label:
-                      providerConfigs?.find((c) => c.provider_name === p)
-                        ?.display_name ||
-                      PROVIDER_LABEL[p] ||
-                      p,
+                    label: providerName(p),
                   }))}
                 />
-                {targetType === "asset" && (
-                  <SelectField
-                    label={zh ? "生成类型" : "Media type"}
-                    value={type}
-                    onChange={setType}
-                    options={[{ value: "image", label: tr("gen.image") }]}
-                  />
-                )}
-                <SelectField
-                  label={zh ? "生成数量" : "Output count"}
-                  value={String(count)}
-                  onChange={(value) => setCount(Number(value))}
-                  options={(singleVideo ? [1] : [1, 2, 3, 4]).map((n) => ({
-                    value: String(n),
-                    label: `${n} ${tr("gen.count")}`,
-                  }))}
-                />
-                {(targetType === "asset" ||
-                  caps?.features.includes("reference") ||
+                <fieldset className="generation-count">
+                  <legend>{type === "video" ? (zh ? "视频数量" : "Video count") : (zh ? "图像数量" : "Image count")}</legend>
+                  {singleVideo ? (
+                    <span className="generation-count-fixed">{zh ? "1 个视频" : "1 video"}</span>
+                  ) : (
+                    <div className="generation-count-options">
+                      {[1, 2, 3, 4].map(n => (
+                        <label key={n}>
+                          <input type="radio" name={countGroup} value={n} checked={count === n}
+                            onChange={() => setCount(n)}
+                            aria-label={zh ? `${n} ${type === "video" ? "个视频" : "张"}` : String(n)} />
+                          <span>{n}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </fieldset>
+                {!explicitSource && (caps?.features.includes("reference") ||
                   (type === "video" &&
                     caps?.features.includes("first_frame"))) && (
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
@@ -702,8 +707,37 @@ function GenerationPanelContent({
                   }}
                 />
               </Modal>
+              {sourceId && (
+                <div className="generation-reference-preview scroll-mt-4" ref={referencePreview} tabIndex={-1}
+                  role="group" aria-label={zh ? "本次已选参考" : "Selected reference"}>
+                  {reference?.output_blob_hash && <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md">
+                    <MediaImage src={blobUrl(projectId, reference.output_blob_hash, "thumbnail")} alt="" />
+                  </div>}
+                  <div className="min-w-0 flex-1 text-xs">
+                    <p className="break-words font-medium">
+                      {useAsFrame ? (zh ? "视频首帧" : "First frame") : (zh ? "本次参考图" : "Reference image")}
+                      {" · "}{sourceLabel(sourceId)}
+                    </p>
+                    {referenceBlocked && <p className="mt-1 text-muted-foreground" role="status">
+                      {!provider ? (zh ? "请选择支持图片输入的模型。" : "Choose a model that accepts images.")
+                        : capsError ? (zh ? "暂时无法确认模型的参考图能力。" : "Could not verify image support.")
+                        : !caps ? (zh ? "正在读取模型能力…" : "Checking model capabilities…")
+                        : (zh ? caps.reference_unavailable_reason || "当前模型无法接收这张参考图。" : "The current model cannot accept this reference.")}
+                      {" "}<button type="button" className="underline underline-offset-2" onClick={chooseModel}>
+                        {zh ? "选择模型" : "Choose model"}
+                      </button>
+                    </p>}
+                  </div>
+                  <button type="button" className="shrink-0 p-2 text-xs text-muted-foreground"
+                    aria-label={zh ? "移除本次参考图" : "Remove this reference"} onClick={() => {
+                      setSourceId("");
+                      promptInput.current?.focus();
+                    }}>{zh ? "移除" : "Remove"}</button>
+                </div>
+              )}
               <label className="block text-xs text-muted-foreground">
                 <textarea
+                  ref={promptInput}
                   aria-label={zh ? "本次生成指令" : "Generation prompt"}
                   className="generation-prompt"
                   rows={shot ? 3 : 5}
@@ -766,54 +800,15 @@ function GenerationPanelContent({
                 value={skills}
                 onChange={setSkills}
               />}
-              {type === "image" && caps?.features.includes("img2img") && (!shot || settingsOpen || sourceId) && (
-                <label className="block text-xs">
-                  {zh ? "参考已有图片进行 AI 重绘" : "AI edit source"}
+              {type === "image" && supportsReference && (!shot || settingsOpen || sourceId) && (
+                <label className="grid justify-items-start gap-1.5 text-xs">
+                  {zh ? "本次生成的参考图" : "Reference for this generation"}
                   <SelectField
-                    label={zh ? "重绘参考" : "Edit source"}
+                    label={zh ? "本次生成的参考图" : "Reference for this generation"}
                     value={sourceId}
                     onChange={setSourceId}
-                    options={[
-                      { value: "", label: zh ? "不指定" : "None" },
-                      ...(gens || [])
-                        .filter(
-                          (g) =>
-                            g.output_type === "image" && g.output_blob_hash,
-                        )
-                        .map((g) => ({
-                          value: g.id,
-                          label: sourceLabel(g.id),
-                        })),
-                    ]}
+                    options={referenceOptions}
                   />
-
-                  {reference?.output_blob_hash && (
-                    <div className="generation-reference-preview">
-                      <div className="h-16 w-24 shrink-0 overflow-hidden rounded-lg">
-                        <MediaImage
-                          src={blobUrl(projectId, reference.output_blob_hash, "thumbnail")}
-                          alt={zh ? "重绘参考" : "Edit reference"}
-                        />
-                      </div>
-                      <div>
-                        <span className="block text-xs">
-                          {zh
-                            ? "将基于此图片继续创作"
-                            : "Continue from this image"}
-                        </span>
-                        <span className="text-[10px] text-faint">
-                          {sourceLabel(reference.id)}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="ml-auto text-xs text-muted-foreground"
-                        onClick={() => setSourceId("")}
-                      >
-                        {zh ? "移除" : "Remove"}
-                      </button>
-                    </div>
-                  )}
                 </label>
               )}
               {(type === "video" ||
@@ -892,44 +887,20 @@ function GenerationPanelContent({
                       );
                     })}
                   </div>
-                  {type === "video" && (!shot || settingsOpen || firstId || lastId) && (
+                  {type === "video" && (!shot || settingsOpen || sourceId || lastId) && (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {[
-                        ["first_frame", firstId, setFirstId],
-                        ["last_frame", lastId, setLastId],
-                      ].map(([feature, value, setter]) => (
-                        <label key={feature as string} className="text-xs">
-                          {zh
-                            ? feature === "first_frame"
-                              ? "首帧图片"
-                              : "尾帧图片"
-                            : (feature as string)}
+                      {([
+                        ["first_frame", zh ? "首帧图片" : "First frame", firstFrame ?? "", setSourceId],
+                        ["last_frame", zh ? "尾帧图片" : "Last frame", lastId, setLastId],
+                      ] as const).map(([feature, label, value, setter]) => (
+                        <label key={feature} className="grid justify-items-start gap-1.5 text-xs">
+                          {label}
                           <SelectField
-                            label={
-                              zh
-                                ? feature === "first_frame"
-                                  ? "首帧图片"
-                                  : "尾帧图片"
-                                : (feature as string)
-                            }
-                            disabled={
-                              !caps?.features.includes(feature as string)
-                            }
-                            value={value as string}
-                            onChange={setter as (v: string) => void}
-                            options={[
-                              { value: "", label: zh ? "不指定" : "None" },
-                              ...(gens || [])
-                                .filter(
-                                  (g) =>
-                                    g.output_type === "image" &&
-                                    g.output_blob_hash,
-                                )
-                                .map((g, i) => ({
-                                  value: g.id,
-                                  label: `${zh ? "候选图片" : "Candidate"} ${i + 1}`,
-                                })),
-                            ]}
+                            label={label}
+                            disabled={!caps?.features.includes(feature) || caps.max_reference_images === 0}
+                            value={value}
+                            onChange={setter}
+                            options={referenceOptions}
                           />
                         </label>
                       ))}
@@ -993,7 +964,7 @@ function GenerationPanelContent({
                   size="sm"
                   variant="ghost"
                   disabled={
-                    estimate.isPending ||
+                    estimate.isPending || referenceBlocked ||
                     !caps ||
                     !providerOptions.includes(provider)
                   }
@@ -1033,11 +1004,7 @@ function GenerationPanelContent({
                 !!gens?.some((g) => g.output_type === type) && (
                   <Button
                     variant="outline"
-                    disabled={
-                      generate.isPending ||
-                      !caps ||
-                      !providerOptions.includes(provider)
-                    }
+                    disabled={submitDisabled}
                     onClick={() => generate.mutate(true)}
                   >
                     {zh ? "另生成一个版本" : "Generate another version"}
@@ -1193,12 +1160,7 @@ function GenerationPanelContent({
                             className="aspect-square w-full bg-elevated object-contain"
                           />
                           <p className="text-xs text-muted-foreground">
-                            {g.provider === "library"
-                              ? zh
-                                ? "来自素材库"
-                                : "From library"
-                              : g.provider}{" "}
-                            · {sourceLabel(g.id)}
+                            {resultProviderName(g.provider)} · {sourceLabel(g.id)}
                             {g.input_refs?.source_generation_id
                               ? ` · ${zh ? "来源" : "Source"} ${sourceLabel(g.input_refs.source_generation_id)}`
                               : ""}
@@ -1261,18 +1223,10 @@ function GenerationPanelContent({
                         />
                       ))}
                     <div className="flex items-center justify-between gap-2 px-2 pt-2 text-[10px] text-muted-foreground">
-                      <span>
-                        {g.provider === "mock"
-                          ? zh
-                            ? "测试素材"
-                            : "Test media"
-                          : g.provider === "library"
-                            ? zh
-                              ? "来自素材库"
-                              : "From library"
-                            : g.provider}
+                      <span className="min-w-0 truncate" title={resultProviderName(g.provider)}>
+                        {resultProviderName(g.provider)}
                       </span>
-                      <span>{sourceLabel(g.id)}</span>
+                      <span className="shrink-0">{sourceLabel(g.id)}</span>
                     </div>
                     {g.earlier_script && (
                       <p className="px-2 pt-2 text-xs text-muted-foreground">
@@ -1305,28 +1259,27 @@ function GenerationPanelContent({
                       )}
                       {g.output_type === "image" && g.output_blob_hash && (
                         <button
+                          type="button"
                           className="studio-link text-xs"
-                          disabled={
-                            generate.isPending ||
-                            !caps?.features.includes("img2img")
-                          }
-                          title={
-                            !caps?.features.includes("img2img")
-                              ? zh
-                                ? "当前供应商不支持参考图创作"
-                                : "Provider does not support image references"
-                              : undefined
-                          }
+                          disabled={generate.isPending || !canProduce}
+                          aria-pressed={sourceId === g.id}
                           onClick={() => {
-                            setType("image");
+                            if (sourceId === g.id) {
+                              setSourceId("");
+                              return;
+                            }
                             setSourceId(g.id);
-                            composerRef.current?.scrollIntoView({
-                              block: "nearest",
+                            requestAnimationFrame(() => {
+                              referencePreview.current?.focus({ preventScroll: true });
+                              referencePreview.current?.scrollIntoView({ block: "nearest" });
                             });
                           }}
                         >
-                          <ImagePlus size={13} />
-                          {zh ? "作为参考" : "Use as reference"}
+                          {sourceId === g.id ? <Check size={13} /> : <ImagePlus size={13} />}
+                          {sourceId === g.id
+                            ? (zh ? "已选本次参考" : "Reference selected")
+                            : useAsFrame ? (zh ? "用作视频首帧" : "Use as first frame")
+                            : (zh ? "作为参考" : "Use as reference")}
                         </button>
                       )}
                     </div>

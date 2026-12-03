@@ -160,7 +160,7 @@ export function ProviderModelPicker({
             setOpen(true);
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
             if (e.key === "Escape" || e.key === "Tab") setOpen(false);
             if (e.key === "Enter" && expanded) {
               e.preventDefault();

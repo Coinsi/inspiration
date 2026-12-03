@@ -62,7 +62,7 @@ try {
   await prompt.fill("第二个镜头的草稿");
   await page.getByRole("button", { name: "上一个镜头", exact: true }).click();
   assert.equal(await prompt.inputValue(), "第一个镜头的本机草稿");
-  await page.getByLabel("生成数量", { exact: true }).selectOption("1");
+  await page.getByRole("radio", { name: "1 张", exact: true }).check();
   const response = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/generate"),
   );

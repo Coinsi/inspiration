@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 export type MentionOption = { id: string; alias: string; image: boolean };
 export function CanvasMentionInput({
   value,
@@ -14,6 +14,8 @@ export function CanvasMentionInput({
   onMention: (source: MentionOption, text: string) => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<{
       start: number;
       end: number;
@@ -27,6 +29,16 @@ export function CanvasMentionInput({
         )
         .slice(0, 8)
     : [];
+  const active = candidates.length ? index % candidates.length : -1;
+  useLayoutEffect(() => {
+    const menu = list.current;
+    const option = menu?.children[active];
+    if (!menu || !option) return;
+    const bounds = menu.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
+    else if (row.top < bounds.top) menu.scrollTop -= bounds.top - row.top;
+  }, [range, active]);
   function inspect(text: string, cursor: number) {
     const match = text.slice(0, cursor).match(/@([^@\n【】]{0,80})$/);
     setRange(
@@ -54,6 +66,10 @@ export function CanvasMentionInput({
       <textarea
         ref={input}
         aria-label="节点提示词"
+        aria-autocomplete="list"
+        aria-controls={range ? listId : undefined}
+        aria-activedescendant={range && active >= 0 ? `${listId}-${active}` : undefined}
+        onBlur={() => setRange(null)}
         value={value}
         maxLength={10000}
         disabled={disabled}
@@ -64,7 +80,7 @@ export function CanvasMentionInput({
         }}
         onClick={(e) => inspect(value, e.currentTarget.selectionStart)}
         onKeyDown={(e) => {
-          if (!range) return;
+          if (!range || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           if (e.key === "Escape") {
             e.stopPropagation();
             setRange(null);
@@ -74,7 +90,7 @@ export function CanvasMentionInput({
           ) {
             e.preventDefault();
             if (e.key === "Enter")
-              choose(candidates[index % candidates.length]);
+              choose(candidates[active]);
             else
               setIndex(
                 (index + (e.key === "ArrowDown" ? 1 : -1) + candidates.length) %
@@ -85,15 +101,21 @@ export function CanvasMentionInput({
       />
       {range && (
         <div
+          ref={list}
+          id={listId}
           className="canvas-mention-menu"
           role="listbox"
+          tabIndex={-1}
           aria-label="选择画布引用"
         >
           {candidates.map((o, i) => (
             <button
               key={o.id}
+              id={`${listId}-${i}`}
+              type="button"
               role="option"
-              aria-selected={i === index}
+              tabIndex={-1}
+              aria-selected={i === active}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(o)}
             >

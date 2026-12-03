@@ -1025,15 +1025,16 @@
 }
 .canvas-mention-menu {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
   z-index: 60;
-  border: 1px solid hsl(var(--border-strong));
+  border: 1px solid hsl(var(--border));
   padding: 5px;
-  border-radius: 9px;
+  border-radius: var(--menu-radius);
   background: hsl(var(--card));
-  box-shadow: 0 10px 25px #0007;
+  box-shadow: var(--menu-shadow);
+  overscroll-behavior: contain;
   max-height: 250px;
   overflow: auto;
 }
@@ -1042,14 +1043,15 @@
   width: 100%;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px;
-  border-radius: 5px;
+  min-height: 36px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 7px;
   text-align: left;
 }
 .canvas-mention-menu button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .canvas-mention-menu button small {
   color: hsl(var(--muted));
@@ -1057,7 +1059,10 @@
 }
 .canvas-mention-menu button[aria-selected="true"],
 .canvas-mention-menu button:hover {
-  background: hsl(var(--elevated));
+  background: var(--menu-highlight);
+}
+@media (pointer: coarse) {
+  .canvas-mention-menu button { min-height: 44px; }
 }
 .canvas-mention-menu p {
   font-size: 11px;

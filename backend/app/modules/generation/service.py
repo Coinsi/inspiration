@@ -463,7 +463,8 @@ def _explicit_references(db, project_id, data, caps):
     ):
         if gen_id is None:
             continue
-        if feature not in caps.features:
+        # Explicit source images travel as ordinary references, not as masks or frames.
+        if feature not in caps.features and not (role == "ref" and "reference" in caps.features):
             raise CapabilityUnsupported(f"供应商未声明支持 {feature}")
         if role != "ref" and data.request_type.value != "video":
             raise CapabilityUnsupported("首尾帧仅用于视频生成")

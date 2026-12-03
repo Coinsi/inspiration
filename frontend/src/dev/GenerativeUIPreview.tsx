@@ -1,3 +1,4 @@
+import { StudioSelect } from "../components/ui/studio-select";
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -32,9 +33,9 @@ function Preview() {
         {scenes.map(s => <button key={s.id} aria-pressed={selected === s.id} onClick={() => setSelected(s.id)}>{s.label}</button>)}
         <button aria-pressed={selected === "media"} onClick={() => setSelected("media")}>生成结果</button>
         <button aria-pressed={selected === "status"} onClick={() => setSelected("status")}>执行状态</button>
-        <select aria-label="选择组件" value={scene ? "" : selected} onChange={e => setSelected(e.target.value)}>
+        <StudioSelect aria-label="选择组件" title="组件目录" className="gui-preview-catalog" value={scene || selected === "media" || selected === "status" ? "" : selected} onValueChange={setSelected}>
           <option value="" disabled>组件目录</option><option value="all">全部 35 个组件</option>{fixtures.map(f => <option key={f._type}>{f._type}</option>)}
-        </select>
+        </StudioSelect>
       </nav>
       {scene ? <section className="gui-conversation" key={scene.id}>
         <div className="gui-user-message">{scene.prompt}</div>

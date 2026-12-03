@@ -1023,6 +1023,29 @@
   width: 100%;
   margin-top: 4px;
 }
+.generation-count { min-width: 0; margin: 0; padding: 0; border: 0; }
+.generation-count legend { margin-bottom: 5px; padding: 0; color: hsl(var(--muted)); font-size: 12px; }
+.generation-count-options {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 18rem; padding: 3px; gap: 2px;
+  border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--surface));
+}
+.generation-count-options label { position: relative; display: block; cursor: pointer; }
+.generation-count-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.generation-count-options span {
+  display: grid; place-items: center; min-height: 30px; border-radius: 6px;
+  color: hsl(var(--muted)); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.generation-count-options label:hover span { background: hsl(var(--elevated)); color: hsl(var(--fg)); }
+.generation-count-options input:checked + span { background: hsl(var(--card)); color: hsl(var(--fg)); font-weight: 650; box-shadow: 0 0 0 1px hsl(var(--border-strong)); }
+.generation-count-options input:focus-visible + span { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.generation-count-fixed { font-size: 13px; color: hsl(var(--fg)); }
+@media (any-pointer: coarse), (max-width: 767px) {
+  .generation-count-options span { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .generation-count-options input:checked + span { outline: 2px solid Highlight; outline-offset: -3px; }
+}
 .generation-field-title {
   display: flex;
   align-items: center;
@@ -1122,6 +1145,15 @@
   padding: 4px 8px;
   border-color: transparent;
   background: hsl(var(--elevated) / 0.65);
+}
+.generation-version-actions .studio-link[aria-pressed="true"] {
+  color: hsl(var(--fg));
+  border-color: hsl(var(--border-strong));
+  background: hsl(var(--elevated));
+}
+@media (any-pointer: coarse), (max-width: 640px) {
+  .generation-version-actions .studio-link,
+  .generation-reference-preview button { min-height: 44px; }
 }
 .generation-edit-tools {
   width: 100%;

@@ -430,6 +430,47 @@ def test_character_presets_preview_is_free_and_validates_combinations(studio, mo
         assert len(list(db.scalars(select(GenerationJob)))) == 1  # upload only
 
 
+def test_explicit_result_reference_reaches_image_provider(studio, monkeypatch):
+    import base64
+
+    from app.adapters.generation.gpt_image import GptImageProvider
+    from app.modules.generation import service
+
+    client, _, ids = studio
+    base = f"/api/v1/projects/{ids['project']}"
+    reference = media_engine.mock_image()
+    upload = client.post(
+        f"{base}/media/shot/{ids['shot']}/upload",
+        files={"file": ("reference.png", reference, "image/png")},
+    )
+    assert upload.status_code == 200, upload.text
+    source = upload.json()
+    provider = GptImageProvider(token="test")
+    caps = provider.capabilities().model_copy(update={"features": {"reference"}})
+    monkeypatch.setattr(provider, "capabilities", lambda: caps)
+    monkeypatch.setattr(service, "_provider_instance", lambda *args, **kwargs: provider)
+    outgoing = []
+
+    def reply(request):
+        outgoing.append(request)
+        return {"data": [{"b64_json": base64.b64encode(media_engine.mock_image(1)).decode()}]}
+
+    monkeypatch.setattr(provider, "_http", reply)
+    endpoint = f"{base}/shots/{ids['shot']}"
+    body = {
+        "provider": "gpt_image", "request_type": "image", "prompt_override": "Image variation",
+        "source_generation_id": source["id"], "use_references": False,
+    }
+    assert post_ok(client, endpoint + "/estimate", body)["points"] > 0
+    job = post_ok(client, endpoint + "/generate", body)
+    assert job["status"] == "succeeded", job
+    assert job["input_snapshot"]["references"] == [
+        {"blob_hash": source["output_blob_hash"], "role": "ref", "kind": "image"}
+    ]
+    assert len(outgoing) == 1 and outgoing[0].full_url.endswith("/images/edits")
+    assert b'name="image[]"' in outgoing[0].data and reference in outgoing[0].data
+
+
 def test_character_generation_transmits_reference_and_retains_retry_provenance(studio, monkeypatch):
     import base64
 

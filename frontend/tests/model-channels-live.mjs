@@ -156,7 +156,7 @@ try {
   await page
     .getByLabel("生成供应商", { exact: true })
     .selectOption(imageModel.provider_name);
-  await page.getByLabel("生成数量", { exact: true }).selectOption("1");
+  await page.getByRole("radio", { name: "1 张", exact: true }).check();
   await page.getByLabel("画面尺寸", { exact: true }).selectOption("1024x1024");
   await page.getByLabel("图片质量", { exact: true }).selectOption("high");
   await page.getByLabel("本次生成指令", { exact: true }).fill("海边镜头测试");
@@ -190,14 +190,8 @@ try {
     .selectOption(videoModel.provider_name);
   await page.getByLabel("时长（秒）", { exact: true }).selectOption("4");
   await page.getByLabel("画面尺寸", { exact: true }).selectOption("1280x720");
-  assert.equal(
-    await page.getByLabel("生成类型", { exact: true }).inputValue(),
-    "video",
-  );
-  assert.equal(
-    await page.getByLabel("生成数量", { exact: true }).inputValue(),
-    "1",
-  );
+  await page.getByRole("button", { name: "生成内容 · 视频", exact: true }).waitFor();
+  await page.getByRole("group", { name: "视频数量" }).getByText("1 个视频", { exact: true }).waitFor();
   const videoJob = await generate();
   assert.ok(
     calls.some((r) => r.path === "/v1/videos" && r.body.includes("qa-video")),

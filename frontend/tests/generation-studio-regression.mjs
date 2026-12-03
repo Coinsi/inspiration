@@ -18,6 +18,7 @@ const browser = await chromium.launch({ headless: true, channel: "chrome" }),
 let user = "u1",
   broken = false,
   brokenPicture = false,
+  referenceCases = false,
   releaseEstimate,
   releaseGenerate;
 page.on("pageerror", (e) => errors.push(e.message));
@@ -53,7 +54,15 @@ await context.route("**/api/**", async (route) => {
       user: { id: user, username: "test", display_name: "Test" },
       memberships: [],
     });
-  if (p.endsWith("/providers")) return respond([]);
+  if (p.endsWith("/providers")) return respond(referenceCases ? [
+    { provider_name: "art-model", display_name: "GPT Image", kind: "generation", enabled: true, config: { modality: "image" } },
+    { provider_name: "film-model", display_name: "Video", kind: "generation", enabled: true, config: { modality: "video", is_default: true } },
+  ] : []);
+  if (referenceCases && p.endsWith("/capabilities")) {
+    const video = p.includes("/film-model/");
+    const features = video ? ["first_frame"] : p.includes("/art-model/") ? ["reference"] : [];
+    return respond({ modalities: [video ? "video" : "image"], features, max_reference_images: features.length ? 1 : 0, param_schema: {} });
+  }
   if (p.endsWith("/capabilities"))
     return respond({
       modalities: ["image", "video"],
@@ -67,7 +76,7 @@ await context.route("**/api/**", async (route) => {
       : respond(
           [1, 2].map((n) => ({
             id: "g" + n,
-            provider: "mock",
+            provider: referenceCases ? (n === 2 ? "art-model" : "library") : "mock",
             output_type: "image",
             output_blob_hash: "hash" + n,
             prompt_snapshot: "版本指令 " + n,
@@ -126,10 +135,13 @@ try {
     .locator('[data-generation-id="g2"]')
     .getByRole("button", { name: "作为参考", exact: true })
     .click();
-  await page.getByText("将基于此图片继续创作", { exact: true }).waitFor();
+  await page.getByRole("group", { name: "本次已选参考" }).waitFor();
+  assert.equal(await page.locator('[data-generation-id="g2"]').getByRole("button", { name: "已选本次参考" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator('[data-generation-id="g1"]').getByRole("button", { name: "当前通用参考图", exact: true }).isDisabled(), true);
+  assert.equal(writes.length, 0);
   assert.equal(
     await page.locator(".generation-reference-preview img").getAttribute("alt"),
-    "重绘参考",
+    "",
   );
   const referenceSrc = await page.locator(".generation-reference-preview img").getAttribute("src");
   assert.equal(new URL(referenceSrc, base).searchParams.get("view"), "thumbnail");
@@ -199,6 +211,52 @@ try {
     const img = document.querySelector('[data-generation-id="g2"] img');
     return img?.naturalWidth > 0;
   });
+  referenceCases = true;
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(url);
+    const sourceCard = page.locator('[data-generation-id="g2"]');
+    await sourceCard.getByText("GPT Image", { exact: true }).waitFor();
+    if (width === 1440) {
+      await page.locator('[data-generation-id="g1"]').getByRole("checkbox", { name: /加入比较/ }).check();
+      await sourceCard.getByRole("checkbox", { name: /加入比较/ }).check();
+      await page.getByRole("button", { name: /比较版本/ }).click();
+      const comparison = page.getByRole("dialog", { name: "图片版本比较" });
+      await comparison.getByText(/GPT Image ·/).waitFor();
+      await comparison.getByText(/来自素材库 ·/).waitFor();
+      await page.keyboard.press("Escape");
+    }
+    const selectReference = page.locator('[data-generation-id="g2"]').getByRole("button", { name: "作为参考", exact: true });
+    await selectReference.click();
+    const chosen = page.getByRole("group", { name: "本次已选参考" });
+    await chosen.getByText("当前模型无法接收这张参考图。", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "生成", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "预估", exact: true }).isDisabled(), true);
+    await page.screenshot({ path: out + "/reference-unsupported-" + width + ".png" });
+    await chosen.getByRole("button", { name: "选择模型" }).click();
+    await page.getByRole("option", { name: "GPT Image" }).click();
+    await page.getByRole("button", { name: "生成", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("fieldset").disabled);
+    assert.equal(writes.at(-1).body.source_generation_id, "g2");
+    assert.equal(writes.at(-1).body.provider, "art-model");
+    releaseGenerate();
+    await page.getByRole("button", { name: "移除本次参考图" }).click();
+    assert.equal(await chosen.count(), 0);
+    await page.evaluate(() => localStorage.removeItem("gen.provider.p"));
+    await page.goto(url + "?shot=1");
+    const firstFrame = page.locator('[data-generation-id="g2"]').getByRole("button", { name: "用作视频首帧" });
+    await firstFrame.click();
+    await chosen.getByText(/视频首帧/).waitFor();
+    assert.match(await page.getByRole("button", { name: /首帧图片/ }).innerText(), /方案 1/);
+    await page.screenshot({ path: out + "/reference-first-frame-" + width + ".png" });
+    await page.getByRole("button", { name: "生成", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("fieldset").disabled);
+    assert.equal(writes.at(-1).body.first_frame_id, "g2");
+    assert.equal(writes.at(-1).body.request_type, "video");
+    assert.equal(writes.at(-1).body.source_generation_id, undefined);
+    releaseGenerate();
+    await chosen.getByRole("button", { name: "移除本次参考图" }).click();
+  }
   assert.deepEqual(errors, []);
   await writeFile(
     out + "/report.json",
@@ -215,6 +273,8 @@ try {
           "failed result load and retry",
           "missing image placeholder and explicit retry",
           "390px layout",
+          "blocked model → compatible reference-only model → exact submitted source",
+          "video first frame and removal at 390px and 1440px",
         ],
         writes,
         errors,

@@ -17,7 +17,10 @@
       import { ConfirmProvider } from "/src/components/ui/confirm.tsx";
       import GenerationPanel from "/src/components/GenerationPanel.tsx";
       import "/src/index.css";
+      import "/src/pages/shot-workspace.css";
       const h = React.createElement;
+      const query = new URLSearchParams(location.search);
+      const shot = query.get("shot") === "1";
       createRoot(document.getElementById("fixture")).render(
         h(
           React.StrictMode,
@@ -49,11 +52,9 @@
                         null,
                         h(GenerationPanel, {
                           projectId: "p",
-                          targetType: "asset",
-                          targetId:
-                            new URLSearchParams(location.search).get(
-                              "target",
-                            ) || "a",
+                          targetType: shot ? "shot" : "asset",
+                          initialMediaType: shot ? "video" : "image",
+                          targetId: query.get("target") || "a",
                         }),
                       ),
                     ),

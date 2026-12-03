@@ -180,7 +180,7 @@ assistant-ui 接入后通过 TypeScript 和适配器测试；浏览器确认输�
 
 公开页、博客、项目封面与创作对话共用一套编辑标题字体。中文标题优先使用本地宋体或明体，正文、参数和长列表使用无衬线。让作品图决定页面的主要色彩；通过留白、裁切和标题层级表达创作氛围。作品陈列参考 Laper；常驻工具栏的密度与层级参考 Linear 的改版说明。[Laper](https://laper.ai/) · [Linear 的界面改版](https://linear.app/now/how-we-redesigned-the-linear-ui)
 
-单选菜单在右侧预留对勾的位置。加粗和对勾标明已保存的选择，浅色底标明正在查看的行；使用方向键时，行首另有短焦点标记。长选项可以换行，触屏行高至少 44px。浮层定位使用 Floating UI，操作菜单沿用 Radix。菜单和弹窗的入场反馈控制在 120–150ms，同时尊重系统的减少动态效果设置。[WAI 列表框](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) · [Floating UI](https://floating-ui.com/docs/computeposition) · [Radix Dropdown Menu](https://www.radix-ui.com/primitives/docs/components/dropdown-menu)
+少量、固定且经常调整的数量直接平铺为一组单选，只有一个可用值时直接展示。普通下拉以触发器宽度为起点，较长的选项可拓宽菜单并换行。带说明、搜索或显式宽度的菜单保留独立阅读宽度。12 项及以上默认可搜索。桌面行高至少 34px，触屏行高至少 44px。单选菜单在右侧预留对勾的位置。加粗和对勾标明已保存的选择，浅色底标明正在查看的行；使用方向键时，行首另有短焦点标记。浮层定位使用 Floating UI，操作菜单沿用 Radix。菜单和弹窗的入场反馈控制在 120–150ms，同时尊重系统的减少动态效果设置。[WAI 列表框](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) · [Floating UI](https://floating-ui.com/docs/computeposition) · [Radix Dropdown Menu](https://www.radix-ui.com/primitives/docs/components/dropdown-menu)
 
 ### 画面与操作
 

@@ -42,8 +42,8 @@ export function SelectField({
   disabled,
   className,
   title,
-  menuWidth = 240,
-  searchable = false,
+  menuWidth,
+  searchable: searchPreference,
   placeholder: suppliedPlaceholder,
   searchPlaceholder,
 }: {
@@ -75,6 +75,9 @@ export function SelectField({
   const typed = useRef({ text: "", at: 0 });
   const chosen = options.find((o) => o.value === value);
   const currentLabel = chosen?.selectedLabel || chosen?.label || placeholder;
+  const searchable = searchPreference ?? (options.length >= 12);
+  // Search needs typing room, and explanatory rows need a stable reading measure.
+  const preferredWidth = menuWidth ?? (searchable || options.some(option => option.description) ? 300 : undefined);
   const searchLabel = searchPlaceholder ?? (zh ? `搜索${fieldLabel ?? ""}` : `Search ${fieldLabel ?? "options"}`);
   const term = query.trim().toLowerCase();
   const visible = options
@@ -93,9 +96,9 @@ export function SelectField({
   const close = (restore = false) => {
     setOpen(false);
     setQuery("");
-    if (restore) trigger.current?.focus();
+    if (restore) trigger.current?.focus({ preventScroll: true });
   };
-  const show = (last = false) => {
+  const show = (last = false, keyboard = false) => {
     if (disabled || trigger.current?.matches(":disabled") || !available) return;
     // Preserve the accessible name of legacy fields wrapped in a label.
     const wrapper = trigger.current?.closest("label")?.cloneNode(true) as
@@ -115,7 +118,7 @@ export function SelectField({
           ? enabled[enabled.length - 1]
           : enabled[0],
     );
-    keyboardNavigation.current = true;
+    keyboardNavigation.current = keyboard;
     typed.current = { text: "", at: 0 };
     setQuery("");
     setOpen(true);
@@ -148,12 +151,15 @@ export function SelectField({
         placement: "bottom-start",
         strategy: "fixed",
         middleware: [
-          offset(6),
+          offset(4),
           flip(bounds),
           shift(bounds),
           size({ ...bounds, apply({ availableWidth, availableHeight, rects }) {
             if (!live) return;
-            panel.style.width = `${Math.max(0, Math.min(Math.max(menuWidth, rects.reference.width), availableWidth))}px`;
+            const room = Math.max(0, availableWidth);
+            const minimum = Math.min(room, Math.max(rects.reference.width, preferredWidth ?? 0));
+            panel.style.minWidth = `${minimum}px`;
+            panel.style.maxWidth = `${preferredWidth === undefined ? Math.min(room, Math.max(minimum, 360)) : minimum}px`;
             panel.style.maxHeight = `${Math.max(0, Math.min(320, availableHeight))}px`;
           } }),
         ],
@@ -177,11 +183,12 @@ export function SelectField({
       stop();
       observer.disconnect();
     };
-  }, [open, menuWidth]);
+  }, [open, preferredWidth]);
   useLayoutEffect(() => {
     if (!open) return;
     // Touch users can browse the choices before deciding to bring up a keyboard.
     const target = touchOpen.current ? list.current : (search.current ?? list.current);
+    popup.current?.toggleAttribute("data-keyboard", keyboardNavigation.current);
     target?.focus({ preventScroll: true });
   }, [open]);
   useEffect(() => {
@@ -208,7 +215,7 @@ export function SelectField({
     if (open && keyboardNavigation.current) revealActiveOption(list.current);
   }, [active, open]);
   function keys(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.nativeEvent.isComposing) return;
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     keyboardNavigation.current = true;
     popup.current?.setAttribute("data-keyboard", "");
     const inSearch = e.target === search.current;
@@ -288,13 +295,13 @@ export function SelectField({
         onClick={(e) => {
           if (e.detail === 0) touchOpen.current = false;
           if (open) close();
-          else show();
+          else show(false, e.detail === 0);
         }}
         onKeyDown={(e) => {
           touchOpen.current = false;
           if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
             e.preventDefault();
-            show(e.key === "ArrowUp" || e.key === "End");
+            show(e.key === "ArrowUp" || e.key === "End", true);
             if (e.key === "Home") setActive(enabled[0]);
             if (e.key === "End") setActive(enabled[enabled.length - 1]);
           }
@@ -374,7 +381,7 @@ export function SelectField({
                     {o.description && <small>{o.description}</small>}
                   </span>
                   <span className="studio-select-check" aria-hidden="true">
-                    {o.value === value && <Check size={17} strokeWidth={2.4} />}
+                    {o.value === value && <Check size={15} strokeWidth={2.25} />}
                   </span>
                 </div>
               ))}

@@ -52,10 +52,10 @@ try{
  await page.getByRole('button',{name:'重新载入',exact:true}).click();await page.getByRole('button',{name:'确定',exact:true}).click();await page.getByText('已载入项目保存版本',{exact:true}).waitFor();assert.equal(await page.getByLabel('图片与视频的项目要求',{exact:true}).inputValue(),'其他成员的要求');
  await page.screenshot({path:`${out}/creative-preferences.png`});checks.push('Preferences survive refresh, save to server, conflict preserves draft and explicit reload works');
  const script=await call('post',root+'/scripts',{title:'技能生成验收'});await call('post',`${root}/scripts/${script.id}/apply-scenes`,{scenes:[{title:'海边',shots:[{title:'开场'}]}]});const shot=(await call('get',root+'/shots'))[0];
- await page.goto(`${base}${root}/shots?shot=${shot.id}`);await page.getByRole('tab',{name:'生成出图',exact:true}).click();await page.getByLabel('生成数量',{exact:true}).waitFor();assert.equal(await page.getByLabel('生成数量',{exact:true}).inputValue(),'2');
+ await page.goto(`${base}${root}/shots?shot=${shot.id}`);await page.getByRole('tab',{name:'生成出图',exact:true}).click();await page.getByRole('radio',{name:'2 张',exact:true}).waitFor();assert.ok(await page.getByRole('radio',{name:'2 张',exact:true}).isChecked());
  await page.getByTestId('skill-picker').getByRole('button',{name:/创作技能/}).click();await page.getByTestId('skill-picker').getByRole('checkbox',{name:/海岸连续性/}).check();
  await call('put',`${root}/skills/${skill.id}`,{...Object.fromEntries(Object.entries(skill).filter(([k])=>!['id','archived'].includes(k))),instructions:'更新后的方法'});
- await page.getByLabel('本次生成指令',{exact:true}).fill('拍摄海岸');await page.getByLabel('生成数量',{exact:true}).selectOption('1');
+ await page.getByLabel('本次生成指令',{exact:true}).fill('拍摄海岸');await page.getByRole('radio',{name:'1 张',exact:true}).check();
  const response=page.waitForResponse(r=>r.url().endsWith(`/shots/${shot.id}/generate`)&&r.request().method()==='POST');await page.getByRole('button',{name:'生成',exact:true}).click();const result=await response;assert.ok(result.ok(),await result.text());const job=await result.json();
  const detail=await call('get',`${root}/jobs/${job.id}`);assert.equal(detail.input_snapshot.skills[0].revision,1);assert.match(detail.input_snapshot.prompt,/服装始终保持蓝色/);assert.match(detail.input_snapshot.prompt,/其他成员的要求/);
  await page.goto(`${base}${root}/tasks?job=${job.id}`);await page.getByText('本次使用的技能',{exact:true}).waitFor();await page.getByText('海岸连续性 · 版本 1',{exact:true}).waitFor();await page.screenshot({path:`${out}/skill-job-provenance.png`});
