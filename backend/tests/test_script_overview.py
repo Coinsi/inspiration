@@ -47,6 +47,7 @@ def test_board_preserves_scope_order_and_links(studio):  # noqa: F811
         scene_path = f"{root}/scenes/{scene.id}/shots"
         member_id = str(member.id)
     assert client.get(foreign_path).status_code == 404
+    second = post_ok(client, scene_path, {"title": "回头"})
     post_ok(client, scene_path, {"title": "空镜"})
     before = client.get(endpoint).json()
     assert [s["title"] for s in before] == ["Test scene", "空场"]
@@ -57,7 +58,18 @@ def test_board_preserves_scope_order_and_links(studio):  # noqa: F811
             "refs": [
                 {
                     "asset_id": actor["id"],
-                    "usage": {"scene_element_id": member_id},
+                    "usage": {"scene_element_id": member_id, "look": "穿油污外套"},
+                }
+            ]
+        },
+    ).raise_for_status()
+    client.put(
+        root + "/shots/" + second["id"] + "/asset-refs",
+        json={
+            "refs": [
+                {
+                    "asset_id": actor["id"],
+                    "usage": {"look": "油污外套，头发黏结"},
                 }
             ]
         },
@@ -69,7 +81,12 @@ def test_board_preserves_scope_order_and_links(studio):  # noqa: F811
     client.post(root + "/generations/" + output["id"] + "/select").raise_for_status()
     scene, empty = client.get(endpoint).json()
     character, frame = scene["items"]
-    assert character["shot_ids"] == [ids["shot"]]
+    assert character["name"] == "秦禹"
+    assert set(character["shot_ids"]) == {ids["shot"], second["id"]}
+    assert {u["shot_id"]: u["look"] for u in character["uses"]} == {
+        ids["shot"]: "穿油污外套",
+        second["id"]: "油污外套，头发黏结",
+    }
     assert frame["selected"] and frame["shot_ids"] == [ids["shot"]]
     assert scene["shots"][0]["selected_key"] == frame["key"]
     assert scene["shots"][1]["selected_key"] is None

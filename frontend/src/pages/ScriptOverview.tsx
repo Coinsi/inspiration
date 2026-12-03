@@ -11,18 +11,21 @@ import { SearchField } from "@/components/ui/search-field";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { Tabs } from "@/components/ui/tabs";
+import { SceneRelationGraph, visualKey, type GraphFocus } from "@/components/SceneRelationGraph";
 import "./script-overview.css";
 
-type Item = {
+export type Item = {
+  uses?: { shot_id: string; look: string; image: string | null; version: number | null; version_id: string | null }[];
   key: string; name: string; kind: string; image: string | null; shot_ids: string[];
   duration_ms?: number; blob?: string; output?: boolean; selected?: boolean;
 };
-type Shot = {
+export type Shot = {
   id: string; ordinal: number; title: string | null; description: string;
   seconds: string | null; selected_key: string | null;
 };
-type Scene = { id: string; title: string | null; shots: Shot[]; items: Item[] };
-type Selection = { kind: "shot" | "item"; id: string; name: string } | null;
+export type Scene = { id: string; title: string | null; shots: Shot[]; items: Item[] };
+export type Selection = { kind: "shot" | "item"; id: string; name: string; visual?: string } | null;
 const kinds: Record<string, [string, string]> = {
   character: ["角色", "Characters"], location: ["场景", "Locations"], prop: ["道具", "Props"],
   costume: ["服装", "Costumes"], vehicle: ["载具", "Vehicles"], style: ["风格", "Styles"],
@@ -88,6 +91,8 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
   const [selection, select] = useState<Selection>(null);
   const [activeScene, setActiveScene] = useState(scenes[0].id);
   const [preview, setPreview] = useState<Item | null>(null);
+  const [mode, setMode] = useState("relations");
+  const [focus, setFocus] = useState<GraphFocus | null>(null);
   const [mobileFolders, setMobileFolders] = useState(false);
   const base = "/projects/" + project;
   const returnPath = window.location.pathname + window.location.search;
@@ -111,7 +116,8 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
   const folders = scenes.map((s, index) => {
     const title = s.title || (zh ? "第 " + (index + 1) + " 场" : "Scene " + (index + 1));
     const items = s.items.filter(i => (!filter || filter === i.kind) &&
-      (!term || title.toLocaleLowerCase().includes(term) || i.name.toLocaleLowerCase().includes(term)));
+      (!term || title.toLocaleLowerCase().includes(term) || i.name.toLocaleLowerCase().includes(term) ||
+        i.uses?.some(use => use.look.toLocaleLowerCase().includes(term))));
     return { ...s, title, items };
   }).filter(s => !filtering || s.items.length || (!filter && s.title.toLocaleLowerCase().includes(term)));
   const [searchCollapsed, setSearchCollapsed] = useState(new Set<string>());
@@ -134,25 +140,29 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
     setOpen(previous => new Set(previous).add(scene.id));
     if (fromFolder) {
       setMobileFolders(false);
-      locate("shot-" + shot.id);
+      if (mode === "relations") setFocus({ sceneId: scene.id, shotId: shot.id });
+      else locate("shot-" + shot.id);
     } else {
       setSearch(""); setFilter("");
       locate("folder-" + scene.id);
     }
   }
-  function chooseItem(scene: Scene, item: Item) {
+  function chooseItem(scene: Scene, item: Item, fromGraph = false, visual?: string) {
     if (item.output) {
       const shot = scene.shots.find(s => s.id === item.shot_ids[0]);
       if (shot) chooseShot(scene, shot, true);
       setPreview(item);
       return;
     }
-    select({ kind: "item", id: item.key, name: item.name });
+    select({ kind: "item", id: item.key, name: item.name, visual });
     setActiveScene(scene.id);
     setMobileFolders(false);
-    locate(item.shot_ids.length ? "shot-" + item.shot_ids[0] : "scene-" + scene.id);
+    if (mode === "relations") {
+      if (!fromGraph) setFocus({ sceneId: scene.id, itemKey: item.key });
+    } else locate(item.shot_ids.length ? "shot-" + item.shot_ids[0] : "scene-" + scene.id);
   }
-  const hits = selection?.kind === "item" ? graph.uses.get(selection.id) : undefined;
+  const hits = selection?.kind !== "item" ? undefined : selection.visual === undefined ? graph.uses.get(selection.id) :
+    new Set(scenes.flatMap(scene => graph.byScene.get(scene.id)?.get(selection.id)?.uses?.filter(use => visualKey(use) === selection.visual).map(use => use.shot_id) ?? []));
   const folderLabel = zh ? "场次素材" : "Scene materials";
   return <>
     <div className="overview-mobile-switch"><Button variant="outline" size="sm" aria-expanded={mobileFolders} onClick={() => setMobileFolders(!mobileFolders)}><Folder size={15} />{folderLabel}</Button></div>
@@ -182,7 +192,8 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
             return <section key={scene.id} id={"folder-" + scene.id}>
               <div className="overview-folder-title" data-current={activeScene === scene.id}>
                 <button aria-expanded={expanded} aria-label={(expanded ? (zh ? "收起 " : "Collapse ") : (zh ? "展开 " : "Expand ")) + scene.title} onClick={() => toggle(scene.id)}><ChevronRight className={expanded ? "rotate-90" : ""} size={16} /></button>
-                <button title={scene.title} onClick={() => { setActiveScene(scene.id); setMobileFolders(false); locate("scene-" + scene.id); }}>
+                <button title={scene.title} onClick={() => { setActiveScene(scene.id); select(null); setMobileFolders(false);
+                  if (mode === "relations") setFocus({ sceneId: scene.id }); else locate("scene-" + scene.id); }}>
                   {expanded ? <FolderOpen size={17} /> : <Folder size={17} />}<span>{scene.title}</span>
                 </button>
               </div>
@@ -199,11 +210,17 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
         </div>
       </aside>
       <div className="overview-board">
+        <Tabs label={zh ? "剧本视图" : "Script view"} value={mode} onChange={value => {
+          setMode(value); setFocus({ sceneId: activeScene });
+          if (value === "shots") locate("scene-" + activeScene);
+        }} tabs={[{ key: "relations", label: zh ? "场内关系图" : "Scene relationships" }, { key: "shots", label: zh ? "镜头排列" : "Shot board" }]} />
         {selection && <div className="overview-selection" role="status">
           <span>{selection.name}{hits && (zh ? " · 引用镜头 " : " · Linked shots: ") + hits.size}</span>
           <button aria-label={zh ? "清除选择" : "Clear selection"} onClick={() => select(null)}><X size={15} /></button>
         </div>}
-        <div className="overview-columns">
+        {mode === "relations" ? <SceneRelationGraph project={project} scenes={scenes} selection={selection} focus={focus} zh={zh}
+          onItem={(s, item, visual) => chooseItem(s, item, true, visual)} onShot={(s, shot) => chooseShot(s, shot)} onClear={() => select(null)}
+          onPreview={setPreview} /> : <div className="overview-columns">
           {scenes.map((scene, index) => <section className="overview-scene" key={scene.id} id={"scene-" + scene.id} aria-label={scene.title || String(index + 1)}>
             <header><span>{zh ? "第 " + (index + 1) + " 场" : "Scene " + (index + 1)}</span><h2><button title={folderLabel} onClick={() => {
               setActiveScene(scene.id); setOpen(prev => new Set(prev).add(scene.id)); setSearch(""); setFilter("");
@@ -228,7 +245,7 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
               {!scene.shots.length && <div className="overview-empty"><Clapperboard size={22} />{zh ? "本场暂无镜头" : "No shots yet"}<Link to={base + "/storyboard?scene=" + scene.id}>{zh ? "打开分镜" : "Open storyboard"} →</Link></div>}
             </div>
           </section>)}
-        </div>
+        </div>}
       </div>
     </div>
     {preview?.blob && <Modal open title={preview.name} onClose={() => setPreview(null)} width={900}>

@@ -106,7 +106,7 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
         .order_by(SceneElement.kind, SceneElement.name, SceneElement.id)
     ):
         members[str(member.id)] = member
-        key = asset_key(asset.id, member.reference_hash) if asset else f"element:{member.id}"
+        key = f"asset:{asset.id}" if asset else f"element:{member.id}"
         add(
             member.scene_id,
             key,
@@ -161,20 +161,23 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
             )
             hashes = selected_reference_hashes(data, look, local_hash)
             image = next((h for h in hashes if h), None)
-            name = " · ".join(
-                filter(
-                    None,
-                    [
-                        data.get("name") or asset.name,
-                        look,
-                        f"v{version_no}" if pinned and version_no else None,
-                    ],
-                )
+            # Folder membership follows the asset identity. A director's note belongs to
+            # this shot and must not turn into a new asset, even when its wording differs.
+            cover = image or (None if pinned else asset.representative_blob_hash)
+            item = add(
+                scene_id, f"asset:{asset.id}", asset.name, asset.type, cover, shot=ref.shot_id
             )
-            key = asset_key(asset.id, local_hash, look, ref.pinned_version_id if pinned else None)
-            item = add(scene_id, key, name, asset.type, image, shot=ref.shot_id)
-            if image and not item["image"]:
-                item["image"] = image
+            if not item["image"]:
+                item["image"] = cover
+            item.setdefault("uses", []).append(
+                {
+                    "shot_id": ref.shot_id,
+                    "look": look,
+                    "image": image,
+                    "version": version_no if pinned else None,
+                    "version_id": ref.pinned_version_id if pinned else None,
+                }
+            )
 
         for shot_id, name, version in db.execute(
             select(MediaUsage.shot_id, LibraryMedia.name, MediaVersion)
@@ -234,7 +237,3 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
             )
 
     return [{**scene, "items": list(scene["items"].values())} for scene in scenes.values()]
-
-
-def asset_key(asset_id, scene_reference=None, look="", version_id=None):
-    return f"asset:{asset_id}:{scene_reference or ''}:{version_id or ''}:{look}"

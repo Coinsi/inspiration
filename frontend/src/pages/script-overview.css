@@ -57,6 +57,27 @@
 .overview-note { grid-column: 1 / -1; padding: 10px 5px; }
 .overview-player { height: min(62dvh, 570px); }
 .overview-mobile-switch { display: none; }
+.relation-map { flex: 1; min-height: 180px; min-width: 0; --relation-active: #1596be; --relation-line: hsl(var(--muted) / .68); }
+.relation-map .react-flow { background: hsl(var(--bg)); }
+.relation-map .relation-group { background: hsl(var(--surface) / .86); border: 1px solid hsl(var(--border)); border-radius: 12px; pointer-events: none !important; }
+.relation-heading { padding: 12px 18px; }
+.relation-heading small, .relation-label small { font-size: 12px; color: hsl(var(--muted)); }
+.relation-heading h2 { font-size: 18px; font-weight: 600; }
+.relation-tile { width: 100%; height: 100%; display: flex; align-items: center; text-align: left; gap: 10px; border: 1px solid hsl(var(--border)); border-radius: 9px; background: hsl(var(--bg)); padding: 5px; }
+.relation-tile { pointer-events: auto; }
+.relation-tile[aria-pressed=true] { outline: 2px solid var(--relation-active); }
+.relation-thumb { flex: 0 0 79px; align-self: stretch; display: grid; place-items: center; background: hsl(var(--elevated)); border-radius: 5px; overflow: hidden; color: hsl(var(--muted)); position: relative; }
+.relation-tile[data-source=true] img { object-fit: contain; }
+.relation-play { position: absolute; bottom: 3px; right: 3px; background: #202020; color: white; border-radius: 2px; }
+.relation-label { min-width: 0; }
+.relation-label strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 600; }
+.relation-label small { display: block; }
+.relation-actions { display: flex; align-items: start; gap: 15px; padding: 5px 16px; font-size: 13px; }
+.relation-actions a, .relation-actions button { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.relation-actions details { min-width: 0; max-height: 16vh; overflow: auto; }
+.relation-map .react-flow__controls-button { background: hsl(var(--surface)); color: hsl(var(--fg)); fill: currentColor; border-color: hsl(var(--border)); }
+.relation-map .react-flow__handle { background: hsl(var(--muted)); border-color: hsl(var(--bg)); }
+
 @media (max-width: 760px) {
   .script-overview { padding: 8px 10px; }
   .overview-mobile-switch { display: block; margin-bottom: 8px; }
