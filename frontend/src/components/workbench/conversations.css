@@ -409,7 +409,7 @@
   min-height: 0;
   overflow: auto;
   padding: 20px max(28px, calc((100% - 1040px) / 2));
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
 }
 .conversation-empty {
   min-height: 230px;

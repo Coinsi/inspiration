@@ -173,7 +173,7 @@
 .conversation-composer-count { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; font-size: 12px; }
 .conversation-composer-toggle-label { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; flex-shrink: 0; font-size: 12px; }
 .conversation-compose-body[hidden] { display: none; }
-.conversation-compose-body textarea { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.conversation-compose-body textarea { overflow-y: auto; scrollbar-width: thin; }
 .integrated-history .conversation-compose.is-collapsed { padding: 4px 14px; }
 .integrated-history.is-empty .conversation-compose.is-collapsed { margin-top: auto; }
 .conversation-composer-notice { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; font-size: 12px; color: hsl(var(--muted)); }

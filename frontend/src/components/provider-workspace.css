@@ -89,7 +89,6 @@
   margin-top: 16px;
   max-height: clamp(360px, 65dvh, 710px);
   overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--border)) transparent;
 }
@@ -676,6 +675,7 @@
   }
   .provider-directory-list {
     max-height: none;
+    overflow: visible;
   }
   .provider-workspace.has-selection .provider-directory,
   .provider-workspace:not(.has-selection) .provider-detail {

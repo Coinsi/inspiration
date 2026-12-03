@@ -363,7 +363,7 @@
   min-height: 0;
   min-width: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   padding: 24px 24px 0;
   scrollbar-gutter: stable;
 }
