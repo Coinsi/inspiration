@@ -809,6 +809,10 @@ def test_visual_optimizer_resolves_project_images_and_preserves_provenance(studi
         == 404
     )
     assert len(sent) == 1
+    loop_frame = {"kind": "generation", "id": uploaded["id"], "role": "first_last_frame"}
+    loop = post_ok(client, path, {**body, "media_type": "video", "references": [loop_frame]})
+    assert loop["reference_sources"][0]["role"] == "first_last_frame"
+    assert sum(part["type"] == "image_url" for part in sent[-1]) == 1
     adapted = post_ok(
         client,
         path,
@@ -837,6 +841,59 @@ def test_visual_optimizer_resolves_project_images_and_preserves_provenance(studi
     with sessions() as db:
         assert db.get(Shot, uuid.UUID(ids["shot"])).title == "Test shot"
         assert set(db.scalars(select(GenerationJob.id))) == initial_jobs
+
+
+def test_long_video_draft_and_scene_brief_are_distinct_previews(studio, monkeypatch):
+    import json
+
+    from app.core.crypto import encrypt
+    from app.models.generation import ProviderConfig
+    from app.modules.generation import editing
+
+    client, sessions, ids = studio
+    original = "在同一个庭院，保持栏杆和水面位置。" * 700 + "最后一片枫叶落在月影上。"
+    with sessions() as db:
+        shot = db.get(Shot, uuid.UUID(ids["shot"]))
+        shot.storyboard = {"duration_sec": 5}
+        scene = db.get(Scene, shot.scene_id)
+        scene.body = "夜，庭院。月光掠过栏杆，水面倒映着枫树。"
+        scene_id = str(scene.id)
+        db.add(ProviderConfig(
+            project_id=shot.project_id, kind="llm", provider_name="cloud_llm", enabled=True,
+            endpoint="https://example.invalid/v1", credentials_encrypted=encrypt("test"),
+            config={"model": "writer"},
+        ))
+        db.commit()
+
+    messages = []
+
+    def write(system, user, *args, **kwargs):
+        packet = json.loads(user)
+        messages.append((system, packet))
+        return json.dumps({
+            "prompt": packet["prompt"] or "月光从院墙上方照入，在水面留下倒影。",
+            "source_evidence": [{"kind": "untrusted model metadata"}],
+        })
+
+    monkeypatch.setattr(editing, "_chat", write)
+    path = f"/api/v1/projects/{ids['project']}/prompts/optimize"
+    video = post_ok(client, path, {
+        "target_type": "shot", "target_id": ids["shot"], "media_type": "video",
+        "prompt": original, "duration_seconds": 30, "aspect_ratio": "9:16",
+    })
+    assert len(original) > 10000 and video["prompt"] == original
+    assert messages[-1][1]["generation_settings"] == {
+        "duration_seconds": 30, "aspect_ratio": "9:16",
+    }
+    assert messages[-1][1]["production_context"]["duration_sec"] == 5
+    scene_body = {"target_type": "scene", "target_id": scene_id}
+    scene_result = post_ok(client, path, scene_body)
+    assert messages[-1][0] != messages[0][0]
+    assert scene_result["source_evidence"][0]["excerpt"].startswith("夜，庭院")
+    assert client.post(path, json={**scene_body, "prompt": original}).status_code == 502
+    with sessions() as db:
+        assert not db.get(Scene, uuid.UUID(scene_id)).visual_brief
+        assert not list(db.scalars(select(GenerationJob)))
 
 
 def test_visual_optimizer_rejects_large_or_broken_images_before_network(studio, monkeypatch):

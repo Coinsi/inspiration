@@ -1,6 +1,9 @@
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useState } from "react";
+import { PromptEvidence } from "@/components/PromptEvidence";
+import { Textarea } from "@/components/ui/textarea";
+import { GENERATION_PROMPT_LIMIT, promptCharacterCount, promptLengthWarning, type OptimizedPrompt, type PromptDirection } from "@/lib/prompt-direction";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Modal } from "@/components/ui/modal";
@@ -12,15 +15,6 @@ import {
   type PromptReference,
 } from "@/components/ImageReferencePicker";
 
-type Result = {
-  prompt: string;
-  avoid: string;
-  explanation: string;
-  assumptions: string[];
-  optimizer_model: string;
-  target_provider: string | null;
-  reference_sources: PromptReference[];
-};
 export function PromptOptimizer({
   projectId,
   initial,
@@ -28,6 +22,7 @@ export function PromptOptimizer({
   targetType,
   targetId,
   scope,
+  direction,
   provider,
   onClose,
   onApply,
@@ -38,6 +33,7 @@ export function PromptOptimizer({
   targetType: "shot" | "asset";
   targetId: string;
   scope?: StoryScope;
+  direction?: PromptDirection;
   provider: string;
   onClose: () => void;
   onApply: (value: string) => void;
@@ -46,12 +42,14 @@ export function PromptOptimizer({
   const [original, setOriginal] = useState(initial),
     [mode, setMode] = useState("refine"),
     [style, setStyle] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<OptimizedPrompt | null>(null);
   const [references, setReferences] = useState<PromptReference[]>([]);
   const textModel = useTextModelSelection(projectId, targetId);
+  const originalLength = promptCharacterCount(original);
+  const resultLength = result ? promptCharacterCount(result.prompt) : 0;
   const optimize = useMutation({
     mutationFn: () =>
-      api.post<Result>(`/projects/${projectId}/prompts/optimize`, {
+      api.post<OptimizedPrompt>(`/projects/${projectId}/prompts/optimize`, {
         prompt: original,
         model_provider: textModel.value || undefined,
         target_type: targetType,
@@ -60,10 +58,11 @@ export function PromptOptimizer({
         mode,
         media_type: mediaType,
         style,
+        ...direction,
         references:
           mode === "reference"
             ? references.map(({ kind, id }) => ({ kind, id }))
-            : [],
+            : direction?.references,
         target_provider: mode === "model-adapt" ? provider : undefined,
       }),
     onSuccess: setResult,
@@ -82,11 +81,11 @@ export function PromptOptimizer({
       </p>
       <label className="block text-xs">
         {zh ? "原始想法" : "Original idea"}
-        <textarea
+        <Textarea
           aria-label={zh ? "原始想法" : "Original idea"}
-          className="mt-1 w-full rounded-md border bg-bg p-2 text-sm"
-          rows={4}
-          maxLength={10000}
+          className="mt-1"
+          rows={5}
+          aria-invalid={originalLength > GENERATION_PROMPT_LIMIT}
           value={original}
           disabled={optimize.isPending}
           onChange={(e) => {
@@ -95,6 +94,7 @@ export function PromptOptimizer({
           }}
         />
       </label>
+      {originalLength > GENERATION_PROMPT_LIMIT && <p role="alert" className="mt-1 text-xs text-danger">{promptLengthWarning(originalLength, GENERATION_PROMPT_LIMIT, zh)}</p>}
       <div className="my-3 flex flex-wrap gap-2">
         {[
           ["refine", zh ? "精修表达" : "Refine"],
@@ -166,7 +166,7 @@ export function PromptOptimizer({
       <GenerationModelSelect {...textModel} disabled={optimize.isPending} label={zh ? "选择提示词模型" : "Choose prompt model"}>
         <Button
           disabled={
-            optimize.isPending ||
+            optimize.isPending || originalLength > GENERATION_PROMPT_LIMIT ||
             (mode === "style" && !style.trim()) ||
             (mode === "reference" && !references.length)
           }
@@ -194,25 +194,19 @@ export function PromptOptimizer({
           <p className="text-xs text-muted-foreground">
             {zh ? "优化模型" : "Optimizer"} · {result.optimizer_model}
           </p>
-          {!!result.reference_sources?.length && (
-            <p className="text-xs text-muted-foreground">
-              {zh ? "本次参考" : "References used"}：
-              {result.reference_sources
-                .map((r, i) => `${i + 1}. ${r.title}`)
-                .join(" · ")}
-            </p>
-          )}
+          <PromptEvidence result={result} />
           <label className="block text-sm">
             {zh ? "优化结果（可编辑）" : "Result (editable)"}
-            <textarea
+            <Textarea
               aria-label={zh ? "优化结果" : "Optimized prompt"}
-              rows={5}
-              maxLength={10000}
+              rows={10}
+              aria-invalid={resultLength > GENERATION_PROMPT_LIMIT}
               value={result.prompt}
               onChange={(e) => setResult({ ...result, prompt: e.target.value })}
-              className="mt-1 w-full rounded-md border bg-bg p-2"
+              className="mt-1"
             />
           </label>
+          {resultLength > GENERATION_PROMPT_LIMIT && <p role="alert" className="text-xs text-danger">{promptLengthWarning(resultLength, GENERATION_PROMPT_LIMIT, zh)}</p>}
           {result.avoid && (
             <p className="text-xs text-muted-foreground">
               {zh ? "建议规避：" : "Avoid: "}
@@ -220,19 +214,9 @@ export function PromptOptimizer({
             </p>
           )}
           <p className="text-xs text-muted-foreground">{result.explanation}</p>
-          {result.assumptions.length > 0 && (
-            <div className="rounded-md border p-2 text-xs">
-              <p>{zh ? "请核对新增假设：" : "Review added assumptions:"}</p>
-              <ul className="list-disc pl-4">
-                {result.assumptions.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-            </div>
-          )}
           <div className="flex justify-end">
             <Button
-              disabled={!result.prompt.trim() || result.prompt.length > 10000}
+              disabled={!result.prompt.trim() || resultLength > GENERATION_PROMPT_LIMIT}
               onClick={() => {
                 onApply(result.prompt);
                 onClose();

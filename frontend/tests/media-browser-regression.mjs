@@ -654,6 +654,11 @@ try {
     await page.waitForFunction(el => el.value === "优化后的画面", await prompt.elementHandle());
     assert.equal(writes.at(-1).body.target_id, shot.id);
     assert.equal(writes.at(-1).body.media_type, "video");
+    const oversized = "景".repeat(40000) + "最后一帧";
+    await prompt.fill(oversized);
+    assert.equal(await prompt.inputValue(), oversized);
+    assert.ok(await row.getByRole("button", { name: "保存提示词" }).isDisabled());
+    assert.ok(await row.getByRole("button", { name: "生成视频", exact: true }).isDisabled());
     await prompt.fill("温岚沿雨夜街口前行，侧前方中景跟拍。");
     await row.getByRole("tab", { name: "图片提示词" }).click();
     assert.equal(await row.getByRole("textbox", { name: "图片提示词" }).inputValue(), "");
@@ -674,6 +679,106 @@ try {
     assert.equal(edits.at(-1).storyboard.motion_prompt, "温岚沿雨夜街口前行，侧前方中景跟拍。");
     await page.getByPlaceholder("温岚沿雨夜街口前行，侧前方中景跟拍。").waitFor();
     assert.ok(!writes.some(w => w.path.endsWith("/generate")));
+  });
+  await scenario("draft the scene brief, inspect source passages, and reconcile another editor before saving", async ({ page }) => {
+    const result = { brief: "", shots, outputs: [], clips: [], untracked_outputs: 0 };
+    const expected = "路口从黄昏过渡到暮蓝，冷光来自窗外，落在人物右侧。";
+    const citation = "她关窗时，日光只剩窗框末端的一线。";
+    let saves = 0;
+    await page.route("**/projects/p/scenes/s/visuals", async route => {
+      if (route.request().method() === "PUT") {
+        saves++;
+        const data = route.request().postDataJSON();
+        if (data.previous !== result.brief) return route.fulfill({ status: 409,
+          json: { error: { code: "VERSION_CONFLICT", message: "其他人已更新场景设定" } } });
+        result.brief = data.brief;
+      }
+      return route.fulfill({ json: result });
+    });
+    let finishRequest;
+    await page.route("**/projects/p/prompts/optimize", async route => {
+      const data = route.request().postDataJSON();
+      assert.equal(data.target_type, "scene");
+      assert.equal(data.target_id, scene.id);
+      assert.equal(data.prompt, "");
+      await new Promise(resolve => { finishRequest = resolve; });
+      return route.fulfill({ json: { prompt: expected, assumptions: ["暮蓝色作为本场的美术选择。"],
+        source_evidence: [{ kind: "novel", title: "窗边的告别", locator: "第一章 · 第 3 段", excerpt: citation }] } });
+    });
+    await page.goto(base + "/projects/p/storyboard");
+    await page.getByRole("button", { name: "场次操作" }).click();
+    await page.getByRole("menuitem", { name: "本场设定" }).click();
+    const dialog = page.getByRole("dialog", { name: "本场光线与环境" });
+    const draft = dialog.getByRole("textbox", { name: "本场光线与环境" });
+    const oversized = "光".repeat(4000) + "🌙最后一束光";
+    await draft.fill(oversized);
+    assert.equal(await draft.inputValue(), oversized);
+    await dialog.getByText("共 4006 字，最多 4000 字。请缩短 6 字后继续。").waitFor();
+    assert.ok(await dialog.getByRole("button", { name: "优化本场设定" }).isDisabled());
+    assert.ok(await dialog.getByRole("button", { name: "保存本场设定" }).isDisabled());
+    await draft.fill("");
+    const pending = page.waitForRequest("**/projects/p/prompts/optimize");
+    await dialog.getByRole("button", { name: "根据剧情起草" }).click();
+    await pending;
+    await draft.fill("记住窗户的位置。");
+    finishRequest();
+    const conflict = page.getByRole("dialog", { name: "草稿已更新" });
+    await conflict.getByRole("button", { name: "采用建议" }).click();
+    assert.equal(await draft.inputValue(), expected);
+    assert.equal(saves, 0);
+    await dialog.getByRole("button", { name: "本次创作依据" }).click();
+    const sources = page.getByRole("dialog", { name: "本次创作依据" });
+    await sources.getByText(citation).waitFor();
+    await sources.getByText("第一章 · 第 3 段").waitFor();
+    await sources.getByText("暮蓝色作为本场的美术选择。").waitFor();
+    await sources.getByRole("button", { name: "关闭" }).click();
+    await dialog.getByText("沿用此设定的镜头 · 2").click();
+    await dialog.getByText(shots[0].title).waitFor();
+    result.brief = "同事保存的环境设定。";
+    await dialog.getByRole("button", { name: "保存本场设定" }).click();
+    await dialog.getByText(result.brief).waitFor();
+    assert.equal(await draft.inputValue(), expected);
+    await dialog.getByRole("button", { name: "已核对最新版本" }).click();
+    await dialog.getByRole("button", { name: "保存本场设定" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(result.brief, expected);
+    assert.equal(saves, 2);
+  });
+  await scenario("the prompt writer follows the chosen clip duration, frame roles and long draft", async ({ page, writes }) => {
+    await page.route("**/projects/p/providers", route => route.fulfill({ json: [{
+      id: "vid", provider_name: "video-test", display_name: "Video", kind: "generation", enabled: true,
+      config: { modality: "video", is_default: true }, capabilities: { modalities: ["video"] },
+    }] }));
+    await page.route("**/providers/video-test/capabilities", route => route.fulfill({ json: {
+      modalities: ["video"], features: ["first_frame", "last_frame"], max_reference_images: 2,
+      param_schema: { duration: { enum: [5, 12] }, resolution: { enum: ["720P"] } },
+    } }));
+    await page.goto(base + "/tests/fixtures/generation-panel.html?shot=1&target=s1");
+    async function select(label, option) {
+      await page.getByRole("button", { name: new RegExp("^" + label + " ·") }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    }
+    const editor = page.getByRole("textbox", { name: "本次生成指令" });
+    const long = "月光落在窗台。".repeat(2200) + "最后一帧保留门廊的倒影。";
+    const oversized = "景".repeat(40000) + "🌙末帧";
+    await editor.fill(oversized);
+    await page.getByText("共 40003 字，最多 40000 字。请缩短 3 字后继续。").waitFor();
+    assert.ok(await page.getByRole("button", { name: "优化提示词", exact: true }).isDisabled());
+    await page.reload();
+    assert.equal(await editor.inputValue(), oversized);
+    await editor.fill(long);
+    await page.getByRole("button", { name: "本次调整" }).click();
+    await select("时长（秒）", "12");
+    await select("清晰度", "720P");
+    await select("首帧图片", "方案 3");
+    await select("尾帧图片", "方案 3");
+    await page.getByRole("button", { name: "优化提示词", exact: true }).click();
+    await page.getByRole("button", { name: "本次创作依据" }).waitFor();
+    const request = writes.find(w => w.path.endsWith("/prompts/optimize")).body;
+    assert.equal(request.prompt, long);
+    assert.equal(request.duration_seconds, 12);
+    assert.equal(request.resolution, "720P");
+    assert.deepEqual(request.references, [{ kind: "generation", id: "g1", role: "first_last_frame" }]);
   });
   await scenario("a legacy shared shot prompt remains explicit and editable", async ({ page }) => {
     const shot = { ...shots[0], prompt_override: "已确认的共用提示词" };
@@ -717,7 +822,12 @@ try {
       await page
         .getByRole("button", { name: "高级优化", exact: true })
         .click();
-      await page.getByLabel("原始想法").fill("一个人物站在窗边");
+      const oversized = "窗".repeat(40000) + "屋外落雪";
+      const original = page.getByLabel("原始想法");
+      await original.fill(oversized);
+      assert.equal(await original.inputValue(), oversized);
+      assert.ok(await page.getByRole("button", { name: "生成优化建议", exact: true }).isDisabled());
+      await original.fill("一个人物站在窗边");
       await page.getByRole("button", { name: "结合参考", exact: true }).click();
       assert.ok(
         await page
@@ -731,6 +841,12 @@ try {
         .getByRole("button", { name: "生成优化建议", exact: true })
         .click();
       await page.getByLabel("优化结果", { exact: true }).waitFor();
+      const edited = page.getByLabel("优化结果", { exact: true });
+      const result = await edited.inputValue();
+      await edited.fill(oversized);
+      assert.equal(await edited.inputValue(), oversized);
+      assert.ok(await page.getByRole("button", { name: "采用到生成指令", exact: true }).isDisabled());
+      await edited.fill(result);
       assert.equal(writes.length, 1);
       assert.deepEqual(writes[0].body.references, [
         { kind: "generation", id: "g1" },

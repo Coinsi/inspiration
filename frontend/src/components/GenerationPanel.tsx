@@ -15,6 +15,7 @@ import { ShotProductionReferences } from "@/components/ShotProductionReferences"
 import { useCanEditShots } from "@/components/ShotActions";
 import { PromptOptimizer } from "@/components/PromptOptimizer";
 import { ContextPromptAction } from "@/components/ContextPromptAction";
+import { GENERATION_PROMPT_LIMIT, promptCharacterCount, promptLengthWarning, type PromptDirection } from "@/lib/prompt-direction";
 import type { StoryScope } from "@/lib/story-scope";
 import { PromptLibrary } from "@/components/PromptLibrary";
 import { JobStatus } from "@/components/JobStatus";
@@ -398,8 +399,23 @@ function GenerationPanelContent({
     ...(gens ?? []).filter(g => g.output_type === "image" && g.output_blob_hash)
       .map(g => ({ value: g.id, label: labels.get(g.id)! })),
   ], [gens, labels, zh]);
+  const promptReferences: PromptDirection["references"] = [];
+  if (firstFrame) promptReferences.push({
+    kind: "generation", id: firstFrame, role: firstFrame === lastFrame ? "first_last_frame" : "first_frame",
+  });
+  if (explicitSource && explicitSource !== lastFrame) promptReferences.push({ kind: "generation", id: explicitSource, role: "reference" });
+  if (lastFrame && lastFrame !== firstFrame) promptReferences.push({ kind: "generation", id: lastFrame, role: "last_frame" });
+  const promptDirection: PromptDirection = {
+    references: promptReferences,
+    use_automatic_references: useRefs,
+    duration_seconds: type === "video" && controls.duration ? Number(controls.duration) : undefined,
+    aspect_ratio: !ratioFromFrame && controls.aspect_ratio ? String(controls.aspect_ratio) : undefined,
+    resolution: controls.resolution || controls.size ? String(controls.resolution || controls.size) : undefined,
+  };
   const needsModel = !modelAvailable || (!!caps && !caps.modalities.includes(type));
-  const submitDisabled = generate.isPending || (referenceBlocked && !needsModel) || (needsModel ? !providerConfigs : !caps);
+  const promptLength = promptCharacterCount(prompt);
+  const tooLong = promptLength > GENERATION_PROMPT_LIMIT;
+  const submitDisabled = generate.isPending || tooLong || (referenceBlocked && !needsModel) || (needsModel ? !providerConfigs : !caps);
   const useVersionPrompt = async (g: Generation) => {
     const original = g.input_refs?.original_prompt ?? g.prompt_snapshot;
     if (
@@ -413,7 +429,7 @@ function GenerationPanelContent({
       }))
     )
       return;
-    setPrompt(original.slice(0, 10000));
+    setPrompt(original);
     setSkills(g.input_refs?.skills ?? []);
     composerRef.current?.scrollIntoView({ block: "nearest" });
   };
@@ -437,6 +453,7 @@ function GenerationPanelContent({
           targetType={targetType}
           targetId={targetId}
           scope={scope}
+          direction={promptDirection}
           provider={provider}
           onClose={() => setOptimizing(false)}
           onApply={setPrompt}
@@ -607,7 +624,7 @@ function GenerationPanelContent({
                   {type === "video" ? (zh ? "视频提示词" : "Video prompt") : (zh ? "画面提示词" : "Image prompt")}
                 </span>
                 <ContextPromptAction projectId={projectId} targetType={targetType} targetId={targetId}
-                  mediaType={type === "video" ? "video" : "image"} scope={scope} value={prompt} onApply={setPrompt} disabled={!canProduce} />
+                  mediaType={type === "video" ? "video" : "image"} scope={scope} direction={promptDirection} value={prompt} onApply={setPrompt} disabled={!canProduce || tooLong} />
               </div>
               {contextLabel && <p className="break-words text-xs text-muted-foreground">{contextLabel}</p>}
               <Modal
@@ -622,11 +639,11 @@ function GenerationPanelContent({
                     const next = [prompt.trimEnd(), text]
                       .filter(Boolean)
                       .join("\n\n");
-                    if (next.length > 10000) {
+                    if (promptCharacterCount(next) > GENERATION_PROMPT_LIMIT) {
                       toast.push(
                         zh
-                          ? "追加后超过 10000 字，请先缩短当前指令。"
-                          : "Prompt exceeds 10000 characters.",
+                          ? `追加后超过 ${GENERATION_PROMPT_LIMIT} 字，请先缩短当前指令。`
+                          : `Prompt exceeds ${GENERATION_PROMPT_LIMIT} characters.`,
                         "error",
                       );
                       return;
@@ -673,8 +690,8 @@ function GenerationPanelContent({
                   ref={promptInput}
                   aria-label={zh ? "本次生成指令" : "Generation prompt"}
                   className="generation-prompt"
-                  rows={shot ? 3 : 5}
-                  maxLength={10000}
+                  rows={prompt.length > 600 ? 10 : shot ? 3 : 5}
+                  aria-invalid={tooLong}
                   placeholder={
                     composedPrompt.data?.final_prompt || (zh
                       ? "写下这次的要求，或直接生成提示词…"
@@ -700,11 +717,14 @@ function GenerationPanelContent({
                         ? "留空时使用当前设定"
                         : "Uses the current setup when empty"}
                 </span>
-                {shot && !prompt && composedPrompt.data?.final_prompt && composedPrompt.data.final_prompt.length <= 10000
+                {shot && !prompt && composedPrompt.data?.final_prompt
                   ? <button className="studio-link" onClick={() => setPrompt(composedPrompt.data.final_prompt)}>
                       {zh ? "编辑这段提示词" : "Edit this prompt"}</button>
-                  : <span>{prompt.length}/10000</span>}
+                  : <span>{promptLength}/{GENERATION_PROMPT_LIMIT}</span>}
               </div>
+              {tooLong && <p role="alert" className="text-xs text-danger">
+                {promptLengthWarning(promptLength, GENERATION_PROMPT_LIMIT, zh)}
+              </p>}
               {shot && !prompt && composedPrompt.isError && <p role="alert" className="text-xs text-danger">
                 {composedPrompt.error.message} <button className="underline" onClick={() => void composedPrompt.refetch()}>{zh ? "重试" : "Retry"}</button>
               </p>}

@@ -1,3 +1,4 @@
+import { GENERATION_PROMPT_LIMIT, promptCharacterCount, promptLengthWarning } from "@/lib/prompt-direction";
 import { generationModels } from "@/lib/model-selection";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -99,6 +100,8 @@ export function StoryboardShotProduction({ projectId, shot, providers, reference
   const field: PromptField = shared ? "prompt_override" : media === "video" ? "motion_prompt" : "still_prompt";
   const saved = shared ? shot.prompt_override! : String(shot.storyboard?.[field] ?? "");
   const value = drafts[field] ?? saved;
+  const length = promptCharacterCount(value);
+  const tooLong = length > GENERATION_PROMPT_LIMIT;
   const dirty = value !== saved;
   function change(value: string) {
     setDrafts(previous => {
@@ -109,7 +112,7 @@ export function StoryboardShotProduction({ projectId, shot, providers, reference
     });
   }
   async function submit(startProduction: boolean) {
-    if (busy) return;
+    if (busy || tooLong) return;
     setBusy(true);
     try {
       if (dirty) {
@@ -150,25 +153,26 @@ export function StoryboardShotProduction({ projectId, shot, providers, reference
         <Tabs value={media} onChange={key => { if (!busy && key !== media) { setMedia(key === "image" ? "image" : "video"); setModel(""); } }}
           label={zh ? "生成提示词类型" : "Prompt medium"}
           tabs={[{ key: "video", label: zh ? "视频提示词" : "Video prompt" }, { key: "image", label: zh ? "图片提示词" : "Image prompt" }]} />
-        {dirty && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void submit(false)}>
+        {dirty && <Button size="sm" variant="ghost" disabled={busy || tooLong} onClick={() => void submit(false)}>
           {busy ? zh ? "保存中…" : "Saving…" : zh ? "保存提示词" : "Save prompt"}
         </Button>}
       </div>
       {shared && <p className="text-xs text-muted-foreground">{zh ? "本镜头使用共用提示词，修改会同时用于图片和视频。" : "This shot uses a shared prompt for images and video."}</p>}
       <label htmlFor={inputId} className="sr-only">{media === "image" ? zh ? "图片提示词" : "Image prompt" : zh ? "视频提示词" : "Video prompt"}</label>
-      <Textarea id={inputId} rows={4} value={value} onChange={e => change(e.target.value)} disabled={busy}
+      <Textarea id={inputId} rows={value.length > 600 ? 10 : 4} aria-invalid={tooLong} value={value} onChange={e => change(e.target.value)} disabled={busy}
         placeholder={zh ? "根据本镜头和参考素材生成，也可以直接输入…" : "Draft from this shot and its references, or write your own…"} />
+      {tooLong && <p role="alert" className="text-xs text-danger">{promptLengthWarning(length, GENERATION_PROMPT_LIMIT, zh)}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <GenerationModelSelect models={models} value={model} onChange={setModel} defaultProvider={defaultProvider}
           disabled={busy || !providers} label={zh ? "本镜头生成模型" : "Model for this shot"}>
-          <Button size="sm" disabled={busy} onClick={() => void submit(true)}>
+          <Button size="sm" disabled={busy || tooLong} onClick={() => void submit(true)}>
             {media === "video" ? <Clapperboard size={15} /> : <Images size={15} />}
             {media === "video" ? zh ? "生成视频" : "Generate video" : zh ? "生成图片" : "Generate image"}
             <ArrowUpRight size={13} />
           </Button>
         </GenerationModelSelect>
         <ContextPromptAction key={media} projectId={projectId} targetType="shot" targetId={shot.id} mediaType={media}
-          value={value} onApply={change} disabled={busy} />
+          value={value} onApply={change} disabled={busy || tooLong} />
 
       </div>
       <div className="storyboard-references">

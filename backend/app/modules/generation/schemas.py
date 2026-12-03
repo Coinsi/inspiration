@@ -7,8 +7,6 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import JobStatus, RequestType
-
-
 from app.modules.skill.schemas import SkillUse
 
 
@@ -148,28 +146,46 @@ class GridSplitIn(BaseModel):
 class PromptImageReference(BaseModel):
     kind: Literal["generation", "asset_reference"]
     id: uuid.UUID
+    role: Literal["first_frame", "last_frame", "first_last_frame", "reference"] = "reference"
 
 
 class OptimizePromptIn(StorySourceScope):
     model_provider: str | None = Field(default=None, min_length=1, max_length=160)
-    prompt: str = Field(default="", max_length=10000)
-    target_type: Literal["asset", "shot"] | None = None
+    prompt: str = Field(default="", max_length=40000)
+    target_type: Literal["asset", "shot", "scene"] | None = None
     target_id: uuid.UUID | None = None
     mode: Literal["expand", "refine", "style", "reference", "model-adapt"] = "refine"
     media_type: Literal["image", "video"] = "image"
     style: str = Field(default="", max_length=1000)
     references: list[PromptImageReference] = Field(default_factory=list, max_length=4)
+    use_automatic_references: bool = True
+    duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    aspect_ratio: str | None = Field(default=None, max_length=64)
+    resolution: str | None = Field(default=None, max_length=64)
     target_provider: str | None = Field(default=None, min_length=1, max_length=64)
 
 
-class OptimizedPrompt(BaseModel):
-    prompt: str = Field(min_length=1, max_length=10000)
+class SourcePassage(BaseModel):
+    kind: Literal["screenplay", "novel"]
+    title: str
+    locator: str
+    excerpt: str
+
+
+class PromptDraft(BaseModel):
+    prompt: str = Field(min_length=1, max_length=40000)
     avoid: str = Field(default="", max_length=4000)
     explanation: str = Field(default="", max_length=4000)
     assumptions: list[Annotated[str, Field(max_length=1000)]] = Field(
         default_factory=list, max_length=20
     )
+
+
+class OptimizedPrompt(PromptDraft):
     reference_sources: list[dict] = Field(default_factory=list)
+    source_evidence: list[SourcePassage] = Field(default_factory=list)
+    source_notes: list[str] = Field(default_factory=list)
+    visual_notes: list[str] = Field(default_factory=list)
     optimizer_model: str = ""
     target_provider: str | None = None
 

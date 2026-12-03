@@ -986,7 +986,7 @@ function StoryboardContent() {
       </div>
       {scene && sceneTool === "removed" && <RemovedShotsDialog key={scene.id} scene={scene}
         projectId={projectId!} canEdit={canEdit} onClose={() => setSceneTool(null)} />}
-      {scene && sceneTool === "visuals" && <SceneVisuals key={scene.id} base={base} sceneId={scene.id}
+      {scene && sceneTool === "visuals" && <SceneVisuals key={scene.id} projectId={projectId!} sceneId={scene.id} sceneTitle={scene.title}
         canEdit={canEdit} onClose={() => setSceneTool(null)} />}
       {canEdit && scene && shots && sceneTool === "batch" && <ShotBatchControl key={scene.id} projectId={projectId!}
         sceneId={scene.id} shots={shots} onClose={() => setSceneTool(null)} />}

@@ -4,7 +4,7 @@ function readDraft(key: string, source?: string): string {
   try {
     const stored = JSON.parse(localStorage.getItem(key) ?? '""');
     const text = source === undefined ? stored : stored?.source === source ? stored.prompt : "";
-    return typeof text === "string" ? text.slice(0, 10000) : "";
+    return typeof text === "string" ? text : "";
   } catch {
     return "";
   }

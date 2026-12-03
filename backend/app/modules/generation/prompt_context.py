@@ -6,18 +6,25 @@ from sqlalchemy import and_, func, or_, select
 
 from app.core.errors import NotFound
 from app.kernel.graph import active_asset_shot_refs
+from app.models.generation import Generation
 from app.models.library import LibraryMedia, MediaUsage, MediaVersion
+from app.models.material import GeneratedMaterialState
 from app.models.narrative import Chapter, Novel, Scene, SceneElement, Script
 from app.models.shot import ShotAssetRef, ShotScriptSource
 from app.modules.generation import jobs, service
+from app.modules.narrative.scene_elements import roster
 from app.modules.shot import inputs
+from app.modules.shot import service as shot_service
 from app.modules.shot.breakdown import source_excerpt
 
 
 def _source_query(project_id, data):
     """Select metadata first. Loading a whole chapter for every match is expensive."""
     chapters = (
-        select(Chapter.id, Chapter.title, Novel.id.label("novel_id"), Novel.title.label("novel"))
+        select(
+            Chapter.id, Chapter.title, Chapter.ordinal,
+            Novel.id.label("novel_id"), Novel.title.label("novel"),
+        )
         .join(Novel, Novel.id == Chapter.novel_id)
         .where(Novel.project_id == project_id, Novel.deleted_at.is_(None))
         .subquery()
@@ -28,6 +35,7 @@ def _source_query(project_id, data):
             Script.title.label("script"),
             chapters.c.id.label("chapter_id"),
             chapters.c.title.label("chapter"),
+            chapters.c.ordinal.label("chapter_ordinal"),
             chapters.c.novel,
         )
         .select_from(Scene)
@@ -53,20 +61,25 @@ def _source_query(project_id, data):
     return query
 
 
+def source_row(db, project_id, data, scene_id):
+    row = db.execute(
+        _source_query(project_id, data).where(Scene.id == scene_id)
+    ).one_or_none()
+    if row is None:
+        raise NotFound("场次与当前来源不匹配，请重新选择场次")
+    return row
+
+
 def _scene_context(db, row, subject, *, include_direction=True, script_passage=None):
     scene = db.get(Scene, row.scene_id)
-    context = {"script": row.script, "scene": scene.title}
+    context = {"script": row.script, "scene": scene.title, "scene_id": str(scene.id)}
     if include_direction and scene.visual_brief:
-        context["visual_direction"] = scene.visual_brief[:2000]
+        context["visual_direction"] = scene.visual_brief
     passage = script_passage or source_excerpt(scene.body or scene.summary or "", subject, 1800)
     if passage:
         context["screenplay_excerpt"] = passage
     if row.chapter_id:
-        chapter = db.get(Chapter, row.chapter_id)
-        context.update(novel=row.novel, chapter=row.chapter or str(chapter.ordinal))
-        excerpt = source_excerpt(chapter.content or "", f"{subject}\n{passage}", 1200)
-        if excerpt:
-            context["novel_excerpt"] = excerpt
+        context.update(novel=row.novel, chapter=row.chapter or str(row.chapter_ordinal))
     return context
 
 
@@ -108,9 +121,7 @@ def scoped_asset(db, project_id, asset, data):
         if data.script_id:
             context["script"] = row.script
         if data.chapter_id:
-            chapter = db.get(Chapter, row.chapter_id)
-            context["chapter"] = row.chapter or str(chapter.ordinal)
-            context["novel_excerpt"] = source_excerpt(chapter.content or "", asset.name, 1000)
+            context["chapter"] = row.chapter or str(row.chapter_ordinal)
         return AssetSource(context, [])
 
     members = db.scalars(
@@ -121,13 +132,12 @@ def scoped_asset(db, project_id, asset, data):
             SceneElement.scene_id == row.scene_id,
         )
         .order_by(SceneElement.name, SceneElement.id)
-        .limit(8)
     ).all()
     appearances = [
         {
             "name": m.name,
-            "direction": (m.direction or m.prompt or "")[:1500],
-            "script_evidence": (m.evidence or "")[:500],
+            "direction": m.direction or m.prompt or "",
+            "script_evidence": m.evidence or "",
         }
         for m in members
     ]
@@ -141,23 +151,28 @@ def scoped_asset(db, project_id, asset, data):
     return AssetSource(context, [reference] if reference else [])
 
 
+def accepted_passages(db, shot_id, scene):
+    rows = db.execute(
+        select(ShotScriptSource.block_id, ShotScriptSource.accepted_text)
+        .where(
+            ShotScriptSource.shot_id == shot_id,
+            ShotScriptSource.scene_id == scene.id,
+            ShotScriptSource.accepted_text.is_not(None),
+        )
+        .order_by(ShotScriptSource.block_id)
+    ).all()
+    order = {block["id"]: i for i, block in enumerate(scene.script_blocks or [])}
+    rows.sort(key=lambda row: order.get(row.block_id, len(order)))
+    return [row.accepted_text for row in rows]
+
+
 def _shot_context(db, project_id, shot, data):
-    row = db.execute(_source_query(project_id, data).where(Scene.id == shot.scene_id)).one_or_none()
-    if row is None:
-        raise NotFound("镜头与当前来源不匹配，请重新选择场次")
+    row = source_row(db, project_id, data, shot.scene_id)
     # Use the production resolver: pinned versions, floating scene looks and visible aspects
     # must describe the same references that will actually be used for the shot.
     refs = inputs.resolved(db, shot)
     board = shot.storyboard or {}
-    passages = db.scalars(
-        select(ShotScriptSource.accepted_text)
-        .where(
-            ShotScriptSource.shot_id == shot.id,
-            ShotScriptSource.scene_id == shot.scene_id,
-        )
-        .order_by(ShotScriptSource.block_id)
-        .limit(12)
-    )
+    passages = accepted_passages(db, shot.id, db.get(Scene, shot.scene_id))
     subject = "\n".join(filter(None, [shot.title, shot.description, *(r["name"] for r in refs)]))
     passage = "\n".join(p[:1500] for p in passages if p)[:1800]
     media = db.execute(
@@ -171,53 +186,107 @@ def _shot_context(db, project_id, shot, data):
             LibraryMedia.deleted_at.is_(None),
         )
         .order_by(MediaUsage.created_at, MediaUsage.id)
-        .limit(12)
     )
+    selected = None
+    if shot.selected_generation_id:
+        selected = db.execute(
+            select(Generation.output_type, Generation.prompt_snapshot)
+            .outerjoin(
+                GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id
+            )
+            .where(
+                Generation.id == shot.selected_generation_id,
+                Generation.project_id == project_id,
+                Generation.target_type == "shot",
+                Generation.target_id == shot.id,
+                Generation.output_blob_hash.is_not(None),
+                GeneratedMaterialState.deleted_at.is_(None),
+            )
+        ).one_or_none()
+    source = _scene_context(
+        db, row, subject,
+        include_direction=board.get("inherit_scene", True),
+        script_passage=passage,
+    )
+    composed = shot_service.compose_prompt(db, project_id, shot.id, data.media_type, inputs=refs)
+    # The writer receives each resolved look and the scene brief as named, separate fields.
+    # Keep the remaining shot-specific portions (or the user's complete manual override).
+    shown = {shot.title, shot.description, source.get("visual_direction"), data.prompt}
+    shown.update(part for ref in refs for part in ref["parts"])
+    shot_prompt = ""
+    if composed.final_prompt != data.prompt:
+        shot_prompt = ", ".join(part for part in composed.parts if part not in shown)
+    selected_result = None
+    if selected:
+        selected_result = {"type": selected.output_type}
+        shown.add(composed.final_prompt)
+        if selected.prompt_snapshot and selected.prompt_snapshot not in shown:
+            selected_result["original_prompt"] = selected.prompt_snapshot
     return {
         "title": shot.title,
-        "description": (shot.description or "")[:2400],
-        "generation_prompt": service._final_prompt(
-            db, project_id, "shot", shot.id, None, data.media_type, inputs=refs
-        )[:6000],
+        "description": shot.description or "",
+        "generation_prompt": shot_prompt,
+        "selected_result": selected_result,
         "duration_sec": board.get("duration_sec") if data.media_type == "video" else None,
         "references": [
             {
                 "name": r["name"],
                 "role": r["role"],
-                "visible_details": "，".join(r["parts"])[:1000],
-                "evidence": (r["evidence"] or "")[:400],
+                "visible_details": "，".join(p for p in r["parts"] if p != r["name"]),
+                "evidence": r["evidence"] or "",
             }
-            for r in refs[:24]
+            for r in refs
         ],
         "linked_media_notes": [
             {
                 "name": m.name,
                 "type": m.media_type,
                 "purpose": m.purpose,
-                "note": (m.note or "")[:500],
+                "note": m.note or "",
             }
             for m in media
         ],
-        "source": _scene_context(
-            db,
-            row,
-            subject,
-            include_direction=board.get("inherit_scene", True),
-            script_passage=passage,
-        ),
+        "source": source,
     }
 
 
 def for_target(db, project_id, data):
+    if data.target_type == "scene":
+        row = source_row(db, project_id, data, data.target_id)
+        scene = db.get(Scene, row.scene_id)
+        members = roster(db, scene.id)
+        subjects = [m.name for m in members]
+        subject = "\n".join(filter(None, [scene.title, scene.summary, *subjects]))
+        return {
+            "title": scene.title,
+            "summary": scene.summary,
+            "elements": subjects,
+            "appearance_guidance": (
+                "本场人物和物件的造型用于约束环境的一致性。保留造型中已给出的气候和光照线索。"
+                "角色肖像和单镜动作只在影响本场环境时才需要提及。"
+            ),
+            "appearances": [
+                {
+                    "name": m.name,
+                    "kind": m.kind,
+                    "direction": m.direction or m.prompt or "",
+                    "basis": "已保存的本场造型" if m.direction else "剧本提取",
+                    "evidence": m.evidence or "",
+                }
+                for m in members if m.direction or m.prompt or m.evidence
+            ],
+            "source": _scene_context(db, row, subject),
+        }
     target = jobs.validate_target(db, project_id, data.target_type, data.target_id)
     if data.target_type == "shot":
         return _shot_context(db, project_id, target, data)
+    asset_prompt = service._final_prompt(db, project_id, "asset", target.id, None)
     context = {
         "name": target.name,
         "asset_type": target.type,
-        "generation_prompt": service._final_prompt(db, project_id, "asset", target.id, None)[:5000],
+        "generation_prompt": asset_prompt if asset_prompt not in {target.name, data.prompt} else "",
         "visible_traits": {
-            k: str(v)[:450]
+            k: str(v)
             for k, v in inputs.visual_traits(target.meta or {}, "").items()
             if k in inputs.ASPECTS and v
         },
