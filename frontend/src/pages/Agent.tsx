@@ -145,7 +145,6 @@ export function AgentWorkspace({
     [offset, setOffset] = useState(0);
   const [selectedSkills, setSelectedSkills] = useState<SkillUse[]>([]);
   const requestKey = useRef<string | null>(null);
-  const model = useTextModelSelection(creating && engine === "cloud_llm" ? projectId : undefined);
   const list = useQuery({
     queryKey: ["agent-runs", projectId, offset],
     queryFn: () => api.get<Run[]>(`${base}/runs?offset=${offset}`),
@@ -167,6 +166,7 @@ export function AgentWorkspace({
       ["succeeded", "canceled"].includes(query.state.data?.status ?? "") ? false : 1500,
   });
   const showComposer = !taskOnly && (creating || (embedded && !selected && list.isSuccess));
+  const model = useTextModelSelection(showComposer && engine === "cloud_llm" ? projectId : undefined);
   const assets = useQuery({
     enabled: showComposer,
     queryKey: ["agent-assets", projectId],
