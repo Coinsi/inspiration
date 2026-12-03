@@ -17,18 +17,22 @@ const time = (value: number) => {
   const seconds = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
+type MediaMetadata = { width: number; height: number; duration: number };
+
 export function MediaVideo({
   src,
   label,
   presentation = "native",
   poster,
   onDimensions,
+  onMetadata,
 }: {
   src: string;
   label: string;
   presentation?: "native" | "studio";
   poster?: string;
   onDimensions?: (width: number, height: number) => void;
+  onMetadata?: (media: MediaMetadata) => void;
 }) {
   return presentation === "studio" ? (
     <VideoContent
@@ -37,12 +41,16 @@ export function MediaVideo({
       label={label}
       poster={poster}
       onDimensions={onDimensions}
+      onMetadata={onMetadata}
     />
   ) : (
-    <NativeVideo key={src} src={src} label={label} poster={poster} />
+    <NativeVideo key={src} src={src} label={label} poster={poster} onMetadata={onMetadata} />
   );
 }
-function NativeVideo({ src, label, poster }: { src: string; label: string; poster?: string }) {
+function NativeVideo({ src, label, poster, onMetadata }: {
+  src: string; label: string; poster?: string;
+  onMetadata?: (media: MediaMetadata) => void;
+}) {
   const zh = useI18n().lang === "zh";
   const [failed, setFailed] = useState(false);
   if (failed)
@@ -60,6 +68,10 @@ function NativeVideo({ src, label, poster }: { src: string; label: string; poste
       poster={poster}
       playsInline
       preload={poster ? "none" : "metadata"}
+      onLoadedMetadata={e => {
+        const v = e.currentTarget;
+        onMetadata?.({ width: v.videoWidth, height: v.videoHeight, duration: v.duration });
+      }}
       onError={() => setFailed(true)}
       className="h-full w-full bg-elevated object-contain"
     />
@@ -70,11 +82,13 @@ function VideoContent({
   label,
   poster,
   onDimensions,
+  onMetadata,
 }: {
   src: string;
   label: string;
   poster?: string;
   onDimensions?: (width: number, height: number) => void;
+  onMetadata?: (media: MediaMetadata) => void;
 }) {
   const zh = useI18n().lang === "zh";
   const video = useRef<HTMLVideoElement>(null),
@@ -156,7 +170,9 @@ function VideoContent({
               playsInline
               muted={muted}
               onLoadedMetadata={(e) => {
-                setDuration(e.currentTarget.duration);
+                const v = e.currentTarget;
+                setDuration(v.duration);
+                onMetadata?.({ width: v.videoWidth, height: v.videoHeight, duration: v.duration });
                 onDimensions?.(
                   e.currentTarget.videoWidth,
                   e.currentTarget.videoHeight,

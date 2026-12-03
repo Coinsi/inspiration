@@ -16,6 +16,7 @@ function aspectRatio(width: number, height: number) {
 
 export function ClipDetails({ project, clip, scene, zh }: { project: string; clip: Item; scene?: Scene; zh: boolean }) {
   const [activeRef, setActiveRef] = useState<number | null>(null);
+  const [media, setMedia] = useState<{ width: number; height: number; duration: number }>();
   const referenceSection = useRef<HTMLElement>(null);
   const id = clip.key.slice("output:".length);
   const detail = useQuery({
@@ -32,11 +33,13 @@ export function ClipDetails({ project, clip, scene, zh }: { project: string; cli
     return { ...ref, names, role, label: names?.length ? [...new Set(names)].join(" / ") : role };
   });
   const ref = activeRef == null ? undefined : refs[activeRef];
-  const duration = clip.duration_ms ?? inputs?.actual_media?.duration_ms;
+  const width = clip.width || media?.width, height = clip.height || media?.height;
+  const duration = clip.duration_ms || inputs?.actual_media?.duration_ms ||
+    (media && Number.isFinite(media.duration) ? media.duration * 1000 : null);
   const facts = [
     [zh ? "成片时长" : "Clip duration", duration ? Number((duration / 1000).toFixed(2)) + " s" : null],
-    [zh ? "画面比例" : "Aspect ratio", clip.width && clip.height ? aspectRatio(clip.width, clip.height) : inputs?.provider_params?.aspect_ratio],
-    [zh ? "分辨率" : "Resolution", clip.width && clip.height ? clip.width + " × " + clip.height : inputs?.provider_params?.resolution],
+    [zh ? "画面比例" : "Aspect ratio", width && height ? aspectRatio(width, height) : inputs?.provider_params?.aspect_ratio],
+    [zh ? "分辨率" : "Resolution", width && height ? width + " × " + height : inputs?.provider_params?.resolution],
     [zh ? "生成模型" : "Model", inputs?.routing?.model_name || g?.model],
   ].filter(([, value]) => value);
   const prompt = g?.prompt_snapshot;
@@ -46,7 +49,7 @@ export function ClipDetails({ project, clip, scene, zh }: { project: string; cli
   const parts = prompt && names.length ? prompt.split(new RegExp("(" + names.map(escape).join("|") + ")", "g")) : [prompt];
   return <div className="space-y-4">
     <div className="h-[min(43dvh,380px)] overflow-hidden rounded-lg">
-      <MediaVideo src={blobUrl(project, clip.blob!, "playback")} label={clip.name} />
+      <MediaVideo src={blobUrl(project, clip.blob!, "playback")} label={clip.name} onMetadata={setMedia} />
     </div>
     {scene && <p className="text-sm text-muted-foreground">{scene.title} · {zh ? "本场共 " + scene.shots.length + " 个镜头" : scene.shots.length + " shots in scene"}</p>}
     {facts.length > 0 && <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">{facts.map(([label, value]) =>
