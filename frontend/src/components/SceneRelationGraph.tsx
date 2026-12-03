@@ -23,13 +23,17 @@ type Tile = Node<TileData, "relation">;
 const groupWidth = 608, gap = 36, tileWidth = 199, tileHeight = 82, step = 101, top = 78;
 
 function RelationTile({ data }: NodeProps<Tile>) {
+  const [aspect, setAspect] = useState(1);
   if (data.kind === "group") return <header className="relation-heading"><small>{data.subtitle}</small><h2>{data.title}</h2></header>;
   const source = data.kind === "asset";
   const Icon = source ? (data.character ? UserRound : ImageIcon) : Clapperboard;
   return <>
     {!source && <Handle position={Position.Left} type="target" isConnectable={false} />}
     <button className="relation-tile nodrag nopan" data-source={source} aria-pressed={!!data.active} title={data.title + " · " + data.subtitle} onClick={data.action}>
-      <span className="relation-thumb">{data.image ? <MediaImage src={data.image} alt="" deferUntilVisible /> : <Icon size={21} />}
+      <span className="relation-thumb" data-image={!!data.image} style={source && data.image ? {
+        width: Math.min(82, 70 * aspect), height: Math.min(70, 82 / aspect), flexBasis: "auto", alignSelf: "center",
+      } : undefined}>{data.image ? <MediaImage src={data.image} alt="" className="bg-transparent" deferUntilVisible
+        onDimensions={source ? (w, h) => { if (w && h) setAspect(w / h); } : undefined} /> : <Icon size={21} />}
         {data.video && <Play className="relation-play" size={14} />}</span>
       <span className="relation-label"><strong>{data.title}</strong><small>{data.subtitle}</small></span>
     </button>
@@ -105,12 +109,12 @@ export function SceneRelationGraph({ scenes, project, zh, selection, focus, onSh
           kind: "shot", title: shot.title || (zh ? "未命名镜头" : "Untitled shot"),
           subtitle: (zh ? "镜头 " : "Shot ") + String(shot.ordinal).padStart(2, "0") + (Number(shot.seconds) > 0 ? " · " + shot.seconds + "s" : ""),
           image: output?.image ? blobUrl(project, output.image, "thumbnail") : undefined, video: output?.kind === "video",
-          active: activeShots.has(shot.id) || (selection?.kind === "shot" && selection.id === shot.id), action: () => onShot(scene, shot),
+          active: activeShots.has(shot.id) || (selection?.kind === "shot" && selection.id === shot.id), action: () => { onShot(scene, shot); if (output?.kind === "video") onPreview(output); },
         } });
       }
     }
     return { nodes, edges, anchors };
-  }, [scenes, project, zh, selection, onItem, onShot]);
+  }, [scenes, project, zh, selection, onItem, onShot, onPreview]);
 
   const point = focus && (anchors.get(focus.shotId || (focus.itemKey && focus.sceneId + "/" + focus.itemKey) || focus.sceneId));
   const px = point?.x, py = point?.y;

@@ -5,7 +5,7 @@ import { ArrowUpRight, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clap
 import { api, blobUrl, type Script } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MediaImage } from "@/components/MediaImage";
-import { MediaVideo } from "@/components/MediaVideo";
+import { ClipDetails } from "@/components/ClipDetails";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { SearchField } from "@/components/ui/search-field";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -18,7 +18,7 @@ import "./script-overview.css";
 export type Item = {
   uses?: { shot_id: string; look: string; image: string | null; version: number | null; version_id: string | null }[];
   key: string; name: string; kind: string; image: string | null; shot_ids: string[];
-  duration_ms?: number; blob?: string; output?: boolean; selected?: boolean;
+  duration_ms?: number; width?: number; height?: number; blob?: string; output?: boolean; selected?: boolean;
 };
 export type Shot = {
   id: string; ordinal: number; title: string | null; description: string;
@@ -45,7 +45,7 @@ function estimate(shots: Shot[], zh: boolean) {
 function Thumb({ project, item }: { project: string; item?: Item }) {
   const Icon = item?.kind === "character" ? UserRound : item?.kind === "video" ? Film : item ? ImageIcon : Clapperboard;
   return <>
-    {item?.image ? <MediaImage src={blobUrl(project, item.image, "thumbnail")} alt="" deferUntilVisible /> : <Icon className="overview-placeholder" aria-hidden />}
+    {item?.image ? <MediaImage src={blobUrl(project, item.image, "thumbnail")} alt="" className="bg-transparent" deferUntilVisible /> : <Icon className="overview-placeholder" aria-hidden />}
     {item?.kind === "video" && <span className="overview-video"><Play size={11} fill="currentColor" />{item.duration_ms ? clock(item.duration_ms) : null}</span>}
   </>;
 }
@@ -201,7 +201,7 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
                 {scene.items.map(item => <button key={item.key} title={item.name} className="overview-item"
                   aria-pressed={selection?.kind === "item" ? selection.id === item.key : !!selection && item.shot_ids.includes(selection.id)}
                   onClick={() => chooseItem(scene, item)}>
-                  <span className="overview-thumb"><Thumb project={project} item={item} />{item.selected && <span className="overview-chosen" title={zh ? "已选画面" : "Selected output"}><Check size={11} /></span>}</span><span>{item.name}</span>
+                  <span className="overview-thumb" data-image={!!item.image}><Thumb project={project} item={item} />{item.selected && <span className="overview-chosen" title={zh ? "已选画面" : "Selected output"}><Check size={11} /></span>}</span><span>{item.name}</span>
                 </button>)}
                 {!scene.items.length && <p className="overview-note">{zh ? "暂无关联素材" : "No linked materials"}</p>}
               </div>}
@@ -232,7 +232,7 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
                 const frame = graph.byScene.get(scene.id)?.get(shot.selected_key || "");
                 const selected = selection?.kind === "shot" ? selection.id === shot.id : !!hits?.has(shot.id);
                 return <article id={"shot-" + shot.id} key={shot.id} data-linked={selected} className="overview-shot">
-                  <button className="overview-shot-select" onClick={() => chooseShot(scene, shot)} aria-pressed={selected}>
+                  <button className="overview-shot-select" onClick={() => { chooseShot(scene, shot); if (frame?.kind === "video") setPreview(frame); }} aria-pressed={selected}>
                     <span className="overview-frame"><Thumb project={project} item={frame} /></span>
                     <strong><small>{String(shot.ordinal).padStart(2, "0")}</small>{shot.title || (zh ? "未命名镜头" : "Untitled shot")}</strong>
                     {shot.description && <span className="overview-description">{shot.description}</span>}
@@ -249,8 +249,9 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
       </div>
     </div>
     {preview?.blob && <Modal open title={preview.name} onClose={() => setPreview(null)} width={900}>
-      <div className="overview-player">{preview.kind === "video" ? <MediaVideo label={preview.name} src={blobUrl(project, preview.blob, "playback")} /> :
-        <MediaImage alt={preview.name} className="[&_img]:object-contain" src={blobUrl(project, preview.blob, "display")} />}</div>
+      {preview.kind === "video" ? <ClipDetails key={preview.key} project={project} clip={preview}
+        scene={scenes.find(s => s.items.some(i => i.key === preview.key))} zh={zh} /> :
+        <div className="overview-player"><MediaImage alt={preview.name} className="bg-transparent [&_img]:object-contain" src={blobUrl(project, preview.blob, "display")} /></div>}
     </Modal>}
   </>;
 }

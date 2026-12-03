@@ -1,0 +1,94 @@
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Film, Image as ImageIcon, Music } from "lucide-react";
+import { api, blobUrl, type Generation } from "@/lib/api";
+import type { Item, Scene } from "@/pages/ScriptOverview";
+import { MediaImage } from "./MediaImage";
+import { MediaVideo } from "./MediaVideo";
+import { Button } from "./ui/button";
+
+function aspectRatio(width: number, height: number) {
+  let a = width, b = height;
+  while (b) [a, b] = [b, a % b];
+  return (width / a) + ":" + (height / a);
+}
+
+export function ClipDetails({ project, clip, scene, zh }: { project: string; clip: Item; scene?: Scene; zh: boolean }) {
+  const [activeRef, setActiveRef] = useState<number | null>(null);
+  const referenceSection = useRef<HTMLElement>(null);
+  const id = clip.key.slice("output:".length);
+  const detail = useQuery({
+    queryKey: ["generation", project, id],
+    queryFn: () => api.get<Generation>("/projects/" + project + "/generations/" + id),
+  });
+  const shot = scene?.shots.find(s => clip.shot_ids.includes(s.id));
+  const current = scene?.items.filter(i => !i.output && shot && i.shot_ids.includes(shot.id)) ?? [];
+  const g = detail.data, inputs = g?.input_refs;
+  const refs = (inputs?.references ?? []).map(ref => {
+    const names = inputs?.shot_dependencies?.filter(d => d.reference_hashes?.includes(ref.blob_hash)).map(d => d.name);
+    const role = ref.role === "first_frame" ? (zh ? "首帧" : "First frame") : ref.role === "last_frame" ? (zh ? "尾帧" : "Last frame") :
+      ref.kind === "video" ? (zh ? "参考视频" : "Reference video") : ref.kind === "audio" ? (zh ? "参考音频" : "Reference audio") : (zh ? "参考图" : "Reference image");
+    return { ...ref, names, role, label: names?.length ? [...new Set(names)].join(" / ") : role };
+  });
+  const ref = activeRef == null ? undefined : refs[activeRef];
+  const duration = clip.duration_ms ?? inputs?.actual_media?.duration_ms;
+  const facts = [
+    [zh ? "成片时长" : "Clip duration", duration ? Number((duration / 1000).toFixed(2)) + " s" : null],
+    [zh ? "画面比例" : "Aspect ratio", clip.width && clip.height ? aspectRatio(clip.width, clip.height) : inputs?.provider_params?.aspect_ratio],
+    [zh ? "分辨率" : "Resolution", clip.width && clip.height ? clip.width + " × " + clip.height : inputs?.provider_params?.resolution],
+    [zh ? "生成模型" : "Model", inputs?.routing?.model_name || g?.model],
+  ].filter(([, value]) => value);
+  const prompt = g?.prompt_snapshot;
+  // Match only names recorded against a reference in this generation.
+  const names = [...new Set(refs.flatMap(r => r.names ?? []).filter(Boolean))].sort((a, b) => b.length - a.length);
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = prompt && names.length ? prompt.split(new RegExp("(" + names.map(escape).join("|") + ")", "g")) : [prompt];
+  return <div className="space-y-4">
+    <div className="h-[min(43dvh,380px)] overflow-hidden rounded-lg">
+      <MediaVideo src={blobUrl(project, clip.blob!, "playback")} label={clip.name} />
+    </div>
+    {scene && <p className="text-sm text-muted-foreground">{scene.title} · {zh ? "本场共 " + scene.shots.length + " 个镜头" : scene.shots.length + " shots in scene"}</p>}
+    {facts.length > 0 && <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">{facts.map(([label, value]) =>
+      <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd>{value}</dd></div>)}</dl>}
+    {detail.isPending ? <p role="status">{zh ? "正在读取生成记录…" : "Loading generation record…"}</p> :
+      detail.isError ? <div role="alert">{zh ? "生成记录读取失败。" : "Could not load generation record."}
+        <Button size="sm" variant="outline" onClick={() => detail.refetch()}>{zh ? "重新加载" : "Retry"}</Button></div> :
+      <>
+        <section ref={referenceSection}><h3 className="mb-2 font-medium">{zh ? "生成时的参考素材" : "Generation references"}</h3>
+          {refs.length ? <div className="flex gap-2 overflow-x-auto pb-1">{refs.map((r, i) =>
+            <button key={i} type="button" aria-expanded={activeRef === i} title={r.label + " · " + r.role}
+              onClick={() => setActiveRef(activeRef === i ? null : i)} className="w-20 shrink-0 rounded-md text-start text-xs aria-expanded:outline aria-expanded:outline-1">
+              <span className="relative grid h-14 place-items-center overflow-hidden rounded-md border">
+                {r.kind === "audio" ? <Music size={19} /> : r.kind === "video" ? <Film size={19} /> :
+                  <MediaImage src={blobUrl(project, r.blob_hash, "thumbnail")} alt="" className="bg-transparent [&_img]:object-contain" />}
+                <span className="absolute left-0.5 top-0.5 rounded bg-black/70 px-1 text-white">{i + 1}</span>
+              </span><span className="block truncate">{r.label}</span></button>)}</div> :
+            <p className="text-sm text-muted-foreground">{inputs?.references ? (zh ? "此次没有使用参考素材。" : "No references were used.") :
+              (zh ? "这条记录未保存参考素材信息。" : "Reference information was not recorded.")}</p>}
+          {ref && <div className="mt-2" role="region" aria-label={ref.label}>
+            <p className="mb-1 text-xs text-muted-foreground">{(activeRef ?? 0) + 1} · {ref.label}{ref.role !== ref.label && " · " + ref.role}</p>
+            {ref.kind === "audio" ? <audio controls src={blobUrl(project, ref.blob_hash)} /> :
+              ref.kind === "video" ? <div className="h-56"><MediaVideo label={ref.label} src={blobUrl(project, ref.blob_hash, "playback")} /></div> :
+              <MediaImage alt={ref.label} src={blobUrl(project, ref.blob_hash, "display")} className="h-56 bg-transparent [&_img]:object-contain" />}
+          </div>}
+        </section>
+        <section><h3 className="mb-2 font-medium">{zh ? "生成时的提示词" : "Generation prompt"}</h3>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{prompt ? parts.map((part, i) => {
+            const index = refs.findIndex(r => r.names?.includes(part!));
+            return index < 0 ? part : <button key={i} className="font-medium underline underline-offset-2"
+              onClick={() => { setActiveRef(index); referenceSection.current?.scrollIntoView({ block: "nearest" }); }}>{part}</button>;
+          }) : zh ? "这条视频没有保存生成提示词。" : "No generation prompt was recorded."}</p>
+        </section>
+      </>}
+    {shot && <section className="border-t pt-3"><div className="flex items-center justify-between gap-2">
+      <h3 className="font-medium">{zh ? "镜头当前关联素材" : "Current shot materials"}</h3>
+      <Link className="text-sm underline" to={"/projects/" + project + "/shots?shot=" + shot.id + "&tab=refs&return=" + encodeURIComponent(location.pathname + location.search)}>{zh ? "查看引用" : "View links"}</Link>
+    </div><div className="mt-2 flex flex-wrap gap-3">{current.length ? current.map(i => {
+      const use = i.uses?.find(u => u.shot_id === shot.id);
+      const image = use ? use.image : i.image;
+      return <span key={i.key} className="inline-flex items-center gap-1.5 text-sm">{image ?
+        <MediaImage src={blobUrl(project, image, "thumbnail")} alt="" className="h-8 w-9 bg-transparent [&_img]:object-contain" /> : <ImageIcon size={15} />}{i.name}</span>;
+    }) : <span className="text-sm text-muted-foreground">{zh ? "尚未关联素材" : "No linked materials"}</span>}</div></section>}
+  </div>;
+}

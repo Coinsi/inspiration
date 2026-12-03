@@ -47,10 +47,10 @@ function Artwork({ asset, tools, thumbnail }: ResultProps & { thumbnail?: boolea
   const hashes = previewHashes(asset, tools.inScene).slice(0, 2);
   const Missing = asset.type === "character" ? UserRound : Image;
   return (
-    <div className={`flex overflow-hidden bg-elevated ${thumbnail ? "h-11 w-16 shrink-0 rounded-md" : asset.type === "character" ? "aspect-[3/2]" : "aspect-video"}`}>
+    <div className={`flex overflow-hidden ${hashes.length ? "" : "bg-elevated"} ${thumbnail ? "h-11 w-16 shrink-0 rounded-md" : asset.type === "character" ? "aspect-[3/2]" : "aspect-video"}`}>
       {hashes.length ? hashes.map(hash => (
         <MediaImage key={hash} src={blobUrl(tools.projectId, hash, "thumbnail")} alt=""
-          className={`min-w-0 flex-1 ${asset.type === "character" ? "[&_img]:object-contain" : ""} ${thumbnail ? "[&_span]:sr-only" : ""}`} />
+          className={`min-w-0 flex-1 bg-transparent ${asset.type === "character" ? "[&_img]:object-contain" : ""} ${thumbnail ? "[&_span]:sr-only" : ""}`} />
       )) : <Missing size={20} strokeWidth={1.5} className="m-auto text-muted-foreground" aria-hidden />}
     </div>
   );

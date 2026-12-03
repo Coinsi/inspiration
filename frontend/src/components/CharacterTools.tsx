@@ -74,8 +74,8 @@ export function CharacterTools({
     generate.reset();
   };
   const labels = zh
-    ? { view: "角色视角", expression: "角色表情", sheet: "三视图" }
-    : { view: "View", expression: "Expression", sheet: "Three-view sheet" };
+    ? { view: "角色视角", expression: "角色表情", sheet: "角色设定图" }
+    : { view: "View", expression: "Expression", sheet: "Character sheet" };
   return (
     <Modal
       open
@@ -108,8 +108,8 @@ export function CharacterTools({
           )}
           <p className="text-xs leading-relaxed text-muted-foreground">
             {zh
-              ? "三视图左侧是头肩特写，右侧依次是正面、侧面和背面全身。结果保存为新版本，背面细节由模型推演，请核对后采用。"
-              : "The sheet shows a head-and-shoulders portrait on the left and front, side and back full-body views on the right. Review inferred details before adopting the new version."}
+              ? "设定图含五个视图：头肩特写，以及正面、左侧面、右侧面和背面全身。结果保存为新版本，背面细节由模型推演，请核对后采用。"
+              : "The sheet shows a head-and-shoulders portrait on the left and front, left profile, right profile and back full-body views on the right. Review inferred details before adopting the new version."}
           </p>
         </div>
         <div className="min-w-0 space-y-4">

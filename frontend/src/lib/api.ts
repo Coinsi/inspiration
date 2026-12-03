@@ -533,9 +533,14 @@ export interface GenJob {
   } | null;
 }
 export interface Generation {
+  model?: string | null;
   earlier_script?: boolean;
   thumbnail_hash?: string | null;
   input_refs?: {
+    references?: { blob_hash: string; role: string; kind?: "image" | "video" | "audio" }[];
+    shot_dependencies?: { name: string; reference_hashes?: string[] }[];
+    routing?: { model_name?: string };
+    provider_params?: { aspect_ratio?: string; resolution?: string; duration?: number };
     engineering_change_id?: string;
     options?: { timeline_revision?: number; height?: number; aspect_ratio?: string; mute?: boolean; subtitle_mode?: string };
     engineering_work_id?: string;

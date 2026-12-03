@@ -5,7 +5,7 @@ from app.modules.generation import jobs, schemas, service
 from app.modules.generation.asset_sheets import CHARACTER
 
 # Keys are persisted in job history. Changing instructions requires a version bump.
-VERSION = 3
+VERSION = 4
 PRESETS = {
     "view": {
         "front": ("正面", "Front", "正面平视，面部正对镜头。"),
@@ -36,8 +36,8 @@ PRESETS = {
     },
     "sheet": {
         "three_view": (
-            "正侧背三视图",
-            "Three-view sheet",
+            "五视图角色设定图",
+            "Five-view character sheet",
             CHARACTER + "\n采用 3:2 横幅构图。",
         ),
     },
@@ -73,7 +73,7 @@ def prepare(db, ctx, gen_id, data):
     instruction = {
         "view": "只调整观察视角。保持参考角色的表情、服装、发型、画风和取景范围。",
         "expression": "只调整面部表情。保持参考角色的视角、姿势、服装、发型、画风、构图和背景。",
-        "sheet": "绘制角色正侧背三视图参考板。参考图未展示的背面和服装细节需作合理推演，不改变已知设计。",
+        "sheet": "绘制白底五视图角色设定图。参考图未展示的背面和服装细节需作合理推演，不改变已知设计。",
     }[data.mode]
     prompt = (
         "以随附图片中唯一的主要角色为身份参考，保持脸型、五官、年龄特征、肤色、发色、服装及配饰的识别特征。"

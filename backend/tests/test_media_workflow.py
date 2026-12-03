@@ -1069,7 +1069,7 @@ def test_default_asset_sheets_use_their_own_brief_and_deliver_a_standard_canvas(
     client, sessions, ids = studio
     base = f"/api/v1/projects/{ids['project']}"
     for kind, phrase in [
-        ("character", "同一角色白底三视图"),
+        ("character", "同一角色白底五视图"),
         ("prop", "单件道具"),
         ("location", "单幅无人场景"),
     ]:
@@ -1084,7 +1084,7 @@ def test_default_asset_sheets_use_their_own_brief_and_deliver_a_standard_canvas(
         assert phrase in snap["prompt"] and body["prompt_override"] in snap["prompt"]
         if kind == "character":
             assert "左侧" in snap["prompt"] and "正面头肩特写" in snap["prompt"]
-            assert "正面、严格侧面、背面三个全身视图" in snap["prompt"]
+            assert "正面、左侧面、右侧面、背面四个全身视图" in snap["prompt"]
         result = client.get(f"{base}/generations?target_type=asset&target_id={asset['id']}").json()[0]
         assert result["input_refs"]["actual_media"] == {"width": 1536, "height": 1024}
         with sessions() as db, Image.open(io.BytesIO(cas.read_bytes(db.get(Blob, result["output_blob_hash"])))) as image:

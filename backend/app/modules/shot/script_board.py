@@ -210,6 +210,8 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
                 Generation.output_blob_hash,
                 Generation.thumbnail_hash,
                 Blob.duration_ms,
+                Blob.width,
+                Blob.height,
             )
             .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
             .where(
@@ -232,6 +234,8 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
                 shot=shot.id,
                 blob=row.output_blob_hash,
                 duration_ms=row.duration_ms,
+                width=row.width,
+                height=row.height,
                 output=True,
                 selected=row.id == shot.selected_generation_id,
             )

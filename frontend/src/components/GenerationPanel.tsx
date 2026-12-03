@@ -120,7 +120,7 @@ function GenerationPanelContent({
   const zh = lang === "zh";
   const [type, setType] = useState<string>(initialMediaType);
   const sheetLabel = type === "image" && targetType === "asset" ? ({
-    character: zh ? "白底角色三视图" : "White-background character turnaround",
+    character: zh ? "白底五视图角色设定图" : "Five-view character sheet",
     prop: zh ? "白底道具设定图" : "Isolated prop sheet",
     location: zh ? "无人场景设定图" : "Unpopulated environment study",
   } as Record<string, string>)[asset?.type ?? ""] : undefined;

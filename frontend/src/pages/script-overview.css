@@ -30,6 +30,7 @@
 .overview-item[aria-pressed=true], .overview-shot[data-linked=true] { outline: 2px solid hsl(var(--fg)); outline-offset: -2px; }
 .overview-thumb, .overview-frame { position: relative; display: grid; place-items: center; background: hsl(var(--elevated)); overflow: hidden; }
 .overview-thumb { aspect-ratio: 1; border-radius: 6px; margin-bottom: 4px; }
+.overview-thumb[data-image=true], .relation-thumb[data-image=true] { background: transparent; }
 .overview-thumb img { object-fit: contain; }
 .overview-items.is-list { gap: 1px; }
 .overview-items.is-list .overview-item { display: flex; align-items: center; gap: 8px; }
