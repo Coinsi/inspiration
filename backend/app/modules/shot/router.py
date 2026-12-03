@@ -13,6 +13,13 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["shot"])
 EDIT = require_action("shot.edit")
 
 
+@router.get("/scripts/{script_id}/storyboard-overview")
+def script_overview(script_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
+    from app.modules.shot.script_board import overview
+
+    return overview(db, ctx.project.id, script_id)
+
+
 @router.get("/scenes/{scene_id}/shots", response_model=list[schemas.StoryboardShot])
 def list_shots(scene_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
     return service.storyboard_shots(db, ctx.project.id, scene_id)

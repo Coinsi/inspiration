@@ -209,6 +209,7 @@ const DICT: Record<Lang, Record<string, string>> = {
     "shots.allChapters": "全部章节",
     "shots.clearFilter": "清除筛选",
     "nav.storyboard": "分镜",
+    "nav.scriptOverview": "剧本总览",
     "sb.title": "分镜工作台",
     "sb.subtitle": "按场景设计镜头分镜序列(景别 / 机位 / 运镜 / 时长…)",
     "sb.scenes": "场次目录",
@@ -690,6 +691,7 @@ const DICT: Record<Lang, Record<string, string>> = {
     "shots.allChapters": "All chapters",
     "shots.clearFilter": "Clear",
     "nav.storyboard": "Storyboard",
+    "nav.scriptOverview": "Script overview",
     "sb.title": "Storyboard",
     "sb.subtitle":
       "Design the shot sequence per scene (size / angle / move / duration…)",

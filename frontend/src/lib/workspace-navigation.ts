@@ -145,6 +145,12 @@ export const WORKSPACE_GROUPS = [
         keywords: "画布 自由 节点 流程 canvas workflow",
       },
       {
+        to: "script-overview",
+        label: "nav.scriptOverview",
+        icon: BookOpen,
+        keywords: "剧本总览 场次 引用 素材 虚拟文件夹 镜头 script overview folders",
+      },
+      {
         to: "director",
         label: "nav.director",
         icon: Camera,

@@ -44,6 +44,7 @@ const Settings = lazy(() => import("@/pages/Settings"));
 const Shots = lazy(() => import("@/pages/Shots"));
 const StoryBible = lazy(() => import("@/pages/StoryBible"));
 const Storyboard = lazy(() => import("@/pages/Storyboard"));
+const ScriptOverview = lazy(() => import("@/pages/ScriptOverview"));
 const Trash = lazy(() => import("@/pages/Trash"));
 const Workbench = lazy(() => import("@/pages/Workbench"));
 const Tasks = lazy(() => import("@/pages/Tasks"));
@@ -120,6 +121,7 @@ export default function App() {
             <Route path="assets/:assetId" element={<AssetDetail />} />
             <Route path="shots" element={<Shots />} />
             <Route path="storyboard" element={<Storyboard />} />
+            <Route path="script-overview" element={<ScriptOverview />} />
             <Route path="prompts" element={<Prompts />} />
             <Route path="skills" element={<Skills />} />
             <Route path="director" element={<Director />} />

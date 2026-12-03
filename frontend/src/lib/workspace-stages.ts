@@ -20,7 +20,7 @@ export const WORKSPACE_STAGES = [
     id: "shots",
     zh: "镜头",
     en: "Shots",
-    routes: ["storyboard", "director"],
+    routes: ["storyboard", "script-overview", "director"],
   },
   { id: "canvas", zh: "画布", en: "Canvas", routes: ["canvas"] },
   {

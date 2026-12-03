@@ -97,7 +97,7 @@ export default function AppShell() {
   const directorWorkspace = location.pathname.endsWith("/director");
   const cutsWorkspace = location.pathname.endsWith("/cuts");
   const writingWorkspace = /\/scripts\/[^/]+$/.test(location.pathname);
-  const editingWorkspace = writingWorkspace || cutsWorkspace || location.pathname.endsWith("/storyboard");
+  const editingWorkspace = writingWorkspace || cutsWorkspace || /\/(storyboard|script-overview)$/.test(location.pathname);
   const [editorNavigationExpanded, setEditorNavigationExpanded] = useState(false);
   const compact = (editingWorkspace ? !editorNavigationExpanded : collapsed) && !narrow;
   const toggleCollapse = () => {
