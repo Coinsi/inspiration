@@ -8,7 +8,13 @@ from app.adapters.contracts import EntityDraft
 from app.core.errors import Conflict, NotFound
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.narrative import Chapter, Scene, SceneElement
-from app.modules.asset.story_sources import AssetNames, normalized, scope_for
+from app.modules.asset.story_sources import (
+    AssetNames,
+    match_scene_use,
+    normalized,
+    scope_for,
+    spelling_key,
+)
 
 
 def roster(db, scene_id):
@@ -85,7 +91,7 @@ def sync(db, scene, suggestions=None, names=None, *, partial=False):
         ):
             continue
         key = (draft.type, normalized(name))
-        row = rows.get(key)
+        row = rows.get(key) or match_scene_use(rows.values(), draft.type, name)
         if row is None:
             row = SceneElement(scene_id=scene.id, kind=draft.type, name=name, name_key=key[1])
             rows[key] = row
@@ -100,7 +106,7 @@ def sync(db, scene, suggestions=None, names=None, *, partial=False):
             match = names.visible_subject(draft.type, name, evidence)
             if match:
                 row.asset_id = match.id
-        seen.add(key)
+        seen.add((row.kind, row.name_key))
     for key, row in rows.items():
         if key not in seen and (
             (suggestions is not None and not partial)
@@ -322,7 +328,8 @@ def _rebind_visible_shots(db, member):
             s
             for s in pending
             if s.get("type") == member.kind
-            and normalized(s.get("name", "")) == member.name_key
+            and (not s.get("scene_element_id") or s["scene_element_id"] == str(member.id))
+            and spelling_key(s.get("name", "")) == spelling_key(member.name)
             and s.get("evidence")
         ]
         if not stored and not matching:

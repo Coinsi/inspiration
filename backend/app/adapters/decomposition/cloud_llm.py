@@ -137,6 +137,7 @@ class CloudLLMDecomposer(DecompositionStrategy):
             "交代可见人物及当期造型、姿态与视线、人物相对位置、前中后景、景别、光源材质和色调。"
             "motion_prompt 描写从该帧开始的动作起止、镜头移动、节奏和与相邻镜头的连续性。"
             "遵守原文与既定造型；缺少依据时保留创作空间。subjects 列出镜中可见的人物、地点、道具，"
+            "有本场素材清单时，从清单复制对应的 scene_element_id。不同称呼仍引用同一项。不确定时留空，不编造编号。"
             "含 name(可确定的本名)、type(character/location/prop/costume/vehicle/style)、"
             "aspects(本镜使用 face/wardrobe/layout/light/appearance 中的哪些)、look(有依据的时期造型，否则留空)、"
             "evidence(从剧本或原章逐字摘录支持其入镜的短句)。仅被台词提及的人物不计入；过肩镜头可以只引用衣着。"

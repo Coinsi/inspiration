@@ -6,7 +6,7 @@ import unicodedata
 import uuid
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.errors import Conflict
 from app.models.asset import Asset, AssetStorySource
@@ -21,11 +21,17 @@ def normalized(name):
     return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
 
 
+def spelling_key(text):
+    # Screenplay headings often separate Chinese place-name components with a middle dot.
+    # Keep Latin word boundaries, numbers and punctuation with semantic meaning intact.
+    return re.sub(r"(?<=[\u3400-\u9fff])[ ·・]+(?=[\u3400-\u9fff])", "", normalized(text))
+
+
 def ambiguous_character(kind, name):
     return kind == "character" and bool(
         re.fullmatch(
             r"(?:一[名个位])?(?:陌生的?|年轻的?)?(?:他|她|他们|她们|男人|女人|男子|女子|青年|少年|老人|孩子|路人|陌生人|守卫|士兵|司机|店员|he|she|man|woman|stranger|guard)",
-            normalized(name),
+            spelling_key(name),
         )
     )
 
@@ -70,12 +76,12 @@ class AssetNames:
             declared = (asset.meta or {}).get("aliases")
             if isinstance(declared, list):
                 names.update(a for a in declared if isinstance(a, str))
-            self.spellings[asset.id] = {normalized(n) for n in names if n}
+            self.spellings[asset.id] = {spelling_key(n) for n in names if n}
             for name in self.spellings[asset.id]:
                 catalog[asset.type, name].append(asset)
 
     def find(self, kind, name):
-        return self.by_name.get((kind, normalized(name)), [])
+        return self.by_name.get((kind, spelling_key(name)), [])
 
     def possible_people(self, kind, name, text):
         if kind != "character":
@@ -108,9 +114,18 @@ class AssetNames:
             return None
         asset = matches[0]
         for spelling in self.spellings[asset.id]:
-            if not ambiguous_character(kind, spelling) and spelling in normalized(quote):
+            if not ambiguous_character(kind, spelling) and spelling in spelling_key(quote):
                 return asset
         return None
+
+
+def match_scene_use(members, kind, name, asset_id=None):
+    members = [m for m in members if m.kind == kind]
+    exact = [m for m in members if m.name_key == normalized(name)]
+    equivalent = [m for m in members if spelling_key(m.name) == spelling_key(name)]
+    linked = [m for m in members if asset_id and m.asset_id == asset_id]
+    candidates = exact or equivalent or linked
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def attach_pending(db, asset, scope, source_name=None):
@@ -130,21 +145,35 @@ def attach_pending(db, asset, scope, source_name=None):
         aliases.update([identity.name, *(identity.aliases or [])])
     if source_name:
         aliases.add(source_name)
-    from sqlalchemy import or_
+    alias_keys = {spelling_key(n) for n in aliases if n}
 
     catalogs = {}
-    rows = db.execute(select(SceneElement, Scene).join(Scene, Scene.id == SceneElement.scene_id).where(
-        Scene.project_id == asset.project_id, Scene.deleted_at.is_(None), SceneElement.active.is_(True),
-        SceneElement.asset_id.is_(None), SceneElement.manual_binding.is_(False), SceneElement.kind == asset.type,
-        SceneElement.name_key.in_([normalized(n) for n in aliases if n]),
-    ).with_for_update(of=SceneElement))
+    rows = db.execute(
+        select(SceneElement, Scene)
+        .join(Scene, Scene.id == SceneElement.scene_id)
+        .where(
+            Scene.project_id == asset.project_id,
+            Scene.deleted_at.is_(None),
+            SceneElement.active.is_(True),
+            SceneElement.asset_id.is_(None),
+            SceneElement.manual_binding.is_(False),
+            SceneElement.kind == asset.type,
+            func.regexp_replace(
+                SceneElement.name_key, "(?<=[㐀-鿿])[ ·・]+(?=[㐀-鿿])", "", "g"
+            ).in_(alias_keys),
+        )
+        .with_for_update(of=SceneElement)
+    )
     for member, source_scene in rows:
         member_scope = scope_for(db, source_scene.script_id, source_scene.adapted_from_chapter_id)
         if scope and member_scope != scope:
             continue
         if member_scope not in catalogs:
             catalogs[member_scope] = AssetNames(db, asset.project_id, member_scope)
-        if catalogs[member_scope].visible_subject(member.kind, member.name, member.evidence) == asset:
+        if (
+            catalogs[member_scope].visible_subject(member.kind, member.name, member.evidence)
+            == asset
+        ):
             member.asset_id = asset.id
     db.flush()
     stmt = (
@@ -154,19 +183,18 @@ def attach_pending(db, asset, scope, source_name=None):
             Shot.project_id == asset.project_id,
             Shot.deleted_at.is_(None),
             Scene.deleted_at.is_(None),
-            or_(
-                *(
-                    Shot.storyboard["unresolved_subjects"].contains(
-                        [{"name": n, "type": asset.type}]
-                    )
-                    for n in aliases
-                    if isinstance(n, str) and n
-                )
-            ),
+            Shot.storyboard["unresolved_subjects"].contains([{"type": asset.type}]),
         )
-        .with_for_update(of=Shot)
     )
     for shot, scene in db.execute(stmt):
+        if not any(
+            s.get("type") == asset.type and spelling_key(s.get("name", "")) in alias_keys
+            for s in shot.storyboard["unresolved_subjects"]
+        ):
+            continue
+        db.refresh(shot, with_for_update=True)
+        if shot.deleted_at or not shot.storyboard.get("unresolved_subjects"):
+            continue
         if str(asset.id) in shot.storyboard.get("suppressed_asset_ids", []):
             continue
         shot_scope = scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
@@ -186,11 +214,25 @@ def attach_pending(db, asset, scope, source_name=None):
                 remaining.append(subject)
                 continue
             member = None
+            if subject.get("scene_element_id") and scene.script_position is None:
+                remaining.append(subject)
+                continue
             if scene.script_position is not None:
-                member = db.scalar(select(SceneElement).where(SceneElement.scene_id == scene.id,
-                    SceneElement.active.is_(True), SceneElement.asset_id == asset.id,
-                    SceneElement.kind == subject["type"], SceneElement.name_key == normalized(subject["name"])))
-                if not member:
+                candidates = list(
+                    db.scalars(
+                        select(SceneElement).where(
+                            SceneElement.scene_id == scene.id,
+                            SceneElement.active.is_(True),
+                            SceneElement.asset_id == asset.id,
+                            SceneElement.kind == subject["type"],
+                        )
+                    )
+                )
+                member = match_scene_use(candidates, subject["type"], subject["name"], asset.id)
+                if not member or (
+                    subject.get("scene_element_id")
+                    and subject["scene_element_id"] != str(member.id)
+                ):
                     remaining.append(subject)
                     continue
             if not any(r.asset_id == asset.id for r in refs):
@@ -199,12 +241,51 @@ def attach_pending(db, asset, scope, source_name=None):
                     asset_id=asset.id,
                     role=asset.type,
                     ordinal=len(refs),
-                    usage={**{k: v for k, v in subject.items() if k in {"evidence", "look", "aspects"}},
-                           **({"scene_element_id": str(member.id)} if member else {})},
+                    usage={
+                        **{
+                            k: v for k, v in subject.items() if k in {"evidence", "look", "aspects"}
+                        },
+                        **({"scene_element_id": str(member.id)} if member else {}),
+                    },
                 )
                 db.add(ref)
                 refs.append(ref)
         shot.storyboard = {**shot.storyboard, "unresolved_subjects": remaining}
+
+
+def reconcile_scene_identities(db, project_id, *, apply=False):
+    """Review unbound scene uses against the same scoped catalog used by extraction."""
+    if apply:
+        db.scalar(select(Project.id).where(Project.id == project_id).with_for_update())
+    stmt = (
+        select(SceneElement, Scene)
+        .join(Scene, Scene.id == SceneElement.scene_id)
+        .where(
+            Scene.project_id == project_id,
+            Scene.deleted_at.is_(None),
+            Scene.status != "locked",
+            SceneElement.active.is_(True),
+            SceneElement.asset_id.is_(None),
+            SceneElement.manual_binding.is_(False),
+        )
+        .order_by(Scene.id, SceneElement.id)
+    )
+    if apply:
+        stmt = stmt.with_for_update(of=(Scene, SceneElement))
+    catalogs = {}
+    matches = []
+    for member, scene in db.execute(stmt):
+        scope = scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
+        if scope not in catalogs:
+            catalogs[scope] = AssetNames(db, project_id, scope)
+        asset = catalogs[scope].visible_subject(member.kind, member.name, member.evidence)
+        if asset is None:
+            continue
+        matches.append((scene.id, member.id, member.name, asset.id, asset.name))
+        if apply:
+            member.asset_id = asset.id
+    db.flush()
+    return matches
 
 
 def resolve(
@@ -251,7 +332,7 @@ def resolve(
         return asset
     names = AssetNames(db, ctx.project.id, scope)
     matches = names.find(kind, name)
-    other = names.other_names[kind, normalized(name)]
+    other = names.other_names[kind, spelling_key(name)]
     possible = (
         names.possible_people(kind, name, evidence or summary or "")
         if not matches and not other

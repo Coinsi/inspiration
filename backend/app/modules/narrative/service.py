@@ -988,8 +988,10 @@ def apply_entities(db: Session, ctx: ProjectContext, data: schemas.ApplyEntities
                     e.summary,
                     source_type="scene" if member else ("script" if data.script_id else "chapter"),
                     source_id=member.scene_id if member else data.script_id or data.chapter_id,
-                    scope=scope,
-                    chosen=e.asset_id,
+                    scope=scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
+                    if member
+                    else scope,
+                    chosen=e.asset_id or (member.asset_id if member and not e.separate else None),
                     separate=e.separate,
                     evidence=e.evidence,
                 )

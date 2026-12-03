@@ -370,3 +370,121 @@ def test_same_location_changes_only_the_shots_using_the_action(studio, monkeypat
     assert [s["id"] for s in client.get(path + "/scenes").json()] == [second, first]
     reordered = {s["shot_id"]: s for s in client.get(path + "/affected-shots").json()}
     assert reordered[later["id"]]["changes"][0]["after"] is None
+
+
+def test_confirmed_location_is_reused_across_novel_scene_and_shot(studio):
+    from app.modules.asset.story_sources import reconcile_scene_identities
+
+    client, sessions, ids = studio
+    base = f"/api/v1/projects/{ids['project']}"
+    pid = uuid.UUID(ids["project"])
+    with sessions.begin() as db:
+        novel = Novel(project_id=pid, code="N1", title="街区")
+        db.add(novel)
+        db.flush()
+        chapter = Chapter(novel_id=novel.id, ordinal=1)
+        db.add(chapter)
+        db.flush()
+        script = Script(project_id=pid, code="SC2", title="街区改编", source_chapter_id=chapter.id)
+        db.add(script)
+        db.flush()
+        chapter_id, script_id = str(chapter.id), str(script.id)
+    path = base + "/scripts/" + script_id
+    blocks = [block("street", "scene_heading", "EXT. 待规划区 · 无名街道 - 夜")]
+    assert client.put(path + "/blocks", json={"blocks": blocks}).is_success
+    [scene] = client.get(path + "/scenes").json()
+    [member] = client.get(base + f"/scenes/{scene['id']}/elements").json()
+    assert member["asset_id"] is None
+
+    def apply(source, name):
+        return client.post(
+            base + "/apply-entities",
+            json={
+                **source,
+                "entities": [{"type": "location", "name": name}],
+            },
+        )
+
+    [street] = apply({"chapter_id": chapter_id}, "待规划区无名街道").json()
+    asset_id = uuid.UUID(street["id"])
+    [updated] = client.get(base + f"/scenes/{scene['id']}/elements").json()
+    assert updated["id"] == member["id"] and updated["asset_id"] == street["id"]
+    assert apply({"script_id": script_id}, "待规划区·无名街道").json()[0]["id"] == street["id"]
+    # Simulate an earlier split identity in persisted data, with a director's own scene note.
+    with sessions.begin() as db:
+        m = db.get(SceneElement, uuid.UUID(member["id"]))
+        m.asset_id, m.direction = None, "雨后的反光"
+        db.flush()
+        assert len(reconcile_scene_identities(db, pid)) == 1 and m.asset_id is None
+        reconcile_scene_identities(db, pid, apply=True)
+        assert m.asset_id == asset_id and m.direction == "雨后的反光"
+        assert reconcile_scene_identities(db, pid, apply=True) == []
+        sh = Shot(project_id=pid, scene_id=m.scene_id, ordinal=1, code="CHECK")
+        db.add(sh)
+        db.flush()
+        from app.modules.asset.story_sources import AssetNames, scope_for
+        from app.modules.shot.breakdown import save_draft
+
+        save_draft(
+            db,
+            sh,
+            StoryboardShotSuggestion(
+                title="街口",
+                description="街口",
+                subjects=[
+                    ShotSubject(
+                        type="location", name="待规划区无名街道", evidence=blocks[0]["text"]
+                    )
+                ],
+            ),
+            AssetNames(db, pid, scope_for(db, uuid.UUID(script_id))),
+        )
+        db.flush()
+        [ref] = db.scalars(select(ShotAssetRef).where(ShotAssetRef.shot_id == sh.id))
+        assert ref.asset_id == asset_id and ref.usage["scene_element_id"] == str(m.id)
+        # A paraphrase can carry a confirmed scene use through the actual draft contract.
+        from app.modules.shot.breakdown import scene_context
+
+        class AlreadyPrepared:
+            name = "cloud_llm"
+
+        from app.modules.narrative.tool_tasks import fingerprint
+
+        scene_row = db.get(Scene, m.scene_id)
+        scene_row.elements_revision = fingerprint(scene_row.script_blocks)
+        assert f"scene_element_id={m.id}" in scene_context(db, scene_row, "街口", AlreadyPrepared())
+        for ordinal, element_id in enumerate((str(m.id), str(uuid.uuid4())), start=2):
+            another = Shot(
+                project_id=pid, scene_id=m.scene_id, ordinal=ordinal, code=f"CHECK{ordinal}"
+            )
+            db.add(another)
+            db.flush()
+            subject = ShotSubject(
+                type="location",
+                name="镜头里的街区",
+                evidence=blocks[0]["text"],
+                scene_element_id=element_id,
+            )
+            save_draft(
+                db,
+                another,
+                StoryboardShotSuggestion(subjects=[subject]),
+                AssetNames(db, pid, scope_for(db, uuid.UUID(script_id))),
+            )
+            db.flush()
+            attached = db.scalar(select(ShotAssetRef).where(ShotAssetRef.shot_id == another.id))
+            if element_id == str(m.id):
+                assert attached.asset_id == asset_id
+            else:
+                assert attached is None and another.storyboard["unresolved_subjects"]
+    [board] = client.get(path + "/storyboard-overview").json()
+    [node] = [item for item in board["items"] if item["kind"] == "location"]
+    assert node["key"] == "asset:" + street["id"] and len(node["shot_ids"]) == 2
+    # Two distinct assets with equivalent spellings must go to confirmation.
+    post_ok(client, base + "/assets", {"name": "待规划区・无名街道", "type": "location"})
+    assert apply({"script_id": script_id}, "待规划区 无名街道").status_code == 409
+    with sessions.begin() as db:
+        m = db.get(SceneElement, uuid.UUID(member["id"]))
+        m.asset_id = None
+        db.flush()
+        assert not reconcile_scene_identities(db, pid, apply=True)

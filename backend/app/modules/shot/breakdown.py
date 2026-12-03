@@ -50,7 +50,10 @@ def scene_context(db, scene, text, strategy):
         ending = (previous.body or "")[-700:]
         text = f"上场结尾（仅供接戏）\n{previous.title}\n{ending}\n\n本场剧本\n{text}"
     if elements:
-        descriptions = "\n".join(f"{e.name}（{e.kind}） {e.direction or e.prompt}" for e in elements)
+        descriptions = "\n".join(
+            f"scene_element_id={e.id} | {e.name}（{e.kind}） {e.direction or e.prompt}"
+            for e in elements
+        )
         text += f"\n本场已记录的素材（只引用本镜实际入画的项）\n{descriptions}"
     return text
 
@@ -83,9 +86,9 @@ def suggest(db, strategy, project_id, text, chapter_id=None, *, scene=None):
 
 
 def save_draft(db, shot, suggestion, names):
-    from app.models.narrative import Scene
     from app.models.asset import Asset
-    from app.modules.asset.story_sources import normalized
+    from app.models.narrative import Scene
+    from app.modules.asset.story_sources import match_scene_use
     from app.modules.narrative.scene_elements import roster, visible_lines
 
     scene = db.get(Scene, shot.scene_id)
@@ -103,8 +106,16 @@ def save_draft(db, shot, suggestion, names):
     linked = set(db.scalars(select(ShotAssetRef.asset_id).where(ShotAssetRef.shot_id == shot.id)))
     for subject in suggestion.subjects:
         asset = names.visible_subject(subject.type, subject.name, subject.evidence)
-        element = next((e for e in members if e.kind == subject.type and
-                        (e.name_key == normalized(subject.name) or (asset and e.asset_id == asset.id))), None)
+        element = match_scene_use(members, subject.type, subject.name, asset.id if asset else None)
+        if subject.scene_element_id:
+            identified = next((m for m in members if str(m.id) == subject.scene_element_id
+                               and m.kind == subject.type), None)
+            # Disagreement with a known identity needs review, never a silent rebind.
+            if identified and ((asset and identified.asset_id != asset.id)
+                               or (element and element.id != identified.id)):
+                identified = None
+            element = identified
+            asset = None
         if scene.script_position is not None:
             quote = "".join(subject.evidence.split())
             grounded = quote and any(quote in line for line in stage)
@@ -114,7 +125,7 @@ def save_draft(db, shot, suggestion, names):
             if asset and asset.deleted_at:
                 asset = None
         if not asset:
-            pending.append(subject.model_dump())
+            pending.append(subject.model_dump(exclude_none=True))
             continue
         if asset.id in linked or str(asset.id) in board.get("suppressed_asset_ids", []):
             continue
@@ -124,7 +135,7 @@ def save_draft(db, shot, suggestion, names):
                 shot_id=shot.id,
                 asset_id=asset.id,
                 role=subject.type,
-                usage={**subject.model_dump(exclude={"name", "type"}),
+                usage={**subject.model_dump(exclude={"name", "type", "scene_element_id"}),
                        **({"scene_element_id": str(element.id)} if element else {})},
                 ordinal=len(linked) - 1,
             )

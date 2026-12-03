@@ -212,6 +212,8 @@ class ShotSuggestion(BaseModel):
 class ShotSubject(BaseModel):
     """A visible subject, or a location whose light/layout the shot actually uses."""
 
+    scene_element_id: str | None = Field(default=None, max_length=64)
+
     name: str = Field(min_length=1, max_length=255)
     type: Literal["character", "location", "prop", "costume", "vehicle", "style"]
     aspects: list[Literal["face", "wardrobe", "layout", "light", "appearance"]] = Field(
