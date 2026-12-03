@@ -315,6 +315,14 @@ async function checkMobileModelSelection(page, url) {
   assert.equal(await input.inputValue(), draft);
   assert.equal(await changeModel.count(), 0);
   await picker.tap();
+  const followDefault = dialog.getByRole('button', { name: '使用默认模型', exact: true });
+  assert.equal(await followDefault.getAttribute('aria-pressed'), 'false');
+  await followDefault.tap();
+  await picker.tap();
+  assert.equal(await followDefault.getAttribute('aria-pressed'), 'true');
+  await search.fill('Seedream');
+  await choice.tap();
+  await picker.tap();
   const manage = dialog.getByRole('button', { name: '连接或管理模型服务' });
   await manage.focus();
   await page.keyboard.press('Tab');

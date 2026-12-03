@@ -79,9 +79,10 @@ export function useConversationMedia(
       p.config.modality === mode,
   );
   const savedChoice = choices[mode];
+  const defaultModel = models.find((model) => model.config.is_default) ?? models[0];
   const selected = savedChoice
     ? models.find((model) => model.provider_name === savedChoice)
-    : models.find((model) => model.config.is_default) ?? models[0];
+    : defaultModel;
   const provider = selected?.provider_name ?? "";
   const needsModelSelection = !!savedChoice && !selected && models.length > 0;
   const caps = useQuery({
@@ -103,6 +104,7 @@ export function useConversationMedia(
   );
   return {
     models,
+    defaultModel,
     provider,
     needsModelSelection,
     choices,
@@ -111,8 +113,9 @@ export function useConversationMedia(
       kind: CreationMode,
       name: string,
       values: Record<string, string | number>,
+      choice = name,
     ) => {
-      setChoices((v) => ({ ...v, [kind]: name }));
+      setChoices((v) => ({ ...v, [kind]: choice }));
       setParameters((v) => ({ ...v, [`${kind}:${name}`]: values }));
     },
     refs,

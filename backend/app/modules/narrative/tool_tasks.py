@@ -25,6 +25,7 @@ router = APIRouter(prefix="/projects/{project_id}/creative-tool-tasks", tags=["c
 
 
 class Submit(BaseModel):
+    model_provider: str | None = Field(default=None, min_length=1, max_length=160)
     operation: Operation
     target_id: uuid.UUID
     request_key: uuid.UUID
@@ -165,9 +166,11 @@ def submit(
     if data.operation == "assist_message":
         from app.modules.assist.schemas import PostMessageIn
 
-        payload = PostMessageIn(content=data.content, skills=data.skills).model_dump(mode="json")
+        payload = PostMessageIn(content=data.content, skills=data.skills).model_dump(mode="json", exclude={"model_provider"})
         if not data.content.strip():
             raise Conflict("请输入消息")
+    if data.model_provider:
+        payload["model_provider"] = data.model_provider
     if previous:
         if (
             previous.target_id != data.target_id
@@ -176,10 +179,14 @@ def submit(
         ):
             raise Conflict("同一提交标识不能用于不同内容")
         return receipt(previous)
+    from app.modules.generation.channels import validate_text_override
+
+    validate_text_override(db, ctx, data.model_provider)
     active = latest(db, ctx.project.id, data.operation, data.target_id)
     if (
         active
         and active.status == "failed"
+        and (active.payload or {}).get("model_provider") == data.model_provider
         and active.source_revision == revision
         and data.operation in {"script_decompose", "chapter_decompose"}
         and (active.result or {}).get("output", {}).get("scenes")
@@ -189,6 +196,7 @@ def submit(
     if (
         active
         and data.operation != "assist_message"
+        and (active.payload or {}).get("model_provider") == data.model_provider
         and active.source_revision == revision
         and active.status in {"queued", "running", "succeeded", "applied"}
         and _breakdown_still_current(db, active)
@@ -213,6 +221,7 @@ def submit(
 def execute(db, ctx, task):
     if source(db, ctx, task.operation, task.target_id) != task.source_revision:
         raise Conflict("内容已变化，请根据最新内容重新发起")
+    model_provider = (task.payload or {}).get("model_provider")
     if task.operation in {"script_decompose", "chapter_decompose"}:
 
         def checkpoint(result):
@@ -228,10 +237,12 @@ def execute(db, ctx, task):
             if task.operation == "script_decompose"
             else service.decompose_chapter
         )
-        result = decompose(db, ctx.project.id, task.target_id, None, previous=previous, checkpoint=checkpoint)
+        result = decompose(db, ctx.project.id, task.target_id, None, previous=previous, checkpoint=checkpoint,
+                           model_provider=model_provider, user_id=ctx.user.id)
     elif task.operation == "script_entities":
         result = service.extract_entities(
-            db, ctx.project.id, schemas.ExtractEntitiesIn(script_id=task.target_id), None
+            db, ctx.project.id, schemas.ExtractEntitiesIn(script_id=task.target_id), None,
+            model_provider=model_provider, user_id=ctx.user.id,
         )
     elif task.operation == "scene_breakdown":
         from app.modules.shot.service import breakdown_scene
@@ -254,7 +265,8 @@ def execute(db, ctx, task):
             ):
                 raise Conflict("场景已变化，已保留完成的镜头")
 
-        result = [ShotOut.model_validate(item) for item in breakdown_scene(db, ctx, task.target_id, checkpoint=save_shot)]
+        shots = breakdown_scene(db, ctx, task.target_id, checkpoint=save_shot, model_provider=model_provider)
+        result = [ShotOut.model_validate(item) for item in shots]
     else:
         from app.modules.assist import service as assist, schemas as assist_schemas
 
@@ -293,6 +305,9 @@ def retry_scenes(
         raise Conflict("原文已修改，请从最新内容重新拆解")
     if task.status in {"queued", "running"}:
         return task
+    from app.modules.generation.channels import validate_text_override
+
+    validate_text_override(db, ctx, (task.payload or {}).get("model_provider"))
     task = db.scalar(query.with_for_update().execution_options(populate_existing=True))
     if task.status in {"queued", "running"}:
         return task

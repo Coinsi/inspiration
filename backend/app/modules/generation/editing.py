@@ -144,7 +144,7 @@ def optimize_prompt(db, ctx, data):
         if data.media_type not in caps.modalities:
             raise CapabilityUnsupported("目标供应商不支持所选生成类型")
         target = {"provider": data.target_provider, "capabilities": caps.model_dump(mode="json")}
-    pc = _llm_config(db, ctx.project.id)
+    pc = _llm_config(db, ctx.project.id, data.model_provider, ctx.user.id)
     if (
         not pc
         or not pc.credentials_encrypted

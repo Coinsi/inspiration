@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.adapters.generation.mock import MockProvider
 from app.models.canvas import CanvasRun
-from app.models.generation import Generation, GenerationJob
+from app.models.generation import Generation, GenerationJob, ProviderConfig
 from app.models.identity import Membership
 from app.models.shot import Shot
 from app.modules.canvas import worker
@@ -68,6 +68,52 @@ def tick(sessions, run_id, n=1):
     for _ in range(n):
         with sessions() as db:
             worker.advance(db, uuid.UUID(run_id))
+
+
+def test_unpinned_nodes_freeze_defaults_and_pinned_nodes_keep_their_model(studio):
+    client, sessions, ids = studio
+    path, saved = setup(client, ids)
+    graph = saved["document"]
+    graph["nodes"][1]["data"]["generate"]["provider"] = ""
+    graph["nodes"][2]["data"]["generate"]["provider"] = "pinned"
+    revision = client.put(path, json={"name": saved["name"], "revision": 1, "document": graph})
+    assert revision.status_code == 200, revision.text
+
+    def configure_default(new_default):
+        with sessions() as db:
+            for name in ("first", "second", "pinned"):
+                model = db.scalar(select(ProviderConfig).where(ProviderConfig.provider_name == name))
+                if model is None:
+                    model = ProviderConfig(project_id=uuid.UUID(ids["project"]), provider_name=name)
+                    db.add(model)
+                model.config = {"modality": "image", "protocol": "mock", "is_default": name == new_default}
+            db.commit()
+
+    def start():
+        return post_ok(client, path + "/runs", {
+            "revision": revision.json()["revision"], "request_key": str(uuid.uuid4()), "reuse_unchanged": True,
+        })["id"]
+
+    configure_default("first")
+    initial = start()
+    configure_default("second")
+    tick(sessions, initial, 12)
+    subsequent = start()
+    tick(sessions, subsequent, 12)
+    for run_id, expected in [(initial, "first"), (subsequent, "second")]:
+        with sessions() as db:
+            run = db.get(CanvasRun, uuid.UUID(run_id))
+            assert run.status == "succeeded", run.error
+            for key, provider in [("a", expected), ("b", "pinned")]:
+                step = run.steps[key]
+                assert not step.get("reused")
+                assert db.get(GenerationJob, uuid.UUID(step["job_id"])).provider == provider
+    assert client.get(path).json()["document"]["nodes"][1]["data"]["generate"]["provider"] == ""
+    configure_default(None)
+    missing = client.post(path + "/runs", json={
+        "revision": revision.json()["revision"], "request_key": str(uuid.uuid4()),
+    })
+    assert missing.status_code == 422, missing.text
 
 
 def test_graph_history_validation_permissions(studio):

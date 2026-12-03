@@ -156,6 +156,12 @@
   flex: 0 0 16px;
   color: hsl(var(--primary));
 }
+.studio-select-meta {
+  flex: none;
+  color: hsl(var(--muted));
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 @media (any-pointer: coarse), (max-width: 767px) {
   .studio-select-option { min-height: 44px; padding-block: 9px; }
 }

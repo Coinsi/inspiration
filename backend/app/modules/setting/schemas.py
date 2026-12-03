@@ -36,6 +36,7 @@ class ExtractIn(BaseModel):
     from_chapter: int | None = Field(None, ge=1)
     to_chapter: int | None = Field(None, ge=1)
     concurrency: int = Field(4, ge=1, le=8)
+    model_provider: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class ExtractionOut(BaseModel):

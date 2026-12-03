@@ -11,6 +11,7 @@ import { History, MousePointer2, X } from "lucide-react";
 import { api, type Asset, type Shot, type ProviderConfig } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import type { ConfirmOptions } from "@/components/ui/confirm";
+import { CanvasModelSelect } from "./CanvasModelSelect";
 import { CanvasRunMedia } from "@/components/CanvasMedia";
 import { defaultCreationProvider } from "@/lib/model-selection";
 import {
@@ -237,10 +238,7 @@ export function CanvasInspector({
                             ...selected.data.generate,
                             request_type: selectedValue as
                               "image" | "video" | "audio",
-                            provider: defaultCreationProvider(
-                              providers.data,
-                              selectedValue,
-                            ),
+                            provider: "",
                             provider_params: {},
                             count: 1,
                           },
@@ -252,61 +250,10 @@ export function CanvasInspector({
                       <option value="audio">声音</option>
                     </StudioSelect>
                   </label>
-                  <label className="block text-xs space-y-2">
+                  <div className="grid gap-2 text-xs">
                     <span>创作模型</span>
-                    <StudioSelect
-                      className={field}
-                      value={selected.data.generate.provider}
-                      disabled={busy}
-                      onValueChange={(selectedValue) => {
-                        const model = providers.data?.find(
-                          (p) => p.provider_name === selectedValue,
-                        );
-                        update({
-                          generate: {
-                            ...selected.data.generate,
-                            provider: selectedValue,
-                            request_type:
-                              model?.config.modality === "video"
-                                ? "video"
-                                : model?.config.modality === "image"
-                                  ? "image"
-                                  : selected.data.generate.request_type,
-                            count:
-                              model?.config.protocol === "openai_video" ||
-                              model?.config.protocol === "video_v1" ||
-                              (model?.config.protocol === "routed" &&
-                                model.config.modality === "video")
-                                ? 1
-                                : selected.data.generate.count,
-                            provider_params: {},
-                          },
-                        });
-                      }}
-                    >
-                      <option value="mock">离线测试 · 不是真实生成</option>
-                      {providers.data
-                        ?.filter(
-                          (p) =>
-                            p.enabled &&
-                            (!p.config.modality ||
-                              p.config.modality ===
-                                selected.data.generate.request_type) &&
-                            (!p.config.hidden_from_catalog ||
-                              p.provider_name ===
-                                selected.data.generate.provider) &&
-                            p.kind !== "llm" &&
-                            p.provider_name !== "mock",
-                        )
-                        .map((p) => (
-                          <option key={p.id} value={p.provider_name}>
-                            {p.channel_name
-                              ? `${p.channel_name} / ${p.display_name}`
-                              : p.display_name || p.provider_name}
-                          </option>
-                        ))}
-                    </StudioSelect>
-                  </label>
+                    <CanvasModelSelect providers={providers.data} generate={selected.data.generate} update={update} disabled={busy} />
+                  </div>
                   {providers.error && (
                     <p className="text-xs text-danger" role="alert">
                       供应商列表加载失败
@@ -315,7 +262,7 @@ export function CanvasInspector({
                   {Object.entries(
                     (providers.data?.find(
                       (p) =>
-                        p.provider_name === selected.data.generate.provider,
+                        p.provider_name === (selected.data.generate.provider || defaultCreationProvider(providers.data, selected.data.generate.request_type)),
                     )?.config.param_schema || {}) as Record<
                       string,
                       { enum?: (string | number)[] }

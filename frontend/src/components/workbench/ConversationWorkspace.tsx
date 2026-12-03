@@ -146,7 +146,7 @@ type RetryInput = {
 };
 type ComposerSnapshot = {
   draft: string; mode: CreationMode; provider: string; targets: Target[]; skills: SkillUse[];
-  references: ComposerReference[]; attachments: AttachmentDraft[]; mediaProvider: string;
+  references: ComposerReference[]; attachments: AttachmentDraft[]; mediaProvider: string; mediaChoice: string;
   mediaParameters: Record<string, string | number>;
 };
 type Detail = Conversation & { messages: Message[]; has_older: boolean };
@@ -337,11 +337,8 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     (p) => p.kind === "llm" && p.enabled && !p.config.hidden_from_catalog,
   );
   const displayedModels = mode === "text" ? models : media.models;
-  const selectedProvider = models.some((m) => m.provider_name === provider)
-    ? provider
-    : models.find((m) => m.config.is_default)?.provider_name ||
-      models[0]?.provider_name ||
-      "";
+  const defaultTextModel = models.find((m) => m.config.is_default) ?? models[0];
+  const selectedProvider = (provider ? models.find(m => m.provider_name === provider) : defaultTextModel)?.provider_name || "";
   const objects = useConversationObjects(
     projectId,
     contextOpen || targets.length > 0,
@@ -591,7 +588,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       if (!selected) {
         const prefix = `conversation.${me?.user.id}.${projectId}.${id}`;
         for (const [key, value] of Object.entries({
-          provider: selectedProvider,
+          provider,
           mode: "text",
           mediaModels: media.choices,
           mediaParameters: media.parameters,
@@ -846,6 +843,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       references: media.refs,
       attachments: attachments.items,
       mediaProvider: media.provider,
+      mediaChoice: media.choices[mode] || "",
       mediaParameters: media.parameters[`${mode}:${media.provider}`] ?? {},
     });
     setComposerNotice(notice);
@@ -855,7 +853,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     const previous = composerUndo;
     setDraft(previous.draft); setMode(previous.mode); setProvider(previous.provider); setTargets(previous.targets); setSkills(previous.skills);
     media.setRefs(previous.references); attachments.restoreDrafts(previous.attachments);
-    if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters);
+    if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters, previous.mediaChoice);
     setComposerUndo(null); setComposerNotice("已恢复原来的输入。"); focusComposer();
   };
   const useOutput = (output: MediaOutput, nextMode: CreationMode, selection?: MediaReferenceSelection) => {
@@ -1461,7 +1459,9 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
               />
               <ComposerModelPicker
                 models={displayedModels}
-                value={mode === "text" ? selectedProvider : media.provider}
+                value={mode === "text" ? provider || selectedProvider : media.choices[mode] || media.provider}
+                followsDefault={mode === "text" ? !provider : !media.choices[mode]}
+                defaultModel={mode === "text" ? defaultTextModel : media.defaultModel}
                 open={modelPickerOpen}
                 onOpenChange={setModelPickerOpen}
                 onChange={mode === "text" ? setProvider : media.choose}
@@ -1571,7 +1571,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
               暂无可用的{modeLabels[mode]}模型。<Link to={`${root}/settings?section=channels`}>配置模型</Link>
             </p>
           )}
-          {providers.isSuccess && media.needsModelSelection && (
+          {providers.isSuccess && (mode === "text" ? !!provider && !selectedProvider && models.length > 0 : media.needsModelSelection) && (
             <p className="conversation-model-notice" role="status">
               上次使用的{modeLabels[mode]}模型已不可用。<button type="button" disabled={busy} onClick={() => setModelPickerOpen(true)}>重新选择模型</button>
             </p>

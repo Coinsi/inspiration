@@ -1,3 +1,5 @@
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -46,10 +48,12 @@ export function PromptOptimizer({
     [style, setStyle] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [references, setReferences] = useState<PromptReference[]>([]);
+  const textModel = useTextModelSelection(projectId, targetId);
   const optimize = useMutation({
     mutationFn: () =>
       api.post<Result>(`/projects/${projectId}/prompts/optimize`, {
         prompt: original,
+        model_provider: textModel.value || undefined,
         target_type: targetType,
         target_id: targetId,
         ...scope,
@@ -73,8 +77,8 @@ export function PromptOptimizer({
     >
       <p className="mb-3 text-xs text-muted-foreground">
         {zh
-          ? "使用项目已配置的文本模型。先预览，再采用；不会自动生成图片或视频。"
-          : "Uses the project text model. Review before applying; no media is generated automatically."}
+          ? "先预览文字模型的建议，再决定是否采用。"
+          : "Preview the text model’s suggestions before applying them."}
       </p>
       <label className="block text-xs">
         {zh ? "原始想法" : "Original idea"}
@@ -159,25 +163,27 @@ export function PromptOptimizer({
           className="mb-3 h-9 w-full rounded-md border bg-bg px-2 text-sm"
         />
       )}
-      <Button
-        disabled={
-          optimize.isPending ||
-          (mode === "style" && !style.trim()) ||
-          (mode === "reference" && !references.length)
-        }
-        onClick={() => {
-          setResult(null);
-          optimize.mutate();
-        }}
-      >
-        {optimize.isPending
-          ? zh
-            ? "优化中…"
-            : "Optimizing…"
-          : zh
-            ? "生成优化建议"
-            : "Optimize"}
-      </Button>
+      <GenerationModelSelect {...textModel} disabled={optimize.isPending} label={zh ? "选择提示词模型" : "Choose prompt model"}>
+        <Button
+          disabled={
+            optimize.isPending ||
+            (mode === "style" && !style.trim()) ||
+            (mode === "reference" && !references.length)
+          }
+          onClick={() => {
+            setResult(null);
+            optimize.mutate();
+          }}
+        >
+          {optimize.isPending
+            ? zh
+              ? "优化中…"
+              : "Optimizing…"
+            : zh
+              ? "生成优化建议"
+              : "Optimize"}
+        </Button>
+      </GenerationModelSelect>
       {optimize.error && (
         <p role="alert" className="mt-3 text-xs text-danger">
           {optimize.error.message}

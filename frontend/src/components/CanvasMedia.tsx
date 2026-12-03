@@ -1,3 +1,5 @@
+import { CanvasModelSelect } from "./CanvasModelSelect";
+import { defaultCreationProvider, creationProviderLabel } from "@/lib/model-selection";
 import { SearchField } from "@/components/ui/search-field";
 import SkillPicker from "@/components/SkillPicker";
 import { createContext, useContext, useState, useEffect } from "react";
@@ -25,6 +27,7 @@ import {
   api,
   blobUrl,
   type MediaView,
+  type ProviderConfig,
   type Generation,
   type Asset,
   type Shot,
@@ -43,7 +46,7 @@ import { assetChoices } from "@/lib/assetChoices";
 import { shotChoices } from "@/lib/shotLabels";
 
 export const CanvasActions = createContext<{
-  providerLabel: (name: string) => string;
+  providers?: ProviderConfig[];
   projectId: string;
   editImage: (g: Generation) => void;
   reuse: boolean;
@@ -61,7 +64,6 @@ export const CanvasActions = createContext<{
   branch: (id: string, image: boolean, generation?: Generation) => void;
   split: (id: string, generation: Generation) => void;
 }>({
-  providerLabel: (name) => (name === "mock" ? "离线测试" : "创作模型"),
   projectId: "",
   editImage: () => {},
   reuse: false,
@@ -153,20 +155,26 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
     label: data.label,
   };
   const references = actions.references(id);
+  const provider = data.generate.provider || (actions.providers ? defaultCreationProvider(actions.providers, data.generate.request_type) : "");
   const capabilities = useQuery({
-    queryKey: ["capabilities", actions.projectId, data.generate.provider],
+    queryKey: ["capabilities", actions.projectId, provider],
     queryFn: () =>
-      api.get<{ features: string[] }>(
-        `/projects/${actions.projectId}/providers/${data.generate.provider}/capabilities`,
+      api.get<{ features: string[]; max_reference_images: number; reference_unavailable_reason?: string }>(
+        `/projects/${actions.projectId}/providers/${provider}/capabilities`,
       ),
-    enabled: data.kind === "generate",
+    enabled: data.kind === "generate" && !!provider,
     staleTime: 30000,
   });
-  const unsupportedReferences =
-    data.generate.request_type === "image" &&
-    references.some((r) => r.image) &&
-    capabilities.data &&
-    !capabilities.data.features.includes("img2img");
+  const referenceCount = references.filter((ref) => ref.image).length;
+  const caps = capabilities.data;
+  let referenceProblem = "";
+  if (referenceCount && caps) {
+    if (!caps.features.some(feature => feature === "reference" || feature === "img2img") || caps.max_reference_images === 0) {
+      referenceProblem = caps.reference_unavailable_reason || "当前模型不支持普通参考图，请切换模型或移除参考连线。";
+    } else if (referenceCount > caps.max_reference_images) {
+      referenceProblem = `当前模型最多支持 ${caps.max_reference_images} 张参考图，已连接 ${referenceCount} 张。`;
+    }
+  }
   const updateInternals = useUpdateNodeInternals();
   useEffect(() => updateInternals(id), [id, kind, !!src, updateInternals]);
   const editing = selected && actions.single;
@@ -399,7 +407,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
           />
           <div>
             <span>
-              {actions.providerLabel(data.generate.provider)} ·{" "}
+              {provider ? creationProviderLabel(actions.providers, provider) : "尚未选择模型"} ·{" "}
               {data.generate.count} 个候选
             </span>
             <Button
@@ -410,24 +418,28 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               参数与归属
             </Button>
           </div>
-          <Button
-            className="canvas-node-generate"
-            disabled={
-              actions.busy ||
-              actions.running ||
-              !data.target_id ||
-              !!unsupportedReferences ||
-              !!capabilities.error ||
-              capabilities.isPending
-            }
-            onClick={() => actions.run(id)}
-          >
-            <Sparkles size={14} />
-            生成这一节点
-          </Button>
-          {unsupportedReferences && (
+          <CanvasModelSelect providers={actions.providers} generate={data.generate} update={patch => actions.update(id, patch)} disabled={actions.busy || actions.running}>
+            <Button
+              disabled={
+                actions.busy ||
+                actions.running ||
+                !data.target_id ||
+                !!referenceProblem ||
+                !!capabilities.error ||
+                capabilities.isPending
+              }
+              onClick={() => actions.run(id)}
+            >
+              <Sparkles size={14} />
+              生成这一节点
+            </Button>
+          </CanvasModelSelect>
+          {!provider && actions.providers && (
+            <p className="mt-2 text-xs text-muted-foreground">请选择可用模型，或在模型服务中设置默认模型。</p>
+          )}
+          {referenceProblem && (
             <p className="text-xs text-amber-500 mt-2">
-              当前服务不支持图片参考，请在参数中更换服务。
+              {referenceProblem}
             </p>
           )}
           {capabilities.error && (

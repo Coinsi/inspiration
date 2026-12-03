@@ -211,7 +211,7 @@ def create_shot(db: Session, ctx: ProjectContext, scene_id: uuid.UUID, data: sch
 
 
 def breakdown_scene(
-    db: Session, ctx: ProjectContext, scene_id: uuid.UUID, strategy_name: str | None = None, *, checkpoint=None,
+    db: Session, ctx: ProjectContext, scene_id: uuid.UUID, strategy_name: str | None = None, *, checkpoint=None, model_provider=None,
 ) -> list[Shot]:
     """Create a sequence, or enrich existing shots without replacing their identity."""
     from app.modules.narrative.service import _strategy
@@ -226,7 +226,7 @@ def breakdown_scene(
     if existing and not missing:
         return existing
     text = "\n".join(dict.fromkeys(p for p in (scene.title, scene.summary, scene.body) if p))
-    strategy = _strategy(db, ctx.project.id, strategy_name)
+    strategy = _strategy(db, ctx.project.id, strategy_name, model_provider, ctx.user.id)
     if existing:
         names = AssetNames(
             db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id)

@@ -412,7 +412,7 @@ def generate_script_from_chapter(
     )
     if existing:
         return existing
-    strat = _strategy(db, ctx.project.id, data.strategy)
+    strat = _strategy(db, ctx.project.id, data.strategy, data.model_provider, ctx.user.id)
     from app.modules.setting.service import settings_context  # 局部导入避免循环依赖
 
     context = settings_context(db, ctx.project.id, ch.novel_id, ch.ordinal, subject_text=ch.content or "")
@@ -630,9 +630,10 @@ def decompose_script(
     *,
     previous=None,
     checkpoint=None,
+    model_provider=None, user_id=None,
 ) -> schemas.DecomposeOut:
     script = _get_script(db, project_id, script_id)
-    strategy = _strategy(db, project_id, strategy_name)
+    strategy = _strategy(db, project_id, strategy_name, model_provider, user_id)
     chapter = db.get(Chapter, script.source_chapter_id) if script.source_chapter_id else None
     from app.modules.narrative.tool_tasks import fingerprint
 
@@ -676,17 +677,18 @@ def _to_fountain(title: str, blocks: list[dict]) -> str:
 
 
 # ── AI 拆解 ──
-def _llm_config(db: Session, project_id: uuid.UUID):
-    """取项目内已启用的 LLM 供应商配置(provider_config kind=llm)。"""
-    from app.modules.generation.channels import llm_config
+def _llm_config(db: Session, project_id: uuid.UUID, model_provider=None, user_id=None):
+    from app.modules.generation.channels import llm_config, selected_llm
 
+    if model_provider:
+        return selected_llm(db, project_id, model_provider, user_id=user_id)
     return llm_config(db, project_id)
 
 
-def _strategy(db: Session, project_id: uuid.UUID, name: str | None):
+def _strategy(db: Session, project_id: uuid.UUID, name: str | None, model_provider=None, user_id=None):
     if name == "mock":
         return decomposition_registry.create("mock")
-    pc = _llm_config(db, project_id)
+    pc = _llm_config(db, project_id, model_provider, user_id)
     # 未显式指定:配了 LLM 则自动用云模型,否则回落默认(mock)
     chosen = name or ("cloud_llm" if pc is not None else settings.decomposition_strategy)
     kwargs = {}
@@ -703,9 +705,9 @@ def _strategy(db: Session, project_id: uuid.UUID, name: str | None):
 
 
 def decompose_chapter(db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, strategy_name: str | None,
-                      *, previous=None, checkpoint=None) -> schemas.DecomposeOut:
+                      *, previous=None, checkpoint=None, model_provider=None, user_id=None) -> schemas.DecomposeOut:
     ch = _get_chapter(db, project_id, chapter_id)
-    strategy = _strategy(db, project_id, strategy_name)
+    strategy = _strategy(db, project_id, strategy_name, model_provider, user_id)
     if previous and previous.get("scenes"):
         scenes = [schemas.SceneSuggestionOut.model_validate(scene) for scene in previous["scenes"]]
     else:
@@ -929,7 +931,8 @@ def apply_scenes(
 
 
 def extract_entities(
-    db: Session, project_id: uuid.UUID, data: schemas.ExtractEntitiesIn, strategy_name: str | None
+    db: Session, project_id: uuid.UUID, data: schemas.ExtractEntitiesIn, strategy_name: str | None,
+    *, model_provider=None, user_id=None,
 ) -> list[schemas.EntityDraftOut]:
     text = data.text
     if text is None and data.script_id:
@@ -940,12 +943,12 @@ def extract_entities(
             text = f"仅抽取本剧本涉及的资产。原章用于核实身份和外观。\n【剧本】\n{text}\n【原章】\n{chapter.content}"
         if script.screenplay:
             from app.modules.narrative.scene_elements import extract_for_script
-            return extract_for_script(db, script, _strategy(db, project_id, strategy_name), text)
+            return extract_for_script(db, script, _strategy(db, project_id, strategy_name, model_provider, user_id), text)
     if text is None and data.chapter_id:
         text = _get_chapter(db, project_id, data.chapter_id).content
     if not text:
         raise NotFound("需提供 text、script_id 或 chapter_id")
-    drafts = _strategy(db, project_id, strategy_name).extract_entities(text)
+    drafts = _strategy(db, project_id, strategy_name, model_provider, user_id).extract_entities(text)
     return [schemas.EntityDraftOut(type=d.type, name=d.name, summary=d.summary, evidence=d.evidence) for d in drafts]
 
 

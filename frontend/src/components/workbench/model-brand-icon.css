@@ -24,4 +24,5 @@
   background: hsl(var(--elevated));
   font-weight: 650;
   letter-spacing: -0.03em;
+  white-space: nowrap;
 }

@@ -63,6 +63,7 @@ function ShotsWorkspace() {
   const [search, setSearch] = useSearchParams();
   const requestedShot = search.get("shot");
   const requestedTab = search.get("tab");
+  const storyboardPrompt = search.get("from") === "storyboard" && ["image", "video"].includes(search.get("media") ?? "");
   const { t: tr, lang } = useI18n();
   const [renaming, setRenaming] = useState<Shot | null>(null);
   const canEdit = useCanEditShots(projectId!);
@@ -83,7 +84,7 @@ function ShotsWorkspace() {
   const openShot = (s: Shot) => {
     const next = new URLSearchParams(search);
     next.set("shot", s.id);
-    if (s.id !== requestedShot) next.delete("media");
+    if (s.id !== requestedShot) { next.delete("media"); next.delete("model"); }
     setSearch(next, { replace: true });
   };
   function changeTab(tab: string) {
@@ -420,7 +421,15 @@ function ShotsWorkspace() {
                 targetId={open.id}
                 shot={open}
                 initialMediaType={search.get("media") === "video" ? "video" : "image"}
-                useStoryboardPrompt={search.get("from") === "storyboard" && ["image", "video"].includes(search.get("media") ?? "")}
+                initialProvider={storyboardPrompt ? search.get("model") ?? undefined : undefined}
+                useStoryboardPrompt={storyboardPrompt}
+                onSelectionChange={storyboardPrompt ? (media, model) => {
+                  const next = new URLSearchParams(search);
+                  next.set("media", media);
+                  if (model) next.set("model", model);
+                  else next.delete("model");
+                  setSearch(next, { replace: true });
+                } : undefined}
                 onChooseReferences={section => {
                   const next = new URLSearchParams(search);
                   next.set("workspace", mtab);

@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.skill.schemas import SkillUse
 
 
@@ -44,9 +44,16 @@ class ChatDetailOut(ChatOut):
 
 
 class PostMessageIn(BaseModel):
+    model_provider: str | None = Field(default=None, min_length=1, max_length=160)
     content: str
     skills: list[SkillUse] = Field(default_factory=list, max_length=4)
     engine: str | None = None  # 可选:强制 mock / cloud_llm
+
+    @model_validator(mode="after")
+    def check_model_engine(self):
+        if self.model_provider and self.engine not in (None, "cloud_llm"):
+            raise ValueError("指定文字模型时需使用云模型引擎")
+        return self
 
 
 class SendMessageOut(BaseModel):

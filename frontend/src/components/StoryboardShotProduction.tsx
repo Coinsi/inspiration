@@ -1,3 +1,5 @@
+import { generationModels } from "@/lib/model-selection";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
@@ -9,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import type { Shot } from "@/lib/api";
+import type { ProviderConfig, Shot } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { usePersistentState } from "@/lib/usePersistentState";
@@ -68,9 +70,10 @@ function ShotDuration({ saved, onSave }: { saved: unknown; onSave: Save }) {
   </div>;
 }
 
-export function StoryboardShotProduction({ projectId, shot, references, onSave, onPreview, children }: {
+export function StoryboardShotProduction({ projectId, shot, providers, references, onSave, onPreview, children }: {
   projectId: string;
   shot: Shot;
+  providers?: ProviderConfig[];
   references: StoryboardReference[];
   onSave: Save;
   onPreview: () => void;
@@ -84,6 +87,10 @@ export function StoryboardShotProduction({ projectId, shot, references, onSave, 
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [media, setMedia] = useState<Media>("video");
+  const [model, setModel] = useState("");
+  const models = generationModels(providers, media, true);
+  const defaultProvider = models.find(p => p.config.is_default)?.provider_name || "";
+
   const [drafts, setDrafts] = usePersistentState<Partial<Record<PromptField, string>>>(
     `storyboard.prompts.${me?.user.id}.${projectId}.${shot.id}`, {},
   );
@@ -115,7 +122,9 @@ export function StoryboardShotProduction({ projectId, shot, references, onSave, 
         }));
       }
       if (mounted.current && startProduction) {
-        navigate(shotLink(projectId, shot.id, "gen") + `&media=${media}`);
+        const options = new URLSearchParams({ media });
+        if (model) options.set("model", model);
+        navigate(shotLink(projectId, shot.id, "gen") + "&" + options);
       }
     } catch {
       // The parent mutation reports the API error. The editable draft stays intact.
@@ -138,7 +147,7 @@ export function StoryboardShotProduction({ projectId, shot, references, onSave, 
     </div>
     <div className="storyboard-shot-production">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <Tabs value={media} onChange={key => { if (!busy) setMedia(key === "image" ? "image" : "video"); }}
+        <Tabs value={media} onChange={key => { if (!busy && key !== media) { setMedia(key === "image" ? "image" : "video"); setModel(""); } }}
           label={zh ? "生成提示词类型" : "Prompt medium"}
           tabs={[{ key: "video", label: zh ? "视频提示词" : "Video prompt" }, { key: "image", label: zh ? "图片提示词" : "Image prompt" }]} />
         {dirty && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void submit(false)}>
@@ -150,11 +159,14 @@ export function StoryboardShotProduction({ projectId, shot, references, onSave, 
       <Textarea id={inputId} rows={4} value={value} onChange={e => change(e.target.value)} disabled={busy}
         placeholder={zh ? "根据本镜头和参考素材生成，也可以直接输入…" : "Draft from this shot and its references, or write your own…"} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={busy} onClick={() => void submit(true)}>
-          {media === "video" ? <Clapperboard size={15} /> : <Images size={15} />}
-          {media === "video" ? zh ? "生成视频" : "Generate video" : zh ? "生成图片" : "Generate image"}
-          <ArrowUpRight size={13} />
-        </Button>
+        <GenerationModelSelect models={models} value={model} onChange={setModel} defaultProvider={defaultProvider}
+          disabled={busy || !providers} label={zh ? "本镜头生成模型" : "Model for this shot"}>
+          <Button size="sm" disabled={busy} onClick={() => void submit(true)}>
+            {media === "video" ? <Clapperboard size={15} /> : <Images size={15} />}
+            {media === "video" ? zh ? "生成视频" : "Generate video" : zh ? "生成图片" : "Generate image"}
+            <ArrowUpRight size={13} />
+          </Button>
+        </GenerationModelSelect>
         <ContextPromptAction key={media} projectId={projectId} targetType="shot" targetId={shot.id} mediaType={media}
           value={value} onApply={change} disabled={busy} />
 

@@ -5,6 +5,8 @@ import {
 } from "@/components/NarrativeCover";
 import { SearchField } from "@/components/ui/search-field";
 import { SceneSaveReview } from "@/components/SceneSaveReview";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -342,13 +344,16 @@ function NarrativeWorkspace() {
     refetchInterval: (query) =>
       query.state.data && ["queued", "running"].includes(query.state.data.status) ? 2000 : 15_000,
   });
-  const taskBusy = !!scriptTask.data && ["queued", "running"].includes(scriptTask.data.status);
+  const adaptation = scriptTask.data;
+  const taskBusy = !!adaptation && ["queued", "running"].includes(adaptation.status);
+  const textModel = useTextModelSelection(projectId, chapter?.id);
   const genScript = useMutation({
     mutationFn: () => {
       const retry = scriptTask.data?.status === "failed"
         ? `?retry_task_id=${scriptTask.data.id}` : "";
       return api.post<ScriptTask>(`${base}/script-tasks${retry}`, {
         chapter_id: chapter?.id,
+        model_provider: textModel.value || undefined,
         title: chapter?.title ?? detail?.title,
       });
     },
@@ -730,30 +735,25 @@ function NarrativeWorkspace() {
                     <div className="flex items-center gap-2">
                       {/* 「AI 拆解」(章节直接拆场次)已被「AI 生成剧本 → 编辑器拆场次」新链路取代,按钮暂隐藏;
                       恢复:加回 startDecompose 按钮即可,后端 /novels/decompose 接口仍在 */}
-                      <Button
-                        size="sm"
-                        disabled={genScript.isPending || scriptTask.isPending || scriptTask.isError}
-                        onClick={() => {
-                          if (taskBusy && scriptTask.data) {
-                            navigate(`${base}/tasks?category=story&kind=adaptation&task=${scriptTask.data.id}`);
-                            return;
-                          }
-                          if (scriptTask.data?.status === "succeeded" && scriptTask.data.script_id) {
-                            openChapterScript(scriptTask.data.script_id);
-                          } else genScript.mutate();
-                        }}
-                      >
-                        {genScript.isPending || taskBusy ? (
-                          <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Sparkles className="mr-1 h-4 w-4" />
-                        )}
-                        {genScript.isPending || taskBusy
-                          ? (taskBusy ? "查看生成进度" : tr("nar.generatingScript"))
-                          : scriptTask.data?.status === "succeeded" ? "查看剧本"
-                          : scriptTask.data?.status === "failed" ? "重试生成"
-                          : tr("nar.genScript")}
-                      </Button>
+                      {adaptation && (taskBusy || adaptation.status === "succeeded") ? (
+                        <Button size="sm" onClick={() => {
+                          if (adaptation.status === "succeeded" && adaptation.script_id) openChapterScript(adaptation.script_id);
+                          else navigate(`${base}/tasks?category=story&kind=adaptation&task=${adaptation.id}`);
+                        }}>
+                          {taskBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScrollText className="h-4 w-4" />}
+                          {taskBusy ? (lang === "zh" ? "查看生成进度" : "View progress") : (lang === "zh" ? "查看剧本" : "Open script")}
+                        </Button>
+                      ) : (
+                        <GenerationModelSelect {...textModel} disabled={genScript.isPending || scriptTask.isPending || scriptTask.isError}>
+                          <Button size="sm" disabled={genScript.isPending || scriptTask.isPending || scriptTask.isError}
+                            onClick={() => genScript.mutate()}>
+                            {genScript.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                            {genScript.isPending ? tr("nar.generatingScript")
+                              : scriptTask.data?.status === "failed" ? (lang === "zh" ? "重试生成" : "Retry generation")
+                              : tr("nar.genScript")}
+                          </Button>
+                        </GenerationModelSelect>
+                      )}
                     </div>
                   )}
                 </div>

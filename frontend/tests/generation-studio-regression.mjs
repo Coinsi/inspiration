@@ -55,13 +55,16 @@ await context.route("**/api/**", async (route) => {
       memberships: [],
     });
   if (p.endsWith("/providers")) return respond(referenceCases ? [
+    { provider_name: "basic-image", display_name: "基础图像", kind: "generation", enabled: true, config: { modality: "image", is_default: true } },
     { provider_name: "art-model", display_name: "GPT Image", kind: "generation", enabled: true, config: { modality: "image" } },
     { provider_name: "film-model", display_name: "Video", kind: "generation", enabled: true, config: { modality: "video", is_default: true } },
+    { provider_name: "first-frame-only", display_name: "仅首帧视频", kind: "generation", enabled: true, config: { modality: "video" } },
   ] : []);
   if (referenceCases && p.endsWith("/capabilities")) {
-    const video = p.includes("/film-model/");
-    const features = video ? ["first_frame"] : p.includes("/art-model/") ? ["reference"] : [];
-    return respond({ modalities: [video ? "video" : "image"], features, max_reference_images: features.length ? 1 : 0, param_schema: {} });
+    const video = p.includes("/film-model/") || p.includes("/first-frame-only/");
+    const features = p.includes("/film-model/") ? ["first_frame", "last_frame"]
+      : video ? ["first_frame"] : p.includes("/art-model/") ? ["reference"] : [];
+    return respond({ modalities: [video ? "video" : "image"], features, max_reference_images: features.length, param_schema: {} });
   }
   if (p.endsWith("/capabilities"))
     return respond({
@@ -242,16 +245,26 @@ try {
     releaseGenerate();
     await page.getByRole("button", { name: "移除本次参考图" }).click();
     assert.equal(await chosen.count(), 0);
-    await page.evaluate(() => localStorage.removeItem("gen.provider.p"));
     await page.goto(url + "?shot=1");
     const firstFrame = page.locator('[data-generation-id="g2"]').getByRole("button", { name: "用作视频首帧" });
     await firstFrame.click();
     await chosen.getByText(/视频首帧/).waitFor();
     assert.match(await page.getByRole("button", { name: /首帧图片/ }).innerText(), /方案 1/);
     await page.screenshot({ path: out + "/reference-first-frame-" + width + ".png" });
+    const tail = page.getByRole("button", { name: /^尾帧图片/ });
+    await tail.click();
+    await page.getByRole("option", { name: /方案 2/ }).click();
+    const selector = page.getByRole("button", { name: /^本次使用的模型/ });
+    await selector.click();
+    await page.getByRole("option", { name: "仅首帧视频" }).click();
+    await page.getByRole("status").filter({ hasText: "当前模型不支持已选尾帧。" }).waitFor();
+    assert.ok(await page.getByRole("button", { name: "生成", exact: true }).isDisabled());
+    await selector.click();
+    await page.getByRole("option", { name: /^使用默认模型/ }).click();
     await page.getByRole("button", { name: "生成", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("fieldset").disabled);
     assert.equal(writes.at(-1).body.first_frame_id, "g2");
+    assert.equal(writes.at(-1).body.last_frame_id, "g1");
     assert.equal(writes.at(-1).body.request_type, "video");
     assert.equal(writes.at(-1).body.source_generation_id, undefined);
     releaseGenerate();
@@ -274,7 +287,7 @@ try {
           "missing image placeholder and explicit retry",
           "390px layout",
           "blocked model → compatible reference-only model → exact submitted source",
-          "video first frame and removal at 390px and 1440px",
+          "video first and last frames survive model switching, incompatible tail blocks submission at 390px and 1440px",
         ],
         writes,
         errors,

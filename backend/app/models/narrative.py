@@ -181,6 +181,7 @@ class SceneElement(Base, TimestampMixin):
 
 class ScriptGenerationTask(Base, TimestampMixin):
     """Durable chapter adaptation, independent of the reader page lifetime."""
+    model_provider: Mapped[str | None] = mapped_column(String(160))
     __tablename__ = "script_generation_task"
     id: Mapped[uuid.UUID] = uuid_pk()
     project_id: Mapped[uuid.UUID] = ProjectScopedMixin.project_fk()

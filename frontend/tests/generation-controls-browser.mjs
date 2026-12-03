@@ -22,17 +22,29 @@ try {
     } }));
     const model = "gpt-image-2.5-sunburst";
     const names = [model, ...Array.from({ length: 11 }, (_, i) => `摄影室图像模型 ${i + 1}`)];
+    let hasDefault = true;
     await context.route("**/providers", route => route.fulfill({
       json: names.map((name, i) => ({
         id: `image-${i}`, kind: "generation", enabled: true, display_name: name, provider_name: name,
-        config: { modality: "image", is_default: i === 0 },
+        config: { modality: "image", is_default: hasDefault && i === 0 },
       })),
     }));
     await context.route("**/providers/*/capabilities", route => route.fulfill({ json: {
       modalities: ["image"], features: ["reference"], param_schema: {},
     } }));
 
+    // Previous versions persisted even an implicit offline model under this key.
+    await context.addInitScript(id => localStorage.setItem(`gen.provider.${id}`, JSON.stringify("mock")), projectId);
+    await context.route("**/assets/asset-0/generate", route => route.fulfill({ json: { id: "job-1", status: "succeeded" } }));
     const page = await context.newPage();
+    const submit = async expected => {
+      const post = page.waitForRequest(request => request.url().endsWith("/asset-0/generate") && request.method() === "POST");
+      await page.getByRole("button", { name: "生成", exact: true }).click();
+      const payload = (await post).postDataJSON();
+      assert.equal(payload.provider, expected);
+      assert.equal(payload.request_type, "image");
+      assert.equal(payload.count, 2);
+    };
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`${base}/projects/${projectId}/assets/asset-0?tab=gen`);
@@ -55,21 +67,38 @@ try {
     await radios.first().focus();
     await page.keyboard.press("ArrowRight");
     assert.equal(await radios.nth(1).isChecked(), true);
-    const provider = page.getByRole("button", { name: /生成供应商/ });
+    await submit(model);
+    const provider = page.getByRole("button", { name: /本次使用的模型/ });
+    const alternative = names.at(-1);
     await provider.focus();
     await provider.press("ArrowDown");
     const list = page.getByRole("listbox");
     await list.waitFor();
     const search = page.getByRole("combobox");
-    await search.fill("sunburst");
+    await search.fill(alternative);
     assert.equal(await list.getByRole("option").count(), 1);
     // IME confirmation commits the composing text without activating an option.
     await search.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: true, bubbles: true });
     assert.equal(await list.isVisible(), true);
     const bounds = await list.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
-    await page.getByRole("option", { name: model, exact: true }).click();
+    await page.getByRole("option", { name: alternative, exact: true }).click();
     assert.equal(await provider.evaluate(el => el === document.activeElement), true);
+    await submit(alternative);
+    await provider.click();
+    await page.getByRole("option", { name: /^使用默认模型/ }).click();
+    await submit(model);
+    if (width === 390) {
+      hasDefault = false;
+      await page.reload();
+      const calls = [];
+      page.on("request", request => { if (request.url().endsWith("/asset-0/generate")) calls.push(request); });
+      await page.getByRole("button", { name: "选择生成模型", exact: true }).tap();
+      await page.getByRole("option", { name: model, exact: true }).tap();
+      assert.equal(calls.length, 0, "Choosing a model without a project default must not submit a charge");
+      await labels.nth(1).tap();
+      await submit(model);
+    }
     assert.deepEqual(fixture.blockedWrites, []);
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}px generation quantity, model selection and focus`);

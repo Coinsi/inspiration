@@ -40,7 +40,8 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useConfirm } from "@/components/ui/confirm";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useToast } from "@/components/ui/toast";
 import { useBackgroundTasks } from "@/components/BackgroundTasks";
 import {
@@ -48,6 +49,7 @@ import {
   blobUrl,
   type Novel,
   type NovelDirectory,
+  type ProviderConfig,
   type SceneListItem,
   type Shot,
 } from "@/lib/api";
@@ -199,7 +201,7 @@ function StoryboardContent() {
   const [renaming, setRenaming] = useState<Shot | null>(null);
   const { t: tr, lang } = useI18n();
   const toast = useToast();
-  const confirm = useConfirm();
+  const [confirmBreakdown, setConfirmBreakdown] = useState(false);
   const [savedNovelId, setNovelId] = usePersistentState(
     `sb.novel.${projectId}`,
     "",
@@ -344,6 +346,11 @@ function StoryboardContent() {
     enabled: !!scene,
   });
   const [view, setView] = useSequenceView(projectId!, sceneId, shots, canEdit);
+  const { data: productionModels } = useQuery({
+    queryKey: ["providers", projectId],
+    queryFn: () => api.get<ProviderConfig[]>(`/projects/${projectId}/providers`),
+    enabled: view === "editor" && canEdit,
+  });
 
   useWorkspaceScroll(
     `storyboard.${projectId}.${sceneId}.${view}`,
@@ -392,23 +399,17 @@ function StoryboardContent() {
     task?.kind === "breakdown" &&
     task.status === "running" &&
     task.sceneId === sceneId;
-  const runBreakdown = async () => {
-    if (!sceneId || !scene) return;
-    const ok = await confirm({
-      title: tr("sb.aiBreakdown"),
-      message: tr("sb.aiBreakdownConfirm").replace(
-        "{n}",
-        String(shots?.length ?? 0),
-      ),
-      confirmText: tr("sb.aiBreakdown"),
+  const textModel = useTextModelSelection(projectId, sceneId);
+  const runBreakdown = () => setConfirmBreakdown(true);
+  const submitBreakdown = () => {
+    if (!sceneId || !scene || breaking) return;
+    setConfirmBreakdown(false);
+    startBreakdown({
+      modelProvider: textModel.value || undefined,
+      projectId: projectId!,
+      sceneId,
+      sceneName: scene.title || (lang === "zh" ? `第 ${scene.ordinal} 场` : `Scene ${scene.ordinal}`),
     });
-    if (ok)
-      startBreakdown({
-        projectId: projectId!,
-        sceneId,
-        sceneName:
-          scene.title || (lang === "zh" ? `第 ${scene.ordinal} 场` : `Scene ${scene.ordinal}`),
-      });
   };
 
   const breakingSec = useElapsedSeconds(breaking);
@@ -703,6 +704,13 @@ function StoryboardContent() {
             </Button>
           </div>}
 
+          {confirmBreakdown && scene && <Modal open title={tr("sb.aiBreakdown")} width={440} onClose={() => setConfirmBreakdown(false)}>
+            <p className="mb-4 text-sm">{tr("sb.aiBreakdownConfirm").replace("{n}", String(shots?.length ?? 0))}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmBreakdown(false)}>{tr("common.cancel")}</Button>
+              <GenerationModelSelect {...textModel}><Button disabled={breaking} onClick={submitBreakdown}>{tr("sb.aiBreakdown")}</Button></GenerationModelSelect>
+            </div>
+          </Modal>}
           {breaking && (
             <div className="mb-4 flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
               <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -869,7 +877,7 @@ function StoryboardContent() {
                       {shotMenu(s)}
                     </div>
                   </div>
-                  <StoryboardShotProduction projectId={projectId!} shot={s}
+                  <StoryboardShotProduction projectId={projectId!} shot={s} providers={productionModels}
                     references={s.references ?? (s.cast ?? []).map(c => ({ ...c, kind: "character", source: "asset" as const }))}
                     onSave={body => patchShot.mutateAsync({ id: s.id, body })} onPreview={() => setPreviewId(s.id)}>
                     <StoryboardFrame projectId={projectId!} shot={s} />

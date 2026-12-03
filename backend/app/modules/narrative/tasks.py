@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.deps import ProjectContext
-from app.core.errors import AppError, Forbidden
+from app.core.errors import AppError, Conflict, Forbidden
 from app.core.permissions import require
 from app.models.identity import Project, User, Membership
 from app.models.narrative import Chapter, ScriptGenerationTask
@@ -29,10 +29,15 @@ def latest(db, project_id, chapter_id):
 
 def submit(db, ctx, data, retry_task_id=None):
     service._get_chapter(db, ctx.project.id, data.chapter_id)
+    from app.modules.generation.channels import validate_text_override
+
+    validate_text_override(db, ctx, data.model_provider)
     # Serialize all submits for this chapter, including concurrent browser tabs.
     db.scalar(select(Chapter).where(Chapter.id == data.chapter_id).with_for_update())
     previous = latest(db, ctx.project.id, data.chapter_id)
     if previous and not (previous.status == "failed" and previous.id == retry_task_id):
+        if previous.status in {"queued", "running"} and previous.model_provider != data.model_provider:
+            raise Conflict("本章已使用另一模型开始生成，可在任务中心查看进度")
         return previous
     task = ScriptGenerationTask(
         project_id=ctx.project.id,
@@ -40,6 +45,7 @@ def submit(db, ctx, data, retry_task_id=None):
         created_by=ctx.user.id,
         title=data.title,
         strategy=data.strategy,
+        model_provider=data.model_provider,
     )
     db.add(task)
     db.flush()
@@ -91,7 +97,8 @@ def run_once():
                 db,
                 ctx,
                 schemas.GenerateScriptIn(
-                    chapter_id=task.chapter_id, title=task.title, strategy=task.strategy
+                    chapter_id=task.chapter_id, title=task.title, strategy=task.strategy,
+                    model_provider=task.model_provider,
                 ),
             )
             task.script_id, task.status = script.id, "succeeded"

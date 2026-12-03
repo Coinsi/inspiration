@@ -255,12 +255,14 @@ def _chapter_revisions(db, novel_id, from_chapter=None, to_chapter=None):
     }
 
 
-def _completed_chapters(db, novel_id, revisions):
+def _completed_chapters(db, novel_id, revisions, model_provider=None):
     done = set()
     records = db.scalars(
         select(SettingExtraction.chapter_progress).where(SettingExtraction.novel_id == novel_id)
     )
     for record in records:
+        if (record or {}).get("model_provider") != model_provider:
+            continue
         saved = (record or {}).get("revisions", {})
         done.update(
             n
@@ -277,10 +279,14 @@ def start_extraction(
     from_chapter: int | None = None,
     to_chapter: int | None = None,
     concurrency: int = 4,
+    model_provider: str | None = None,
 ) -> SettingExtraction:
     novel = db.get(Novel, novel_id)
     if novel is None or novel.project_id != ctx.project.id or novel.deleted_at is not None:
         raise NotFound("小说不存在")
+    from app.modules.generation.channels import validate_text_override
+
+    validate_text_override(db, ctx, model_provider)
     db.refresh(novel, with_for_update=True)
     running = db.scalar(
         select(SettingExtraction).where(
@@ -295,14 +301,15 @@ def start_extraction(
     if running:
         _recover_interrupted(db, running)
     if running and running.status == "running":
-        if (running.chapter_progress or {}).get("requested") == chapters:
+        if (running.chapter_progress or {}).get("requested") == chapters and running.chapter_progress.get("model_provider") == model_provider:
             return running
         raise Conflict("该小说已有提取任务在进行中")
     previous = latest_extraction(db, ctx.project.id, novel_id)
-    done = _completed_chapters(db, novel_id, revisions)
+    done = _completed_chapters(db, novel_id, revisions, model_provider)
     if (
         previous
         and previous.status in {"succeeded", "partial", "failed"}
+        and previous.chapter_progress.get("model_provider") == model_provider
         and (previous.chapter_progress or {}).get("requested") == chapters
         and previous.chapter_progress.get("revisions") == revisions
         and previous.chapter_progress.get("done") == done
@@ -313,7 +320,8 @@ def start_extraction(
         novel_id=novel_id,
         status="succeeded" if done == chapters else "running",
         total_chapters=len(chapters),
-        chapter_progress={"requested": chapters, "done": done, "failed": {}, "revisions": revisions},
+        chapter_progress={"requested": chapters, "done": done, "failed": {}, "revisions": revisions,
+                          **({"model_provider": model_provider} if model_provider else {})},
         done_chapters=len(done),
         created_by=ctx.user.id,
     )
@@ -376,8 +384,8 @@ def _extract_waves(db, job_id, from_chapter, to_chapter, concurrency):
         job = db.get(SettingExtraction, job_id)
         if job is None or job.status != "running":
             return
-        strat = _strategy(db, job.project_id, None)  # 配了云 LLM 自动用,否则 mock
         progress = job.chapter_progress or {}
+        strat = _strategy(db, job.project_id, None, progress.get("model_provider"), job.created_by)
         revisions = progress.get("revisions") or _chapter_revisions(
             db, job.novel_id, from_chapter, to_chapter
         )
@@ -560,11 +568,14 @@ def retry_extraction(db, ctx, job_id):
     )
     if active:
         raise Conflict("该小说已有提取任务在进行中")
+    from app.modules.generation.channels import validate_text_override
+
+    validate_text_override(db, ctx, job.chapter_progress.get("model_provider"))
     requested = job.chapter_progress["requested"]
     current = _chapter_revisions(db, job.novel_id, min(requested), max(requested))
     if job.chapter_progress.get("revisions") != current:
         raise Conflict("章节内容已变化，请按当前章节重新提取")
-    done = _completed_chapters(db, job.novel_id, current)
+    done = _completed_chapters(db, job.novel_id, current, job.chapter_progress.get("model_provider"))
     failed = {
         n: reason
         for n, reason in job.chapter_progress.get("failed", {}).items()

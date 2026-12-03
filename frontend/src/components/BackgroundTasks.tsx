@@ -23,6 +23,7 @@ interface Task {
   projectId: string;
   status: Status;
   label: string;
+  modelProvider?: string;
   error?: string;
   // breakdown
   sceneId?: string;
@@ -35,7 +36,7 @@ interface Task {
   result?: DecomposeResult;
 }
 
-type BreakdownArgs = { projectId: string; sceneId: string; sceneName: string };
+type BreakdownArgs = { projectId: string; sceneId: string; sceneName: string; modelProvider?: string };
 type DecomposeArgs = {
   projectId: string;
   novelId: string;
@@ -54,6 +55,7 @@ type Receipt = {
   id: string;
   operation: string;
   target_id: string;
+  payload?: { model_provider?: string };
   status: string;
   error: string | null;
   result: { output: DecomposeResult | Shot[]; novel_id?: string; progress?: SceneProgress } | null;
@@ -105,6 +107,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
       return {
         id: r.id,
         kind: breakdown ? "breakdown" : "decompose",
+        modelProvider: r.payload?.model_provider,
         projectId,
         status:
           r.status === "succeeded"
@@ -141,7 +144,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
     void qc.invalidateQueries({ queryKey: ["scenes-all", projectId] });
   }, [completed, projectId, qc]);
   const start = useCallback(
-    async (pid: string, operation: string, targetId: string) => {
+    async (pid: string, operation: string, targetId: string, modelProvider?: string) => {
       try {
         setSubmitError(null);
         const receipt = await api.post<Receipt>(
@@ -150,6 +153,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
             operation,
             target_id: targetId,
             request_key: crypto.randomUUID(),
+            model_provider: modelProvider,
           },
         );
         setDismissed(ids => ids.filter(id => id !== receipt.id));
@@ -174,7 +178,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
       value={{
         task,
         startBreakdown: (a) => {
-          void start(a.projectId, "scene_breakdown", a.sceneId);
+          void start(a.projectId, "scene_breakdown", a.sceneId, a.modelProvider);
         },
         startDecompose: (a) => {
           void start(a.projectId, "chapter_decompose", a.chapterId);
@@ -222,6 +226,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
                   ? "scene_breakdown"
                   : "chapter_decompose",
                 (item.sceneId || item.chapterId)!,
+                item.modelProvider,
               );
             }}
             onClose={() => setDismissed((ids) => [...ids, item.id])}

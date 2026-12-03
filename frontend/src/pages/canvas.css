@@ -666,9 +666,13 @@
   .canvas-empty button { min-height: 44px; }
 }
 
-.canvas-node-composer .canvas-node-generate {
+.canvas-node-composer .canvas-node-submit {
   width: 100%;
+  gap: 0;
   margin-top: 10px;
+}
+.canvas-node-composer .canvas-node-submit > button:first-child {
+  flex: 1;
   font-size: 12px;
 }
 

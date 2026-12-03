@@ -19,6 +19,7 @@ type Choice = {
   label: string;
   selectedLabel?: string;
   description?: string;
+  meta?: string;
   keywords?: string;
   icon?: ReactNode;
   disabled?: boolean;
@@ -43,6 +44,7 @@ export function SelectField({
   className,
   title,
   menuWidth,
+  menuAlign = "start",
   searchable: searchPreference,
   placeholder: suppliedPlaceholder,
   searchPlaceholder,
@@ -55,6 +57,7 @@ export function SelectField({
   disabled?: boolean;
   className?: string;
   menuWidth?: number;
+  menuAlign?: "start" | "end";
   searchable?: boolean;
   placeholder?: string;
   searchPlaceholder?: string;
@@ -148,7 +151,7 @@ export function SelectField({
     let firstPlacement = true;
     const stop = autoUpdate(anchor, panel, () => {
       void computePosition(anchor, panel, {
-        placement: "bottom-start",
+        placement: menuAlign === "end" ? "bottom-end" : "bottom-start",
         strategy: "fixed",
         middleware: [
           offset(4),
@@ -183,7 +186,7 @@ export function SelectField({
       stop();
       observer.disconnect();
     };
-  }, [open, preferredWidth]);
+  }, [open, preferredWidth, menuAlign]);
   useLayoutEffect(() => {
     if (!open) return;
     // Touch users can browse the choices before deciding to bring up a keyboard.
@@ -380,6 +383,7 @@ export function SelectField({
                     <span>{o.label}</span>
                     {o.description && <small>{o.description}</small>}
                   </span>
+                  {o.meta && <small className="studio-select-meta">{o.meta}</small>}
                   <span className="studio-select-check" aria-hidden="true">
                     {o.value === value && <Check size={15} strokeWidth={2.25} />}
                   </span>

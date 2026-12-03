@@ -116,7 +116,7 @@ try {
   assert.ok(primaryBounds && primaryBounds.y >= 0 && primaryBounds.y + primaryBounds.height <= 844, "Primary action is visible on entry");
   await shotScreen("frame-mobile");
   await primary.click();
-  await page.getByRole("option", { name: /Mock.*测试素材/i }).click();
+  await page.getByRole("option", { name: /Mock.*离线测试/i }).click();
   const start = page.getByRole("button", { name: "生成图片", exact: true });
   const submitted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith(shotPath + "/generate"));
   await start.click();

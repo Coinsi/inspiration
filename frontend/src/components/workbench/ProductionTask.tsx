@@ -19,7 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError, type ProviderConfig } from "@/lib/api";
-import { SelectField } from "../ui/select-field";
+import { textModelDirectory } from "@/lib/useTextModelSelection";
+import { GenerationModelSelect } from "../GenerationModelSelect";
 import "./production-task.css";
 
 type Review = {
@@ -459,12 +460,7 @@ export function ProductionTask({
       run.engine === "cloud_llm" &&
       modelSettingsOpen,
   });
-  const textModels = (providers.data || []).filter(
-    (model) =>
-      model.kind === "llm" &&
-      model.enabled &&
-      !model.config.hidden_from_catalog,
-  );
+  const { models: textModels, defaultProvider } = textModelDirectory(providers.data);
   useEffect(() => {
     setNextProvider(run?.model_provider || "");
   }, [runId, run?.model_provider]);
@@ -742,36 +738,13 @@ export function ProductionTask({
               </button>
               {modelSettingsOpen && (
                 <>
-                  <SelectField
+                  <GenerationModelSelect
                     label="后续步骤使用的文字模型"
+                    models={textModels}
+                    defaultProvider={defaultProvider}
                     value={nextProvider}
                     disabled={update.isPending || providers.isPending}
                     onChange={setNextProvider}
-                    options={[
-                      { value: "", label: "使用项目默认文字模型" },
-                      ...textModels.map((model) => ({
-                        value: model.provider_name,
-                        label:
-                          model.display_name ||
-                          (typeof model.config.model === "string"
-                            ? model.config.model
-                            : "") ||
-                          model.provider_name,
-                        description: model.channel_name || undefined,
-                      })),
-                      ...(nextProvider &&
-                      !textModels.some(
-                        (model) => model.provider_name === nextProvider,
-                      )
-                        ? [
-                            {
-                              value: nextProvider,
-                              label: "原模型暂不可用，请重新选择",
-                              disabled: true,
-                            },
-                          ]
-                        : []),
-                    ]}
                   />
                   <p>
                     可以应用刚保存的模型能力，或更换后续步骤使用的模型。已完成步骤和成果会保留；应用后仍保持暂停。

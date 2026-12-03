@@ -8,7 +8,7 @@ export type ToolTask<T> = {
   updated_at?: string;
   status: "queued" | "running" | "succeeded" | "failed" | "applied";
   result: { output: T; progress?: SceneProgress } | null;
-  payload: { content?: string; skills?: unknown[] };
+  payload: { content?: string; skills?: unknown[]; model_provider?: string };
   error: string | null;
 };
 

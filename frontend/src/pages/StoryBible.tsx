@@ -3,6 +3,8 @@ import {
   assetMatch,
   type AssetMatch,
 } from "@/components/StoryAssetMatch";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -116,11 +118,13 @@ function StoryBibleWorkspace() {
   useEffect(() => {
     void qc.invalidateQueries({ queryKey: ["settings", projectId] });
   }, [job?.done_chapters, job?.status, qc, projectId]);
+  const textModel = useTextModelSelection(projectId, novelId);
   const startExtract = useMutation({
     mutationFn: () =>
       api.post<SettingExtraction>(
         `${base}/novels/${novelId}/extract-settings`,
         {
+          model_provider: textModel.value || undefined,
           from_chapter: fromCh ? Number(fromCh) : null,
           to_chapter: toCh ? Number(toCh) : null,
           concurrency,
@@ -342,22 +346,24 @@ function StoryBibleWorkspace() {
                 ))}
               </StudioSelect>
             </label>
-            <Button
-              disabled={
-                !novelId ||
-                !!latest.error ||
-                latest.isFetching ||
-                running ||
-                startExtract.isPending ||
-                invalidRange
-              }
-              onClick={() => startExtract.mutate()}
-            >
-              {startExtract.isPending && (
-                <Loader2 size={14} className="animate-spin" />
-              )}
-              开始提取
-            </Button>
+            <GenerationModelSelect {...textModel} disabled={running || startExtract.isPending}>
+              <Button
+                disabled={
+                  !novelId ||
+                  !!latest.error ||
+                  latest.isFetching ||
+                  running ||
+                  startExtract.isPending ||
+                  invalidRange
+                }
+                onClick={() => startExtract.mutate()}
+              >
+                {startExtract.isPending && (
+                  <Loader2 size={14} className="animate-spin" />
+                )}
+                开始提取
+              </Button>
+            </GenerationModelSelect>
           </div>
           {invalidRange && (
             <p role="alert" className="story-validation">

@@ -13,6 +13,8 @@ from app.models.canvas import Canvas, CanvasRevision, CanvasRun
 from app.models.generation import GenerationJob
 from app.modules.canvas.schemas import Document
 from app.modules.generation import jobs
+from app.modules.generation.schemas import ProviderConfigOut
+from app.modules.generation.service import list_providers
 
 
 def get_canvas(db, project_id, canvas_id, lock=False):
@@ -177,6 +179,28 @@ def save(db, ctx, canvas_id, data):
     return out(c)
 
 
+def _canvas_default_providers(db, ctx):
+    defaults = {}
+    available = set()
+    for entry in list_providers(db, ctx.project.id, ctx.user.id):
+        model = ProviderConfigOut.model_validate(entry)
+        if not model.enabled or model.kind != "generation" or model.config.get("hidden_from_catalog") or model.provider_name == "mock":
+            continue
+        modality = model.config.get("modality")
+        # Older connections can carry their supported modalities in capabilities only.
+        kinds = [modality] if modality else model.capabilities.get("modalities")
+        if not kinds:
+            kinds = ["image"] if model.provider_name == "gpt_image" else ["image", "video"]
+        available.update(kinds)
+        if model.config.get("is_default"):
+            for kind in kinds:
+                defaults.setdefault(kind, model.provider_name)
+    for kind in ("image", "video"):
+        if kind not in available:
+            defaults[kind] = "mock"
+    return defaults
+
+
 def start_run(db, ctx, canvas_id, data):
     c = get_canvas(db, ctx.project.id, canvas_id, True)
     prior = db.scalar(
@@ -242,11 +266,20 @@ def start_run(db, ctx, canvas_id, data):
     from app.modules.skill.service import selected_versions, compose_documents
     from app.modules.skill.schemas import SkillUse
     from app.modules.identity.preferences import read as read_preferences
+    defaults = None
     skill_snapshots = {}
     project_guidance = read_preferences(ctx.project).generation_guidance
     for node in doc["nodes"]:
         if node["data"]["kind"] == "generate":
-            chosen = [SkillUse(**s) for s in node["data"]["generate"].get("skills", [])]
+            generation = node["data"]["generate"]
+            if not generation["provider"]:
+                # Freeze the model before fingerprinting: a changed default must invalidate upstream reuse.
+                if defaults is None:
+                    defaults = _canvas_default_providers(db, ctx)
+                generation["provider"] = defaults.get(generation["request_type"])
+                if not generation["provider"]:
+                    raise CapabilityUnsupported("请为画布节点选择模型或配置此类型的默认模型")
+            chosen = [SkillUse(**s) for s in generation.get("skills", [])]
             skill_snapshots[node["id"]] = selected_versions(db, ctx.project.id, chosen)
             compose_documents(skill_snapshots[node["id"]], "")
     fingerprints, ancestors = {}, {}

@@ -1,3 +1,5 @@
+import { generationModels } from "@/lib/model-selection";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -65,18 +67,9 @@ export function ShotBatchControl({
     queryKey: ["providers", projectId],
     queryFn: () => api.get<ProviderConfig[]>(`${base}/providers`),
   });
-  const available = (models.data ?? []).filter(
-    (p) =>
-      p.enabled &&
-      p.kind === "generation" &&
-      !p.config.hidden_from_catalog &&
-      p.config.modality === media,
-  );
-  const provider =
-    manualModel ||
-    available.find((p) => p.config.is_default)?.provider_name ||
-    available[0]?.provider_name ||
-    "";
+  const available = generationModels(models.data, media);
+  const defaultProvider = available.find(p => p.config.is_default)?.provider_name || available[0]?.provider_name || "";
+  const provider = manualModel || defaultProvider;
   const create = useMutation({
     mutationFn: () =>
       api.post<Batch>(path, {
@@ -189,6 +182,7 @@ export function ShotBatchControl({
               <SelectField
                 label="生成内容"
                 value={media}
+                disabled={create.isPending}
                 onChange={(v) => {
                   setMedia(v);
                   setManualModel("");
@@ -199,19 +193,6 @@ export function ShotBatchControl({
                   { value: "image", label: "镜头画面" },
                   { value: "video", label: "镜头视频" },
                 ]}
-              />
-              <SelectField
-                label="生成模型"
-                value={provider}
-                onChange={(v) => {
-                  setManualModel(v);
-                  setRequestKey(crypto.randomUUID());
-                }}
-                options={available.map((p) => ({
-                  value: p.provider_name,
-                  label:
-                    p.display_name || String(p.config.model || p.provider_name),
-                }))}
               />
             </div>
             {!provider && !models.isLoading && (
@@ -252,19 +233,16 @@ export function ShotBatchControl({
                 支持首帧的视频模型会沿用镜头已采用的图片。
               </p>
             )}
-            <Button
-              disabled={
-                !provider ||
-                !selected.length ||
-                selected.length > 100 ||
-                create.isPending
-              }
-              onClick={() => create.mutate()}
-            >
-              {create.isPending
-                ? "提交中…"
-                : `生成选中的 ${selected.length} 个镜头`}
-            </Button>
+            <GenerationModelSelect models={available} value={manualModel} defaultProvider={defaultProvider}
+              label="批量生成模型" disabled={create.isPending || models.isLoading}
+              onChange={value => { setManualModel(value); setRequestKey(crypto.randomUUID()); }}>
+              <Button
+                disabled={!available.some(p => p.provider_name === provider) || !selected.length || selected.length > 100 || create.isPending}
+                onClick={() => create.mutate()}
+              >
+                {create.isPending ? "提交中…" : `生成选中的 ${selected.length} 个镜头`}
+              </Button>
+            </GenerationModelSelect>
             {!!runs.data?.length && (
               <Button variant="ghost" onClick={() => setHistory(true)}>
                 查看任务

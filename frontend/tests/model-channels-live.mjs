@@ -152,23 +152,28 @@ try {
   const imageModel = channel.models.find((m) => m.model === "qa-image-a"),
     videoModel = channel.models.find((m) => m.model === "qa-video");
   await page.goto(`${base}${root}/shots?shot=${shot.id}`);
-  await page.getByRole("tab", { name: "生成出图", exact: true }).click();
-  await page
-    .getByLabel("生成供应商", { exact: true })
-    .selectOption(imageModel.provider_name);
+  await page.getByRole("tab", { name: "制作画面", exact: true }).click();
+  const pick = async (trigger, name) => {
+    await trigger.click();
+    await page.getByRole("option", { name }).click();
+  };
+  const shotModel = page.getByRole("button", { name: /^本次使用的模型/ });
+  await pick(shotModel, /^分镜草图/);
+  await page.getByRole("button", { name: "本次调整" }).click();
   await page.getByRole("radio", { name: "1 张", exact: true }).check();
-  await page.getByLabel("画面尺寸", { exact: true }).selectOption("1024x1024");
-  await page.getByLabel("图片质量", { exact: true }).selectOption("high");
+  await pick(page.getByRole("button", { name: /^画面尺寸/ }), "1024x1024");
+  await pick(page.getByRole("button", { name: /^图片质量/ }), "high");
   await page.getByLabel("本次生成指令", { exact: true }).fill("海边镜头测试");
-  const generate = async () => {
+  const generate = async (action, model) => {
     const result = page.waitForResponse(
       (r) =>
         r.url().endsWith(`/shots/${shot.id}/generate`) &&
         r.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "生成", exact: true }).click();
+    await page.getByRole("button", { name: action, exact: true }).click();
     const r = await result;
     assert.ok(r.ok(), await r.text());
+    assert.equal(r.request().postDataJSON().provider, model.provider_name);
     const job = await r.json();
     for (let i = 0; i < 80; i++) {
       const current = await call("get", `${root}/jobs/${job.id}`);
@@ -178,21 +183,20 @@ try {
     }
     throw new Error("Job timeout");
   };
-  const imageJob = await generate();
+  const imageJob = await generate("生成图片", imageModel);
   const imageCall = calls.find((r) => r.path === "/v1/images/generations");
   assert.ok(imageCall);
   const imageBody = JSON.parse(imageCall.body);
   assert.equal(imageBody.model, "qa-image-a");
   assert.equal(imageBody.size, "1024x1024");
   assert.equal(imageBody.quality, "high");
-  await page
-    .getByLabel("生成供应商", { exact: true })
-    .selectOption(videoModel.provider_name);
-  await page.getByLabel("时长（秒）", { exact: true }).selectOption("4");
-  await page.getByLabel("画面尺寸", { exact: true }).selectOption("1280x720");
+  await pick(page.getByRole("button", { name: /^生成内容/ }), "视频");
+  await pick(shotModel, /^镜头视频/);
+  await pick(page.getByRole("button", { name: /^时长（秒）/ }), "4");
+  await pick(page.getByRole("button", { name: /^画面尺寸/ }), "1280x720");
   await page.getByRole("button", { name: "生成内容 · 视频", exact: true }).waitFor();
   await page.getByRole("group", { name: "视频数量" }).getByText("1 个视频", { exact: true }).waitFor();
-  const videoJob = await generate();
+  const videoJob = await generate("生成视频", videoModel);
   assert.ok(
     calls.some((r) => r.path === "/v1/videos" && r.body.includes("qa-video")),
   );
@@ -246,11 +250,11 @@ try {
     .getByText("模型节点", { exact: true })
     .click();
   await page.getByRole("button", { name: "展开属性面板", exact: true }).click();
-  await page
-    .getByLabel("供应商", { exact: false })
-    .selectOption(videoModel.provider_name);
-  await page.getByLabel("画面尺寸", { exact: false }).selectOption("1280x720");
-  await page.getByLabel("时长（秒）", { exact: false }).selectOption("4");
+  const inspector = page.getByRole("complementary", { name: "画布属性与记录" });
+  await pick(inspector.getByLabel(/^生成类型/), "视频");
+  await pick(inspector.getByRole("button", { name: /^创作模型/ }), /^镜头视频/);
+  await pick(inspector.getByLabel(/^画面尺寸/), "1280x720");
+  await pick(inspector.getByLabel(/^时长（秒）/), "4");
   assert.equal(
     await page.getByLabel("候选数量", { exact: false }).inputValue(),
     "1",

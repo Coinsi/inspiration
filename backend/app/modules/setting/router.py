@@ -74,7 +74,7 @@ def start_extraction(
     db: Session = Depends(get_db, scope="function"),
 ):
     d = data or schemas.ExtractIn()
-    return service.start_extraction(db, ctx, novel_id, d.from_chapter, d.to_chapter, d.concurrency)
+    return service.start_extraction(db, ctx, novel_id, d.from_chapter, d.to_chapter, d.concurrency, d.model_provider)
 
 
 @router.get(

@@ -3,13 +3,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, blobUrl, type GenJob, type Generation } from "@/lib/api";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { GenerationModelSelect } from "./GenerationModelSelect";
+import { useImageEditModel } from "./useImageEditModel";
 import { useI18n } from "@/lib/i18n";
 
 type Stroke = { points: [number, number][]; radius: number; erase: boolean };
 export function ImageInpainter({
   projectId,
   generation,
-  provider,
+  provider: initialProvider,
   onClose,
   onJob,
 }: {
@@ -20,6 +22,8 @@ export function ImageInpainter({
   onJob: (id: string) => void;
 }) {
   const zh = useI18n().lang === "zh";
+  const model = useImageEditModel(projectId, initialProvider, "inpaint");
+  const provider = model.provider;
   const [size, setSize] = useState<[number, number] | null>(null);
   const [failed, setFailed] = useState(false);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -30,6 +34,7 @@ export function ImageInpainter({
   const painting = useRef(false);
   const estimate = useQuery({
     queryKey: ["inpaint-estimate", projectId, generation.id, provider],
+    enabled: model.supported,
     queryFn: () =>
       api.post<{ points: number }>(
         `/projects/${projectId}/${generation.target_type}s/${generation.target_id}/estimate`,
@@ -257,29 +262,32 @@ export function ImageInpainter({
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <span className="text-xs text-muted-foreground">
-          {zh
-            ? `生成 1 张新版本 · ${provider} · 预计 ${estimate.data?.points ?? "…"} 点`
-            : `1 new variant · ${provider} · estimated ${estimate.data?.points ?? "…"} points`}
+          {model.message || (zh
+            ? `生成 1 张新版本 · 预计 ${estimate.data?.points ?? "…"} 点`
+            : `1 new variant · estimated ${estimate.data?.points ?? "…"} points`)}
         </span>
-        <Button
-          disabled={
-            busy ||
-            !size ||
-            failed ||
-            !strokes.some((s) => !s.erase) ||
-            !prompt.trim() ||
-            !estimate.data
-          }
-          onClick={() => save.mutate()}
-        >
-          {busy
-            ? zh
-              ? "正在提交…"
-              : "Submitting…"
-            : zh
-              ? "提交局部重绘"
-              : "Generate masked edit"}
-        </Button>
+        <GenerationModelSelect models={model.models} value={model.value} onChange={model.select} defaultProvider={model.defaultProvider} disabled={busy}>
+          <Button
+            disabled={
+              busy ||
+              !model.supported ||
+              !size ||
+              failed ||
+              !strokes.some((s) => !s.erase) ||
+              !prompt.trim() ||
+              !estimate.data
+            }
+            onClick={() => save.mutate()}
+          >
+            {busy
+              ? zh
+                ? "正在提交…"
+                : "Submitting…"
+              : zh
+                ? "提交局部重绘"
+                : "Generate masked edit"}
+          </Button>
+        </GenerationModelSelect>
       </div>
     </Modal>
   );

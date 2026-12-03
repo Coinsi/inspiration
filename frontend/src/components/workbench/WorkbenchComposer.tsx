@@ -201,12 +201,9 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
     ],
     [providers.data, mode],
   );
-  const provider =
-    choices[mode] ??
-    options.find((p) => p.enabled && p.config.is_default)?.provider_name ??
-    options.find((p) => p.enabled && p.provider_name !== "mock")
-      ?.provider_name ??
-    "";
+  const defaultModel = options.find(p => p.enabled && p.config.is_default)
+    ?? options.find(p => p.enabled && p.provider_name !== "mock");
+  const provider = choices[mode] || defaultModel?.provider_name || "";
   const current = options.find((p) => p.provider_name === provider);
   const caps = useQuery({
     queryKey: ["capabilities", projectId, provider],
@@ -541,6 +538,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             <ComposerModelPicker
               models={options}
               value={provider}
+              followsDefault={!choices[mode]}
+              defaultModel={defaultModel}
               open={modelPickerOpen}
               onOpenChange={setModelPickerOpen}
               onChange={(value) => {

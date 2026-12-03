@@ -1,3 +1,5 @@
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { generationModels } from "@/lib/model-selection";
 import { SelectField } from "@/components/ui/select-field";
 import { parameterValueLabel, ratioFollowsImage, type MediaCapabilities } from "./workbench/mediaParameters";
 import {
@@ -56,9 +58,8 @@ import {
   type Quota,
 } from "@/lib/api";
 
-// 各供应商支持的模态(gpt_image 仅图片)
 const PROVIDER_LABEL: Record<string, string> = {
-  mock: "Mock · 测试素材",
+  mock: "Mock · 离线测试",
   jimeng: "即梦兼容网关",
   gpt_image: "GPT Image",
 };
@@ -75,6 +76,8 @@ function GenerationPanelContent({
   scope,
   contextLabel,
   initialMediaType = "image",
+  initialProvider = "",
+  onSelectionChange,
   useStoryboardPrompt,
   onChooseReferences,
 }: {
@@ -89,6 +92,8 @@ function GenerationPanelContent({
   scope?: StoryScope;
   contextLabel?: string;
   initialMediaType?: "image" | "video";
+  initialProvider?: string;
+  onSelectionChange?: (media: string, model: string) => void;
   useStoryboardPrompt?: boolean;
   onChooseReferences?: (section: "assets" | "media") => void;
 }) {
@@ -119,19 +124,6 @@ function GenerationPanelContent({
   const [useRefs, setUseRefs] = useState(defaults?.use_references ?? true);
   const [est, setEst] = useState<number | null>(null);
   const [estimateNote, setEstimateNote] = useState("");
-  const defaultModelApplied = useRef(false);
-  const [hasSavedProvider] = useState(() => {
-    try {
-      return !!localStorage.getItem(`gen.provider.${projectId}`);
-    } catch {
-      return false;
-    }
-  });
-  const [savedProvider, setSavedProvider] = usePersistentState<string>(
-    `gen.provider.${projectId}`,
-    "mock",
-  );
-
   const { data: providerConfigs, error: providersError } = useQuery({
     queryKey: ["providers", projectId],
     queryFn: () => api.get<ProviderConfig[]>(`${base}/providers`),
@@ -148,73 +140,30 @@ function GenerationPanelContent({
     if (key === "library") return zh ? "来自素材库" : "From library";
     return providerName(key);
   }
-  const [providerOverride, setProviderOverride] = useState("");
+  const [providerOverride, setProviderOverride] = useState(initialProvider);
+  function selectProvider(model: string, media = type) {
+    setProviderOverride(model);
+    onSelectionChange?.(media, model);
+  }
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [promptToolsOpen, setPromptToolsOpen] = useState(false);
   function chooseModel() {
-    setSettingsOpen(true);
-    requestAnimationFrame(() => {
-      const trigger = providerFieldRef.current?.querySelector<HTMLButtonElement>("button");
-      trigger?.focus();
-      trigger?.click();
-    });
+    const trigger = providerFieldRef.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
+    trigger?.focus();
+    trigger?.click();
   }
-  const defaultProvider =
-    providerConfigs?.find(
-      (p) =>
-        p.enabled &&
-        !p.config.hidden_from_catalog &&
-        p.kind === "generation" &&
-        p.config.is_default &&
-        p.config.modality === type,
-    )?.provider_name || "";
-  const provider =
-    targetType === "shot" ? providerOverride || defaultProvider : savedProvider;
-  const setProvider = (value: string) =>
-    targetType === "shot"
-      ? setProviderOverride(value)
-      : setSavedProvider(value);
-  useEffect(() => {
-    if (
-      targetType === "shot" ||
-      !providerConfigs ||
-      defaultModelApplied.current
-    )
-      return;
-    defaultModelApplied.current = true;
-    if (hasSavedProvider) return;
-    const model = providerConfigs.find(
-      (p) =>
-        p.enabled &&
-        !p.config.hidden_from_catalog &&
-        p.kind === "generation" &&
-        p.config.is_default &&
-        p.config.modality === "image",
-    );
-    if (model) setProvider(model.provider_name);
-  }, [providerConfigs, hasSavedProvider, setProvider]);
-  // 可选供应商:mock + 已配置且启用的生成供应商
-  const providerOptions = [
-    "mock",
-    ...(providerConfigs ?? [])
-      .filter(
-        (p) =>
-          p.kind === "generation" &&
-          p.enabled &&
-          (!p.config.hidden_from_catalog || p.provider_name === provider) &&
-          p.provider_name !== "mock" &&
-          (targetType !== "asset" || p.config.modality !== "video"),
-      )
-      .map((p) => p.provider_name),
-  ];
+  const models = generationModels(providerConfigs, type, true);
+  const configuredDefault = models.find(model => model.config.is_default)?.provider_name;
+  const defaultProvider = configuredDefault || (targetType === "asset" && providerConfigs && models.length === 1 ? "mock" : "");
+  const provider = providerOverride || defaultProvider;
+  const modelAvailable = models.some(model => model.provider_name === provider);
   const { data: caps, error: capsError } = useQuery({
     queryKey: ["capabilities", projectId, provider],
-    enabled: !!provider,
+    enabled: !!provider && modelAvailable,
     queryFn: () =>
       api.get<MediaCapabilities>(`${base}/providers/${provider}/capabilities`),
   });
-  const supportsVideo = caps?.modalities.includes("video") ?? false;
   const selectedModel = providerConfigs?.find(
     (p) => p.provider_name === provider,
   );
@@ -226,9 +175,7 @@ function GenerationPanelContent({
       selectedModel.config.modality === "video");
   useEffect(() => {
     if (singleVideo) setCount(1);
-    if (targetType === "asset") setType("image");
-    else if (caps?.modalities.length === 1) setType(caps.modalities[0]);
-  }, [singleVideo, caps, targetType]);
+  }, [singleVideo]);
   const [controls, setControls] = useState<Record<string, string | number>>({});
   const scopeKey = new URLSearchParams(scope).toString();
   const draftSuffix = useStoryboardPrompt ? ".storyboard." + type : type === "video" ? ".video" : "";
@@ -268,11 +215,7 @@ function GenerationPanelContent({
     setLastJob(id);
   };
   useEffect(() => {
-    if (caps && type === "video" && !supportsVideo) setType("image");
-  }, [caps, type, supportsVideo]);
-  useEffect(() => {
     setControls({});
-    setLastId("");
   }, [provider, type]);
   useEffect(() => {
     setEst(null);
@@ -291,10 +234,13 @@ function GenerationPanelContent({
   const useAsFrame = type === "video" && !!caps?.features.includes("first_frame");
   const supportsReference = !!caps && caps.modalities.includes(type) && caps.max_reference_images !== 0
     && (useAsFrame || caps.features.some(feature => feature === "img2img" || feature === "reference"));
-  const referenceBlocked = !!sourceId && !supportsReference;
+  const sourceBlocked = !!sourceId && !supportsReference;
+  const supportsLastFrame = type === "video" && !!caps?.features.includes("last_frame") && caps.max_reference_images !== 0;
+  const lastFrameBlocked = type === "video" && !!lastId && !supportsLastFrame;
+  const referenceBlocked = sourceBlocked || lastFrameBlocked;
   const firstFrame = useAsFrame && supportsReference ? sourceId || undefined : undefined;
   const explicitSource = supportsReference && !useAsFrame ? sourceId || undefined : undefined;
-  const lastFrame = type === "video" && caps?.features.includes("last_frame") ? lastId || undefined : undefined;
+  const lastFrame = supportsLastFrame ? lastId || undefined : undefined;
   const ratioFromFrame = ratioFollowsImage(caps, [
     ...(firstFrame ? [{ role: "first_frame" }] : []),
     ...(lastFrame ? [{ role: "last_frame" }] : []),
@@ -452,8 +398,8 @@ function GenerationPanelContent({
     ...(gens ?? []).filter(g => g.output_type === "image" && g.output_blob_hash)
       .map(g => ({ value: g.id, label: labels.get(g.id)! })),
   ], [gens, labels, zh]);
-  const needsModel = !!shot && !provider;
-  const submitDisabled = generate.isPending || (referenceBlocked && !needsModel) || (needsModel ? !providerConfigs : !caps || !providerOptions.includes(provider));
+  const needsModel = !modelAvailable || (!!caps && !caps.modalities.includes(type));
+  const submitDisabled = generate.isPending || (referenceBlocked && !needsModel) || (needsModel ? !providerConfigs : !caps);
   const useVersionPrompt = async (g: Generation) => {
     const original = g.input_refs?.original_prompt ?? g.prompt_snapshot;
     if (
@@ -559,7 +505,7 @@ function GenerationPanelContent({
                       { value: "video", label: zh ? "视频" : "Video" },
                     ]}
                     onChange={(value) => {
-                      setProviderOverride("");
+                      selectProvider("", value);
                       setType(value);
                     }}
                   />
@@ -582,7 +528,7 @@ function GenerationPanelContent({
                       type="button"
                       className="studio-link text-xs"
                       onClick={() => {
-                        setProviderOverride("");
+                        selectProvider("");
                         setControls({});
                         setCount(
                           type === "video" && singleVideo
@@ -605,11 +551,10 @@ function GenerationPanelContent({
                 </div>
               )}
               <div
-                ref={providerFieldRef}
                 className={
                   targetType === "shot" && !settingsOpen
                     ? "hidden"
-                    : "generation-settings-fields grid gap-2"
+                    : "generation-settings-fields grid w-full min-w-0 gap-2"
                 }
                 hidden={targetType === "shot" && !settingsOpen}
               >
@@ -617,18 +562,6 @@ function GenerationPanelContent({
                   <SlidersHorizontal size={14} />
                   {zh ? "生成设置" : "Generation settings"}
                 </span>
-                <SelectField
-                  label={shot ? (zh ? "本次使用的模型" : "Model for this generation") : tr("gen.provider")}
-                  value={provider}
-                  onChange={(value) => {
-                    defaultModelApplied.current = true;
-                    setProvider(value);
-                  }}
-                  options={providerOptions.map((p) => ({
-                    value: p,
-                    label: providerName(p),
-                  }))}
-                />
                 <fieldset className="generation-count">
                   <legend>{type === "video" ? (zh ? "视频数量" : "Video count") : (zh ? "图像数量" : "Image count")}</legend>
                   {singleVideo ? (
@@ -718,7 +651,7 @@ function GenerationPanelContent({
                       {useAsFrame ? (zh ? "视频首帧" : "First frame") : (zh ? "本次参考图" : "Reference image")}
                       {" · "}{sourceLabel(sourceId)}
                     </p>
-                    {referenceBlocked && <p className="mt-1 text-muted-foreground" role="status">
+                    {sourceBlocked && <p className="mt-1 text-muted-foreground" role="status">
                       {!provider ? (zh ? "请选择支持图片输入的模型。" : "Choose a model that accepts images.")
                         : capsError ? (zh ? "暂时无法确认模型的参考图能力。" : "Could not verify image support.")
                         : !caps ? (zh ? "正在读取模型能力…" : "Checking model capabilities…")
@@ -904,6 +837,12 @@ function GenerationPanelContent({
                           />
                         </label>
                       ))}
+                      {lastFrameBlocked && caps && <div className="text-xs text-muted-foreground sm:col-span-2" role="status">
+                        {zh ? "当前模型不支持已选尾帧。" : "This model cannot use the selected last frame."}{" "}
+                        <button type="button" className="underline underline-offset-2" onClick={() => setLastId("")}>
+                          {zh ? "移除尾帧" : "Remove last frame"}
+                        </button>
+                      </div>}
                     </div>
                   )}
                 </div>
@@ -966,7 +905,7 @@ function GenerationPanelContent({
                   disabled={
                     estimate.isPending || referenceBlocked ||
                     !caps ||
-                    !providerOptions.includes(provider)
+                    needsModel
                   }
                   onClick={() => estimate.mutate(payload)}
                 >
@@ -983,28 +922,25 @@ function GenerationPanelContent({
                       : ""}
                 </span>
               </div>
-              <Button
-                className={shot && canProduce ? "shot-primary-generate w-full !h-11" : "w-full !h-11"}
-                onClick={() => needsModel ? chooseModel() : generate.mutate(false)}
-                disabled={submitDisabled}
-              >
-                {generate.isPending ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Sparkles size={16} />
-                )}
-                {generate.isPending
-                  ? zh
-                    ? "正在提交…"
-                    : "Submitting…"
-                  : needsModel ? (zh ? "选择生成模型" : "Choose a model")
-                  : shot ? (type === "video" ? (zh ? "生成视频" : "Generate video") : (zh ? "生成图片" : "Generate image")) : tr("gen.gen")}
-              </Button>
+              <div ref={providerFieldRef} className={shot && canProduce ? "shot-primary-generate" : undefined}>
+                <GenerationModelSelect models={models} value={providerOverride} defaultProvider={defaultProvider}
+                  onChange={selectProvider} label={zh ? "本次使用的模型" : "Model for this generation"}
+                  className="w-full" disabled={generate.isPending || !canProduce || !providerConfigs}>
+                  <Button className="w-full !h-11" disabled={submitDisabled}
+                    onClick={() => needsModel ? chooseModel() : generate.mutate(false)}>
+                    {generate.isPending ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                    {generate.isPending ? (zh ? "正在提交…" : "Submitting…")
+                      : needsModel ? (zh ? "选择生成模型" : "Choose a model")
+                      : shot ? (type === "video" ? (zh ? "生成视频" : "Generate video") : (zh ? "生成图片" : "Generate image"))
+                      : tr("gen.gen")}
+                  </Button>
+                </GenerationModelSelect>
+              </div>
               {targetType === "shot" && provider &&
                 !!gens?.some((g) => g.output_type === type) && (
                   <Button
                     variant="outline"
-                    disabled={submitDisabled}
+                    disabled={submitDisabled || needsModel}
                     onClick={() => generate.mutate(true)}
                   >
                     {zh ? "另生成一个版本" : "Generate another version"}
@@ -1316,26 +1252,14 @@ function GenerationPanelContent({
                             </button>
                             <button
                               className="studio-link px-2 pt-2 text-xs disabled:opacity-40"
-                              disabled={!caps?.features.includes("inpaint")}
-                              title={
-                                caps?.features.includes("inpaint")
-                                  ? undefined
-                                  : zh
-                                    ? "请先选择支持蒙版编辑的供应商"
-                                    : "Select a mask-capable provider"
-                              }
+                              disabled={!canProduce || generate.isPending}
                               onClick={() => setInpainting(g)}
                             >
                               {zh ? "局部重绘" : "Masked edit"}
                             </button>
                             <button
                               className="studio-link px-2 pt-2 text-xs disabled:opacity-40"
-                              disabled={!caps?.features.includes("img2img")}
-                              title={
-                                zh
-                                  ? "需要支持参考图编辑的图片供应商"
-                                  : "Requires an image editing provider"
-                              }
+                              disabled={!canProduce || generate.isPending}
                               onClick={() => setCharacterTools(g)}
                             >
                               {zh ? "角色工具" : "Character tools"}
@@ -1461,7 +1385,7 @@ export default function GenerationPanel(
   if (loading || !me) return null;
   return (
     <GenerationPanelContent
-      key={JSON.stringify([me.user.id, props.projectId, props.targetType, props.targetId, props.scope, props.initialMediaType, props.useStoryboardPrompt])}
+      key={JSON.stringify([me.user.id, props.projectId, props.targetType, props.targetId, props.scope, props.useStoryboardPrompt])}
       {...props}
       defaults={preferences.data}
     />

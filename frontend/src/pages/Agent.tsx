@@ -1,6 +1,8 @@
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { ShotMedia } from "@/components/ShotMedia";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { MediaImage } from "@/components/MediaImage";
 import { ObjectPicker } from "@/components/ObjectPicker";
 import { assetChoices } from "@/lib/assetChoices";
@@ -143,6 +145,7 @@ export function AgentWorkspace({
     [offset, setOffset] = useState(0);
   const [selectedSkills, setSelectedSkills] = useState<SkillUse[]>([]);
   const requestKey = useRef<string | null>(null);
+  const model = useTextModelSelection(creating && engine === "cloud_llm" ? projectId : undefined);
   const list = useQuery({
     queryKey: ["agent-runs", projectId, offset],
     queryFn: () => api.get<Run[]>(`${base}/runs?offset=${offset}`),
@@ -211,6 +214,7 @@ export function AgentWorkspace({
     const run = await api.post<Run>(`${base}/runs`, {
       goal,
       engine,
+      model_provider: engine === "cloud_llm" ? model.value || undefined : undefined,
       max_turns: maxTurns,
       scope,
       skills: selectedSkills.map((s) => s.id),
@@ -225,7 +229,13 @@ export function AgentWorkspace({
     setCreating(false);
     setOffset(0);
     setGoal("");
+    model.onChange("");
   }
+  const startButton = <Button disabled={busy || !goal.trim() || (engine === "cloud_llm" && !!model.value &&
+    !model.models.some(option => option.provider_name === model.value))} onClick={() => void perform(start)}>
+    {busy ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
+    开始创作
+  </Button>;
   const run = detail.data;
   const emptyHistory = !embedded && !selected && list.isSuccess && offset === 0;
   const showHistoryList = !embedded && !emptyHistory && (!list.isError || !!list.data || offset > 0);
@@ -544,17 +554,10 @@ export function AgentWorkspace({
                 <p className="text-xs text-muted-foreground">
                   使用已配置的模型，最多 {maxTurns} 轮；可随时暂停。
                 </p>
-                <Button
-                  disabled={busy || !goal.trim()}
-                  onClick={() => void perform(start)}
-                >
-                  {busy ? (
-                    <Loader2 className="animate-spin" size={16} />
-                  ) : (
-                    <Send size={16} />
-                  )}
-                  开始创作
-                </Button>
+                {engine === "cloud_llm" ? <GenerationModelSelect {...model} disabled={busy} label="选择助理文字模型"
+                  onChange={name => { model.onChange(name); requestKey.current = null; }}>
+                  {startButton}
+                </GenerationModelSelect> : startButton}
               </div>
             </div>
           ) : detail.error ? (

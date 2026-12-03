@@ -11,21 +11,8 @@ import {
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Cpu, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
+import { modelFamily as family, modelRate as price } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
-
-function family(model: ProviderConfig) {
-  if (model.provider_name === "mock") return "开发测试";
-  const text =
-    `${model.display_name || ""} ${model.config.model || ""} ${model.config.protocol || ""}`.toLowerCase();
-  if (/seedance|seedream|doubao|ark_|即梦/.test(text)) return "火山引擎";
-  if (/minimax|hailuo|海螺/.test(text)) return "MiniMax";
-  if (/\bwan[\s\d.-]|通义万相/.test(text)) return "Wan";
-  if (/gpt|sora|dall-e/.test(text)) return "OpenAI";
-  if (/gemini|imagen|veo/.test(text)) return "Google";
-  if (/claude/.test(text)) return "Anthropic";
-  if (/deepseek/.test(text)) return "DeepSeek";
-  return model.channel_name || "项目模型";
-}
 function badges(model: ProviderConfig) {
   const schema = (model.config.param_schema ||
     model.capabilities?.param_schema ||
@@ -41,20 +28,11 @@ function badges(model: ProviderConfig) {
     tags.push("支持参考图");
   return tags.slice(0, 3);
 }
-function price(model: ProviderConfig) {
-  const value = model.config.price as
-    { mode?: string; amount?: number } | undefined;
-  if (
-    !value ||
-    !["per_request", "per_second"].includes(value.mode || "") ||
-    typeof value.amount !== "number"
-  )
-    return null;
-  return `${value.amount} 积分/${value.mode === "per_second" ? "秒" : "结果"}`;
-}
 export function ComposerModelPicker({
   models,
   value,
+  followsDefault,
+  defaultModel,
   open,
   onOpenChange,
   onChange,
@@ -66,6 +44,8 @@ export function ComposerModelPicker({
 }: {
   models: ProviderConfig[];
   value: string;
+  followsDefault: boolean;
+  defaultModel?: ProviderConfig;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChange: (value: string) => void;
@@ -212,7 +192,7 @@ export function ComposerModelPicker({
             role="dialog"
             aria-label="选择创作模型"
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
@@ -421,6 +401,15 @@ export function ComposerModelPicker({
               </div>
             )}
             <footer>
+              {defaultModel && !loading && !error && (
+                <button className="composer-follow-default" type="button" aria-pressed={followsDefault}
+                  title={`使用默认模型 · ${defaultModel.display_name || defaultModel.provider_name}`}
+                  onClick={() => { onChange(""); close(); }}>
+                  <ModelBrandIcon brand={family(defaultModel)} size={16} />
+                  使用默认模型
+                  {followsDefault && <Check size={14} aria-hidden="true" />}
+                </button>
+              )}
               {manage ? (
                 <button
                   type="button"

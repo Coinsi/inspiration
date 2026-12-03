@@ -1,3 +1,5 @@
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2, Sparkles, Undo2 } from "lucide-react";
@@ -26,6 +28,7 @@ export function ContextPromptAction(props: Props) {
 
 function PromptAction({ projectId, targetType, targetId, mediaType, scope, value, onApply, disabled }: Props) {
   const zh = useI18n().lang === "zh";
+  const textModel = useTextModelSelection(projectId, targetId);
   const current = useRef(value);
   current.current = value;
   const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
@@ -33,6 +36,7 @@ function PromptAction({ projectId, targetType, targetId, mediaType, scope, value
   const request = useMutation({
     mutationFn: (original: string) => api.post<{ prompt: string }>(`/projects/${projectId}/prompts/optimize`, {
       prompt: original, mode: "refine", media_type: mediaType, target_type: targetType, target_id: targetId, ...scope,
+      model_provider: textModel.value || undefined,
     }),
   });
   function apply(next: string) {
@@ -49,11 +53,13 @@ function PromptAction({ projectId, targetType, targetId, mediaType, scope, value
     });
   }
   return <div className="flex min-w-0 flex-wrap items-center gap-1">
-    <Button type="button" variant="outline" size="sm" disabled={disabled || request.isPending} onClick={optimize}>
-      {request.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-      {request.isPending ? (zh ? "正在整理…" : "Writing…") : value.trim()
-        ? (zh ? "优化提示词" : "Refine prompt") : (zh ? "生成提示词" : "Draft prompt")}
-    </Button>
+    <GenerationModelSelect {...textModel} disabled={disabled || request.isPending} label={zh ? "选择提示词模型" : "Choose prompt model"}>
+      <Button type="button" variant="outline" size="sm" disabled={disabled || request.isPending} onClick={optimize}>
+        {request.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+        {request.isPending ? (zh ? "正在整理…" : "Writing…") : value.trim()
+          ? (zh ? "优化提示词" : "Refine prompt") : (zh ? "生成提示词" : "Draft prompt")}
+      </Button>
+    </GenerationModelSelect>
     {undo && value === undo.after && !request.isPending &&
       <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => {
         onApply(undo.before);

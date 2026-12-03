@@ -88,10 +88,6 @@ import {
   type Run,
 } from "@/lib/canvas";
 
-import {
-  defaultCreationProvider,
-  creationProviderLabel,
-} from "@/lib/model-selection";
 const nodeTypes = { studio: CanvasCard };
 const empty: Graph = {
   nodes: [],
@@ -778,10 +774,7 @@ function Editor({
   ) {
     const node = newNode(kind, x, y);
     node.data.generate.request_type = requestType;
-    node.data.generate.provider = defaultCreationProvider(
-      providers.data,
-      requestType,
-    );
+    node.data.generate.provider = "";
     return node;
   }
   function add(kind: Kind, requestType: "image" | "video" | "audio" = "image") {
@@ -1365,7 +1358,7 @@ function Editor({
       )}
       <CanvasActions.Provider
         value={{
-          providerLabel: (name) => creationProviderLabel(providers.data, name),
+          providers: providers.data,
           projectId,
           reuse,
           editImage: (source) => setImageStudio({ source }),

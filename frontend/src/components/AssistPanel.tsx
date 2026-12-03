@@ -1,3 +1,5 @@
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useCreativeToolTask } from "@/lib/useCreativeToolTask";
 import SkillPicker from "@/components/SkillPicker";
 import type { SkillUse } from "@/lib/skills";
@@ -35,6 +37,7 @@ export default function AssistPanel({
   className?: string;
 }) {
   const base = `/projects/${projectId}`;
+  const textModel = useTextModelSelection(projectId, targetId);
   const qc = useQueryClient();
   const toast = useToast();
   const { t: tr } = useI18n();
@@ -91,6 +94,7 @@ export default function AssistPanel({
       }
       const payload = {
         content,
+        model_provider: textModel.value || undefined,
         skills: skills.map(({ id, revision }) => ({ id, revision })),
       };
       const signature = JSON.stringify([projectId, cid, payload]);
@@ -250,15 +254,17 @@ export default function AssistPanel({
             placeholder={tr("assist.placeholder")}
             className="min-h-[3rem] flex-1 resize-none rounded-md border border-border bg-bg px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
-          <Button
-            size="sm"
-            className="h-9 w-9 p-0"
-            disabled={!input.trim() || busy || !canSend}
-            onClick={submit}
-            title={tr("assist.send")}
-          >
-            <Send className="h-4 w-4" />
-          </Button>
+          <GenerationModelSelect {...textModel} disabled={busy}>
+            <Button
+              size="sm"
+              className="h-9 w-9 p-0"
+              disabled={!input.trim() || busy || !canSend}
+              onClick={submit}
+              title={tr("assist.send")}
+            >
+              <Send className="h-4 w-4" />
+            </Button>
+          </GenerationModelSelect>
         </div>
       </div>
     </div>

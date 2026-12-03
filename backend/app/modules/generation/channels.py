@@ -705,6 +705,12 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
     return value
 
 
+def validate_text_override(db, ctx, name):
+    """Check ownership and availability before enqueuing a model-backed operation."""
+    if name:
+        selected_llm(db, ctx.project.id, name, user_id=ctx.user.id, for_request=False)
+
+
 def llm_config(db, project_id):
     from app.modules.generation import model_catalog as catalog
 

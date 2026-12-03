@@ -4,6 +4,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, blobUrl, type Generation, type GenJob } from "@/lib/api";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { GenerationModelSelect } from "./GenerationModelSelect";
+import { useImageEditModel } from "./useImageEditModel";
 import { useI18n } from "@/lib/i18n";
 
 type Mode = "view" | "expression" | "sheet";
@@ -19,7 +21,7 @@ export function CharacterTools({
   projectId,
   generation,
   sourceLabel,
-  provider,
+  provider: initialProvider,
   onClose,
   onJob,
 }: {
@@ -32,10 +34,13 @@ export function CharacterTools({
 }) {
   const zh = useI18n().lang === "zh";
   const base = `/projects/${projectId}`;
+  const model = useImageEditModel(projectId, initialProvider, "img2img");
+  const provider = model.provider;
   const [mode, setMode] = useState<Mode>("view");
   const [preset, setPreset] = useState("three_quarter");
   const [notes, setNotes] = useState("");
-  const [result, setResult] = useState<Preview | null>(null);
+  const [prepared, setResult] = useState<(Preview & { provider: string }) | null>(null);
+  const result = prepared?.provider === provider ? prepared : null;
   const [imageError, setImageError] = useState(false);
   const catalog = useQuery({
     queryKey: ["character-presets", projectId],
@@ -44,12 +49,12 @@ export function CharacterTools({
   });
   const payload = { provider, mode, preset, notes };
   const preview = useMutation({
-    mutationFn: () =>
+    mutationFn: (input: typeof payload) =>
       api.post<Preview>(
         `${base}/generations/${generation.id}/character-preview`,
-        payload,
+        input,
       ),
-    onSuccess: setResult,
+    onSuccess: (data, input) => setResult({ ...data, provider: input.provider }),
   });
   const generate = useMutation({
     mutationFn: () =>
@@ -92,8 +97,7 @@ export function CharacterTools({
             className="max-h-96 w-full rounded-lg bg-elevated object-contain"
           />
           <p className="text-xs text-muted-foreground">
-            {zh ? "来源素材" : "Source"} {sourceLabel} ·{" "}
-            {provider}
+            {zh ? "来源素材" : "Source"} {sourceLabel}
           </p>
           {imageError && (
             <p role="alert" className="text-sm text-danger">
@@ -178,22 +182,7 @@ export function CharacterTools({
               {catalog.error.message}
             </p>
           )}
-          <Button
-            variant="outline"
-            disabled={busy || !catalog.data || imageError}
-            onClick={() => {
-              setResult(null);
-              preview.mutate();
-            }}
-          >
-            {preview.isPending
-              ? zh
-                ? "正在预览…"
-                : "Preparing…"
-              : zh
-                ? "预览要求与点数"
-                : "Preview instructions and cost"}
-          </Button>
+          {model.message && <p role="status" className="text-xs text-muted-foreground">{model.message}</p>}
           {result && (
             <div className="space-y-3 rounded-lg border p-3">
               <p className="text-sm font-medium">
@@ -211,20 +200,25 @@ export function CharacterTools({
                   className="mt-1 w-full rounded-md border bg-bg p-2 text-sm text-foreground"
                 />
               </label>
-              <Button
-                disabled={busy || imageError}
-                onClick={() => generate.mutate()}
-              >
-                {generate.isPending
-                  ? zh
-                    ? "正在提交…"
-                    : "Submitting…"
-                  : zh
-                    ? "生成角色素材"
-                    : "Generate character image"}
-              </Button>
             </div>
           )}
+          <GenerationModelSelect
+            models={model.models}
+            value={model.value}
+            defaultProvider={model.defaultProvider}
+            disabled={busy}
+            onChange={name => { model.select(name); reset(); }}
+          >
+            <Button
+              variant={result ? "default" : "outline"}
+              disabled={busy || !model.supported || !catalog.data || imageError}
+              onClick={() => result ? generate.mutate() : preview.mutate(payload)}
+            >
+              {result
+                ? (generate.isPending ? (zh ? "正在提交…" : "Submitting…") : (zh ? "生成角色素材" : "Generate character image"))
+                : (preview.isPending ? (zh ? "正在预览…" : "Preparing…") : (zh ? "预览要求与点数" : "Preview instructions and cost"))}
+            </Button>
+          </GenerationModelSelect>
           {(preview.error || generate.error) && (
             <p role="alert" className="text-sm text-danger">
               {(preview.error || generate.error)?.message}

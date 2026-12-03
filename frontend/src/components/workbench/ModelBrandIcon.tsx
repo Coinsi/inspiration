@@ -58,10 +58,10 @@ export function ModelBrandIcon({
   brand: string;
   size?: number;
 }) {
-  const src = marks[brand];
+  const key = brand === "Black Forest Labs" ? "bfl" : brand.toLowerCase();
+  const src = marks[key] || marks[brand];
   if (
     [
-      "OpenAI",
       "openai",
       "xai",
       "bfl",
@@ -69,7 +69,7 @@ export function ModelBrandIcon({
       "runway",
       "fal",
       "recraft",
-    ].includes(brand)
+    ].includes(key)
   )
     return (
       <span
@@ -102,7 +102,7 @@ export function ModelBrandIcon({
         ? "AI"
         : brand.toLowerCase() === "heygen"
           ? "H"
-          : Array.from(brand.trim()).slice(0, 2).join("").toUpperCase();
+          : Array.from(brand.trim()).slice(0, /^\p{Script=Han}/u.test(brand.trim()) ? 1 : 2).join("").toUpperCase();
   return (
     <span
       aria-hidden="true"

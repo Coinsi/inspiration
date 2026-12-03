@@ -113,7 +113,7 @@ def post_message(
     from app.modules.skill.service import compose
     from app.modules.identity.preferences import guide
     instruction, skill_refs = compose(db, ctx.project.id, data.skills, guide(db, ctx.project.id, data.content, "assistant"))
-    engine = _engine(db, ctx.project.id, data.engine)
+    engine = _engine(db, ctx.project.id, data.engine, data.model_provider, ctx.user.id)
     proposal = engine.propose(
         object_desc=adapter.object_desc,
         ops_help=adapter.ops_help,

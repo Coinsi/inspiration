@@ -2,6 +2,8 @@ import { StoryAssetMatch, assetMatch, type AssetMatch } from "@/components/Story
 import { SceneTaskProgress, SceneTaskRows } from "@/components/SceneTaskProgress";
 import { SceneSaveReview } from "@/components/SceneSaveReview";
 import { ScriptProduction } from "@/components/ScriptProduction";
+import { GenerationModelSelect } from "@/components/GenerationModelSelect";
+import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useCreativeToolTask } from "@/lib/useCreativeToolTask";
 import { refreshAppliedScenes, sceneAdoptionMessage, unfinishedSceneCount, useSceneSavePreview } from "@/lib/scene-adoption";
 import { getReaderReturn, useRememberCreativeLocation } from "@/lib/creative-navigation";
@@ -275,10 +277,12 @@ function ScriptEditorWorkspace() {
     "script_decompose",
     scriptId!,
   );
+  const textModel = useTextModelSelection(projectId, scriptId);
   const sceneTask = decomposition.task;
   const dec = sceneTask?.result?.output;
   const progress = sceneTask?.result?.progress;
   const sceneActive = decomposition.busy || decomposition.retryScenes.isPending;
+  const reviewSceneTask = !!sceneTask && (sceneActive || (sceneTask.payload?.model_provider ?? "") === textModel.value);
   const unfinished = unfinishedSceneCount(dec?.scenes ?? []);
   const canReviewSceneSave = !!dec?.scenes.length && !sceneActive && (
     sceneTask?.status === "succeeded" || sceneTask?.status === "applied"
@@ -290,12 +294,12 @@ function ScriptEditorWorkspace() {
   });
   const startSceneTask = () => {
     setScenePreviewOpen(true);
-    decomposition.submit.mutate({}, {
+    decomposition.submit.mutate({ model_provider: textModel.value || undefined }, {
       onError: (e) => { setScenePreviewOpen(false); toast.push(e.message, "error"); },
     });
   };
   const showSceneTask = () => {
-    if (sceneTask) setScenePreviewOpen(true);
+    if (reviewSceneTask) setScenePreviewOpen(true);
     else startSceneTask();
   };
   const requestedTool = params.get("tool");
@@ -326,7 +330,7 @@ function ScriptEditorWorkspace() {
   );
   const [requestedExtraction, setRequestedExtraction] = useState<string | null>(null);
   const showEntityTask = () => {
-    extraction.submit.mutate({}, {
+    extraction.submit.mutate({ model_provider: textModel.value || undefined }, {
       onSuccess: (task) => {
         if (task.status === "applied") {
           toast.push(tr("se.entitiesApplied"), "success");
@@ -551,64 +555,66 @@ function ScriptEditorWorkspace() {
             <List className="h-4 w-4" />
             <span>场次大纲</span>
           </Button>
-          <ActionMenu label={lang === "zh" ? "制作工具" : "Production tools"}
-            trigger={<><Clapperboard size={15} />{lang === "zh" ? "制作工具" : "Production tools"}</>}>
-              {(decomposition.query.isError || extraction.query.isError) && (
+          <GenerationModelSelect {...textModel} label={lang === "zh" ? "选择制作工具的文字模型" : "Choose model for production tools"}>
+            <ActionMenu label={lang === "zh" ? "制作工具" : "Production tools"}
+              trigger={<><Clapperboard size={15} />{lang === "zh" ? "制作工具" : "Production tools"}</>}>
+                {(decomposition.query.isError || extraction.query.isError) && (
+                  <ActionMenuItem
+                    onSelect={() => {
+                      void decomposition.query.refetch();
+                      void extraction.query.refetch();
+                    }}
+                  >
+                    重新读取任务状态
+                  </ActionMenuItem>
+                )}
                 <ActionMenuItem
-                  onSelect={() => {
-                    void decomposition.query.refetch();
-                    void extraction.query.refetch();
-                  }}
+                  onSelect={showSceneTask}
+                  disabled={
+                    !decomposition.ready ||
+                    decomposition.submit.isPending ||
+                    (!reviewSceneTask && (dirty || save.isPending || serverChanged))
+                  }
                 >
-                  重新读取任务状态
+                  {sceneActive ? (
+                    <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Clapperboard className="mr-1 h-4 w-4" />
+                  )}
+                  {sceneActive ? (lang === "zh" ? "查看拆镜进度" : "View breakdown progress")
+                    : reviewSceneTask && sceneTask?.status === "failed" ? (lang === "zh" ? "查看拆镜结果" : "View breakdown result")
+                    : reviewSceneTask && dec ? (lang === "zh" ? `查看 ${dec.scenes.length} 场分镜建议` : `Review ${dec.scenes.length} scenes`)
+                    : tr("se.decompose")}
                 </ActionMenuItem>
-              )}
-              <ActionMenuItem
-                onSelect={showSceneTask}
-                disabled={
-                  !decomposition.ready ||
-                  decomposition.submit.isPending ||
-                  (!sceneTask && (dirty || save.isPending || serverChanged))
-                }
-              >
-                {sceneActive ? (
-                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                ) : (
-                  <Clapperboard className="mr-1 h-4 w-4" />
-                )}
-                {sceneActive ? (lang === "zh" ? "查看拆镜进度" : "View breakdown progress")
-                  : sceneTask?.status === "failed" ? (lang === "zh" ? "查看拆镜结果" : "View breakdown result")
-                  : dec ? (lang === "zh" ? `查看 ${dec.scenes.length} 场分镜建议` : `Review ${dec.scenes.length} scenes`)
-                  : tr("se.decompose")}
-              </ActionMenuItem>
-              <ActionMenuItem
-                onSelect={showEntityTask}
-                disabled={
-                  !extraction.ready ||
-                  extraction.busy ||
-                  dirty ||
-                  save.isPending ||
-                  serverChanged
-                }
-              >
-                {extraction.busy ? (
-                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                ) : (
-                  <Users className="mr-1 h-4 w-4" />
-                )}
-                {extraction.busy ? (lang === "zh" ? "正在整理素材…" : "Identifying assets…")
-                  : extraction.task?.status === "succeeded"
-                  ? (lang === "zh" ? `查看 ${extraction.task.result?.output.length ?? 0} 项素材建议` : "Review asset suggestions")
-                  : tr("se.extract")}
-              </ActionMenuItem>
-              <ActionMenuSeparator />
-              <ActionMenuItem
-                onSelect={() => void exportFountain()}
-                disabled={dirty || save.isPending || serverChanged}
-              >
-                <Download className="h-4 w-4" /> {lang === "zh" ? "导出 Fountain" : "Export Fountain"}
-              </ActionMenuItem>
-          </ActionMenu>
+                <ActionMenuItem
+                  onSelect={showEntityTask}
+                  disabled={
+                    !extraction.ready ||
+                    extraction.busy ||
+                    dirty ||
+                    save.isPending ||
+                    serverChanged
+                  }
+                >
+                  {extraction.busy ? (
+                    <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Users className="mr-1 h-4 w-4" />
+                  )}
+                  {extraction.busy ? (lang === "zh" ? "正在整理素材…" : "Identifying assets…")
+                    : extraction.task?.status === "succeeded" && (extraction.task.payload?.model_provider ?? "") === textModel.value
+                    ? (lang === "zh" ? `查看 ${extraction.task.result?.output.length ?? 0} 项素材建议` : "Review asset suggestions")
+                    : tr("se.extract")}
+                </ActionMenuItem>
+                <ActionMenuSeparator />
+                <ActionMenuItem
+                  onSelect={() => void exportFountain()}
+                  disabled={dirty || save.isPending || serverChanged}
+                >
+                  <Download className="h-4 w-4" /> {lang === "zh" ? "导出 Fountain" : "Export Fountain"}
+                </ActionMenuItem>
+            </ActionMenu>
+          </GenerationModelSelect>
           <Button
             size="sm"
             onClick={() =>

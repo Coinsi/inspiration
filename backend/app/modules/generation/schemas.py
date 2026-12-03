@@ -151,6 +151,7 @@ class PromptImageReference(BaseModel):
 
 
 class OptimizePromptIn(StorySourceScope):
+    model_provider: str | None = Field(default=None, min_length=1, max_length=160)
     prompt: str = Field(default="", max_length=10000)
     target_type: Literal["asset", "shot"] | None = None
     target_id: uuid.UUID | None = None

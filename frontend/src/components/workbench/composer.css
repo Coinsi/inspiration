@@ -472,6 +472,13 @@
 .composer-model-menu footer button > svg:last-child {
   margin-left: auto;
 }
+.composer-model-menu footer:has(.composer-follow-default) {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+.composer-model-menu footer:has(.composer-follow-default) button { width: auto; }
+.composer-model-menu .composer-follow-default[aria-pressed="true"] { color: hsl(var(--fg)); }
 .composer-model-menu button:focus-visible,
 .composer-parameter-menu button:focus-visible {
   outline: 2px solid hsl(var(--primary));

@@ -1027,7 +1027,7 @@
 .generation-count legend { margin-bottom: 5px; padding: 0; color: hsl(var(--muted)); font-size: 12px; }
 .generation-count-options {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  max-width: 18rem; padding: 3px; gap: 2px;
+  width: min(100%, 12rem); padding: 3px; gap: 2px;
   border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--surface));
 }
 .generation-count-options label { position: relative; display: block; cursor: pointer; }

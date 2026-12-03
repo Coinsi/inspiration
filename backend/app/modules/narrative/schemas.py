@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 from app.adapters.contracts import StoryboardShotSuggestion
@@ -112,6 +112,13 @@ class GenerateScriptIn(BaseModel):
     chapter_id: uuid.UUID
     title: str | None = None
     strategy: str | None = None
+    model_provider: str | None = Field(default=None, min_length=1, max_length=160)
+
+    @model_validator(mode="after")
+    def check_model_strategy(self):
+        if self.model_provider and self.strategy not in (None, "cloud_llm"):
+            raise ValueError("指定文字模型时需使用云模型策略")
+        return self
 
 
 class UpdateScriptBlocksIn(BaseModel):
