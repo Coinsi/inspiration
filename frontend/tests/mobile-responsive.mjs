@@ -1,4 +1,4 @@
-// Real Chromium screenshots with browser-only API fixtures. No backend needed.
+// Browser-only API fixtures. Set MOBILE_WEBKIT=1 to exercise touch focus in WebKit.
 // APP_URL, ARTIFACT_DIR and PLAYWRIGHT_MODULE follow the existing test convention.
 // MOBILE_STRICT=1 fails on page errors / document overflow after saving evidence.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -6,11 +6,13 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
 import { installMobileFixture, projectId } from "./helpers/mobile-fixture.mjs";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href : "playwright");
+const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href : "playwright");
 const base = process.env.APP_URL || "http://127.0.0.1:24199";
 const out = resolve(process.env.ARTIFACT_DIR || `test-results/mobile-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`);
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
+const browser = process.env.MOBILE_WEBKIT === "1"
+  ? await webkit.launch({ headless: true })
+  : await chromium.launch({ headless: true, channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
 const routes = [
   ["projects", "/projects"], ["chat", "/workbench"], ["overview", "/workbench?view=overview"],
   ["chat-history", "/workbench?conversation=chat-fixture"], ["video-toolbar", "/workbench?conversation=chat-fixture"],
@@ -56,7 +58,11 @@ async function checkVideoToolbar(page, variant) {
   if (compact) await settings.click();
   const picture = page.getByRole("button", { name: /画面参数.*720p.*自动比例/ });
   const duration = page.getByRole("button", { name: "视频时长 · 4 秒" });
-  await picture.waitFor();
+  await picture.click();
+  const pictureOptions = page.getByRole("dialog", { name: "画面参数", exact: true });
+  await pictureOptions.getByRole("button", { name: "1080p", exact: true }).click();
+  await pictureOptions.getByRole("button", { name: "720p", exact: true }).click();
+  await page.keyboard.press("Escape");
   await duration.click();
   await page.getByRole("button", { name: "8 秒", exact: true }).click();
   await page.getByRole("button", { name: "4 秒", exact: true }).click();

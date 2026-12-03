@@ -1472,7 +1472,15 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 retry={() => void providers.refetch()}
               />
             </div>
-            <div className={`conversation-extra-controls${moreOpen ? " is-open" : ""}`} id="conversation-extra-controls" ref={extraControls}>
+            {/* WebKit can focus a button's nearest focusable ancestor during a tap. */}
+            <div
+              className={`conversation-extra-controls${moreOpen ? " is-open" : ""}`}
+              id="conversation-extra-controls"
+              ref={extraControls}
+              role="group"
+              aria-label={zh ? "创作参数与技能" : "Creative settings and skills"}
+              tabIndex={moreOpen ? -1 : undefined}
+            >
               {mode !== "text" && (
                 <ConversationMediaControls
                   projectId={projectId}
