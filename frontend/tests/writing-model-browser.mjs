@@ -31,12 +31,12 @@ try {
       submissions.push(r.request().postDataJSON());
       return r.fulfill({ status: 202, json: { id: "queued-task", chapter_id: chapter.id, status: "queued" } });
     });
-    const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", err => errors.push(err.message));
-    const visit = () => page.goto(base + "/projects/" + projectId + "/narrative?novel=test-novel&chapter=chapter-1");
     for (const selection of ["default", "explicit", "restore"]) {
-      await visit();
+      // Let the previous submission finish rendering the queued task in its own tab.
+      const page = await context.newPage();
+      page.on("pageerror", err => errors.push(err.message));
+      await page.goto(base + "/projects/" + projectId + "/narrative?novel=test-novel&chapter=chapter-1");
       const button = page.getByRole("button", { name: /生成剧本/ }).first();
       const selector = page.getByRole("button", { name: /^选择生成模型/ });
       if (selection !== "default") {
@@ -55,6 +55,7 @@ try {
       const received = page.waitForResponse(r => r.url().includes("/script-tasks") && r.request().method() === "POST");
       await button.click();
       await received;
+      await page.waitForLoadState("networkidle");
       assert.equal(submissions.at(-1).chapter_id, chapter.id);
       assert.equal(submissions.at(-1).model_provider, selection === "explicit" ? "creative-editor" : undefined);
     }
