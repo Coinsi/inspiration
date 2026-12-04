@@ -65,6 +65,13 @@ def restore_shots(
     return schemas.ShotChangeCount(changed=service.restore_shots(db, ctx, scene_id, data.shot_ids))
 
 
+@router.post("/scenes/{scene_id}/shots/reconcile-references", response_model=schemas.ShotChangeCount)
+def reconcile_references(
+    scene_id: uuid.UUID, ctx: ProjectContext = Depends(EDIT), db: Session = Depends(get_db, scope="function"),
+):
+    return schemas.ShotChangeCount(changed=service.reconcile_references(db, ctx, scene_id))
+
+
 @router.post("/scenes/{scene_id}/breakdown", response_model=list[schemas.ShotOut])
 def breakdown_scene(
     scene_id: uuid.UUID, strategy: str | None = None,

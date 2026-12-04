@@ -73,6 +73,7 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
             Shot.description,
             Shot.storyboard["duration_sec"].astext.label("seconds"),
             Shot.selected_generation_id,
+            Shot.storyboard["unresolved_subjects"].label("subjects"),
         )
         .where(Shot.project_id == project_id, Shot.scene_id.in_(scenes), Shot.deleted_at.is_(None))
         .order_by(Shot.ordinal, Shot.created_at, Shot.id)
@@ -114,6 +115,23 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
             member.kind,
             member.reference_hash or (asset.representative_blob_hash if asset else None),
         )
+
+    from app.modules.asset.story_sources import spelling_key
+
+    for shot in shots.values():
+        for detail in shot.subjects or []:
+            if not isinstance(detail, dict) or not detail.get("render_as_text") or not detail.get("name"):
+                continue
+            member = members.get(detail.get("scene_element_id"))
+            if member and member.scene_id == shot.scene_id:
+                key = f"element:{member.id}"
+                if member.asset_id and f"asset:{member.asset_id}" in scenes[shot.scene_id]["items"]:
+                    key = f"asset:{member.asset_id}"
+                add(shot.scene_id, key, member.name, member.kind, shot=shot.id)
+            else:
+                kind, name = detail["type"], detail["name"]
+                key = f"detail:{shot.scene_id}:{kind}:{spelling_key(name)}"
+                add(shot.scene_id, key, name, kind, shot=shot.id)
 
     if shots:
         refs = db.execute(

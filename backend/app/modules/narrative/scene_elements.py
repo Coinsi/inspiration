@@ -329,8 +329,8 @@ def _rebind_visible_shots(db, member):
             for s in pending
             if s.get("type") == member.kind
             and (not s.get("scene_element_id") or s["scene_element_id"] == str(member.id))
-            and spelling_key(s.get("name", "")) == spelling_key(member.name)
-            and s.get("evidence")
+            and (s.get("scene_element_id") == str(member.id)
+                 or spelling_key(s.get("name", "")) == spelling_key(member.name))
         ]
         if not stored and not matching:
             continue

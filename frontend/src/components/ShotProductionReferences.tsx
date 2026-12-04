@@ -83,7 +83,7 @@ export function ShotProductionReferences({ projectId, shot, onManage }: {
       {expanded ? (zh ? "收起" : "Show less") : (zh ? `查看全部 ${rows.length} 项` : `View all ${rows.length}`)}
     </Button>}
     {pending > 0 && <Button variant="outline" size="sm" onClick={onManage}>
-      {zh ? `确认 ${pending} 项出场素材` : `Review ${pending} unmatched references`}
+      {zh ? `查看 ${pending} 项镜内描述` : `View ${pending} shot details`}
     </Button>}
     {editing?.scene_element_id && <SceneLook projectId={projectId} sceneId={shot.scene_id}
       memberId={editing.scene_element_id} memberName={editing.name}

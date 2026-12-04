@@ -22,7 +22,7 @@ type NamedReference = ShotAssetRef & {
   asset_name?: string | null;
   asset_removed?: boolean;
 };
-type Subject = { name: string; type: string; evidence?: string };
+type Subject = { name: string; type: string; look?: string; evidence?: string };
 
 export default function ShotAssetRefs({
   projectId,
@@ -197,9 +197,9 @@ export default function ShotAssetRefs({
         })}
       </div>
       {pending.length > 0 && (
-        <section aria-label="待确认的引用" className="mb-4">
+        <section aria-label="镜内描述" className="mb-4">
           <h3 className="mb-1 text-sm font-semibold">
-            待确认的引用 · {pending.length}
+            镜内描述 · {pending.length}
           </h3>
           <ul className="divide-y">
             {pending.map((subject, index) => {
@@ -214,6 +214,7 @@ export default function ShotAssetRefs({
                 >
                   <div className="min-w-0">
                     <span className="font-medium">{subject.name}</span>
+                    {subject.look && <p className="text-sm text-muted-foreground">{subject.look}</p>}
                     {subject.evidence && (
                       <p className="mt-1 break-words text-sm text-muted-foreground">
                         {subject.evidence}
@@ -229,7 +230,7 @@ export default function ShotAssetRefs({
                       <SelectField
                         className="justify-self-start"
                         label={`为${subject.name}选择${kind}`}
-                        placeholder={`选择${kind}`}
+                        placeholder={`关联${kind}（可选）`}
                         searchPlaceholder={`搜索${kind}名称或描述`}
                         value=""
                         searchable

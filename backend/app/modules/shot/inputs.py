@@ -144,6 +144,9 @@ def resolved(db, shot, *, preview=False):
         # A broad description may belong to another period or include off-camera details.
         use_description = not look and not (usage.get("aspects") and traits)
         parts = [data["name"]]
+        designations = [n for n in usage.get("subject_names", []) if n != data["name"]]
+        if designations:
+            parts.append("本镜称呼：" + "、".join(designations))
         if use_description:
             parts.extend([data.get("summary"), *data.get("visual_parts", [])])
         if look:

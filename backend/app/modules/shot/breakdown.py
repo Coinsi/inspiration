@@ -50,8 +50,14 @@ def scene_context(db, scene, text, strategy):
         ending = (previous.body or "")[-700:]
         text = f"上场结尾（仅供接戏）\n{previous.title}\n{ending}\n\n本场剧本\n{text}"
     if elements:
+        from app.models.asset import Asset
+
+        asset_names = dict(db.execute(select(Asset.id, Asset.name).where(
+            Asset.id.in_({e.asset_id for e in elements if e.asset_id}),
+            Asset.project_id == scene.project_id, Asset.deleted_at.is_(None),
+        )).all())
         descriptions = "\n".join(
-            f"scene_element_id={e.id} | {e.name}（{e.kind}） {e.direction or e.prompt}"
+            f"scene_element_id={e.id} | {e.name}（{e.kind}） {asset_names.get(e.asset_id, '')} {e.direction or e.prompt}"
             for e in elements
         )
         text += f"\n本场已记录的素材（只引用本镜实际入画的项）\n{descriptions}"
@@ -86,15 +92,10 @@ def suggest(db, strategy, project_id, text, chapter_id=None, *, scene=None):
 
 
 def save_draft(db, shot, suggestion, names):
-    from app.models.asset import Asset
     from app.models.narrative import Scene
-    from app.modules.asset.story_sources import match_scene_use
-    from app.modules.narrative.scene_elements import roster, visible_lines
 
     scene = db.get(Scene, shot.scene_id)
     script_sources.attach(db, shot, scene, suggestion)
-    members = roster(db, scene.id) if scene.script_position is not None else []
-    stage = ["".join(line.split()) for line in visible_lines(scene)] if members else []
     fields = suggestion.model_dump(
         exclude={"title", "description", "subjects", "source_quotes", "continuity_quotes"}, exclude_none=True
     )
@@ -102,11 +103,46 @@ def save_draft(db, shot, suggestion, names):
         **{k: v for k, v in fields.items() if v != ""},
         **{k: v for k, v in (shot.storyboard or {}).items() if v != ""},
     }
+    bind_subjects(db, scene, shot, board, suggestion.subjects, names)
+
+
+def bind_subjects(db, scene, shot, board, subjects, names):
+    from app.models.asset import Asset
+    from app.modules.asset.story_sources import match_scene_use, spelling_key
+    from app.modules.narrative.scene_elements import roster, visible_lines
+
+    members = roster(db, scene.id) if scene.script_position is not None else []
+    stage = ["".join(line.split()) for line in visible_lines(scene)] if scene.script_position is not None else []
+    previous_subjects = board.get("unresolved_subjects", [])
     pending = []
-    linked = set(db.scalars(select(ShotAssetRef.asset_id).where(ShotAssetRef.shot_id == shot.id)))
-    for subject in suggestion.subjects:
+    processed = set()
+    linked = {r.asset_id: r for r in db.scalars(select(ShotAssetRef).where(ShotAssetRef.shot_id == shot.id))}
+    scene_aliases = None
+    for subject in subjects:
+        key = (subject.type, subject.name)
+        if key in processed:
+            continue
+        processed.add(key)
         asset = names.visible_subject(subject.type, subject.name, subject.evidence)
         element = match_scene_use(members, subject.type, subject.name, asset.id if asset else None)
+        if not element and members:
+            candidates = names.find(subject.type, subject.name)
+            if len(candidates) == 1:
+                element = match_scene_use(members, subject.type, subject.name, candidates[0].id)
+        if not element and not asset and not subject.scene_element_id and members:
+            if scene_aliases is None:
+                scene_aliases = {}
+                for usage, aid in db.execute(select(ShotAssetRef.usage, ShotAssetRef.asset_id)
+                    .join(Shot, Shot.id == ShotAssetRef.shot_id)
+                    .where(Shot.scene_id == scene.id, Shot.deleted_at.is_(None))):
+                    for alias in (usage or {}).get("subject_names", []):
+                        scene_aliases.setdefault(spelling_key(alias), set()).add(
+                            (usage.get("scene_element_id"), aid)
+                        )
+            prior = [m for m in members if m.kind == subject.type and
+                     (str(m.id), m.asset_id) in scene_aliases.get(spelling_key(subject.name), ())]
+            if len(prior) == 1:
+                element = prior[0]
         if subject.scene_element_id:
             identified = next((m for m in members if str(m.id) == subject.scene_element_id
                                and m.kind == subject.type), None)
@@ -119,29 +155,43 @@ def save_draft(db, shot, suggestion, names):
         if scene.script_position is not None:
             quote = "".join(subject.evidence.split())
             grounded = quote and any(quote in line for line in stage)
-            asset = db.get(Asset, element.asset_id) if element and element.asset_id and grounded else None
+            # A missing quote does not invalidate a confirmed member of this scene.
+            if element:
+                asset = db.get(Asset, element.asset_id) if element.asset_id else None
+            elif not grounded or subject.scene_element_id:
+                asset = None
             if not grounded:
                 subject.evidence = ""
             if asset and asset.deleted_at:
                 asset = None
         if not asset:
-            pending.append(subject.model_dump(exclude_none=True))
+            local = subject.model_dump(exclude_none=True)
+            if element:
+                local["scene_element_id"] = str(element.id)
+            if not subject.scene_element_id or element:
+                local["render_as_text"] = True
+            pending.append(local)
             continue
-        if asset.id in linked or str(asset.id) in board.get("suppressed_asset_ids", []):
+        if str(asset.id) in board.get("suppressed_asset_ids", []):
             continue
-        linked.add(asset.id)
-        db.add(
-            ShotAssetRef(
-                shot_id=shot.id,
-                asset_id=asset.id,
-                role=subject.type,
+        ref = linked.get(asset.id)
+        if ref is None:
+            ref = ShotAssetRef(
+                shot_id=shot.id, asset_id=asset.id, role=subject.type, ordinal=len(linked),
                 usage={**subject.model_dump(exclude={"name", "type", "scene_element_id"}),
                        **({"scene_element_id": str(element.id)} if element else {})},
-                ordinal=len(linked) - 1,
             )
-        )
-    if pending:
-        board["unresolved_subjects"] = pending
+            linked[asset.id] = ref
+            db.add(ref)
+        usage = ref.usage or {}
+        if element and usage.get("scene_element_id") == str(element.id):
+            aliases = list(usage.get("subject_names", []))
+            if subject.name not in aliases:
+                ref.usage = {**usage, "subject_names": [*aliases, subject.name]}
+    if pending or previous_subjects:
+        board["unresolved_subjects"] = [
+            item for item in previous_subjects if (item.get("type"), item.get("name")) not in processed
+        ] + pending
     shot.storyboard = board
 
 

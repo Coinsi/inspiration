@@ -378,6 +378,8 @@ def reorder_shots(db: Session, ctx: ProjectContext, scene_id: uuid.UUID, shot_id
 # ── 引用(浮动/钉死) ──
 def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -> list[schemas.AssetRefOut]:
     from app.modules.shot.inputs import pinned
+    from app.modules.asset.story_sources import match_scene_use
+    from app.modules.narrative.scene_elements import roster
     s = _get(db, ctx.project.id, shot_id, lock=True)
     previous = {
         (r.asset_id, r.role): r
@@ -423,6 +425,10 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
             resolved_usage[(r.asset_id, r.role)] = {
                 k: subject.get(k) for k in ("look", "evidence", "aspects") if subject.get(k)
             }
+            member = match_scene_use(roster(db, s.scene_id), asset.type, subject["name"], asset.id)
+            if member and member.asset_id == asset.id:
+                resolved_usage[key]["scene_element_id"] = str(member.id)
+            resolved_usage[key]["subject_names"] = [subject["name"]]
         if r.ref_mode == "pinned":
             pinned(db, ctx.project.id, asset.id, r.pinned_version_id)
     for key in previous.keys() - requested:
@@ -450,11 +456,38 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
             if r.usage is not None:
                 usage.update(r.usage.model_dump(exclude_unset=True))
             for field, value in resolved_usage.get(key, {}).items():
-                if not usage.get(field):
+                if field == "subject_names":
+                    usage[field] = list(dict.fromkeys([*usage.get(field, []), *value]))
+                elif not usage.get(field):
                     usage[field] = value
             ref.usage = usage
     db.flush()
     return list_asset_refs(db, ctx.project.id, s.id)
+
+
+def reconcile_references(db, ctx, scene_id):
+    """Upgrade saved shot subjects against their own scene without regenerating content."""
+    from app.adapters.contracts import ShotSubject
+    from app.modules.asset.story_sources import AssetNames, scope_for
+
+    scene = _scene(db, ctx.project.id, scene_id, lock=True)
+    if scene.status == "locked":
+        raise Conflict("这场戏已锁定")
+    names = AssetNames(db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id))
+    shots = db.scalars(select(Shot).where(
+        Shot.scene_id == scene.id, Shot.deleted_at.is_(None),
+        Shot.storyboard["unresolved_subjects"].is_not(None),
+    ).order_by(Shot.ordinal, Shot.id).with_for_update()).all()
+    changed = 0
+    for shot in shots:
+        board = dict(shot.storyboard or {})
+        saved = board.get("unresolved_subjects") or []
+        if saved:
+            subjects = [ShotSubject.model_validate(item) for item in saved]
+            breakdown.bind_subjects(db, scene, shot, board, subjects, names)
+            changed += saved != shot.storyboard.get("unresolved_subjects", [])
+            db.flush()
+    return changed
 
 
 def list_asset_refs(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID) -> list[schemas.AssetRefOut]:
@@ -550,6 +583,17 @@ def compose_prompt(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID, media
         parts.append(scene.visual_brief)
     for entry in inputs if inputs is not None else resolved(db, s):
         parts.extend(entry["parts"])
+    details = [d for d in board.get("unresolved_subjects") or []
+               if isinstance(d, dict) and d.get("render_as_text") and isinstance(d.get("name"), str)]
+    scene_notes = {}
+    if any(d.get("scene_element_id") for d in details):
+        from app.modules.narrative.scene_elements import roster
+        scene_notes = {str(m.id): m.direction or m.prompt for m in roster(db, s.scene_id)}
+    for detail in details:
+        note = scene_notes.get(detail.get("scene_element_id"))
+        parts.append("，".join(dict.fromkeys(
+            v for v in (detail["name"], note, detail.get("look")) if isinstance(v, str) and v
+        )))
     parts.append(board.get("still_prompt") or s.description or s.title or "")
     if media_type == "video":
         parts.append(board.get("motion_prompt") or s.description or "")

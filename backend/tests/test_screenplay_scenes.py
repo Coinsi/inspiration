@@ -267,7 +267,7 @@ def test_same_location_changes_only_the_shots_using_the_action(studio, monkeypat
                     description=q,
                     source_quotes=[q],
                     continuity_quotes=["秦禹放下米袋。"] if q.startswith("桌") else [],
-                    subjects=[ShotSubject(type="prop", name="米袋", evidence=q)]
+                    subjects=[ShotSubject(type="prop", name="米袋", evidence="")]
                     if "米袋" in q
                     else [],
                     still_prompt="手调前的定格画面",
@@ -462,7 +462,7 @@ def test_confirmed_location_is_reused_across_novel_scene_and_shot(studio):
             subject = ShotSubject(
                 type="location",
                 name="镜头里的街区",
-                evidence=blocks[0]["text"],
+                evidence="",
                 scene_element_id=element_id,
             )
             save_draft(
@@ -480,6 +480,24 @@ def test_confirmed_location_is_reused_across_novel_scene_and_shot(studio):
     [board] = client.get(path + "/storyboard-overview").json()
     [node] = [item for item in board["items"] if item["kind"] == "location"]
     assert node["key"] == "asset:" + street["id"] and len(node["shot_ids"]) == 2
+    # Repair a legacy shot with an established same-scene alias, no quote, and a
+    # visible set detail without artwork. It must work on the normal generation path.
+    saved = client.get(base + f"/scenes/{scene['id']}/shots").json()[0]
+    shot_path = base + "/shots/" + saved["id"]
+    missing = [
+        {"type": "location", "name": "镜头里的街区", "evidence": ""},
+        {"type": "prop", "name": "路灯", "look": "灯罩破损"},
+    ]
+    assert client.patch(shot_path, json={"storyboard": {"unresolved_subjects": missing}}).is_success
+    repair = base + f"/scenes/{scene['id']}/shots/reconcile-references"
+    assert client.post(repair).json()["changed"] == 1
+    assert client.post(repair).json()["changed"] == 0
+    details = client.get(shot_path).json()["storyboard"]["unresolved_subjects"]
+    assert len(details) == 1 and details[0]["render_as_text"]
+    assert "路灯，灯罩破损" in client.get(shot_path + "/compose-prompt?media_type=video").json()["final_prompt"]
+    [board] = client.get(path + "/storyboard-overview").json()
+    [lamp] = [item for item in board["items"] if item["name"] == "路灯"]
+    assert lamp["shot_ids"] == [saved["id"]]
     # Two distinct assets with equivalent spellings must go to confirmation.
     post_ok(client, base + "/assets", {"name": "待规划区・无名街道", "type": "location"})
     assert apply({"script_id": script_id}, "待规划区 无名街道").status_code == 409
