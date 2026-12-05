@@ -20,7 +20,9 @@ services:
     ports: ["127.0.0.1:6379:6379"]
 
   minio:
-    image: minio/minio:latest
+    image: inspiration-minio:source-7aac2a2c5b7c
+    build:
+      context: ./production/minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -28,7 +30,7 @@ services:
     ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
     volumes: ["minio:/data"]   # 数据卷 inspiration_minio(历史已有数据)
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
       interval: 5s
       timeout: 3s
       retries: 10
