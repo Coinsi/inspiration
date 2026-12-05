@@ -359,7 +359,7 @@ export default function Login() {
               )}
               {registering && (
                 <p id="password-guidance" className="mt-2 text-xs text-muted-foreground">
-                  {zh ? "密码至少 8 个字符，最多 72 字节。" : "At least 8 characters, up to 72 bytes."}
+                  {zh ? "密码至少 8 个字符，长度不超过 72 字节（约 24 个汉字）。" : "At least 8 characters (up to 72 UTF-8 bytes)."}
                 </p>
               )}
             </div>

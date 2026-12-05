@@ -497,7 +497,7 @@ function Workspace({ projectId }: { projectId: string }) {
       <div className="director-document-bar">
         <StudioSelect
           aria-label="预演场景"
-          className={`${input} max-w-60`}
+          className="director-scene-select"
           value={stage?.id ?? ""}
           disabled={busy || list.isLoading}
           onValueChange={(selectedValue) => {

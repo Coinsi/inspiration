@@ -31,6 +31,23 @@
 .home-sidebar { margin: 0; border-radius: 0; background: transparent; }
 .home-main { background: hsl(var(--bg)); border-radius: 14px; }
 .home-brand { font-size: 22px; }.home-brand small { display: none; }
+.workspace-header .workspace-tool-select { min-height: 32px; max-width: 168px; padding: 4px 10px; }
+@media (max-width: 1023px) {
+  .home-sidebar.is-mobile-open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(280px, calc(100vw - 48px));
+    height: 100dvh;
+    margin: 0;
+    padding: 20px 14px 14px;
+    border-radius: 0 18px 18px 0;
+    background: hsl(var(--surface));
+    box-shadow: 0 18px 44px rgb(0 0 0 / 0.35);
+    animation: studio-drawer-enter 160ms ease-out;
+  }
+}
 @media (max-width: 767px) {
   .studio-shell, .studio-home { padding: 0; }
   .studio-shell {
@@ -43,7 +60,7 @@
   .studio-shell-content, .home-main { border-radius: 0; }
   .home-project-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
   .home-project-search { min-width: 0; }
-  .home-project-trash { min-width: 44px; padding-inline: 8px; }
+  .home-project-trash { min-width: 44px; padding-inline: 10px; }
 
   .studio-shell .studio-sidebar {
     background: hsl(var(--surface));
@@ -63,10 +80,24 @@
   .creative-project { max-width: none; min-width: 0; flex-basis: 100%; order: 1; }
   .creative-project .studio-select-trigger { max-width: none; }
 }
+@media (max-width: 639px) {
+  .home-project-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .home-project-search {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .home-project-sort {
+    width: 100%;
+  }
+}
 @keyframes studio-drawer-enter { from { transform: translateX(-24px); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) {
   .shell-conversation-list > button, .studio-sidebar-toggle, .studio-stage-toggle svg { transition: none; }
-  .studio-shell .studio-sidebar { animation: none; }
+  .studio-shell .studio-sidebar, .home-sidebar.is-mobile-open { animation: none; }
 }
 .workspace-loading { padding: clamp(24px, 4vw, 48px); width: 100%; }
 .workspace-loading-title, .workspace-loading-toolbar, .workspace-loading-grid > div { background: hsl(var(--elevated)); border-radius: 10px; }

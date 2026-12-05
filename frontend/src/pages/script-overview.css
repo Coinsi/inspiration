@@ -54,7 +54,7 @@
 .overview-shot footer a:hover, .overview-shot footer button:hover, .overview-empty a:hover { text-decoration: underline; }
 .overview-selection { justify-content: space-between; gap: 8px; padding: 6px 16px; border-bottom: 1px solid hsl(var(--border)); font-size: 13px; }
 .overview-selection button { padding: 6px; }
-.overview-empty { min-height: 140px; display: flex; gap: 10px; flex-direction: column; align-items: center; justify-content: center; font-size: 14px; }
+.overview-empty { min-height: 220px; display: flex; gap: 12px; flex-direction: column; align-items: center; justify-content: center; padding: 36px 24px; border: 1px dashed hsl(var(--border)); border-radius: 12px; background: hsl(var(--card) / .45); text-align: center; font-size: 14px; }
 .overview-note { grid-column: 1 / -1; padding: 10px 5px; }
 .overview-player { height: min(62dvh, 570px); }
 .overview-mobile-switch { display: none; }

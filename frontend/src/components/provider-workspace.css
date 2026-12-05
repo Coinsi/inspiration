@@ -6,7 +6,7 @@
 }
 .provider-workspace {
   display: grid;
-  grid-template-columns: clamp(184px, 19%, 242px) minmax(0, 1fr);
+  grid-template-columns: clamp(212px, 23%, 260px) minmax(0, 1fr);
   grid-template-areas: "purpose purpose" "directory detail";
   border: 1px solid hsl(var(--border));
   border-radius: 14px;
@@ -639,7 +639,7 @@
 }
 @container provider (min-width: 1280px) {
   .provider-workspace {
-    grid-template-columns: 134px 220px minmax(0, 1fr);
+    grid-template-columns: 134px 236px minmax(0, 1fr);
     grid-template-areas: "purpose directory detail";
   }
   .provider-purposes {

@@ -6,12 +6,14 @@ import {
   Clapperboard,
   FolderOpen,
   Home,
+  PanelLeft,
   Plus,
   RefreshCw,
   Search,
   Pencil,
+  X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
@@ -23,6 +25,7 @@ import { useToast } from "@/components/ui/toast";
 import { StudioScenes } from "@/components/StudioScenes";
 import { ProjectTrashDialog } from "@/components/ProjectTrashDialog";
 import { useConfirm } from "@/components/ui/confirm";
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { ProjectDialog } from "@/components/ProjectDialog";
 
 function ProjectCover({ project, label }: { project: Project; label: string }) {
@@ -116,33 +119,72 @@ export default function Projects() {
   const saved = () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
   };
+  const [navOpen, setNavOpen] = useState(false);
+  const [narrowNav, setNarrowNav] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1023px)");
+    const sync = () => {
+      setNarrowNav(media.matches);
+      if (!media.matches) setNavOpen(false);
+    };
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const navRef = useDialogFocus(navOpen && narrowNav, () => setNavOpen(false));
 
   return (
     <div className="studio-home">
-      <aside className="home-sidebar">
-        <Link to="/projects" className="home-brand">
-          <span className="studio-brand-mark">
-            <Clapperboard size={22} />
-          </span>
-          <span>
-            Inspiration<small>{zh ? "创作工作台" : "Creative studio"}</small>
-          </span>
-        </Link>
+      {navOpen && narrowNav && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={zh ? "关闭导航" : "Close navigation"}
+          onClick={() => setNavOpen(false)}
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+        />
+      )}
+      <aside
+        id="home-sidebar"
+        ref={navRef}
+        role={navOpen && narrowNav ? "dialog" : undefined}
+        aria-modal={navOpen && narrowNav ? true : undefined}
+        aria-label={zh ? "首页导航" : "Home navigation"}
+        className={`home-sidebar ${navOpen ? "is-mobile-open" : ""}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <Link to="/projects" className="home-brand" onClick={() => setNavOpen(false)}>
+            <span className="studio-brand-mark">
+              <Clapperboard size={22} />
+            </span>
+            <span>
+              Inspiration<small>{zh ? "创作工作台" : "Creative studio"}</small>
+            </span>
+          </Link>
+          <button
+            type="button"
+            className="studio-icon-button lg:hidden"
+            aria-label={zh ? "关闭导航" : "Close navigation"}
+            onClick={() => setNavOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
         <button
           className="home-search"
           onClick={() => {
-            document.getElementById("project-search")?.focus();
+            setNavOpen(false);
+            requestAnimationFrame(() => document.getElementById("project-search")?.focus());
           }}
         >
           <Search size={17} />
           {zh ? "查找项目" : "Find a project"}
         </button>
         <nav aria-label={zh ? "首页导航" : "Home navigation"}>
-          <Link to="/projects" className="home-nav active">
+          <Link to="/projects" className="home-nav active" onClick={() => setNavOpen(false)}>
             <Home size={18} />
             {zh ? "首页" : "Home"}
           </Link>
-          <a href="#project-list" className="home-nav">
+          <a href="#project-list" className="home-nav" onClick={() => setNavOpen(false)}>
             <FolderOpen size={18} />
             {zh ? "我的项目" : "My projects"}
             <span className="ml-auto text-xs text-faint">
@@ -151,7 +193,10 @@ export default function Projects() {
           </a>
           <button
             className="home-nav w-full"
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              setNavOpen(false);
+              setOpen(true);
+            }}
           >
             <Plus size={18} />
             {tr("proj.new")}
@@ -167,6 +212,7 @@ export default function Projects() {
                 key={p.id}
                 to={`/projects/${p.id}/${launchRoute}`}
                 className="home-recent"
+                onClick={() => setNavOpen(false)}
               >
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-faint/50" />
                 <span className="truncate">{p.name}</span>
@@ -177,6 +223,16 @@ export default function Projects() {
       <div className="home-main">
         <header className="home-header">
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-elevated lg:hidden"
+              onClick={() => setNavOpen(true)}
+              aria-label={zh ? "打开导航" : "Open navigation"}
+              aria-controls="home-sidebar"
+              aria-expanded={navOpen}
+            >
+              <PanelLeft className="h-5 w-5" />
+            </button>
             <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-elevated text-foreground lg:hidden">
               <Clapperboard className="h-[18px] w-[18px]" />
             </span>
@@ -247,7 +303,7 @@ export default function Projects() {
               </StudioSelect>
               <Button className="home-project-trash ml-auto" variant="ghost" title={zh ? "回收站" : "Trash"} onClick={() => setTrashOpen(true)}>
                 <Trash2 size={15} />
-                <span className="max-[480px]:sr-only">{zh ? "回收站" : "Trash"}</span>
+                <span>{zh ? "回收站" : "Trash"}</span>
               </Button>
             </div>
 

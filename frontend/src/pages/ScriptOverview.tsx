@@ -76,9 +76,9 @@ export default function ScriptOverview() {
       {board.data && <span>{board.data.length} {zh ? "场" : "scenes"} · {board.data.reduce((n, s) => n + s.shots.length, 0)} {zh ? "个镜头" : "shots"}</span>}
     </header>
     {scripts.isError || scripts.isPending ? <QueryMessage error={scripts.error} retry={scripts.refetch} zh={zh} /> :
-      !scripts.data.length ? <div className="overview-empty">{zh ? "项目还没有剧本" : "No scripts in this project"}<Link to="../scripts">{zh ? "前往剧本" : "Open scripts"} →</Link></div> :
+      !scripts.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{zh ? "项目还没有剧本" : "No scripts in this project"}</p><Link className="studio-link mt-1" to="../scripts">{zh ? "前往剧本" : "Open scripts"} →</Link></div> :
       board.isError || !board.data ? <QueryMessage error={board.error} retry={board.refetch} zh={zh} /> :
-      !board.data.length ? <div className="overview-empty">{zh ? "这个剧本还没有场次" : "No scenes in this script"}<Link to={"../scripts/" + id}>{zh ? "查看剧本" : "Open script"} →</Link></div> :
+      !board.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{zh ? "这个剧本还没有场次" : "No scenes in this script"}</p><Link className="studio-link mt-1" to={"../scripts/" + id}>{zh ? "查看剧本" : "Open script"} →</Link></div> :
       <Board key={projectId + id} project={projectId} scenes={board.data} zh={zh} />}
   </section>;
 }

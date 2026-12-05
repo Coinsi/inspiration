@@ -86,10 +86,7 @@ function SettingsContent({ projectId }: { projectId: string }) {
     const nav = navigation.current;
     const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (nav && selected && nav.scrollWidth > nav.clientWidth) {
-      nav.scrollLeft +=
-        selected.getBoundingClientRect().left -
-        nav.getBoundingClientRect().left -
-        (nav.clientWidth - selected.clientWidth) / 2;
+      selected.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }, [active]);
 

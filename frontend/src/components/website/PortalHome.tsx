@@ -180,7 +180,7 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
           </article>;
         })}</div>
       </section>}
-      <section className="portal-journal portal-width"><div className="portal-section-heading"><h2>创作手记</h2><Link to="/blog">全部博客 <ArrowRight size={16} /></Link></div>
+      <section className="portal-journal portal-width"><div className="portal-section-heading"><h2>创作手记</h2>{!!articles.data?.items.length && <Link to="/blog">全部博客 <ArrowRight size={16} /></Link>}</div>
         {articles.data?.items.length ? <div className="portal-blog-grid">{articles.data.items.map(a => <Link key={a.slug} to={`/blog/${a.slug}`}><span>{a.category}</span><h3>{a.title}</h3><p>{a.excerpt}</p><span>阅读全文 <ArrowRight size={15} /></span></Link>)}</div> : <p className="portal-journal-empty">{articles.error ? "文章暂时未能加载。" : "创作指南、产品更新与灵感笔记。"}<Link to="/blog">前往博客 <ArrowRight size={15} /></Link></p>}
       </section>
     </main>

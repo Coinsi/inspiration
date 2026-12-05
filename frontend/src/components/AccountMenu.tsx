@@ -32,6 +32,7 @@ export function AccountMenu() {
       )}
       <HeaderMenu
         className="shrink-0"
+        triggerClassName="rounded-full h-9 md:h-9 px-1 sm:px-2"
         label={zh ? "用户菜单" : "Account menu"}
         trigger={
           <>

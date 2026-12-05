@@ -425,8 +425,12 @@
     border-bottom: 1px solid hsl(var(--border));
     padding: 10px 0;
     gap: 4px;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+    scroll-padding-inline: 12px;
     overscroll-behavior-x: contain;
+  }
+  .settings-sidebar::-webkit-scrollbar {
+    display: none;
   }
   .settings-sidebar > div {
     flex-shrink: 0;

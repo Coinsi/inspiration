@@ -146,8 +146,36 @@
   .conversation-still-caption { font-size: 12px; }
   .conversation-still-caption svg { width: 12px; }
 }
+@media (max-width: 600px) {
+  .integrated-history .conversation-starters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .integrated-history .conversation-starters button {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px 6px 6px;
+    border: 1px solid hsl(var(--border) / 0.75);
+    border-radius: 10px;
+    background: hsl(var(--card) / 0.65);
+  }
+  .conversation-still {
+    width: 72px;
+    height: 46px;
+    flex: none;
+    border-radius: 6px;
+  }
+  .conversation-still-caption {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    font-size: 13px;
+  }
+}
 @media (max-height: 600px) {
   .conversation-still { display: none; }
+  .integrated-history .conversation-starters button { border: 0; padding: 0; background: transparent; }
   .conversation-still-caption { min-height: 44px; border-top: 1px solid hsl(var(--border)); }
   .integrated-history.is-empty .conversation-messages { padding-block: 12px; }
 }

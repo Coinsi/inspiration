@@ -229,7 +229,9 @@
 .task-pagination {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 16px;
+  padding-top: 8px;
   margin-top: 8px;
   font-size: 11px;
   color: hsl(var(--muted));

@@ -626,7 +626,7 @@ function StoryboardContent() {
         <section className="storyboard-sequence" aria-label={lang === "zh" ? "分镜序列" : "Shot sequence"}>
           <div className="storyboard-sequence-header">
             <div className="storyboard-scene-heading">
-              <h2>{scene ? sceneName : tr("sb.selectScene")}</h2>
+              <h2>{scene ? sceneName : !scenes?.length && !scenesLoading ? (lang === "zh" ? "暂无场次" : "No scenes yet") : tr("sb.selectScene")}</h2>
               {scene && durationScope && (
                 <p className="flex flex-wrap gap-x-4 tabular-nums">
                   <span>{lang === "zh" ? "本场预计" : "Scene estimate"} {plannedDuration([scene], lang === "zh")}</span>
@@ -725,7 +725,17 @@ function StoryboardContent() {
           ) : shotsLoading || scopePending || scenesLoading ? (
             <p className="studio-empty">{tr("common.loading")}</p>
           ) : !scene ? (
-            <div className="studio-empty">{tr("sb.selectScene")}</div>
+            !scenes?.length ? (
+              <div className="studio-empty">
+                <Clapperboard size={30} strokeWidth={1.3} aria-hidden="true" />
+                <p>{tr("sb.noScenes")}</p>
+                <Link className="studio-primary" to="../scripts">
+                  {lang === "zh" ? "前往剧本" : "Open scripts"}
+                </Link>
+              </div>
+            ) : (
+              <div className="studio-empty">{tr("sb.selectScene")}</div>
+            )
           ) : !shots || shots.length === 0 ? (
             <div className="studio-empty">
               <Clapperboard size={30} strokeWidth={1.3} />

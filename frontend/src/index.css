@@ -44,11 +44,11 @@
   --surface: 150 6% 94%;
   --card: 0 0% 100%;
   --elevated: 145 7% 90%;
-  --border: 145 7% 86%;
+  --border: 145 7% 83%;
   --border-strong: 145 4% 67%;
   --fg: 0 0% 12%;
   --muted: 0 0% 39%;
-  --faint: 0 0% 44%;
+  --faint: 0 0% 42%;
   --primary: 155 8% 17%;
   --primary-strong: 155 8% 10%;
   --primary-fg: 0 0% 100%;
@@ -323,11 +323,21 @@
   align-items: center;
   gap: 10px;
   background: hsl(var(--elevated) / 0.65);
+  border: 1px solid hsl(var(--border) / 0.8);
   border-radius: 12px;
   padding: 12px;
   margin: 28px 0 18px;
   color: hsl(var(--muted));
   font-size: 13px;
+  transition:
+    background-color 160ms,
+    border-color 160ms,
+    color 160ms;
+}
+.home-search:hover {
+  background: hsl(var(--elevated));
+  border-color: hsl(var(--border-strong));
+  color: hsl(var(--fg));
 }
 .home-nav {
   display: flex;
@@ -596,6 +606,11 @@
   inset: 0;
   background: linear-gradient(90deg, transparent 62%, hsl(var(--bg) / .16) 72%, hsl(var(--bg) / .62) 88%, hsl(var(--bg)));
 }
+@media (min-width: 768px) {
+  .light .login-art::after {
+    background: linear-gradient(90deg, transparent 78%, hsl(var(--bg) / .35) 90%, hsl(var(--bg)) 100%);
+  }
+}
 .login-brand {
   position: relative;
   z-index: 2;
@@ -745,6 +760,12 @@
 }
 .login-submit:hover {
   background: hsl(var(--fg) / 0.85);
+}
+.login-submit:disabled {
+  opacity: 1;
+  background: hsl(var(--elevated));
+  color: hsl(var(--muted));
+  border: 1px solid hsl(var(--border));
 }
 .login-demo {
   border-top: 1px solid hsl(var(--border) / 0.6);

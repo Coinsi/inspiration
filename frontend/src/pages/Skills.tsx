@@ -696,7 +696,7 @@ function SkillWorkspace({
             </div>
           </div>
         )}
-        {!loading && (
+        {!loading && total > 0 && (
           <div className="knowledge-pagination">
             <span>
               共 {total} 项{archived ? "归档技能" : "技能"}

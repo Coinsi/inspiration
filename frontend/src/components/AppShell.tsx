@@ -115,7 +115,7 @@ export default function AppShell() {
     });
   };
 
-  const { data: projects } = useQuery({
+  const { data: projects, isLoading: projectsLoading } = useQuery({
     queryKey: ["projects"],
     queryFn: () => api.get<Project[]>("/projects"),
   });
@@ -381,11 +381,11 @@ export default function AppShell() {
             align="left"
             className="flex-1 sm:flex-none sm:max-w-64"
             label={lang === "zh" ? "项目菜单" : "Project menu"}
-            triggerLabel={[lang === "zh" ? "项目菜单" : "Project menu", project?.name ?? "Inspiration", narrow && pageTitle].filter(Boolean).join(" · ")}
+            triggerLabel={[lang === "zh" ? "项目菜单" : "Project menu", project?.name ?? (projectsLoading ? (lang === "zh" ? "加载中…" : "Loading…") : "Inspiration"), narrow && pageTitle].filter(Boolean).join(" · ")}
             trigger={
               <>
                 <span className="min-w-0 text-left">
-                  <span className="block truncate text-sm">{project?.name ?? "Inspiration"}</span>
+                  <span className="block truncate text-sm">{project?.name ?? (projectsLoading ? (lang === "zh" ? "加载中…" : "Loading…") : "Inspiration")}</span>
                   <span className="block truncate text-xs text-muted-foreground sm:hidden">{pageTitle}</span>
                 </span>
                 <ChevronDown size={13} className="shrink-0" />
@@ -453,7 +453,7 @@ export default function AppShell() {
           {compact && activeStage && activeStage.items.length > 1 && (
             <StudioSelect
               aria-label={lang === "zh" ? "切换相关工具" : "Related tools"}
-              className="ml-2 max-w-32 rounded-lg border bg-card px-2 py-1 text-xs"
+              className="workspace-tool-select rounded-lg border bg-card px-2.5 py-1 text-xs"
               value={destination?.to}
               onValueChange={(selectedValue) =>
                 navigate(`/projects/${projectId}/${selectedValue}`)

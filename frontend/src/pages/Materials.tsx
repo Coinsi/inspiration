@@ -368,14 +368,19 @@ function Collection({ projectId }: { projectId: string }) {
                     ? "移除的素材会在这里保留，恢复后即可继续使用。"
                     : "导入文件，或在工作台生成图片和视频，它们会出现在同一个地方。"}
               </p>
-              {(query || kind || source) && (
+              {(query || kind || source) ? (
                 <Button
                   variant="outline"
                   onClick={() => choose({ q: "", source: "", kind: "" })}
                 >
                   清除筛选
                 </Button>
-              )}
+              ) : !deleted && canEdit ? (
+                <Button onClick={() => setUpload({})}>
+                  <Plus size={16} />
+                  导入素材
+                </Button>
+              ) : null}
             </div>
           ) : (
             <div className="materials-grid">

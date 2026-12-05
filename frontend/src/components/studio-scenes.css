@@ -233,9 +233,10 @@
 }
 .project-jacket-initials {
   position: absolute;
-  right: 5%;
-  bottom: -.03em;
+  right: 6%;
+  bottom: 11%;
   white-space: nowrap;
-  font: 500 clamp(62px,30cqi,134px)/1 var(--font-editorial);
-  letter-spacing: -.06em;
+  font: 500 clamp(42px, 20cqi, 78px)/1 var(--font-editorial);
+  letter-spacing: -0.02em;
+  opacity: 0.9;
 }

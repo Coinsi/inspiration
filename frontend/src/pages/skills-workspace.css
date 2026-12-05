@@ -99,9 +99,15 @@
 }
 .knowledge-categories {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.knowledge-categories::-webkit-scrollbar {
+  display: none;
 }
 .knowledge-categories button {
   flex-shrink: 0;

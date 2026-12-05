@@ -19,7 +19,7 @@ function MenuSurface({ opener, ...props }: DropdownMenu.DropdownMenuContentProps
 
 /** Header and object menus share Radix placement, roving focus and dismissal. */
 export function HeaderMenu({
-  label, triggerLabel, trigger, children, align = "right", className,
+  label, triggerLabel, trigger, children, align = "right", className, triggerClassName,
 }: {
   label: string;
   triggerLabel?: string;
@@ -27,13 +27,14 @@ export function HeaderMenu({
   children: ReactNode;
   align?: "left" | "right";
   className?: string;
+  triggerClassName?: string;
 }) {
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu.Root modal={false}>
       <div className={cn("min-w-0", className)}>
         <DropdownMenu.Trigger ref={opener} type="button" aria-label={triggerLabel ?? label} title={label}
-          className="flex h-11 md:h-9 max-w-full items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-elevated data-[state=open]:bg-elevated">
+          className={cn("flex h-11 md:h-9 max-w-full items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-elevated data-[state=open]:bg-elevated", triggerClassName)}>
           {trigger}
         </DropdownMenu.Trigger>
       </div>

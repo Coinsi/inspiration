@@ -467,32 +467,34 @@ function TaskPage({ projectId }: { projectId: string }) {
               <ArrowUpRight size={15} />
             </button>
           ))}
-          <footer className="task-pagination">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={page === 0 || query.isFetching}
-              onClick={() =>
-                navigate({ page: page === 1 ? "" : String(page - 1) })
-              }
-            >
-              {zh ? "上一页" : "Previous"}
-            </Button>
-            <span>
-              {page + 1} · {query.isError ? "—" : (query.data?.total ?? "…")}{" "}
-              {zh ? "条记录" : "tasks"}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={
-                !query.data?.has_more || query.isFetching || page >= 4166
-              }
-              onClick={() => navigate({ page: String(page + 1) })}
-            >
-              {zh ? "下一页" : "Next"}
-            </Button>
-          </footer>
+          {((query.data?.total ?? 0) > 0 || page > 0) && (
+            <footer className="task-pagination">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={page === 0 || query.isFetching}
+                onClick={() =>
+                  navigate({ page: page === 1 ? "" : String(page - 1) })
+                }
+              >
+                {zh ? "上一页" : "Previous"}
+              </Button>
+              <span>
+                {page + 1} · {query.isError ? "—" : (query.data?.total ?? "…")}{" "}
+                {zh ? "条记录" : "tasks"}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={
+                  !query.data?.has_more || query.isFetching || page >= 4166
+                }
+                onClick={() => navigate({ page: String(page + 1) })}
+              >
+                {zh ? "下一页" : "Next"}
+              </Button>
+            </footer>
+          )}
         </section>
         <aside
           hidden={!open}

@@ -551,7 +551,12 @@
     position: static;
     flex-direction: row;
     overflow-x: auto;
-    padding-bottom: 6px;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+    padding-bottom: 2px;
+  }
+  .story-categories::-webkit-scrollbar {
+    display: none;
   }
   .story-categories > p {
     display: none;

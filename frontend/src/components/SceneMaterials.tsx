@@ -1,7 +1,7 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { assetPath, invalidateAssetLists } from "@/components/AssetActions";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { assetChoices } from "@/lib/assetChoices";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import {
   api,
   blobUrl,
@@ -115,7 +116,11 @@ export function SceneMaterials({
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "▾ " : "▸ "}
+          <ChevronRight
+            size={14}
+            className={cn("shrink-0 transition-transform duration-150", expanded && "rotate-90")}
+            aria-hidden="true"
+          />
           {zh ? "按故事筛选" : "Filter by story"}
           {active ? " · " + sceneLabel(active, zh) : ""}
         </Button>

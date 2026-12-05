@@ -56,6 +56,11 @@
   height: 32px;
   padding-block: 4px;
 }
+.director-document-bar > .director-scene-select {
+  width: auto;
+  min-width: 180px;
+  max-width: 260px;
+}
 .director-notice {
   margin: 0 20px 8px;
   border-radius: 8px;
