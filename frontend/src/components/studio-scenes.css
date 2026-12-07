@@ -1,40 +1,68 @@
-/* The three stills share one image. Each panel reveals a window onto its own square. */
+/* Three-act 35mm cinema contact sheet: unrounded silver-halide frames and editorial caption plaque. */
 .home-hero {
-  --scene-gap: clamp(6px, 0.9cqi, 12px);
-  --scene-height: clamp(208px, 27cqi, 300px);
-  --expanded-width: calc((100cqi - 2 * var(--scene-gap)) * 0.6);
-  margin: 6px 0 clamp(24px, 3cqi, 36px);
+  --scene-gap: 6px;
+  --scene-height: clamp(232px, 28.5cqi, 336px);
+  --expanded-width: calc((100cqi - 2 * var(--scene-gap)) * 0.68);
+  margin: 4px 0 clamp(28px, 3.4cqi, 40px);
 }
 
 .scene-heading {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 12px;
 }
 
+.scene-heading-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-width: 0;
+}
+
 .scene-heading h1 {
-  font-size: clamp(20px, 2.2cqi, 26px);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.025em;
+  font-family: var(--font-editorial);
+  font-size: clamp(21px, 2.2cqi, 26px);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.scene-reel-tag {
+  font: 500 10.5px/1 ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  letter-spacing: 0.14em;
+  color: hsl(var(--faint));
 }
 
 .scene-playback {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 40px;
+  gap: 6px;
+  min-height: 34px;
   padding: 0 10px;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: 6px;
+  font-size: 12px;
   color: hsl(var(--muted));
+  transition: color 160ms, background-color 160ms;
 }
 
+/* Dark archival mat around the three film apertures so frames feel mounted even on light theme */
 .scene-panels {
   display: flex;
   gap: var(--scene-gap);
+  padding: 6px;
+  border-radius: 6px;
+  background: #121416;
+  border: 1px solid hsl(var(--border-strong) / 0.35);
+  box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.42);
+}
+
+.dark .scene-panels {
+  background: #0d0f11;
+  border-color: rgb(255 255 255 / 0.08);
+  box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.68);
 }
 
 .scene-panel {
@@ -43,95 +71,239 @@
   min-width: 0;
   height: var(--scene-height);
   padding: 0;
-  border-radius: 12px;
+  border-radius: 3px;
   text-align: left;
-  transition: flex-grow 560ms cubic-bezier(.22, .78, .24, 1);
+  overflow: hidden;
+  isolation: isolate;
+  transition: flex-grow 680ms cubic-bezier(0.22, 0.78, 0.2, 1);
 }
 
-.scene-panel[aria-pressed="true"] { flex-grow: 3; }
+.scene-panel[aria-pressed="true"] {
+  flex-grow: 4.4;
+}
 
-.scene--rain { --sheet-x: 0%; --crop-y: 8%; --subject-x: 58%; }
-.scene--city { --sheet-x: 50%; --crop-y: 64%; --subject-x: 50%; }
-.scene--dawn { --sheet-x: 100%; --crop-y: 38%; --subject-x: 70%; }
+/* Subject anchors tailored to the three 35mm cinema stills */
+.scene--rain { --sheet-x: 0%; --crop-y: 42%; --subject-x: 76%; }
+.scene--city { --sheet-x: 50%; --crop-y: 50%; --subject-x: 58%; }
+.scene--dawn { --sheet-x: 100%; --crop-y: 48%; --subject-x: 47%; }
 
 .scene-window {
   position: absolute;
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
-  background: hsl(var(--elevated));
+  background: #15181b;
 }
 
-/* Hold the photo still while the panel widens, including when it is narrower than it is tall. */
+/* Hold the still steady while the aperture widens, and dim inactive side strips like unlit negatives */
 .scene-art {
   position: absolute;
   top: 0;
   bottom: 0;
   left: var(--subject-x);
-  width: var(--photo-width, max(var(--scene-height), var(--expanded-width)));
-  transform: translateX(calc(-1 * var(--subject-x)));
-  background: url("/images/studio-scenes.webp") no-repeat var(--sheet-x) var(--crop-y) / 300% auto;
+  width: var(--photo-width, max(calc(var(--scene-height) * 1.78), var(--expanded-width)));
+  transform: translateX(calc(-1 * var(--subject-x))) scale(1.015);
+  background: url("/images/cinema-triptych.webp") no-repeat var(--sheet-x) var(--crop-y) / 300% auto;
+  filter: brightness(0.52) saturate(0.68) contrast(1.02);
+  transition: filter 580ms ease, transform 780ms cubic-bezier(0.22, 0.78, 0.2, 1);
 }
 
+.scene-panel[aria-pressed="true"] .scene-art {
+  filter: brightness(1) saturate(1) contrast(1.02);
+  transform: translateX(calc(-1 * var(--subject-x))) scale(1);
+}
+
+/* Subtle top/bottom vignette & inner silver-halide hairline frame */
 .scene-window::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(0deg, rgb(9 12 15 / 0.76), rgb(9 12 15 / 0.30) 22%, transparent 58%);
-}
-
-.scene-panel-caption {
-  --title-size: clamp(25px, 3.15cqi, 41px);
-  --caption-gap: 3px;
-  position: absolute;
-  inset: auto clamp(12px, 1.6cqi, 20px) 18px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--caption-gap);
-  overflow: hidden;
-  color: white;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  background:
+    linear-gradient(180deg, rgb(6 9 12 / 0.44) 0%, transparent 24%, transparent 74%, rgb(6 9 12 / 0.56) 100%);
   pointer-events: none;
 }
 
-.scene-panel-caption > span {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-  transition: transform 420ms ease;
+/* Top film-slate metadata bar inside the frame */
+.scene-slate-top {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  font: 500 10.5px/1 ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  letter-spacing: 0.13em;
+  color: rgb(255 255 255 / 0.76);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.65);
 }
 
-.scene-panel-caption strong {
-  font-family: var(--font-editorial);
-  width: max-content;
+.scene-code {
+  padding: 3px 6px;
+  border-radius: 2px;
+  background: rgb(10 13 16 / 0.52);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgb(255 255 255 / 0.14);
+}
+
+.scene-lens {
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 320ms ease 120ms, transform 320ms ease 120ms;
   white-space: nowrap;
-  font-size: var(--title-size);
-  font-weight: 600;
-  line-height: 1.25;
-  transform: scale(.75);
-  transform-origin: left bottom;
-  transition: transform 500ms ease, opacity 230ms ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.scene-panel[aria-pressed="true"] .scene-panel-caption strong { transform: scale(1); }
-.scene-mobile-rail, .scene-mobile-caption { display: none; }
+.scene-panel[aria-pressed="true"] .scene-lens {
+  opacity: 0.85;
+  transform: translateY(0);
+}
+
+/* Minimal cue at the bottom of collapsed side strips */
+.scene-side-label {
+  position: absolute;
+  left: 14px;
+  bottom: 13px;
+  pointer-events: none;
+  font-family: var(--font-editorial);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: rgb(255 255 255 / 0.78);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.75);
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.scene-panel[aria-pressed="true"] .scene-side-label {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+/* Hairline 6-second exposure progress bar at the bottom of the active frame */
+.scene-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgb(255 255 255 / 0.72);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home-hero[data-rotating] .scene-progress {
+  opacity: 1;
+  animation: scene-exposure 6000ms linear forwards;
+}
+
+@keyframes scene-exposure {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* Artbook / exhibition plaque below the frames */
+.scene-plaque {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  padding: 14px 4px 12px;
+  border-bottom: 1px solid hsl(var(--border) / 0.8);
+}
+
+.scene-plaque-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.scene-plaque-index {
+  font: 600 11px/1 ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  letter-spacing: 0.12em;
+  color: hsl(var(--faint));
+}
+
+.scene-plaque-divider {
+  width: 18px;
+  height: 1px;
+  align-self: center;
+  background: hsl(var(--border-strong));
+}
+
+.scene-plaque-setting {
+  font-size: 13px;
+  color: hsl(var(--muted));
+  letter-spacing: 0.02em;
+}
+
+.scene-plaque-title {
+  font-family: var(--font-editorial);
+  font-size: clamp(19px, 2cqi, 24px);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: hsl(var(--fg));
+}
+
+.scene-plaque-note {
+  margin: 0;
+  margin-left: auto;
+  max-width: 34em;
+  text-wrap: pretty;
+  font-size: 13px;
+  line-height: 1.65;
+  color: hsl(var(--muted));
+}
+
+.scene-mobile-rail {
+  display: none;
+}
 
 @media (hover: hover) {
-  .scene-playback:hover { color: hsl(var(--fg)); background: hsl(var(--elevated) / 0.7); }
-  .scene-panel:not([aria-pressed="true"]):hover .scene-window { outline: 2px solid hsl(var(--border-strong)); outline-offset: 2px; }
+  .scene-playback:hover {
+    color: hsl(var(--fg));
+    background: hsl(var(--elevated) / 0.7);
+  }
+  .scene-panel:not([aria-pressed="true"]):hover .scene-art {
+    filter: brightness(0.76) saturate(0.88) contrast(1.02);
+  }
+  .scene-panel:not([aria-pressed="true"]):hover .scene-code {
+    color: white;
+    border-color: rgb(255 255 255 / 0.32);
+  }
 }
 
-/* Narrow side panels identify a scene by its setting until there is room for the title. */
-@container project-home (min-width: 621px) and (max-width: 860px) {
-  .scene-panel:not([aria-pressed="true"]) .scene-panel-caption strong { opacity: 0; }
-  .scene-panel:not([aria-pressed="true"]) .scene-panel-caption > span {
-    transform: translateY(calc(1.25 * var(--title-size) + var(--caption-gap)));
+.scene-panel:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+@container project-home (max-width: 860px) {
+  .scene-lens {
+    display: none;
+  }
+  .scene-plaque-note {
+    margin-left: 0;
+    flex-basis: 100%;
+    max-width: none;
   }
 }
 
 @container project-home (max-width: 620px) {
   .home-hero { margin: 2px 0 22px; }
-  .scene-heading { margin-bottom: 8px; }
-  .scene-heading h1 { font-size: 21px; }
+  .scene-heading { margin-bottom: 8px; align-items: center; }
+  .scene-heading h1 { font-size: 20px; }
+  .scene-reel-tag { display: none; }
   .scene-playback { min-height: 44px; }
   .scene-mobile-rail {
     --photo-width: 100%;
@@ -144,8 +316,10 @@
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
-    border-radius: 12px;
-    background: hsl(var(--elevated));
+    border-radius: 4px;
+    border: 4px solid #121416;
+    background: #121416;
+    box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.45);
   }
   .scene-mobile-rail::-webkit-scrollbar { display: none; }
   .scene-slide {
@@ -155,40 +329,68 @@
     scroll-snap-align: start;
     scroll-snap-stop: always;
   }
+  .scene-slide .scene-art {
+    filter: none;
+    transform: translateX(calc(-1 * var(--subject-x)));
+  }
   .scene-filmstrip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-top: 7px;
-    min-height: 52px;
-  }
-  .scene-mobile-caption {
     display: grid;
-    gap: 2px;
-    min-width: 0;
-    line-height: 1.25;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px 12px;
+    margin-top: 10px;
   }
-  .scene-mobile-caption > span { font-size: 12px; color: hsl(var(--muted)); }
-  .scene-mobile-caption strong { font-family: var(--font-editorial); font-size: 19px; font-weight: 600; }
-  .scene-panels { flex: none; gap: 4px; }
-  .scene-panel, .scene-panel[aria-pressed="true"] {
+  .scene-plaque {
+    grid-column: 1;
+    grid-row: 1;
+    padding: 0;
+    border-bottom: 0;
+    gap: 4px;
+  }
+  .scene-plaque-divider {
+    display: none;
+  }
+  .scene-plaque-main {
+    gap: 4px 8px;
+  }
+  .scene-plaque-title {
+    flex-basis: 100%;
+    font-size: 18px;
+  }
+  .scene-plaque-note {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .scene-panels {
+    grid-column: 2;
+    grid-row: 1;
+    flex: none;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 4px;
+    box-shadow: none;
+  }
+  .scene-panel,
+  .scene-panel[aria-pressed="true"] {
     --photo-width: 100%;
     flex: none;
-    width: clamp(44px, 13cqi, 62px);
-    height: 46px;
-    border-radius: 6px;
+    width: clamp(44px, 12cqi, 56px);
+    height: 44px;
+    border-radius: 2px;
     transition: none;
   }
-  .scene-window {
-    inset: 6px 3px;
-    border-radius: 4px;
+  .scene-panel .scene-art {
+    transform: translateX(calc(-1 * var(--subject-x)));
   }
   .scene-panel[aria-pressed="true"] .scene-window {
-    outline: 2px solid hsl(var(--fg));
-    outline-offset: 2px;
+    box-shadow: inset 0 0 0 1.5px white;
   }
-  .scene-panel-caption, .scene-window::after { display: none; }
+  .scene-slate-top,
+  .scene-side-label,
+  .scene-progress,
+  .scene-window::after {
+    display: none;
+  }
 }
 
 @container project-home (max-width: 330px) {
@@ -197,7 +399,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scene-panel, .scene-panel-caption > * { transition: none; }
+  .scene-panel,
+  .scene-art,
+  .scene-lens,
+  .scene-side-label {
+    transition: none;
+  }
+  .home-hero[data-rotating] .scene-progress {
+    animation: none;
+  }
 }
 
 .project-jacket {

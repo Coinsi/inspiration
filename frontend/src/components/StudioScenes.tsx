@@ -6,18 +6,48 @@ import "./studio-scenes.css";
 const scenes = [
   {
     id: "rain",
-    zh: { setting: "雨夜", title: "序章", description: "暖色灯光映在雨后的老街上。" },
-    en: { setting: "Rain", title: "Prologue", description: "Warm lights reflect on a rain-soaked old street." },
+    code: "SC.01",
+    meta: "EXT. OLD LANE · DUSK · 35MM",
+    zh: {
+      setting: "暮雨 · 旧书肆外",
+      title: "一封未拆的来信",
+      description: "阵雨初歇的石板巷口，暖黄书窗映着她手里的旧信笺，暮色停在檐下。",
+    },
+    en: {
+      setting: "Dusk · Outside the Bookshop",
+      title: "An Unopened Letter",
+      description: "Warm lamplight from the window meets a quiet cobblestone lane after rain.",
+    },
   },
   {
     id: "city",
-    zh: { setting: "城市", title: "未完的故事", description: "行人撑伞走过高架桥下，城市灯光倒映在街面。" },
-    en: { setting: "City", title: "An unfinished story", description: "A figure with an umbrella crosses a wet street beneath an overpass." },
+    code: "SC.02",
+    meta: "INT. NIGHT TRAIN · LATE NIGHT · 40MM",
+    zh: {
+      setting: "夜车 · 跨江铁桥",
+      title: "驶过雨夜的末班车",
+      description: "玻璃窗外掠过江面与零星灯火，她在微暗车厢里翻开写满批注的手稿。",
+    },
+    en: {
+      setting: "Night Train · River Crossing",
+      title: "The Last Train Through Rain",
+      description: "Passing bridge lights drift across rain-streaked glass above an open notebook.",
+    },
   },
   {
     id: "dawn",
-    zh: { setting: "晨光", title: "新的开始", description: "透过窗框望向海湾，晨光落在远山和水面上。" },
-    en: { setting: "Dawn", title: "A new beginning", description: "Morning light falls across the bay and distant hills beyond a window." },
+    code: "SC.03",
+    meta: "EXT. HARBOUR PIER · DAWN · 50MM",
+    zh: {
+      setting: "破晓 · 雾海渡口",
+      title: "大雾散去之前",
+      description: "推开候船室斑驳的旧木窗，微光越过薄雾中的群岛，落在平静的潮水之上。",
+    },
+    en: {
+      setting: "First Light · Harbour Pier",
+      title: "Before the Mist Clears",
+      description: "Seen through weathered wooden shutters, pale dawn touches the quiet bay.",
+    },
   },
 ] as const;
 
@@ -125,7 +155,8 @@ export function StudioScenes() {
   const [visible, setVisible] = useState(!document.hidden);
   const [reduced, setReduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
-  const current = scenes[selected][lang];
+  const activeItem = scenes[selected];
+  const current = activeItem[lang];
   const rotating = !paused && !hovered && !focused && !scrolling && visible && inView && !reduced;
 
   useEffect(() => {
@@ -166,18 +197,24 @@ export function StudioScenes() {
 
   const playbackLabel = paused ? (zh ? "继续轮播" : "Play slideshow") : (zh ? "暂停轮播" : "Pause slideshow");
   return (
-    <section ref={gallery} className="home-hero" aria-labelledby={heading} aria-roledescription={zh ? "轮播图" : "carousel"}
+    <section ref={gallery} className="home-hero" data-rotating={rotating || undefined}
+      aria-labelledby={heading} aria-roledescription={zh ? "轮播图" : "carousel"}
       onFocusCapture={e => setFocused(e.target.matches(":focus-visible"))}
       onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
       <header className="scene-heading">
-        <h1 id={heading}>{zh ? "镜头灵感" : "Scene inspiration"}</h1>
+        <div className="scene-heading-title">
+          <h1 id={heading}>{zh ? "镜头灵感" : "Scene inspiration"}</h1>
+          <span className="scene-reel-tag" aria-hidden="true">
+            {zh ? "三幕故事静帧 · 35MM" : "THREE-ACT STILLS · 35MM"}
+          </span>
+        </div>
         {!reduced && (
           <button type="button" className="scene-playback" aria-label={playbackLabel}
             onClick={() => {
               if (paused) setFocused(false);
               setPaused(!paused);
             }}>
-            {paused ? <Play size={15} /> : <Pause size={15} />}
+            {paused ? <Play size={14} /> : <Pause size={14} />}
             <span className="scene-playback-label">{playbackLabel}</span>
           </button>
         )}
@@ -187,32 +224,44 @@ export function StudioScenes() {
         <MobileSceneRail selected={selected} description={current.description} reduced={reduced}
           onSelect={setSelected} onBusy={setScrolling} />
         <div className="scene-filmstrip">
-          <p className="scene-mobile-caption" aria-hidden="true">
-            <span>{current.setting}</span>
-            <strong>{current.title}</strong>
-          </p>
           <div className="scene-panels" role="group" aria-label={zh ? "选择镜头" : "Choose a scene"}>
             {scenes.map((item, i) => {
               const scene = item[lang];
-              const label = `${scene.setting} · ${scene.title}`;
+              const isSelected = selected === i;
+              const label = `${item.code} · ${scene.setting} · ${scene.title}`;
               return (
                 <button type="button" key={item.id} ref={el => { buttons.current[i] = el; }}
                   className={`scene-panel scene--${item.id}`}
-                  aria-pressed={selected === i} aria-label={label} title={label}
+                  aria-pressed={isSelected} aria-label={label} title={label}
                   onClick={() => setSelected(i)} onKeyDown={event => navigate(event, i)}>
-                  <span className="scene-window" aria-hidden="true"><span className="scene-art" /></span>
-                  <span className="scene-panel-caption" aria-hidden="true">
-                    <span>{scene.setting}</span>
-                    <strong>{scene.title}</strong>
+                  <span className="scene-window" aria-hidden="true">
+                    <span className="scene-art" />
                   </span>
+                  <span className="scene-slate-top" aria-hidden="true">
+                    <span className="scene-code">{item.code}</span>
+                    <span className="scene-lens">{item.meta}</span>
+                  </span>
+                  <span className="scene-side-label" aria-hidden="true">
+                    {scene.setting.split(" · ")[0]}
+                  </span>
+                  {isSelected && <span key={selected} className="scene-progress" aria-hidden="true" />}
                 </button>
               );
             })}
           </div>
+          <div className="scene-plaque" aria-hidden="true">
+            <div className="scene-plaque-main">
+              <span className="scene-plaque-index">{activeItem.code}</span>
+              <span className="scene-plaque-divider" />
+              <span className="scene-plaque-setting">{current.setting}</span>
+              <strong className="scene-plaque-title">{current.title}</strong>
+            </div>
+            <p className="scene-plaque-note">{current.description}</p>
+          </div>
         </div>
       </div>
       <span className="sr-only" aria-live={rotating ? "off" : "polite"} aria-atomic="true">
-        {current.setting} · {current.title}{zh ? "。" : ". "}{current.description}
+        {activeItem.code} · {current.setting} · {current.title}{zh ? "。" : ". "}{current.description}
       </span>
     </section>
   );
