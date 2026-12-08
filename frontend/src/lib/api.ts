@@ -616,6 +616,10 @@ export interface Review {
   decision: string | null;
 }
 export interface Timeline {
+  created_at?: string;
+  updated_at?: string;
+  clip_count?: number;
+  poster_hash?: string | null;
   id: string;
   name: string;
   kind: string;

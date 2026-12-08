@@ -559,25 +559,26 @@
 }
 .conversation-attachments {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 2px 12px;
   max-height: 100px;
   overflow: auto;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .conversation-attachment {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  border: 1px solid hsl(var(--border));
-  border-radius: 7px;
-  padding: 5px 7px;
-  font-size: 11px;
-  color: hsl(var(--muted));
+  min-width: 0;
+  vertical-align: middle;
+  color: hsl(var(--info));
+  font-size: 14px;
+  font-weight: 500;
 }
 .conversation-attachment > span {
-  max-width: 300px;
+  max-width: 36ch;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -586,11 +587,22 @@
   flex-shrink: 0;
 }
 .conversation-attachment button {
-  padding: 3px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
   border-radius: 4px;
+  color: hsl(var(--muted));
 }
-.conversation-attachment button:hover {
+@media (hover: hover) and (pointer: fine) {
+  .conversation-attachment:not(:hover):not(:focus-within) button {
+    opacity: 0;
+  }
+}
+.conversation-attachment button:hover,
+.conversation-attachment button:focus-visible {
   background: hsl(var(--surface));
+  color: hsl(var(--fg));
 }
 .conversation-older {
   display: block;

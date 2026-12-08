@@ -102,10 +102,11 @@ try {
   await checkPosition(684);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // A default timeline shown while browsing does not replace the deliberately opened chapter.
+  // Browsing the timeline list preserves the deliberately opened chapter.
   const timeline = await call("POST", `${root}/timelines`, { data: { name: "灯塔初剪", kind: "main" } });
   await page.goto(`${base}${root}/cuts`);
-  await page.waitForURL(url => url.searchParams.get("timeline") === timeline.id);
+  await page.getByRole("link", { name: /灯塔初剪/ }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("timeline"), false);
   await page.goto(overview);
   await focus.getByRole("heading", { name: second.title, exact: true }).waitFor();
   await page.goto(`${base}${root}/cuts?timeline=${timeline.id}`);

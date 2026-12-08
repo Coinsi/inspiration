@@ -1,9 +1,10 @@
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
@@ -21,17 +22,36 @@ RUN = Depends(require_action("generation.trigger"))
 
 
 @router.get("")
-def listing(ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0, ge=0)):
-    return [
-        {"id": c.id, "name": c.name, "revision": c.revision}
-        for c in db.scalars(
-            select(Canvas)
-            .where(Canvas.project_id == ctx.project.id)
-            .order_by(Canvas.created_at.desc(), Canvas.id)
-            .offset(offset)
-            .limit(50)
+def listing(
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=51),
+    q: str = Query("", max_length=255),
+    sort: Literal["created", "updated", "name"] = "created",
+    summary: bool = False,
+):
+    query = select(Canvas.id, Canvas.name, Canvas.revision, Canvas.updated_at).where(
+        Canvas.project_id == ctx.project.id
+    )
+    if summary:
+        first = Canvas.document["nodes"][0]["data"]
+        query = query.add_columns(
+            func.jsonb_array_length(Canvas.document["nodes"]).label("node_count"),
+            func.jsonb_array_length(Canvas.document["edges"]).label("edge_count"),
+            func.left(
+                func.coalesce(func.nullif(first["text"].astext, ""), first["label"].astext), 100
+            ).label("excerpt"),
         )
-    ]
+    if q.strip():
+        query = query.where(Canvas.name.icontains(q.strip(), autoescape=True))
+    order = {
+        "created": Canvas.created_at.desc(),
+        "updated": Canvas.updated_at.desc(),
+        "name": Canvas.name,
+    }
+    rows = db.execute(query.order_by(order[sort], Canvas.id).offset(offset).limit(limit))
+    return [dict(row) for row in rows.mappings()]
 
 
 @router.post("")

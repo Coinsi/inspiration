@@ -25,9 +25,9 @@ import {
 } from "@/lib/timeline-edit";
 import { timelineSources } from "@/lib/timeline-sources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, Download, Film, PanelRight, Plus,
+  ArrowLeft, ArrowDown, ArrowUp, Download, Film, PanelRight, Plus,
   Redo2, Save, Trash2, Undo2, X, Scissors, MessagesSquare, Check, CloudUpload, MoveHorizontal, Space,
 } from "lucide-react";
 import {
@@ -73,28 +73,19 @@ export function TimelineStudio({
   headerAction?: ReactNode;
 }) {
   const [search, setSearch] = useSearchParams();
-  const location = useLocation();
-  const [engagedId, setEngagedId] = useState<string | null>(null);
   const { lang } = useI18n();
   const zh = lang === "zh";
   const [unprotected, setUnprotected] = useState(false);
   const [workingBusy, setWorkingBusy] = useState(false);
   const confirm = useConfirm();
   const requested = search.get("timeline");
-  const id = requested
-    ? timelines.find((t) => t.id === requested)?.id || ""
-    : timelines[0]?.id || "";
-  useEffect(() => {
-    if (id && !requested)
-      setSearch(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.set("timeline", id);
-          return next;
-        },
-        { replace: true, state: { ...location.state, automaticTimeline: id } },
-      );
-  }, [id, requested, setSearch, location.state]);
+  const id = requested || "";
+  async function allowNavigation() {
+    return !unprotected || await confirm({
+      title: zh ? "离开当前时间线" : "Leave this timeline",
+      message: zh ? "当前未保存的调整将丢失。" : "Unsaved changes will be lost.",
+    });
+  }
   const q = useQuery({
     queryKey: ["timeline-document", projectId, id],
     queryFn: () =>
@@ -104,13 +95,16 @@ export function TimelineStudio({
     enabled: !!id,
   });
   const timeline = timelines.find(item => item.id === id);
-  const opened = requested === id && (location.state?.automaticTimeline !== id || engagedId === id);
-  useRememberCreativeLocation(projectId, opened && q.isSuccess && timeline
+  useRememberCreativeLocation(projectId, q.isSuccess && timeline
     ? { kind: "timeline", id: timeline.id, title: timeline.name } : null);
   return (
-    <section className="timeline-studio"
-      onPointerDownCapture={() => setEngagedId(id)} onKeyDownCapture={() => setEngagedId(id)}>
+    <section className="timeline-studio">
       <div className="editing-project-bar">
+        <div className="timeline-document-bar">
+          <Button variant="ghost" size="sm" disabled={workingBusy} onClick={async () => {
+            if (await allowNavigation()) setSearch({});
+          }}><ArrowLeft size={16} />{zh ? "时间线列表" : "Timelines"}</Button>
+        </div>
         <div className="timeline-document-bar">
           <label className="text-xs text-muted-foreground">
             {zh ? "时间线" : "Timeline"}
@@ -121,15 +115,7 @@ export function TimelineStudio({
               disabled={workingBusy}
               onValueChange={async (selectedValue) => {
                 const value = selectedValue;
-                if (
-                  !unprotected ||
-                  (await confirm({
-                    title: zh ? "切换时间线" : "Switch timeline",
-                    message: zh
-                      ? "当前未保存的调整将丢失。"
-                      : "Unsaved changes will be lost.",
-                  }))
-                ) {
+                if (await allowNavigation()) {
                   setUnprotected(false);
                   const next = new URLSearchParams(search);
                   next.set("timeline", value);

@@ -1,3 +1,5 @@
+import { usePersistentState } from "@/lib/usePersistentState";
+import { DocumentToolbar, ProjectDocumentCards, type DocumentLayout, type DocumentSort } from "@/components/ProjectDocumentCards";
 import { StudioSelect } from "@/components/ui/studio-select";
 import "./cuts.css";
 import "./editing-workspace.css";
@@ -11,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
-import { api, type Baseline, type Shot, type Timeline } from "@/lib/api";
+import { api, blobUrl, type Baseline, type Shot, type Timeline } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 export default function Cuts() {
@@ -21,6 +23,10 @@ export default function Cuts() {
   const qc = useQueryClient();
   const { t: tr, lang } = useI18n();
   const zh = lang === "zh";
+  const selected = search.get("timeline");
+  const [filter, setFilter] = useState("");
+  const [layout, setLayout] = usePersistentState<DocumentLayout>("cuts-library-layout", "grid");
+  const [sort, setSort] = useState<DocumentSort>("updated");
   const [createOpen, setCreateOpen] = useState(false);
   const toast = useToast();
   const confirm = useConfirm();
@@ -37,6 +43,7 @@ export default function Cuts() {
   const { data: shots } = useQuery({
     queryKey: ["all-shots", projectId],
     queryFn: () => api.get<Shot[]>(`${base}/shots`),
+    enabled: !!selected,
   });
 
   const [tlName, setTlName] = useState("");
@@ -53,9 +60,16 @@ export default function Cuts() {
       return timeline;
     },
     onSuccess: (timeline) => {
-      const next = new URLSearchParams(search);
-      next.set("timeline", timeline.id);
-      setSearch(next);
+      qc.setQueryData<Timeline[]>(["timelines", projectId], current =>
+        [timeline, ...(current ?? []).filter(item => item.id !== timeline.id)]);
+      if (!selected) {
+        const next = new URLSearchParams(search);
+        next.set("timeline", timeline.id);
+        setFilter("");
+        setSearch(next);
+      } else {
+        toast.push(zh ? `已创建时间线「${timeline.name}」` : `Created timeline: ${timeline.name}`);
+      }
       setTlName("");
       setCreateOpen(false);
       void qc.invalidateQueries({ queryKey: ["timelines", projectId] });
@@ -90,38 +104,21 @@ export default function Cuts() {
     onSuccess: setDiff,
   });
 
+  const matches = timelines?.filter(t => t.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase())).sort((a, b) =>
+    sort === "name" ? a.name.localeCompare(b.name, lang)
+      : (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || ""));
   return (
-    <div className="cuts-page">
-      {!!timelines?.length ? (
-        <h1 className="sr-only">{tr("cuts.title")}</h1>
-      ) : <header className="cuts-page-header">
-        <div>
-          <h1>
-            <Film className="h-5 w-5" />
-            {tr("cuts.title")}
-          </h1>
-          <p>
-            {zh
-              ? "把镜头、声音与字幕，组织成完整的作品。"
-              : "Bring shots, sound and captions together."}
-          </p>
-        </div>
-      </header>}
-      {timelines?.length === 0 && !createOpen && (
-        <section className="studio-empty !min-h-80">
-          <Film size={36} />
-          <h2 className="text-xl text-foreground">
-            {zh ? "开始你的第一条成片" : "Start your first film"}
-          </h2>
-          <p>
-            {zh
-              ? "创建时间线，把已有镜头和素材编排成故事。"
-              : "Create a timeline and arrange your shots."}
-          </p>
-          <Button onClick={() => setCreateOpen(true)}>
-            {zh ? "新建时间线" : "New timeline"}
-          </Button>
-        </section>
+    <div className={selected ? "cuts-page" : "writing-library"}>
+      {selected ? <h1 className="sr-only">{tr("cuts.title")}</h1> : (
+        <>
+          <header className="writing-library-header">
+            <h1>{zh ? "剪辑时间线" : "Timelines"}</h1>
+            <Button onClick={() => setCreateOpen(true)}><Plus size={16} />{zh ? "新建时间线" : "New timeline"}</Button>
+          </header>
+          <DocumentToolbar layout={layout} onLayout={setLayout} label={zh ? "搜索时间线" : "Search timelines"} value={filter} onSearch={setFilter}
+            sort={sort} onSort={setSort} count={timelineQuery.isSuccess
+              ? (zh ? `${matches?.length} 条时间线` : `${matches?.length} timelines`) : ""} />
+        </>
       )}
       {createOpen && (
         <form
@@ -135,6 +132,7 @@ export default function Cuts() {
             {zh ? "时间线名称" : "Timeline name"}
             <Input
               aria-label={zh ? "时间线名称" : "Timeline name"}
+              autoFocus
               placeholder={tr("cuts.tlName")}
               value={tlName}
               maxLength={255}
@@ -171,8 +169,26 @@ export default function Cuts() {
         <p role="status">{zh ? "正在读取时间线…" : "Loading timelines…"}</p>
       )}
 
-      {/* 成片预览播放器 + 入剪时间线 */}
-      {!!timelines?.length && (
+      {!selected && timelineQuery.isSuccess && (matches?.length ? (
+        <ProjectDocumentCards layout={layout} icon={Film} action={zh ? "继续剪辑" : "Open editor"} items={matches.map(t => ({
+          id: t.id, name: t.name, to: `?timeline=${encodeURIComponent(t.id)}`,
+          updated: t.updated_at,
+          summary: t.clip_count == null ? (zh ? "时间线" : "Timeline")
+            : t.clip_count ? (zh ? `${t.clip_count} 个画面片段` : `${t.clip_count} picture clips`)
+            : (zh ? "尚无画面片段" : "No picture clips"),
+          poster: t.poster_hash ? blobUrl(projectId!, t.poster_hash, "thumbnail") : undefined,
+        }))} />
+      ) : <div className="writing-empty"><Film size={32} strokeWidth={1.5} />
+          <h2>{filter.trim() ? (zh ? "没有找到匹配的时间线" : "No matching timelines")
+            : (zh ? "还没有时间线" : "No timelines yet")}</h2>
+          {filter.trim() && <Button variant="outline" onClick={() => setFilter("")}>{zh ? "清除搜索" : "Clear search"}</Button>}
+        </div>)}
+      {selected && timelineQuery.isSuccess && !timelines?.some(t => t.id === selected) && (
+        <div className="studio-empty"><p>{zh ? "找不到这条时间线" : "Timeline not found"}</p>
+          <Button variant="outline" onClick={() => setSearch({})}>{zh ? "返回时间线列表" : "Back to timelines"}</Button>
+        </div>
+      )}
+      {selected && timelines?.some(t => t.id === selected) && (
         <TimelineStudio
           projectId={projectId!}
           timelines={timelines || []}

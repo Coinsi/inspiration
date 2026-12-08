@@ -47,6 +47,8 @@ import {
   Undo2,
   Check,
   FolderOpen,
+  FileText,
+  Clapperboard,
   Loader2,
   PanelBottomClose,
   PanelLeft,
@@ -1353,6 +1355,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 const item = objects.items.find(
                   (i) => i.type === t.target_type && i.id === t.target_id,
                 );
+                const ReferenceIcon = t.target_type === "shot" ? Clapperboard : t.target_type === "asset" ? Image : FileText;
                 return (
                   <span
                     key={`${t.target_type}:${t.target_id}`}
@@ -1363,12 +1366,8 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                         : "正在读取内容名称"
                     }
                   >
-                    <Paperclip size={13} />
-                    <span>
-                      {item
-                        ? `${item.name}${item.type === "shot" ? " · " + item.source : ""}`
-                        : "已选内容"}
-                    </span>
+                    <ReferenceIcon size={16} aria-hidden="true" />
+                    <span>{item?.name || "已选内容"}</span>
                     <button
                       disabled={busy}
                       aria-label={`移除内容 ${item?.name || "已选内容"}`}
@@ -1407,7 +1406,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             </div>
           )}
           {cutSelection && mode === "text" && <span className="conversation-attachment">
-            <Paperclip size={13}/><span>{cutSelection.name} · {(cutSelection.start / 1000).toFixed(2)}–{(cutSelection.end / 1000).toFixed(2)} 秒 · v{cutSelection.revision}</span>
+            <Clapperboard size={16} aria-hidden="true" /><span>{cutSelection.name} · {(cutSelection.start / 1000).toFixed(2)}–{(cutSelection.end / 1000).toFixed(2)} 秒 · v{cutSelection.revision}</span>
             <button aria-label="移除剪辑选区" disabled={busy} onClick={() => setCutSelection(null)}><X size={12}/></button></span>}
           {composerNotice && <div className="conversation-composer-notice" role="status"><span>{composerNotice}</span>{composerUndo && <button type="button" onClick={undoComposer}><Undo2 size={13} />撤销</button>}<button type="button" aria-label="关闭提示" onClick={() => { setComposerNotice(""); setComposerUndo(null); }}><X size={13} /></button></div>}
           <ComposerPrimitive.Input

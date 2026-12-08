@@ -59,7 +59,7 @@ try {
   const shots = await call("get", `${root}/shots`);
   await page.goto(`${base}${root}/canvas`);
   await page
-    .getByRole("button", { name: "创建第一张画布", exact: true })
+    .getByRole("button", { name: "新建画布", exact: true })
     .click();
   await page.getByLabel("画布名称").fill("海边创作流程");
   await page.getByRole("button", { name: "添加内容", exact: true }).click();

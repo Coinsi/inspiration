@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.core import audit
@@ -10,6 +10,7 @@ from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.kernel.versioning import VersioningService
 from app.models.enums import CutKind, VersionStatus
+from app.models.generation import Generation
 from app.models.shot import Shot
 from app.models.timeline import Cut, Timeline, TimelineItem
 from app.models.versioning import Baseline, BaselineItem, Version
@@ -24,14 +25,49 @@ def create_timeline(db: Session, ctx: ProjectContext, data: schemas.TimelineIn) 
     return t
 
 
-def list_timelines(db: Session, project_id: uuid.UUID) -> list[Timeline]:
-    return list(
-        db.scalars(
-            select(Timeline)
-            .where(Timeline.project_id == project_id, Timeline.deleted_at.is_(None))
-            .order_by(Timeline.created_at.desc())
-        )
+def list_timelines(db: Session, project_id: uuid.UUID):
+    clip_count = (
+        select(func.count(TimelineItem.id))
+        .where(TimelineItem.timeline_id == Timeline.id)
+        .scalar_subquery()
     )
+    # Use the first picture clip's pinned take, or its shot's selected take.
+    poster = (
+        select(
+            func.coalesce(
+                Generation.thumbnail_hash,
+                case((Generation.output_type == "image", Generation.output_blob_hash)),
+            )
+        )
+        .select_from(TimelineItem)
+        .outerjoin(Shot, and_(Shot.id == TimelineItem.shot_id, Shot.project_id == project_id))
+        .outerjoin(
+            Generation,
+            and_(
+                Generation.id
+                == func.coalesce(TimelineItem.generation_id, Shot.selected_generation_id),
+                Generation.project_id == project_id,
+            ),
+        )
+        .where(TimelineItem.timeline_id == Timeline.id)
+        .order_by(TimelineItem.ordinal, TimelineItem.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    query = (
+        select(
+            Timeline.id,
+            Timeline.name,
+            Timeline.kind,
+            Timeline.created_at,
+            Timeline.updated_at,
+            clip_count.label("clip_count"),
+            poster.label("poster_hash"),
+        )
+        .where(Timeline.project_id == project_id, Timeline.deleted_at.is_(None))
+        .order_by(Timeline.created_at.desc(), Timeline.id)
+    )
+    return db.execute(query).mappings().all()
 
 
 def _get_timeline(db: Session, project_id: uuid.UUID, timeline_id: uuid.UUID) -> Timeline:
@@ -90,7 +126,8 @@ def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, ite
             db.add(ti)
         values = dict(
             shot_id=it.shot_id,
-            generation_id=it.generation_id or validate_target(db, ctx.project.id, "shot", it.shot_id).selected_generation_id,
+            generation_id=it.generation_id
+            or validate_target(db, ctx.project.id, "shot", it.shot_id).selected_generation_id,
             ordinal=i,
             in_point_ms=it.in_point_ms,
             out_point_ms=it.out_point_ms,

@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, FileAudio, Film, FolderOpen, ImageOff, ImagePlus, Loader2, Paperclip, Play, RotateCcw, Upload, X } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { mediaSize } from "@/lib/library";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaVideo } from "@/components/MediaVideo";
 import { Modal } from "@/components/ui/modal";
@@ -35,7 +34,7 @@ function Thumbnail({ projectId, item, onDimensions }: {
   if (cover) return <MediaImage src={blobUrl(projectId, cover, "thumbnail")} alt="" onDimensions={onDimensions} />;
   return item.kind === "video" ? <Film size={28} /> : <ImagePlus size={28} />;
 }
-const stateLabel = (item: AttachmentDraft) => item.state === "ready" ? mediaSize(item.size_bytes) : item.state === "paused" ? "重新选择原文件续传" : item.state === "failed" ? "上传失败，可重试" : item.state === "processing" ? "正在准备附件…" : item.state === "preparing" ? "准备上传…" : `上传中 ${Math.round((item.attachment?.uploaded_bytes || 0) / Math.max(1, item.size_bytes) * 100)}%`;
+const stateLabel = (item: AttachmentDraft) => item.state === "ready" ? null : item.state === "paused" ? "重新选择原文件续传" : item.state === "failed" ? "上传失败，可重试" : item.state === "processing" ? "正在准备附件…" : item.state === "preparing" ? "准备上传…" : `上传中 ${Math.round((item.attachment?.uploaded_bytes || 0) / Math.max(1, item.size_bytes) * 100)}%`;
 
 export function ComposerAttachmentTray({ projectId, uploads, references, setReferences, disabled, frameRoles = [] }: {
   projectId: string; uploads: ReturnType<typeof useConversationAttachments>; references: ComposerReference[];
@@ -51,8 +50,13 @@ export function ComposerAttachmentTray({ projectId, uploads, references, setRefe
         const label = item.attachment?.saved_at ? item.attachment.title : item.filename;
         const visual = { ...item.attachment, title: label, kind: item.kind, preview_url: item.preview_url };
         return <div className={`conversation-attachment-card is-${item.state}`} key={item.client_id}>
-          <button type="button" className="attachment-thumbnail" aria-label={`预览 ${label}`} disabled={!item.preview_url && !item.attachment?.blob_hash} onClick={() => setPreview(visual)}><Thumbnail projectId={projectId} item={visual} />{["uploading", "preparing", "processing"].includes(item.state) && <span className="attachment-busy"><Loader2 size={18} className="animate-spin" /></span>}</button>
-          <div className="attachment-caption"><strong title={item.filename}>{label}</strong><span>{stateLabel(item)}</span></div>
+          <button type="button" className="attachment-thumbnail" title={label} aria-label={`预览 ${label}`} disabled={!item.preview_url && !item.attachment?.blob_hash} onClick={() => setPreview(visual)}><Thumbnail projectId={projectId} item={visual} />{["uploading", "preparing", "processing"].includes(item.state) && <span className="attachment-busy"><Loader2 size={18} className="animate-spin" /></span>}</button>
+          {(item.kind === "audio" || item.state !== "ready") && (
+            <div className="attachment-caption">
+              {item.kind === "audio" && <strong title={label}>{label}</strong>}
+              {item.state !== "ready" && <span>{stateLabel(item)}</span>}
+            </div>
+          )}
           {item.state === "uploading" && <progress max={item.size_bytes} value={item.attachment?.uploaded_bytes || 0} aria-label={`${item.filename} 上传进度`} />}
           {item.error && <p className="attachment-error" role="alert">{item.error}</p>}
           {(item.state === "failed" || item.state === "paused") && <button type="button" className="attachment-retry" disabled={disabled} onClick={() => { if (!uploads.retry(item)) { setResume(item); input.current?.click(); } }}><RotateCcw size={13} />{item.state === "paused" ? "继续上传" : "重试"}</button>}
@@ -61,8 +65,8 @@ export function ComposerAttachmentTray({ projectId, uploads, references, setRefe
         </div>;
       })}
       {references.map(item => <div className="conversation-attachment-card is-ready" key={`${item.source_type}:${item.id}`}>
-        <button type="button" className="attachment-thumbnail" aria-label={`预览 ${item.title}`} onClick={() => setPreview(item)}><Thumbnail projectId={projectId} item={item} /></button>
-        <div className="attachment-caption"><strong title={item.title}>{item.title}</strong><span>来自素材库</span></div>
+        <button type="button" className="attachment-thumbnail" title={item.title} aria-label={`预览 ${item.title}`} onClick={() => setPreview(item)}><Thumbnail projectId={projectId} item={item} /></button>
+        {item.kind === "audio" && <div className="attachment-caption"><strong title={item.title}>{item.title}</strong></div>}
         {rolePicker(item, role => setReferences(list => list.map(value => value.id === item.id && value.source_type === item.source_type ? { ...value, role } : value)))}
         <button type="button" className="attachment-remove" disabled={disabled} aria-label={`移除 ${item.title}`} onClick={() => setReferences(list => list.filter(value => !(value.id === item.id && value.source_type === item.source_type)))}><X size={13} /></button>
       </div>)}

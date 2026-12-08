@@ -139,7 +139,7 @@ try {
   assert.equal(await page.getByLabel("转写语言").count(), 0);
   await shot("transcriptions-empty");
   await page.goto(base + root + "/cuts");
-  await page.getByRole("heading", { name: "开始你的第一条成片" }).waitFor();
+  await page.getByText("还没有时间线", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("时间线名称", { exact: true }).count(), 0);
   assert.equal(
     await page.getByText("交付与版本对比", { exact: true }).count(),

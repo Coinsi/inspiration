@@ -20,6 +20,9 @@ class TimelineOut(BaseModel):
     name: str
     kind: str
     created_at: datetime
+    updated_at: datetime
+    clip_count: int = 0
+    poster_hash: str | None = None
 
 
 class TimelineItemIn(BaseModel):

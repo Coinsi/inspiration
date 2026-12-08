@@ -93,9 +93,10 @@ export default function AppShell() {
       return false;
     }
   });
-  const canvasWorkspace = location.pathname.endsWith("/canvas");
+  const query = new URLSearchParams(location.search);
+  const canvasWorkspace = location.pathname.endsWith("/canvas") && !!query.get("canvas");
   const directorWorkspace = location.pathname.endsWith("/director");
-  const cutsWorkspace = location.pathname.endsWith("/cuts");
+  const cutsWorkspace = location.pathname.endsWith("/cuts") && !!query.get("timeline");
   const writingWorkspace = /\/scripts\/[^/]+$/.test(location.pathname);
   const editingWorkspace = writingWorkspace || cutsWorkspace || /\/(storyboard|script-overview)$/.test(location.pathname);
   const [editorNavigationExpanded, setEditorNavigationExpanded] = useState(false);

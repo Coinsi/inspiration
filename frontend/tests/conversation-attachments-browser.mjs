@@ -131,7 +131,8 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/projects/fixture/workbench?conversation=retry-video`);
   await page.getByRole('button', { name: '修改后重试', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.conversation-attachment-card').length === 2);
-  // Saved attachments display the editable title, keeping the filename in metadata.
+  // Ready picture tiles expose their names for preview and removal without visible captions.
+  assert.equal(await page.locator('.conversation-attachment-card.is-ready .attachment-caption').count(), 0);
   assert.equal(await page.getByRole('button', { name: '预览 other', exact: true }).count(), 1);
   const picture = page.getByRole('button', { name: /^画面参数/ });
   assert.match(await picture.innerText(), /沿用图片比例/);
@@ -150,6 +151,7 @@ try {
   await page.getByRole('menuitem', { name: '选取 素材与对话附件', exact: true }).click();
   await page.getByRole('button', { name: '引用 落日', exact: true }).click();
   await page.getByRole('button', { name: '完成', exact: true }).click();
+  assert.equal(await page.locator('.conversation-attachment-card .attachment-caption').count(), 0);
   assert.match(await picture.innerText(), /9:16/, 'ordinary library references also permit a fixed ratio');
   await page.getByRole('button', { name: '参考用途' }).click();
   await page.getByRole('option', { name: '首帧', exact: true }).click();

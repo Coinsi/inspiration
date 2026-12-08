@@ -1,3 +1,6 @@
+import { usePersistentState } from "@/lib/usePersistentState";
+import { ArrowLeft } from "lucide-react";
+import { DocumentToolbar, ProjectDocumentCards, type DocumentLayout, type DocumentSort } from "@/components/ProjectDocumentCards";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ActionMenuItem } from "@/components/ui/header-menu";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -107,13 +110,20 @@ function CanvasList({ projectId }: { projectId: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [filter, setFilter] = useState("");
+  const [layout, setLayout] = usePersistentState<DocumentLayout>("canvas-library-layout", "grid");
+  const [sort, setSort] = useState<DocumentSort>("updated");
+  const selected = params.get("canvas");
+  const query = selected ? "" : filter.trim();
   const base = `/projects/${projectId}/canvases`,
     list = useQuery({
-      queryKey: ["canvases", projectId, offset],
+      queryKey: ["canvases", projectId, offset, query, sort, !selected],
       staleTime: 30_000,
-      queryFn: () => api.get<CanvasDoc[]>(`${base}?offset=${offset}`),
+      queryFn: () => api.get<(Pick<CanvasDoc, "id" | "name" | "revision"> & { updated_at?: string; node_count?: number; edge_count?: number; excerpt?: string })[]>(
+        `${base}?offset=${offset}&limit=51&sort=${sort}&summary=${!selected}&q=${encodeURIComponent(query)}`,
+      ),
     });
-  const selected = params.get("canvas") || list.data?.[0]?.id;
+  const page = list.data?.slice(0, 50) ?? [];
   async function create() {
     setBusy(true);
     setError("");
@@ -122,6 +132,7 @@ function CanvasList({ projectId }: { projectId: string }) {
         name: `创作画布 ${new Date().toLocaleDateString()}`,
       });
       setOffset(0);
+      setFilter("");
       setParams({ canvas: c.id });
       void qc.invalidateQueries({ queryKey: ["canvases", projectId] });
     } catch (e) {
@@ -130,13 +141,42 @@ function CanvasList({ projectId }: { projectId: string }) {
       setBusy(false);
     }
   }
+  if (!selected) return (
+    <section className="writing-library">
+      <header className="writing-library-header">
+        <h1>自由画布</h1>
+        <Button disabled={busy} onClick={() => void create()}><Plus size={16} />新建画布</Button>
+      </header>
+      <DocumentToolbar layout={layout} onLayout={setLayout} label="搜索画布" value={filter} sort={sort}
+        onSearch={value => { setFilter(value); setOffset(0); }}
+        onSort={value => { setSort(value); setOffset(0); }}
+        count={!list.isSuccess ? "" : page.length && (offset || list.data.length > 50)
+          ? `当前显示 ${offset + 1}–${offset + page.length} 张` : `${page.length} 张画布`} />
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      {list.isError ? <div role="alert">画布加载失败 <Button variant="ghost" onClick={() => void list.refetch()}>重试</Button></div>
+        : list.isPending ? <p role="status">正在读取画布…</p>
+        : page.length ? <ProjectDocumentCards layout={layout} icon={Workflow} action="打开画布" items={page.map(c => ({
+          id: c.id, name: c.name, to: `?canvas=${encodeURIComponent(c.id)}`, updated: c.updated_at,
+          excerpt: c.excerpt, summary: c.node_count == null ? `版本 ${c.revision}`
+            : c.node_count ? `${c.node_count} 个节点 · ${c.edge_count ?? 0} 条连线` : "空白画布",
+        }))} />
+        : <div className="writing-empty"><Workflow size={32} strokeWidth={1.5} />
+            <h2>{query ? "没有找到匹配的画布" : "还没有画布"}</h2>
+            {query && <Button variant="outline" onClick={() => { setFilter(""); setOffset(0); }}>清除搜索</Button>}
+          </div>}
+      {(offset > 0 || (list.data?.length ?? 0) > 50) && (
+        <nav aria-label="画布分页" className="flex items-center justify-end gap-3">
+          <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>上一页</Button>
+          <span>第 {offset / 50 + 1} 页</span>
+          <Button variant="outline" disabled={(list.data?.length ?? 0) <= 50} onClick={() => setOffset(offset + 50)}>下一页</Button>
+        </nav>
+      )}
+    </section>
+  );
   return (
     <div className="canvas-page">
       <header className="canvas-page-header">
-        <h1 className="flex items-center gap-2 text-sm font-medium">
-          <Workflow size={18} />
-          自由画布
-        </h1>
+        <Button size="sm" variant="ghost" onClick={() => setParams({})}><ArrowLeft size={16} />画布列表</Button>
         <div className="flex flex-wrap gap-2">
           <StudioSelect
             aria-label="选择画布"
@@ -149,10 +189,10 @@ function CanvasList({ projectId }: { projectId: string }) {
             <option value="" disabled>
               选择画布
             </option>
-            {selected && !list.data?.some((c) => c.id === selected) && (
+            {selected && !page.some((c) => c.id === selected) && (
               <option value={selected}>当前画布</option>
             )}
-            {list.data?.map((c) => (
+            {page.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -173,42 +213,9 @@ function CanvasList({ projectId }: { projectId: string }) {
           {error || list.error?.message}
         </p>
       )}
-      {list.isLoading && !selected ? (
-        <p>正在载入画布…</p>
-      ) : selected ? (
-        <ReactFlowProvider key={selected}>
-          <Editor projectId={projectId} canvasId={selected} />
-        </ReactFlowProvider>
-      ) : (
-        <div className="rounded-2xl border border-dashed border-border py-24 text-center">
-          <Boxes className="mx-auto text-muted-foreground" size={40} />
-          <h2 className="mt-5 text-lg">从一个想法开始</h2>
-          <p className="my-3 text-muted-foreground">
-            添加文字和项目参考，用连线组织生成流程。
-          </p>
-          <Button disabled={busy} onClick={() => void create()}>
-            创建第一张画布
-          </Button>
-        </div>
-      )}
-      {(offset > 0 || list.data?.length === 50) && (
-        <div className="flex gap-2">
-          <Button
-            variant="ghost"
-            disabled={!offset}
-            onClick={() => setOffset((x) => Math.max(0, x - 50))}
-          >
-            上一页画布
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={list.data?.length !== 50}
-            onClick={() => setOffset((x) => x + 50)}
-          >
-            下一页画布
-          </Button>
-        </div>
-      )}
+      <ReactFlowProvider key={selected}>
+        <Editor projectId={projectId} canvasId={selected} />
+      </ReactFlowProvider>
     </div>
   );
 }

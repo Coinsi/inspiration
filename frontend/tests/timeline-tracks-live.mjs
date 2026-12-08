@@ -90,7 +90,7 @@ try {
   report.timeline = timeline.id;
   await call("put", `${path}/items`, { items: clips });
   await page.goto(`${base}${project}/cuts`);
-  await page.getByText("剪辑与成片", { exact: true }).waitFor();
+  await page.locator(`a[href$="?timeline=${timeline.id}"]`).click();
   await page.getByRole("tab", { name: "声音与字幕", exact: true }).click();
   await page
     .getByLabel("上传音频文件", { exact: true })
