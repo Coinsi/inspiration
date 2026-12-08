@@ -821,8 +821,7 @@ def describe_job(db: Session, job: GenerationJob) -> schemas.JobOut:
     from app.modules.generation.billing import credits_for_job
 
     result = schemas.JobOut.model_validate(job)
-    if job.status in ("failed", "canceled"):
-        result.credit_reservation = credits_for_job(db, job)
+    result.credit_reservation = credits_for_job(db, job)
     return result
 
 

@@ -472,14 +472,7 @@
 .production-brief-toggle small { font-size: 12px; font-variant-numeric: tabular-nums; }
 .production-brief-toggle > svg:last-child { transition: transform 160ms ease; }
 .production-chevron-open { transform: rotate(180deg); }
-.production-detail-content[hidden] { display: none; }
-.production-detail-content:not([hidden]) { margin-top: 8px; }
-.production-task-compact .production-detail-content:not([hidden]) {
-  padding: 18px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 12px;
-  background: hsl(var(--card));
-}
+.production-task-compact:empty { margin: 0; }
 .production-brief-note { margin: 4px 0; color: hsl(var(--muted)); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   .production-brief-toggle > svg:last-child { transition: none; }

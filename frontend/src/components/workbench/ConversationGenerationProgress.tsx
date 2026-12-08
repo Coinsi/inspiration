@@ -23,14 +23,12 @@ export function ConversationGenerationProgress({ progress }: { progress: MediaPr
   return <figure className="conversation-generation" data-phase={progress.phase} aria-label={`${kind}生成进展`}>
     <div className="conversation-generation-viewport" aria-hidden="true">
       <Icon size={30} strokeWidth={1.3} />
-      <span>{kind}会显示在这里</span>
     </div>
     <figcaption role="status" aria-live="polite" aria-atomic="true">
       <div className="conversation-generation-heading">
         {progress.phase === "queued" ? <Clock3 size={15} /> : <Loader2 size={15} className="conversation-generation-spin" />}
         <strong>{progress.title || stage}</strong>
       </div>
-      <p>{progress.message || stage}</p>
       {progress.completed_outputs > 0 && <small>已有 {progress.completed_outputs} 项结果可查看</small>}
     </figcaption>
   </figure>;

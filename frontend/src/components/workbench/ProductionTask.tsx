@@ -1,5 +1,6 @@
+import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -158,7 +159,7 @@ function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boole
           <small>预留或尚未计量 {resourceNumber(state.reserved_or_unknown,unit)}</small>
         </div>)}
       </div>
-      <p>预留量会在实际用量返回后结算；尚未计量的部分仍占用额度。生成预算：{run.policy.budget_points || 0} 点。</p>
+      <p>预留用量待结算。生成预算：{run.policy.budget_points || 0} 点。</p>
       {allowed ? <form onSubmit={event=>{event.preventDefault();if(valid&&!pending)onApply(Object.fromEntries(resourceFields.map(field=>[field.key,Number(values[field.key])*field.factor])));}}>
         <div className="production-resource-fields">{resourceFields.map(field=><label key={field.key}>{field.label}
           <Input unstyled type="number" min={field.min} max={field.max} step={field.factor===1?1:"any"} value={values[field.key]||""} disabled={pending}
@@ -166,7 +167,7 @@ function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boole
         </label>)}</div>
         <small>仅调整本次制作的资源上限，付费生成预算与采用权限保持不变。暂停中的任务需要点击「继续」。</small>
         <button type="submit" disabled={pending||!valid}>保存资源上限</button>
-      </form> : <small>{["succeeded","canceled"].includes(run.status)?"任务已结束，保留以上用量记录。":"暂停制作后可以调整资源上限。"}</small>}
+      </form> : !["succeeded","canceled"].includes(run.status) && <small>暂停后可调整资源上限。</small>}
     </div>}
   </div>;
 }
@@ -407,6 +408,10 @@ export function ProductionTask({
   compact = false,
   onReply,
   hasMediaProgress = false,
+  detailsOpen = false,
+  onDetailsChange,
+  detailTitle = "任务详情",
+  detailIntro,
 }: {
   projectId: string;
   runId: string;
@@ -414,6 +419,10 @@ export function ProductionTask({
   onGuide?: (control: ProductionControl) => void;
   onUpdated?: (run: ProductionRun) => void;
   compact?: boolean;
+  detailsOpen?: boolean;
+  onDetailsChange?: (open: boolean) => void;
+  detailTitle?: string;
+  detailIntro?: ReactNode;
   onReply?: () => void;
   /** The adjacent media placeholder already explains the current waiting stage. */
   hasMediaProgress?: boolean;
@@ -422,7 +431,6 @@ export function ProductionTask({
   const key = ["production-run", projectId, runId];
   const base = `/projects/${projectId}/production/runs/${runId}`;
   const [expanded, setExpanded] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(24);
   const [planExpanded, setPlanExpanded] = useState(false);
   const [form, setForm] = useState<{
@@ -471,7 +479,6 @@ export function ProductionTask({
     setForm(null);
     setMessage("");
     setExpanded(false);
-    setDetailsOpen(false);
     setPlanExpanded(false);
     setModelSettingsOpen(false);
     setModelNotice("");
@@ -609,7 +616,7 @@ export function ProductionTask({
     dispatch(request);
   };
   const openForm = (action: "steer" | "reply", task?: Task) => {
-    if (compact && onReply) { onReply(); return; }
+    if (compact && onReply) { onDetailsChange?.(false); requestAnimationFrame(onReply); return; }
     setForm({ action, task });
     setMessage("");
     update.reset();
@@ -641,7 +648,7 @@ export function ProductionTask({
         {query.isError ? (
           <div className="production-notice" role="alert">
             <AlertCircle size={17} />
-            <span>{query.error.message || "暂时无法读取制作进度"}</span>
+            <span>{query.error.message || "制作进度读取失败"}</span>
             <button type="button" onClick={() => void query.refetch()}>
               <RotateCcw size={14} />
               重新加载
@@ -658,27 +665,8 @@ export function ProductionTask({
 
   const brief = productionBriefStatus(run);
   const statusCovered = hasMediaProgress && ["running", "queued"].includes(run.status);
-  return (
-    <section
-      className={`production-task${compact ? " production-task-compact" : ""}`}
-      aria-label="制作进度"
-      data-status={run.status}
-      aria-busy={update.isPending}
-    >
-      {compact && <div className="production-brief">
-        <button type="button" className="production-brief-toggle" aria-expanded={detailsOpen}
-          onClick={() => setDetailsOpen(!detailsOpen)}>
-          {!statusCovered && <StatusIcon status={brief.status} />}
-          <span>{statusCovered ? "执行详情" : brief.label}</span>
-          {business.length > 1 && ["running", "queued"].includes(run.status) && <small>{completed}/{business.length}</small>}
-          <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
-        </button>
-        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("resume")}>继续</button>}
-        {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? "重新接收结果" : "重试"}</button>}
-      </div>}
-      {compact && query.isError && <p className="production-brief-note" role="status">暂时无法更新进展，可以展开详情重新连接。</p>}
-      {compact && update.isError && <p className="production-brief-note" role="alert">操作未完成，请展开详情查看并重试。</p>}
-      <div className={compact ? "production-detail-content" : undefined} hidden={compact && !detailsOpen}>
+  const retryable = actionable.filter(task => task.status === "failed" && task.error?.retryable && task.error.recovery !== "resume_receipt");
+  const body = <div className="production-detail-content">
       <header className="production-heading">
         <span className="production-status-icon">
           <StatusIcon status={run.status} />
@@ -788,6 +776,7 @@ export function ProductionTask({
         </div>
       )}
 
+      {detailIntro}
       <ResourceSettings run={run} pending={update.isPending} onApply={limits=>{
         const request:ProductionRequest={request_key:crypto.randomUUID(),expected_revision:run.revision,action:"update_limits",task_ids:[],message:"",limits};
         dispatch(request);
@@ -858,7 +847,7 @@ export function ProductionTask({
         <>
           <div className="production-progress" aria-live="polite">
             <span>
-              已完成 <b>{completed}</b> / {business.length} 步
+              {business.length > 1 && <>已完成 <b>{completed}</b> / {business.length} 步</>}
             </span>
             {running > 0 && <span>{running} 个步骤正在处理</span>}
             {actionable.length > 0 && (
@@ -1112,15 +1101,11 @@ export function ProductionTask({
         </p>
       )}
       <footer className="production-footer">
-        <span>
+        {["paused", "canceled"].includes(run.status) && <span>
           {run.status === "paused"
             ? "已停止派发后续步骤；已提交的生成结果仍会保留。"
-            : run.status === "canceled"
-              ? "已停止后续制作，已有成果保留；已提交的上游生成可能仍在执行，可在任务中心查看。"
-              : run.status === "succeeded"
-                ? "本轮执行已完成，候选仍可继续修改和审阅。"
-                : "可以离开页面，回来后继续查看进展。"}
-        </span>
+            : "已停止后续制作，已提交的生成可能仍在执行。"}
+        </span>}
         {run.status !== "canceled" && !form && (
           <button
             type="button"
@@ -1133,7 +1118,32 @@ export function ProductionTask({
           </button>
         )}
       </footer>
-      </div>
+  </div>;
+  return (
+    <section
+      className={`production-task${compact ? " production-task-compact" : ""}`}
+      aria-label="制作进度"
+      data-status={run.status}
+      aria-busy={update.isPending}
+    >
+      {compact && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief">
+        <button type="button" className="production-brief-toggle" aria-expanded={detailsOpen}
+          onClick={() => onDetailsChange?.(true)}>
+          <StatusIcon status={brief.status} />
+          <span>{brief.label}</span>
+          {business.length > 1 && ["running", "queued"].includes(run.status) && <small>{completed}/{business.length}</small>}
+          <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
+        </button>
+        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("resume")}>继续</button>}
+        {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>重试失败的 {retryable.length} 项</button>}
+        {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? "重新接收结果" : "重试"}</button>}
+      </div>}
+      {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
+      {compact && !detailsOpen && query.isError && <p className="production-brief-note" role="status">进度更新中断。</p>}
+      {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || "操作失败"}</p>}
+      {compact ? <Modal open={detailsOpen} title={detailTitle} onClose={() => onDetailsChange?.(false)}>
+        <div className="production-task">{body}</div>
+      </Modal> : body}
     </section>
   );
 }

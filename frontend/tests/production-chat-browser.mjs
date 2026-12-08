@@ -53,7 +53,7 @@ try {
     throw new Error(`Unexpected API ${method} ${path}`);
   });
   const url = `http://127.0.0.1:${server.address().port}/projects/fixture/workbench?conversation=chat`;
-  const load = async () => { await page.goto(url); await page.locator('.production-brief-toggle').waitFor(); };
+  const load = async () => { await page.goto(url); await page.locator('.production-task[data-status]').waitFor({state:'attached'}); };
   scenario('needs_attention', 'waiting_input'); await load();
   assert.equal(await page.getByRole('textbox').count(), 1);
   assert.equal(await page.getByText('用量与资源设置', { exact: true }).isVisible(), false);
@@ -64,7 +64,6 @@ try {
   await page.getByRole('button', { name: '回复', exact: true }).click();
   assert.equal(await page.getByRole('textbox').count(), 1);
   assert.ok(await page.getByRole('textbox', { name: '对话消息' }).evaluate(el => document.activeElement === el));
-  await page.locator('.production-brief-toggle').click();
   rejectSend = true;
   await page.getByRole('textbox', { name: '对话消息' }).fill('先慢一些');
   await page.getByRole('textbox', { name: '对话消息' }).press('Shift+Enter');
@@ -78,7 +77,7 @@ try {
   assert.equal(await page.getByRole('textbox', { name: '对话消息' }).inputValue(), '悬疑一些');
   rejectSend = false;
   scenario('needs_attention', 'failed', { message: '讨论或澄清不能包含修改范围', retryable: true }); await load();
-  assert.equal(await page.getByText('讨论或澄清不能包含修改范围', { exact: true }).isVisible(), false);
+  await page.getByText('讨论或澄清不能包含修改范围', { exact: true }).waitFor();
   await page.locator('.production-brief').getByRole('button', { name: '重试', exact: true }).click();
   assert.equal(controls.at(-1).action, 'retry');
   assert.deepEqual(controls.at(-1).task_ids, ['task']);
@@ -119,6 +118,11 @@ try {
   await page.locator('.production-brief').getByRole('button', { name: '重新接收结果', exact: true }).click();
   assert.equal(controls.at(-1).action, 'resume_receipt');
   assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0);
+  scenario('needs_attention','failed',{retryable:true,message:'生成超时'});
+  run.tasks.push({...run.tasks[0],id:'task-2'}, {...run.tasks[0],id:'done',status:'succeeded'}, {...run.tasks[0],id:'receipt',error:{recovery:'resume_receipt'}});
+  await load();
+  await page.getByRole('button',{name:'重试失败的 2 项'}).click();
+  assert.deepEqual(controls.at(-1).task_ids,['task','task-2']);
   scenario('canceled', 'failed', { message: '之前失败的步骤', retryable: true }); await load();
   assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0);
   await page.locator('.production-brief-toggle').click();
@@ -135,8 +139,12 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: resolve(out, 'mobile-dark.png'), fullPage: true });
   scenario('succeeded', 'succeeded'); await load();
-  await page.getByRole('button', { name: '执行记录', exact: true }).waitFor();
-  assert.ok((await page.locator('.production-task').boundingBox()).height < 60);
+  assert.equal(await page.getByRole('button', { name: '执行记录', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '消息操作' }).click();
+  await page.getByRole('menuitem', { name: '任务详情' }).click();
+  await page.getByRole('dialog', { name: '任务详情' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.production-brief').count(),0);
   assert.equal(await page.getByRole('button', { name: '停止后续步骤', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS compact task UI, single composer reply, version-bound request, preserved draft on conflict, original-step credit retry and membership link, synchronous double-click guard, receipt-only recovery, canceled/uncertain no resend, stop, light/dark/mobile.');

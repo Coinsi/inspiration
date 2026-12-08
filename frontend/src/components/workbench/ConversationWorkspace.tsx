@@ -22,6 +22,7 @@ import {
   type MediaOutput,
   type MediaReferenceSelection,
 } from "./ConversationMedia";
+import { ConversationGenerationDetails } from "./ConversationGenerationDetails";
 import { ConversationGenerationProgress, type MediaProgress } from "./ConversationGenerationProgress";
 import type { GeneratedMaterial } from "@/pages/GeneratedLibrary";
 import { SearchField } from "@/components/ui/search-field";
@@ -45,7 +46,8 @@ import {
   ArrowDown,
   MoreHorizontal,
   Undo2,
-  Check,
+  History,
+  RotateCcw,
   FolderOpen,
   FileText,
   Clapperboard,
@@ -75,6 +77,7 @@ import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useI18n } from "@/lib/i18n";
+import { ActionMenu, ActionMenuItem } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { WorkPicker, type Work } from "@/components/WorkPicker";
@@ -179,6 +182,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [inspect, setInspect] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
   const [older, setOlder] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const scopeKey = `conversation.${me?.user.id}.${projectId}.${selected || "new"}`;
@@ -685,7 +689,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       return { original, refs, restored };
     },
     onSuccess: ({ original, refs, restored }) => {
-      rememberComposer("已载入原要求，可调整后发送；原草稿可撤销恢复。");
+      rememberComposer("已载入原要求和素材。");
       setDraft(original.content);
       setTargets(original.scope);
       setSkills(original.skills);
@@ -715,7 +719,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     onSuccess: (_, { action }) => {
       if (action === "cancel") {
         setComposerUndo(null);
-        setComposerNotice("已停止后续步骤；已提交的生成仍可能完成，费用以上游实际处理为准。");
+        setComposerNotice("后续步骤已停止。已提交的生成仍可能计费。");
       }
       void refresh();
     },
@@ -736,6 +740,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     control.reset();
     loadOlder.reset();
     setInspect(null);
+    setDetailsId(null);
     setComposerCollapsed(false);
     setContextOpen(false);
     setSkillOpen(false);
@@ -1057,9 +1062,6 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           title="这段对话属于哪份作品？"
           width={560}
         >
-          <p className="conversation-picker-intro">
-            可以先自由讨论，有了明确方向再关联作品。同一作品可以有多段对话。
-          </p>
           <WorkPicker
             projectId={projectId}
             value={workId}
@@ -1144,7 +1146,29 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           <ThreadPrimitive.Messages>{({ message }) => {
             const m = messageById.get(message.id);
             if (!m) return null;
-            const ExecutionSurface = m.status === "completed" ? "details" : "div";
+            const production = m.execution_kind === "production";
+            const currentRun = production && !!m.task_id && m.context.production?.is_current !== false;
+            const brief = m.context.generation_brief;
+            const mediaStage = m.context.media_progress;
+            const mediaWaiting = !!mediaStage && ["queued", "generating", "materializing"].includes(mediaStage.phase)
+              && ["queued", "running"].includes(m.status) && m.context.production?.is_current !== false;
+            const jobId = mediaStage?.job_id || (m.execution_kind === "generation" ? m.task_id : undefined);
+            const taskId = jobId || (!production ? m.task_id : undefined);
+            const taskHref = taskId ? `${root}/tasks?kind=${jobId ? "generation" : "agent"}&task=${taskId}&return=${encodeURIComponent(returnLink(m))}` : undefined;
+            const detailsLabel = jobId || m.context.media || brief || mediaStage ? "生成详情" : "任务详情";
+            const canInspect = currentRun || !!brief || !!taskHref || !!m.progress.length;
+            const canRestore = !!m.context.media && m.status === "completed" && !!m.context.outputs?.length;
+            const hasControls = !production && active.has(m.status);
+            const detailsOpen = detailsId === m.id;
+            const detailsContent = <>
+              {(brief || jobId) && <ConversationGenerationDetails projectId={projectId} jobId={jobId} brief={brief} />}
+              {!!m.progress.length && !currentRun && <ul className="space-y-1">
+                {m.progress.map(step => <li key={step.id}>{step.message || step.tool}</li>)}
+              </ul>}
+              {taskHref && <Link className="inline-flex items-center gap-1 underline" to={taskHref}>{jobId ? "查看生成任务" : "查看任务记录"}</Link>}
+            </>;
+            const standardReply = (mediaWaiting && /^收到，我来按这些要求生成(图片|视频)。$/.test(m.content))
+              || (!!m.context.outputs?.length && /^(模拟测试：)?已生成(图片|视频)(，可以预览、继续讨论或作为下一次创作的参考。|候选，可以预览或继续修改。)$/.test(m.content));
             return <MessagePrimitive.Root asChild><article
               key={m.id}
               id={`conversation-message-${m.id}`}
@@ -1159,6 +1183,17 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                   </span>
                 )}
                 {m.role === "user" ? "你" : "创作助理"}
+                {m.role === "assistant" && <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleTimeString(zh ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" })}</time>}
+                {m.role === "assistant" && (canInspect || canRestore || hasControls) && <ActionMenu label="消息操作">
+                  {canRestore && <ActionMenuItem disabled={busy || blocked || !!detail.data?.archived} onSelect={() => editRetry.mutate(m)}><RotateCcw />调整后再生成</ActionMenuItem>}
+                  {canInspect && <ActionMenuItem onSelect={() => {
+                    if (taskHref && !jobId && !currentRun && !brief && !m.progress.length) navigate(taskHref);
+                    else setDetailsId(m.id);
+                  }}><History />{detailsLabel}</ActionMenuItem>}
+                  {hasControls && m.execution_kind !== "generation" && m.id === latest?.id && ["queued", "running"].includes(m.status) &&
+                    <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "pause" })}>暂停</ActionMenuItem>}
+                  {hasControls && <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "cancel" })}><Square />停止任务</ActionMenuItem>}
+                </ActionMenu>}
                 {m.context.mode === "test" && <span>离线机制测试</span>}
               </div>
               {m.role === "user" ? (
@@ -1178,8 +1213,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 </>
               ) : (
                 <ConversationAnswer
-                  content={m.execution_kind === "generation" && m.context.outputs?.length &&
-                    /^(模拟测试：)?已生成(图片|视频)，可以预览、继续讨论或作为下一次创作的参考。$/.test(m.content) ? undefined : m.content}
+                  content={standardReply ? undefined : m.content}
                   blocks={m.context.ui_blocks}
                   disabled={busy || blocked || !!detail.data?.archived}
                   onReply={text => {
@@ -1188,34 +1222,27 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                     setMode("text"); setDraft(next); focusComposer();
                   }}
                 >
-                  {m.context.media_progress && m.context.production?.is_current !== false && <ConversationGenerationProgress progress={m.context.media_progress} />}
+                  {mediaWaiting && <ConversationGenerationProgress progress={mediaStage} />}
                   {!!m.context.outputs?.length && <ConversationMediaResults
                     projectId={projectId}
                     outputs={m.context.outputs}
                     returnTo={returnLink(m)}
-                    taskHref={m.task_id && m.execution_kind !== "production"
-                      ? `${root}/tasks?kind=generation&task=${m.task_id}&return=${encodeURIComponent(returnLink(m))}` : undefined}
                     simulated={m.content.startsWith("模拟测试：")}
                     disabled={busy || !!detail.data?.archived}
                     reuse={useOutput}
-                    onRecreate={m.context.media && m.status === "completed" ? () => editRetry.mutate(m) : undefined}
                     onReference={(output, selection) => useOutput(output, "text", selection)}
                   />}
                 </ConversationAnswer>
               )}
               {m.role === "assistant" && (
                 <>
-                  {m.context.generation_brief && <details className="conversation-generation-brief">
-                    <summary>本次生成依据</summary>
-                    {m.context.generation_brief.summary && <p>{m.context.generation_brief.summary}</p>}
-                    <p className="conversation-generation-prompt">{m.context.generation_brief.prompt}</p>
-                    {!!m.context.generation_brief.references.length && <small>使用了 {m.context.generation_brief.references.length} 项参考素材</small>}
-                  </details>}
-                  {m.execution_kind === "production" && m.task_id && m.context.production?.is_current !== false ? (
-                    <ProductionTask compact projectId={projectId} runId={m.task_id} onUpdated={() => void refresh()}
-                      hasMediaProgress={!!m.context.media_progress && ["queued", "generating", "materializing"].includes(m.context.media_progress.phase)}
+                  {currentRun ? (
+                    <ProductionTask compact projectId={projectId} runId={m.task_id!} onUpdated={() => void refresh()}
+                      hasMediaProgress={mediaWaiting} detailsOpen={detailsOpen}
+                      onDetailsChange={open => setDetailsId(open ? m.id : null)}
+                      detailTitle={detailsLabel} detailIntro={detailsContent}
                       onReply={() => { setMode("text"); focusComposer(); }} />
-                  ) : m.execution_kind !== "production" ? <ConversationTaskState
+                  ) : !production && !mediaWaiting ? <ConversationTaskState
                     status={m.status}
                     kind={
                       m.execution_kind === "generation"
@@ -1234,70 +1261,10 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                     retry={() => retryTurn.mutate(m)}
                     edit={() => editRetry.mutate(m)}
                   /> : null}
-                  {m.execution_kind !== "production" && (m.status !== "completed" || m.task_id || m.progress.length > 0) && !(
-                    m.execution_kind === "generation" &&
-                    m.status === "completed" &&
-                    m.context.outputs?.length
-                  ) && (
-                    <ExecutionSurface
-                      className="conversation-execution"
-                      data-state={m.status}
-                    >
-                      {m.status === "completed" && <summary>执行记录</summary>}
-                      <span>
-                        {m.status === "completed" ? <Check size={13} /> : null}
-                        {statuses[m.status] || m.status}
-                      </span>
-                      {m.task_id &&
-                        (m.status === "needs_review" ? (
-                          <button onClick={() => setInspect(m.task_id!)}>
-                            审阅修改
-                          </button>
-                        ) : (
-                          <Link
-                            to={`${root}/tasks?kind=${m.execution_kind === "generation" ? "generation" : "agent"}&task=${m.task_id}&return=${encodeURIComponent(returnLink(m))}`}
-                          >
-                            任务详情
-                          </Link>
-                        ))}
-                      {m.execution_kind !== "generation" &&
-                        m.id === latest?.id &&
-                        ["queued", "running"].includes(m.status) && (
-                          <button
-                            disabled={control.isPending}
-                            onClick={() =>
-                              control.mutate({ message: m, action: "pause" })
-                            }
-                          >
-                            暂停
-                          </button>
-                        )}
-                      {m.execution_kind !== "generation" &&
-                        m.id === latest?.id &&
-                        m.status === "paused" &&
-                        !detail.data?.archived && (
-                          <button
-                            disabled={control.isPending}
-                            onClick={() =>
-                              control.mutate({ message: m, action: "resume" })
-                            }
-                          >
-                            继续执行
-                          </button>
-                        )}
-                      {active.has(m.status) && (
-                        <button
-                          disabled={control.isPending}
-                          onClick={() =>
-                            control.mutate({ message: m, action: "cancel" })
-                          }
-                        >
-                          <Square size={12} />
-                          停止任务
-                        </button>
-                      )}
-                    </ExecutionSurface>
-                  )}
+                  {!currentRun && detailsOpen && <Modal open title={detailsLabel} onClose={() => setDetailsId(null)}>{detailsContent}</Modal>}
+                  {!production && m.status === "needs_review" && m.task_id && <Button variant="outline" size="sm" onClick={() => setInspect(m.task_id!)}>审阅修改</Button>}
+                  {!production && m.status === "paused" && m.id === latest?.id && !detail.data?.archived &&
+                    <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ message: m, action: "resume" })}>继续执行</Button>}
                 </>
               )}
             </article></MessagePrimitive.Root>;
@@ -1556,10 +1523,10 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
                 : zh ? `${draftLength} / ${draftLimit} 字` : `${draftLength} / ${draftLimit} characters`}
             </p>
           )}
-          {ongoing && !send.isPending && <p className="conversation-compose-context">可继续讨论；本次生成仍按原要求进行。</p>}
+          {ongoing && !send.isPending && <p className="conversation-compose-context">生成期间可继续对话。</p>}
           {attachments.error && <p className="conversation-attachment-notice" role="alert">{attachments.error}</p>}
           {attachmentProblem && <p className="conversation-attachment-notice" role="alert">{attachmentProblem}</p>}
-          {attachments.items.length > 0 && !attachmentProblem && <p className="conversation-attachment-notice">{!attachments.ready ? "附件准备好后即可发送。刷新后未完成的上传需要重新选择原文件续传。" : mode !== "text" && !draft.trim() ? "参考素材已就绪，请描述想生成的内容。" : "发送后自动保留到对话附件，可随时再次引用。"}</p>}
+          {attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">附件就绪后可发送。</p>}
           {providers.isError && (
             <p className="conversation-model-notice" role="alert">
               暂时无法读取模型列表。<button type="button" onClick={() => void providers.refetch()}>重新读取模型列表</button>

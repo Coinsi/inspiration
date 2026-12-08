@@ -39,22 +39,13 @@ export function ConversationTaskState({
         <div className="conversation-task-title">
           <Loader2 className="conversation-spinner" size={19} />
           <strong>
-            {status === "queued"
-              ? "任务已提交，正在准备"
-              : `正在${kind === "图片" ? "生成图片" : kind === "视频" ? "生成视频" : "处理你的请求"}`}
+            {progress || (status === "queued" ? "正在排队" : kind === "创作" ? "正在处理" : `正在生成${kind}`)}
           </strong>
           <span>
             已等待 {Math.floor(seconds / 60)}:
             {String(seconds % 60).padStart(2, "0")}
           </span>
         </div>
-        <details className="conversation-task-progress">
-          <summary>查看进度</summary>
-          <p>{progress || (kind === "视频" || kind === "图片"
-            ? "正在等待生成服务返回结果，完成后会显示在这里。"
-            : "正在整理上下文并执行任务，有进展会在这里更新。")}</p>
-          <small>可以离开此页，任务会继续执行。</small>
-        </details>
       </div>
     );
   }
@@ -67,12 +58,10 @@ export function ConversationTaskState({
           {status === "failed" ? `${kind}任务未完成` : "任务已停止"}
         </strong>
       </div>
-      <p role={status === "failed" ? "alert" : undefined}>
-        {error || "原来的创作要求已保留，可以调整后再次尝试。"}
-      </p>
+      {error && <p role="alert">{error}</p>}
       {error?.includes("404") && (
         <small>
-          服务返回 404，请检查模型服务地址及接入方式；直接重试可能仍会失败。
+          请检查模型服务地址。
         </small>
       )}
       <div className="conversation-task-actions">
@@ -85,7 +74,7 @@ export function ConversationTaskState({
           修改后重试
         </button>
       </div>
-      <small>重试会按原描述和参数创建新任务，按模型服务规则计费。</small>
+      <small>重新生成可能产生费用。</small>
     </div>
   );
 }

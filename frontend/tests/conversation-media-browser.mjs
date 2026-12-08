@@ -31,7 +31,7 @@ function Fixture(){
  onReference={(output,selection)=>{window.calls.push({action:'reference',id:output.id,...selection});document.getElementById('target-composer')?.focus();}}/>}</main>;
 }
 createRoot(document.getElementById('root')).render(<I18nProvider><BrowserRouter><Fixture/></BrowserRouter></I18nProvider>);
-`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, outfile: resolve(out, 'fixture.js'), format: 'esm', jsx: 'automatic', alias: { '@': resolve('src') }, define: { 'process.env.NODE_ENV': '"development"' } });
+`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, loader: { '.svg': 'dataurl', '.png': 'dataurl' }, outfile: resolve(out, 'fixture.js'), format: 'esm', jsx: 'automatic', alias: { '@': resolve('src') }, define: { 'process.env.NODE_ENV': '"development"' } });
 await writeFile(resolve(out, 'index.html'), '<!doctype html><html class="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/production.css"><link rel="stylesheet" href="/fixture.css"><style>body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg))}main{max-width:880px;margin:48px auto;padding:0 20px}.fixture-assistant{font-size:13px;color:hsl(var(--muted));margin-bottom:24px}</style><div id="root"></div><script type="module" src="/fixture.js"></script></html>');
 const film = await readFile(resolve('public/media/home-reference-updream.mp4'));
 const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="${index === '1' ? '#263640' : '#3e393b'}"/><path d="M140 450 L290 170 L510 170 L660 450" fill="#6f7f85"/><rect x="350" y="90" width="100" height="250" rx="50" fill="#202529"/></svg>`;

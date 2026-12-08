@@ -44,6 +44,7 @@ try{
   if(method!=='GET')writes.push(`${method} ${path}`);
   if(path==='/providers')return ok([{provider_name:'text-model',kind:'llm',enabled:true,config:{is_default:true,label:'文字模型',model:'text'}},{provider_name:'image-model',kind:'generation',enabled:true,config:{is_default:true,modality:'image',label:'图片模型',model:'image'}},{provider_name:'video-model',kind:'generation',enabled:true,config:{is_default:true,modality:'video',label:'视频模型',model:'video'}}]);
   if(path.endsWith('/capabilities'))return ok({modalities:[path.includes('video-model')?'video':'image'],features:['reference','first_frame','last_frame','video_reference'],max_reference_images:8,max_reference_videos:2,param_schema:{aspect_ratio:{enum:['16:9','1:1']}}});
+  if(path==='/jobs/job-image')return ok({routing_state:{model_name:'画面模型'},status:'succeeded',input_snapshot:{prompt:completedAnswer.context.generation_brief.prompt,provider_params:{aspect_ratio:'16:9'},references:[{blob_hash:'image',role:'first_frame',kind:'image'}]},credit_reservation:{status:'settled',points:'3'}});
   if(path==='/works')return ok([]);
   if(path==='/workbench/references')return ok({items:[originalReference],has_more:false});
   if(path==='/workbench/references/original-reference')return ok(originalReference);
@@ -82,13 +83,17 @@ try{
  const tray=page.locator('.conversation-compose .conversation-attachment-tray');
  const answer=page.locator('#conversation-message-answer');
  await answer.getByRole('button',{name:'讨论这张',exact:true}).waitFor();
- const basis=answer.locator('.conversation-generation-brief');
- assert.equal(await basis.getAttribute('open'),null);
- await basis.locator('summary').click();
+ const menu=answer.getByRole('button',{name:'消息操作'});
+ assert.equal(await page.getByRole('dialog').count(),0);
+ await menu.focus(); await menu.press('Enter');
+ await page.getByRole('menuitem',{name:'生成详情'}).click();
+ const basis=page.getByRole('dialog',{name:'生成详情'});
+ await basis.getByText('已结算 3 积分',{exact:true}).waitFor();
  assert.equal(await basis.locator('.conversation-generation-prompt').innerText(),completedAnswer.context.generation_brief.prompt);
- await basis.locator('.conversation-generation-prompt').scrollIntoViewIfNeeded();
+ await basis.getByText('首帧',{exact:true}).waitFor();
  await page.screenshot({path:resolve(out,'generation-context-expanded.png'),fullPage:true});
- await basis.locator('summary').click();
+ await page.keyboard.press('Escape');
+ await basis.waitFor({state:'hidden'});
  await composer.fill('这段草稿先保留。');
  await answer.getByRole('button',{name:'讨论这张',exact:true}).click();
  assert.equal(await composer.inputValue(),'这段草稿先保留。');
@@ -103,8 +108,8 @@ try{
  await page.getByRole('button',{name:'再次引用 图片',exact:true}).click();
  await answer.getByRole('button',{name:'讨论这张',exact:true}).click();
  assert.equal(await tray.locator('.conversation-attachment-card').count(),2);
- await answer.locator('.conversation-result-more > summary').click();
- await answer.getByRole('button',{name:'调整原要求',exact:true}).click();
+ await menu.click();
+ await page.getByRole('menuitem',{name:'调整后再生成',exact:true}).click();
  await page.waitForFunction(text=>document.querySelector('textarea')?.value===text,retryInput.content);
  await tray.getByRole('button',{name:'预览 原始构图.webp',exact:true}).waitFor();
  await tray.getByRole('button',{name:'预览 原始生成图',exact:true}).waitFor();
@@ -117,7 +122,6 @@ try{
  assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/对话/);
  assert.equal(writes.length,0);
  await page.screenshot({path:resolve(out,'restored-undo-desktop.png'),fullPage:true});
- await answer.locator('.conversation-result-more > summary').click();
  await page.getByRole('button',{name:/^本轮创作方式/}).click();
  await page.getByRole('option',{name:'图片',exact:true}).click();
  const longDraft=Array.from({length:30},(_,index)=>`第${index+1}段：镜头缓慢推进人物，保留雨夜氛围与背景层次。`).join('\n');
@@ -201,7 +205,8 @@ try{
  conversation={...conversation,messages:[message('waiting-user','user','按角色参考生成一个雨夜回头镜头。'),message('waiting-answer','assistant','',{production:{run_id:'run',status:'running',revision:1,is_current:true},media_progress:{kind:'video',phase:'generating',title:'正在生成雨夜镜头',message:'正在按参考图生成，完成后会显示在这里。',started_at:timestamp,updated_at:timestamp,completed_outputs:0}},{status:'running',execution_kind:'production',task_id:'run'})]};
  await page.reload();
  await page.getByText('正在生成雨夜镜头',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'执行详情',exact:true}).waitFor();
+  await page.getByRole('button',{name:'消息操作',exact:true}).waitFor();
+ assert.equal(await page.locator('.production-brief-toggle').count(),0);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:resolve(out,'waiting-mobile-light.png'),fullPage:true});
  await page.evaluate(()=>document.documentElement.className='dark');
@@ -228,8 +233,9 @@ try{
   // Partial media outputs are discussable, but cannot restore/recreate an unfinished request.
   conversation={...conversation,messages:[message('partial-user','user','生成两张构图。'),message('partial-answer','assistant','',{media:{request_type:'image'},outputs:[{id:'partial-image',type:'image',blob_hash:'image'}],media_progress:{kind:'image',phase:'generating',title:'正在生成图片',message:'正在处理生成请求。',started_at:timestamp,updated_at:timestamp,completed_outputs:1}},{status:'running',execution_kind:'generation',task_id:'partial-job'})]};
   await page.reload();await page.getByText('已有 1 项结果可查看',{exact:true}).waitFor();
-  await page.locator('.conversation-result-more > summary').click();
-  assert.equal(await page.getByRole('button',{name:'调整原要求',exact:true}).count(),0);
+  await page.getByRole('button',{name:'消息操作'}).click();
+  assert.equal(await page.getByRole('menuitem',{name:'调整后再生成'}).count(),0);
+  await page.keyboard.press('Escape');
   // A lost response plus an independently advanced run revision must reuse the original request.
   run={...run,status:'running',revision:10,tasks:run.tasks.map(task=>({...task,status:'waiting_job'}))};
   conversation={...conversation,messages:[message('retry-user','user','继续完成雨夜镜头。'),message('retry-answer','assistant','镜头正在生成。',{production:{run_id:'run',status:'running',revision:10,is_current:true}},{status:'running',execution_kind:'production',task_id:'run'})]};

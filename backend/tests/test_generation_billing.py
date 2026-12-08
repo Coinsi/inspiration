@@ -56,6 +56,7 @@ def test_platform_settles_once_with_outputs(studio, direct):
     response = submit(studio, configure(studio, direct=direct))
     assert response.status_code == 200 and response.json()["status"] == "succeeded", response.text
     assert account(studio) == (875, 0)
+    assert response.json()["credit_reservation"] == {"status": "settled", "points": "1.25"}
     job_id = uuid.UUID(response.json()["id"])
     with studio[1]() as db:
         jobs.execute(db, job_id)
