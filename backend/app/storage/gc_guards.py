@@ -5,6 +5,7 @@ from sqlalchemy import text
 from app.models import Base
 
 EXCLUDED = {"blob", "blob_deletion"}
+TEXT_ONLY = {"chapter", "novel_import_chapter"}
 
 
 def install_v1(connection, schema=None):
@@ -69,10 +70,16 @@ def verify_and_lock(db):
             {"schema": schema},
         )
     )
-    if not expected - EXCLUDED <= guarded:
+    # Prose is not a CAS reference. If either schema gains a real reference it
+    # must be guarded before GC can run, just like the other retention roots.
+    from app.storage.retention import sources
+
+    roots = {table.name for table, _, _ in sources()}
+    required = (expected - EXCLUDED - TEXT_ONLY) | roots
+    if not required <= guarded:
         raise RuntimeError("Storage reference guards are not installed")
     quote = db.bind.dialect.identifier_preparer.quote
-    for name in sorted(expected - EXCLUDED):
+    for name in sorted(required):
         db.execute(
             text(f"LOCK TABLE {quote(schema)}.{quote(name)} IN SHARE ROW EXCLUSIVE MODE NOWAIT")
         )

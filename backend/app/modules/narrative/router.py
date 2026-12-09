@@ -4,10 +4,12 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import PlainTextResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
+from app.models.narrative import Chapter
 from app.modules.asset import schemas as asset_schemas
 from app.modules.narrative import schemas, service
 
@@ -129,6 +131,36 @@ def novel_directory(
         for row in service.chapter_directory(db, novel_id)
     ]
     return result
+
+
+@router.get("/novels/{novel_id}/directory-page", response_model=schemas.NovelDirectoryPage)
+def novel_directory_page(novel_id: uuid.UUID, limit: int = Query(100, ge=1, le=200),
+                         page: int | None = Query(None, ge=0), q: str = Query("", max_length=255),
+                         focus: uuid.UUID | None = None, strict: bool = False,
+                         ctx: ProjectContext = Depends(get_project_context), db=Depends(get_db, scope="function")):
+    novel = service.get_novel(db, ctx.project.id, novel_id)
+    return {**schemas.NovelOut.model_validate(novel).model_dump(),
+            **service.directory_page(db, novel.id, limit, page, q.strip(), focus, strict)}
+
+
+@router.post("/novels/{novel_id}/reading-position")
+def reading_position(novel_id: uuid.UUID, data: schemas.ImportReadingPosition,
+                     ctx: ProjectContext = Depends(get_project_context), db=Depends(get_db, scope="function")):
+    service.get_novel(db, ctx.project.id, novel_id)
+    base = select(Chapter.id).where(Chapter.novel_id == novel_id)
+    chapter_id = db.scalar(base.where(Chapter.id == uuid.uuid5(novel_id, data.key)))
+    if not chapter_id:
+        # Books imported by older clients have random chapter IDs.
+        query = base
+        if data.title:
+            query = query.where(Chapter.title == data.title[:255])
+        if data.excerpt:
+            query = query.where(func.left(Chapter.content, len(data.excerpt)) == data.excerpt)
+        if data.title or data.excerpt:
+            chapter_id = db.scalar(query.order_by(func.abs(Chapter.ordinal - data.ordinal)).limit(1))
+        if not chapter_id:
+            chapter_id = db.scalar(base.where(Chapter.ordinal == data.ordinal))
+    return {"chapter_id": chapter_id}
 
 
 @router.get("/chapters/{chapter_id}", response_model=schemas.ChapterOut)

@@ -34,9 +34,11 @@
     "react-router-dom": "^6.24.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
+    "saxes": "^6.0.0",
     "tailwind-merge": "^2.3.0",
     "three": "0.186.0",
     "unified": "^11.0.5",
+    "unzipit": "^2.0.3",
     "zod": "4.3.6"
   },
   "devDependencies": {

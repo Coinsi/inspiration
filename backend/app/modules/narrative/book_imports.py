@@ -1,4 +1,4 @@
-"""A book is uploaded once. Only confirmation publishes it to the project library."""
+"""Receive a book once and track its atomic publication into the project library."""
 
 import shutil
 import tempfile
@@ -22,6 +22,7 @@ router = APIRouter(prefix="/projects/{project_id}/novel-imports", tags=["narrati
 Editor = Annotated[ProjectContext, Depends(require_action("narrative.edit"))]
 Database = Annotated[Session, Depends(get_db, scope="function")]
 PARSING = ("queued", "reading", "preparing")
+AUTOMATIC = ("auto_queued", "auto_writing")
 FINISHED = ("done", "existing")
 
 
@@ -82,7 +83,7 @@ def receipt(db, row):
     return result
 
 
-def ticket_for_file(db, ctx, job_id, name, fmt, digest, *, uploaded):
+def ticket_for_file(db, ctx, job_id, name, fmt, digest, *, uploaded, automatic=False):
     db.execute(
         select(func.pg_advisory_xact_lock(int.from_bytes(job_id.bytes[:8], "big", signed=True)))
     )
@@ -90,6 +91,8 @@ def ticket_for_file(db, ctx, job_id, name, fmt, digest, *, uploaded):
     if row:
         if row.project_id != ctx.project.id or row.user_id != ctx.user.id:
             raise NotFound("未找到本次导入")
+        if row.phase == "canceled" and row.source_hash is None:
+            return receipt(db, row)
         if row.source_hash != digest or row.source_format != fmt:
             raise Conflict("本次导入已经使用另一份文件，请重新选择")
         return receipt(db, row)
@@ -103,7 +106,11 @@ def ticket_for_file(db, ctx, job_id, name, fmt, digest, *, uploaded):
                 NovelImport.user_id == ctx.user.id,
                 NovelImport.source_hash == digest,
                 NovelImport.source_format == fmt,
-                NovelImport.phase.in_((*PARSING, "ready", "saving", "save_failed")),
+                NovelImport.phase.in_(
+                    (*AUTOMATIC, "auto_failed")
+                    if automatic
+                    else (*PARSING, "ready", "saving", "save_failed")
+                ),
             )
             .order_by(NovelImport.created_at)
             .limit(1)
@@ -119,7 +126,7 @@ def ticket_for_file(db, ctx, job_id, name, fmt, digest, *, uploaded):
         filename=name,
         source_format=fmt,
         source_hash=digest,
-        phase="queued",
+        phase="auto_queued" if automatic else "queued",
     )
     if novel:
         set_existing(db, row, novel)
@@ -132,6 +139,7 @@ class FileLookup(BaseModel):
     id: uuid.UUID
     filename: str = Field(min_length=1, max_length=255)
     mime: str = Field(default="", max_length=128)
+    automatic: bool = False
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -139,7 +147,14 @@ class FileLookup(BaseModel):
 def lookup(data: FileLookup, ctx: Editor, db: Database):
     parser = service._pick_parser(data.filename, data.mime)
     return ticket_for_file(
-        db, ctx, data.id, data.filename, parser.name, data.sha256, uploaded=False
+        db,
+        ctx,
+        data.id,
+        data.filename,
+        parser.name,
+        data.sha256,
+        uploaded=False,
+        automatic=data.automatic,
     )
 
 
@@ -149,6 +164,7 @@ def upload(
     file: UploadFile,
     ctx: Editor,
     db: Database,
+    automatic: bool = False,
 ):
     name = Path((file.filename or "novel.txt").replace("\\", "/")).name[:255]
     mime = file.content_type or "application/octet-stream"
@@ -160,7 +176,9 @@ def upload(
         with path.open("wb") as output:
             shutil.copyfileobj(file.file, output, length=1024**2)
         blob = cas.put_file(db, path, mime[:128])
-    return ticket_for_file(db, ctx, job_id, name, parser.name, blob.hash, uploaded=True)
+    return ticket_for_file(
+        db, ctx, job_id, name, parser.name, blob.hash, uploaded=True, automatic=automatic
+    )
 
 
 @router.get("/{job_id}")
@@ -181,7 +199,9 @@ def confirm(job_id: uuid.UUID, ctx: Editor, db: Database):
 @router.post("/{job_id}/retry", status_code=202)
 def retry(job_id: uuid.UUID, ctx: Editor, db: Database):
     row = owned(db, ctx, job_id, lock=True)
-    if row.phase == "parse_failed":
+    if row.phase == "auto_failed":
+        row.phase, row.completed, row.total, row.error = "auto_queued", 0, 0, None
+    elif row.phase == "parse_failed":
         row.phase, row.completed, row.total, row.error = "queued", 0, 0, None
     elif row.phase == "save_failed":
         row.phase, row.completed, row.total, row.error = "saving", 0, row.chapter_count, None
@@ -190,6 +210,24 @@ def retry(job_id: uuid.UUID, ctx: Editor, db: Database):
 
 @router.delete("/{job_id}", status_code=204)
 def cancel(job_id: uuid.UUID, ctx: Editor, db: Database):
+    # Cancellation can beat a multipart request to the server. Fence its id so
+    # that a late upload receipt cannot enqueue a canceled book.
+    db.execute(
+        select(func.pg_advisory_xact_lock(int.from_bytes(job_id.bytes[:8], "big", signed=True)))
+    )
+    if db.get(NovelImport, job_id) is None:
+        db.add(
+            NovelImport(
+                id=job_id,
+                project_id=ctx.project.id,
+                user_id=ctx.user.id,
+                filename="",
+                source_format="",
+                source_hash=None,
+                phase="canceled",
+            )
+        )
+        return
     row = owned(db, ctx, job_id, lock=True)
     if row.phase == "saving" or row.phase in FINISHED:
         raise Conflict("导入已经确认，可返回书库查看结果")

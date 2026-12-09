@@ -91,8 +91,9 @@ def import_novel(db: Session, ctx: ProjectContext, filename: str, mime: str, dat
     )
     db.add(novel)
     db.flush()
-    for ch in doc.chapters:
-        db.add(Chapter(novel_id=novel.id, ordinal=ch.ordinal, title=ch.title, content=ch.content))
+    from app.modules.narrative.book_publication import write_chapters
+
+    write_chapters(db, novel.id, ((str(ch.ordinal), ch.title, ch.content) for ch in doc.chapters), lambda _: None)
     audit.record(
         db,
         action="novel.import",
@@ -220,6 +221,34 @@ def chapter_directory(db: Session, novel_id: uuid.UUID):
         .where(Chapter.novel_id == novel_id)
         .order_by(Chapter.ordinal)
     ).mappings().all()
+
+
+def directory_page(db, novel_id, limit, page, search, focus_id, strict):
+    scoped = select(Chapter.id, Chapter.ordinal, Chapter.title).where(Chapter.novel_id == novel_id)
+    total = db.scalar(select(func.count()).select_from(scoped.subquery()))
+    ordered = scoped.order_by(Chapter.ordinal, Chapter.id)
+    focus = db.execute(scoped.where(Chapter.id == focus_id)).first() if focus_id else None
+    if not focus and not (strict and focus_id):
+        focus = db.execute(ordered.limit(1)).first()
+    previous = following = None
+    if focus:
+        previous = db.scalar(select(Chapter.id).where(Chapter.novel_id == novel_id, Chapter.ordinal < focus.ordinal)
+                             .order_by(Chapter.ordinal.desc()).limit(1))
+        following = db.scalar(select(Chapter.id).where(Chapter.novel_id == novel_id, Chapter.ordinal > focus.ordinal)
+                              .order_by(Chapter.ordinal).limit(1))
+    matched = total
+    if search:
+        pred = Chapter.title.icontains(search, autoescape=True)
+        if search.isascii() and search.isdecimal() and len(search) <= 9:
+            pred = or_(pred, Chapter.ordinal == int(search))
+        ordered = ordered.where(pred)
+        matched = db.scalar(select(func.count()).select_from(scoped.where(pred).subquery()))
+    if page is None:
+        page = 0 if search or not focus else (focus.ordinal - 1) // limit
+    page = max(0, min(page, (matched - 1) // limit))
+    rows = db.execute(ordered.limit(limit).offset(page * limit)).mappings().all()
+    return dict(chapters=rows, total=total, matched=matched, page=page,
+                focus_id=focus.id if focus else None, previous_id=previous, next_id=following)
 
 
 def chapters_of(db: Session, novel_id: uuid.UUID) -> list[Chapter]:

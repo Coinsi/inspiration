@@ -35,8 +35,24 @@ class ChapterSummaryOut(BaseModel):
     title: str | None
 
 
+class ImportReadingPosition(BaseModel):
+    key: str = Field(pattern=r"^[1-9][0-9]{0,8}(?:\.[1-9][0-9]{0,8})?$")
+    ordinal: int = Field(ge=1, le=100_000_000)
+    title: str = Field(default="", max_length=255)
+    excerpt: str = Field(default="", max_length=128)
+
+
 class NovelDirectoryOut(NovelOut):
     chapters: list[ChapterSummaryOut] = Field(default_factory=list)
+
+
+class NovelDirectoryPage(NovelDirectoryOut):
+    total: int
+    matched: int
+    page: int
+    focus_id: uuid.UUID | None
+    previous_id: uuid.UUID | None
+    next_id: uuid.UUID | None
 
 
 class NovelDetailOut(NovelOut):

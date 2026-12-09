@@ -46,14 +46,17 @@ try {
       const errors = [],
         uploads = [],
         phases = new Map();
-      let confirmBytes;
+      let confirmCount = 0;
       const t = performance.now();
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("request", (r) => {
-        if (r.method() === "POST" && /\/novel-imports\/.+\/file$/.test(r.url()))
+        if (
+          r.method() === "POST" &&
+          /\/novel-imports\/.+\/file(?:\?|$)/.test(r.url())
+        )
           uploads.push(r.url());
         if (r.method() === "POST" && r.url().endsWith("/confirm"))
-          confirmBytes = r.postDataBuffer()?.length || 0;
+          confirmCount++;
         if (r.url().endsWith("/novels/import"))
           errors.push("legacy full upload used for confirmation");
       });
@@ -74,43 +77,41 @@ try {
       });
       await page.goto(url);
       const btn = (name) => page.getByRole("button", { name, exact: true });
+      const input = page.locator('input[type="file"][accept*=".epub"]');
       const received =
         width === 1440
           ? page.waitForResponse(
               (r) =>
                 r.request().method() === "POST" &&
-                /\/novel-imports\/.+\/file$/.test(r.url()),
+                /\/novel-imports\/.+\/file(?:\?|$)/.test(r.url()),
             )
           : null;
       await page
-        .locator('input[type="file"][accept*=".epub"]')
-        .setInputFiles(book);
-      if (width === 1440) {
+        .getByRole("button", { name: "导入小说", exact: true })
+        .waitFor();
+      await context.setOffline(true);
+      await input.setInputFiles(book);
+      await page
+        .getByRole("dialog")
+        .locator(".story-prose")
+        .filter({ hasText: /\S/ })
+        .waitFor();
+      await page.getByText("当前离线，联网后自动同步。").waitFor();
+      assert.equal(uploads.length, 0);
+      await context.setOffline(false);
+      if (received) {
         assert.equal((await received).status(), 202);
-        // Close and refresh after the upload. The original File is no longer available to the page.
-        if (await btn("收起").isVisible()) await btn("收起").click();
         await page.reload();
-        await btn("查看导入进度").click();
         await page
-          .getByText("识别到 " + count + " 章", { exact: true })
-          .waitFor();
-        assert.equal(
-          await page.getByRole("dialog").locator("ol li").count(),
-          40,
-        );
-        const confirm = page.waitForResponse(
-          (r) =>
-            r.request().method() === "POST" && r.url().endsWith("/confirm"),
-        );
-        await btn("确认导入").click();
-        assert.equal((await confirm).status(), 202);
-        await page.waitForURL((u) => u.searchParams.has("novel"));
-        imported = new URL(page.url()).searchParams.get("novel");
-        assert.equal(confirmBytes, 0);
-      } else {
-        await btn("打开小说").click();
-        await page.waitForURL((u) => u.searchParams.get("novel") === imported);
+          .getByRole("button", { name: /查看导入进度|查看已导入小说/ })
+          .click();
       }
+      await btn("打开小说").click();
+      await page.waitForURL((u) => u.searchParams.has("novel"));
+      const current = new URL(page.url()).searchParams.get("novel");
+      if (imported) assert.equal(current, imported);
+      else imported = current;
+      assert.equal(confirmCount, 0);
       const directory = await context.request.get(
         base +
           "/api/v1/projects/" +

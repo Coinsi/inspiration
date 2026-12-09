@@ -1,8 +1,12 @@
 """Read book text in document order. Embedded images and external links are never opened."""
 
 import io
+import multiprocessing
 import posixpath
 import re
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from urllib.parse import unquote
 from zipfile import BadZipFile, ZipFile
 
@@ -46,6 +50,12 @@ def _chapters(rows):
     return chapters
 
 
+def _check_archive(book):
+    entries = book.infolist()
+    if len(entries) > 20000 or sum(i.file_size for i in entries) > MAX_BOOK:
+        raise CapabilityUnsupported("解压后的书籍过大，请分卷导入")
+
+
 class ZippedBook(NovelParser):
     def parse(self, file):
         return self.parse_with_progress(file, None)
@@ -53,11 +63,7 @@ class ZippedBook(NovelParser):
     def parse_with_progress(self, file, progress):
         try:
             with ZipFile(file) as book:
-                if (
-                    sum(i.file_size for i in book.infolist()) > MAX_BOOK
-                    or len(book.infolist()) > 20000
-                ):
-                    raise CapabilityUnsupported("解压后的书籍过大，请分卷导入")
+                _check_archive(book)
                 doc = self.document(book, progress)
                 if not any(c.content.strip() for c in doc.chapters):
                     raise CapabilityUnsupported("文件没有可读取的正文，请导出文字版")
@@ -144,33 +150,103 @@ class EpubBook(ZippedBook):
         return filename.lower().endswith(".epub") or mime == "application/epub+zip"
 
     def document(self, book, progress):
-        container = _xml(book, "META-INF/container.xml")
-        package = container.find(".//{*}rootfile")
-        if package is None:
-            raise ValueError("Missing EPUB package")
-        path = package.attrib["full-path"]
-        opf = _xml(book, path)
-        entries = {i.attrib["id"]: i for i in opf.findall("./{*}manifest/{*}item")}
-        title = opf.findtext("./{*}metadata/{*}title") or ""
+        title, paths = _epub_spine(book)
         chapters = []
-        spine = opf.findall("./{*}spine/{*}itemref")
-        for index, item in enumerate(spine):
+        for index, path in enumerate(paths):
             if progress:
-                progress(index, len(spine))
-            entry = entries[item.attrib["idref"]].attrib
-            if item.get("linear") == "no" or "nav" in entry.get("properties", "").split():
-                continue
-            if entry.get("media-type") not in ("application/xhtml+xml", "text/html"):
-                continue
-            href = unquote(entry["href"].split("#", 1)[0])
-            root = _xml(book, posixpath.normpath(posixpath.join(posixpath.dirname(path), href)))
-            body = root.find(".//{*}body")
-            if body is None:
-                continue
-            for chapter in _chapters(_epub_paragraphs(body)):
+                progress(index, len(paths))
+            for chapter in _read_section(book, path):
                 chapter.ordinal = len(chapters) + 1
                 chapters.append(chapter)
         return NovelDocument(title=title, chapters=chapters)
+
+
+def _epub_spine(book):
+    container = _xml(book, "META-INF/container.xml")
+    package = container.find(".//{*}rootfile")
+    if package is None:
+        raise ValueError("Missing EPUB package")
+    path = package.attrib["full-path"]
+    opf = _xml(book, path)
+    entries = {i.attrib["id"]: i for i in opf.findall("./{*}manifest/{*}item")}
+    paths, size = [], 0
+    for item in opf.findall("./{*}spine/{*}itemref"):
+        entry = entries[item.attrib["idref"]].attrib
+        if item.get("linear") == "no" or "nav" in entry.get("properties", "").split():
+            continue
+        if entry.get("media-type") not in ("application/xhtml+xml", "text/html"):
+            continue
+        href = unquote(entry["href"].split("#", 1)[0])
+        member = posixpath.normpath(posixpath.join(posixpath.dirname(path), href))
+        size += book.getinfo(member).file_size
+        if size > MAX_BOOK or len(paths) >= 20000:
+            raise CapabilityUnsupported("解压后的书籍过大，请分卷导入")
+        paths.append(member)
+    return opf.findtext("./{*}metadata/{*}title") or "", paths
+
+
+def _read_section(book, path):
+    body = _xml(book, path).find(".//{*}body")
+    return _chapters(_epub_paragraphs(body)) if body is not None else []
+
+
+def _read_epub_group(sections):
+    result = []
+    for section, data in sections:
+        body = XML.fromstring(data).find(".//{*}body")
+        if body is not None:
+            for part, ch in enumerate(_chapters(_epub_paragraphs(body)), 1):
+                result.append((f"{section}.{part}", ch.title, ch.content))
+    return result
+
+
+def _section_groups(book, paths):
+    group, size = [], 0
+    for section, member in enumerate(paths, 1):
+        entry = book.getinfo(member)
+        if entry.file_size > MAX_XML or entry.flag_bits & 1:
+            raise CapabilityUnsupported("文件过大或已加密，请导出未加密的文本版本")
+        if group and (size + entry.file_size > 1024**2 or len(group) >= 64):
+            yield group
+            group, size = [], 0
+        group.append((section, book.read(entry)))
+        size += entry.file_size
+    if group:
+        yield group
+
+
+def _epub_rows(book, paths):
+    if len(paths) < 256:
+        for section, path in enumerate(paths, 1):
+            for part, chapter in enumerate(_read_section(book, path), 1):
+                yield f"{section}.{part}", chapter.title, chapter.content
+        return
+    # Keep at most two independent XHTML batches in flight and emit in spine order.
+    with ProcessPoolExecutor(
+        max_workers=2, mp_context=multiprocessing.get_context("spawn")
+    ) as pool:
+        pending = deque()
+        for batch in _section_groups(book, paths):
+            pending.append(pool.submit(_read_epub_group, batch))
+            if len(pending) == 2:
+                yield from pending.popleft().result()
+        for future in pending:
+            yield from future.result()
+
+
+@contextmanager
+def epub_rows(file):
+    try:
+        with ZipFile(file) as book:
+            _check_archive(book)
+            title, paths = _epub_spine(book)
+            rows = _epub_rows(book, paths)
+            try:
+                yield title, rows
+            finally:
+                rows.close()
+    except (BadZipFile, KeyError, XML.ParseError, DefusedXmlException, NotImplementedError) as exc:
+        raise CapabilityUnsupported("书籍文件损坏、加密或格式不受支持，请重新导出") from exc
 
 
 @parser_registry.register("pdf")

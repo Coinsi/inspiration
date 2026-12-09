@@ -16,7 +16,7 @@ from app.core.permissions import require
 from app.models.identity import Membership, Project, User
 from app.models.narrative import Chapter, Novel, NovelImport, NovelImportChapter
 from app.models.storage import Blob
-from app.modules.narrative import book_imports, service
+from app.modules.narrative import book_imports, book_publication, service
 from app.platform import coding
 from app.storage import cas
 
@@ -42,7 +42,12 @@ def context(db, row):
 
 
 def locked(db, job_id, phases):
-    row = db.scalar(select(NovelImport).where(NovelImport.id == job_id).with_for_update())
+    row = db.scalar(
+        select(NovelImport)
+        .where(NovelImport.id == job_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if not row or row.phase not in phases:
         raise Interrupted()
     return row
@@ -166,9 +171,78 @@ def publish(job_id, sessions, stopped):
         db.commit()
 
 
+def import_direct(job_id, sessions, stopped):
+    with sessions() as db:
+        row = locked(db, job_id, book_imports.AUTOMATIC)
+        context(db, row)
+        blob = db.get(Blob, row.source_hash)
+        db.expunge(blob)
+        fmt, filename = row.source_format, row.filename
+        row.phase, row.completed, row.total = "auto_writing", 0, 0
+        db.commit()
+
+    last_report = time.monotonic()
+
+    def progress(count):
+        nonlocal last_report
+        if stopped():
+            raise Interrupted()
+        now = time.monotonic()
+        if now - last_report >= 0.5:
+            with sessions() as update:
+                status = locked(update, job_id, ("auto_writing",))
+                status.completed = count
+                update.commit()
+            last_report = now
+
+    with cas.local_file(blob) as path, path.open("rb") as file, sessions() as db:
+        row = db.get(NovelImport, job_id)
+        ctx = context(db, row)
+        # Same serialization point as legacy publication. NO KEY UPDATE permits
+        # unrelated foreign-key inserts into this project while the copy runs.
+        db.execute(
+            select(Project.id).where(Project.id == row.project_id).with_for_update(key_share=True)
+        )
+        existing = service.existing_novel(db, row.project_id, row.source_hash, fmt)
+        if existing:
+            status = locked(db, job_id, ("auto_writing",))
+            book_imports.set_existing(db, status, existing)
+        else:
+            with book_publication.read_book(fmt, filename, file) as (title, rows):
+                novel = Novel(
+                    project_id=ctx.project.id,
+                    code=coding.next_code(db, ctx.project, "novel"),
+                    title=title,
+                    source_format=fmt,
+                    original_blob_hash=row.source_hash,
+                    created_by=ctx.user.id,
+                )
+                db.add(novel)
+                db.flush()
+                count = book_publication.write_chapters(db, novel.id, rows, progress)
+            if stopped():
+                raise Interrupted()
+            # A concurrent cancel or a revoked membership must roll back the entire book.
+            db.expire_all()
+            status = locked(db, job_id, ("auto_writing",))
+            context(db, status)
+            status.novel_id, status.phase, status.title = novel.id, "done", title
+            status.completed = status.total = status.chapter_count = count
+            audit.record(
+                db,
+                action="novel.import",
+                user_id=ctx.user.id,
+                project_id=ctx.project.id,
+                target_type="novel",
+                target_id=novel.id,
+                detail={"chapters": count},
+            )
+        db.commit()
+
+
 def run_once(sessions=None, stopped=lambda: False):
     sessions = sessions or SessionLocal
-    active = (*book_imports.PARSING, "saving")
+    active = (*book_imports.PARSING, *book_imports.AUTOMATIC, "saving")
     with sessions() as db:
         candidates = db.scalars(
             select(NovelImport.id)
@@ -186,7 +260,9 @@ def run_once(sessions=None, stopped=lambda: False):
             if phase not in active:
                 continue
             try:
-                if phase == "saving":
+                if phase in book_imports.AUTOMATIC:
+                    import_direct(job_id, sessions, stopped)
+                elif phase == "saving":
                     publish(job_id, sessions, stopped)
                 else:
                     prepare(job_id, sessions, stopped)
@@ -197,7 +273,13 @@ def run_once(sessions=None, stopped=lambda: False):
                 with sessions() as db:
                     row = db.get(NovelImport, job_id, with_for_update=True)
                     if row and row.phase in active:
-                        row.phase = "save_failed" if phase == "saving" else "parse_failed"
+                        row.phase = (
+                            "auto_failed"
+                            if phase in book_imports.AUTOMATIC
+                            else "save_failed"
+                            if phase == "saving"
+                            else "parse_failed"
+                        )
                         row.error = (
                             exc.message
                             if isinstance(exc, AppError)
@@ -214,7 +296,14 @@ def expire(sessions):
             select(NovelImport.id)
             .where(
                 NovelImport.phase.in_(
-                    ("ready", "canceled", "parse_failed", "save_failed", *book_imports.FINISHED)
+                    (
+                        "ready",
+                        "canceled",
+                        "parse_failed",
+                        "save_failed",
+                        "auto_failed",
+                        *book_imports.FINISHED,
+                    )
                 ),
                 NovelImport.updated_at < datetime.now(UTC) - timedelta(days=2),
             )

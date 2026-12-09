@@ -203,5 +203,89 @@ def test_staging_migration_and_storage_guards(library_migration_schema):  # noqa
         {"schema": schema},
     )
     assert triggers == 2
+    command.upgrade(config, "0077_text_chapter_import")
+    guards = set(
+        conn.scalars(
+            text("""SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=:schema
+        AND c.relname IN ('chapter','novel_import','novel_import_chapter','novel')
+        AND t.tgname='guard_blob_reference'"""),
+            {"schema": schema},
+        )
+    )
+    assert guards == {"novel", "novel_import"}
     command.downgrade(config, "0075_script_model_provider")
     assert "novel_import" not in inspect(conn).get_table_names(schema=schema)
+
+
+def test_direct_import_atomic_copy_cancel_retry_and_positions(studio, monkeypatch):  # noqa: F811
+    client, sessions, ids = studio
+    root = "/api/v1/projects/" + ids["project"]
+    base = root + "/novel-imports/"
+    path = base + str(uuid.uuid4())
+    data = epub(203)
+
+    def upload(path):
+        r = client.post(
+            path + "/file?automatic=true", files={"file": ("书.epub", data, "application/epub+zip")}
+        )
+        r.raise_for_status()
+        return r.json()
+
+    assert client.delete(path).status_code == 204
+    assert upload(path)["phase"] == "canceled"
+    path = base + str(uuid.uuid4())
+    assert upload(path)["phase"] == "auto_queued"
+    write = worker.book_publication.write_chapters
+
+    def interrupted(db, novel_id, rows, progress):
+        write(db, novel_id, rows, progress)
+        assert client.get(root + "/novels").json() == []
+        raise OSError("write interrupted before commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker.book_publication, "write_chapters", interrupted)
+        assert worker.run_once(sessions)
+    assert client.get(path).json()["phase"] == "auto_failed"
+    assert client.get(root + "/novels").json() == []
+    assert client.post(path + "/retry").json()["phase"] == "auto_queued"
+    assert worker.run_once(sessions)
+    result = client.get(path).json()
+    assert result["phase"] == "done" and result["completed"] == 203
+    novel = root + "/novels/" + result["novel_id"]
+    page = client.get(novel + "/directory-page?limit=100&page=2").json()
+    assert page["total"] == 203 and [r["ordinal"] for r in page["chapters"]] == [201, 202, 203]
+    last = page["chapters"][-1]
+    assert (
+        client.post(novel + "/reading-position", json={"key": "203.1", "ordinal": 203}).json()[
+            "chapter_id"
+        ]
+        == last["id"]
+    )
+    assert client.get(root + "/chapters/" + last["id"]).json()["content"] == "渡口 203"
+    assert client.get(novel + "/directory-page", params={"q": "第203章"}).json()["matched"] == 1
+    assert upload(base + str(uuid.uuid4()))["novel_id"] == result["novel_id"]
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(NovelImportChapter)) == 0
+        assert db.scalar(select(func.count()).select_from(Chapter)) == 203
+
+
+def test_direct_cancel_while_copying_discards_all_chapters(studio, monkeypatch):  # noqa: F811
+    client, sessions, ids = studio
+    root = "/api/v1/projects/" + ids["project"]
+    path = root + "/novel-imports/" + str(uuid.uuid4())
+    client.post(
+        path + "/file?automatic=true",
+        files={"file": ("小书.txt", "第一章\n这是正文".encode(), "text/plain")},
+    ).raise_for_status()
+    write = worker.book_publication.write_chapters
+
+    def cancel(db, novel_id, rows, progress):
+        count = write(db, novel_id, rows, progress)
+        assert client.delete(path).status_code == 204
+        return count
+
+    monkeypatch.setattr(worker.book_publication, "write_chapters", cancel)
+    assert worker.run_once(sessions)
+    assert client.get(path).json()["phase"] == "canceled"
+    assert client.get(root + "/novels").json() == []

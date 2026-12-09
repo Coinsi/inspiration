@@ -23,7 +23,7 @@ try {
     const api = "**/api/v1/projects/" + projectId;
     await context.route(api + "/providers", r => r.fulfill({ json: models }));
     await context.route(api + "/novels", r => r.fulfill({ json: [novel] }));
-    await context.route(api + "/novels/test-novel/directory", r => r.fulfill({ json: { ...novel, chapters: [chapter] } }));
+    await context.route(api + "/novels/test-novel/directory-page?**", r => r.fulfill({ json: { ...novel, chapters: [chapter], total: 1, matched: 1, page: 0, focus_id: chapter.id, previous_id: null, next_id: null } }));
     await context.route(api + "/chapters/chapter-1", r => r.fulfill({ json: chapter }));
     await context.route(api + "/chapters/chapter-1/script-task", r => r.fulfill({ body: "null", contentType: "application/json" }));
     const submissions = [];

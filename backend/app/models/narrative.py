@@ -60,7 +60,7 @@ class NovelImport(Base, TimestampMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"))
     filename: Mapped[str] = mapped_column(String(255))
     source_format: Mapped[str] = mapped_column(String(32))
-    source_hash: Mapped[str] = mapped_column(ForeignKey("blob.hash"))
+    source_hash: Mapped[str | None] = mapped_column(ForeignKey("blob.hash"))
     phase: Mapped[str] = mapped_column(String(24))
     title: Mapped[str | None] = mapped_column(String(255))
     completed: Mapped[int] = mapped_column(Integer, default=0)

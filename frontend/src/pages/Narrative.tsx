@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -113,10 +113,11 @@ function NarrativeWorkspace() {
 
   const [params, setParams] = useSearchParams();
   const novelId = params.get("novel");
-  const setNovelId = (id: string | null) => {
+  const setNovelId = (id: string | null, chapter?: string) => {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      next.delete("chapter");
+      if (chapter) next.set("chapter", chapter);
+      else next.delete("chapter");
       if (id) next.set("novel", id);
       else next.delete("novel");
       return next;
@@ -137,7 +138,8 @@ function NarrativeWorkspace() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [chapterQuery, setChapterQuery] = useState("");
-  const [chapterPage, setChapterPage] = useState(0);
+  const [chapterPage, setChapterPage] = useState<number | null>(null);
+  const search = useDeferredValue(chapterQuery.trim().slice(0, 255));
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [textSize, setTextSize] = usePersistentState<number>(
     "nar.reader.textSize",
@@ -166,26 +168,31 @@ function NarrativeWorkspace() {
     queryFn: () => api.get<Novel[]>(`${base}/novels/trash`),
     enabled: showTrash,
   });
+  const requestedChapter = params.get("chapter");
+  const focus = requestedChapter || bookmarkedChapter;
+  type DirectoryPage = NovelDirectory & {
+    total: number; matched: number; page: number; focus_id: string | null; previous_id: string | null; next_id: string | null;
+  };
   const {
     data: detail,
     isFetching: detailLoading,
     error: detailError,
     refetch: reloadDetail,
-  } = useQuery({
-    queryKey: ["novel-directory", projectId, novelId],
+  } = useQuery<DirectoryPage>({
+    queryKey: ["novel-directory", projectId, novelId, focus, !!requestedChapter, chapterPage, search],
     staleTime: 30_000,
-    queryFn: () => api.get<NovelDirectory>(`${base}/novels/${novelId}/directory`),
+    placeholderData: (prior, query) => query?.queryKey[2] === novelId && query?.queryKey[3] === focus ? prior : undefined,
+    queryFn: ({signal}) => {
+      const p = new URLSearchParams({limit: String(CHAPTER_PAGE_SIZE)});
+      if (focus) p.set("focus", focus);
+      if (requestedChapter) p.set("strict", "true");
+      if (chapterPage !== null) p.set("page", String(chapterPage));
+      if (search) p.set("q", search);
+      return api.get<DirectoryPage>(`${base}/novels/${novelId}/directory-page?${p}`, {signal});
+    },
     enabled: !!novelId,
   });
-  const requestedChapter = params.get("chapter");
-  const chapters = detail?.id === novelId && !detailError ? detail.chapters : undefined;
-  const chapterIndex = useMemo(() => {
-    if (!chapters?.length) return -1;
-    if (requestedChapter) return chapters.findIndex((item) => item.id === requestedChapter);
-    const bookmarked = chapters.findIndex((item) => item.id === bookmarkedChapter);
-    return bookmarked === -1 ? 0 : bookmarked;
-  }, [chapters, requestedChapter, bookmarkedChapter]);
-  const chapterId = chapters?.[chapterIndex]?.id ?? null;
+  const chapterId = detail?.focus_id ?? null;
   const chapterQueryResult = useQuery({
     queryKey: ["chapter-content", projectId, chapterId],
     queryFn: () => api.get<Chapter>(`${base}/chapters/${chapterId}`),
@@ -217,18 +224,11 @@ function NarrativeWorkspace() {
   const openChapterScript = (id: string) => {
     if (projectId && novelId && chapter) navigate(scriptFromChapterPath(projectId, id, novelId, chapter));
   };
-  const filteredChapters = useMemo(() => {
-    const query = chapterQuery.trim().toLowerCase();
-    if (!query) return chapters ?? [];
-    return chapters?.filter(ch => (ch.title ?? "").toLowerCase().includes(query) || String(ch.ordinal) === query) ?? [];
-  }, [chapters, chapterQuery]);
-  const pageCount = Math.ceil(filteredChapters.length / CHAPTER_PAGE_SIZE);
-  const pageIndex = Math.max(0, Math.min(chapterPage, pageCount - 1));
-  const visibleChapters = filteredChapters.slice(pageIndex * CHAPTER_PAGE_SIZE, (pageIndex + 1) * CHAPTER_PAGE_SIZE);
-  useEffect(() => {
-    setChapterPage(chapterQuery.trim() ? 0 : Math.max(0, Math.floor(chapterIndex / CHAPTER_PAGE_SIZE)));
-  }, [chapterIndex, chapterQuery, novelId]);
+  const visibleChapters = detail?.chapters ?? [];
+  const pageCount = Math.ceil((detail?.matched ?? 0) / CHAPTER_PAGE_SIZE);
+  const pageIndex = detail?.page ?? 0;
   const selectChapter = (id: string) => {
+    setChapterPage(null);
     if (requestedChapter !== id) setParams(previous => {
       const next = new URLSearchParams(previous);
       next.set("chapter", id);
@@ -252,6 +252,7 @@ function NarrativeWorkspace() {
 
   useEffect(() => {
     setChapterQuery("");
+    setChapterPage(null);
     setDirectoryOpen(false);
     setSuggestions(null);
   }, [novelId]);
@@ -461,8 +462,11 @@ function NarrativeWorkspace() {
           {!novelId && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>新建小说</Button>}
           {!novelId && projectId && userId && (
             <NovelImportDialog key={projectId + userId} projectId={projectId} userId={userId} trigger={importTrigger}
-              onImported={(id, existing) => {
-                setNovelId(id);
+              onImported={(id, existing, chapter, scroll) => {
+                if (chapter && scroll !== undefined) {
+                  try { sessionStorage.setItem(`workspace.scroll.reader.${userId}.${projectId}.${id}.${chapter}`, String(scroll)); } catch { /* optional */ }
+                }
+                setNovelId(id, chapter);
                 setShowTrash(false);
                 setSuggestions(null);
                 if (!existing) toast.push(tr("nar.novelImported"), "success");
@@ -736,7 +740,7 @@ function NarrativeWorkspace() {
                 bodyClassName="flex flex-col overflow-hidden p-0"
                 title={
                   detail
-                    ? `${tr("nar.chapters")} · ${detail.chapters.length}`
+                    ? `${tr("nar.chapters")} · ${detail.total}`
                     : tr("nar.chapters")
                 }
                 icon={ScrollText}
@@ -757,17 +761,17 @@ function NarrativeWorkspace() {
                         className="w-full"
                         label="搜索章节"
                         value={chapterQuery}
-                        onValueChange={(value) => setChapterQuery(value)}
+                        onValueChange={(value) => { setChapterQuery(value); setChapterPage(0); }}
                         placeholder={tr("nar.searchChapter")}
                       />
                     </div>
-                    <Button size="sm" variant="ghost" className="mx-2 justify-start" onClick={()=>{setNaming("chapter");setName(`第 ${detail.chapters.length+1} 章`);}}><Plus size={14}/>新建章节</Button>
+                    <Button size="sm" variant="ghost" className="mx-2 justify-start" onClick={()=>{setNaming("chapter");setName(`第 ${detail.total+1} 章`);}}><Plus size={14}/>新建章节</Button>
                     {pageCount > 1 && (
                       <div className="px-2 pb-1">
                         <StudioSelect aria-label="章节范围" value={String(pageIndex)} onValueChange={value => setChapterPage(Number(value))}>
                           {Array.from({length: pageCount}, (_, page) => {
-                            const first = filteredChapters[page * CHAPTER_PAGE_SIZE].ordinal;
-                            const last = filteredChapters[Math.min((page + 1) * CHAPTER_PAGE_SIZE, filteredChapters.length) - 1].ordinal;
+                            const first = page * CHAPTER_PAGE_SIZE + 1;
+                            const last = Math.min((page + 1) * CHAPTER_PAGE_SIZE, detail.matched);
                             return <option key={page} value={page}>第 {first}–{last} 章</option>;
                           })}
                         </StudioSelect>
@@ -908,7 +912,7 @@ function NarrativeWorkspace() {
                       }}
                     >
                       <span className="story-eyebrow">
-                        {chapterIndex + 1} / {detail?.chapters.length} 章 ·{" "}
+                        {chapter.ordinal} / {detail?.total} 章 ·{" "}
                         {chapter.content
                           .replace(/\s/g, "")
                           .length.toLocaleString()}{" "}
@@ -924,7 +928,7 @@ function NarrativeWorkspace() {
                   ) : (
                     <Empty
                       text={
-                        requestedChapter && chapters && chapterIndex === -1
+                        requestedChapter && detail && !chapterId
                           ? (lang === "zh" ? "这本小说里找不到该章，请从目录选择其他章节。" : "This chapter is unavailable. Choose another chapter from the contents.")
                           : tr("nar.selectChapter")
                       }
@@ -937,9 +941,9 @@ function NarrativeWorkspace() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={chapterIndex <= 0}
+                      disabled={!detail?.previous_id}
                       onClick={() => {
-                        selectChapter(detail!.chapters[chapterIndex - 1].id);
+                        if (detail?.previous_id) selectChapter(detail.previous_id);
                         chapterHeading.current?.focus({ preventScroll: true });
                       }}
                     >
@@ -947,16 +951,16 @@ function NarrativeWorkspace() {
                       上一章
                     </Button>
                     <span>
-                      {chapterIndex + 1} / {detail?.chapters.length}
+                      {chapter.ordinal} / {detail?.total}
                     </span>
                     <Button
                       variant="ghost"
                       size="sm"
                       disabled={
-                        chapterIndex >= (detail?.chapters.length ?? 0) - 1
+                        !detail?.next_id
                       }
                       onClick={() => {
-                        selectChapter(detail!.chapters[chapterIndex + 1].id);
+                        if (detail?.next_id) selectChapter(detail.next_id);
                         chapterHeading.current?.focus({ preventScroll: true });
                       }}
                     >
