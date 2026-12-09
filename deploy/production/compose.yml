@@ -89,7 +89,7 @@ services:
 
   worker:
     <<: *app
-    command: [celery, -A, app.tasks.celery_app.celery_app, worker, -l, info, --concurrency=1, --prefetch-multiplier=1, --max-tasks-per-child=20]
+    command: [celery, -A, app.tasks.celery_app.celery_app, worker, -l, info, "--concurrency=${GENERATION_WORKER_CONCURRENCY:-2}", --prefetch-multiplier=1, --max-tasks-per-child=20]
     mem_limit: 768m
     cpus: 1
     depends_on:

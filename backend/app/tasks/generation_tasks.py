@@ -7,12 +7,12 @@ from app.tasks.celery_app import celery_app
 
 
 @celery_app.task(name="generation.run_job")
-def run_generation_job(job_id: str) -> str:
+def run_generation_job(job_id: str, *, receipt_only: bool = False) -> str:
     from app.modules.generation import service
 
     db = SessionLocal()
     try:
-        service.run_job(db, uuid.UUID(job_id))
+        service.run_job(db, uuid.UUID(job_id), receipt_only=receipt_only)
         db.commit()
         return "ok"
     except Exception:

@@ -6,6 +6,7 @@ export type ReferenceCapabilities = {
   max_reference_videos?: number;
   reference_unavailable_reason?: string | null;
   exclusive_frame_references?: boolean;
+  standalone_last_frame?: boolean;
 };
 
 type ReferenceItem = { role: string; kind?: "image" | "video" | "audio" };
@@ -46,7 +47,7 @@ export function referenceProblem(
   if (caps.exclusive_frame_references && images.some(item => item.role !== "reference")) {
     if (references.some(item => item.role === "reference"))
       return "普通参考素材和首尾帧需要分开使用，请选择一种参考方式。";
-    if (!images.some(item => item.role === "first_frame"))
+    if (!caps.standalone_last_frame && !images.some(item => item.role === "first_frame"))
       return "请为尾帧搭配一张首帧。";
   }
   if (images.some(r => r.role === "reference") && !caps.features.some(feature => feature === "reference" || feature === "img2img"))

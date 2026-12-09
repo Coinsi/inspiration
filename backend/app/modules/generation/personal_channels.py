@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 
+from app.core import audit
 from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.models.identity import User
@@ -53,6 +54,7 @@ def public_model(row, key):
 
 @router.get("")
 def catalog(user=USER, db=DB):
+    defaults = channels.template_endpoints(db)
     rows = db.scalars(
         select(PersonalModelService)
         .where(PersonalModelService.user_id == user.id, PersonalModelService.enabled.is_(True))
@@ -65,6 +67,7 @@ def catalog(user=USER, db=DB):
                 "name": row.name,
                 "endpoint": row.endpoint,
                 "provider_template_id": template_id(row),
+                "default_endpoint": defaults.get(template_id(row), ""),
                 "known_outputs": minimax_models.MODEL_OUTPUTS
                 if template_id(row) == "minimax"
                 else {},
@@ -78,7 +81,7 @@ def catalog(user=USER, db=DB):
         ],
         "protocols": channels.PROTOCOLS,
         "legacy_count": 0,
-        "suggestions": {p["id"]: p["models"] for p in presets.catalog()},
+        "suggestions": presets.suggestions(),
     }
 
 
@@ -91,7 +94,7 @@ def validate_connection(db, data, stored=None, *, resolve=False):
     if not data.endpoint:
         raise CapabilityUnsupported("请填写服务地址")
     if not data.enabled or data.clear_token:
-        raise CapabilityUnsupported("如需移除个人密钥，请删除连接")
+        raise CapabilityUnsupported("如需清除密钥，请在连接配置中选择清除密钥")
     if not data.token and not (stored and stored.credentials_encrypted):
         raise CapabilityUnsupported("首次连接需要填写自己的密钥")
     channels.require_matching_credential_origin(stored, data)
@@ -246,6 +249,30 @@ def add_model(channel_id: uuid.UUID, data: channels.ModelIn, user=USER, db=DB):
 def update_model(channel_id: uuid.UUID, key: str, data: channels.ModelIn, user=USER, db=DB):
     row = active_service(db, user.id, channel_id, lock=True)
     return write_model(db, row, key, data, editing=True)
+
+
+@router.post("/{channel_id}/reset")
+def reset(channel_id: uuid.UUID, data: channels.ResetConnectionIn, user=USER, db=DB):
+    row = active_service(db, user.id, channel_id, lock=True)
+    if row.revision != data.revision:
+        raise Conflict("个人连接已更新，请刷新后重试")
+    personal.require_idle(db, row)
+    if data.remove_model_ids is not None:
+        if data.remove_model_ids != set(row.models):
+            raise Conflict("模型列表已更新，请刷新后重新确认")
+        row.models = {}
+    channels.reset_fields(db, row, template_id(row), data, empty_secret=b"")
+    row.verification = {}
+    audit.record(
+        db,
+        action="personal_model_service.reset",
+        user_id=user.id,
+        target_type="personal_model_service",
+        target_id=row.id,
+        detail={"target": data.target, "removed_models": len(data.remove_model_ids or ())},
+    )
+    db.flush()
+    return {"endpoint": row.endpoint, "has_token": bool(row.credentials_encrypted)}
 
 
 @router.delete("/{channel_id}", status_code=204)

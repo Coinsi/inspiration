@@ -260,3 +260,12 @@ test('historical image previews use media labels without exposing filenames or c
     assert.equal(reused[0],unnamed,'display names must not replace the original reference object');
   } finally { await act(async()=>tree.unmount()); }
 });
+
+test('HappyWan can use a single last frame while keeping frames and reference images separate', () => {
+  const caps = {features: ['reference', 'first_frame', 'last_frame'], max_reference_images: 16,
+    exclusive_frame_references: true, standalone_last_frame: true};
+  const last = {kind: 'image', role: 'last_frame'};
+  assert.equal(referenceProblem(caps, [last]), '');
+  assert.match(referenceProblem(caps, [last, {kind: 'image', role: 'reference'}]), /分开/);
+  assert.match(referenceProblem({...caps, standalone_last_frame: false}, [last]), /首帧/);
+});

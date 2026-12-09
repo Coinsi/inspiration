@@ -21,6 +21,7 @@ class Capabilities(BaseModel):
     max_reference_images: int = 0
     max_reference_videos: int = 0
     exclusive_frame_references: bool = False
+    standalone_last_frame: bool = False
     aspect_ratio_from_image: bool = False
     aspect_ratio_from_first_frame: bool = False
     reference_unavailable_reason: str | None = None
@@ -46,6 +47,8 @@ class ReferenceImage(BaseModel):
     kind: Literal["image", "video"] = "image"
     mime: str | None = None
     role: str = "ref"
+    duration_ms: int | None = None
+    size_bytes: int | None = None
     # 图片在提交前物化为 data URI；视频只校验 MIME，供应商使用签名链接流式读取。
     data_url: str | None = None
 
@@ -59,7 +62,9 @@ def reference_error(refs: list[ReferenceImage], caps: Capabilities) -> str:
         frames = [r.role for r in refs if r.role in ("first_frame", "last_frame")]
         if frames and len(frames) != len(refs):
             return "首尾帧与普通参考素材是两种生成方式，请选择其中一种"
-        if frames and (frames.count("first_frame") != 1 or frames.count("last_frame") > 1):
+        if frames.count("first_frame") > 1 or frames.count("last_frame") > 1:
+            return "首帧和尾帧各只能添加一张图片"
+        if frames and "first_frame" not in frames and not caps.standalone_last_frame:
             return "请添加一张首帧图片，可再加一张尾帧图片"
     if images and len(images) > caps.max_reference_images:
         return (caps.reference_unavailable_reason

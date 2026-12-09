@@ -65,6 +65,7 @@ export type SuggestedModel = Pick<Model, "name" | "model" | "protocol" | "modali
   Partial<Pick<Model, "parameters" | "max_reference_images" | "max_reference_videos" | "max_video_seconds">> &
   { lifecycle_note?: string };
 export type Channel = {
+  default_endpoint?: string;
   provider_template_id?: string | null;
   known_outputs?: Record<string, string>;
   preset_id?: string;

@@ -135,6 +135,15 @@ def create_router(prefix, manage):
     ):
         return save_model(db, ctx, channel_id, data, model_id)
 
+    @router.post("/{channel_id}/reset")
+    def reset(
+        channel_id: uuid.UUID,
+        data: channels.ResetConnectionIn,
+        ctx: Annotated[ProjectContext, Depends(MANAGE)],
+        db: Annotated[Session, Depends(get_db, scope="function")],
+    ):
+        return channels.reset_channel(db, ctx, channel_id, data)
+
     @router.delete("/{channel_id}", status_code=204)
     def remove(
         channel_id: uuid.UUID,

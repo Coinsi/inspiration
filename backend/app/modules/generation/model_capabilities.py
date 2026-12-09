@@ -5,6 +5,7 @@ from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 
+from app.adapters.generation import video_specs
 from app.adapters.generation.ark_models import ARK_MULTIMODAL, official_video_model
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
@@ -81,6 +82,10 @@ def route_limits(protocol, model, modality):
         return 16, 0, "understanding"
     if protocol == "ark_video" and (limits := ARK_MULTIMODAL.get(model)):
         return min(GENERATION_REFERENCE_LIMIT, limits.images), limits.videos, "multimodal"
+    if protocol == "happywan_video":
+        return GENERATION_REFERENCE_LIMIT, 10, "multimodal"
+    if protocol == "muse_video":
+        return 10, 0, "reference"
     if protocol == "video_v1":
         return 14, 10, "reference"
     from app.adapters.generation.provider_media import ViduVideo
@@ -160,11 +165,17 @@ def official_template(channel):
     from app.modules.generation.provider_templates import BUILTINS
 
     endpoint = (channel.endpoint or "").rstrip("/")
+    if not endpoint:
+        return None
+    template = getattr(channel, "provider_template_id", None) or getattr(channel, "preset_id", None)
+    if provider := video_specs.endpoint_provider(endpoint):
+        if provider == "happywan" and template == "bailian-media":
+            return template
+        return provider
     if endpoint in minimax_models.OFFICIAL_ENDPOINTS:
         return "minimax"
     if endpoint == "https://api.vidu.com/ent/v2":
         return "vidu"
-    template = getattr(channel, "provider_template_id", None) or getattr(channel, "preset_id", None)
     if template in BUILTINS and endpoint == BUILTINS[template]["endpoint"].rstrip("/"):
         return template
     return next(
@@ -175,6 +186,8 @@ def official_template(channel):
 def documented_facts(template, model):
     from app.modules.generation.presets import PRESETS
 
+    if facts := video_specs.documented(template, model):
+        return facts
     if template in ("ark", "byteplus") and (limits := ARK_MULTIMODAL.get(model)):
         return {
             "inputs": ["text", "image", "video", "audio"],
@@ -353,7 +366,7 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
         )
     result["image_use"] = image_use
     result["combined_limit"] = GENERATION_REFERENCE_LIMIT
-    if result["limit_videos"] and protocol in ("ark_video", "video_v1"):
+    if result["limit_videos"] and protocol in ("ark_video", "video_v1", "happywan_video"):
         from app.modules.media.generation_reference import public_base
 
         if not public_base():
@@ -378,6 +391,19 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
                 max_output_seconds=ark.seconds,
                 inherits_output_parameters=True,
                 aspect_ratio_from_first_frame=ark.ratio_from_first_frame,
+            )
+        elif template in ("hunyuan", "happywan") and protocol == template + "_video" and docs:
+            result.update(inherits_output_parameters=True, aspect_ratio_from_first_frame=True)
+            result["usage_note"] = (
+                "图片决定画面比例，仅支持一张 JPEG 或 PNG 首帧。"
+                if template == "hunyuan"
+                else "首尾帧与普通参考分开使用。可单用尾帧。参考视频总长最多 45 秒。"
+            )
+        elif protocol == "muse_video":
+            if model == "muse-video" and result["model_images"] is None:
+                result["suggested_images"] = min(1, result["limit_images"])
+            result["usage_note"] = (
+                "时长与尺寸按渠道填写。单图使用 input_reference，多图需渠道支持重复的 image 字段。"
             )
         elif model in minimax_models.H3_VIDEO_MODELS:
             profile = minimax_models.video_profile(

@@ -69,7 +69,16 @@ def prepare(db, ctx, data):
             raise CapabilityUnsupported("所选模型不支持此首尾帧输入")
         if ref.role != "reference" and sum(r.role == ref.role for r in data.references) > 1:
             raise CapabilityUnsupported("首帧和尾帧各只能选一张")
-        refs.append(ReferenceImage(blob_hash=item["blob_hash"], role=ref.role, kind=item["kind"]))
+        refs.append(
+            ReferenceImage(
+                blob_hash=item["blob_hash"],
+                role=ref.role,
+                kind=item["kind"],
+                mime=item["mime"],
+                duration_ms=item["duration_ms"],
+                size_bytes=item["size_bytes"],
+            )
+        )
     if problem := reference_error(refs, caps):
         raise CapabilityUnsupported(problem)
     gen = schemas.GenerateIn.model_validate(

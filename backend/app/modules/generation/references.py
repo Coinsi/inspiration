@@ -113,6 +113,9 @@ def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
         "blob_hash": blob_hash,
         "kind": kind,
         "thumbnail_hash": thumbnail,
+        "mime": blob.mime,
+        "duration_ms": blob.duration_ms,
+        "size_bytes": blob.size_bytes,
         "title": title[:255],
     }
 

@@ -21,7 +21,7 @@ RESUMABLE_PROTOCOLS = {"openai_video", "video_v1", "ark_video", "minimax_video",
 
 def resumable_profile(profile):
     return profile.get("protocol") in RESUMABLE_PROTOCOLS or (
-        profile.get("protocol") == "litellm" and profile.get("modality") == "video"
+        profile.get("protocol") in {"litellm", "jimeng"} and profile.get("modality") == "video"
     )
 
 
@@ -51,7 +51,7 @@ def retry_allowed(job):
     if state.get("phase") in ("dispatching", "submission_unknown"):
         return False
     if state.get("phase") in ("accepted", "generated"):
-        if job.provider == "mock":
+        if job.provider == "mock" or state.get("poll_receipt", {}).get("endpoint_hash"):
             return bool(state.get("external_job_id"))
         if job.provider.startswith("personal_"):
             return bool(
@@ -158,6 +158,15 @@ class RoutedProvider(GenerationProvider):
             config=config,
         )
 
+    def bind_receipt(self, provider_name):
+        route = next(
+            (item for item in self.plan["candidates"] if item["provider_name"] == provider_name),
+            None,
+        )
+        if not route or not resumable_profile(route["model_profile"]):
+            raise Conflict("原视频线路无法继续接收结果")
+        self.active, self.actual_route = self._instance(route, resume=True), route
+
     def submit(self, req):
         if not self.plan or not self.job_id:
             raise Conflict("缺少已冻结的模型路由")
@@ -169,17 +178,8 @@ class RoutedProvider(GenerationProvider):
 
             validate_resume_guard(self.db, job)
         if resume:
-            route = next(
-                (
-                    c
-                    for c in self.plan["candidates"]
-                    if c["provider_name"] == resume["provider_name"]
-                ),
-                None,
-            )
-            if not route or not resumable_profile(route["model_profile"]):
-                raise Conflict("此协议暂不支持恢复查询，请检查上游记录")
-            self.active, self.actual_route = self._instance(route, True), route
+            self.bind_receipt(resume["provider_name"])
+            route = self.actual_route
             self._record(
                 "accepted", route, "继续查询原视频任务，不重新生成", resume["external_job_id"]
             )

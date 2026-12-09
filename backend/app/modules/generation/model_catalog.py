@@ -477,6 +477,7 @@ def aggregate(db, row):
                 frame_ratio_policies.add(c.aspect_ratio_from_image or c.aspect_ratio_from_first_frame)
         if c.reference_unavailable_reason:
             caps.reference_unavailable_reason = c.reference_unavailable_reason
+        caps.standalone_last_frame |= c.standalone_last_frame
         caps.features |= c.features
         for kind, transports in c.reference_transports.items():
             caps.reference_transports[kind] = sorted(

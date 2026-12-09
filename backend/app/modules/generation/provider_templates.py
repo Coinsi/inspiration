@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, text
 
+from app.adapters.generation import video_specs
 from app.core import audit
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -74,6 +75,32 @@ def seed(name, icon, endpoint, key_url, routes, note="", *, discovery=None):
 
 
 BUILTINS = {
+    "hunyuan": seed(
+        "腾讯混元",
+        "hunyuan",
+        video_specs.HUNYUAN_ENDPOINT,
+        "https://console.cloud.tencent.com/tokenhub",
+        [("video", "hunyuan_video", "openai")],
+        "使用腾讯云 TokenHub 的 API Key。混元视频 1.5 支持文字或一张首帧图片。",
+    ),
+    "happywan": seed(
+        "HappyWan · 阿里云百炼",
+        "qwen",
+        "",
+        "https://bailian.console.aliyun.com/",
+        [("video", "happywan_video", "openai")],
+        "填写百炼业务空间的专属地址，包含 /api/v1。地址、模型和 API Key 须属于同一地域。",
+        discovery="manual",
+    ),
+    "muse": seed(
+        "Muse Video（兼容渠道）",
+        "meta",
+        "",
+        "",
+        [("video", "muse_video", "openai")],
+        "填写兼容 Videos 接口的 /v1 基础地址。时长、尺寸和参考图数量以渠道为准。",
+        discovery="manual",
+    ),
     "openai": seed(
         "OpenAI",
         "openai",
@@ -310,6 +337,9 @@ def listing(db, all_rows=False):
         "zhipu",
         "qwen",
         "bailian-media",
+        "happywan",
+        "hunyuan",
+        "muse",
         "heygen",
         "bfl",
         "vidu",

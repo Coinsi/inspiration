@@ -206,6 +206,20 @@ def save_input_capabilities(
     return public(row)
 
 
+def require_idle(db, row):
+    active = db.scalar(
+        select(GenerationJob.id)
+        .where(
+            GenerationJob.created_by == row.user_id,
+            GenerationJob.provider.startswith(f"{PREFIX}{row.id.hex}_", autoescape=True),
+            GenerationJob.status.in_(["pending", "submitted", "running"]),
+        )
+        .limit(1)
+    )
+    if active:
+        raise Conflict("此服务仍有生成任务正在执行，请在任务结束后重试")
+
+
 @router.delete("/me/model-services/{service_id}", status_code=204)
 def remove_service(service_id: uuid.UUID, revision: int = Query(ge=1), user=USER, db: Session = DB):
     db.scalar(select(User).where(User.id == user.id).with_for_update())
@@ -214,17 +228,7 @@ def remove_service(service_id: uuid.UUID, revision: int = Query(ge=1), user=USER
         return
     if row.revision != revision:
         raise Conflict("服务已更新，请刷新后重新删除")
-    active = db.scalar(
-        select(GenerationJob.id)
-        .where(
-            GenerationJob.created_by == user.id,
-            GenerationJob.provider.startswith(f"{PREFIX}{row.id.hex}_", autoescape=True),
-            GenerationJob.status.in_(["pending", "submitted", "running"]),
-        )
-        .limit(1)
-    )
-    if active:
-        raise Conflict("此服务仍有生成任务正在执行，请等待完成或取消任务后再删除")
+    require_idle(db, row)
     # Retain only the identity/revision: reconnecting must never validate an old task snapshot.
     row.enabled = False
     row.credentials_encrypted = b""
@@ -311,6 +315,8 @@ def providers(db, user_id):
             PersonalModelService.user_id == user_id, PersonalModelService.enabled.is_(True)
         )
     ):
+        if not row.endpoint or not row.credentials_encrypted:
+            continue
         for key, spec in row.models.items():
             if not spec.get("enabled", True):
                 continue
@@ -361,6 +367,8 @@ def resolve(db, name, user_id, snapshot=None):
         key = next((k for k in row.models if provider_name(row.id, k) == name), None)
     if not row.enabled or key not in row.models or not row.models[key].get("enabled", True):
         raise CapabilityUnsupported("个人服务或模型已停用，请重新选择")
+    if not row.endpoint or not row.credentials_encrypted:
+        raise CapabilityUnsupported("个人模型连接待配置，请先保存地址和密钥")
     frozen = (snapshot or {}).get("personal_service")
     if frozen and (frozen.get("id") != str(row.id) or frozen.get("revision") != row.revision):
         raise Conflict("个人模型配置已变更，请核对原任务后重新创作")

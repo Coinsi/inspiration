@@ -10,7 +10,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, update
 
-from app.adapters.generation import ark_models
+from app.adapters.generation import ark_models, video_specs
 from app.adapters.generation.litellm_media import SDK_PROVIDERS
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
 from app.core import audit
@@ -23,6 +23,9 @@ from app.modules.generation.model_scope import lock_model_scope
 from app.modules.harness.kernel_modalities import InputCapabilities
 
 MEDIA_BRANDS = {
+    "hunyuan": "腾讯混元",
+    "happywan": "HappyWan",
+    "muse": "Muse",
     "xai": "xAI",
     "minimax": "MiniMax",
     "zhipu": "智谱",
@@ -105,8 +108,31 @@ class ChannelIn(BaseModel):
 
     @model_validator(mode="after")
     def credential_action(self):
+        if self.provider_template_id == "happywan" and self.endpoint:
+            host = urlsplit(self.endpoint).hostname or ""
+            if (
+                host.endswith(".aliyuncs.com")
+                and video_specs.endpoint_provider(self.endpoint) != "happywan"
+            ):
+                raise ValueError(
+                    "HappyWan 需要百炼业务空间的专属域名和 /api/v1 路径，请核对空间和地域"
+                )
         if self.token and self.clear_token:
             raise ValueError("更换和清除密钥不能同时执行")
+        return self
+
+
+class ResetConnectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=1)
+    target: Literal["connection", "credential", "endpoint"] = "connection"
+    # None keeps the models. A list confirms exactly which models may be removed.
+    remove_model_ids: set[str] | None = None
+
+    @model_validator(mode="after")
+    def field_scope(self):
+        if self.target != "connection" and self.remove_model_ids is not None:
+            raise ValueError("只有重置整个连接时才能清空模型")
         return self
 
 
@@ -196,8 +222,12 @@ class ModelIn(BaseModel):
         if set(self.parameters) - allowed:
             raise ValueError("包含当前协议未支持的参数")
         for key, values in self.parameters.items():
-            if not values or len(values) > 30 or any(len(str(v)) > 80 for v in values):
-                raise ValueError("每个参数须提供1至30个简短可选值")
+            extended_durations = key == "duration" and self.protocol in (
+                "happywan_video", "muse_video",
+            )
+            limit = 120 if extended_durations else 30
+            if not values or len(values) > limit or any(len(str(v)) > 80 for v in values):
+                raise ValueError(f"参数 {key} 须提供 1 至 {limit} 个简短可选值")
             if key == "duration" and any(
                 not str(v).isdigit() or not 0 < int(v) <= self.max_video_seconds for v in values
             ):
@@ -240,6 +270,8 @@ def profile_modality(row):
 def video_profile(config, endpoint):
     if config.get("protocol") == "ark_video":
         return ark_models.video_profile(config, endpoint)
+    if config.get("protocol") in ("hunyuan_video", "happywan_video"):
+        return video_specs.video_profile(config, endpoint)
     return minimax_models.video_profile(config, endpoint)
 
 
@@ -273,6 +305,7 @@ def public_model(row, endpoint=None):
 def catalog(db, project_id):
     from app.modules.generation import presets
 
+    defaults = template_endpoints(db)
     models = list(
         db.scalars(
             select(ProviderConfig)
@@ -294,6 +327,7 @@ def catalog(db, project_id):
                 "name": r.name,
                 "endpoint": r.endpoint,
                 "provider_template_id": r.provider_template_id,
+                "default_endpoint": defaults.get(r.provider_template_id, ""),
                 "known_outputs": minimax_models.MODEL_OUTPUTS
                 if r.provider_template_id == "minimax"
                 else {},
@@ -312,7 +346,7 @@ def catalog(db, project_id):
             not p.config.get("channel_id") and p.provider_name in PROTOCOLS for p in models
         ),
         "protocols": PROTOCOLS,
-        "suggestions": {p["id"]: p["models"] for p in presets.catalog()},
+        "suggestions": presets.suggestions(),
     }
 
 
@@ -394,7 +428,7 @@ def apply_model_facts(channel, data, *, creating):
         defaults = {}
         if data.modality != "text":
             if (
-                data.protocol == "ark_video"
+                data.protocol in ("ark_video", "hunyuan_video", "happywan_video")
                 and facts.get("inherits_output_parameters")
                 and "max_video_seconds" not in data.model_fields_set
             ):
@@ -418,7 +452,9 @@ def apply_model_facts(channel, data, *, creating):
                 max_audio_seconds=15 if audio else 0,
             )
         data = data.model_copy(update=defaults)
-    if data.protocol == "ark_video" and facts.get("inherits_output_parameters"):
+    if data.protocol in ("ark_video", "hunyuan_video", "happywan_video") and facts.get(
+        "inherits_output_parameters"
+    ):
         durations = facts["parameters"]["duration"]
         if not min(durations) <= data.max_video_seconds <= max(durations):
             raise CapabilityUnsupported(
@@ -655,6 +691,15 @@ def resolved(db, row):
     )
 
 
+def missing_connection_settings(resolved_model):
+    c = resolved_model.config
+    return (
+        c.get("channel_id")
+        and c.get("protocol") != "mock"
+        and not (resolved_model.endpoint and resolved_model.credentials_encrypted)
+    )
+
+
 def provider_view(db, row):
     from app.modules.generation.schemas import ProviderConfigOut
 
@@ -662,7 +707,7 @@ def provider_view(db, row):
     r = resolved(db, row)
     result.update(
         config=r.config,
-        enabled=r.enabled,
+        enabled=r.enabled and not missing_connection_settings(r),
         endpoint=r.endpoint,
         display_name=row.config.get("display_name", row.provider_name),
         channel_name=r.channel_name,
@@ -743,7 +788,7 @@ def llm_config(db, project_id):
     for row in rows:
         r = resolved(db, row)
         if r.enabled:
-            if row.config.get("channel_id") and (not r.endpoint or not r.credentials_encrypted):
+            if missing_connection_settings(r):
                 raise CapabilityUnsupported("默认文字模型的渠道缺少地址或密钥，请在项目设置中补全")
             return r
     if any(row.config.get("channel_id") for row in rows):
@@ -786,10 +831,14 @@ def read_directory(db, ch, protocol, purpose):
     partial = (
         result.get("truncated", False)
         or (purpose and protocol == "openrouter")
-        or (purpose and (
-            getattr(ch, "provider_template_id", None) == "minimax"
-            or ch.endpoint.rstrip("/") in minimax_models.OFFICIAL_ENDPOINTS
-        ))
+        or (
+            purpose
+            and (
+                getattr(ch, "provider_template_id", None) == "minimax"
+                or ch.endpoint.rstrip("/") in minimax_models.OFFICIAL_ENDPOINTS
+                or ch.endpoint.rstrip("/") == video_specs.HUNYUAN_ENDPOINT
+            )
+        )
     )
     data = cls.directory_capabilities.op("||")(entries) if partial else entries
     db.execute(
@@ -840,6 +889,7 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
     endpoint = ch.endpoint.rstrip("/")
     official_minimax = protocol == "openai" and endpoint in minimax_models.OFFICIAL_ENDPOINTS
     minimax_catalog = official_minimax or template_id == "minimax"
+    official_hunyuan = protocol == "openai" and endpoint == video_specs.HUNYUAN_ENDPOINT
     headers = {"Authorization": "Bearer " + token}
     if protocol == "anthropic":
         endpoint = endpoint if endpoint.endswith("/v1") else endpoint + "/v1"
@@ -900,19 +950,25 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
                 if output:
                     item["outputs"] = [output]
                     item["outputs_source"] = "documentation"
+            if official_hunyuan and code == video_specs.HUNYUAN_ID and "outputs" not in item:
+                item.update(outputs=["video"], outputs_source="documentation")
             if official_minimax and code in minimax_models.MEDIA_NOTES:
                 item["note"] = minimax_models.MEDIA_NOTES[code]
             details[code] = item
         ids = sorted(details)
-        if minimax_catalog and purpose:
+        if (minimax_catalog or official_hunyuan) and purpose:
             ids = [code for code in ids if purpose in details[code].get("outputs", [])]
+        documented = minimax_models.documented_media(details, purpose) if official_minimax else []
+        documentation_url = minimax_models.DOCUMENTATION_URL if official_minimax else None
+        if official_hunyuan:
+            documentation_url = video_specs.HUNYUAN_DOC
+            if purpose in (None, "video") and video_specs.HUNYUAN_ID not in details:
+                documented = [{"id": video_specs.HUNYUAN_ID, "outputs": ["video"]}]
         return {
             "models": ids[:1000],
             "details": [details[k] for k in ids[:1000]],
-            "documented_models": minimax_models.documented_media(details, purpose)
-            if official_minimax
-            else [],
-            "documentation_url": minimax_models.DOCUMENTATION_URL if official_minimax else None,
+            "documented_models": documented,
+            "documentation_url": documentation_url,
             "truncated": len(ids) > 1000
             or bool(payload.get("nextPageToken") or payload.get("has_more")),
             "message": "目录连接成功；生成能力仍需按协议配置，不代表所有模型均可生成图片或视频",
@@ -923,21 +979,21 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
         raise ProviderError("无法读取模型目录，请检查地址、密钥或手动添加模型") from exc
 
 
-def remove_channel(db, ctx, channel_id, revision):
+def locked_channel_profiles(db, ctx, channel_id, revision):
     lock_model_scope(db, ctx.project.id)
     row = channel(db, ctx.project.id, channel_id, True)
     if row.revision != revision:
-        raise Conflict("连接已更新，请刷新后重新删除")
-    profiles = [
-        p
-        for p in db.scalars(
+        raise Conflict("连接已更新，请刷新后重试")
+    profiles = list(
+        db.scalars(
             select(ProviderConfig)
-            .where(ProviderConfig.project_id == ctx.project.id)
+            .where(
+                ProviderConfig.project_id == ctx.project.id,
+                ProviderConfig.config["channel_id"].as_string() == str(row.id),
+            )
             .with_for_update()
         )
-        if p.config.get("channel_id") == str(row.id)
-    ]
-    ids = {str(p.id) for p in profiles}
+    )
     names = {p.provider_name for p in profiles}
     for job in db.scalars(
         select(GenerationJob).where(
@@ -947,7 +1003,14 @@ def remove_channel(db, ctx, channel_id, revision):
     ):
         candidates = job.input_snapshot.get("routing", {}).get("candidates", [])
         if job.provider in names or any(r.get("channel_id") == str(row.id) for r in candidates):
-            raise Conflict("此服务仍有生成任务正在执行，请等待完成或取消任务后再删除")
+            raise Conflict("此连接仍有生成任务正在执行，请在任务结束后重试")
+    return row, profiles
+
+
+def clear_channel_models(db, ctx, profiles):
+    ids = {str(p.id) for p in profiles}
+    if not ids:
+        return
     for model in db.scalars(
         select(CreativeModel).where(CreativeModel.project_id == ctx.project.id).with_for_update()
     ):
@@ -961,6 +1024,50 @@ def remove_channel(db, ctx, channel_id, revision):
                 model.definition = {**model.definition, "is_default": False}
     for profile in profiles:
         db.delete(profile)
+
+
+def template_endpoints(db):
+    from app.modules.generation.provider_templates import listing
+
+    return {t["id"]: t["endpoint"] for t in listing(db, all_rows=True)}
+
+
+def reset_fields(db, row, template_id, data, *, empty_secret):
+    if data.target in ("endpoint", "connection"):
+        target = template_endpoints(db).get(template_id, "")
+        old, new = urlsplit(row.endpoint), urlsplit(target)
+        if (old.scheme, old.netloc.lower()) != (new.scheme, new.netloc.lower()):
+            row.credentials_encrypted = empty_secret
+        row.endpoint = target
+    if data.target in ("credential", "connection"):
+        row.credentials_encrypted = empty_secret
+    row.directory_capabilities = {}
+    row.revision += 1
+
+
+def reset_channel(db, ctx, channel_id, data):
+    row, profiles = locked_channel_profiles(db, ctx, channel_id, data.revision)
+    if data.remove_model_ids is not None:
+        if data.remove_model_ids != {str(p.id) for p in profiles}:
+            raise Conflict("模型列表已更新，请刷新后重新确认")
+        clear_channel_models(db, ctx, profiles)
+    reset_fields(db, row, row.provider_template_id, data, empty_secret=None)
+    audit.record(
+        db,
+        action="model_channel.reset",
+        user_id=ctx.user.id,
+        project_id=ctx.project.id,
+        target_type="model_channel",
+        target_id=row.id,
+        detail={"target": data.target, "removed_models": len(data.remove_model_ids or ())},
+    )
+    db.flush()
+    return {"endpoint": row.endpoint, "has_token": bool(row.credentials_encrypted)}
+
+
+def remove_channel(db, ctx, channel_id, revision):
+    row, profiles = locked_channel_profiles(db, ctx, channel_id, revision)
+    clear_channel_models(db, ctx, profiles)
     db.delete(row)
     audit.record(
         db,

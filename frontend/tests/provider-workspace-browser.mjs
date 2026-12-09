@@ -275,6 +275,9 @@ try {
       return ok({
         channels: path === "/me/model-channels" ? personalChannels : channels,
         legacy_count: 0,
+        suggestions: { "bailian-media": [
+          { name: "万相 2.6 文生视频", model: "wan2.6-t2v", modality: "video", protocol: "bailian_video" },
+        ] },
         protocols: {
           cloud_llm: {
             name: "文字兼容协议",
@@ -285,6 +288,20 @@ try {
           openai_video: { name: "OpenAI Videos", types: ["video"] },
         },
       });
+    if (path === "/me/model-channels/personal-connection/reset" && method === "POST") {
+      const data = route.request().postDataJSON();
+      const row = personalChannels.find(channel => channel.id === "personal-connection");
+      assert.equal(data.revision, row.revision);
+      assert.equal(data.target, "connection");
+      if (data.remove_model_ids) {
+        assert.deepEqual(data.remove_model_ids, row.models.map(model => model.id));
+        row.models = [];
+      }
+      row.has_token = false;
+      row.revision++;
+      row.endpoint = templates.find(t => t.id === row.provider_template_id)?.endpoint ?? "";
+      return ok({ endpoint: row.endpoint, has_token: false });
+    }
     if (path.endsWith("/model-capabilities")) {
       const params = new URL(route.request().url()).searchParams;
       const model = params.get("model");
@@ -362,7 +379,7 @@ try {
   await picker.press("Enter");
   assert.equal(await picker.inputValue(), "my-text-model");
   await picker.fill("custom-model");
-  await page.getByText("没有匹配项，可直接添加输入的 ID。").waitFor();
+  await page.getByText("没有匹配项，可使用输入的模型 ID。").waitFor();
   await picker.fill("my-text-model");
   const previousOverflow = await page.evaluate(() => document.body.style.overflow);
   await page
@@ -487,6 +504,15 @@ try {
       "OpenAI 兼容视频",
     ])
       await directory.getByRole("button", { name, exact: true }).waitFor();
+    await directory.getByRole("button", { name: "阿里云百炼", exact: true }).click();
+    await page.getByRole("heading", { name: "已配置模型" }).waitFor();
+    await page.getByRole("button", { name: "浏览型号" }).click();
+    await page.getByRole("option", { name: "wan2.6-t2v", exact: true }).click();
+    assert.equal(await picker.inputValue(), "wan2.6-t2v");
+    await page.getByRole("button", { name: "图片生成", exact: true }).click();
+    await directory.getByRole("button", { name: "阿里云百炼", pressed: true }).waitFor();
+    await page.getByRole("button", { name: "视频生成", exact: true }).click();
+    await directory.getByRole("button", { name: "阿里云百炼", pressed: true }).waitFor();
     await directory
       .getByRole("button", { name: "Vidu / 生数", exact: true })
       .click();
@@ -805,11 +831,33 @@ try {
   await mine.getByAltText("测试生成结果").waitFor();
   assert.equal(generations, 3);
   await page.screenshot({ path: resolve(out, "personal-image.png") });
+  const resetConnection = mine.getByRole("button", { name: "重置连接配置", exact: true });
+  await resetConnection.click();
+  const confirmation = page.getByRole("alertdialog");
+  const clearModels = confirmation.getByRole("checkbox", { name: /同时清空已配置模型/ });
+  assert.equal(await clearModels.isChecked(), false);
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  assert.equal(personalChannels[0].has_token, true);
+  await resetConnection.click();
+  await confirmation.getByRole("button", { name: "重置连接配置", exact: true }).click();
+  await mine.getByText("连接配置已重置", { exact: true }).waitFor();
+  assert.equal(personalChannels[0].has_token, false);
+  assert.equal(personalChannels[0].models.length, 1);
+  await resetConnection.click();
+  await clearModels.check();
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/personal-connection/reset") && response.ok()),
+    confirmation.getByRole("button", { name: "重置连接配置", exact: true }).click(),
+  ]);
+  assert.equal(personalChannels[0].models.length, 0);
   await mine.getByRole("button", { name: "视频生成", exact: true }).click();
-  if (process.env.PROVIDER_FIXTURE_CATALOG)
-    await mine
-      .getByRole("button", { name: "Vidu / 生数", exact: true })
-      .waitFor();
+  if (process.env.PROVIDER_FIXTURE_CATALOG) {
+    for (const name of ["腾讯混元", "HappyWan · 阿里云百炼", "Muse Video（兼容渠道）"]) {
+      await mine.getByRole("button", { name, exact: true }).click();
+      const address = await mine.getByLabel("Base URL", { exact: true }).inputValue();
+      assert.equal(address, name === "腾讯混元" ? "https://tokenhub.tencentmaas.com/v1" : "");
+    }
+  }
   assert.deepEqual(errors, []);
   console.log("Provider workspace browser checks passed");
 } finally {

@@ -1,7 +1,7 @@
 import { ProviderMediaTest } from "./ProviderMediaTest";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ModelCapabilitySummary, useModelGuide } from "./ModelCapabilitySummary";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +20,7 @@ import { api } from "@/lib/api";
 import {
   connectionProtocol,
   directoryEntries,
+  mergeModelChoices,
   type ModelDirectoryResult,
   type ModelListItem,
 } from "@/lib/model-connection";
@@ -155,24 +156,25 @@ export function ProviderWorkspace({
   };
   const channels = query.data?.channels || [];
   const directory = templates.data || [];
-  const matches = (name: string) =>
-    name.toLowerCase().includes(search.toLowerCase());
+  const matches = (name: string, templateId?: string) =>
+    [name, templateId].some(value => value?.toLowerCase().includes(search.trim().toLowerCase()));
   const channelTemplate = (channel: Channel) => findChannelTemplate(channel, directory);
 
-  const supportsPurpose = (channel: Channel) =>
-    channel.models.some((model) => model.modality === purpose) ||
+  const supportsPurpose = (channel: Channel, target = purpose) =>
+    (!channelTemplate(channel) && !channel.models.length) ||
+    channel.models.some((model) => model.modality === target) ||
     channelTemplate(channel)?.routes.some(
-      (route) => route.modality === purpose,
+      (route) => route.modality === target,
     );
-  const applicableChannels = channels.filter(supportsPurpose);
+  const applicableChannels = channels.filter(channel => supportsPurpose(channel));
   const visibleChannels = applicableChannels.filter((channel) =>
-    matches(channel.name),
+    matches(channel.name, channelTemplate(channel)?.id),
   );
   const otherCustomChannels = channels.filter(
     (channel) =>
       !channelTemplate(channel) &&
       !supportsPurpose(channel) &&
-      matches(channel.name),
+      matches(channel.name, channelTemplate(channel)?.id),
   );
   const available = directory.filter(
     (t) =>
@@ -180,7 +182,7 @@ export function ProviderWorkspace({
       t.routes.some((r) => r.modality === purpose) &&
       !applicableChannels.some((c) => channelTemplate(c)?.id === t.id),
   );
-  const availableMatches = available.filter((t) => matches(t.name));
+  const availableMatches = available.filter((t) => matches(t.name, t.id));
   const fallback = visibleChannels[0]
     ? "channel:" + visibleChannels[0].id
     : availableMatches[0]
@@ -216,7 +218,13 @@ export function ProviderWorkspace({
             <button
               key={p.id}
               aria-pressed={purpose === p.id}
-              onClick={() => void navigate("", p.id)}
+              onClick={() => {
+                if (p.id === purpose) return;
+                const keep = activeChannel
+                  ? !channelTemplate(activeChannel) || supportsPurpose(activeChannel, p.id)
+                  : activeTemplate?.routes.some(route => route.modality === p.id);
+                void navigate(keep ? selection : "", p.id);
+              }}
             >
               <p.icon size={16} />
               {p.name}
@@ -446,10 +454,14 @@ function ProviderConnection({
   const confirm = useConfirm();
   const [name, setName] = useState(channel?.name || template?.name || ""),
     [endpoint, setEndpoint] = useState(
-      channel?.endpoint || template?.endpoint || "",
+      channel?.endpoint ?? template?.endpoint ?? "",
     ),
     [token, setToken] = useState(""),
     [accessKey, setAccessKey] = useState("");
+  const fieldId = useId();
+  const qc = useQueryClient();
+  const directoryKey = ["connection-directory", base, channel?.id, channel?.revision, purpose];
+  const defaultEndpoint = channel?.default_endpoint ?? (channel?.provider_template_id ? template?.endpoint || "" : "");
   const usesKeyPair = template?.routes.some((r) =>
     r.protocol.startsWith("kling_"),
   );
@@ -459,13 +471,13 @@ function ProviderConnection({
     usesKeyPair && Boolean(accessKey.trim()) !== Boolean(token.trim());
   const [requestId] = useState(() => crypto.randomUUID());
   const [notice, setNotice] = useState(""),
-    [codes, setCodes] = useState<ModelListItem[] | null>(null),
+    [codes, setCodes] = useState<ModelListItem[] | null>(() => qc.getQueryData<ModelListItem[]>(directoryKey) ?? null),
     [code, setCode] = useState("");
   const [listRevision, setListRevision] = useState(0);
   const [editing, setEditing] = useState<Model | null | undefined>();
   const dirty =
     name !== (channel?.name || template?.name || "") ||
-    endpoint !== (channel?.endpoint || template?.endpoint || "") ||
+    endpoint !== (channel?.endpoint ?? template?.endpoint ?? "") ||
     !!token ||
     !!accessKey;
   useEffect(() => {
@@ -500,7 +512,7 @@ function ProviderConnection({
   );
   const selectedSuggestion = suggested.find((m) => m.model === code.trim());
   const selectedDirectoryModel = codes?.find((model) => model.id === code.trim());
-  const qc = useQueryClient();
+  const choices = mergeModelChoices(codes ?? [], configured.filter(m => !otherPurpose(m.model)), suggested);
   const selectedModel = matchingConfigured[0];
   const guide = useModelGuide(base, dirty ? undefined : channel, code, purpose,
     selectedModel?.protocol || connectionProtocol(endpoint, purpose, code, defaults?.protocol),
@@ -554,7 +566,6 @@ function ProviderConnection({
     mutationFn: () =>
       api.post<ModelDirectoryResult>(`${base}/${channel!.id}/discover?purpose=${purpose}`),
     onMutate: () => {
-      setCodes([]);
       setNotice("");
     },
     onSuccess: (r) => {
@@ -562,8 +573,9 @@ function ProviderConnection({
       const matching = directoryEntries(r).filter(
         (m) => !m.outputs?.length || m.outputs.includes(purpose),
       );
+      qc.setQueryData(directoryKey, matching);
       setCodes(matching);
-      if (matching.length) setListRevision((revision) => revision + 1);
+      setListRevision((revision) => revision + 1);
     },
   });
   const remove = useMutation({
@@ -574,9 +586,61 @@ function ProviderConnection({
       select("");
     },
   });
-  const error = save.error || check.error || remove.error;
+  const reset = useMutation({
+    mutationFn: (data: { target: "credential" | "endpoint" | "connection"; remove_model_ids?: string[] }) =>
+      api.post<{ endpoint: string; has_token: boolean }>(`${base}/${channel!.id}/reset`, {
+        ...data, revision: channel!.revision,
+      }),
+    onSuccess: async (result, { target }) => {
+      if (target === "connection") setName(channel!.name);
+      if (target !== "credential") setEndpoint(result.endpoint);
+      if (target !== "endpoint" || !result.has_token) {
+        setToken("");
+        setAccessKey("");
+      }
+      setCodes(null);
+      setCode("");
+      check.reset();
+      save.reset();
+      discover.reset();
+      await refresh();
+      setNotice(target === "credential" ? "密钥已清除" : target === "endpoint"
+        ? (result.endpoint ? "已恢复模板地址" : "服务地址已清空") : "连接配置已重置");
+    },
+  });
+  const modelCounts = purposes.map(p => {
+    const n = channel?.models.filter(m => m.modality === p.id).length;
+    return n ? `${p.name} ${n} 个` : "";
+  }).filter(Boolean).join("、");
+  async function confirmReset(target: "credential" | "endpoint" | "connection") {
+    if (!channel) return;
+    const defaultUrl = defaultEndpoint;
+    if (target === "endpoint" && channel.endpoint === defaultUrl) {
+      setEndpoint(defaultUrl);
+      check.reset();
+      return;
+    }
+    const endpointAction = defaultUrl ? `将地址恢复为 ${defaultUrl}` : "将清空自定义服务地址";
+    const originChanged = channel.endpoint && (!defaultUrl || new URL(channel.endpoint).origin !== new URL(defaultUrl).origin);
+    const text = target === "credential" ? "清除已保存的密钥。重新填写后即可使用原来的模型。"
+      : target === "endpoint" ? endpointAction + (originChanged && channel.has_token ? "，并清除原地址的密钥。" : "。")
+      : `将清除密钥，${defaultUrl ? "恢复模板地址" : "清空服务地址"}。服务名称会保留，已配置模型默认保留。`;
+    const action = target === "credential" ? "清除密钥" : target === "endpoint"
+      ? (defaultUrl ? "恢复模板地址" : "清空服务地址") : "重置连接配置";
+    let removeModels = false;
+    if (await confirm({
+      title: `${action} · ${channel.name}`,
+      message: <>{text}{target === "connection" && modelCounts && <label className="mt-3 flex items-start gap-2 text-foreground">
+        <input className="mt-1" type="checkbox" onChange={event => { removeModels = event.target.checked; }} />
+        <span>同时清空已配置模型<small className="block text-muted-foreground">{modelCounts}</small></span>
+      </label>}</>,
+      confirmText: action,
+      danger: true,
+    })) reset.mutate({ target, ...(removeModels ? { remove_model_ids: channel.models.map(m => m.id) } : {}) });
+  }
+  const error = save.error || check.error || remove.error || reset.error;
   const busy =
-    save.isPending || check.isPending || discover.isPending || remove.isPending;
+    save.isPending || check.isPending || discover.isPending || remove.isPending || reset.isPending;
   return (
     <>
       <div className="provider-panels">
@@ -603,9 +667,17 @@ function ProviderConnection({
                   />
                 </label>
               )}
-              <label>
-                Base URL
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={fieldId + "-url"}>Base URL</label>
+                  {channel && endpoint !== defaultEndpoint && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void confirmReset("endpoint")}>
+                      {defaultEndpoint ? "恢复模板地址" : "清空服务地址"}
+                    </Button>
+                  )}
+                </div>
                 <Input
+                  id={fieldId + "-url"}
                   required
                   type="url"
                   value={endpoint}
@@ -615,9 +687,9 @@ function ProviderConnection({
                     check.reset();
                     setNotice("");
                   }}
-                  placeholder="https://你的服务地址/v1"
+                  placeholder={template?.id === "happywan" ? "https://工作空间ID.cn-beijing.maas.aliyuncs.com/api/v1" : "https://你的服务地址/v1"}
                 />
-              </label>
+              </div>
               {usesKeyPair && (
                 <label>
                   Access Key
@@ -633,9 +705,14 @@ function ProviderConnection({
                   />
                 </label>
               )}
-              <label>
-                {usesKeyPair ? "Secret Key" : "API Key"}
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={fieldId + "-key"}>{usesKeyPair ? "Secret Key" : "API Key"}</label>
+                  {channel?.has_token && <Button type="button" variant="ghost" size="sm"
+                    onClick={() => void confirmReset("credential")}>清除密钥</Button>}
+                </div>
                 <Input
+                  id={fieldId + "-key"}
                   type="password"
                   autoComplete="new-password"
                   value={token}
@@ -648,7 +725,7 @@ function ProviderConnection({
                     channel?.has_token ? "已保存，留空保留" : "输入服务密钥"
                   }
                 />
-              </label>
+              </div>
               {template?.key_url && (
                 <a href={template.key_url} target="_blank" rel="noreferrer">
                   获取 API Key · {new URL(template.key_url).hostname}{" "}
@@ -690,13 +767,15 @@ function ProviderConnection({
                 listRevision={listRevision}
                 configuredIds={configuredIds}
                 brand={template?.icon || channel?.name || "AI"}
-                codes={
-                  codes ?? suggested.map((m) => ({ id: m.model, name: m.name }))
-                }
+                codes={choices}
                 value={code}
                 onChange={setCode}
               />
-              {template?.discovery_protocol !== "manual" && (
+              {template?.discovery_protocol === "manual" ? (
+                <Button type="button" variant="outline" onClick={() => setListRevision(n => n + 1)}>
+                  浏览型号
+                </Button>
+              ) : (
                 <Button
                   type="button"
                   variant="outline"
@@ -731,7 +810,7 @@ function ProviderConnection({
             {template?.discovery_protocol === "manual" && (
               <small>
                 {suggested.length
-                  ? "可选择预置模型，或填写供应商提供的模型 ID。"
+                  ? "预置型号的可用权限以供应商账号为准，也可手动填写 ID。"
                   : "请填写供应商提供的模型 ID。"}
               </small>
             )}
@@ -773,48 +852,42 @@ function ProviderConnection({
           </section>
           {template?.note && <p className="provider-note">{template.note}</p>}
           {channel && (
-            <Button
-              className="provider-remove"
-              type="button"
-              variant="ghost"
-              onClick={async () => {
-                if (
-                  await confirm({
-                    title: `删除 ${channel.name}？`,
-                    message:
-                      "移除此连接及旗下模型；已生成的作品和历史记录保留。",
-                    confirmText: "删除服务",
-                    danger: true,
-                  })
-                )
-                  remove.mutate();
-              }}
-            >
-              <Trash2 size={14} />
-              删除连接
-            </Button>
+            <div className="provider-actions mt-4">
+              <Button type="button" variant="outline" disabled={busy || dirty}
+                onClick={() => void confirmReset("connection")}>重置连接配置</Button>
+              <Button
+                disabled={busy}
+                className="provider-remove"
+                type="button"
+                variant="ghost"
+                onClick={async () => {
+                  if (
+                    await confirm({
+                      title: `删除 ${channel.name}？`,
+                      message:
+                        "移除此连接及旗下模型；已生成的作品和历史记录保留。",
+                      confirmText: "删除连接",
+                      danger: true,
+                    })
+                  )
+                    remove.mutate();
+                }}
+              >
+                <Trash2 size={14} />
+                删除连接
+              </Button>
+            </div>
           )}
         </div>
         <div className="provider-test-column">
-          {purpose !== "text" && (
-            <ProviderMediaTest
-              base={base}
-              channel={channel}
-              projectId={projectId}
-              personal={personal}
-              purpose={purpose}
-              models={configured.filter(
-                (m) => m.enabled && !otherPurpose(m.model),
-              )}
-              disabled={
-                dirty || busy || !channel?.enabled || !channel.has_token
-              }
-            />
-          )}
-          {(purpose === "text" || configured.length > 0) && (
-            <section className="provider-models">
+          <section className="provider-models">
               <h3>已配置模型</h3>
-              {!configured.length && <p>此用途还没有添加模型。</p>}
+              {!configured.length && <div className="provider-empty">
+                <p>此连接还没有配置{purposes.find(p => p.id === purpose)?.name}模型。</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => setListRevision(n => n + 1)}>
+                  选择或填写模型 ID
+                </Button>
+              </div>}
               <div className="provider-model-list">
                 {configured.map((m) => (
                   <button
@@ -850,6 +923,20 @@ function ProviderConnection({
                 ))}
               </div>
             </section>
+          {purpose !== "text" && (
+            <ProviderMediaTest
+              base={base}
+              channel={channel}
+              projectId={projectId}
+              personal={personal}
+              purpose={purpose}
+              models={configured.filter(
+                (m) => m.enabled && !otherPurpose(m.model),
+              )}
+              disabled={
+                dirty || busy || !channel?.enabled || !channel.has_token
+              }
+            />
           )}
         </div>
       </div>

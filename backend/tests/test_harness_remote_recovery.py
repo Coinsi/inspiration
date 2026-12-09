@@ -162,6 +162,7 @@ def test_old_worker_cannot_cancel_overwrite_or_charge_new_receipt_owner(
                     )
                 with sessions() as replacement:
                     jobs.execute(replacement, jid)
+                    jobs.execute(replacement, jid, receipt_only=True)
                     job = replacement.get(GenerationJob, jid)
                     assert job.status == "succeeded", job.error
                     newest["routing_state"] = copy.deepcopy(job.routing_state)
@@ -182,6 +183,7 @@ def test_old_worker_cannot_cancel_overwrite_or_charge_new_receipt_owner(
         )
     with sessions() as old_worker:
         jobs.execute(old_worker, jid)
+        jobs.execute(old_worker, jid, receipt_only=True)
     with sessions() as db:
         job = db.get(GenerationJob, jid)
         assert job.status == "succeeded" and job.error is None

@@ -75,8 +75,7 @@ export function ProviderModelPicker({
     );
   }, [codes, filter]);
   const exactMatch = matches.length === 1 && matches[0].id === filter.trim();
-  const showSource = codes.some((model) => model.source === "documentation");
-  const expanded = open && codes.length > 0 && !exactMatch;
+  const expanded = open && !exactMatch;
   useLayoutEffect(() => {
     if (!expanded || !field.current || !menu.current) return;
     const popup = menu.current;
@@ -183,8 +182,7 @@ export function ProviderModelPicker({
             }
           }}
         />
-        {codes.length > 0 && (
-          <button
+        <button
             type="button"
             tabIndex={-1}
             aria-label="展开模型列表"
@@ -198,8 +196,7 @@ export function ProviderModelPicker({
             }}
           >
             <ChevronDown size={15} />
-          </button>
-        )}
+        </button>
       </div>
       {expanded &&
         createPortal(
@@ -248,9 +245,9 @@ export function ProviderModelPicker({
                         model.outputs?.length && `输出 ${model.outputs.map(kind => modalityNames[kind] || kind).join("、")}`].filter(Boolean).join(" · ")}
                     </small> : null}
                   </span>
-                  {showSource && (
+                  {model.source !== "configured" && (
                     <small className="provider-option-state">
-                      {model.source === "documentation" ? "官方文档" : "接口返回"}
+                      {model.source === "documentation" ? "官方文档" : model.source === "preset" ? "预置型号" : "接口返回"}
                     </small>
                   )}
                   {configuredIds.has(model.id) && (
@@ -261,10 +258,10 @@ export function ProviderModelPicker({
               ))}
               {!matches.length && (
                 <div className="provider-manual-id">
-                  <p>没有匹配项，可直接添加输入的 ID。</p>
-                  <button type="button" onClick={() => choose(value.trim())}>
+                  <p>{filter.trim() ? "没有匹配项，可使用输入的模型 ID。" : "暂无可选型号，可直接输入模型 ID。"}</p>
+                  {value.trim() && <button type="button" onClick={() => choose(value.trim())}>
                     使用此 ID <Check size={13} />
-                  </button>
+                  </button>}
                 </div>
               )}
             </div>

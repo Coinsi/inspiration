@@ -277,9 +277,11 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
     adapter_name = name
     config = {}
     if pc is not None:
-        from app.modules.generation.channels import resolved
+        from app.modules.generation.channels import missing_connection_settings, resolved
 
         r = resolved(db, pc)
+        if missing_connection_settings(r):
+            raise CapabilityUnsupported("模型连接缺少地址或密钥，请先在模型服务中重新连接")
         if not r.enabled or pc.kind != "generation":
             raise CapabilityUnsupported("该生成供应商已停用")
         config = (snapshot or {}).get("model_profile") or r.config
@@ -396,7 +398,16 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
             if blob.mime not in {"video/mp4", "video/webm", "video/quicktime"}:
                 raise CapabilityUnsupported("参考视频必须为 MP4、WebM 或 MOV")
             # Videos are streamed through scoped URLs, never loaded into base64/RAM.
-            out.append(r.model_copy(update={"mime": blob.mime, "data_url": None}))
+            out.append(
+                r.model_copy(
+                    update={
+                        "mime": blob.mime,
+                        "data_url": None,
+                        "duration_ms": blob.duration_ms,
+                        "size_bytes": blob.size_bytes,
+                    }
+                )
+            )
             continue
         if not blob.mime.startswith("image/"):
             raise CapabilityUnsupported("参考图片文件类型不匹配")
@@ -787,10 +798,10 @@ def submit(
 
 
 # ── 任务执行(溯源核心) ──
-def run_job(db: Session, job_id: uuid.UUID) -> None:
+def run_job(db: Session, job_id: uuid.UUID, *, receipt_only: bool = False) -> None:
     from app.modules.generation.jobs import execute
 
-    execute(db, job_id)
+    execute(db, job_id, receipt_only=receipt_only)
 
 
 # ── 变体 ──

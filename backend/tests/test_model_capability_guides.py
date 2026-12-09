@@ -52,6 +52,26 @@ def test_sources_do_not_transfer_to_gateways_or_unknown_ids():
     assert hailuo["image_use"] == "first_frame" and hailuo["parameters"]["duration"] == [6, 10]
 
 
+def test_bailian_catalog_distinguishes_text_and_first_frame_video():
+    from app.adapters.generation.provider_media import BailianVideo
+    from app.modules.generation.presets import suggestions
+
+    examples = {item["model"]: item for item in suggestions()["bailian-media"]}
+    req = GenerationRequest(request_type="video", prompt="晚风拂过窗帘")
+    for code, first_frame in [("wan2.6-t2v", False), ("wan2.6-i2v", True)]:
+        entry = examples[code]
+        facts = guide(channel("bailian-media"), code, "video", entry["protocol"])
+        assert facts["outputs"] == ["video"] and facts["inputs_source"] == "documentation"
+        assert facts["parameters"] == entry["parameters"]
+        assert facts["suggested_images"] == entry["max_reference_images"] == int(first_frame)
+        adapter = BailianVideo(config=entry)
+        if first_frame:
+            with pytest.raises(CapabilityUnsupported, match="首帧"):
+                adapter.validate_request(req)
+        else:
+            adapter.validate_request(req)
+
+
 def test_directory_survives_reopen_and_restricts_writes(studio, monkeypatch):  # noqa: F811
     client, _, ids = studio
     base, cid = setup(client, ids["project"])

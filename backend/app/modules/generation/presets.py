@@ -159,6 +159,80 @@ def catalog():
     ]
 
 
+def suggestions():
+    from app.adapters.generation import video_specs
+
+    choices = {p["id"]: p["models"] for p in catalog()}
+    for provider, models in (
+        ("hunyuan", [video_specs.HUNYUAN_ID]),
+        ("happywan", video_specs.HAPPYWAN_IDS),
+    ):
+        choices[provider] = [
+            {
+                "id": model,
+                "name": model,
+                "model": model,
+                "modality": "video",
+                "protocol": provider + "_video",
+            }
+            for model in models
+        ]
+    choices["bailian-media"] = []
+    for model, first_frame in video_specs.WAN_VIDEO_INPUTS.items():
+        facts = video_specs.documented("bailian-media", model)
+        label = "首帧图生视频" if first_frame else "文生视频"
+        choices["bailian-media"].append(dict(
+            id=model, model=model, name=f"{model} · {label}", modality="video",
+            protocol="bailian_video", parameters=facts["parameters"],
+            max_reference_images=facts["images"], max_video_seconds=facts["max_output_seconds"],
+        ))
+    for template, protocol, ids in (
+        ("vidu", "vidu_video", ("viduq3-turbo", "viduq2-pro")),
+        ("zhipu", "zhipu_video", ("cogvideox-3",)),
+        ("kling", "kling_video", ("kling-v3", "kling-v2-6")),
+        ("heygen", "heygen_video", ("heygen-video-1",)),
+        ("bfl", "bfl_video", ("flux-3-video",)),
+        ("xai", "xai_video", ("grok-imagine-video", "grok-imagine-video-1.5")),
+        ("zhipu", "zhipu_image", ("cogview-4-250304",)),
+        ("minimax", "minimax_image", ("image-01", "image-01-live")),
+    ):
+        modality = protocol.rsplit("_", 1)[1]
+        choices.setdefault(template, []).extend(
+            dict(id=m, name=m, model=m, modality=modality, protocol=protocol) for m in ids
+        )
+    # Only list SDK models on routes actually implemented using that SDK.
+    from app.modules.generation.model_capabilities import sdk_catalog
+    from app.modules.generation.provider_templates import BUILTINS
+
+    for template, entry in BUILTINS.items():
+        for route in entry["routes"]:
+            modality, vendor = route["modality"], route["sdk_provider"]
+            if route["protocol"] != "litellm" or modality not in {"video", "image"}:
+                continue
+            for key, metadata in sdk_catalog().items():
+                if (metadata.get("litellm_provider") == vendor
+                        and metadata.get("mode") == modality + "_generation"
+                        and key.startswith(vendor + "/")):
+                    model = key[len(vendor) + 1:]
+                    choices.setdefault(template, []).append(dict(
+                        id=model, name=model, model=model, modality=modality, protocol="litellm",
+                    ))
+    # Example settings for a user-supplied Videos-compatible gateway, not Meta specifications.
+    choices["muse"] = [
+        {
+            "id": "muse-video",
+            "name": "Muse Video",
+            "model": "muse-video",
+            "modality": "video",
+            "protocol": "muse_video",
+            "max_video_seconds": 12,
+            "parameters": {"duration": [4, 8, 12], "size": ["1280x720", "720x1280"]},
+            "lifecycle_note": "预填的时长和尺寸是兼容渠道示例，可按实际接口修改。",
+        }
+    ]
+    return choices
+
+
 def connect(db, ctx, data):
     preset = PRESETS.get(data.preset_id)
     if (

@@ -12,10 +12,13 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import jwt
 
-from app.adapters.contracts import GenerationResult, JobHandle
+from app.adapters.contracts import GenerationResult, JobHandle, reference_error
+from app.adapters.generation import video_specs
 from app.adapters.generation.native_media import NativeMedia
 from app.adapters.generation.openai_video import OpenAIVideoProvider
+from app.adapters.generation.reference_transport import image_file
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 
 
 def path_segment(value):
@@ -372,6 +375,17 @@ class BailianVideo(JsonMedia):
     max_refs = 1
     allowed_parameters = {"duration", "size", "resolution"}
 
+    @classmethod
+    def image_limit(cls, model):
+        if model in video_specs.WAN_VIDEO_INPUTS:
+            return int(video_specs.WAN_VIDEO_INPUTS[model])
+        return cls.max_refs
+
+    def _validate_references(self, references, caps):
+        super()._validate_references(references, caps)
+        if video_specs.WAN_VIDEO_INPUTS.get(self.config.get("model")) and not references:
+            raise CapabilityUnsupported("该万相图生视频模型需要一张首帧图片")
+
     def _headers(self):
         return {**super()._headers(), "X-DashScope-Async": "enable"}
 
@@ -393,6 +407,164 @@ class BailianVideo(JsonMedia):
             "output", {}
         )
         return self.progress(data.get("task_status"), data.get("video_url"))
+
+
+class HunyuanVideo(JsonMedia):
+    name = "hunyuan_video"
+    max_refs = 1
+    allowed_parameters = {"duration", "aspect_ratio", "resolution"}
+
+    def capabilities(self):
+        caps = super().capabilities()
+        caps.aspect_ratio_from_image = True
+        return caps
+
+    def _validate_references(self, references, caps):
+        super()._validate_references(references, caps)
+        for ref in references:
+            if (ref.mime and ref.mime not in ("image/jpeg", "image/png")) or (
+                ref.size_bytes or 0
+            ) > 10 * 1024 * 1024:
+                raise CapabilityUnsupported("混元视频的首帧须为 10 MB 以内的 JPEG 或 PNG 图片")
+
+    def submission(self, req):
+        body = {**self.body(req), **video_specs.output_parameters(self.config, self.endpoint, req)}
+        if req.references:
+            ref = req.references[0]
+            _, data, mime = image_file(ref)
+            if mime not in ("image/jpeg", "image/png") or len(data) > 10 * 1024 * 1024:
+                raise CapabilityUnsupported("混元视频的首帧须为 10 MB 以内的 JPEG 或 PNG 图片")
+            body["image"] = ref.data_url
+            body.pop("aspect_ratio", None)
+        return "/wand/hunyuan-video/generation", body
+
+    def accepted(self, reply, path):
+        task_id = reply.get("task_id")
+        error = reply.get("error")
+        if task_id == "" and reply.get("status") == "failed" and isinstance(error, dict):
+            from app.modules.generation.model_routing import SubmissionRejected
+
+            code = str(error.get("code", ""))
+            message = "腾讯混元已拒绝创建视频任务"
+            if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", code):
+                message += f"（错误码 {code}）"
+            raise SubmissionRejected(message)
+        return self.handle(task_id)
+
+    def poll(self, handle):
+        reply = self._request(
+            "GET", "/wand/hunyuan-video/tasks/" + path_segment(handle.external_job_id)
+        )
+        return self.progress(reply.get("status"), (first(reply.get("videos")) or {}).get("url"))
+
+
+class HappyWanVideo(BailianVideo):
+    name = "happywan_video"
+    supports_single_last_frame = True
+    max_refs = GENERATION_REFERENCE_LIMIT
+    allowed_parameters = {"duration", "aspect_ratio", "resolution"}
+
+    def capabilities(self):
+        from app.modules.media.generation_reference import public_base
+
+        caps = super().capabilities()
+        caps.exclusive_frame_references = True
+        caps.standalone_last_frame = True
+        caps.aspect_ratio_from_first_frame = True
+        videos = min(10, self.config.get("max_reference_videos", 0))
+        if videos and public_base():
+            caps.max_reference_videos = videos
+            caps.features.add("video_reference")
+            caps.reference_transports["video"] = ["public_url"]
+        elif videos:
+            caps.reference_unavailable_reason = "参考视频需要可从公网访问的 HTTPS 素材地址"
+        return caps
+
+    def _validate_references(self, references, caps):
+        if problem := reference_error(references, caps):
+            raise CapabilityUnsupported(problem)
+        videos = [r for r in references if r.kind == "video"]
+        if any(r.mime and r.mime not in ("video/mp4", "video/quicktime") for r in videos):
+            raise CapabilityUnsupported("HappyWan 视频参考支持 MP4 或 MOV 格式")
+        if any((r.size_bytes or 0) > 200 * 1024 * 1024 for r in videos):
+            raise CapabilityUnsupported("HappyWan 的单个参考视频须在 200 MB 以内")
+        if (
+            any(r.duration_ms is not None and not 2000 <= r.duration_ms <= 45000 for r in videos)
+            or sum(r.duration_ms or 0 for r in videos) > 45000
+        ):
+            raise CapabilityUnsupported("HappyWan 的单个参考视频须为 2 至 45 秒，总长最多 45 秒")
+
+    def submission(self, req):
+        from app.modules.media.generation_reference import reference_url
+
+        inputs = {"prompt": req.prompt}
+        media = []
+        for ref in req.references:
+            if ref.kind == "video":
+                media.append({"type": "reference_video", "url": reference_url(ref.blob_hash)})
+            else:
+                _, data, _ = image_file(ref)
+                if len(data) > 30 * 1024 * 1024:
+                    raise CapabilityUnsupported("HappyWan 的参考图片须在 30 MB 以内")
+                role = ref.role if ref.role in ("first_frame", "last_frame") else "reference_image"
+                media.append({"type": role, "url": ref.data_url})
+        if media:
+            inputs["media"] = media
+        frames = any(r.role in ("first_frame", "last_frame") for r in req.references)
+        params = video_specs.output_parameters(self.config, self.endpoint, req)
+        ratio = params.pop("aspect_ratio", None)
+        if frames:
+            params["ratio"] = "adaptive"
+        elif ratio:
+            params["ratio"] = ratio
+        params["reference_task_type"] = "reference" if media and not frames else "auto"
+        return "/services/aigc/video-generation/video-synthesis", {
+            "model": self.config["model"],
+            "input": inputs,
+            "parameters": params,
+        }
+
+
+class MuseVideo(JsonMedia):
+    """OpenAI-style Videos form; compatible gateways may opt into repeated image fields."""
+
+    name = "muse_video"
+    max_refs = 10
+    allowed_parameters = {"duration", "size"}
+
+    def capabilities(self):
+        caps = super().capabilities()
+        caps.features -= {"first_frame", "last_frame"}
+        if caps.max_reference_images:
+            caps.reference_transports["image"] = ["multipart"]
+        return caps
+
+    def _validate_references(self, references, caps):
+        if problem := reference_error(references, caps):
+            raise CapabilityUnsupported(problem)
+
+    def submit(self, req):
+        self.validate_request(req)
+        fields = {"model": self.config["model"], "prompt": req.prompt}
+        if "duration" in req.provider_params:
+            fields["seconds"] = str(req.provider_params["duration"])
+        if "size" in req.provider_params:
+            fields["size"] = req.provider_params["size"]
+        form = [(key, (None, value)) for key, value in fields.items()]
+        image_field = "input_reference" if len(req.references) == 1 else "image"
+        form.extend((image_field, image_file(ref)) for ref in req.references)
+        reply = self._request("POST", "/videos", files=form)
+        return self.handle(reply.get("id"))
+
+    def poll(self, handle):
+        path = "/videos/" + path_segment(handle.external_job_id)
+        reply = self._request("GET", path)
+        url = reply.get("url") or reply.get("video_url")
+        if reply.get("status") == "completed" and not url:
+            download = OpenAIVideoProvider(self.endpoint, self.token, self.config)
+            download.content_redirects = True
+            return download._download(path)
+        return self.progress(reply.get("status"), url)
 
 
 class BflVideo(JsonMedia):
@@ -501,6 +673,9 @@ MEDIA_ADAPTERS = (
     KlingImage,
     KlingVideo,
     BailianVideo,
+    HunyuanVideo,
+    HappyWanVideo,
+    MuseVideo,
     BflVideo,
     OpenRouterVideo,
 )

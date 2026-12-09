@@ -366,7 +366,6 @@
   overflow-wrap: anywhere;
 }
 .provider-connection .provider-remove {
-  margin-top: 14px;
   font-size: 12px;
   color: hsl(var(--muted));
 }

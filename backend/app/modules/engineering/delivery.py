@@ -2,8 +2,9 @@
 
 Publishing is not worker acknowledgement. Pending jobs are redelivered after a
 bounded delay; jobs.execute claims under its job row lock before doing any work.
-Remote production jobs may be redelivered only before their conditional claim.
-After a worker loss they require explicit receipt recovery, never a paid replay.
+Asynchronous videos park their upstream receipt between polls. A lost poll of an
+ordinary video can resume from that receipt. Harness worker losses require explicit
+recovery, and an uncertain paid submission is never replayed.
 """
 
 import copy
@@ -12,7 +13,7 @@ import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -39,6 +40,11 @@ def policy(job):
         and snapshot.get("operation", "generate") == "generate"
     ):
         return "remote_receipt"
+    if (
+        job.provider not in {"mock", "local"} and job.request_type == "video"
+        and snapshot.get("operation", "generate") == "generate"
+    ):
+        return "video_receipt"
     return "local_replay" if _local_eligible(job) else None
 
 
@@ -87,11 +93,11 @@ def enqueue(db, job):
     return row
 
 
-def publish(job):
+def publish(job, *, receipt_only=False):
     if settings.generation_executor == "local":
         from app.modules.generation import jobs
 
-        jobs.pool.submit(jobs._local, job.id)
+        jobs.pool.submit(jobs._local, job.id, receipt_only=receipt_only)
     else:
         from app.tasks.celery_app import celery_app
         from app.tasks.generation_tasks import run_generation_job
@@ -103,13 +109,18 @@ def publish(job):
                 "socket_connect_timeout": 2,
             },
         ) as connection:
-            run_generation_job.apply_async(args=[str(job.id)], retry=False, connection=connection)
+            run_generation_job.apply_async(
+                args=[str(job.id)], kwargs={"receipt_only": True} if receipt_only else {},
+                retry=False, connection=connection,
+            )
 
 
 def deliver(db, row, now=None):
     now = now or datetime.now(UTC)
     job = db.get(GenerationJob, row.job_id)
-    if job is None or job.status != "pending":
+    receipt = row.state == "awaiting_poll"
+    expected = {"running", "canceled"} if receipt else {"pending"}
+    if job is None or job.status not in expected or (receipt and not job.external_job_id):
         row.state, row.last_error = "acknowledged", None
         return
     if not eligible(job):
@@ -117,7 +128,10 @@ def deliver(db, row, now=None):
         return
     row.attempts += 1
     try:
-        publish(job)
+        if receipt:
+            publish(job, receipt_only=True)
+        else:
+            publish(job)
         row.last_error = None
         delay = 30  # Broker accepted does not prove a worker claimed it.
     except Exception as exc:
@@ -126,19 +140,34 @@ def deliver(db, row, now=None):
     row.next_attempt_at = now + timedelta(seconds=delay)
 
 
-def claim(db, job):
+def claim(db, job, *, receipt_only=False):
     """Caller already holds the job lock. Tokens fence late workers after recovery."""
     row = db.scalar(
         select(EngineeringDelivery).where(EngineeringDelivery.job_id == job.id).with_for_update()
     )
+    if receipt_only and (not row or row.state != "awaiting_poll"):
+        return None  # Duplicate delivery while polling, after completion, or before acceptance.
     if row is None:
         row = enqueue(db, job)
     if row.lease_expires_at and row.lease_expires_at > datetime.now(UTC):
         raise LeaseLost("The previous worker still owns this job")
     row.lease_token = uuid.uuid4()
     row.lease_expires_at = datetime.now(UTC) + timedelta(seconds=LEASE_SECONDS)
-    row.state = "acknowledged"
+    row.state = "polling" if receipt_only else "acknowledged"
     return row.lease_token
+
+
+def wait_for_poll(db, job, delay):
+    """Persist a read-only continuation and release the worker in the receipt transaction."""
+    row = db.scalar(
+        select(EngineeringDelivery).where(EngineeringDelivery.job_id == job.id).with_for_update()
+    )
+    fence(db, job.id)
+    if row is None or not job.external_job_id:
+        raise ValueError("缺少已保存的上游任务编号或执行记录")
+    row.state = "awaiting_poll"
+    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=delay)
+    row.lease_token, row.lease_expires_at, row.last_error = None, None, None
 
 
 def fence(db, job_id):
@@ -161,7 +190,7 @@ def remote_phase(db, job_id, phase, external_job_id=None):
         .execution_options(populate_existing=True)
     )
     fence(db, job_id)
-    if policy(job) != "remote_receipt":
+    if policy(job) not in {"remote_receipt", "video_receipt"}:
         return
     if phase == "dispatching" and job.status == "canceled":
         from app.modules.generation.media_engine import Canceled
@@ -195,6 +224,7 @@ def release(job_id, token, sessions):
             and row.lease_token == token
         ):
             row.lease_token, row.lease_expires_at = None, None
+            row.state = "acknowledged"
             db.commit()
 
 
@@ -287,7 +317,13 @@ def recover_expired(limit=20):
                 select(GenerationJob)
                 .join(EngineeringDelivery, EngineeringDelivery.job_id == GenerationJob.id)
                 .where(
-                    GenerationJob.status.in_(("submitted", "running")),
+                    or_(
+                        GenerationJob.status.in_(("submitted", "running")),
+                        and_(
+                            GenerationJob.status == "canceled",
+                            EngineeringDelivery.state == "polling",
+                        ),
+                    ),
                     EngineeringDelivery.lease_expires_at <= datetime.now(UTC),
                 )
                 .with_for_update(of=GenerationJob, skip_locked=True)
@@ -309,8 +345,18 @@ def recover_expired(limit=20):
             else:
                 row.lease_token = None
                 row.lease_expires_at = None
-                if policy(job) == "remote_receipt":
+                if policy(job) == "remote_receipt" and job.status != "canceled":
                     _remote_lost(job, row)
+                elif row.state == "polling" and job.external_job_id:
+                    row.state, row.next_attempt_at = "awaiting_poll", datetime.now(UTC)
+                elif policy(job) == "video_receipt":
+                    state = job.routing_state or {}
+                    known = job.external_job_id and state.get("phase") in {"accepted", "generated"}
+                    if not known:
+                        job.routing_state = {**state, "phase": "submission_unknown"}
+                    job.error = "视频工作进程已中断，请核对原任务的接收状态"
+                    event(job, "failed", job.error)
+                    row.state, row.last_error = "acknowledged", "RemoteWorkerLost"
                 else:
                     row.state = "pending"
                     row.next_attempt_at = datetime.now(UTC)
@@ -328,7 +374,7 @@ def pump(limit=20):
             row = db.scalar(
                 select(EngineeringDelivery)
                 .where(
-                    EngineeringDelivery.state == "pending",
+                    EngineeringDelivery.state.in_(("pending", "awaiting_poll")),
                     EngineeringDelivery.next_attempt_at <= datetime.now(UTC),
                 )
                 .order_by(EngineeringDelivery.next_attempt_at)
