@@ -9,7 +9,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const fixture = await installMobileFixture(context);
   const models = ["still-default", "still-alt", "video-default", "video-alt"].map((name, i) => ({
-    id: name, provider_name: name, display_name: name, kind: "generation", enabled: true,
+    id: name, provider_name: name, display_name: i === 2 ? "MiniMax-H3" : name,
+    channel_name: i > 1 ? "MiniMax" : "", kind: "generation", enabled: true,
     config: { modality: i > 1 ? "video" : "image", is_default: i % 2 === 0 },
   }));
   await context.route("**/providers", r => r.fulfill({ json: models }));
@@ -34,9 +35,17 @@ try {
   page.on("pageerror", e => errors.push(e.message));
   await page.goto(base + "/storyboard");
   await page.getByRole("tab", { name: "编辑", exact: true }).click();
-  await page.getByRole("button", { name: /^本镜头生成模型/ }).click();
+  const shotModel = page.getByRole("button", { name: /^本镜头生成模型/ });
+  assert.equal(await shotModel.innerText(), "");
+  assert.ok(await shotModel.locator(".studio-select-chevron").isVisible());
+  assert.equal(await shotModel.locator(":scope > :not(.studio-select-chevron)").count(), 0);
+  await shotModel.tap();
+  const current = page.getByRole("option", { selected: true });
+  assert.match(await current.innerText(), /MiniMax-H3 · MiniMax/);
+  assert.ok(await current.locator(".studio-select-check svg").isVisible());
   assert.equal(await page.getByRole("option", { name: "still-alt" }).count(), 0);
   await page.getByRole("option", { name: "video-alt" }).click();
+  assert.match(await shotModel.getAttribute("aria-label"), /video-alt/);
   await page.getByRole("button", { name: "生成视频", exact: true }).click();
   await page.waitForURL("**/shots?**model=video-alt**");
   const model = page.getByRole("button", { name: /^本次使用的模型/ });

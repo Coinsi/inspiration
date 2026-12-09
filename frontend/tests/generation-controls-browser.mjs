@@ -38,12 +38,13 @@ try {
     await context.route("**/assets/asset-0/generate", route => route.fulfill({ json: { id: "job-1", status: "succeeded" } }));
     const page = await context.newPage();
     const submit = async expected => {
-      const post = page.waitForRequest(request => request.url().endsWith("/asset-0/generate") && request.method() === "POST");
+      const post = page.waitForResponse(response => response.url().endsWith("/asset-0/generate") && response.request().method() === "POST");
       await page.getByRole("button", { name: "生成", exact: true }).click();
-      const payload = (await post).postDataJSON();
+      const payload = (await post).request().postDataJSON();
       assert.equal(payload.provider, expected);
       assert.equal(payload.request_type, "image");
       assert.equal(payload.count, 2);
+      await page.getByRole("button", { name: "生成", exact: true, disabled: false }).waitFor();
     };
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -70,6 +71,7 @@ try {
     await submit(model);
     const provider = page.getByRole("button", { name: /本次使用的模型/ });
     const alternative = names.at(-1);
+    await provider.scrollIntoViewIfNeeded();
     await provider.focus();
     await provider.press("ArrowDown");
     const list = page.getByRole("listbox");
@@ -94,7 +96,7 @@ try {
       const calls = [];
       page.on("request", request => { if (request.url().endsWith("/asset-0/generate")) calls.push(request); });
       await page.getByRole("button", { name: "选择生成模型", exact: true }).tap();
-      await page.getByRole("option", { name: model, exact: true }).tap();
+      await page.getByRole("option").filter({ has: page.getByText(model, { exact: true }) }).tap();
       assert.equal(calls.length, 0, "Choosing a model without a project default must not submit a charge");
       await labels.nth(1).tap();
       await submit(model);

@@ -16,6 +16,7 @@ class ChapterOut(BaseModel):
     ordinal: int
     title: str | None
     content: str
+    content_revision: str
 
 
 class NovelOut(BaseModel):
@@ -44,6 +45,18 @@ class NovelDetailOut(NovelOut):
 
 class NovelUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
+
+    @field_validator("title")
+    @classmethod
+    def meaningful_title(cls, value):
+        if not value.strip():
+            raise ValueError("请输入名称")
+        return value.strip()
+
+
+class ChapterEdit(NovelUpdate):
+    content: str
+    expected_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class SceneListItem(BaseModel):

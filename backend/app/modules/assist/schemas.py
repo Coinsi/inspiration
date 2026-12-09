@@ -1,6 +1,7 @@
 """assist DTO。"""
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.skill.schemas import SkillUse
@@ -18,6 +19,9 @@ class ProposalOut(BaseModel):
     needs_clarification: bool = False
     preview: dict | None = None  # dry-run 后的对象新状态(供前端预览/diff)
     applied_at: str | None = None
+    changes: list[dict] = Field(default_factory=list)
+    undone_at: str | None = None
+    can_undo: bool = False
 
 
 class MessageOut(BaseModel):
@@ -27,6 +31,8 @@ class MessageOut(BaseModel):
     created_at: str | None = None
     proposal: ProposalOut | None = None
     skills: list[dict] = Field(default_factory=list)
+    scope_label: str | None = None
+    sources: list[dict] = Field(default_factory=list)
 
 
 class ChatOut(BaseModel):
@@ -43,9 +49,20 @@ class ChatDetailOut(ChatOut):
     state: dict | None = None  # 目标对象当前状态
 
 
+class WritingFocus(BaseModel):
+    mode: Literal["document", "scene", "paragraphs", "selection", "cursor"]
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    block_id: str | None = Field(default=None, max_length=160)
+    through_id: str | None = Field(default=None, max_length=160)
+    start: int = Field(default=0, ge=0)
+    end: int = Field(default=0, ge=0)
+
+
 class PostMessageIn(BaseModel):
     model_provider: str | None = Field(default=None, min_length=1, max_length=160)
     content: str
+    focus: WritingFocus | None = None
+    read_only: bool = False
     skills: list[SkillUse] = Field(default_factory=list, max_length=4)
     engine: str | None = None  # 可选:强制 mock / cloud_llm
 

@@ -42,6 +42,13 @@ class Chapter(Base, TimestampMixin):
     title: Mapped[str | None] = mapped_column(String(255))
     content: Mapped[str] = mapped_column(Text, default="")
 
+    @property
+    def content_revision(self):
+        import hashlib
+        import json
+
+        return hashlib.sha256(json.dumps([self.title, self.content], ensure_ascii=False).encode()).hexdigest()
+
     __table_args__ = (Index("ix_chapter_novel_ordinal", "novel_id", "ordinal"),)
 
 

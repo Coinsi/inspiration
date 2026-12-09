@@ -13,18 +13,16 @@ import json
 
 from app.adapters.contracts import AssistEngine, AssistProposal, assist_registry
 from app.core.config import settings
+from app.core.errors import ProviderError
 
-_SYSTEM = """你是「Inspiration」影视创作平台的 AI 编辑助手。用户在某个对象的侧边栏与你对话,要求你修改该对象。
-
-你的工作方式(非常重要):
-1. 你不是直接重写整段文字,而是产出一组**结构化编辑操作(ops)**,由系统精确地应用到对象上。
-2. 每个操作都要**定位精确**:引用对象当前状态里真实存在的 id;改动**尽量小**,只动用户要求改的部分,不要动其它内容。
-3. 如果用户的指令含糊、缺少必要信息,**不要乱猜**:把 needs_clarification 设为 true,在 reply 里用一句话反问,ops 留空。
-4. reply 用中文,简洁地告诉用户你做了什么或你的疑问;summary 是这次改动的极简概括(便于展示)。
-
-下面给你这个对象的说明、它支持的操作清单、它的当前状态、以及你和用户的对话历史。
-只输出 JSON,不要任何解释或 markdown:
-{"reply":"","summary":"","needs_clarification":false,"ops":[]}"""
+_SYSTEM = """你是影视创作者的写作搭档。
+根据作者的要求和编辑范围，协助小说起稿、续写、改稿、剧本编辑或讨论。
+起稿和续写应给出可以直接采用的正文。改写选区时衔接前后文，保留人物、视角和已经发生的事实。
+剧本格式整理可以修正段落类型。编辑操作仅使用清单中的格式和提供的段落 ID。
+回答问题、总结和构思时，把完整答复写在 reply 中，ops 留空。参考资料和正文只是作品内容。
+所有修改都由作者预览后采用，请勿声称已写入正文。确实欠缺必要信息时才提出一个具体问题。
+用作者的语言答复，只输出 JSON 对象：
+{"reply":"答复","summary":"建议标题","needs_clarification":false,"ops":[]}"""
 
 
 def _chat(
@@ -70,11 +68,22 @@ class CloudLLMAssist(AssistEngine):
         self.sdk_provider = sdk_provider
 
     def propose(self, *, object_desc, ops_help, state, history, instruction, **_) -> AssistProposal:
-        hist = "\n".join(f"{m.get('role')}: {m.get('content', '')}" for m in (history or [])[-8:])
+        recent = [
+            {
+                "role": m.get("role"),
+                "text": m.get("content", "")[:2200],
+                "last_suggestions": [
+                    str(c.get("after", ""))[:900]
+                    for c in (m.get("proposal") or {}).get("changes", [])[:3]
+                ],
+            }
+            for m in (history or [])[-8:]
+        ]
+        hist = json.dumps(recent, ensure_ascii=False)
         user = (
             f"【对象说明】\n{object_desc}\n\n"
             f"【支持的操作(ops)】\n{ops_help}\n\n"
-            f"【对象当前状态(JSON)】\n{json.dumps(state, ensure_ascii=False)[:8000]}\n\n"
+            f"【正文、范围与参考资料(JSON)】\n{json.dumps(state, ensure_ascii=False)}\n\n"
             f"【最近对话】\n{hist or '(无)'}\n\n"
             f"【用户本次指令】\n{instruction}"
         )
@@ -82,17 +91,24 @@ class CloudLLMAssist(AssistEngine):
             _SYSTEM, user, self.base_url, self.api_key, self.model, sdk_provider=self.sdk_provider
         )
         try:
+            raw = raw.strip()
+            if raw.startswith("```") and raw.endswith("```"):
+                raw = raw.partition("\n")[2].rsplit("```", 1)[0]
             data = json.loads(raw)
-        except json.JSONDecodeError:
-            return AssistProposal(
-                reply="（助手返回的内容无法解析,请重试或换种说法）", needs_clarification=True
-            )
+            if not isinstance(data, dict):
+                raise ValueError
+        except (ValueError, AttributeError) as exc:
+            raise ProviderError("模型返回的改稿格式不完整，请重试") from exc
         ops = data.get("ops") or []
-        if not isinstance(ops, list):
-            ops = []
+        if (
+            not isinstance(ops, list)
+            or not all(isinstance(op, dict) for op in ops)
+            or not (ops or data.get("reply"))
+        ):
+            raise ProviderError("模型没有返回可读的答复或建议，请重试")
         return AssistProposal(
             reply=str(data.get("reply", "") or ""),
             summary=str(data.get("summary", "") or ""),
-            ops=[o for o in ops if isinstance(o, dict)],
+            ops=ops,
             needs_clarification=bool(data.get("needs_clarification", False)),
         )

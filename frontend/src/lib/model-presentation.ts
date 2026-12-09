@@ -1,5 +1,9 @@
 import type { ProviderConfig } from "./api";
 
+export function modelDisplayName(model: ProviderConfig) {
+  return model.display_name || String(model.config.model || model.provider_name);
+}
+
 /** Match the model family independently of the protocol used by its gateway. */
 export function modelFamily(model: ProviderConfig) {
   if (model.provider_name === "mock") return "开发测试";
@@ -19,6 +23,16 @@ export function modelFamily(model: ProviderConfig) {
   if (/recraft/.test(text)) return "Recraft";
   if (/runway/.test(text)) return "Runway";
   return model.channel_name || "项目模型";
+}
+
+export function modelSourceLabel(model: ProviderConfig, zh = true) {
+  if (model.provider_name === "mock") return zh ? "本地运行" : "Local";
+  if (model.channel_name) return model.channel_name;
+  const routes = model.config.route_count;
+  if (typeof routes === "number")
+    return zh ? `项目服务 · ${routes} 条已配置线路` : `Project service · ${routes} configured ${routes === 1 ? "route" : "routes"}`;
+  const family = modelFamily(model);
+  if (family !== "项目模型") return zh ? `${family} 系列` : `${family} family`;
 }
 
 export function modelRate(model: ProviderConfig, zh = true) {

@@ -113,11 +113,6 @@
 .composer-model-trigger .is-open {
   transform: rotate(180deg);
 }
-.composer-brand-mark {
-  display: inline-flex;
-  flex: none;
-  color: hsl(var(--muted));
-}
 .composer-parameters {
   position: relative;
   display: flex;

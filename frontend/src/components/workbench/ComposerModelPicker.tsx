@@ -9,9 +9,9 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, ChevronRight, Cpu, Settings2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
-import { modelFamily as family, modelRate as price } from "@/lib/model-presentation";
+import { modelDisplayName, modelFamily as family, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
 function badges(model: ProviderConfig) {
   const schema = (model.config.param_schema ||
@@ -64,7 +64,7 @@ export function ComposerModelPicker({
     trigger = useRef<HTMLButtonElement>(null);
   const selected = models.find((m) => m.provider_name === value);
   const brand = selected ? family(selected) : "";
-  const selectedLabel = selected?.display_name || selected?.provider_name;
+  const selectedLabel = selected && modelDisplayName(selected);
   const triggerLabel =
     selectedLabel &&
     brand &&
@@ -174,11 +174,8 @@ export function ComposerModelPicker({
         disabled={disabled}
         onClick={() => onOpenChange(!open)}
       >
-        <span className="composer-brand-mark">
-          {selected ? <ModelBrandIcon brand={brand} size={18} /> : <Cpu size={18} aria-hidden="true" />}
-        </span>
         <span>{visibleLabel}</span>
-        <ChevronDown size={14} className={open ? "is-open" : ""} />
+        <ChevronDown size={14} className={open ? "is-open" : ""} aria-hidden="true" />
       </button>
       {open &&
         createPortal(
@@ -348,7 +345,7 @@ export function ComposerModelPicker({
                         </span>
                         <span className="composer-model-copy">
                           <strong>
-                            {model.display_name || model.provider_name}
+                            {modelDisplayName(model)}
                           </strong>
                           <small>
                             {!model.enabled
@@ -365,12 +362,7 @@ export function ComposerModelPicker({
                                   )}
                           </small>
                           <span className="composer-model-origin">
-                            {model.provider_name === "mock"
-                              ? "本地运行"
-                              : model.channel_name ||
-                                (model.config.route_count
-                                  ? `项目服务 · ${model.config.route_count} 条已配置线路`
-                                  : "项目服务")}
+                            {modelSourceLabel(model) || "项目服务"}
                             {model.config.is_default ? (model.config.scope === "platform" ? " · 平台默认" : " · 项目默认") : ""}
                             {model.config.scope === "personal"
                               ? ` · ${verificationLabel(model.config.verification as { status: string })}`
@@ -403,7 +395,7 @@ export function ComposerModelPicker({
             <footer>
               {defaultModel && !loading && !error && (
                 <button className="composer-follow-default" type="button" aria-pressed={followsDefault}
-                  title={`使用默认模型 · ${defaultModel.display_name || defaultModel.provider_name}`}
+                  title={`使用默认模型 · ${modelDisplayName(defaultModel)}`}
                   onClick={() => { onChange(""); close(); }}>
                   <ModelBrandIcon brand={family(defaultModel)} size={16} />
                   使用默认模型

@@ -73,17 +73,21 @@ try {
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const trigger = edit.locator(".generation-model-trigger");
+    const hitArea = await trigger.boundingBox();
+    assert.ok(hitArea && hitArea.width >= 44 && hitArea.height >= 44);
+    assert.equal(await trigger.innerText(), "");
+    assert.equal(await trigger.locator(":scope > :not(.studio-select-chevron)").count(), 0);
     await trigger.click();
     const popup = page.getByRole("listbox");
     const bounds = await popup.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+    assert.ok(await popup.getByRole("option", { selected: true }).locator(".studio-select-check svg").isVisible());
+    assert.ok(await popup.getByRole("option", { selected: true }).locator(".model-brand-mono").isVisible());
     const colors = await trigger.evaluate(button => {
       const css = getComputedStyle(button);
-      const mark = getComputedStyle(button.querySelector(".model-brand-mono"));
       const chevron = getComputedStyle(button.querySelector(".studio-select-chevron"));
-      return { bg: css.backgroundColor, fg: css.color, icon: mark.backgroundColor, arrow: chevron.color };
+      return { bg: css.backgroundColor, fg: css.color, arrow: chevron.color };
     });
-    assert.equal(colors.icon, colors.fg);
     assert.equal(colors.arrow, colors.fg);
     assert.notEqual(colors.bg, colors.fg);
     const split = await edit.locator(".generation-model-split").boundingBox();
@@ -144,8 +148,18 @@ try {
     assert.equal(submittedRun.target_node_id, "node-1");
     assert.equal(submittedRun.revision, canvas.revision);
     assert.equal(canvas.document.nodes[0].data.generate.provider, expected);
+    await node.getByRole("button", { name: "生成这一节点", disabled: false }).waitFor();
   };
   await choose(node, /FLUX Studio/);
+  await page.getByRole("button", { name: "展开属性面板" }).click();
+  const field = page.getByRole("complementary", { name: "画布属性与记录" })
+    .getByRole("button", { name: /^创作模型/ });
+  assert.equal(await field.innerText(), "FLUX Studio");
+  assert.equal(await field.locator(".model-brand-logo, .model-brand-initials").count(), 0);
+  await field.click();
+  assert.match(await page.getByRole("option", { selected: true }).innerText(), /Black Forest Labs/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "关闭画布面板" }).click();
   await runWith("flux-b");
   await choose(node, /使用默认模型/);
   await runWith("");

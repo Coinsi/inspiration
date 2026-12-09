@@ -43,6 +43,7 @@ export function SelectField({
   disabled,
   className,
   title,
+  triggerDisplay = "icon-label",
   menuWidth,
   menuAlign = "start",
   searchable: searchPreference,
@@ -56,6 +57,7 @@ export function SelectField({
   onChange: (value: string) => void;
   disabled?: boolean;
   className?: string;
+  triggerDisplay?: "icon-label" | "label" | "chevron";
   menuWidth?: number;
   menuAlign?: "start" | "end";
   searchable?: boolean;
@@ -78,6 +80,7 @@ export function SelectField({
   const typed = useRef({ text: "", at: 0 });
   const chosen = options.find((o) => o.value === value);
   const currentLabel = chosen?.selectedLabel || chosen?.label || placeholder;
+  const accessibleLabel = label && label !== currentLabel ? `${label} · ${currentLabel}` : label;
   const searchable = searchPreference ?? (options.length >= 12);
   // Search needs typing room, and explanatory rows need a stable reading measure.
   const preferredWidth = menuWidth ?? (searchable || options.some(option => option.description) ? 300 : undefined);
@@ -289,7 +292,7 @@ export function SelectField({
         type="button"
         className={cn("studio-select-trigger", className)}
         title={title}
-        aria-label={label && (label === currentLabel ? label : `${label} · ${currentLabel}`)}
+        aria-label={accessibleLabel || (triggerDisplay === "chevron" ? currentLabel : undefined)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -310,9 +313,9 @@ export function SelectField({
           }
         }}
       >
-        {chosen?.icon}
-        <span>{currentLabel}</span>
-        <ChevronDown size={14} className="studio-select-chevron" />
+        {triggerDisplay === "icon-label" && chosen?.icon}
+        {triggerDisplay !== "chevron" && <span>{currentLabel}</span>}
+        <ChevronDown size={14} className="studio-select-chevron" aria-hidden="true" />
       </button>
       {open &&
         createPortal(

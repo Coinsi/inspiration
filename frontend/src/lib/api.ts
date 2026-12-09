@@ -284,9 +284,10 @@ export interface Chapter {
   ordinal: number;
   title: string | null;
   content: string;
+  content_revision: string;
 }
 export interface NovelDirectory extends Novel {
-  chapters: Omit<Chapter, "content">[];
+  chapters: Pick<Chapter, "id" | "title" | "ordinal">[];
 }
 export interface NovelDetail extends Novel {
   chapters: Chapter[];
@@ -326,8 +327,13 @@ export interface AssistProposal {
   needs_clarification: boolean;
   preview: Record<string, unknown> | null;
   applied_at: string | null;
+  changes?: {label: string; before: string; after: string; kind: string; prefix?:string; suffix?:string}[];
+  can_undo?: boolean;
+  undone_at?: string | null;
 }
 export interface AssistMessage {
+  scope_label?: string | null;
+  sources?: {kind: string; title: string; text: string}[];
   skills?: { id: string; name: string; revision: number }[];
   id: string;
   role: string;

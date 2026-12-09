@@ -9,7 +9,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.adapters.contracts import assist_registry
 from app.core import audit
 from app.core.deps import ProjectContext
-from app.core.errors import Conflict, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.models.assist import AssistChat
 from app.modules.assist import schemas
 from app.modules.assist.targets import OpError, get_adapter
@@ -31,7 +31,9 @@ def _engine(db: Session, project_id: uuid.UUID, name: str | None, model_provider
         pc = selected_llm(db, project_id, model_provider, user_id=user_id)
     else:
         pc = _llm_config(db, project_id)
-    chosen = name or ("cloud_llm" if pc is not None else "mock")
+    if pc is None:
+        raise CapabilityUnsupported("请先在模型服务中连接一个文字模型，或在写作助手里选择已配置的模型")
+    chosen = name or "cloud_llm"
     kwargs = {}
     if chosen == "cloud_llm" and pc is not None:
         from app.core.crypto import decrypt
@@ -94,51 +96,56 @@ def post_message(
     chat = _get_chat(db, ctx.project.id, chat_id)
     db.refresh(chat, with_for_update=True)
     adapter = get_adapter(chat.target_type)
-    _obj, state = adapter.read(db, ctx.project.id, chat.target_id)
+    obj, state = adapter.read(db, ctx.project.id, chat.target_id)
     from app.modules.narrative.tool_tasks import fingerprint
     base_revision = fingerprint(state)
-
-    # S3:剧本对象注入设定库上下文,AI 改稿遵守既定人设/世界观
-    if chat.target_type == "script":
-        from app.models.narrative import Chapter, Script
-        from app.modules.setting.service import settings_context
-
-        s = db.get(Script, chat.target_id)
-        ch = db.get(Chapter, s.source_chapter_id) if s is not None and s.source_chapter_id else None
-        if ch is not None:
-            ctx_text = settings_context(db, ctx.project.id, ch.novel_id, ch.ordinal, max_chars=2500)
-            if ctx_text:
-                state = {**state, "story_settings(已确立的故事设定,修改时必须遵守)": ctx_text}
+    from app.core.permissions import require
+    from app.modules.assist import writing
+    require(ctx.role, adapter.edit_action)
+    context, scope, label, sources = state, {}, "", []
+    if chat.target_type in {"script", "chapter"}:
+        context, scope, label, sources = writing.prepare(db, ctx.project.id, chat.target_type, obj, state, data.focus, read_only=data.read_only)
+    elif data.focus:
+        raise Conflict("此对象没有正文选区")
 
     from app.modules.skill.service import compose
     from app.modules.identity.preferences import guide
     instruction, skill_refs = compose(db, ctx.project.id, data.skills, guide(db, ctx.project.id, data.content, "assistant"))
     engine = _engine(db, ctx.project.id, data.engine, data.model_provider, ctx.user.id)
+    if data.read_only:
+        context = writing.read_long_manuscript(engine, context, instruction)
     proposal = engine.propose(
         object_desc=adapter.object_desc,
-        ops_help=adapter.ops_help,
-        state=state,
+        ops_help=("只在 reply 中回答问题或给出大纲，ops 必须为空。" if data.read_only
+                  else writing.PASSAGE_HELP if scope.get("passage") else adapter.ops_help),
+        state=context,
         history=chat.messages or [],
         instruction=instruction,
     )
 
     # dry-run 预览:提议可应用才给 preview;不可应用则转为澄清,避免脏提议
     preview = None
-    ops = proposal.ops if not proposal.needs_clarification else []
+    ops = proposal.ops if not proposal.needs_clarification and not data.read_only else []
     reply = proposal.reply
+    changes = []
     if ops:
         try:
-            preview = adapter.apply(db, ctx, chat.target_id, ops, dry_run=True)["state"]
+            ops, changes = writing.resolve(ops, scope)
+            if ops:
+                preview = adapter.apply(db, ctx, chat.target_id, ops, dry_run=True)["state"]
+                changes = changes or writing.describe(state, preview, ops)
         except OpError as e:
             reply = (reply + f"(无法自动应用:{e})").strip()
             ops = []
             proposal.needs_clarification = True
 
-    user_msg = {"id": uuid.uuid4().hex, "role": "user", "content": data.content, "created_at": _now(), "skills": skill_refs}
+    user_msg = {"id": uuid.uuid4().hex, "role": "user", "content": data.content, "created_at": _now(), "skills": skill_refs, "scope_label": label}
     asst_msg = {
         "id": uuid.uuid4().hex,
         "role": "assistant",
         "content": reply,
+        "scope_label": label,
+        "sources": sources,
         "created_at": _now(),
         "proposal": {
             "base_revision": base_revision,
@@ -146,6 +153,7 @@ def post_message(
             "ops": ops,
             "needs_clarification": proposal.needs_clarification,
             "preview": preview,
+            "changes": changes,
             "applied_at": None,
         },
     }
@@ -194,6 +202,10 @@ def apply_message(
     except OpError as e:
         raise Conflict(f"应用失败:{e}") from e
 
+    if hasattr(adapter, "write_state"):
+        proposal["undo_state"] = current
+        proposal["applied_revision"] = fingerprint(result["state"])
+        proposal["can_undo"] = True
     proposal["applied_at"] = _now()
     proposal["version_id"] = result.get("version_id")
     target["proposal"] = proposal
@@ -204,3 +216,28 @@ def apply_message(
                  detail={"chat_id": str(chat.id), "message_id": message_id, "version_id": result.get("version_id")})
     db.flush()
     return {"applied": True, "state": result.get("state"), "version_id": result.get("version_id")}
+
+
+def undo_message(db, ctx, chat_id, message_id):
+    from app.core.permissions import require
+    from app.modules.narrative.tool_tasks import fingerprint
+    chat = _get_chat(db, ctx.project.id, chat_id)
+    db.refresh(chat, with_for_update=True)
+    adapter = get_adapter(chat.target_type)
+    require(ctx.role, adapter.edit_action)
+    message = next((m for m in chat.messages if m.get("id") == message_id), None)
+    proposal = (message or {}).get("proposal") or {}
+    if not proposal.get("can_undo") or not hasattr(adapter, "write_state"):
+        raise Conflict("此建议当前无法撤销")
+    obj, _ = adapter.read(db, ctx.project.id, chat.target_id)
+    db.refresh(obj, with_for_update=True)
+    _, current = adapter.read(db, ctx.project.id, chat.target_id)
+    if fingerprint(current) != proposal["applied_revision"]:
+        raise Conflict("采用后正文又有改动，已保留当前版本")
+    result = adapter.write_state(db, ctx, obj, proposal.pop("undo_state"))
+    proposal.update(can_undo=False, undone_at=_now())
+    flag_modified(chat, "messages")
+    audit.record(db, action="assist.undo", user_id=ctx.user.id, project_id=ctx.project.id,
+                 target_type=chat.target_type, target_id=chat.target_id, detail={"message_id": message_id})
+    db.flush()
+    return {"applied": True, **result}

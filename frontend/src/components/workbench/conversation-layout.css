@@ -244,7 +244,7 @@
   .conversation-model-controls .composer-model-picker { min-width: 0; }
   .conversation-model-controls .composer-model-trigger {
     max-width: 100%;
-    min-height: 40px;
+    min-height: 44px;
     padding-inline: 8px;
     border: 1px solid hsl(var(--border));
     background: hsl(var(--bg) / .45);

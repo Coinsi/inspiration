@@ -64,6 +64,29 @@ def remove_script_cover(
 
 
 # ── 小说 ──
+@router.post("/novels", response_model=schemas.NovelOut, status_code=201)
+def create_novel(data: schemas.NovelUpdate, ctx: ProjectContext = Depends(EDIT), db=Depends(get_db, scope="function")):
+    return service.create_novel(db, ctx, data.title)
+
+
+@router.post("/novels/{novel_id}/chapters", response_model=schemas.ChapterOut, status_code=201)
+def add_chapter(novel_id: uuid.UUID, data: schemas.NovelUpdate, ctx: ProjectContext = Depends(EDIT), db=Depends(get_db, scope="function")):
+    return service.add_chapter(db, ctx, novel_id, data.title)
+
+
+@router.put("/chapters/{chapter_id}", response_model=schemas.ChapterOut)
+def edit_chapter(chapter_id: uuid.UUID, data: schemas.ChapterEdit, ctx: ProjectContext = Depends(EDIT), db=Depends(get_db, scope="function")):
+    return service.edit_chapter(db, ctx, chapter_id, data)
+
+
+@router.post("/novels/import/preview")
+def preview_import(file: UploadFile = File(...), ctx: ProjectContext = Depends(EDIT)):
+    fmt, doc = service.parse_novel(file.filename or "novel.txt", file.content_type or "", file.file.read())
+    return {"title": doc.title, "format": fmt, "count": len(doc.chapters), "chapters": [
+        {"ordinal": ch.ordinal, "title": ch.title, "excerpt": ch.content[:160]} for ch in doc.chapters[:40]
+    ]}
+
+
 @router.post("/novels/import", response_model=schemas.NovelOut)
 def import_novel(
     file: UploadFile = File(...),

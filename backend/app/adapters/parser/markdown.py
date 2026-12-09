@@ -15,14 +15,16 @@ class MarkdownParser(NovelParser):
         return filename.lower().endswith((".md", ".markdown")) or mime in ("text/markdown",)
 
     def parse(self, file: BinaryIO) -> NovelDocument:
-        text = file.read().decode("utf-8", errors="replace")
+        from app.adapters.parser.txt import _decode
+
+        text = _decode(file.read())
         chapters: list[Chapter] = []
         doc_title = ""  # 无一级标题时留空,交由 import_novel 用文件名兜底
         title: str | None = None
         buf: list[str] = []
 
         def flush():
-            if title is not None or buf:
+            if title is not None or any(line.strip() for line in buf):
                 chapters.append(
                     Chapter(ordinal=len(chapters) + 1, title=title, content="\n".join(buf).strip())
                 )
@@ -31,7 +33,7 @@ class MarkdownParser(NovelParser):
             m = HEADING_RE.match(line)
             if m:
                 level, heading = len(m.group(1)), m.group(2).strip()
-                if level == 1 and not chapters and title is None and not buf:
+                if level == 1 and not doc_title and not chapters and title is None and not any(line.strip() for line in buf):
                     doc_title = heading  # 一级标题作为书名
                     continue
                 flush()

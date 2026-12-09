@@ -17,6 +17,7 @@ from app.models.identity import Project, User, Membership
 from app.models.narrative import Chapter, Scene, CreativeToolTask
 from app.models.shot import Shot
 from app.modules.narrative import scene_progress, service, schemas
+from app.modules.assist.schemas import WritingFocus
 
 Operation = Literal[
     "script_decompose", "script_entities", "scene_breakdown", "chapter_decompose", "assist_message"
@@ -31,6 +32,8 @@ class Submit(BaseModel):
     request_key: uuid.UUID
     content: str = Field(default="", max_length=20000)
     skills: list[dict] = Field(default_factory=list, max_length=4)
+    focus: WritingFocus | None = None
+    read_only: bool = False
 
 
 def fingerprint(value):
@@ -167,6 +170,14 @@ def submit(
         from app.modules.assist.schemas import PostMessageIn
 
         payload = PostMessageIn(content=data.content, skills=data.skills).model_dump(mode="json", exclude={"model_provider"})
+        if data.focus:
+            payload["focus"] = data.focus.model_dump(mode="json")
+        else:
+            payload.pop("focus", None)
+        if data.read_only:
+            payload["read_only"] = True
+        else:
+            payload.pop("read_only", None)
         if not data.content.strip():
             raise Conflict("请输入消息")
     if data.model_provider:

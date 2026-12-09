@@ -103,13 +103,13 @@ try {
     path: `${out}/editor-dark.png`,
     animations: "disabled",
   });
-  const assistantInput = page.locator(".writing-assistant textarea");
+  const assistantInput = page.locator(".writing-dock textarea");
   if (!(await assistantInput.isVisible())) {
-    await page.getByRole("button", { name: "创作助手", exact: true }).click();
+    await page.getByRole("button", { name: "写作助手", exact: true }).click();
   }
   await assistantInput.fill("待发送的创作想法");
   await page.getByRole("button", { name: "专注写作", exact: true }).click();
-  assert.equal(await page.locator(".writing-assistant").isVisible(), false);
+  assert.equal(await page.locator(".writing-dock").isVisible(), false);
   assert.equal(await page.locator(".studio-sidebar").isVisible(), false);
   const focusTitle = await page
     .locator(".writing-editor-header h1")

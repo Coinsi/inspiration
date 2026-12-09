@@ -37,7 +37,8 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
-import AssistPanel from "@/components/AssistPanel";
+import { WritingAssistantDock } from "@/components/AssistPanel";
+import { selectTextRange, textRange, type WritingFocus } from "@/lib/writing-focus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
@@ -392,6 +393,8 @@ function ScriptEditorWorkspace() {
     });
   // 工具栏插块:优先插在光标所在块之后,否则追加到末尾
   const [focusedKey, setFocusedKey] = useState<number | null>(null);
+  const [textFocus,setTextFocus] = useState<{id:string;start:number;end:number}|null>(null);
+  const [paragraphs,setParagraphs] = useState<{from:string;to:string}|null>(null);
   const insertFromToolbar = (block_type: string) =>
     insertAfter(
       focusedKey ?? blocks[blocks.length - 1]?.key ?? null,
@@ -411,6 +414,95 @@ function ScriptEditorWorkspace() {
     .slice(0, blocks.findIndex((b) => b.key === focusedKey) + 1)
     .filter((b) => b.block_type === "scene_heading")
     .slice(-1)[0]?.key;
+  const activeBlock =
+    blocks.find((b) => b.id === (paragraphs?.from ?? textFocus?.id)) ??
+    blocks.find((b) => b.key === focusedKey);
+  const focusedIndex = activeBlock ? blocks.indexOf(activeBlock) : -1;
+  const sceneHeading = blocks
+    .slice(0, focusedIndex + 1)
+    .reverse()
+    .find((b) => b.block_type === "scene_heading");
+  const singleRange = textFocus?.id === activeBlock?.id && !paragraphs ? textFocus : null;
+  const selectionText =
+    activeBlock && singleRange
+      ? Array.from(activeBlock.text).slice(singleRange.start, singleRange.end).join("")
+      : "";
+  const sceneLabel = sceneHeading ? `第 ${stats.sceneNumbers.get(sceneHeading.key)} 场` : "剧本";
+  const endIndex = paragraphs ? blocks.findIndex((b) => b.id === paragraphs.to) : -1;
+  const rangeCount = paragraphs ? Math.abs(endIndex - focusedIndex) + 1 : 0;
+  const focusLabel = paragraphs
+    ? `${sceneLabel} · 已选 ${rangeCount} 段`
+    : selectionText
+      ? `${sceneLabel} · 选中文字`
+      : sceneHeading
+        ? `${sceneLabel} · ${sceneHeading.text}`
+        : "整份剧本";
+  const selectParagraphs = (id: string) => {
+    if (!paragraphs || paragraphs.from !== paragraphs.to || paragraphs.from === id)
+      setParagraphs(paragraphs?.from === id ? null : { from: id, to: id });
+    else {
+      const bounds = [
+        blocks.findIndex((b) => b.id === paragraphs.from),
+        blocks.findIndex((b) => b.id === id),
+      ].sort((a, b) => a - b);
+      if (
+        blocks.slice(bounds[0] + 1, bounds[1] + 1).some((b) => b.block_type === "scene_heading")
+      ) {
+        toast.push("请选择同一场内的段落", "error");
+        return;
+      }
+      setParagraphs({ ...paragraphs, to: id });
+    }
+    setAssistOpen(true);
+  };
+  const scopeForAssistant = async (whole?: boolean): Promise<WritingFocus> => {
+    if (!baseline || serverChanged || recovery || save.isPending)
+      throw new Error("请先核对并保存剧本草稿");
+    let revision = baseline.content_revision;
+    if (dirty) {
+      const submitted = stripKeys(blocks);
+      const saved = await save.mutateAsync({ blocks: submitted, expected_revision: revision });
+      if (JSON.stringify(stripKeys(blocksRef.current)) !== JSON.stringify(submitted))
+        throw new Error("输入内容已变化，请重新发送");
+      revision = saved.content_revision;
+    }
+    if (whole || !activeBlock) return { mode: "document", revision };
+    if (!activeBlock.id || !activeBlock.text.trim())
+      throw new Error("请先输入段落正文，或选择一个已有段落");
+    if (paragraphs)
+      return { mode: "paragraphs", block_id: paragraphs.from, through_id: paragraphs.to, revision };
+    if (selectionText && singleRange)
+      return {
+        mode: "selection",
+        block_id: activeBlock.id,
+        start: singleRange.start,
+        end: singleRange.end,
+        revision,
+      };
+    return { mode: "scene", block_id: activeBlock.id, revision };
+  };
+  const refreshAfterAssist = async () => {
+    const previous = JSON.stringify(stripKeys(blocksRef.current));
+    const saved = await api.get<ScriptDetail>(`${base}/scripts/${scriptId}`);
+    if (
+      baseline &&
+      previous === JSON.stringify(baseline.content_blocks.filter((b) => b.text.trim())) &&
+      previous === JSON.stringify(stripKeys(blocksRef.current))
+    ) {
+      setBlocks(withKeys(saved.content_blocks));
+      setBaseline(saved);
+      setRecovery(null);
+      setParagraphs(null);
+      setTextFocus(null);
+      setFocusedKey(null);
+    }
+    qc.setQueryData(["script", scriptId, projectId], saved);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["scripts", projectId] }),
+      qc.invalidateQueries({ queryKey: ["script-source-review", projectId, scriptId] }),
+      refreshAppliedScenes(qc, projectId!, scriptId!),
+    ]);
+  };
   useEffect(() => {
     const dismissBlockMenus = (event: Event) => {
       const target = event.target;
@@ -637,13 +729,13 @@ function ScriptEditorWorkspace() {
             size="sm"
             variant="ghost"
             className="writing-view-button"
-            title="创作助手"
-            aria-label="创作助手"
+            title="写作助手"
+            aria-label="写作助手"
             aria-pressed={assistOpen}
             onClick={() => setAssistOpen(!assistOpen)}
           >
             <MessageCircle className="h-4 w-4" />
-            <span>创作助手</span>
+            <span>写作助手</span>
           </Button>
         </div>
       </div>
@@ -840,7 +932,7 @@ function ScriptEditorWorkspace() {
                   </div>
                 ) : (
                   <div className="writing-paper">
-                    {blocks.map((b) => (
+                    {blocks.map((b, blockIndex) => (
                       <BlockRow
                         key={b.key}
                         block={b}
@@ -849,7 +941,11 @@ function ScriptEditorWorkspace() {
                         onChange={(patch) => update(b.key, patch)}
                         onRemove={() => removeBlock(b.key)}
                         onInsertAfter={() => insertAfter(b.key)}
-                        onFocus={() => setFocusedKey(b.key)}
+                        onFocus={() => {setFocusedKey(b.key);if(b.id && !paragraphs)setTextFocus(v=>v?.id===b.id ? v : {id:b.id!,start:0,end:0});}}
+                        onTextRange={r=>{if(b.id){setTextFocus({id:b.id,...r});if(r.end>r.start)setParagraphs(null);}}}
+                        rangeLabel={paragraphs?.from===b.id ? "清除段落选择" : paragraphs?.from===paragraphs?.to && paragraphs ? "选至此段" : "从此段选取"}
+                        onRange={()=>b.id && selectParagraphs(b.id)}
+                        selected={!!paragraphs && blockIndex>=Math.min(focusedIndex,endIndex) && blockIndex<=Math.max(focusedIndex,endIndex)}
                       />
                     ))}
                     <button
@@ -882,20 +978,36 @@ function ScriptEditorWorkspace() {
         </div>
 
         {/* 右:创作助手 */}
-        {assistOpen && (
-          <aside className="writing-assistant" hidden={focusMode}>
-            <AssistPanel
-              projectId={projectId!}
-              targetType="script"
-              targetId={scriptId!}
-              className="min-h-0 flex-1"
-              onCollapse={() => setAssistOpen(false)}
-              onApplied={() => {
-                void qc.invalidateQueries({ queryKey: ["script", scriptId] });
-                void refreshAppliedScenes(qc, projectId!, scriptId!);
-              }}
-            />
-          </aside>
+        {assistOpen && !focusMode && (
+          <WritingAssistantDock
+            projectId={projectId!}
+            targetType="script"
+            targetId={scriptId!}
+            onCollapse={() => setAssistOpen(false)}
+            onApplied={refreshAfterAssist}
+            scope={{
+              label: focusLabel,
+              selected: selectionText || (paragraphs ? focusLabel : undefined),
+              sourceChapterId: script?.source_chapter_id,
+              revealSelection:
+                activeBlock && selectionText && singleRange
+                  ? () => {
+                      const field = document.querySelector<HTMLTextAreaElement>(
+                        `#blk-${activeBlock.key} textarea`,
+                      );
+                      if (field) selectTextRange(field, singleRange.start, singleRange.end);
+                    }
+                  : undefined,
+              getFocus: scopeForAssistant,
+              dirty,
+              blockReason:
+                serverChanged || recovery
+                  ? "请先在编辑器核对新版本或恢复草稿"
+                  : save.isPending || !baseline
+                    ? "正在同步正文…"
+                    : undefined,
+            }}
+          />
         )}
       </div>
 
@@ -1128,7 +1240,7 @@ function BlockRow({
   onChange,
   onRemove,
   onInsertAfter,
-  onFocus,
+  onFocus, onTextRange, onRange, rangeLabel, selected,
 }: {
   block: ScriptBlock & { key: number };
   sceneNumber?: number;
@@ -1137,13 +1249,15 @@ function BlockRow({
   onRemove: () => void;
   onInsertAfter: () => void;
   onFocus?: () => void;
+  onTextRange:(range:{start:number;end:number})=>void;
+  onRange:()=>void; rangeLabel:string; selected:boolean;
 }) {
   const { t: tr } = useI18n();
   return (
     <div
       id={`blk-${block.key}`}
       onFocusCapture={onFocus}
-      className="writing-block"
+      className={cn("writing-block",selected && "bg-elevated")}
       data-block-type={block.block_type}
     >
       <details
@@ -1187,6 +1301,7 @@ function BlockRow({
             <Plus size={15} />
             在下方添加段落
           </button>
+          <button className="writing-block-action" onClick={e=>{const d=e.currentTarget.closest("details");if(d)d.open=false;onRange();}}><List size={15}/>{rangeLabel}</button>
           <button
             onClick={onRemove}
             title={tr("common.delete")}
@@ -1204,6 +1319,7 @@ function BlockRow({
       )}
       <AutoTextarea
         value={block.text}
+        onTextRange={onTextRange}
         layoutKey={`${readingFont}-${block.block_type}`}
         onChange={(v) => onChange({ text: v })}
         className="writing-block-input"
@@ -1223,13 +1339,14 @@ function AutoTextarea({
   onChange,
   className,
   placeholder,
-  layoutKey,
+  layoutKey, onTextRange,
 }: {
   value: string;
   onChange: (v: string) => void;
   className?: string;
   placeholder?: string;
   layoutKey: string;
+  onTextRange:(range:{start:number;end:number})=>void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -1251,6 +1368,8 @@ function AutoTextarea({
   return (
     <textarea
       ref={textareaRef}
+      onSelect={e=>onTextRange(textRange(e.currentTarget))}
+      onBlur={e=>onTextRange(textRange(e.currentTarget))}
       value={value}
       placeholder={placeholder}
       aria-label={placeholder}

@@ -318,9 +318,14 @@ async function checkMobileModelSelection(page, url) {
   await search.fill('Seedream');
   await choice.tap();
   await page.waitForFunction(() => !document.querySelector('.conversation-send')?.disabled);
+  assert.equal(await picker.innerText(), imageName);
+  assert.equal(await picker.locator('img, .model-brand-logo, .model-brand-initials').count(), 0);
+  assert.ok(await picker.locator('svg').isVisible());
   assert.equal(await input.inputValue(), draft);
   assert.equal(await changeModel.count(), 0);
   await picker.tap();
+  assert.equal(await choice.getAttribute('aria-selected'), 'true');
+  assert.ok(await choice.locator('.composer-model-check svg').isVisible());
   const followDefault = dialog.getByRole('button', { name: '使用默认模型', exact: true });
   assert.equal(await followDefault.getAttribute('aria-pressed'), 'false');
   await followDefault.tap();

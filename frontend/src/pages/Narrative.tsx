@@ -1,3 +1,6 @@
+import ChapterWriter from "@/components/ChapterWriter";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { StudioSelect } from "@/components/ui/studio-select";
 import {
   NarrativeCover,
@@ -87,6 +90,15 @@ function NarrativeWorkspace() {
   const { t: tr, lang } = useI18n();
   const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [naming, setNaming] = useState<"book" | "chapter" | null>(null);
+  const [name, setName] = useState("");
+  const [editor, setEditor] = useState<{
+    id: string;
+    ai: boolean;
+    range?: { start: number; end: number };
+  } | null>(null);
+  const [newBook, setNewBook] = useState<{ id: string; ai: boolean } | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
   const fmtTime = (iso: string) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "";
@@ -247,6 +259,77 @@ function NarrativeWorkspace() {
       .includes(novelQuery.trim().toLocaleLowerCase()),
   );
 
+  const editing =
+    !!chapter && (editor?.id === chapter.id || (newBook?.id === novelId && chapter.ordinal === 1));
+  const openEditor = (ai: boolean) => {
+    if (!chapter) return;
+    const selection = window.getSelection();
+    let range;
+    if (selection?.rangeCount && !selection.isCollapsed) {
+      const selected = selection.getRangeAt(0);
+      const prose = readingRef.current?.querySelector(".story-prose");
+      if (prose?.contains(selected.startContainer) && prose.contains(selected.endContainer)) {
+        const prefix = selected.cloneRange();
+        prefix.selectNodeContents(prose);
+        prefix.setEnd(selected.startContainer, selected.startOffset);
+        const start = Array.from(prefix.toString()).length;
+        range = { start, end: start + Array.from(selected.toString()).length };
+      }
+    }
+    setEditor({ id: chapter.id, ai, range });
+  };
+  const create = useMutation({
+    mutationFn: async (_withAssistant: boolean) =>
+      naming === "book"
+        ? {
+            kind: "book" as const,
+            result: await api.post<Novel>(`${base}/novels`, { title: name.trim() }),
+          }
+        : {
+            kind: "chapter" as const,
+            result: await api.post<Chapter>(`${base}/novels/${novelId}/chapters`, {
+              title: name.trim(),
+            }),
+          },
+    onSuccess: async ({ kind, result }, withAssistant) => {
+      setNaming(null);
+      setName("");
+      setChapterQuery("");
+      if (kind === "book") {
+        setShowTrash(false);
+        setNewBook({ id: result.id, ai: withAssistant });
+        setNovelId(result.id);
+        void qc.invalidateQueries({ queryKey: ["novels", projectId] });
+      } else {
+        await qc.invalidateQueries({ queryKey: ["novel-directory", projectId, novelId] });
+        selectChapter(result.id);
+        setEditor({ id: result.id, ai: withAssistant });
+      }
+    },
+    onError: (e) => toast.push(e.message, "error"),
+  });
+  const importPreview = useQuery({
+    queryKey: [
+      "novel-import-preview",
+      projectId,
+      importFile?.name,
+      importFile?.size,
+      importFile?.lastModified,
+    ],
+    enabled: !!importFile,
+    retry: false,
+    gcTime: 0,
+    queryFn: () => {
+      const fd = new FormData();
+      fd.append("file", importFile!);
+      return apiUpload<{
+        title: string;
+        format: string;
+        count: number;
+        chapters: { ordinal: number; title: string | null; excerpt: string }[];
+      }>(`${base}/novels/import/preview`, fd);
+    },
+  });
   const importNovel = useMutation({
     mutationFn: (file: File) => {
       const fd = new FormData();
@@ -254,6 +337,7 @@ function NarrativeWorkspace() {
       return apiUpload<Novel>(`${base}/novels/import`, fd);
     },
     onSuccess: (n) => {
+      setImportFile(null);
       setNovelId(n.id);
       setChapterQuery("");
       setShowTrash(false);
@@ -401,17 +485,17 @@ function NarrativeWorkspace() {
           )}
 
           <h1>{novelId ? detail?.title || "阅读故事" : tr("nar.title")}</h1>
-          {!novelId && <p>从一本小说开始，阅读、整理，再把故事写成剧本。</p>}
+          {!novelId && <p>写下自己的故事，或导入已有书稿。</p>}
         </div>
         <input
           ref={fileRef}
           type="file"
-          accept=".txt,.md,.markdown"
+          accept=".txt,.md,.markdown,.docx,.epub,.pdf"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (file && !importNovel.isPending) importNovel.mutate(file);
+            if (file && !importNovel.isPending) setImportFile(file);
           }}
         />
         <div className="flex flex-wrap gap-2">
@@ -421,8 +505,10 @@ function NarrativeWorkspace() {
           <Button variant="outline" onClick={() => navigate(`${base}/bible`)}>
             故事设定
           </Button>
+          {!novelId && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>新建小说</Button>}
           {!novelId && (
-            <Button
+            <Button variant="outline"
+              title="导入 TXT、Markdown、DOCX、EPUB 或文字版 PDF"
               disabled={importNovel.isPending}
               onClick={() => fileRef.current?.click()}
             >
@@ -437,6 +523,110 @@ function NarrativeWorkspace() {
         </div>
       </div>
 
+      {naming && (
+        <Modal
+          open
+          width={420}
+          title={naming === "book" ? "新建小说" : "新建章节"}
+          onClose={() => {
+            if (!create.isPending) setNaming(null);
+          }}
+        >
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim() && !create.isPending) create.mutate(false);
+            }}
+          >
+            <label className="grid gap-2 text-sm">
+              {naming === "book" ? "书名" : "章节标题"}
+              <Input
+                autoFocus
+                value={name}
+                maxLength={255}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={naming === "book" ? "给故事起个名字" : "输入章节标题"}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={create.isPending}
+                onClick={() => setNaming(null)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!name.trim() || create.isPending}
+                onClick={() => create.mutate(true)}
+              >
+                <Sparkles size={14} />用 AI 起稿
+              </Button>
+              <Button type="submit" disabled={!name.trim() || create.isPending}>
+                {create.isPending ? "正在创建…" : "开始写作"}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {importFile && (
+        <Modal
+          open
+          width={560}
+          title="导入预览"
+          onClose={() => {
+            if (!importNovel.isPending) setImportFile(null);
+          }}
+        >
+          <div className="grid gap-4">
+            <p className="break-words text-sm text-muted-foreground">{importFile.name}</p>
+            {importPreview.isPending ? (
+              <p role="status">正在识别章节…</p>
+            ) : importPreview.isError ? (
+              <p role="alert" className="text-danger">
+                {importPreview.error.message}
+              </p>
+            ) : (
+              <>
+                <div>
+                  <h3 className="font-semibold">{importPreview.data.title}</h3>
+                  <small>识别到 {importPreview.data.count} 章</small>
+                </div>
+                <ol className="max-h-[45dvh] overflow-auto divide-y">
+                  {importPreview.data.chapters.map((c) => (
+                    <li className="py-2" key={c.ordinal}>
+                      <strong className="text-sm">{c.title || `第 ${c.ordinal} 章`}</strong>
+                      <p className="line-clamp-2 text-sm text-muted-foreground">{c.excerpt}</p>
+                    </li>
+                  ))}
+                </ol>
+                {importPreview.data.count > 40 && (
+                  <small>已预览前 40 章，导入时将保留全部章节。</small>
+                )}
+              </>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="ghost"
+                disabled={importNovel.isPending}
+                onClick={() => setImportFile(null)}
+              >
+                取消
+              </Button>
+              <Button
+                disabled={!importPreview.isSuccess || importNovel.isPending}
+                onClick={() => importNovel.mutate(importFile)}
+              >
+                {importNovel.isPending ? "正在导入…" : "确认导入"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {!novelId ? (
         <>
           <div className="writing-library-toolbar">
@@ -508,7 +698,7 @@ function NarrativeWorkspace() {
                       </div>
                       <div className="writing-script-meta">
                         <span>
-                          {n.source_format?.toUpperCase() || "小说原文"}
+                          {n.source_format === "original" ? "原创" : n.source_format?.toUpperCase() || "小说原文"}
                         </span>
                         <span>打开阅读</span>
                         <ArrowUpRight size={16} />
@@ -578,7 +768,7 @@ function NarrativeWorkspace() {
                     </form>
                   )}
                   <footer>
-                    <span>导入于 {fmtTime(n.created_at)}</span>
+                    <span>{n.source_format === "original" ? "创建于" : "导入于"} {fmtTime(n.created_at)}</span>
                     {showTrash && (
                       <button
                         aria-label={`恢复小说：${n.title}`}
@@ -601,8 +791,9 @@ function NarrativeWorkspace() {
                   ? "没有找到匹配的小说"
                   : showTrash
                     ? "回收站为空"
-                    : "把你的第一本小说放在这里"}
+                    : "新建小说，或导入 TXT、Markdown、DOCX、EPUB、文字版 PDF"}
               </p>
+              {!novelQuery && !showTrash && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={15}/>新建小说</Button>}
               {novelQuery ? (
                 <Button variant="outline" onClick={() => setNovelQuery("")}>
                   清空搜索
@@ -610,10 +801,10 @@ function NarrativeWorkspace() {
               ) : (
                 !showTrash && (
                   <Button
-                    onClick={() => fileRef.current?.click()}
+                    variant="outline" onClick={() => fileRef.current?.click()}
                     disabled={importNovel.isPending}
                   >
-                    导入小说
+                    导入已有书稿
                   </Button>
                 )
               )}
@@ -676,6 +867,7 @@ function NarrativeWorkspace() {
                         placeholder={tr("nar.searchChapter")}
                       />
                     </div>
+                    <Button size="sm" variant="ghost" className="mx-2 justify-start" onClick={()=>{setNaming("chapter");setName(`第 ${detail.chapters.length+1} 章`);}}><Plus size={14}/>新建章节</Button>
                     <div className="story-chapter-list">
                       {visibleChapters.length === 0 && (
                         <p className="story-state">
@@ -710,12 +902,12 @@ function NarrativeWorkspace() {
               <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-border bg-card">
                 <div className="story-reader-toolbar">
                   <div className="min-w-0">
-                    <span className="story-eyebrow">章节阅读</span>
+                    <span className="story-eyebrow">{editing ? "章节写作" : "章节阅读"}</span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {detail?.title ?? "选择一本小说开始"}
                     </span>
                   </div>
-                  <label className="story-type-size">
+                  {!editing && <label className="story-type-size">
                     字号
                     <StudioSelect
                       aria-label="正文字号"
@@ -730,8 +922,25 @@ function NarrativeWorkspace() {
                         </option>
                       ))}
                     </StudioSelect>
-                  </label>
-                  {chapter && (
+                  </label>}
+                  {chapter && !editing && (
+                    <div className="flex flex-wrap gap-1">
+                      <Button size="sm" variant="outline" onClick={() => openEditor(false)}>
+                        <Pencil size={14} />
+                        编辑本章
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => openEditor(true)}
+                      >
+                        <Sparkles size={14} />
+                        写作助手
+                      </Button>
+                    </div>
+                  )}
+                  {chapter && !editing && (
                     <div className="flex items-center gap-2">
                       {/* 「AI 拆解」(章节直接拆场次)已被「AI 生成剧本 → 编辑器拆场次」新链路取代,按钮暂隐藏;
                       恢复:加回 startDecompose 按钮即可,后端 /novels/decompose 接口仍在 */}
@@ -745,7 +954,7 @@ function NarrativeWorkspace() {
                         </Button>
                       ) : (
                         <GenerationModelSelect {...textModel} disabled={genScript.isPending || scriptTask.isPending || scriptTask.isError}>
-                          <Button size="sm" disabled={genScript.isPending || scriptTask.isPending || scriptTask.isError}
+                          <Button size="sm" disabled={!chapter.content.trim() || genScript.isPending || scriptTask.isPending || scriptTask.isError}
                             onClick={() => genScript.mutate()}>
                             {genScript.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                             {genScript.isPending ? tr("nar.generatingScript")
@@ -781,6 +990,9 @@ function NarrativeWorkspace() {
                     <p role="status" className="story-state">
                       正在读取正文…
                     </p>
+                  ) : chapter && editing ? (
+                    <ChapterWriter key={chapter.id} projectId={projectId!} chapter={chapter} assistInitially={editor?.id === chapter.id ? editor.ai : !!newBook?.ai && newBook.id === novelId && chapter.ordinal === 1}
+                      initialRange={editor?.id===chapter.id ? editor.range : undefined} onRead={()=>{setEditor(null);setNewBook(null);}}/>
                   ) : chapter ? (
                     <article
                       className="story-reading-page"

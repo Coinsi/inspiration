@@ -28,14 +28,16 @@ import app.adapters.decomposition  # noqa: E402,F401
 
 # ── 小说导入 ──
 def _pick_parser(filename: str, mime: str):
-    for name in parser_registry.names():
-        p = parser_registry.create(name)
-        if p.can_handle(filename, mime):
-            return p
-    raise NotFound(f"无可用解析策略处理该文件:{filename}")
+    from app.core.errors import CapabilityUnsupported
+    parsers = [parser_registry.create(name) for name in parser_registry.names()]
+    for hint in ("", mime):
+        for parser in parsers:
+            if parser.can_handle(filename, hint):
+                return parser
+    raise CapabilityUnsupported("请选择 TXT、Markdown、DOCX、EPUB 或文字版 PDF 文件")
 
 
-def import_novel(db: Session, ctx: ProjectContext, filename: str, mime: str, data: bytes) -> Novel:
+def parse_novel(filename: str, mime: str, data: bytes):
     parser = _pick_parser(filename, mime)
     import io
     from pathlib import PurePosixPath
@@ -44,12 +46,24 @@ def import_novel(db: Session, ctx: ProjectContext, filename: str, mime: str, dat
     # 书名优先级:解析器提取的书名(如 Markdown 一级标题)> 上传文件名(去扩展名)> 兜底
     file_stem = PurePosixPath(filename.replace("\\", "/")).stem.strip()
     title = (doc.title or "").strip() or file_stem or "未命名小说"
+    doc.title = title[:255]
+    for ch in doc.chapters:
+        if ch.title:
+            ch.title = ch.title[:255]
+    if not any(ch.content.strip() for ch in doc.chapters):
+        from app.core.errors import CapabilityUnsupported
+        raise CapabilityUnsupported("文件中没有可导入的正文")
+    return parser.name, doc
+
+
+def import_novel(db: Session, ctx: ProjectContext, filename: str, mime: str, data: bytes) -> Novel:
+    format_name, doc = parse_novel(filename, mime, data)
     blob = cas.put_bytes(db, data, mime or "text/plain")
     novel = Novel(
         project_id=ctx.project.id,
         code=coding.next_code(db, ctx.project, "novel"),
-        title=title,
-        source_format=parser.name,
+        title=doc.title,
+        source_format=format_name,
         original_blob_hash=blob.hash,
         created_by=ctx.user.id,
     )
@@ -75,6 +89,37 @@ def get_novel(db: Session, project_id: uuid.UUID, novel_id: uuid.UUID) -> Novel:
     if n is None or n.project_id != project_id or n.deleted_at is not None:
         raise NotFound("小说不存在")
     return n
+
+
+def create_novel(db, ctx, title):
+    novel = Novel(project_id=ctx.project.id, code=coding.next_code(db, ctx.project, "novel"),
+                  title=title, source_format="original", created_by=ctx.user.id)
+    db.add(novel)
+    db.flush()
+    add_chapter(db, ctx, novel.id, "第一章")
+    return novel
+
+
+def add_chapter(db, ctx, novel_id, title):
+    parent = db.scalar(select(Novel).where(Novel.id == novel_id, Novel.project_id == ctx.project.id,
+                                           Novel.deleted_at.is_(None)).with_for_update())
+    if not parent:
+        raise NotFound("小说不存在")
+    last = db.scalar(select(func.max(Chapter.ordinal)).where(Chapter.novel_id == novel_id))
+    chapter = Chapter(novel_id=novel_id, ordinal=(last or 0) + 1, title=title, content="")
+    db.add(chapter)
+    db.flush()
+    return chapter
+
+
+def edit_chapter(db, ctx, chapter_id, data):
+    chapter = _get_chapter(db, ctx.project.id, chapter_id)
+    db.refresh(chapter, with_for_update=True)
+    if chapter.content_revision != data.expected_revision:
+        raise Conflict("章节已有新版本，请对照最新正文后再保存")
+    chapter.title, chapter.content = data.title, data.content
+    db.flush()
+    return chapter
 
 
 def rename_novel(db: Session, ctx: ProjectContext, novel_id: uuid.UUID, title: str) -> Novel:

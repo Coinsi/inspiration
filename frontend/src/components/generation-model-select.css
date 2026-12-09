@@ -25,18 +25,13 @@
   justify-content: center;
   flex: 0 0 auto;
   min-height: 32px;
-  width: 48px;
+  width: 32px;
   height: auto;
-  gap: 4px;
-  padding: 0 6px;
+  padding: 0;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
   border-inline-start: 0;
 }
-.generation-model-split > .generation-model-trigger > span:not(.model-brand-initials, .model-brand-logo) {
-  display: none;
-}
-.generation-model-split > .generation-model-trigger :is(.model-brand-initials, .model-brand-logo) { margin: 0; }
 .generation-model-split:has(> .bg-primary) > .generation-model-trigger {
   color: hsl(var(--primary-fg));
   background: hsl(var(--primary));
@@ -44,8 +39,10 @@
   box-shadow: inset 1px 0 hsl(var(--primary-fg) / .26);
 }
 .generation-model-split:has(> .bg-primary) > .generation-model-trigger:hover:not(:disabled) { background: hsl(var(--primary-strong)); }
-.generation-model-split:has(> .bg-primary) .generation-model-trigger :is(.model-brand-mono, .studio-select-chevron) { color: inherit; }
+.generation-model-split:has(> .bg-primary) .generation-model-trigger .studio-select-chevron { color: inherit; }
 .generation-model-split > button:focus-visible { z-index: 1; }
 @media (any-pointer: coarse), (max-width: 767px) {
   .generation-model-split > button { min-height: 44px; }
+  .generation-model-split > .generation-model-trigger { width: 44px; min-height: 44px; }
+  .generation-model-field .generation-model-trigger { min-height: 44px; }
 }

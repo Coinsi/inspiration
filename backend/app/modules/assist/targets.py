@@ -81,6 +81,7 @@ class ScriptAdapter(TargetAdapter):
     ops_help = (
         '- {"op":"set_title","text":"新标题"}\n'
         '- {"op":"replace_block","id":"<块id>","text":"新文本"} 改某块文本\n'
+        '- {"op":"set_block_type","id":"<块id>","block_type":"action"} 修改段落格式并保留原文\n'
         '- {"op":"insert_block","block_type":"dialogue","text":"...","after_id":"<块id>"} '
         "在某块之后插入新块(after_id 省略=追加到末尾;也可用 before_id 在某块之前插入)\n"
         '- {"op":"delete_block","id":"<块id>"} 删除某块\n'
@@ -103,7 +104,7 @@ class ScriptAdapter(TargetAdapter):
         idx = {b.get("id"): i for i, b in enumerate(blocks)}
 
         def require(bid):
-            if bid not in idx:
+            if not isinstance(bid, str) or bid not in idx:
                 raise OpError(f"找不到块 id={bid},无法定位修改(对象可能已变更,请重试)")
             return idx[bid]
 
@@ -114,6 +115,11 @@ class ScriptAdapter(TargetAdapter):
             elif kind == "replace_block":
                 i = require(op.get("id"))
                 blocks[i]["text"] = str(op.get("text", "") or "").strip()
+            elif kind == "set_block_type":
+                btype = op.get("block_type")
+                if not isinstance(btype, str) or btype not in _BLOCK_TYPES:
+                    raise OpError("段落类型不可用")
+                blocks[require(op.get("id"))]["block_type"] = btype
             elif kind == "delete_block":
                 i = require(op.get("id"))
                 blocks.pop(i)
@@ -121,7 +127,7 @@ class ScriptAdapter(TargetAdapter):
             elif kind in ("insert_block", "move_block"):
                 if kind == "insert_block":
                     btype = op.get("block_type")
-                    if btype not in _BLOCK_TYPES:
+                    if not isinstance(btype, str) or btype not in _BLOCK_TYPES:
                         raise OpError(f"非法 block_type:{btype}")
                     text = str(op.get("text", "") or "").strip()
                     if not text:
@@ -132,6 +138,8 @@ class ScriptAdapter(TargetAdapter):
                     node = blocks.pop(i)
                 # 计算插入位置
                 after_id, before_id = op.get("after_id"), op.get("before_id")
+                if any(i is not None and not isinstance(i, str) for i in (after_id,before_id)) or (after_id is not None and before_id is not None):
+                    raise OpError("段落位置无效")
                 cur = {b.get("id"): j for j, b in enumerate(blocks)}
                 if before_id is not None and before_id in cur:
                     pos = cur[before_id]
@@ -139,7 +147,7 @@ class ScriptAdapter(TargetAdapter):
                     pos = cur[after_id] + 1
                 elif after_id is None and before_id is None and kind == "insert_block":
                     pos = len(blocks)  # 追加
-                elif after_id is None and kind == "move_block":
+                elif after_id is None and before_id is None and kind == "move_block":
                     pos = 0  # 移到开头
                 else:
                     raise OpError("插入/移动位置无效:after_id/before_id 不存在")
@@ -157,10 +165,13 @@ class ScriptAdapter(TargetAdapter):
         state = {"title": new_title, "blocks": new_blocks}
         if dry_run:
             return {"state": state}
-        from app.modules.narrative.service import update_script_blocks
+        return self.write_state(db, ctx, s, state)
 
-        update_script_blocks(db, ctx, s.id, new_blocks, s.content_revision)
-        s.title = new_title
+    def write_state(self, db, ctx, s, state):
+        from app.modules.narrative.service import update_script_blocks
+        state = dict(state)
+        update_script_blocks(db, ctx, s.id, state["blocks"], s.content_revision)
+        s.title = state["title"]
         state["blocks"] = list(s.content_blocks)
         v = VersioningService(db).commit(
             project_id=ctx.project.id, entity_type=self.entity_type, entity_id=s.id,
@@ -169,6 +180,36 @@ class ScriptAdapter(TargetAdapter):
         s.current_version_id = v.id
         db.flush()
         return {"state": state, "version_id": str(v.id)}
+
+
+@register
+class ChapterAdapter(TargetAdapter):
+    target_type = entity_type = "chapter"
+    object_desc = "小说章节。根据作者的构想写出可以直接使用的小说正文，保持叙事视角、人物和前后文一致。"
+    ops_help = '用 {"op":"write_passage","text":"完整的新正文"} 提交草稿。'
+
+    def read(self, db, project_id, target_id):
+        from app.modules.narrative.service import _get_chapter
+        chapter = _get_chapter(db, project_id, target_id)
+        return chapter, {"title": chapter.title, "content": chapter.content}
+
+    def apply(self, db, ctx, target_id, ops, *, dry_run=False):
+        chapter, state = self.read(db, ctx.project.id, target_id)
+        if len(ops) != 1 or ops[0].get("op") != "replace_range":
+            raise OpError("请选择正文范围后重新生成")
+        op = ops[0]
+        text = state["content"]
+        if not 0 <= op["start"] <= op["end"] <= len(text):
+            raise OpError("正文位置已变化")
+        state["content"] = text[:op["start"]] + op["text"] + text[op["end"]:]
+        return {"state": state} if dry_run else self.write_state(db, ctx, chapter, state)
+
+    def write_state(self, db, ctx, chapter, state):
+        chapter.title, chapter.content = state["title"], state["content"]
+        version = VersioningService(db).commit(project_id=ctx.project.id, entity_type="chapter",
+            entity_id=chapter.id, content=state, created_by=ctx.user.id, label="AI 写作")
+        db.flush()
+        return {"state": state, "version_id": str(version.id)}
 
 
 # ── 通用字段对象:scene / shot / asset(白名单字段)──
