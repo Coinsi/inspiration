@@ -41,8 +41,10 @@ def policy(job):
     ):
         return "remote_receipt"
     if (
-        job.provider not in {"mock", "local"} and job.request_type == "video"
+        origin is None
         and snapshot.get("operation", "generate") == "generate"
+        and job.provider not in {"mock", "local"}
+        and getattr(job, "request_type", None) == "video"
     ):
         return "video_receipt"
     return "local_replay" if _local_eligible(job) else None

@@ -267,6 +267,11 @@ def test_delivery_only_replays_explicit_local_whitelist():
             is expected
         )
 
+    assert not delivery.eligible(SimpleNamespace(
+        provider="paid", request_type="video",
+        input_snapshot={"operation": "generate", "harness_origin": {"tool": "media.process"}},
+    ))
+
 
 def test_capability_inventory_does_not_claim_unimplemented_generation(studio, monkeypatch):
     _, sessions, ids = studio
