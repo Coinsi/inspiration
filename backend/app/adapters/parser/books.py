@@ -48,6 +48,9 @@ def _chapters(rows):
 
 class ZippedBook(NovelParser):
     def parse(self, file):
+        return self.parse_with_progress(file, None)
+
+    def parse_with_progress(self, file, progress):
         try:
             with ZipFile(file) as book:
                 if (
@@ -55,7 +58,7 @@ class ZippedBook(NovelParser):
                     or len(book.infolist()) > 20000
                 ):
                     raise CapabilityUnsupported("解压后的书籍过大，请分卷导入")
-                doc = self.document(book)
+                doc = self.document(book, progress)
                 if not any(c.content.strip() for c in doc.chapters):
                     raise CapabilityUnsupported("文件没有可读取的正文，请导出文字版")
                 return doc
@@ -82,7 +85,7 @@ class WordBook(ZippedBook):
             or mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
 
-    def document(self, book):
+    def document(self, book, progress):
         root = _xml(book, "word/document.xml")
         styles = {}
         if "word/styles.xml" in book.namelist():
@@ -140,7 +143,7 @@ class EpubBook(ZippedBook):
     def can_handle(self, filename, mime):
         return filename.lower().endswith(".epub") or mime == "application/epub+zip"
 
-    def document(self, book):
+    def document(self, book, progress):
         container = _xml(book, "META-INF/container.xml")
         package = container.find(".//{*}rootfile")
         if package is None:
@@ -150,7 +153,10 @@ class EpubBook(ZippedBook):
         entries = {i.attrib["id"]: i for i in opf.findall("./{*}manifest/{*}item")}
         title = opf.findtext("./{*}metadata/{*}title") or ""
         chapters = []
-        for item in opf.findall("./{*}spine/{*}itemref"):
+        spine = opf.findall("./{*}spine/{*}itemref")
+        for index, item in enumerate(spine):
+            if progress:
+                progress(index, len(spine))
             entry = entries[item.attrib["idref"]].attrib
             if item.get("linear") == "no" or "nav" in entry.get("properties", "").split():
                 continue

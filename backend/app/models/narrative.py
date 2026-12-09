@@ -52,6 +52,38 @@ class Chapter(Base, TimestampMixin):
     __table_args__ = (Index("ix_chapter_novel_ordinal", "novel_id", "ordinal"),)
 
 
+class NovelImport(Base, TimestampMixin):
+    __tablename__ = "novel_import"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    project_id: Mapped[uuid.UUID] = ProjectScopedMixin.project_fk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"))
+    filename: Mapped[str] = mapped_column(String(255))
+    source_format: Mapped[str] = mapped_column(String(32))
+    source_hash: Mapped[str] = mapped_column(ForeignKey("blob.hash"))
+    phase: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str | None] = mapped_column(String(255))
+    completed: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    chapter_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    novel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("novel.id", ondelete="SET NULL"))
+
+    __table_args__ = (Index("ix_novel_import_phase_updated", "phase", "updated_at"),)
+
+
+class NovelImportChapter(Base):
+    """Private preview rows, removed on publication, cancellation or expiry."""
+    __tablename__ = "novel_import_chapter"
+
+    import_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("novel_import.id", ondelete="CASCADE"), primary_key=True
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str | None] = mapped_column(String(255))
+    content: Mapped[str] = mapped_column(Text)
+
+
 class Outline(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "outline"
 

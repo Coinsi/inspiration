@@ -193,6 +193,9 @@ class NovelParser(ABC):
     @abstractmethod
     def parse(self, file: BinaryIO) -> NovelDocument: ...
 
+    def parse_with_progress(self, file: BinaryIO, progress) -> NovelDocument:
+        return self.parse(file)
+
 
 # ── AI 辅助拆解 ──
 

@@ -42,6 +42,7 @@ from app.modules.media.router import router as media_router
 from app.modules.media.generation_reference import router as generation_reference_router
 from app.modules.media.generation_reference import ReferenceOriginMiddleware
 from app.modules.narrative.router import router as narrative_router
+from app.modules.narrative.book_imports import router as novel_import_router
 from app.modules.prompt.router import router as prompt_router
 from app.modules.review.router import router as review_router
 from app.modules.setting.router import router as setting_router
@@ -71,6 +72,7 @@ async def lifespan(app):
 
     background_workers.clear()
     script_stop = None
+    book_import_stop = None
     shot_batch_stop = None
     if not settings.celery_eager:
         from app.modules.generation.shot_batches import start as start_batches
@@ -80,6 +82,9 @@ async def lifespan(app):
         from app.modules.narrative.tasks import start as start_scripts
         script_stop = start_scripts()
         background_workers["script_generation"] = script_stop.is_alive
+        from app.modules.narrative.book_import_worker import start as start_imports
+        book_import_stop = start_imports()
+        background_workers["novel_imports"] = book_import_stop.is_alive
     attachment_stop = None
     if settings.attachment_cleanup_enabled and not settings.celery_eager:
         from app.modules.attachments.cleanup import start as start_attachment_cleanup
@@ -148,6 +153,8 @@ async def lifespan(app):
             await to_thread(shot_batch_stop)
         if script_stop:
             await to_thread(script_stop)
+        if book_import_stop:
+            await to_thread(book_import_stop)
         if attachment_stop:
             await to_thread(attachment_stop)
         if archive_stop:
@@ -218,6 +225,7 @@ app.include_router(activity_router, prefix="/api/v1")
 app.include_router(canvas_router, prefix="/api/v1")
 app.include_router(asset_router, prefix="/api/v1")
 app.include_router(narrative_router, prefix="/api/v1")
+app.include_router(novel_import_router, prefix="/api/v1")
 app.include_router(creative_tool_router, prefix="/api/v1")
 app.include_router(prompt_router, prefix="/api/v1")
 app.include_router(shot_router, prefix="/api/v1")

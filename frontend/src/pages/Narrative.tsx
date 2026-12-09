@@ -1,3 +1,4 @@
+import NovelImportDialog from "@/components/NovelImportDialog";
 import ChapterWriter from "@/components/ChapterWriter";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
@@ -24,7 +25,6 @@ import {
   ScrollText,
   Sparkles,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,7 +53,6 @@ import {
 } from "@/lib/scene-adoption";
 import {
   api,
-  apiUpload,
   type AppliedScene,
   type DecomposeResult,
   type Novel,
@@ -79,6 +78,8 @@ function legacyChapter(projectId: string, novelId: string, userId: string) {
   } catch { return null; }
 }
 
+const CHAPTER_PAGE_SIZE = 100;
+
 function NarrativeWorkspace() {
   const { projectId } = useParams();
   const { me } = useAuth();
@@ -89,7 +90,7 @@ function NarrativeWorkspace() {
   const toast = useToast();
   const { t: tr, lang } = useI18n();
   const confirm = useConfirm();
-  const fileRef = useRef<HTMLInputElement>(null);
+  const importTrigger = useRef<HTMLButtonElement>(null);
   const [naming, setNaming] = useState<"book" | "chapter" | null>(null);
   const [name, setName] = useState("");
   const [editor, setEditor] = useState<{
@@ -98,7 +99,6 @@ function NarrativeWorkspace() {
     range?: { start: number; end: number };
   } | null>(null);
   const [newBook, setNewBook] = useState<{ id: string; ai: boolean } | null>(null);
-  const [importFile, setImportFile] = useState<File | null>(null);
   const fmtTime = (iso: string) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "";
@@ -137,6 +137,7 @@ function NarrativeWorkspace() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [chapterQuery, setChapterQuery] = useState("");
+  const [chapterPage, setChapterPage] = useState(0);
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [textSize, setTextSize] = usePersistentState<number>(
     "nar.reader.textSize",
@@ -216,15 +217,17 @@ function NarrativeWorkspace() {
   const openChapterScript = (id: string) => {
     if (projectId && novelId && chapter) navigate(scriptFromChapterPath(projectId, id, novelId, chapter));
   };
-  const visibleChapters =
-    detail?.chapters.filter((ch) => {
-      const q = chapterQuery.trim().toLowerCase();
-      return (
-        !q ||
-        (ch.title ?? "").toLowerCase().includes(q) ||
-        String(ch.ordinal) === q
-      );
-    }) ?? [];
+  const filteredChapters = useMemo(() => {
+    const query = chapterQuery.trim().toLowerCase();
+    if (!query) return chapters ?? [];
+    return chapters?.filter(ch => (ch.title ?? "").toLowerCase().includes(query) || String(ch.ordinal) === query) ?? [];
+  }, [chapters, chapterQuery]);
+  const pageCount = Math.ceil(filteredChapters.length / CHAPTER_PAGE_SIZE);
+  const pageIndex = Math.max(0, Math.min(chapterPage, pageCount - 1));
+  const visibleChapters = filteredChapters.slice(pageIndex * CHAPTER_PAGE_SIZE, (pageIndex + 1) * CHAPTER_PAGE_SIZE);
+  useEffect(() => {
+    setChapterPage(chapterQuery.trim() ? 0 : Math.max(0, Math.floor(chapterIndex / CHAPTER_PAGE_SIZE)));
+  }, [chapterIndex, chapterQuery, novelId]);
   const selectChapter = (id: string) => {
     if (requestedChapter !== id) setParams(previous => {
       const next = new URLSearchParams(previous);
@@ -307,45 +310,6 @@ function NarrativeWorkspace() {
       }
     },
     onError: (e) => toast.push(e.message, "error"),
-  });
-  const importPreview = useQuery({
-    queryKey: [
-      "novel-import-preview",
-      projectId,
-      importFile?.name,
-      importFile?.size,
-      importFile?.lastModified,
-    ],
-    enabled: !!importFile,
-    retry: false,
-    gcTime: 0,
-    queryFn: () => {
-      const fd = new FormData();
-      fd.append("file", importFile!);
-      return apiUpload<{
-        title: string;
-        format: string;
-        count: number;
-        chapters: { ordinal: number; title: string | null; excerpt: string }[];
-      }>(`${base}/novels/import/preview`, fd);
-    },
-  });
-  const importNovel = useMutation({
-    mutationFn: (file: File) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      return apiUpload<Novel>(`${base}/novels/import`, fd);
-    },
-    onSuccess: (n) => {
-      setImportFile(null);
-      setNovelId(n.id);
-      setChapterQuery("");
-      setShowTrash(false);
-      setSuggestions(null);
-      toast.push(tr("nar.novelImported"), "success");
-      void qc.invalidateQueries({ queryKey: ["novels", projectId] });
-    },
-    onError: (e) => toast.push((e as Error).message, "error"),
   });
   const delNovel = useMutation({
     mutationFn: (id: string) => api.del(`${base}/novels/${id}`),
@@ -487,17 +451,6 @@ function NarrativeWorkspace() {
           <h1>{novelId ? detail?.title || "阅读故事" : tr("nar.title")}</h1>
           {!novelId && <p>写下自己的故事，或导入已有书稿。</p>}
         </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".txt,.md,.markdown,.docx,.epub,.pdf"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file && !importNovel.isPending) setImportFile(file);
-          }}
-        />
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" onClick={() => navigate(`${base}/scripts`)}>
             剧本库
@@ -506,19 +459,15 @@ function NarrativeWorkspace() {
             故事设定
           </Button>
           {!novelId && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>新建小说</Button>}
-          {!novelId && (
-            <Button variant="outline"
-              title="导入 TXT、Markdown、DOCX、EPUB 或文字版 PDF"
-              disabled={importNovel.isPending}
-              onClick={() => fileRef.current?.click()}
-            >
-              {importNovel.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Upload className="h-4 w-4" />
-              )}{" "}
-              {importNovel.isPending ? "正在导入…" : "导入小说"}
-            </Button>
+          {!novelId && projectId && userId && (
+            <NovelImportDialog key={projectId + userId} projectId={projectId} userId={userId} trigger={importTrigger}
+              onImported={(id, existing) => {
+                setNovelId(id);
+                setShowTrash(false);
+                setSuggestions(null);
+                if (!existing) toast.push(tr("nar.novelImported"), "success");
+                void qc.invalidateQueries({queryKey: ["novels", projectId]});
+              }}/>
           )}
         </div>
       </div>
@@ -571,60 +520,6 @@ function NarrativeWorkspace() {
               </Button>
             </div>
           </form>
-        </Modal>
-      )}
-      {importFile && (
-        <Modal
-          open
-          width={560}
-          title="导入预览"
-          onClose={() => {
-            if (!importNovel.isPending) setImportFile(null);
-          }}
-        >
-          <div className="grid gap-4">
-            <p className="break-words text-sm text-muted-foreground">{importFile.name}</p>
-            {importPreview.isPending ? (
-              <p role="status">正在识别章节…</p>
-            ) : importPreview.isError ? (
-              <p role="alert" className="text-danger">
-                {importPreview.error.message}
-              </p>
-            ) : (
-              <>
-                <div>
-                  <h3 className="font-semibold">{importPreview.data.title}</h3>
-                  <small>识别到 {importPreview.data.count} 章</small>
-                </div>
-                <ol className="max-h-[45dvh] overflow-auto divide-y">
-                  {importPreview.data.chapters.map((c) => (
-                    <li className="py-2" key={c.ordinal}>
-                      <strong className="text-sm">{c.title || `第 ${c.ordinal} 章`}</strong>
-                      <p className="line-clamp-2 text-sm text-muted-foreground">{c.excerpt}</p>
-                    </li>
-                  ))}
-                </ol>
-                {importPreview.data.count > 40 && (
-                  <small>已预览前 40 章，导入时将保留全部章节。</small>
-                )}
-              </>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="ghost"
-                disabled={importNovel.isPending}
-                onClick={() => setImportFile(null)}
-              >
-                取消
-              </Button>
-              <Button
-                disabled={!importPreview.isSuccess || importNovel.isPending}
-                onClick={() => importNovel.mutate(importFile)}
-              >
-                {importNovel.isPending ? "正在导入…" : "确认导入"}
-              </Button>
-            </div>
-          </div>
         </Modal>
       )}
       {!novelId ? (
@@ -801,8 +696,7 @@ function NarrativeWorkspace() {
               ) : (
                 !showTrash && (
                   <Button
-                    variant="outline" onClick={() => fileRef.current?.click()}
-                    disabled={importNovel.isPending}
+                    variant="outline" onClick={() => importTrigger.current?.click()}
                   >
                     导入已有书稿
                   </Button>
@@ -868,7 +762,18 @@ function NarrativeWorkspace() {
                       />
                     </div>
                     <Button size="sm" variant="ghost" className="mx-2 justify-start" onClick={()=>{setNaming("chapter");setName(`第 ${detail.chapters.length+1} 章`);}}><Plus size={14}/>新建章节</Button>
-                    <div className="story-chapter-list">
+                    {pageCount > 1 && (
+                      <div className="px-2 pb-1">
+                        <StudioSelect aria-label="章节范围" value={String(pageIndex)} onValueChange={value => setChapterPage(Number(value))}>
+                          {Array.from({length: pageCount}, (_, page) => {
+                            const first = filteredChapters[page * CHAPTER_PAGE_SIZE].ordinal;
+                            const last = filteredChapters[Math.min((page + 1) * CHAPTER_PAGE_SIZE, filteredChapters.length) - 1].ordinal;
+                            return <option key={page} value={page}>第 {first}–{last} 章</option>;
+                          })}
+                        </StudioSelect>
+                      </div>
+                    )}
+                    <div key={pageIndex} className="story-chapter-list">
                       {visibleChapters.length === 0 && (
                         <p className="story-state">
                           {chapterQuery ? "没有匹配的章节" : "这本小说暂无章节"}

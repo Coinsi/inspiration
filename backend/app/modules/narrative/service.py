@@ -38,11 +38,15 @@ def _pick_parser(filename: str, mime: str):
 
 
 def parse_novel(filename: str, mime: str, data: bytes):
-    parser = _pick_parser(filename, mime)
     import io
+
+    return parse_book_file(_pick_parser(filename, mime), filename, io.BytesIO(data))
+
+
+def parse_book_file(parser, filename, stream, progress=None):
     from pathlib import PurePosixPath
 
-    doc = parser.parse(io.BytesIO(data))
+    doc = parser.parse_with_progress(stream, progress)
     # 书名优先级:解析器提取的书名(如 Markdown 一级标题)> 上传文件名(去扩展名)> 兜底
     file_stem = PurePosixPath(filename.replace("\\", "/")).stem.strip()
     title = (doc.title or "").strip() or file_stem or "未命名小说"
@@ -56,9 +60,27 @@ def parse_novel(filename: str, mime: str, data: bytes):
     return parser.name, doc
 
 
+def existing_novel(db, project_id, digest, source_format):
+    return db.scalar(
+        select(Novel)
+        .where(
+            Novel.project_id == project_id,
+            Novel.original_blob_hash == digest,
+            Novel.source_format == source_format,
+            Novel.deleted_at.is_(None),
+        )
+        .order_by(Novel.created_at)
+        .limit(1)
+    )
+
+
 def import_novel(db: Session, ctx: ProjectContext, filename: str, mime: str, data: bytes) -> Novel:
     format_name, doc = parse_novel(filename, mime, data)
     blob = cas.put_bytes(db, data, mime or "text/plain")
+    db.execute(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    existing = existing_novel(db, ctx.project.id, blob.hash, format_name)
+    if existing:
+        return existing
     novel = Novel(
         project_id=ctx.project.id,
         code=coding.next_code(db, ctx.project, "novel"),
