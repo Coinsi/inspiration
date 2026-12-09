@@ -262,12 +262,17 @@ export default function NovelImportDialog({
       : total
         ? `${completed.toLocaleString()} / ${total.toLocaleString()} ${job?.phase === "reading" ? "个目录条目" : "章"}`
         : "";
-  const error =
-    problem ||
-    job?.error ||
-    (missing
-      ? "这次上传尚未完成或预览已过期，请重新选择书稿。"
-      : status.error?.message);
+  const connectionPaused =
+    !waiting && active(job?.phase) && status.fetchStatus === "paused";
+  const error = waiting
+    ? ""
+    : problem ||
+      job?.error ||
+      (missing
+        ? "这次上传尚未完成或预览已过期，请重新选择书稿。"
+        : status.error instanceof TypeError
+          ? "暂时无法连接服务器，联网后会自动更新进度。"
+          : status.error?.message);
   return (
     <>
       <input
@@ -315,7 +320,10 @@ export default function NovelImportDialog({
                 </small>
               </div>
             )}
-            {!upload && !job && !error && (
+            {connectionPaused && !error && (
+              <p role="status">网络已断开，联网后会自动更新进度。</p>
+            )}
+            {!upload && !job && !error && !connectionPaused && (
               <p role="status">正在获取导入进度…</p>
             )}
             {error && (
