@@ -19,7 +19,18 @@ import wavespeed from "@/assets/model-brands/wavespeed.svg";
 import runway from "@/assets/model-brands/runway.svg";
 import fal from "@/assets/model-brands/fal.svg";
 import recraft from "@/assets/model-brands/recraft.svg";
+import elevenlabs from "@/assets/model-brands/elevenlabs.svg";
+import mureka from "@/assets/model-brands/mureka.png";
+import atlas from "@/assets/model-brands/atlascloud.svg";
+import sonilo from "@/assets/model-brands/sonilo.png";
+import stepfun from "@/assets/model-brands/stepfun-color.svg";
 const marks: Record<string, string> = {
+  elevenlabs,
+  mureka,
+  atlas,
+  "atlas cloud": atlas,
+  sonilo,
+  stepfun,
   火山引擎: volcengine,
   recraft,
   runway,
@@ -58,7 +69,7 @@ export function ModelBrandIcon({
   brand: string;
   size?: number;
 }) {
-  const key = brand === "Black Forest Labs" ? "bfl" : brand.toLowerCase();
+  const key = brand === "Black Forest Labs" ? "bfl" : brand.trim().toLowerCase();
   const src = marks[key] || marks[brand];
   if (
     [
@@ -69,6 +80,9 @@ export function ModelBrandIcon({
       "runway",
       "fal",
       "recraft",
+      "elevenlabs",
+      "atlas",
+      "atlas cloud",
     ].includes(key)
   )
     return (
