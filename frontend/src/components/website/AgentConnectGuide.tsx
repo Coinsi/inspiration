@@ -97,7 +97,7 @@ function PromptCard({
   );
 }
 
-export default function AgentConnectGuide({ navigation }: { navigation: ReactNode }) {
+export default function AgentConnectGuide() {
   const [params] = useSearchParams();
   const client = agentClient(params.get("client"));
   const [starter, setStarter] = useState<string>(creativeStarters[0].id);
@@ -118,7 +118,6 @@ export default function AgentConnectGuide({ navigation }: { navigation: ReactNod
             <div />
           </div>
         </div>
-        {navigation}
         <div className="connect-hero-copy">
           <h1 aria-label="把创作项目接入你的 Agent">
             <span>把创作项目</span>

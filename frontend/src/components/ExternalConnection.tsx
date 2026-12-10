@@ -2,8 +2,9 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Cable, Copy, RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { connectionClient, connectionClients, cliSystem, clientConfig } from "@/lib/agentClients";
+import { connectionClient, connectionClients, clientConfig } from "@/lib/agentClients";
 import { api } from "@/lib/api";
+import { cliSystem } from "@/lib/nativeCli";
 import { methodIntent, projectMethod } from "@/lib/creativeMethods";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -18,17 +19,21 @@ export default function ExternalConnection({ projectId }: { projectId: string })
   const [params, setParams] = useSearchParams();
   const client = connectionClient(params.get("client") || "codex");
   const chatgpt = client.id === "chatgpt";
+  const native = client.id === "cli";
+  const oauth = chatgpt || native;
   const intent = methodIntent(params);
   const qc = useQueryClient();
   const confirm = useConfirm();
-  const resource = `/projects/${projectId}/agent/connection${chatgpt ? "/chatgpt" : ""}`;
-  const cacheKey = chatgpt ? ["chatgpt-connection", projectId] : ["external-connection", projectId];
+  const resource = `/projects/${projectId}/agent/connection${oauth ? "/" + client.id : ""}`;
+  const cacheKey = oauth
+    ? [client.id + "-connection", projectId]
+    : ["external-connection", projectId];
   const endpoint = `${window.location.origin}/api/v1/projects/${projectId}/mcp`;
   const connection = useQuery({
     queryKey: cacheKey,
     queryFn: () => api.get<Connection>(resource),
     refetchInterval: (query) =>
-      (chatgpt || query.state.data?.active) && !query.state.data?.last_used_at ? 5000 : false,
+      (oauth || query.state.data?.active) && !query.state.data?.last_used_at ? 5000 : false,
   });
   const [issued, setIssued] = useState<{
     token: string;
@@ -56,11 +61,15 @@ export default function ExternalConnection({ projectId }: { projectId: string })
       if (
         current?.active &&
         !(await confirm({
-          title: chatgpt ? "撤销 ChatGPT 授权？" : remove ? "停用项目令牌？" : "替换项目令牌？",
-          message: chatgpt
-            ? "ChatGPT 将失去你授予的当前项目权限。"
+          title: oauth
+            ? `撤销 ${client.name} 授权？`
+            : remove
+              ? "停用项目令牌？"
+              : "替换项目令牌？",
+          message: oauth
+            ? `${client.name} 将失去你授予的当前项目权限。`
             : "使用旧令牌的助手将无法继续访问这个项目。",
-          confirmText: chatgpt ? "撤销授权" : remove ? "停用" : "替换",
+          confirmText: oauth ? "撤销授权" : remove ? "停用" : "替换",
           danger: remove,
         }))
       )
@@ -68,13 +77,13 @@ export default function ExternalConnection({ projectId }: { projectId: string })
       await qc.cancelQueries({ queryKey: cacheKey });
       if (remove) {
         await api.del(resource);
-        if (!chatgpt) setIssued(null);
+        if (!oauth) setIssued(null);
         qc.setQueryData(cacheKey, {
           active: false,
           expires_at: null,
           last_used_at: null,
         });
-        setNotice(chatgpt ? "ChatGPT 授权已撤销。" : "项目令牌已停用。");
+        setNotice(oauth ? `${client.name} 授权已撤销。` : "项目令牌已停用。");
       } else {
         const data = await api.post<{ token: string; expires_at: string }>(resource, {});
         qc.setQueryData(["external-connection", projectId], {
@@ -114,7 +123,7 @@ export default function ExternalConnection({ projectId }: { projectId: string })
         </Link>
       )}
       <div className="settings-pane-heading">
-        <span>当前项目 · MCP</span>
+        <span>当前项目 · {native ? "CLI" : "MCP"}</span>
         <h2>外部 AI 连接</h2>
         <label className="flex flex-wrap items-center gap-2 text-sm">
           使用的助手
@@ -138,28 +147,30 @@ export default function ExternalConnection({ projectId }: { projectId: string })
         </label>
         <p>{client.steps}</p>
       </div>
-      <div className="space-y-2">
-        <label className="block text-sm font-medium" htmlFor="mcp-url">
-          服务器地址
-        </label>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            id="mcp-url"
-            className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-2 text-sm"
-            readOnly
-            value={endpoint}
-            onFocus={(e) => e.target.select()}
-          />
-          <Button variant="outline" size="sm" onClick={() => void copy(endpoint, "连接地址")}>
-            <Copy size={14} />
-            复制地址
-          </Button>
-        </div>
-      </div>
-      {chatgpt ? (
+      {!native && (
         <div className="space-y-2">
-          <h3 className="text-sm font-medium">ChatGPT 项目授权</h3>
-          {window.location.protocol !== "https:" && (
+          <label className="block text-sm font-medium" htmlFor="mcp-url">
+            服务器地址
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="mcp-url"
+              className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-2 text-sm"
+              readOnly
+              value={endpoint}
+              onFocus={(e) => e.target.select()}
+            />
+            <Button variant="outline" size="sm" onClick={() => void copy(endpoint, "连接地址")}>
+              <Copy size={14} />
+              复制地址
+            </Button>
+          </div>
+        </div>
+      )}
+      {oauth ? (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">{client.name} 项目授权</h3>
+          {chatgpt && window.location.protocol !== "https:" && (
             <p className="text-sm text-muted-foreground">
               当前为本地预览。连接 ChatGPT 网页版时，请从已发布的 HTTPS 站点复制此地址。
             </p>
@@ -170,22 +181,33 @@ export default function ExternalConnection({ projectId }: { projectId: string })
               : connection.isPending
                 ? "正在读取授权状态…"
                 : current?.active
-                  ? "ChatGPT 已获当前项目授权。"
-                  : "等待你在 ChatGPT 添加服务器并确认授权。"}
+                  ? `${client.name} 已获当前项目授权。`
+                  : native
+                    ? "请在下载 CLI 的目录运行登录命令，然后在浏览器确认授权。"
+                    : "等待你在 ChatGPT 添加服务器并确认授权。"}
           </p>
           {current?.active && (
             <Button disabled={busy} variant="outline" onClick={() => void manage(true)}>
-              撤销 ChatGPT 授权
+              撤销 {client.name} 授权
             </Button>
           )}
-          <a
-            className="studio-link"
-            href="https://chatgpt.com/plugins"
-            target="_blank"
-            rel="noreferrer"
-          >
-            打开 ChatGPT 插件页 ↗
-          </a>
+          {native ? (
+            <div className="settings-config">
+              <pre>{config}</pre>
+              <Button variant="outline" size="sm" onClick={() => void copy(config, "登录命令")}>
+                复制登录命令
+              </Button>
+            </div>
+          ) : (
+            <a
+              className="studio-link"
+              href="https://chatgpt.com/plugins"
+              target="_blank"
+              rel="noreferrer"
+            >
+              打开 ChatGPT 插件页 ↗
+            </a>
+          )}
         </div>
       ) : (
         <>
@@ -248,13 +270,11 @@ export default function ExternalConnection({ projectId }: { projectId: string })
           >
             <summary>{client.name} 配置示例</summary>
             <p>
-              {client.id === "cli"
-                ? "在下载脚本的目录运行这条命令，按提示输入项目令牌。"
-                : client.id === "codex"
-                  ? "将令牌保存在客户端环境变量 INSPIRATION_MCP_TOKEN，以下内容加入 MCP 配置。"
-                  : client.id === "claude"
-                    ? "把配置并入当前工作目录的 .mcp.json，将令牌保存在本机环境变量 INSPIRATION_MCP_TOKEN，再从该目录启动 Claude Code。"
-                    : "在客户端配置中将 <项目令牌> 替换为上方生成的令牌。"}
+              {client.id === "codex"
+                ? "将令牌保存在客户端环境变量 INSPIRATION_MCP_TOKEN，以下内容加入 MCP 配置。"
+                : client.id === "claude"
+                  ? "把配置并入当前工作目录的 .mcp.json，将令牌保存在本机环境变量 INSPIRATION_MCP_TOKEN，再从该目录启动 Claude Code。"
+                  : "在客户端配置中将 <项目令牌> 替换为上方生成的令牌。"}
             </p>
             <pre>{config}</pre>
             <Button variant="outline" size="sm" onClick={() => void copy(config, "配置")}>
@@ -275,7 +295,9 @@ export default function ExternalConnection({ projectId }: { projectId: string })
           <p role="status">
             {current?.last_used_at
               ? `最近一次成功访问 · ${new Date(current.last_used_at).toLocaleString()}`
-              : "等待助手首次访问"}
+              : native
+                ? "等待终端首次访问"
+                : "等待助手首次访问"}
           </p>
           <Button
             variant="ghost"

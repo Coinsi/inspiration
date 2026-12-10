@@ -59,10 +59,21 @@ export default function Projects() {
   const client = searchParams.get("client");
   const cli = connecting && client === "cli";
   const system = searchParams.get("os");
-  const osQuery = cli && (system === "windows" || system === "unix") ? "&os=" + system : "";
+  const osQuery = cli && (system === "windows" || system === "macos" || system === "linux" || system === "unix") ? "&os=" + system : "";
   const guideQuery = client ? "?client=" + encodeURIComponent(client) : "";
   const guideUrl = cli ? "/for-agents/cli" + (osQuery ? "?" + osQuery.slice(1) : "") : "/for-agents/connect" + guideQuery;
-  const projectUrl = (id: string) => intent ? projectMethod(id, intent.slug, intent.mode, client) : `/projects/${id}/${connecting ? "settings?section=connections" + clientSuffix(client) + osQuery : launchRoute}`;
+  const cliLogin = cli && searchParams.get("client_id") === "inspiration-cli";
+  const projectUrl = (id: string) => {
+    if (cliLogin) {
+      const auth = new URLSearchParams();
+      for (const key of ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope"]) {
+        auth.set(key, searchParams.get(key) ?? "");
+      }
+      auth.set("resource", window.location.origin + "/api/v1/projects/" + id + "/mcp");
+      return "/projects/" + id + "/agent-consent?" + auth;
+    }
+    return intent ? projectMethod(id, intent.slug, intent.mode, client) : `/projects/${id}/${connecting ? "settings?section=connections" + clientSuffix(client) + osQuery : launchRoute}`;
+  };
   const { me } = useAuth();
   const { t: tr, lang } = useI18n();
   const toast = useToast();
@@ -263,7 +274,7 @@ export default function Projects() {
           {intent || connecting ? <header className="space-y-2">
             <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}${guideQuery}` : guideUrl}>← {connecting ? "返回接入指南" : "返回创作方法"}</Link>
             <h1 className="text-2xl font-medium">{cli ? "选择 CLI 要连接的项目" : connecting ? "选择要连接外部助手的项目" : `选择项目，继续${methodName ? `「${methodName}」` : "创作任务"}`}</h1>
-            <p className="text-sm text-muted-foreground">{cli ? "选定项目后，可以复制服务器地址并获取 CLI 使用的项目令牌。" : connecting || intent?.mode === "external" ? "外部助手只连接你选择的项目。" : "在下一步选择要处理的材料。"}也可以新建项目。</p>
+            <p className="text-sm text-muted-foreground">{cli ? cliLogin ? "选定项目后，确认允许这台设备访问。" : "选定项目后，可以查看本机登录命令和授权状态。" : connecting || intent?.mode === "external" ? "外部助手只连接你选择的项目。" : "在下一步选择要处理的材料。"}也可以新建项目。</p>
           </header> : <StudioScenes />}
           <section id="project-list" className="space-y-6 scroll-mt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">

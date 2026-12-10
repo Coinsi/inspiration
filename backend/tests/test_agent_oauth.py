@@ -130,7 +130,52 @@ def test_chatgpt_code_exchange_refresh_and_revoke(studio, monkeypatch):  # noqa:
     assert rpc(tokens["access_token"]).status_code == 401
     assert ids["project"] in rpc(next_tokens["access_token"]).text
     assert client.post(token_url, data=refresh).status_code == 400
+    # A native device authorizes the same user/project independently of ChatGPT.
+    native = managed.removesuffix("/chatgpt") + "/cli"
+    cli_auth = auth | {
+        "client_id": mcp_oauth.CLI_CLIENT,
+        "state": secrets.token_urlsafe(32),
+        "redirect_uri": "http://127.0.0.1:49180/callback",
+    }
+    for override in [
+        {"redirect_uri": "https://example.com/callback"},
+        {"redirect_uri": "http://127.0.0.1:80/callback"},
+        {"state": ""},
+    ]:
+        assert (
+            client.post(
+                native + "/consent", json={"request": cli_auth | override, "allow": True}
+            ).status_code
+            == 400
+        )
+    assert (
+        client.post(managed + "/consent", json={"request": cli_auth, "allow": True}).status_code
+        == 400
+    )
+    approved = client.post(native + "/consent", json={"request": cli_auth, "allow": True}).json()
+    query = parse_qs(urlsplit(approved["redirect"]).query)
+    assert query["state"] == [cli_auth["state"]] and query["resource"] == [resource]
+    cli_exchange = exchange | {
+        "client_id": mcp_oauth.CLI_CLIENT,
+        "redirect_uri": cli_auth["redirect_uri"],
+        "code": query["code"][0],
+    }
+    cli_tokens = client.post(token_url, data=cli_exchange).json()
+    assert "refresh_token" not in cli_tokens and cli_tokens["expires_in"] > 86400
+    assert client.post(token_url, data=cli_exchange).status_code == 400
+    cli_token = cli_tokens["access_token"]
+    assert ids["project"] in rpc(cli_token).text
+    assert client.get(native).json()["active"]
     assert client.delete(managed).status_code == 204
+    assert ids["project"] in rpc(cli_token).text
+    assert (
+        client.post(
+            "/api/v1/agent-oauth/cli/logout", headers={"Authorization": "Bearer " + cli_token}
+        ).status_code
+        == 204
+    )
+    assert not client.get(native).json()["active"]
+    assert rpc(cli_token).status_code == 401
     assert not client.get(managed).json()["active"]
     assert rpc(next_tokens["access_token"]).status_code == 401
     assert (

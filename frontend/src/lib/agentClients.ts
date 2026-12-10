@@ -1,3 +1,5 @@
+import { cliLogin, cliSystem } from "./nativeCli";
+
 export const agentClients = [
   {
     id: "qoder",
@@ -51,7 +53,7 @@ export const connectionClients = [
   {
     id: "cli",
     name: "Inspiration CLI",
-    steps: "把服务器地址和项目令牌复制到本机终端，运行 check 核对项目。",
+    steps: "在本机运行登录命令，在浏览器中确认授权后，即可在终端访问这个项目。",
   },
 ] as const;
 export type ConnectionClientId = (typeof connectionClients)[number]["id"];
@@ -63,28 +65,15 @@ export function connectionPicker(id: ConnectionClientId) {
   return `/projects?launch=connections&client=${id}`;
 }
 
-export function cliSystem(value: string | null) {
-  if (value === "windows" || value === "unix") return value;
-  return /Windows/i.test(navigator.userAgent) ? "windows" : "unix";
-}
-
-export function cliShellArgument(value: string, system: string | null) {
-  const escapedQuote = cliSystem(system) === "windows" ? "''" : `'"'"'`;
-  return "'" + value.replace(/'/g, escapedQuote) + "'";
-}
-
 export function clientConfig(
   id: ConnectionClientId,
   endpoint: string,
   system: string | null = null,
 ) {
-  if (id === "cli")
-    return (
-      (cliSystem(system) === "windows" ? "python" : "python3") +
-      " inspiration.py --endpoint " +
-      cliShellArgument(endpoint, system) +
-      " check"
-    );
+  if (id === "cli") {
+    const url = new URL(endpoint);
+    return cliLogin(cliSystem(system), url.origin, url.pathname.split("/")[4]);
+  }
   if (id === "chatgpt") return endpoint;
   if (id === "codex")
     return `[mcp_servers.inspiration]\nurl = ${JSON.stringify(endpoint)}\nbearer_token_env_var = "INSPIRATION_MCP_TOKEN"`;

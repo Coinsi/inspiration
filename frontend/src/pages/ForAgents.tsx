@@ -76,7 +76,6 @@ export default function ForAgents() {
   const { me } = useAuth();
   const connecting = slug === "connect";
   const cli = slug === "cli";
-  const home = !slug;
   const [params] = useSearchParams();
   const chosen = params.has("client") ? agentClient(params.get("client")).id : null;
   const query = chosen ? "?client=" + chosen : "";
@@ -105,7 +104,6 @@ export default function ForAgents() {
       </Link>
     </nav>
   );
-  const bar = <div className="method-width agent-page-bar">{sectionNav}</div>;
   return (
     <div className={`portal-home method-site${connecting ? " method-connect-site" : ""}`}>
       <PublicHeader
@@ -122,16 +120,16 @@ export default function ForAgents() {
         accountLabel={me ? "进入工作台" : "注册 / 登录"}
         mainId="methods-main"
       />
+      <div className="agent-page-bar">{sectionNav}</div>
       <main
         id="methods-main"
         tabIndex={-1}
         className={slug && !connecting && !cli ? "method-width" : undefined}
       >
-        {home ? bar : !connecting && !cli && sectionNav}
         {connecting ? (
-          <AgentConnectGuide navigation={sectionNav} />
+          <AgentConnectGuide />
         ) : cli ? (
-          <AgentCliGuide navigation={bar} />
+          <AgentCliGuide />
         ) : methods.isError ? (
           <div className="method-status" role="alert">
             <h1>创作方法暂时无法加载</h1>

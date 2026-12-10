@@ -1,4 +1,4 @@
-"""Project-scoped OAuth for ChatGPT's public MCP client (CIMD and PKCE S256)."""
+"""Project-scoped PKCE authorization for ChatGPT and the native Inspiration CLI."""
 
 import base64
 import hashlib
@@ -8,8 +8,8 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from typing import Annotated
-from urllib.parse import urlencode
+from typing import Annotated, Literal
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Form, Request, Response
@@ -31,6 +31,8 @@ DB = Depends(get_db, scope="function")
 MEMBER = Depends(get_project_context)
 FormValue = Annotated[str, Form(max_length=1600)]
 SCOPE = "project:creative"
+CLI_CLIENT = "inspiration-cli"
+Client = Literal["chatgpt", "cli"]
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 CLIENT = re.compile(
     r"https://chatgpt\.com/oauth/(?:(?P<callback>[A-Za-z0-9_-]{1,128})/)?client\.json"
@@ -108,7 +110,7 @@ def client_metadata(url: str, hour: int):
     return response.json()
 
 
-def validate_request(request, data):
+def validate_chatgpt_client(data):
     match = CLIENT.fullmatch(data.client_id)
     if not match:
         raise ValueError("请选择 ChatGPT 客户端 ID 元数据文档（CIMD）")
@@ -120,16 +122,6 @@ def validate_request(request, data):
     )
     if data.redirect_uri != redirect:
         raise ValueError("ChatGPT 回调地址无效")
-    if data.response_type != "code" or data.code_challenge_method != "S256" or data.scope != SCOPE:
-        raise ValueError("此连接需要授权码、S256 和当前项目权限")
-    site = origin(request)
-    path = data.resource.removeprefix(site)
-    target = RESOURCE_PATH.fullmatch(path)
-    if not target or not data.resource.startswith(site + "/"):
-        raise ValueError("项目资源地址与当前站点不一致")
-    project_id = uuid.UUID(target[1])
-    if resource_url(request, project_id) != data.resource:
-        raise ValueError("项目资源地址无效")
     document = client_metadata(data.client_id, int(time.time() // 3600))
     methods = document.get(
         "token_endpoint_auth_methods_supported", [document.get("token_endpoint_auth_method")]
@@ -140,6 +132,30 @@ def validate_request(request, data):
         or "none" not in methods
     ):
         raise ValueError("ChatGPT 客户端未声明本次回调或认证方式")
+
+
+def validate_request(request, data):
+    if data.response_type != "code" or data.code_challenge_method != "S256" or data.scope != SCOPE:
+        raise ValueError("此连接需要授权码、S256 和当前项目权限")
+    site = origin(request)
+    path = data.resource.removeprefix(site)
+    target = RESOURCE_PATH.fullmatch(path)
+    if not target or not data.resource.startswith(site + "/"):
+        raise ValueError("项目资源地址与当前站点不一致")
+    project_id = uuid.UUID(target[1])
+    if resource_url(request, project_id) != data.resource:
+        raise ValueError("项目资源地址无效")
+    if data.client_id == CLI_CLIENT:
+        callback = urlsplit(data.redirect_uri)
+        if (
+            not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/callback", data.redirect_uri)
+            or not callback.port
+            or callback.port < 1024
+            or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", data.state)
+        ):
+            raise ValueError("CLI 本机回调或状态参数无效")
+    else:
+        validate_chatgpt_client(data)
     return project_id
 
 
@@ -167,11 +183,15 @@ class Decision(BaseModel):
     allow: bool
 
 
-@router.post("/projects/{project_id}/agent/connection/chatgpt/consent")
-def consent(data: Decision, request: Request, ctx: ProjectContext = MEMBER, db: Session = DB):
+@router.post("/projects/{project_id}/agent/connection/{client}/consent")
+def consent(
+    client: Client, data: Decision, request: Request, ctx: ProjectContext = MEMBER, db: Session = DB
+):
     auth = data.request
     try:
-        if validate_request(request, auth) != ctx.project.id:
+        if (auth.client_id == CLI_CLIENT) != (client == "cli") or validate_request(
+            request, auth
+        ) != ctx.project.id:
             raise ValueError
     except ValueError:
         return oauth_error("当前项目与授权请求不匹配")
@@ -208,6 +228,8 @@ def consent(data: Decision, request: Request, ctx: ProjectContext = MEMBER, db: 
             )
         )
         result["code"] = code
+        if client == "cli":
+            result["resource"] = auth.resource
     else:
         result["error"] = "access_denied"
     return JSONResponse({"redirect": auth.redirect_uri + "?" + urlencode(result)}, headers=PRIVATE)
@@ -270,14 +292,19 @@ def issue_token(
     except AppError:
         return oauth_error("项目授权已失效", "invalid_grant")
     access = "insp_oauth_" + secrets.token_urlsafe(32)
-    refresh = secrets.token_urlsafe(42)
+    # The CLI stores one revocable project grant per device. Parallel commands only read it.
+    native = client_id == CLI_CLIENT
+    refresh = None if native else secrets.token_urlsafe(42)
     grant.code_hash = None
-    grant.access_hash, grant.refresh_hash = token_hash(access), token_hash(refresh)
-    grant.access_expires_at = min(now + timedelta(hours=1), grant.expires_at)
+    grant.access_hash = token_hash(access)
+    grant.refresh_hash = token_hash(refresh) if refresh else None
+    grant.access_expires_at = (
+        grant.expires_at if native else min(now + timedelta(hours=1), grant.expires_at)
+    )
     return JSONResponse(
         {
             "access_token": access,
-            "refresh_token": refresh,
+            **({"refresh_token": refresh} if refresh else {}),
             "token_type": "Bearer",
             "scope": SCOPE,
             "expires_in": int((grant.access_expires_at - now).total_seconds()),
@@ -297,21 +324,26 @@ def authenticate(db, project_id, digest, resource, record=False):
     )
     grant = db.scalar(query.with_for_update() if record else query)
     if not grant:
-        raise Unauthorized("ChatGPT 项目授权已到期或已被撤销")
+        raise Unauthorized("项目授权已到期或已被撤销")
     ctx = member(db, grant)
     if record:
         grant.last_used_at = now
     return ctx
 
 
-@router.get("/projects/{project_id}/agent/connection/chatgpt")
-def status(response: Response, ctx: ProjectContext = MEMBER, db: Session = DB):
+def client_grants(client: Client):
+    return Grant.client_id == CLI_CLIENT if client == "cli" else Grant.client_id != CLI_CLIENT
+
+
+@router.get("/projects/{project_id}/agent/connection/{client}")
+def status(client: Client, response: Response, ctx: ProjectContext = MEMBER, db: Session = DB):
     response.headers.update(PRIVATE)
     grant = db.scalar(
         select(Grant)
         .where(
             Grant.project_id == ctx.project.id,
             Grant.user_id == ctx.user.id,
+            client_grants(client),
             Grant.auth_version == ctx.user.auth_version,
             Grant.expires_at > datetime.now(UTC),
             Grant.access_hash.is_not(None),
@@ -326,8 +358,21 @@ def status(response: Response, ctx: ProjectContext = MEMBER, db: Session = DB):
     }
 
 
-@router.delete("/projects/{project_id}/agent/connection/chatgpt", status_code=204)
-def revoke(ctx: ProjectContext = MEMBER, db: Session = DB):
+@router.delete("/projects/{project_id}/agent/connection/{client}", status_code=204)
+def revoke(client: Client, ctx: ProjectContext = MEMBER, db: Session = DB):
     db.execute(
-        delete(Grant).where(Grant.project_id == ctx.project.id, Grant.user_id == ctx.user.id)
+        delete(Grant).where(
+            Grant.project_id == ctx.project.id, Grant.user_id == ctx.user.id, client_grants(client)
+        )
     )
+
+
+@router.post("/agent-oauth/cli/logout", status_code=204)
+def cli_logout(request: Request, db: Session = DB):
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise Unauthorized("请提供当前 CLI 的项目授权")
+    db.execute(
+        delete(Grant).where(Grant.client_id == CLI_CLIENT, Grant.access_hash == token_hash(token))
+    )
+    return Response(status_code=204, headers=PRIVATE)

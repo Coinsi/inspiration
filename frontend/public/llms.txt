@@ -4,6 +4,6 @@ Project-based filmmaking tools for agents. Public methods are available without 
 
 - [Creative methods for people](/for-agents)
 - [Machine-readable catalogue with versioned instructions, inputs, outputs and examples](/api/v1/creative-methods)
-- [Terminal CLI guide and project commands](/for-agents/cli) · [Download the Python CLI](/cli/inspiration.py)
+- [Standalone CLI downloads for Windows, macOS and Linux, first launch and project login](/for-agents/cli) · [Download paths and SHA-256 checksums](/cli/downloads/sha256sums.txt)
 - [Client-specific MCP setup and copyable creative briefs](/for-agents/connect)
 - [Connection guide and review workflow](/agent-connection.md)
