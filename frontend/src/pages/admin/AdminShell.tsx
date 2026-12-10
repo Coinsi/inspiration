@@ -17,7 +17,8 @@ import {
   CreditCard,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { AccountMenu } from "@/components/AccountMenu";
+import { AccountHeaderActions } from "@/components/AccountMenu";
+import { StandaloneAppearance } from "@/components/AppearanceControls";
 import { useConfirm } from "@/components/ui/confirm";
 import { AdminUnsavedContext } from "./navigation";
 import "./admin.css";
@@ -92,6 +93,7 @@ export default function AdminShell() {
   if (!me?.user.is_platform_admin)
     return (
       <main className="admin-denied">
+        <StandaloneAppearance />
         <ShieldCheck size={36} />
         <h1>{uiText("administration:thisAreaIsForUseOnlyByPlatformAdministrators")}</h1>
         <p>{uiText("administration:theProjectAdministratorRoleDoesNotIncludePlatformManagement")}</p>
@@ -157,14 +159,14 @@ export default function AdminShell() {
           </div>
         </aside>
         <div className="admin-workspace">
-          <header className="admin-topbar">
+          <header className="admin-topbar sticky-page-header">
             <span>{uiText("administration:platformAdmin")}</span>
             <div>
               <Link to="/projects">{uiText("administration:creativeWorkspace")}<ArrowUpRight size={15} />
               </Link>
               <Link to="/">{uiText("administration:visitTheOfficialWebsite")}<ArrowUpRight size={15} />
               </Link>
-              <AccountMenu />
+              <AccountHeaderActions />
             </div>
           </header>
           <div className="admin-content" id="admin-content" role="region" aria-label={uiText("administration:manageContent")} tabIndex={-1}>

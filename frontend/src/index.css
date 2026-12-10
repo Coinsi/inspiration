@@ -382,6 +382,76 @@
   gap: 12px;
   min-height: 72px;
   padding: 12px 32px;
+  background: hsl(var(--bg));
+  border-radius: inherit;
+}
+.sticky-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.account-header-actions,
+.appearance-controls,
+.standalone-header-actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+.account-header-actions { position: relative; gap: 8px; }
+.appearance-controls { position: relative; }
+.appearance-controls .appearance-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: hsl(var(--muted));
+  cursor: pointer;
+}
+.appearance-controls .appearance-action:hover,
+.appearance-controls .appearance-action[aria-expanded="true"] {
+  background: hsl(var(--elevated));
+  color: hsl(var(--fg));
+}
+.appearance-controls .appearance-action:focus-visible,
+.login-home-link:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.appearance-controls > [role="alert"],
+.account-header-actions > [role="alert"] {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  width: max-content;
+  max-width: min(240px, 65vw);
+  padding: 6px 10px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--card));
+  color: hsl(var(--fg));
+  font-size: 13px;
+  z-index: 21;
+}
+.standalone-header-actions {
+  position: fixed;
+  top: calc(var(--inspiration-chrome-space, 0px) + max(12px, env(safe-area-inset-top)));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 20;
+  padding: 3px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--bg));
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .appearance-controls .appearance-action { width: 44px; height: 44px; }
+  .appearance-controls, .account-header-actions { gap: 2px; }
 }
 .home-content {
   container: project-home / inline-size;
@@ -666,16 +736,7 @@
   padding: 100px 40px 85px;
   background: hsl(var(--bg));
 }
-.login-appearance {
-  position: absolute;
-  top: 28px;
-  right: 30px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.login-home-link,
-.login-appearance .login-language-button {
+.login-home-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -688,17 +749,9 @@
   line-height: 1;
   white-space: nowrap;
 }
-.login-appearance .login-language-button {
-  gap: 6px;
-}
 .login-home-link:hover {
   background: hsl(var(--elevated));
   color: hsl(var(--fg));
-}
-.login-appearance a:focus-visible,
-.login-appearance button:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
 }
 .login-form-wrap {
   width: 100%;
@@ -897,7 +950,7 @@
     background-position: 50% 46%;
   }
   .login-brand {
-    margin: 18px 20px 18px auto;
+    margin: 18px auto 18px 20px;
     font-size: 15px;
   }
   .login-brand .studio-brand-mark {
@@ -926,10 +979,6 @@
     flex: 1;
     padding: 68px 24px 60px;
     min-height: 570px;
-  }
-  .login-appearance {
-    top: 17px;
-    right: 20px;
   }
   .login-form-wrap {
     max-width: 420px;

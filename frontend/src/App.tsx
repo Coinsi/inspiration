@@ -1,8 +1,10 @@
 import { lazy, Suspense, useLayoutEffect, useRef } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigationType } from "react-router-dom";
 const AppShell = lazy(() => import("@/components/AppShell"));
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { StandaloneAppearance } from "@/components/AppearanceControls";
 import { useMobileViewport } from "@/lib/useMobileViewport";
 const Login = lazy(() => import("@/pages/Login"));
 const GoogleAuthComplete = lazy(() => import("@/pages/GoogleAuthComplete"));
@@ -52,10 +54,27 @@ const Materials = lazy(() => import("@/pages/Materials"));
 const MediaLibrary = lazy(() => import("@/pages/MediaLibrary"));
 const GeneratedLibrary = lazy(() => import("@/pages/GeneratedLibrary"));
 
+function LoadingPage() {
+  return <><StandaloneAppearance /><WorkspaceLoading /></>;
+}
+
+function AuthLayout() {
+  const { t } = useI18n();
+  const callback = useMatch("/auth/google/complete");
+  return <>
+    <StandaloneAppearance>
+      {!callback && <Link to="/" className="login-home-link">{t("login.home")}</Link>}
+    </StandaloneAppearance>
+    <Suspense fallback={<WorkspaceLoading />}>
+      <Outlet />
+    </Suspense>
+  </>;
+}
+
 function Protected() {
   const { me, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <WorkspaceLoading />;
+  if (loading) return <LoadingPage />;
   if (!me)
     return (
       <Navigate
@@ -80,15 +99,17 @@ export default function App() {
     document.getElementById("root")?.scrollTo({ top: 0, behavior: "instant" });
   }, [pathname, hash, navigationType]);
   return (
-    <Suspense fallback={<WorkspaceLoading />}>
+    <Suspense fallback={<LoadingPage />}>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/download" element={<Download />} />
         <Route path="/blog" element={<Blog />} />
         <Route path="/blog/:slug" element={<BlogArticle />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Login />} />
-        <Route path="/auth/google/complete" element={<GoogleAuthComplete />} />
+        <Route element={<AuthLayout />}>
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Login />} />
+          <Route path="/auth/google/complete" element={<GoogleAuthComplete />} />
+        </Route>
         <Route element={<Protected />}>
           <Route path="/admin" element={<AdminShell />}>
             <Route index element={<AdminOverview />} />

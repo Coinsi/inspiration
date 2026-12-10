@@ -26,7 +26,8 @@ import {
   useParams,
   useNavigate,
 } from "react-router-dom";
-import { AccountMenu } from "@/components/AccountMenu";
+import { AccountHeaderActions } from "@/components/AccountMenu";
+import { AppearanceControls } from "@/components/AppearanceControls";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
 import { api, type Project } from "@/lib/api";
@@ -81,11 +82,12 @@ export default function AppShell() {
     return () => media.removeEventListener("change", sync);
   }, []);
   useEffect(() => setMobileOpen(false), [location.pathname, location.search]);
-  const mobileRef = useDialogFocus(mobileOpen, () => setMobileOpen(false));
+  const drawerOpen = narrow && mobileOpen;
+  const mobileRef = useDialogFocus(drawerOpen, () => setMobileOpen(false));
   const workspaceRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (workspaceRef.current) workspaceRef.current.inert = narrow && mobileOpen;
-  }, [narrow, mobileOpen]);
+    if (workspaceRef.current) workspaceRef.current.inert = drawerOpen;
+  }, [drawerOpen]);
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -178,8 +180,8 @@ export default function AppShell() {
       <aside
         id="workspace-sidebar"
         ref={mobileRef}
-        role={narrow && mobileOpen ? "dialog" : undefined}
-        aria-modal={narrow && mobileOpen ? true : undefined}
+        role={drawerOpen ? "dialog" : undefined}
+        aria-modal={drawerOpen || undefined}
         aria-label={uiText("interface:projectNavigation")}
         className={cn(
           "studio-sidebar z-50 shrink-0 bg-surface flex flex-col md:relative",
@@ -188,7 +190,7 @@ export default function AppShell() {
         )}
       >
         {/* 头部 */}
-        <div className="studio-sidebar-header">
+        <div className={cn("studio-sidebar-header", drawerOpen && "appearance-drawer-heading")}>
           <button
             type="button"
             onClick={() => (narrow ? setMobileOpen(false) : toggleCollapse())}
@@ -226,6 +228,7 @@ export default function AppShell() {
               <span>Inspiration</span>
             </span>
           )}
+          {drawerOpen && <AppearanceControls />}
         </div>
 
         <NavLink
@@ -371,7 +374,7 @@ export default function AppShell() {
           <ChevronRight className="hidden h-3 w-3 text-faint md:block" />
           <HeaderMenu
             align="left"
-            className="flex-1 sm:flex-none sm:max-w-64"
+            className="workspace-project-menu flex-1 sm:flex-none sm:max-w-64"
             label={uiText("interface:projectMenu")}
             triggerLabel={[uiText("interface:projectMenu"), project?.name ?? (projectsLoading ? (uiText("common.loading")) : "Inspiration"), narrow && pageTitle].filter(Boolean).join(" · ")}
             trigger={
@@ -476,7 +479,7 @@ export default function AppShell() {
           >
             <Activity size={18} />
           </NavLink>
-          <AccountMenu />
+          <AccountHeaderActions showAppearance={!drawerOpen} />
         </header>
         <main
           id="main-content"

@@ -1,13 +1,11 @@
-import { useI18n } from "@/lib/i18n";
-
-import { LanguageSelect } from "../ui/language-select";
-import { ArrowRight, BookOpen, Clapperboard, Download, Home, Images, Moon, Sun } from "lucide-react";
+import { ArrowRight, BookOpen, Clapperboard, Download, Home, Images } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useTheme } from "@/lib/theme";
+import { useI18n } from "@/lib/i18n";
+import { AppearanceControls } from "../AppearanceControls";
 import { GitHubLink } from "./GitHubLink";
 import "./portal.css";
 
-export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLabel, mainId, skipLabel }: {
+export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLabel, mainId, skipLabel, preview = false }: {
   brand: string;
   active: "home" | "blog" | "download";
   projectUrl: string;
@@ -15,13 +13,13 @@ export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLab
   accountLabel: string;
   mainId: string;
   skipLabel?: string;
+  preview?: boolean;
 }) {
   const { t: uiText } = useI18n();
-  const { theme, toggle } = useTheme();
   return <>
     <a className="portal-skip" href={`#${mainId}`}>{skipLabel ?? uiText("website:jumpToMainContent")}</a>
-    <header className="portal-nav">
-      <Link className="portal-brand" to="/"><Clapperboard size={25} />{brand}</Link>
+    <header className={preview ? "portal-nav" : "portal-nav sticky-page-header"}>
+      <Link className="portal-brand" to="/"><Clapperboard size={25} /><span>{brand}</span></Link>
       <nav aria-label={uiText("website:globalNavigation")}>
         <Link to="/" aria-current={active === "home" ? "page" : undefined}><Home size={17} />{uiText("website:home")}</Link>
         <Link to={projectUrl}><Images size={17} />{uiText("website:allProjects")}</Link>
@@ -30,9 +28,8 @@ export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLab
         <GitHubLink />
       </nav>
       <div className="portal-account">
-        <LanguageSelect />
-        <button type="button" onClick={toggle} aria-label={theme === "dark" ? uiText("website:switchToLightColor") : uiText("website:switchToDarkMode")}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button>
         <Link to={accountUrl}>{accountLabel}<ArrowRight size={15} /></Link>
+        {!preview && <AppearanceControls />}
       </div>
     </header>
   </>;

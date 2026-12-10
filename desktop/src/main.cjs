@@ -206,21 +206,71 @@ function createWindow() {
   loadHome();
 }
 
-function installLanguage() {
+function installAppearance() {
   const prefs = path.join(app.getPath('userData'), 'language.json');
+  const appearancePath = path.join(app.getPath('userData'), 'appearance.json');
+  const isTheme = value => value === 'dark' || value === 'light';
+  let theme = 'dark';
+  const pending = {};
   try { language = matchLanguage(JSON.parse(fs.readFileSync(prefs, 'utf8'))) || language; } catch { /* first launch */ }
+  try {
+    const saved = JSON.parse(fs.readFileSync(appearancePath, 'utf8'));
+    if (isTheme(saved.theme)) theme = saved.theme;
+    if (isTheme(saved.pending?.theme)) pending.theme = saved.pending.theme;
+    const locale = matchLanguage(saved.pending?.language);
+    if (locale) pending.language = locale;
+  } catch { /* first launch */ }
+  const saveAppearance = () => {
+    try {
+      fs.writeFileSync(appearancePath + '.tmp', JSON.stringify({ theme, pending }));
+      fs.renameSync(appearancePath + '.tmp', appearancePath);
+    } catch { /* preferences still apply for this session */ }
+  };
   const trusted = event => mainWindow && event.sender === mainWindow.webContents &&
     event.senderFrame && event.senderFrame === mainWindow.webContents.mainFrame;
-  ipcMain.on('inspiration:language', (event, value) => {
-    if (!trusted(event) || !isInternal(event.senderFrame.url, origin)) return;
+  const fromWorkspace = event => trusted(event) && isInternal(event.senderFrame.url, origin);
+  const setLanguage = value => {
     const locale = matchLanguage(value);
     if (!locale || locale === language) return;
     language = locale;
     installMenu();
     try { fs.writeFileSync(prefs, JSON.stringify(locale)); } catch { /* read-only user profile */ }
+  };
+  // Complete a saved recovery choice if a previous run stopped between profile writes.
+  setLanguage(pending.language);
+  ipcMain.on('inspiration:language', (event, value) => {
+    if (fromWorkspace(event) && !pending.language) setLanguage(value);
   });
-  ipcMain.handle('inspiration:offline-copy', event =>
-    trusted(event) && event.senderFrame.url === fallback ? offlineCopy(language) : null);
+  ipcMain.on('inspiration:window-theme', (event, value) => {
+    if (fromWorkspace(event) && !pending.theme && isTheme(value) && value !== theme) {
+      theme = value;
+      saveAppearance();
+    }
+  });
+  ipcMain.handle('inspiration:offline-copy', (event, change) => {
+    if (!trusted(event) || event.senderFrame.url !== fallback) return null;
+    const locale = matchLanguage(change?.language);
+    if (locale) pending.language = locale;
+    const changingTheme = isTheme(change?.theme);
+    if (changingTheme) {
+      theme = change.theme;
+      pending.theme = theme;
+    }
+    if (locale || changingTheme) saveAppearance();
+    if (locale) setLanguage(locale);
+    return { ...offlineCopy(language), theme };
+  });
+  // Restore only explicit recovery-page choices before the workspace reads localStorage.
+  ipcMain.on('inspiration:recovery-preferences', event => {
+    event.returnValue = fromWorkspace(event) && Object.keys(pending).length ? pending : null;
+  });
+  ipcMain.on('inspiration:recovery-applied', (event, applied) => {
+    if (!fromWorkspace(event)) return;
+    for (const key of Object.keys(pending)) {
+      if (pending[key] === applied?.[key]) delete pending[key];
+    }
+    saveAppearance();
+  });
 }
 
 function installMenu() {
@@ -260,7 +310,7 @@ else {
   });
   app.whenReady().then(() => {
     app.setAppUserModelId('com.coinisi.inspiration');
-    installLanguage(); installGoogleSignIn(); installMenu(); createWindow();
+    installAppearance(); installGoogleSignIn(); installMenu(); createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -18,6 +18,7 @@ import "./select-field.css";
 type Choice = {
   value: string;
   label: string;
+  lang?: string;
   selectedLabel?: string;
   description?: string;
   meta?: string;
@@ -45,6 +46,7 @@ export function SelectField({
   className,
   title,
   triggerDisplay = "icon-label",
+  triggerContent,
   menuWidth,
   menuAlign = "start",
   searchable: searchPreference,
@@ -59,6 +61,7 @@ export function SelectField({
   disabled?: boolean;
   className?: string;
   triggerDisplay?: "icon-label" | "label" | "chevron";
+  triggerContent?: ReactNode;
   menuWidth?: number;
   menuAlign?: "start" | "end";
   searchable?: boolean;
@@ -314,9 +317,11 @@ export function SelectField({
           }
         }}
       >
-        {triggerDisplay === "icon-label" && chosen?.icon}
-        {triggerDisplay !== "chevron" && <span>{currentLabel}</span>}
-        <ChevronDown size={14} className="studio-select-chevron" aria-hidden="true" />
+        {triggerContent ?? <>
+          {triggerDisplay === "icon-label" && chosen?.icon}
+          {triggerDisplay !== "chevron" && <span>{currentLabel}</span>}
+          <ChevronDown size={14} className="studio-select-chevron" aria-hidden="true" />
+        </>}
       </button>
       {open &&
         createPortal(
@@ -363,6 +368,7 @@ export function SelectField({
                   key={o.value}
                   id={`${id}-${i}`}
                   role="option"
+                  lang={o.lang}
                   aria-selected={o.value === value}
                   aria-disabled={o.disabled || undefined}
                   data-index={i}

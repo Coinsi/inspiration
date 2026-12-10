@@ -126,7 +126,7 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
   return <div className="portal-home" onClickCapture={preview ? e => {
     if ((e.target as HTMLElement).closest("a")) e.preventDefault();
   } : undefined}>
-    <PublicHeader brand={c.brand} active="home" projectUrl={destination()}
+    <PublicHeader brand={c.brand} active="home" projectUrl={destination()} preview={preview}
       accountUrl={authenticated ? "/projects" : "/login"} accountLabel={authenticated ? uiText("website:enterYourStudio") : uiText("website:registerLogin")} mainId="portal-main" />
     <main id="portal-main" tabIndex={-1}>
       <section className="portal-hero">

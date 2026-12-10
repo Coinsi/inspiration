@@ -766,8 +766,10 @@
 }
 @media (max-width: 700px) {
   .admin-shell {
-    display: block;
+    display: flex;
+    flex-direction: column;
   }
+  .admin-workspace { display: contents; }
   .admin-sidebar {
     height: auto;
     position: static;
@@ -823,13 +825,20 @@
     padding: 8px 11px;
   }
   .admin-topbar {
+    order: -1;
+    flex-shrink: 0;
     height: 54px;
     padding: 0 18px;
   }
   .admin-topbar > div {
-    gap: 14px;
+    width: 100%;
+    gap: 8px;
   }
+  .admin-topbar > span { display: none; }
+  .admin-topbar .account-header-actions { margin-inline-start: auto; }
   .admin-content {
+    width: 100%;
+    margin: 0 auto;
     padding: 24px 16px;
   }
   .admin-heading {

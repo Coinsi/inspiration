@@ -90,5 +90,8 @@ html[data-inspiration-chrome] #inspiration-recovery-content a {
   background: #efeff1;
   color: #28282a;
 }
+html.light[data-inspiration-chrome] #inspiration-recovery-content { color: #202322; }
+html.light[data-inspiration-chrome] #inspiration-recovery-content p { color: #47524e; }
+html.light[data-inspiration-chrome] #inspiration-recovery-content a { background: #285346; color: white; }
 html[data-inspiration-fullscreen="true"] { --inspiration-chrome-space: 0px; }
 html[data-inspiration-fullscreen="true"] #inspiration-window-chrome { display: none; }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Check, Coins, RefreshCw } from "lucide-react";
-import { AccountMenu } from "@/components/AccountMenu";
+import { AccountHeaderActions } from "@/components/AccountMenu";
 import { BillingOrderDetail } from "@/components/BillingOrderDetail";
 import { BillingMemberships } from "@/components/BillingMemberships";
 import { BillingPlanCards } from "@/components/BillingPlanCards";
@@ -462,12 +462,12 @@ export default function Billing() {
 
   return (
     <div className="billing-shell">
-      <header className="billing-topbar">
+      <header className="billing-topbar sticky-page-header">
         <Link to="/projects">
           <ArrowLeft size={17} />
           {uiText("billing:workspace")}
         </Link>
-        <AccountMenu />
+        <AccountHeaderActions />
       </header>
       <main
         className="billing-page billing-consumer-page"

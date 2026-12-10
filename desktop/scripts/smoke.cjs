@@ -143,7 +143,9 @@ async function main() {
         </script>`);
       return;
     }
-    res.end('<title>Desktop fixture</title><div id="root"><h1>Workspace fixture</h1><input type="file"><a id="blocked" href="file:///etc/passwd">blocked</a></div>');
+    res.end(`<title>Desktop fixture</title>
+      <script>window.initialAppearance = [localStorage.getItem('inspiration_lang'), localStorage.getItem('inspiration_theme')];</script>
+      <div id="root"><h1>Workspace fixture</h1><input type="file"><a id="blocked" href="file:///etc/passwd">blocked</a></div>`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
@@ -249,7 +251,12 @@ async function main() {
       console.log('PASS: checking for updates offers the official installer after confirmation.');
     }
     await page.goto(`http://127.0.0.1:${port}/projects`);
-    await page.evaluate(() => { document.documentElement.dataset.appLanguage = 'en-US'; });
+    await page.evaluate(() => {
+      localStorage.setItem('inspiration_lang', 'en');
+      localStorage.setItem('inspiration_theme', 'light');
+      document.documentElement.dataset.appLanguage = 'en-US';
+      document.documentElement.className = 'light';
+    });
     await client.evaluate(async ({ Menu }) => {
       const end = Date.now() + 5000;
       while (!Menu.getApplicationMenu().items.some(item => item.label === 'File')) {
@@ -262,13 +269,24 @@ async function main() {
     await page.reload().catch(() => {});
     await page.waitForURL('**/offline.html');
     await page.getByRole('heading', { name: 'Your workspace is unavailable' }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
+    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    await page.getByRole('button', { name: 'Switch to light theme' }).waitFor();
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('zh');
+    await page.getByRole('heading', { name: '暂时无法打开工作台' }).waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: '切换为浅色主题' }).waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+    assert.equal(await page.getByRole('combobox', { name: '语言' }).inputValue(), 'zh');
     await fs.mkdir(path.join(__dirname, '../test-results'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../test-results/offline.png') });
     await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
-    assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
-    await page.getByRole('link', { name: 'Reconnect' }).click();
+    await page.getByRole('link', { name: '重新连接' }).click();
     await page.waitForURL(`http://127.0.0.1:${port}/projects`);
     assert.equal(await page.title(), 'Desktop fixture');
+    assert.deepEqual(await page.evaluate(() => window.initialAppearance), ['zh', 'dark']);
+    assert.equal(await page.evaluate(() => localStorage.getItem('smoke-token')), 'fixture');
+    console.log('PASS: offline theme and language switches persist through reload and apply before workspace startup on reconnect.');
     console.log('PASS: sandbox, cloud-relative API, session storage, upload, blocked navigation, blob export, offline recovery.');
   } finally {
     if (client) await client.close();

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import { PortalHome } from "@/components/website/PortalHome";
+import { StandaloneAppearance } from "@/components/AppearanceControls";
 import type { SiteContent } from "@/components/website/types";
 
 export default function Landing() {
@@ -29,6 +30,7 @@ export default function Landing() {
   if (!site.data)
     return (
       <main className="portal-status">
+        <StandaloneAppearance />
         {site.isLoading ? <p role="status">{uiText("website:loadingOfficialWebsite")}</p> : <>
           <h1 role="alert">{uiText("website:theSiteContentCouldNotBeLoaded")}</h1>
           <div>

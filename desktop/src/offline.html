@@ -6,12 +6,22 @@
 <title data-message="offlineTitle">Inspiration · 连接未完成</title>
 <style>
   :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #102d27; color: #f3eee0; }
+  :root.light { color-scheme: light; background: #eff1f0; color: #202322; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
   main { max-width: 520px; padding: 40px; }
   p { color: #bdcbbf; line-height: 1.8; }
   a { display: inline-block; margin-top: 16px; padding: 12px 24px; border-radius: 8px; color: #102d27; background: #e6d1a0; text-decoration: none; }
-  a:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+  .light p { color: #47524e; }
+  .light a { color: white; background: #285346; }
+  .recovery-actions { position: fixed; top: calc(var(--inspiration-chrome-space, 0px) + 12px); right: 16px; display: flex; align-items: center; gap: 8px; }
+  .recovery-actions button, .recovery-actions select { font: inherit; font-size: 14px; min-height: 36px; padding: 0 10px; border: 1px solid currentColor; border-radius: 8px; color: inherit; background: transparent; }
+  .recovery-actions label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  :is(button,select,a):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 </style>
+<div class="recovery-actions">
+  <button type="button" id="recovery-theme" disabled data-message="switchToLight">切换为浅色主题</button>
+  <label><span data-message="language">语言</span><select id="recovery-language" disabled></select></label>
+</div>
 <main>
   <p>INSPIRATION</p>
   <h1 data-message="offlineHeading">暂时无法打开工作台</h1>

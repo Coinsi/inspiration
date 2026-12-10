@@ -6,7 +6,15 @@ import { useI18n } from "@/lib/i18n";
 import { isGeneratedUsername } from "@/lib/username";
 import { Avatar } from "@/components/ui/avatar";
 import { AccountSettings } from "@/components/AccountSettings";
+import { AppearanceControls } from "@/components/AppearanceControls";
 import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
+
+export function AccountHeaderActions({ showAppearance = true }: { showAppearance?: boolean }) {
+  return <div className="account-header-actions">
+    {showAppearance && <AppearanceControls />}
+    <AccountMenu />
+  </div>;
+}
 
 export function AccountMenu() {
   const { me, logout, logoutError } = useAuth();

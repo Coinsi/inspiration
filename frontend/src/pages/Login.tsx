@@ -1,5 +1,4 @@
 import { message as uiText } from "@/lib/localization";
-import { LanguageSelect } from "@/components/ui/language-select";
 import {
   ArrowRight,
   Clapperboard,
@@ -8,8 +7,6 @@ import {
   Loader2,
   LockKeyhole,
   Mail,
-  Moon,
-  Sun,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +16,6 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { newPasswordLengthError } from "@/lib/password-length";
-import { useTheme } from "@/lib/theme";
 import { LoginBackground } from "@/components/LoginBackground";
 import { preloadEntry } from "@/lib/preload-entry";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
@@ -36,7 +32,6 @@ export default function Login() {
   const [email, setEmail] = useState(registeredEmail ?? "");
   const { t, lang } = useI18n(),
     locale = lang;
-  const { theme, toggle } = useTheme();
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -190,21 +185,6 @@ export default function Login() {
         </div>
       </section>
       <section className="login-pane">
-        <div className="login-appearance" role="group" aria-label={t("login.appearance")}>
-          <Link to="/" className="login-home-link">
-            {t("login.home")}
-          </Link>
-          <LanguageSelect className="login-language-button" />
-          <button
-            type="button"
-            onClick={toggle}
-            className="studio-icon-button"
-            aria-label={t(theme === "dark" ? "login.switchToLight" : "login.switchToDark")}
-            title={t(theme === "dark" ? "login.switchToLight" : "login.switchToDark")}
-          >
-            {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-          </button>
-        </div>
         <div className="login-form-wrap">
           <p className="text-[11px] tracking-[.2em] text-faint">
             {t("login.welcome")}

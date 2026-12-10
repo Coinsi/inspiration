@@ -21,7 +21,8 @@ import { Button } from "@/components/ui/button";
 import { api, blobUrl, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
-import { AccountMenu } from "@/components/AccountMenu";
+import { AccountHeaderActions } from "@/components/AccountMenu";
+import { AppearanceControls } from "@/components/AppearanceControls";
 import { useToast } from "@/components/ui/toast";
 import { StudioScenes } from "@/components/StudioScenes";
 import { ProjectTrashDialog } from "@/components/ProjectTrashDialog";
@@ -130,11 +131,12 @@ export default function Projects() {
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, []);
-  const navRef = useDialogFocus(navOpen && narrowNav, () => setNavOpen(false));
+  const drawerOpen = narrowNav && navOpen;
+  const navRef = useDialogFocus(drawerOpen, () => setNavOpen(false));
 
   return (
     <div className="studio-home">
-      {navOpen && narrowNav && (
+      {drawerOpen && (
         <button
           type="button"
           tabIndex={-1}
@@ -146,12 +148,12 @@ export default function Projects() {
       <aside
         id="home-sidebar"
         ref={navRef}
-        role={navOpen && narrowNav ? "dialog" : undefined}
-        aria-modal={navOpen && narrowNav ? true : undefined}
+        role={drawerOpen ? "dialog" : undefined}
+        aria-modal={drawerOpen || undefined}
         aria-label={uiText("account:homeNavigation")}
         className={`home-sidebar ${navOpen ? "is-mobile-open" : ""}`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className={`flex items-center justify-between gap-2 ${drawerOpen ? "appearance-drawer-heading" : ""}`}>
           <Link to="/projects" className="home-brand" onClick={() => setNavOpen(false)}>
             <span className="studio-brand-mark">
               <Clapperboard size={22} />
@@ -168,6 +170,7 @@ export default function Projects() {
           >
             <X size={18} />
           </button>
+          {drawerOpen && <AppearanceControls />}
         </div>
         <button
           className="home-search"
@@ -221,8 +224,8 @@ export default function Projects() {
         </div>
       </aside>
       <div className="home-main">
-        <header className="home-header">
-          <div className="flex items-center gap-2.5">
+        <header className="home-header sticky-page-header">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-elevated lg:hidden"
@@ -236,14 +239,14 @@ export default function Projects() {
             <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-elevated text-foreground lg:hidden">
               <Clapperboard className="h-[18px] w-[18px]" />
             </span>
-            <span className="text-sm text-muted-foreground">
+            <span className="truncate text-sm text-muted-foreground">
               <span className="lg:hidden">Inspiration · </span>
               {uiText("account:creativeStudio")}
               <span className="mx-3 text-faint">/</span>
               <span className="text-foreground">{uiText("account:home")}</span>
             </span>
           </div>
-          <AccountMenu />
+          <AccountHeaderActions showAppearance={!drawerOpen} />
         </header>
 
         <main className="home-content">
