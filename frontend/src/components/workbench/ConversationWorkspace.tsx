@@ -1487,6 +1487,8 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 ]}
               />
               <ComposerModelPicker
+                projectId={projectId}
+                mode={mode}
                 models={displayedModels}
                 value={mode === "text" ? provider || selectedProvider : media.choices[mode] || media.provider}
                 followsDefault={mode === "text" ? !provider : !media.choices[mode]}

@@ -17,6 +17,18 @@ def test_region_quality_fallback_and_localized_commands():
     assert command_intent("Could we pause later?") is None
 
 
+def test_media_progress_interpolates_localized_kinds_and_preserves_receipt_ids():
+    from app.modules.conversation.media_progress import localized_progress
+
+    for kind, zh in (("audio", "音频"), ("image", "图片"), ("video", "视频")):
+        receipt = {"stage": "generating", "kind": kind, "job_id": "my-receipt"}
+        for locale, term in (("en", kind), ("zh", zh)):
+            row = localized_progress(receipt, locale)
+            assert term in row["title"]
+            assert row["job_id"] == "my-receipt"
+            assert row["kind"] == kind
+
+
 def test_legacy_content_keeps_editorial_copy():
     legacy = defaults()
     legacy.pop("translations")
@@ -94,6 +106,18 @@ def test_successful_responses_localize_builtins_and_keep_identifiers(studio):  #
     templates = [r.json()[0] for r in pages]
     assert [t["name"] for t in templates] == ["Shot continuity check", "镜头连续性检查"] * 2
     assert all(t["required_tools"] == templates[0]["required_tools"] for t in templates)
+
+    tool_path = f"/api/v1/projects/{project}/agent/tools"
+
+    def model_tool(lang):
+        catalog = client.get(tool_path, headers={"Accept-Language": lang})
+        assert catalog.status_code == 200
+        return next(tool for tool in catalog.json() if tool["name"] == "media.models")
+
+    zh_tool, en_tool = model_tool("zh"), model_tool("en")
+    assert zh_tool["arguments"] == en_tool["arguments"]
+    assert "可用文字" in zh_tool["description"]
+    assert "video models" in en_tool["description"]
 
     def providers(lang):
         response = client.get(

@@ -32,17 +32,28 @@ async function saveReport() {
   await writeFile(resolve(out, "report.json"), JSON.stringify({ base, fixtureOnly: true, generatedAt: new Date().toISOString(), cases, interactions, fixtureAudits }, null, 2));
 }
 const videoModel = "doubao-seedance-2-5-260628";
+const frameModel = "Seedance 首帧测试线路";
 async function installVideoModel(page) {
   const providers = `**/api/v1/projects/${projectId}/providers`;
   await page.route(providers, route => route.fulfill({ json: [{
     provider_name: videoModel, display_name: videoModel, kind: "generation", enabled: true,
     config: { model: videoModel, label: videoModel, modality: "video", is_default: true },
+  }, {
+    provider_name: "frame-only", display_name: frameModel, kind: "generation", enabled: true,
+    config: { modality: "video" },
   }] }));
   await page.route(`${providers}/${videoModel}/capabilities`, route => route.fulfill({ json: {
-    modalities: ["video"], features: [], param_schema: {
+    modalities: ["video"], features: ["reference", "first_frame", "last_frame", "video_reference"],
+    max_reference_images: 3, max_reference_videos: 1, exclusive_frame_references: true,
+    aspect_ratio_from_first_frame: true, param_schema: {
       resolution: { enum: ["720p", "1080p"] }, aspect_ratio: { enum: ["adaptive", "16:9"] },
       duration: { enum: [4, 8] },
     },
+  } }));
+  await page.route(`${providers}/frame-only/capabilities`, route => route.fulfill({ json: {
+    modalities: ["video"], features: ["first_frame", "reference"], max_reference_images: 1,
+    max_reference_only_images: 0,
+    param_schema: { duration: { enum: [5] }, resolution: { enum: ["480p"] } },
   } }));
 }
 
@@ -50,8 +61,33 @@ async function checkVideoToolbar(page, variant) {
   await page.getByRole("button", { name: /本轮创作方式/ }).click();
   await page.getByRole("option", { name: "视频", exact: true }).click();
   const model = page.getByRole("button", { name: new RegExp(`选择创作模型.*${videoModel}`) });
+  const hint = page.getByRole("tooltip");
+  if (!variant.isMobile) {
+    await model.hover();
+    await hint.filter({ hasText: /首尾帧各 1 张.*参考图最多 3 张.*参考视频最多 1 段.*4、8 秒/ }).waitFor();
+    await page.screenshot({ path: resolve(out, `${variant.name}-model-hint-${page.viewportSize().width}.png`), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "hidden" });
+    const modeButton = page.getByRole("button", { name: /本轮创作方式/ });
+    await modeButton.focus();
+    await page.keyboard.press("Tab");
+    await hint.filter({ hasText: "720p / 1080p" }).waitFor();
+    assert.equal(await model.evaluate(el => el === document.activeElement), true);
+  }
   await model.click();
   const fullName = page.getByRole("option", { name: new RegExp(videoModel) });
+  const candidate = page.getByRole("option", { name: new RegExp(frameModel) });
+  if (variant.isMobile) {
+    await fullName.locator(".composer-option-full").getByText("首帧 1 张 · 首尾帧各 1 张").waitFor();
+    await fullName.locator(".composer-option-full").getByText("4、8 秒", { exact: true }).waitFor();
+    await page.screenshot({ path: resolve(out, `${variant.name}-model-capabilities.png`), animations: "disabled" });
+    await candidate.scrollIntoViewIfNeeded();
+    await candidate.locator(".composer-option-full").getByText("5 秒", { exact: true }).waitFor();
+  } else {
+    await candidate.hover();
+    await hint.filter({ hasText: /首帧 1 张.*普通参考图未开放.*480p.*5 秒/ }).waitFor();
+  }
+  assert.equal(await fullName.getAttribute("aria-selected"), "true", "Inspecting a candidate preserves the selected model");
   await fullName.click();
   const settings = page.getByRole("button", { name: "创作设置", exact: true });
   const compact = await settings.isVisible();

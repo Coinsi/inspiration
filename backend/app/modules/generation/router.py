@@ -116,11 +116,10 @@ def capabilities(
     ctx: ProjectContext = Depends(get_project_context),
     db: Session = Depends(get_db, scope="function"),
 ):
-    return (
-        service._provider_instance(db, ctx.project.id, name, user_id=ctx.user.id)
-        .capabilities()
-        .model_dump(mode="json")
-    )
+    from app.modules.generation.model_capabilities import creator_capabilities
+
+    provider = service._provider_instance(db, ctx.project.id, name, user_id=ctx.user.id)
+    return creator_capabilities(provider).model_dump(mode="json")
 
 
 @router.get("/jobs", response_model=list[schemas.JobOut])

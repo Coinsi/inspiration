@@ -218,6 +218,9 @@ def test_mixed_routes_keep_selectable_frame_ratio(studio):
     model = group(client, root, [h3, fixed], modality="video")
     caps = client.get(f"{root}/providers/{model['provider_name']}/capabilities").json()
     assert not caps["aspect_ratio_from_image"]
+    assert caps["max_reference_only_images"] == 0
+    assert caps["standalone_last_frame"]
+    assert not caps["supports_frame_pair"]
     simulated = client.post(
         f"{root}/creative-models/{model['id']}/simulate",
         json={

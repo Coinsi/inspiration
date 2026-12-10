@@ -13,12 +13,28 @@ const domains = Object.fromEntries(fs.readdirSync(path.join(locales, "zh")).filt
 const problems = [];
 const invariant = new Set(["JPG / PNG / WebP ·", "Inspiration", "1 USD =", "CNY", "px · PNG",
   "https://api.example.com/v1", "skills/ai-director", "SKILL.md", "Ctrl / ⌘ + S", "UTF-8",
-  "GB18030", "GitHub", "Esc", "https://example.com", "/blog/", "MB", "INSPIRATION", "Inspiration ·", "· SHA256"]);
+  "GB18030", "GitHub", "Google", "WISE", "MediaCMS", "AI", "Ctrl K", "Esc", "https://example.com", "/blog/", "MB", "INSPIRATION", "Inspiration ·", "· SHA256"]);
 const categoryIds = new Set(["创作指南", "产品更新", "灵感笔记"]);
-const attributes = new Set(["alt", "aria-label", "aria-description", "placeholder", "title", "label", "description"]);
+const attributes = new Set(["alt", "aria-label", "aria-description", "aria-placeholder", "aria-valuetext", "aria-roledescription", "placeholder", "title", "label", "description"]);
 const words = /\p{Script=Han}|[A-Za-z]{2}/u;
 const slots = value => [...new Set([...value.matchAll(/{{\s*(\w+)\s*}}/g)].map(m => m[1]))].sort().join(",");
 const fail = description => problems.push(description);
+
+function isDisplayedJsx(node) {
+  let expression = node;
+  let parent = expression.parent;
+  while (parent && (ts.isParenthesizedExpression(parent) ||
+    ts.isConditionalExpression(parent) && parent.condition !== expression ||
+    ts.isBinaryExpression(parent) && parent.right === expression && [
+      ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.QuestionQuestionToken,
+    ].includes(parent.operatorToken.kind))) {
+    expression = parent;
+    parent = expression.parent;
+  }
+  if (parent && ts.isJsxExpression(parent)) parent = parent.parent;
+  return parent && (ts.isJsxElement(parent) || ts.isJsxFragment(parent) ||
+    ts.isJsxAttribute(parent) && attributes.has(parent.name.getText()));
+}
 
 function checkSource(file) {
   const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true,
@@ -30,10 +46,9 @@ function checkSource(file) {
       ts.isTemplateMiddle(node) || ts.isTemplateTail(node);
     if (raw) {
       const text = node.text.trim().replace(/\s+/g, " ");
-      const attribute = ts.isJsxAttribute(node.parent) && attributes.has(node.parent.name.getText());
       const apiCategory = file.endsWith("BlogShared.tsx") && categoryIds.has(text);
       if (text && !apiCategory && !invariant.has(text) &&
-          (/\p{Script=Han}/u.test(text) || (attribute || ts.isJsxText(node)) && words.test(text))) {
+          (/\p{Script=Han}/u.test(text) || isDisplayedJsx(node) && words.test(text))) {
         report("Move user-facing copy to a locale resource: " + text.slice(0, 70));
       }
     }

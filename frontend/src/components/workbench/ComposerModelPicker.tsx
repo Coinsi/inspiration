@@ -1,6 +1,6 @@
 import { useI18n } from "@/lib/i18n";
-import { message as uiText } from "@/lib/localization";
 import { SearchField } from "@/components/ui/search-field";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { verificationLabel } from "@/lib/model-config-scope";
 import {
   useEffect,
@@ -15,22 +15,12 @@ import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName, modelFamily as family, modelFamilyLabel, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
-function badges(model: ProviderConfig) {
-  const schema = (model.config.param_schema ||
-    model.capabilities?.param_schema ||
-    {}) as Record<string, { enum?: unknown[] }>;
-  const tags: string[] = [];
-  if (schema.resolution?.enum?.length)
-    tags.push(schema.resolution.enum.join(" / "));
-  if (schema.size?.enum?.length)
-    tags.push(schema.size.enum.slice(0, 3).join(" / "));
-  if (schema.duration?.enum?.length)
-    tags.push(uiText("workbench:inTheLongestValueSeconds", { value: Math.max(...schema.duration.enum.map(Number)) }));
-  if (Number(model.capabilities?.max_reference_images) > 0)
-    tags.push(uiText("workbench:supportReferenceDiagram"));
-  return tags.slice(0, 3);
-}
+import { ComposerModelHint, ComposerModelOptionDetails } from "./ComposerModelInfo";
+import type { CreationMode } from "./ConversationMedia";
+
 export function ComposerModelPicker({
+  projectId,
+  mode,
   models,
   value,
   followsDefault,
@@ -44,6 +34,8 @@ export function ComposerModelPicker({
   error,
   retry,
 }: {
+  projectId: string;
+  mode: CreationMode;
   models: ProviderConfig[];
   value: string;
   followsDefault: boolean;
@@ -164,7 +156,9 @@ export function ComposerModelPicker({
     };
   }, [open, onOpenChange]);
   return (
+    <Tooltip.Provider delayDuration={250} skipDelayDuration={150}>
     <div className="composer-model-picker" ref={root}>
+      <ComposerModelHint projectId={projectId} model={selected} mode={mode} current hidden={open || loading}>
       <button
         ref={trigger}
         className="composer-control composer-model-trigger"
@@ -173,13 +167,13 @@ export function ComposerModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title={triggerLabel || uiText("workbench:chooseModel")}
         disabled={disabled}
         onClick={() => onOpenChange(!open)}
       >
         <span>{visibleLabel}</span>
         <ChevronDown size={14} className={open ? "is-open" : ""} aria-hidden="true" />
       </button>
+      </ComposerModelHint>
       {open &&
         createPortal(
           <div
@@ -326,8 +320,9 @@ export function ComposerModelPicker({
                   aria-label={query ? uiText("workbench:modelSearchResults") : uiText("workbench:activeModel", { active })}
                 >
                   {options.map((model) => (
+                    <ComposerModelHint key={model.provider_name} projectId={projectId} model={model} side="right"
+                      mode={mode} current={model.provider_name === value}>
                       <button
-                        key={model.provider_name}
                         type="button"
                         role="option"
                         aria-selected={model.provider_name === value}
@@ -344,20 +339,11 @@ export function ComposerModelPicker({
                           <strong>
                             {modelDisplayName(model)}
                           </strong>
-                          <small>
-                            {!model.enabled
-                              ? uiText("workbench:theConnectionIsUnavailable")
-                              : model.provider_name === "mock"
-                                ? uiText("workbench:verifyTheProcessOnlyNoCloudModelInvocation")
-                                : String(
-                                    model.config.description ||
-                                      (model.kind === "llm"
-                                        ? uiText("workbench:writingAndStoryDevelopment")
-                                        : model.config.modality === "video"
-                                          ? uiText("workbench:videoGenerationAndShotCreation")
-                                          : uiText("workbench:imageGenerationAndVisualCreation")),
-                                  )}
-                          </small>
+                          {!model.enabled ? <small>{uiText("models:capability.connectionUnavailable")}</small>
+                            : model.provider_name === "mock" ? <small>{uiText("models:capability.offlineTest")}</small>
+                            : !!model.config.description && <small>{String(model.config.description)}</small>}
+                          {model.enabled && <ComposerModelOptionDetails projectId={projectId}
+                            model={model} mode={mode} current={model.provider_name === value} />}
                           <span className="composer-model-origin">
                             {modelSourceLabel(model) || uiText("workbench:projectServices")}
                             {model.config.is_default ? (model.config.scope === "platform" ? uiText("workbench:platformDefault") : uiText("workbench:projectDefault")) : ""}
@@ -365,13 +351,6 @@ export function ComposerModelPicker({
                               ? ` · ${verificationLabel(model.config.verification as { status: string })}`
                               : ""}
                           </span>
-                          {!!badges(model).length && (
-                            <span className="composer-model-badges">
-                              {badges(model).map((tag) => (
-                                <span key={tag}>{tag}</span>
-                              ))}
-                            </span>
-                          )}
                         </span>
                         {price(model) && (
                           <span
@@ -385,7 +364,8 @@ export function ComposerModelPicker({
                           {model.provider_name === value && <Check size={18} />}
                         </span>
                       </button>
-                    ))}
+                    </ComposerModelHint>
+                  ))}
                 </div>
               </div>
             )}
@@ -415,5 +395,6 @@ export function ComposerModelPicker({
           document.body,
         )}
     </div>
+    </Tooltip.Provider>
   );
 }

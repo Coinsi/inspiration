@@ -13,13 +13,13 @@ const cache = new URL('../node_modules/.cache/reference-selection/', import.meta
 await mkdir(cache, { recursive: true });
 const output = new URL('components.mjs', cache);
 await build({
-  stdin: { contents: `export * from './src/components/workbench/referenceProblem'; export * from './src/components/workbench/attachmentSelection'; export * from './src/components/workbench/ConversationAttachments'; export * from './src/components/workbench/mediaParameters'; export * from './src/lib/i18n';`, resolveDir: root, loader: 'ts' },
+  stdin: { contents: `export * from './src/components/workbench/referenceProblem'; export * from './src/components/workbench/attachmentSelection'; export * from './src/components/workbench/ConversationAttachments'; export * from './src/components/workbench/mediaParameters'; export * from './src/components/workbench/modelCapabilityFacts'; export * from './src/lib/i18n';`, resolveDir: root, loader: 'ts' },
   outfile: fileURLToPath(output), bundle: true, packages: 'external', platform: 'node', format: 'esm', jsx: 'automatic',
   alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) }, loader: { '.css': 'empty' },
   // Component tests exercise content and callbacks; real portals are covered by the browser suite.
   plugins: [{ name: 'inline-dialog', setup(builder) { builder.onLoad({ filter: /[\\/]ui[\\/]modal\.tsx$/ }, () => ({ contents: 'export function Modal({open, children}) { return open ? <div role="dialog">{children}</div> : null; }', loader: 'tsx' })); } }],
 });
-const { referenceProblem, referencePickState, referenceSelectionHint, preflightAttachmentFiles, ConversationAttachmentPicker, MessageAttachments, composerParameters, I18nProvider } = await import(output.href);
+const { referenceProblem, referencePickState, referenceSelectionHint, preflightAttachmentFiles, ConversationAttachmentPicker, MessageAttachments, composerParameters, modelCapabilityFacts, I18nProvider } = await import(output.href);
 globalThis.window = globalThis;
 globalThis.document = { documentElement: {} };
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
@@ -28,6 +28,35 @@ const image = { id: 'image', source_type: 'media_version', title: '人物图', k
 const video = { id: 'video', source_type: 'generation', title: '动作视频', kind: 'video', blob_hash: 'video-hash', role: 'reference' };
 const audio = { id: 'audio', source_type: 'media_version', title: '对白音频', kind: 'audio', blob_hash: 'audio-hash', role: 'reference' };
 const caps = { features: ['reference', 'video_reference'], max_reference_images: 2, max_reference_videos: 1 };
+
+test('creator model hints respect frame roles, transport limits and selectable durations', () => {
+  const model = { config: { model: 'doubao-seedance-2-5-260628', max_reference_images: 30 } };
+  const facts = capabilities => Object.fromEntries(
+    modelCapabilityFacts(model, 'video', capabilities).map(({ label, value }) => [label, value]),
+  );
+  const mixed = { ...caps, features: [...caps.features, 'first_frame', 'last_frame'],
+    max_reference_images: 30, exclusive_frame_references: true, aspect_ratio_from_first_frame: true,
+    param_schema: { duration: { enum: [12, 4, 8] }, resolution: { enum: ['720p'] } } };
+  const info = facts(mixed);
+  assert.equal(info['时长'], '4、8、12 秒');
+  assert.match(info['关键帧'], /首尾帧各 1 张/);
+  assert.match(info['素材参考'], /参考图最多 16 张.*参考视频最多 1 段.*合计最多 16 项/);
+  assert.match(info['比例'], /沿用首帧比例/);
+  assert.match(info['用法'], /分开使用/);
+  assert.equal(info['输出'], '视频 · 720p');
+  const frames = facts({ features: ['first_frame', 'last_frame', 'reference'], max_reference_images: 1,
+    max_reference_only_images: 0,
+    param_schema: { duration: { enum: [4, 5, 6] } } });
+  assert.equal(frames['关键帧'], '仅首帧 1 张');
+  assert.match(frames['素材参考'], /普通参考图未开放/);
+  assert.equal(frames['时长'], '4–6 秒');
+  assert.equal(facts({ ...mixed, max_reference_only_images: 1 })['素材参考'], '参考图最多 1 张 · 参考视频最多 1 段');
+  assert.equal(facts({ ...mixed, supports_frame_pair: false, standalone_last_frame: true })['关键帧'], '首帧 1 张 · 单独尾帧 1 张');
+  assert.equal(facts({ ...caps, modalities: ['image'] })['输出'], '当前渠道未开放视频生成');
+  assert.equal(facts({ ...caps, features: ['reference'] })['关键帧'], '未开放首帧或尾帧');
+  assert.deepEqual(facts(undefined), {});
+  assert.equal(facts({ ...caps, param_schema: {}, max_video_seconds: 12 })['时长'], '渠道默认，最长 12 秒');
+});
 const saved = (item, id = item.id) => ({ ...item, id, filename: `${id}.file`, status: 'ready', size_bytes: 100, uploaded_bytes: 100, chunk_size: 100, saved_at: '2026-10-30T00:00:00Z' });
 const draft = item => ({ client_id: item.id, filename: item.filename, kind: item.kind, role: item.role, state: 'ready', attachment: item });
 

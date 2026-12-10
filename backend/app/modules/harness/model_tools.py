@@ -9,8 +9,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.errors import AppError
+from app.core.localization import display, label_ref
 from app.core.permissions import can
 from app.modules.generation import schemas, service
+from app.modules.generation.model_capabilities import creator_capabilities
 from app.modules.harness.context import revalidate_context
 from app.modules.harness.kernel_modalities import resolve_cloud_input
 from app.modules.tools import registry
@@ -55,11 +57,14 @@ def list_models(db, ctx, context, args):
                 item["input_capabilities"] = resolved["input_contract"]
                 item["param_schema"] = {}
             else:
-                caps = service._provider_instance(
+                provider = service._provider_instance(
                     db, ctx.project.id, row.provider_name, user_id=ctx.user.id
-                ).capabilities()
+                )
+                caps = creator_capabilities(provider)
                 if modality not in caps.modalities:
-                    unavailable.append({**item, "reason": "已配置类型与实际适配器能力不一致"})
+                    unavailable.append(
+                        {**item, "reason": display("models.adapterModalityMismatch")}
+                    )
                     continue
                 item["capabilities"] = caps.model_dump(mode="json")
                 item["param_schema"] = caps.param_schema
@@ -69,7 +74,7 @@ def list_models(db, ctx, context, args):
             models.append(item)
         except (AppError, ValueError, KeyError, TypeError):
             # Never echo raw adapter errors: they may contain an address or key.
-            unavailable.append({**item, "reason": "本地模型配置或能力声明不可用，请检查模型服务"})
+            unavailable.append({**item, "reason": display("models.configurationUnavailable")})
     defaults, suggested = {}, {}
     for modality in ("text", "image", "video"):
         selected = [item for item in models if item["modality"] == modality]
@@ -85,11 +90,7 @@ def list_models(db, ctx, context, args):
         "suggested": suggested,
         "unavailable": unavailable[args.offset : end],
         "unavailable_total": len(unavailable),
-        "note": (
-            "provider 可直接用于 media.estimate / media.generate；先估价校验具体参数与参考素材。"
-            "suggested 与创作输入框一致：已配置默认优先，否则目录首个可用模型。"
-            "目录是本地配置声明，不代表已联网验证；多线路能力是并集，组合可用性以估价为准。"
-        ),
+        "note": display("models.discoveryNote"),
     }
 
 
@@ -97,7 +98,7 @@ def register_tools():
     registry.register(
         registry.Tool(
             "media.models",
-            "读取本项目及当前用户的可用文字、图片、视频模型和默认选择、参考限制、参数选项；不联网、不生成。",
+            label_ref("tools.listAvailableModels"),
             Models,
             group="media",
         ),

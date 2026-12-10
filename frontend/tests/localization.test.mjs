@@ -15,7 +15,7 @@ await mkdir(new URL(".", output), { recursive: true });
 await build({
   stdin: {
     resolveDir: fileURLToPath(new URL("../src", import.meta.url)), loader: "tsx",
-    contents: 'export * from "./lib/localization"; export * from "./lib/i18n"; export { JOB_LABEL } from "./lib/task-center"; export { timelineIssue } from "./lib/timeline-interaction";',
+    contents: 'export * from "./lib/localization"; export * from "./lib/i18n"; export { JOB_LABEL } from "./lib/task-center"; export { timelineIssue } from "./lib/timeline-interaction"; export { modelCapabilityFacts } from "./components/workbench/modelCapabilityFacts";',
   },
   outfile: fileURLToPath(output), bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic",
   plugins: [{
@@ -32,7 +32,7 @@ await build({
   }],
 });
 const { i18n, selectLanguage, storedLanguage, formatLocale, resolveLanguage, currentLanguage, message, I18nProvider, useI18n,
-  JOB_LABEL, timelineIssue } = await import(output.href);
+  JOB_LABEL, timelineIssue, modelCapabilityFacts } = await import(output.href);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 test("regional and invalid preferences resolve before rendering", () => {
@@ -120,4 +120,20 @@ test("the new-locale command scaffolds all clients and CLDR forms without exposi
   } finally {
     if (path.dirname(mirror) === temporary) await rm(mirror, { recursive: true, force: true });
   }
+});
+
+test("model capabilities keep their IDs while descriptions, limits and units change language", async () => {
+  const model = { config: { route_count: 2 } };
+  const caps = { modalities: ["video"], features: ["reference", "video_reference"], max_reference_images: 2,
+    max_reference_videos: 1, param_schema: { duration: { enum: [4, 8, 12] } } };
+  try {
+    await selectLanguage("en");
+    const english = modelCapabilityFacts(model, "video", caps);
+    assert.equal(english.find(f => f.id === "duration").value, "4, 8, 12 s");
+    assert.equal(english.find(f => f.id === "references").value, "Up to 2 reference images · Up to 1 reference video");
+    await selectLanguage("zh");
+    const chinese = modelCapabilityFacts(model, "video", caps);
+    assert.deepEqual(chinese.map(f => f.id), english.map(f => f.id));
+    assert.equal(chinese.find(f => f.id === "duration").value, "4、8、12 秒");
+  } finally { await selectLanguage("zh"); }
 });

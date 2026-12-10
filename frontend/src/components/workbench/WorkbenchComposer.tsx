@@ -1,5 +1,5 @@
 import { useI18n } from "@/lib/i18n";
-import { message as uiText, currentLanguage } from "@/lib/localization";
+import { message as uiText } from "@/lib/localization";
 import { SelectField } from "@/components/ui/select-field";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,7 +40,7 @@ import { JobStatus, ACTIVE_JOBS, JOB_LABEL } from "@/components/JobStatus";
 import { ComposerModelPicker } from "./ComposerModelPicker";
 import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ComposerParameters } from "./ComposerParameters";
-import { composerParameters, type MediaCapabilities } from "./mediaParameters";
+import { composerParameters, mediaCapabilitiesQuery } from "./mediaParameters";
 import { referenceProblem } from "./referenceProblem";
 import { referenceInput, referenceItemLimit } from "./referenceInput";
 import {
@@ -209,8 +209,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
   const provider = choices[mode] || defaultModel?.provider_name || "";
   const current = options.find((p) => p.provider_name === provider);
   const caps = useQuery({
-    queryKey: ["capabilities", projectId, provider, currentLanguage()],
-    queryFn: () => api.get<MediaCapabilities>(`${base}/providers/${provider}/capabilities`),
+    ...mediaCapabilitiesQuery(projectId, provider),
     enabled: mode !== "text" && !!provider && !!current?.enabled,
   });
   const paramKey = `${mode}:${provider}`;
@@ -533,6 +532,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
               ]}
             />
             <ComposerModelPicker
+              projectId={projectId}
+              mode={mode}
               models={options}
               value={provider}
               followsDefault={!choices[mode]}

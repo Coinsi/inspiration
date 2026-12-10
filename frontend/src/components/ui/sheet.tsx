@@ -32,7 +32,7 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        aria-label={title ? undefined : "Details"}
+        aria-label={title ? undefined : uiText("common:details")}
         tabIndex={-1}
         className={cn(
           "absolute right-0 top-0 h-full bg-surface border-l border-border shadow-2xl transition-transform overflow-y-auto",

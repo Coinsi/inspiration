@@ -696,7 +696,7 @@ function ProviderConnection({
               )}
               <div className="grid gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor={fieldId + "-key"}>{usesKeyPair ? "Secret Key" : "API Key"}</label>
+                  <label htmlFor={fieldId + "-key"}>{uiText(usesKeyPair ? "models:secretKey" : "models:apiKey")}</label>
                   {channel?.has_token && <Button type="button" variant="ghost" size="sm"
                     onClick={() => void confirmReset("credential")}>{uiText("models:clearKey")}</Button>}
                 </div>

@@ -4,7 +4,9 @@ import { referenceItemLimit, type ReferenceRole } from "./referenceInput";
 export type ReferenceCapabilities = {
   features: string[];
   max_reference_images: number;
+  max_reference_only_images?: number | null;
   max_reference_videos?: number;
+  supports_frame_pair?: boolean | null;
   reference_unavailable_reason?: string | null;
   exclusive_frame_references?: boolean;
   standalone_last_frame?: boolean;
@@ -98,18 +100,43 @@ export function referencePickState(selection: ReferenceSelection, candidate: Ref
   return { role, problem: sameKind.length >= kindLimit ? uiText("workbench:theCurrentModelSupportsAMaximumOfKindlimitUnitItems", { kindLimit, unit, length: sameKind.length }) : "" };
 }
 
+export function referenceCapabilityDetails(mode: string, caps: ReferenceCapabilities) {
+  const limit = referenceItemLimit(mode);
+  const features = caps.features ?? [];
+  const images = Math.min(caps.max_reference_images ?? 0, limit);
+  const videos = features.includes("video_reference") ? Math.min(caps.max_reference_videos ?? 0, limit) : 0;
+  const first = mode === "video" && images > 0 && features.includes("first_frame");
+  const last = mode === "video" && images > 0 && features.includes("last_frame");
+  const pair = first && last && images >= 2 && caps.supports_frame_pair !== false;
+  const ordinary = features.includes("reference") || features.includes("img2img")
+    ? Math.min(images, caps.max_reference_only_images ?? images) : 0;
+  const frames = [];
+  if (first) frames.push(pair || (last && caps.standalone_last_frame) ? uiText("models:capability.first") : uiText("models:capability.firstOnly"));
+  if (last && caps.standalone_last_frame) frames.push(uiText("models:capability.lastOnly"));
+  if (pair) frames.push(uiText("models:capability.both"));
+
+  const references = [];
+  if (ordinary) references.push(uiText("models:capability.imageReferences", { count: ordinary }));
+  if (videos) references.push(uiText("models:capability.videoReferences", { count: videos }));
+  if (ordinary && videos && ordinary + videos > limit) references.push(uiText("models:capability.totalReferences", { count: limit }));
+  if (references.length || frames.length) {
+    if (!ordinary && mode === "video") references.push(uiText("models:capability.noReferenceImage"));
+    if (!videos && mode === "video") references.push(uiText("models:capability.noReferenceVideo"));
+  } else {
+    references.push(caps.reference_unavailable_reason || (caps.max_reference_images == null
+      ? uiText("models:capability.unspecifiedReferences") : uiText("models:capability.noReferences")));
+  }
+  const exclusive = frames.length > 0 && (ordinary || videos > 0) && caps.exclusive_frame_references;
+  return {
+    frames: frames.join(" · "), references: references.join(" · "),
+    usage: exclusive ? uiText("models:capability.exclusiveFrames") : "",
+  };
+}
+
 export function referenceSelectionHint(selection: ReferenceSelection): string {
   if (selection.mode === "text") return uiText("workbench:youCanAddPicturesVideosAndAudioInTotal");
   const unavailable = capabilityProblem(selection);
   if (unavailable) return unavailable;
-  const caps = selection.capabilities!;
-  const imageRoles = [
-    ...(caps.features.some(feature => feature === "reference" || feature === "img2img") ? [uiText("detail.ref")] : []),
-    ...(selection.mode === "video" && caps.features.includes("first_frame") ? [uiText("workbench:firstFrame")] : []),
-    ...(selection.mode === "video" && caps.features.includes("last_frame") ? [uiText("workbench:lastFrame")] : []),
-  ];
-  const images = caps.max_reference_images > 0 && imageRoles.length ? uiText("workbench:thereAreAtMostMaxReferenceImagesImagesValue", { max_reference_images: caps.max_reference_images, value: imageRoles.join("、") }) : uiText("workbench:doesNotSupportImageReferences");
-  const videos = caps.features.includes("video_reference") && caps.max_reference_videos ? uiText("workbench:thereAreAMaximumOfMaxReferenceVideosVideos", { max_reference_videos: caps.max_reference_videos }) : uiText("workbench:videoReferenceNotSupported");
-  const total = Math.min(referenceItemLimit(selection.mode), caps.max_reference_images + (caps.max_reference_videos ?? 0));
-  return [images, videos, total > 0 && uiText("workbench:inTotalUpToTotalItemsAreAllowed", { total }), caps.exclusive_frame_references && uiText("workbench:theStartAndEndFramesAreUsedSeparatelyFrom")].filter(Boolean).join("。") + "。";
+  const { frames, references, usage } = referenceCapabilityDetails(selection.mode, selection.capabilities!);
+  return [frames, references, usage].filter(Boolean).join(uiText("models:capability.separator")) + uiText("models:capability.end");
 }

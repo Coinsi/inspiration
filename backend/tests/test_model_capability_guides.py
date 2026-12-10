@@ -13,8 +13,8 @@ from app.adapters.generation.provider_media import ViduVideo, XaiImage
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported
 from app.modules.conversation.schemas import Send
-from app.modules.generation import channels
-from app.modules.generation.model_capabilities import guide
+from app.modules.generation import channels, model_catalog
+from app.modules.generation.model_capabilities import creator_capabilities, guide
 from app.modules.generation.provider_templates import BUILTINS
 from tests.test_media_workflow import studio  # noqa: F401
 from tests.test_model_channels import setup
@@ -226,3 +226,17 @@ def test_generation_and_chat_have_distinct_combined_limits():
         Send(**common, media={**media, "references": refs + [{"media_version_id": uuid.uuid4()}]})
     with pytest.raises(ValidationError):
         Send(**common, references=refs[:1])
+
+
+def test_creator_reference_counts_do_not_include_frame_aliases(monkeypatch):
+    frame_route = ArkVideoProvider(config={"model": "legacy", "max_reference_images": 2})
+    multi_route = ViduVideo(config={"model": "viduq2-pro", "max_reference_images": 1})
+    frames, ordinary = (creator_capabilities(p) for p in (frame_route, multi_route))
+    assert (frames.max_reference_images, frames.max_reference_only_images) == (2, 0)
+    assert (ordinary.max_reference_images, ordinary.max_reference_only_images) == (1, 1)
+    assert frames.supports_frame_pair and not ordinary.supports_frame_pair
+    routes = [{"capabilities": c.model_dump(mode="json")} for c in (frames, ordinary)]
+    monkeypatch.setattr(model_catalog, "all_candidates", lambda db, row: (routes, []))
+    combined = model_catalog.aggregate(None, SimpleNamespace(modality="video"))
+    assert (combined.max_reference_images, combined.max_reference_only_images) == (2, 1)
+    assert combined.supports_frame_pair

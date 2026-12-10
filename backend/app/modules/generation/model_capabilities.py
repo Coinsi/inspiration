@@ -107,6 +107,25 @@ def route_limits(protocol, model, modality):
     return images, 0, role
 
 
+def creator_capabilities(provider):
+    caps = provider.capabilities()
+    if caps.supports_frame_pair is None:
+        caps.supports_frame_pair = (
+            caps.max_reference_images >= 2 and {"first_frame", "last_frame"} <= caps.features
+        )
+    if caps.max_reference_only_images is None:
+        ordinary = bool(caps.features & {"reference", "img2img"})
+        if ordinary and caps.modalities == {"video"}:
+            profile = getattr(provider, "config", {})
+            _, _, image_use = route_limits(
+                profile.get("protocol") or provider.name, profile.get("model"), "video"
+            )
+            # Several transports accept the old generic image role as an alias for a keyframe.
+            ordinary = image_use not in {"frames", "first_frame"}
+        caps.max_reference_only_images = caps.max_reference_images if ordinary else 0
+    return caps
+
+
 @lru_cache(maxsize=1)
 def sdk_catalog():
     # Use the installed offline registry without initializing SDK clients.
