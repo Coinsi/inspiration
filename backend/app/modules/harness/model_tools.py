@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.errors import AppError
 from app.core.permissions import can
 from app.modules.generation import schemas, service
+from app.modules.generation.model_capabilities import creator_capabilities
 from app.modules.harness.context import revalidate_context
 from app.modules.harness.kernel_modalities import resolve_cloud_input
 from app.modules.tools import registry
@@ -55,9 +56,10 @@ def list_models(db, ctx, context, args):
                 item["input_capabilities"] = resolved["input_contract"]
                 item["param_schema"] = {}
             else:
-                caps = service._provider_instance(
+                provider = service._provider_instance(
                     db, ctx.project.id, row.provider_name, user_id=ctx.user.id
-                ).capabilities()
+                )
+                caps = creator_capabilities(provider)
                 if modality not in caps.modalities:
                     unavailable.append({**item, "reason": "已配置类型与实际适配器能力不一致"})
                     continue
