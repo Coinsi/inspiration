@@ -5,39 +5,9 @@ from app.core.errors import Conflict, NotFound
 from app.core.localization import label_ref, msg
 from app.models.identity import Project
 from app.models.skill import CreativeSkill, CreativeSkillVersion, SourceImport
+from app.modules.skill.methods import METHODS, template
 
-TEMPLATES = [
-    {
-        "category": "shot",
-        "name": label_ref('skill.shotContinuity'),
-        "description": label_ref('skill.label'),
-        "instructions": (
-            label_ref('skill.firstReadEachShotWithinTheAuthorizedScopeList')
-        ),
-        "required_tools": ["object.read", "object.propose_edit"],
-        "source": label_ref('skill.builtInSource'),
-    },
-    {
-        "category": "general",
-        "name": label_ref('skill.findAssetEvidence'),
-        "description": label_ref('skill.convertTheCreativeDescriptionIntoASearchQuestionAnd'),
-        "instructions": (
-            label_ref('skill.splitIntoUpToThreeConciseRetrievalDescriptionsBased')
-        ),
-        "required_tools": ["library.search"],
-        "source": label_ref('skill.builtInSource'),
-    },
-    {
-        "category": "character",
-        "name": label_ref('skill.refineCharacter'),
-        "description": label_ref('skill.preserveTheCharacterSIdentityAndStoryConstraintsWhile'),
-        "instructions": (
-            label_ref('skill.firstReadTheCurrentNamesAndIntroductionsOfThe')
-        ),
-        "required_tools": ["object.read", "object.propose_edit"],
-        "source": label_ref('skill.builtInSource'),
-    },
-]
+TEMPLATES = [template(method) for method in METHODS.values()]
 
 
 def get(db, project_id, skill_id, lock=False):

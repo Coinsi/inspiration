@@ -57,7 +57,7 @@ def has_active_receiver(db, root_id, *, exclude_job_id=None):
 
 
 def platform_funded(db, job):
-    if job.request_type not in ("image", "video"):
+    if job.request_type not in ("image", "video", "audio"):
         return False
     if job.provider in ("local", "mock", "archive") or job.provider.startswith("personal_"):
         return False

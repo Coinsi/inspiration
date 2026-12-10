@@ -12,7 +12,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import AppError, Conflict, NotFound
-from app.core.localization import label_ref, msg
+from app.core.localization import display, label_ref, msg
 from app.models.conversation import ConversationMessage
 from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
@@ -102,9 +102,10 @@ def _direct_plan(db, ctx, conversation, data):
         raise Conflict(
             msg("conversation.thisGenerationExceedsTheSingleProductionBudgetLimitPlease")
         )
-    label = "图片" if data.media.request_type == "image" else "视频"
+    kind_keys = {"image": "conversation.kindImage", "video": "conversation.kindVideo", "audio": "conversation.kindAudio"}
+    label = label_ref(kind_keys.get(data.media.request_type, "conversation.kindMedia"))
     plan = schemas.Plan(
-        summary=f"按本次要求生成{label}候选，保存后在对话中预览。",
+        summary=display("conversation.generateCandidates", kind=label),
         tasks=[
             schemas.TaskSpec(
                 key="generate",
@@ -642,11 +643,11 @@ def _project(db, message, run):
         )
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
         system_media_reply = True
-        kind = "image" if outputs[0]["type"] == "image" else "video"
+        kind = outputs[0]["type"]
         parts = media_reply(kind, "candidate", request_media.get("provider") == "mock")
     elif message.context.get("media") and run.status in {"queued", "running"} and not content:
         system_media_reply = True
-        kind = "video" if request_media.get("request_type") == "video" else "image"
+        kind = request_media.get("request_type") or "image"
         parts = media_reply(kind, "queued")
     content, system_spans = assemble(parts or [content])
     message.status = STATES.get(run.status, "failed")

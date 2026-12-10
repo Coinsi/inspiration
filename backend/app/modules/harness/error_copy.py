@@ -2,13 +2,15 @@
 
 from functools import cache
 
-from app.core.localization import DEFAULT, Message, catalog, msg, render_labels
+from app.core.localization import DEFAULT, Message, catalog, label_ref, msg, render_labels
 
 
 def error_metadata(message):
-    if not isinstance(message, Message) or message.resource != "errors":
+    if not isinstance(message, Message):
         return {}
     fields = {"message_key": message.key}
+    if message.resource == "labels":
+        fields["message_resource"] = "labels"
     if message.values:
         fields["message_args"] = {
             name: error_fields(value) if isinstance(value, Message) else str(value)
@@ -48,7 +50,8 @@ def error_reference(record):
                 else value
                 for name, value in values.items()
             }
-            return msg(key, **args)
+            factory = label_ref if record.get("message_resource") == "labels" else msg
+            return factory(key, **args)
         except (KeyError, TypeError):
             pass
     return None

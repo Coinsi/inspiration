@@ -48,10 +48,6 @@ def prepare(db, ctx, data):
         from app.modules.conversation.works import get as get_work
 
         get_work(db, ctx.project.id, data.work_id)
-    if data.request_type.value not in ("image", "video"):
-        raise CapabilityUnsupported(
-            msg("generation.theWorkbenchMediaCreationSupportsImagesAndVideos")
-        )
     provider = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if data.request_type.value not in caps.modalities:
@@ -106,8 +102,10 @@ def estimate(data: Create, ctx: ProjectContext = RUN, db: Session = DB):
     from app.modules.skill.service import compose
 
     provider, gen, refs = prepare(db, ctx, data)
-    prompt = guide(db, ctx.project.id, gen.prompt_override, "generation")
-    prompt, _ = compose(db, ctx.project.id, gen.skills, prompt)
+    prompt = gen.prompt_override
+    if gen.request_type != "audio":
+        prompt = guide(db, ctx.project.id, prompt, "generation")
+        prompt, _ = compose(db, ctx.project.id, gen.skills, prompt)
     request = service._build_request(prompt, gen, refs)
     provider.validate_request(request)
     return provider.estimate_cost(request)

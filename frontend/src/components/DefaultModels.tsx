@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   Film,
+  AudioLines,
   Image,
   MessageSquare,
   ArrowRight,
@@ -67,6 +68,7 @@ const groups = [
     get description() { return uiText("models:videoGenerationImageToVideoAndShotCreation"); },
     icon: Film,
   },
+  { type: "audio", get name() { return uiText("models:defaultAudioModel"); }, get description() { return uiText("models:generateMusicNarrationAndSoundEffects"); }, icon: AudioLines },
   {
     type: "text",
     get name() { return uiText("models:defaultTextModel"); },

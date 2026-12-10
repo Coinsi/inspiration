@@ -17,11 +17,19 @@ from app.adapters.contracts import GenerationRequest, JobHandle, ReferenceImage
 from app.core import audit
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError, QuotaExceeded
-from app.core.localization import msg
+from app.core.errors import (
+    AppError,
+    CapabilityUnsupported,
+    Conflict,
+    NotFound,
+    ProviderError,
+    QuotaExceeded,
+)
+from app.core.localization import Message, msg
 from app.models.generation import Generation, GenerationJob, Quota
 from app.models.storage import Blob
 from app.modules.generation import media_engine
+from app.modules.generation.error_copy import set_job_error
 from app.storage import cas
 
 ACTIVE = ("pending", "submitted", "running")
@@ -818,7 +826,9 @@ def execute(db, job_id, *, receipt_only=False):
                 from app.modules.generation.model_routing import resumable_profile
 
                 if (
-                    job.request_type == "video" and lease_token and not settings.celery_eager
+                    job.request_type in ("video", "audio")
+                    and lease_token
+                    and not settings.celery_eager
                     and resumable_profile(profile)
                 ):
                     job.routing_state = {
@@ -865,9 +875,7 @@ def execute(db, job_id, *, receipt_only=False):
                     break
                 if receipt_only:
                     if time.time() >= receipt["deadline"]:
-                        raise ProviderError(
-                            msg("generation.theUpstreamVideoTaskIsNotYetCompletedThe")
-                        )
+                        raise ProviderError(msg("generation.upstreamTaskPending"))
                     delivery.wait_for_poll(db, job, 5)
                     db.commit()
                     return
@@ -890,8 +898,13 @@ def execute(db, job_id, *, receipt_only=False):
                     download_limit = 256 * 1024 * 1024
                     if output_limit is not None:
                         download_limit = min(download_limit, max(0, output_limit - received_bytes))
-                    with urllib.request.urlopen(out.url, timeout=120) as response:
-                        data = response.read(download_limit + 1)
+                    if snap["request_type"] == "audio":
+                        from app.adapters.generation.audio_download import fetch_audio
+
+                        data = fetch_audio(out.url, download_limit)
+                    else:
+                        with urllib.request.urlopen(out.url, timeout=120) as response:
+                            data = response.read(download_limit + 1)
                     if len(data) > 256 * 1024 * 1024:
                         raise ValueError("供应商输出超过 256 MB")
                 if not data:
@@ -903,6 +916,8 @@ def execute(db, job_id, *, receipt_only=False):
                     raise ValueError("供应商返回的媒体类型与请求不一致")
                 data, dimensions = media_engine.validate_output(data, out.type)
                 requested_size = snap.get("provider_params", {}).get("size")
+                if out.type == "audio":
+                    output_mimes.append(dimensions["mime"])
                 if dimensions and requested_size and "x" in str(requested_size):
                     actual_size = f"{dimensions['width']}x{dimensions['height']}"
                     if requested_size != actual_size:
@@ -1117,7 +1132,10 @@ def execute(db, job_id, *, receipt_only=False):
                     db.commit()
                 return
             unsuccessful(db, job, explicitly_rejected=rejected)
-            job.error = str(exc)[:2000]
+            message = exc.message if isinstance(exc, AppError) else str(exc)
+            if isinstance(exc, ValueError) and len(exc.args) == 1 and isinstance(exc.args[0], Message):
+                message = exc.args[0]
+            set_job_error(job, message)
             event(job, "failed", job.error)
             from app.modules.generation.personal import record_result
 

@@ -4,7 +4,7 @@ import path from "node:path";
 
 const root = fileURLToPath(new URL("../src/locales/", import.meta.url));
 const languages = JSON.parse(await readFile(path.join(root, "languages.json"), "utf8"));
-const read = (file) => readFile(path.join(root, file), "utf8");
+const read = async (file) => (await readFile(path.join(root, file), "utf8")).replaceAll("\r\n", "\n");
 const messages = {};
 const modules = [];
 const issues = [];
@@ -17,10 +17,23 @@ async function sync(file, text) {
     await writeFile(path.join(root, file), text, "utf8");
   }
 }
-for (const copy of ["../../../backend/app/locales/languages.json", "../../../desktop/src/locales/languages.json"]) {
+for (const copy of ["../../../backend/app/locales/languages.json", "../../../desktop/src/locales/languages.json", "../../../cli/locales/languages.json"]) {
   await sync(copy, await read("languages.json"));
 }
 const tokens = (s) => [...new Set(Array.from(s.matchAll(/{{\s*([\w.]+)(?:,[^}]*)?\s*}}/g), m => m[1]))].sort().join(",");
+// The downloadable Python CLI stays a single standard-library script.
+const pythonPath = "../../public/cli/inspiration.py";
+const python = await read(pythonPath);
+const used = [...new Set([...python.matchAll(/\btr\("([\w]+)"\)/g)].map(m => m[1]))].sort();
+const cliMessages = {};
+for (const id of Object.keys(languages)) {
+  const catalog = JSON.parse(await read("../../../cli/locales/" + id + ".json"));
+  cliMessages[id] = Object.fromEntries(used.map(key => [key, catalog[key]]));
+}
+const tags = Object.fromEntries(Object.entries(languages).map(([id, info]) => [id, info.tag]));
+const embedded = "LANGUAGE_TAGS = " + JSON.stringify(tags, null, 2) + "\nMESSAGES = " + JSON.stringify(cliMessages, null, 2);
+await sync(pythonPath, python.replace(/(# BEGIN embedded CLI translations[^\n]*\n)[\s\S]*?(# END embedded CLI translations)/, (_, start, end) => start + embedded + "\n" + end));
+
 for (const [id, info] of Object.entries(languages)) {
   if (Intl.getCanonicalLocales(id)[0] !== id || typeof info.sentenceSeparator !== "string" || !info.name || !info.short || !["ltr","rtl"].includes(info.dir)) throw new Error("Invalid language entry " + id);
   new Intl.DateTimeFormat(info.tag);

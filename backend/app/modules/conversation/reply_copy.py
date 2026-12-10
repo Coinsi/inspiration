@@ -42,6 +42,12 @@ def localize_reply(text, spans):
 def media_reply(kind, state, simulated=False):
     # Separate full sentences allow translators to handle the gender and inflection of each medium.
     keys = {
+        ("audio", "queued"): "conversation.audioQueued",
+        ("audio", "ready"): "conversation.audioReady",
+        ("audio", "candidate"): "conversation.audioCandidate",
+        ("media", "queued"): "conversation.mediaQueued",
+        ("media", "ready"): "conversation.mediaReady",
+        ("media", "candidate"): "conversation.mediaCandidate",
         ("video", "queued"): "conversation.videoQueued",
         ("image", "queued"): "conversation.imageQueued",
         ("video", "ready"): "conversation.videoReady",
@@ -49,7 +55,7 @@ def media_reply(kind, state, simulated=False):
         ("video", "candidate"): "conversation.videoCandidate",
         ("image", "candidate"): "conversation.imageCandidate",
     }
-    body = label_ref(keys[kind, state])
+    body = label_ref(keys.get((kind, state), keys["media", state]))
     return (
         [label_ref("conversation.simulated"), body] if simulated and state != "queued" else [body]
     )

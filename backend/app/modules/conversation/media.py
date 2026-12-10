@@ -10,6 +10,8 @@ from app.core.permissions import require
 from app.models.conversation import ConversationMessage
 from app.models.generation import Generation, GenerationJob
 from app.modules.generation import jobs, workbench
+from app.modules.generation.error_copy import job_error_reference
+from app.modules.harness.error_copy import error_metadata
 
 STATES = {
     "pending": "queued",
@@ -76,6 +78,7 @@ def publish(db, message, job):
     message.error = job.error[:1000] if job.error else None
     message.context = {
         **message.context,
+        "system_error": error_metadata(job_error_reference(job)),
         "simulated": job.provider == "mock",
         "system_media_reply": job.status in {"succeeded", "pending", "running", "submitted"},
         "outputs": [
@@ -94,7 +97,7 @@ def publish(db, message, job):
     )
     from app.modules.conversation.reply_copy import assemble, media_reply
 
-    kind = "image" if job.request_type == "image" else "video"
+    kind = job.request_type
     parts = []
     if job.status == "succeeded":
         parts = media_reply(kind, "ready", job.provider == "mock")

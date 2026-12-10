@@ -8,6 +8,7 @@ import {
   Clapperboard,
   Image as ImageIcon,
   MessageSquare,
+  AudioLines,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "./ui/button";
@@ -26,6 +27,7 @@ const capabilities = [
     icon: MessageSquare,
     protocol: "cloud_llm",
   },
+  { id: "audio", get name() { return uiText("models:audioGeneration"); }, icon: AudioLines, protocol: "minimax_music" },
   { id: "image", get name() { return uiText("models:imageGeneration"); }, icon: ImageIcon, protocol: "gpt_image" },
   {
     id: "video",
@@ -190,7 +192,7 @@ export function ProviderTemplateEditor({
                     type="url"
                     value={value.endpoint}
                     onChange={(e) => update({ endpoint: e.target.value })}
-                    placeholder="https://api.example.com/v1"
+                    placeholder={uiText("models:httpsApiExampleComV1")}
                   />
                 </label>
                 <label>{uiText("models:modelListReadingMethod")}<SelectField
@@ -227,7 +229,17 @@ export function ProviderTemplateEditor({
                 ))}
               </div>
               <div className="template-route">
-                <label className="template-toggle">
+                {current.id === "audio" ? protocolOptions.map(option => (
+                  <label className="template-toggle" key={option.value}>
+                    <input type="checkbox"
+                      checked={value.routes.some(r => r.modality === "audio" && r.protocol === option.value)}
+                      onChange={e => update({ routes: e.target.checked
+                        ? [...value.routes, { modality: "audio", protocol: option.value, sdk_provider: "openai" }]
+                        : value.routes.filter(r => r.modality !== "audio" || r.protocol !== option.value) })}
+                    />
+                    {option.label}
+                  </label>
+                )) : <label className="template-toggle">
                   <input
                     type="checkbox"
                     checked={!!route}
@@ -242,8 +254,8 @@ export function ProviderTemplateEditor({
                           : null,
                       )
                     }
-                  />{uiText("models:enableName", { name: current.name })}</label>
-                {route && (
+                  />{uiText("models:enableName", { name: current.name })}</label>}
+                {current.id !== "audio" && route && (
                   <div className="template-fields">
                     <label>{uiText("models:accessProtocol")}<SelectField
                         label={current.name + uiText("models:accessProtocol")}

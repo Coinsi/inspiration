@@ -557,7 +557,7 @@ export function AgentWorkspace({
                       </span>
                       <span>{uiText("tasks:turnsMaxTurnsRounds", { turns: run.turns, max_turns: run.max_turns })}</span>
                       <span>
-                        {run.engine === "mock"
+                        {run.engine === "external" ? uiText("agents:externalAssistant") : run.engine === "mock"
                           ? uiText("tasks:offlineMechanismTest")
                           : uiText("tasks:projectTextModel")}
                       </span>

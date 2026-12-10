@@ -13,7 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
-import { modelDisplayName, modelFamily as family, modelFamilyLabel, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
+import { audioPurpose, modelDisplayName, modelFamily as family, modelFamilyLabel, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
 import { ComposerModelHint, ComposerModelOptionDetails } from "./ComposerModelInfo";
 import type { CreationMode } from "./ConversationMedia";
@@ -70,7 +70,7 @@ export function ComposerModelPicker({
   const query = search.trim().toLowerCase();
   const visibleLabel = loading ? uiText("workbench:readingModel") : selectedLabel || (value ? uiText("workbench:modelIsUnavailablePleaseSelectAgain") : uiText("workbench:chooseModel"));
   const visible = models.filter((m) =>
-    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)}`
+    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)} ${mode === "audio" ? audioPurpose(m) : ""}`
       .toLowerCase()
       .includes(query),
   );

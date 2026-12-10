@@ -138,6 +138,8 @@ export default function AppShell() {
       ? uiText("interface:shotCreation")
       : destination?.to === "assets/trash"
         ? uiText("trash.title")
+        : destinationPath.startsWith(`/projects/${projectId}/methods/`)
+          ? uiText("agents:creativeMethods")
         : destination
           ? t(destination.label)
           : "Inspiration";

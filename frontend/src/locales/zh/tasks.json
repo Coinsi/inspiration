@@ -98,6 +98,7 @@
   "correctedHistory": "修正历史",
   "correctingEvidenceJudgment": "纠正证据判断",
   "countsReflectTypeSearchFiltersRefreshedEvery5Seconds": "数量按当前类型和搜索范围统计；每 5 秒更新。",
+  "createASkillFromTemplate": "从模板创建技能",
   "createNewCharacterRoles": "新建角色身份",
   "createSkill": "新建技能",
   "createSkills": "创建技能",
@@ -147,6 +148,7 @@
   "evidenceType": "证据类型",
   "evidenceVideoVersion": "证据视频版本",
   "exampleCheckTheDescriptionOfThisGroupOfShots": "例如：检查海边这组镜头的描述，让光线和人物动作保持连贯。",
+  "exampleDeliverableTitle": "案例交付 · {{title}}",
   "externalAiConnection": "外部 AI 连接 ↗",
   "failed": "失败",
   "failedUnitFailed": " · {{failed}} {{unit}}失败",
@@ -494,6 +496,7 @@
   "upTo40SupportingFiles": "最多40个配套文件",
   "upload": "素材上传",
   "uploadYourSkillFileOrConnectToGithubTo": "上传技能文件或连接 GitHub，自动读取名称、简介和配套文件，确认后即可在创作中使用。",
+  "useInProject": "在项目中使用",
   "useTemplate": "使用模板",
   "useTheConfiguredModelForUpToMaxturnsTurns": "使用已配置的模型，最多 {{maxTurns}} 轮；可随时暂停。",
   "useThisVersionSIdentityAndAssessmentTheCurrent": "将使用这版身份与判断，当前判断会继续保留在历史中。",
@@ -537,5 +540,6 @@
   "whereResultsAreSaved": "结果保存在哪里",
   "workingOnCurrentValue": " · 正在拆第 {{current}} {{value}}",
   "yourContentRemainsInTheProjectPleaseTryAgainLater": "你的内容仍保留在项目中，请稍后重试。",
-  "zipSkillPack": "ZIP 技能包"
+  "zipSkillPack": "ZIP 技能包",
+  "skillFileCount_other": "{{count}} 个文件"
 }

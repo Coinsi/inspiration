@@ -13,6 +13,7 @@ from app.models.generation import Generation, GenerationJob
 from app.models.storage import Blob
 from app.modules.engineering import schemas, service, timeline
 from app.modules.generation import jobs
+from app.modules.generation.error_copy import job_error_text
 from app.modules.timeline import editing
 from app.modules.timeline.schemas import TimelineDocumentIn
 
@@ -161,7 +162,7 @@ def preview_info(db, ctx, job):
         {
             "job_id": str(job.id),
             "status": job.status,
-            "error": job.error,
+            "error": job_error_text(job),
             "blob_hash": output.output_blob_hash if output else None,
             "output_type": output.output_type if output else None,
             "output_id": job.input_snapshot.get("engineering_output_id"),

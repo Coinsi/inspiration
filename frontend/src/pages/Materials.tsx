@@ -37,6 +37,7 @@ import {
 import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
 import { AdoptMaterial } from "@/components/AdoptMaterial";
 import { MaterialVideoPreview } from "@/components/MaterialVideoPreview";
+import { MediaAudio } from "@/components/MediaAudio";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaPreview } from "@/components/MediaPreview";
 import { MediaVideo } from "@/components/MediaVideo";
@@ -583,6 +584,8 @@ function Collection({ projectId }: { projectId: string }) {
                   label={generated.data.title}
                   filename={`inspiration-${generation}`}
                 />
+              ) : generated.data.output_type === "audio" ? (
+                <MediaAudio src={blobUrl(projectId, generated.data.blob_hash)} label={generated.data.title} />
               ) : (
                 <MediaVideo
                   src={blobUrl(projectId, generated.data.blob_hash, "playback")}
@@ -596,12 +599,7 @@ function Collection({ projectId }: { projectId: string }) {
               <div className="material-result-kind">
                 {generated.data.output_type === "image" ? (
                   <ImageIcon size={15} />
-                ) : (
-                  <Film size={15} />
-                )}
-                {generated.data.output_type === "image"
-                  ? uiText("library:generateImage")
-                  : uiText("library:generateVideo")}
+                ) : generated.data.output_type === "audio" ? <AudioLines size={15} /> : <Film size={15} />}{uiText("gen.gen")}{kindNames[generated.data.output_type]}
                 <span>{uiText("library:savedToMaterialLibrary")}</span>
               </div>
               {generated.data.title.length > 60 ? (
@@ -697,7 +695,7 @@ function Collection({ projectId }: { projectId: string }) {
                 >
                   <ArrowUpRight size={15} />{uiText("library:sourceTask")}</Link>
               </div>
-              <div className="material-result-usage">
+              {generated.data.output_type !== "audio" && <div className="material-result-usage">
                 <h3>{uiText("library:useOfTheWork")}</h3>
                 <AdoptMaterial
                   key={generation}
@@ -705,7 +703,7 @@ function Collection({ projectId }: { projectId: string }) {
                   generationId={generation}
                   kind={generated.data.output_type}
                 />
-              </div>
+              </div>}
               <details className="material-result-prompt">
                 <summary>{uiText("library:draftPrompt")}<ChevronDown size={15} aria-hidden="true" />
                 </summary>

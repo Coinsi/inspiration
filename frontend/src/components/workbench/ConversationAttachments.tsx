@@ -1,4 +1,4 @@
-import { message as uiText, type Lang } from "@/lib/localization";
+import { message as uiText } from "@/lib/localization";
 import { useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { api, blobUrl } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaVideo } from "@/components/MediaVideo";
+import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
@@ -14,6 +15,7 @@ import { ComposerReferences, type ComposerReference } from "./ComposerReferences
 import { attachmentAccept, type AttachmentDraft, type ConversationAttachment } from "./attachmentUpload";
 import type { useConversationAttachments } from "./useConversationAttachments";
 import { referenceItemLimit, type ReferenceRole } from "./referenceInput";
+import { mediaLabels, type SelectedMedia } from "./conversationReferenceOrder";
 import { referencePickState, referenceSelectionHint, type ReferenceCapabilities, type ReferenceSelection } from "./referenceProblem";
 import "./conversation-attachments.css";
 
@@ -39,22 +41,39 @@ function Thumbnail({ projectId, item, onDimensions }: {
 }
 const stateLabel = (item: AttachmentDraft) => item.state === "ready" ? null : item.state === "paused" ? uiText("workbench:reSelectTheOriginalFileForResending") : item.state === "failed" ? uiText("workbench:uploadFailedTryAgain") : item.state === "processing" ? uiText("workbench:preparingAttachment") : item.state === "preparing" ? uiText("workbench:readyToUpload") : uiText("workbench:uploadingValue", { value: Math.round((item.attachment?.uploaded_bytes || 0) / Math.max(1, item.size_bytes) * 100) });
 
-export function ComposerAttachmentTray({ projectId, uploads, references, setReferences, disabled, frameRoles = [] }: {
-  projectId: string; uploads: ReturnType<typeof useConversationAttachments>; references: ComposerReference[];
+export function ComposerAttachmentTray({ projectId, uploads, items, setReferences, disabled, frameRoles = [] }: {
+  projectId: string; uploads: ReturnType<typeof useConversationAttachments>; items: SelectedMedia[];
   setReferences: (fn: (items: ComposerReference[]) => ComposerReference[]) => void; disabled: boolean; frameRoles?: string[];
 }) {
   const { t: uiText } = useI18n();
   const [preview, setPreview] = useState<PreviewItem | null>(null);
   const [resume, setResume] = useState<AttachmentDraft | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const rolePicker = (item: { kind?: string; role: ReferenceRole }, onChange: (role: ReferenceRole) => void) => item.kind !== "audio" && item.kind !== "video" && frameRoles.length > 0 && <SelectField label={uiText("workbench:referencePurpose")} value={item.role} disabled={disabled} options={[{ value: "reference", label: uiText("detail.ref") }, ...frameRoles.map(role => ({ value: role, label: role === "first_frame" ? uiText("workbench:firstFrame") : uiText("workbench:lastFrame") }))]} onChange={value => onChange(value as ReferenceRole)} />;
+  const { lang } = useI18n();
+  const numbers = mediaLabels(items.map(({ upload, reference }) => (upload ?? reference).kind), lang);
+  const rolePicker = (item: { kind?: string; role: ReferenceRole }, onChange: (role: ReferenceRole) => void) => item.kind !== "audio" && item.kind !== "video" && frameRoles.length > 0 && <SelectField label={uiText("workbench:referencePurpose")} value={item.role} disabled={disabled} options={[{ value: "reference", label: uiText("assets:referenceImagereferencepicker") }, ...frameRoles.map(role => ({ value: role, label: role === "first_frame" ? uiText("workbench:firstFrame") : uiText("workbench:lastFrame") }))]} onChange={value => onChange(value as ReferenceRole)} />;
   return <>
-    {(uploads.items.length > 0 || references.length > 0) && <div className="conversation-attachment-tray" aria-label={uiText("workbench:theContentSentThisTimeIs")}>
-      {uploads.items.map(item => {
+    {items.length > 0 && <div className="conversation-attachment-tray" aria-label={uiText("workbench:theContentSentThisTimeIs")}>
+      {items.map(({ key, upload, reference }, i) => {
+        const number = numbers[i];
+        if (reference) return <div className="conversation-attachment-card is-ready" key={key}>
+          <button type="button" className="attachment-thumbnail" title={reference.title} aria-label={uiText("workbench:previewNumberTitle", { number, title: reference.title })} onClick={() => setPreview(reference)}>
+            <Thumbnail projectId={projectId} item={reference} />
+            <Badge className="attachment-number bg-black/75 text-white" aria-hidden="true">{number}</Badge>
+          </button>
+          {reference.kind === "audio" && <div className="attachment-caption"><strong title={reference.title}>{reference.title}</strong></div>}
+          {rolePicker(reference, role => setReferences(list => list.map(value => value.id === reference.id && value.source_type === reference.source_type ? { ...value, role } : value)))}
+          <button type="button" className="attachment-remove" disabled={disabled} aria-label={uiText("workbench:removeTitle", { title: reference.title })} onClick={() => setReferences(list => list.filter(value => !(value.id === reference.id && value.source_type === reference.source_type)))}><X size={13} /></button>
+        </div>;
+        const item = upload;
         const label = item.attachment?.saved_at ? item.attachment.title : item.filename;
         const visual = { ...item.attachment, title: label, kind: item.kind, preview_url: item.preview_url };
-        return <div className={`conversation-attachment-card is-${item.state}`} key={item.client_id}>
-          <button type="button" className="attachment-thumbnail" title={label} aria-label={uiText("workbench:previewLabel", { label })} disabled={!item.preview_url && !item.attachment?.blob_hash} onClick={() => setPreview(visual)}><Thumbnail projectId={projectId} item={visual} />{["uploading", "preparing", "processing"].includes(item.state) && <span className="attachment-busy"><Loader2 size={18} className="animate-spin" /></span>}</button>
+        return <div className={`conversation-attachment-card is-${item.state}`} key={key}>
+          <button type="button" className="attachment-thumbnail" title={label} aria-label={uiText("workbench:previewNumberLabel", { number, label })} disabled={!item.preview_url && !item.attachment?.blob_hash} onClick={() => setPreview(visual)}>
+            <Thumbnail projectId={projectId} item={visual} />
+            {["uploading", "preparing", "processing"].includes(item.state) && <span className="attachment-busy"><Loader2 size={18} className="animate-spin" /></span>}
+            <Badge className="attachment-number bg-black/75 text-white" aria-hidden="true">{number}</Badge>
+          </button>
           {(item.kind === "audio" || item.state !== "ready") && (
             <div className="attachment-caption">
               {item.kind === "audio" && <strong title={label}>{label}</strong>}
@@ -68,12 +87,6 @@ export function ComposerAttachmentTray({ projectId, uploads, references, setRefe
           <button type="button" className="attachment-remove" disabled={disabled} aria-label={uiText("workbench:removeLabel", { label })} onClick={() => uploads.remove(item)}><X size={13} /></button>
         </div>;
       })}
-      {references.map(item => <div className="conversation-attachment-card is-ready" key={`${item.source_type}:${item.id}`}>
-        <button type="button" className="attachment-thumbnail" title={item.title} aria-label={uiText("workbench:previewTitle", { title: item.title })} onClick={() => setPreview(item)}><Thumbnail projectId={projectId} item={item} /></button>
-        {item.kind === "audio" && <div className="attachment-caption"><strong title={item.title}>{item.title}</strong></div>}
-        {rolePicker(item, role => setReferences(list => list.map(value => value.id === item.id && value.source_type === item.source_type ? { ...value, role } : value)))}
-        <button type="button" className="attachment-remove" disabled={disabled} aria-label={uiText("workbench:removeTitle", { title: item.title })} onClick={() => setReferences(list => list.filter(value => !(value.id === item.id && value.source_type === item.source_type)))}><X size={13} /></button>
-      </div>)}
     </div>}
     <input ref={input} type="file" accept={attachmentAccept} hidden onChange={event => { const file = event.target.files?.[0]; if (resume && file) uploads.retry(resume, file); event.target.value = ""; setResume(null); }} />
     <Modal open={!!preview} title={preview?.title || uiText("workbench:previewTheAttachment")} onClose={() => setPreview(null)} width={900}>{preview && <AttachmentPreview projectId={projectId} item={preview} />}</Modal>
@@ -82,27 +95,23 @@ export function ComposerAttachmentTray({ projectId, uploads, references, setRefe
 
 export type MessageAttachmentItem = ConversationAttachment | ComposerReference;
 
-function messageAttachmentLabel(item: MessageAttachmentItem, locale: Lang) {
-  const kind = item.kind || "image";
-  return ({ image: uiText("common:image", { lng: locale }), video: uiText("gen.video", { lng: locale }), audio: uiText("common:audio", { lng: locale }) }[kind] || uiText("workbench:attachment", { lng: locale }));
-}
-
-export function MessageAttachments({ projectId, attachments = [], references = [], onReuse, reuseDisabled = false }: {
+export function MessageAttachments({ projectId, attachments = [], references = [], items: optimisticItems, onReuse, reuseDisabled = false }: {
   projectId: string; attachments?: ConversationAttachment[]; references?: ComposerReference[];
+  items?: MessageAttachmentItem[];
   onReuse?: (item: MessageAttachmentItem) => void; reuseDisabled?: boolean;
 }) {
   const { lang } = useI18n();
-  const locale = lang;
   const [preview, setPreview] = useState<PreviewItem | null>(null);
   const [coverRatios, setCoverRatios] = useState<Record<string, number>>({});
-  const items: MessageAttachmentItem[] = [...attachments.map(item => ({ ...item, source_type: "attachment" as const, title: item.title || item.filename })), ...references];
+  // Existing messages store uploads and references separately in API binding order.
+  const items = optimisticItems ?? [...references, ...attachments.map(item => ({ ...item, source_type: "attachment" as const, title: item.title || item.filename }))];
   if (!items.length) return null;
   const multiple = items.length > 1;
+  const labels = mediaLabels(items.map(item => item.kind), lang, multiple);
   return <>
     <div className="message-attachments" data-multiple={multiple || undefined} role="group" aria-label={uiText("workbench:messageAttachments")}>
       {items.map((item, i) => {
-        const label = messageAttachmentLabel(item, locale);
-        const title = multiple ? `${label} ${i + 1}` : label;
+        const title = labels[i];
         const cover = item.thumbnail_hash || item.blob_hash;
         const visual = !!cover && item.kind !== "audio";
         const savedRatio = "width" in item && item.width && item.width > 0 && item.height && item.height > 0
@@ -133,12 +142,13 @@ export function MessageAttachments({ projectId, attachments = [], references = [
                 ) : (
                   <span className="message-attachment-fallback">
                     {item.kind === "audio" ? <FileAudio size={24} /> : item.kind === "video" ? <Film size={24} /> : <ImageOff size={24} />}
-                    <span>{item.kind === "audio" && item.blob_hash ? label : uiText("workbench:previewUnavailable")}</span>
+                    <span>{item.kind === "audio" && item.blob_hash ? (uiText("common:audio")) : uiText("workbench:previewUnavailable")}</span>
                   </span>
                 )}
                 {item.kind === "video" && item.blob_hash && (
                   <span className="message-attachment-play" aria-hidden="true"><Play size={19} fill="currentColor" /></span>
                 )}
+                {multiple && <Badge className="attachment-number bg-black/75 text-white" aria-hidden="true">{title}</Badge>}
               </span>
             </button>
             {onReuse && (

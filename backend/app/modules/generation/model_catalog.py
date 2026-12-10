@@ -55,7 +55,7 @@ class CreativeModelIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
-    modality: Literal["image", "video", "text"]
+    modality: Literal["image", "video", "text", "audio"]
     enabled: bool = True
     is_default: bool = False
     revision: int | None = None
@@ -141,7 +141,13 @@ def public(db, row, admin=False):
     for route in definition.get("routes", []):
         p, ch, reason = route_profile(db, row.project_id, route)
         if p and p.config.get("modality") != row.modality:
-            reason = display("generation.changedModality")
+            reason = display("generation.channelTypeChanged")
+        elif (
+            p
+            and row.modality == "audio"
+            and row.definition.get("audio_kind") != p.config["protocol"].rsplit("_", 1)[-1]
+        ):
+            reason = display("generation.channelAudioPurposeChanged")
         routes.append(
             {
                 **route,
@@ -185,12 +191,17 @@ def save(db, ctx, data, model_id=None):
             if existing.project_id != ctx.project.id:
                 raise Conflict(msg('generation.createAMarkerForUsed'))
             return existing
+    audio_kinds = set()
     for route in data.routes:
         p, _, _ = route_profile(db, ctx.project.id, route.model_dump(mode="json"))
         if not p:
             raise NotFound(msg('generation.theBoundChannelModelDoesNotBelongToTheCurrent'))
         if p.config.get("modality") != data.modality:
-            raise CapabilityUnsupported(msg('generation.theTypeOfRouteDoesNotMatchTheCreative'))
+            raise CapabilityUnsupported(msg("generation.routeTypeMismatch"))
+        if data.modality == "audio":
+            audio_kinds.add(p.config["protocol"].rsplit("_", 1)[-1])
+    if len(audio_kinds) > 1:
+        raise CapabilityUnsupported(msg("generation.backupAudioPurposeMismatch"))
     if row and row.modality != data.modality:
         raise Conflict(msg('generation.theModelHasBeenCreatedAndCannotBeChanged'))
     if not row:
@@ -212,6 +223,8 @@ def save(db, ctx, data, model_id=None):
     row.definition = data.model_dump(
         mode="json", exclude={"name", "modality", "enabled", "revision", "request_id"}
     )
+    if audio_kinds:
+        row.definition = {**row.definition, "audio_kind": audio_kinds.pop()}
     db.flush()
     audit.record(
         db,
@@ -240,7 +253,7 @@ def import_profiles(db, ctx):
         if not p.config.get("channel_id") or str(p.id) in bound:
             continue
         modality = p.config.get("modality")
-        if modality not in ("image", "video", "text"):
+        if modality not in ("image", "video", "text", "audio"):
             continue
         save(
             db,
@@ -259,7 +272,7 @@ def import_profiles(db, ctx):
 
 class ClearDefaultIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    modality: Literal["text", "image", "video"]
+    modality: Literal["text", "image", "video", "audio"]
 
 
 def clear_default(db, ctx, modality):
@@ -322,10 +335,8 @@ def select_default(db, ctx, data):
         )
         if not row:
             modality = profile.config.get("modality")
-            if modality not in ("image", "video", "text"):
-                raise CapabilityUnsupported(
-                    msg("generation.setTheModelTypeInTheServiceConnectionFirst")
-                )
+            if modality not in ("image", "video", "text", "audio"):
+                raise CapabilityUnsupported(msg("generation.modelTypeRequired"))
             row = save(
                 db,
                 ctx,
@@ -340,7 +351,8 @@ def select_default(db, ctx, data):
             msg("generation.thisModelIsNotConnectedOrHasBeenDisabledPlease")
         )
     value = CreativeModelIn(
-        **{**row.definition, "is_default": True},
+        **{k: v for k, v in row.definition.items() if k not in {"audio_kind", "is_default"}},
+        is_default=True,
         name=row.name,
         modality=row.modality,
         revision=row.revision,
@@ -357,7 +369,13 @@ def all_candidates(db, row):
     for route in row.definition.get("routes", []):
         p, ch, reason = route_profile(db, row.project_id, route)
         if p and p.config.get("modality") != row.modality:
-            reason = display("generation.changedModality")
+            reason = display("generation.channelTypeChanged")
+        elif (
+            p
+            and row.modality == "audio"
+            and row.definition.get("audio_kind") != p.config["protocol"].rsplit("_", 1)[-1]
+        ):
+            reason = display("generation.channelAudioPurposeChanged")
         caps = None
         if not reason and row.modality != "text":
             try:

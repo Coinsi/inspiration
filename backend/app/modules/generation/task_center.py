@@ -11,6 +11,7 @@ from app.models.shot import Shot
 from app.models.storage import Blob
 from app.models.timeline import Timeline
 from app.modules.generation import schemas, service
+from app.modules.generation.error_copy import job_error_text
 
 ACTIVE = ("pending", "submitted", "running")
 
@@ -79,7 +80,7 @@ def summary(row):
         "operation": job.input_snapshot.get("operation", "generate"),
         "created_at": job.created_at,
         "updated_at": job.updated_at,
-        "error": job.error,
+        "error": job_error_text(job),
         "has_warnings": bool(raw.get("warnings")),
         "result_count": count,
         "last_event": events[-1]["message"] if events else None,

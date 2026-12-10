@@ -12,6 +12,8 @@ const labels: Record<string, string> = {
   get resolution() { return uiText("workbench:clarity"); },
   get duration() { return uiText("sb.duration"); },
   get quality() { return uiText("workbench:quality"); },
+  get voice() { return uiText("models:voice"); },
+  get instrumental() { return uiText("models:vocalOptions"); },
 };
 export function ComposerParameters({
   controls,
@@ -65,6 +67,7 @@ export function ComposerParameters({
     };
   }, [open]);
   const picture = Object.keys(controls).filter((key) => key !== "duration");
+  const parameterGroup = picture.some(k => k === "voice" || k === "instrumental") ? uiText("workbench:audioParameters") : uiText("workbench:imageParameters");
   const pictureLabels = picture.map((key) => parameterValueLabel(key, controls[key]));
   if (ratioFromImage) pictureLabels.push(uiText("workbench:adoptTheImageAspectRatio"));
   const selected = open === "duration" ? ["duration"] : picture;
@@ -88,7 +91,7 @@ export function ComposerParameters({
           type="button"
           data-parameter="picture"
           className="composer-control"
-          aria-label={uiText("workbench:visualSettingsValue", { value: pictureLabels.join(" · ") })}
+          aria-label={`${parameterGroup} · ${pictureLabels.join(" · ")}`}
           aria-haspopup="dialog"
           aria-controls={open === "picture" ? id : undefined}
           aria-expanded={open === "picture"}
@@ -125,7 +128,7 @@ export function ComposerParameters({
           ref={menu}
           tabIndex={-1}
           role="dialog"
-          aria-label={open === "picture" ? uiText("workbench:imageParameters") : uiText("workbench:videoDuration")}
+          aria-label={open === "picture" ? parameterGroup : uiText("workbench:videoDuration")}
           onKeyDown={event => {
             if (event.key !== "Tab") return;
             const buttons = Array.from(event.currentTarget.querySelectorAll("button:not(:disabled)"));

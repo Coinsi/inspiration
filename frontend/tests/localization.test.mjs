@@ -96,7 +96,7 @@ test("the new-locale command scaffolds all clients and CLDR forms without exposi
   const mirror = await mkdtemp(path.join(temporary, "inspiration-locale-test-"));
   const fixtures = [
     "frontend/scripts/new-locale.mjs", "frontend/src/locales/languages.json", "frontend/src/locales/zh",
-    "backend/app/locales/zh", "desktop/src/locales/zh.json",
+    "backend/app/locales/zh", "desktop/src/locales/zh.json", "cli/locales/zh.json",
   ];
   const read = async name => JSON.parse(await readFile(path.join(mirror, name), "utf8"));
   try {
@@ -115,6 +115,7 @@ test("the new-locale command scaffolds all clients and CLDR forms without exposi
     assert.deepEqual(Object.keys(await read("backend/app/locales/ar/labels.json")), Object.keys(await read("backend/app/locales/zh/labels.json")));
     assert.deepEqual((await read("backend/app/locales/ar/commands.json")).pause, []);
     assert.equal((await read("desktop/src/locales/ar.json")).reconnect, "");
+    assert.equal((await read("cli/locales/ar.json")).usage, "");
     assert.equal(Object.hasOwn(await read("frontend/src/locales/languages.json"), "ar"), false);
     assert.throws(command, /already exist/);
   } finally {

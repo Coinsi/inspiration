@@ -298,10 +298,12 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
             "content": str(message.get("content", "")),
             "trust": "quoted_history",
         }
-        if message.get("attachments"):
+        if message.get("references") or message.get("attachments"):
             from app.modules.harness.attachment_context import history_attachments
 
-            item["attachments"] = history_attachments(message["attachments"])
+            item["attachments"] = history_attachments(
+                [*message.get("references", []), *message.get("attachments", [])]
+            )
         if _size(packet) + _size(item) + 1 <= content_limit:
             packet["history"].insert(0, item)
         else:

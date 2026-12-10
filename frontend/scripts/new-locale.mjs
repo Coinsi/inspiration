@@ -12,7 +12,8 @@ const api = path.join(repo, "backend/app/locales");
 const desktop = path.join(repo, "desktop/src/locales");
 if (Object.hasOwn(await read(path.join(web, "languages.json")), locale)) throw new Error(locale + " is already registered");
 
-const targets = [path.join(web, locale), path.join(api, locale), path.join(desktop, locale + ".json")];
+const cli = path.join(repo, "cli/locales");
+const targets = [path.join(web, locale), path.join(api, locale), path.join(desktop, locale + ".json"), path.join(cli, locale + ".json")];
 for (const target of targets) {
   const exists = await access(target).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; });
   if (exists) throw new Error("Language resources already exist: " + target);
@@ -31,6 +32,7 @@ for (const name of ["errors.json", "labels.json"]) {
   files.set(path.join(targets[1], name), emptyMessages(await read(path.join(api, "zh", name))));
 }
 files.set(path.join(targets[1], "commands.json"), Object.fromEntries(Object.keys(await read(path.join(api, "zh/commands.json"))).map(key => [key, []])));
+files.set(targets[3], emptyMessages(await read(path.join(cli, "zh.json"))));
 files.set(targets[2], emptyMessages(await read(path.join(desktop, "zh.json"))));
 for (const [file, messages] of files) {
   await mkdir(path.dirname(file), { recursive: true });

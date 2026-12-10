@@ -9,21 +9,78 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
-from app.core.localization import msg, render_labels
+from app.core.localization import display, msg, render_labels
 from app.models.skill import CreativeSkill, CreativeSkillVersion
-from app.modules.skill import schemas, service
+from app.modules.skill import methods, schemas, service
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["skills"])
 DB = Depends(get_db, scope="function")
 READ = Depends(get_project_context)
 EDIT = Depends(require_action("skill.edit"))
 IMPORT = Depends(require_action("asset.edit"))
+WRITE_STORY = Depends(require_action("narrative.edit"))
 UPLOAD = File(...)
 
 
 @router.get("/skills/templates")
-def templates(ctx: ProjectContext = READ):
+def templates(ctx: ProjectContext = READ, include_methods: bool = False):
+    if include_methods:
+        return render_labels([
+            {
+                **methods.template(method),
+                "method_id": slug,
+                "method_example": {
+                    "title": method["example"]["title"],
+                    "output": method["example"]["after"] or method["example"]["rows"][-1][1],
+                },
+            }
+            for slug, method in methods.METHODS.items()
+        ])
     return render_labels(service.TEMPLATES)
+
+
+@router.post("/creative-methods/shot-continuity/example")
+def continuity_example(ctx: ProjectContext = WRITE_STORY, db: Session = DB):
+    """Explicitly add the public example once, preserving any edits a creator makes afterwards."""
+    from app.core.permissions import require
+    from app.models.identity import Project
+    from app.models.narrative import Scene, Script
+    from app.models.shot import Shot
+    from app.modules.narrative import schemas as narrative_schemas
+    from app.modules.narrative import service as narrative
+
+    require(ctx.role, "shot.edit")
+    db.get(Project, ctx.project.id, with_for_update=True)
+    script_id = uuid.uuid5(ctx.project.id, "creative-methods/shot-continuity/example/1")
+    script = db.get(Script, script_id)
+    if not script:
+        example = render_labels(methods.get_method("shot-continuity")["example"])
+        narrative.create_script(db, ctx, example["title"], script_id=script_id)
+        scene = narrative_schemas.SceneSuggestionOut(
+            title=display("methods.letterHandoff"),
+            summary=example["context"],
+            shots=[
+                narrative_schemas.ShotBrief(title=label, description=text)
+                for label, text in example["rows"]
+            ],
+        )
+        narrative.apply_scenes(db, ctx, script_id, narrative_schemas.ApplyScenesIn(scenes=[scene]))
+    elif script.deleted_at:
+        raise Conflict(msg("methods.exampleTrashed"))
+    ids = list(
+        db.scalars(
+            select(Shot.id)
+            .join(Scene, Scene.id == Shot.scene_id)
+            .where(
+                Scene.script_id == script_id, Scene.deleted_at.is_(None), Shot.deleted_at.is_(None)
+            )
+            .order_by(Scene.ordinal, Shot.ordinal)
+            .limit(2)
+        )
+    )
+    if len(ids) < 2:
+        raise Conflict(msg("methods.exampleEdited"))
+    return {"script_id": script_id, "shot_ids": ids}
 
 
 @router.get("/skills")

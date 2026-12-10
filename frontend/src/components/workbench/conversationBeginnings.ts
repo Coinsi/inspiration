@@ -34,6 +34,7 @@ export const beginnings = {
       },
     ],
   },
+  audio: { get title() { return uiText("workbench:whatWouldYouLikeToHear"); }, starters: [] },
   video: {
     get title() { return uiText("workbench:whichMomentWouldYouSetInMotion"); },
     starters: [

@@ -23,6 +23,7 @@ from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionRun, ProductionTask
 from app.models.storage import Blob
 from app.modules.generation import jobs, workbench
+from app.modules.generation.error_copy import job_error_text
 from app.modules.harness.context import ContextReference, revalidate_context
 from app.modules.harness.media_context import describe_media, inspect_media
 from app.modules.skill.schemas import SkillUse
@@ -38,7 +39,7 @@ class Strict(BaseModel):
 class GenerateArgs(Strict):
     provider: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=6000)
-    request_type: Literal["image", "video"] = "image"
+    request_type: Literal["image", "video", "audio"] = "image"
     count: int = Field(default=1, ge=1, le=8)
     params: dict = Field(default_factory=dict)
     provider_params: dict = Field(default_factory=dict)
@@ -314,7 +315,7 @@ def observe_job(db, ctx, job, *, check_storage=True):
         "status": job.status,
         "estimated_points": float(job.estimated_cost or 0),
         "actual_points": float(job.actual_cost) if job.actual_cost is not None else None,
-        "error": job.error,
+        "error": job_error_text(job),
         "outputs": outputs,
         "records_ready": job.status == "succeeded"
         and bool(outputs)

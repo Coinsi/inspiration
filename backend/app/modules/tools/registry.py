@@ -19,6 +19,7 @@ from app.models.shot import Shot
 from app.modules.assist.targets import get_adapter
 from app.modules.generation import schemas as generation_schemas
 from app.modules.generation import service as generation
+from app.modules.generation.error_copy import job_error_text
 from app.modules.library import indexing
 from app.modules.library.schemas import MediaSearchIn
 from app.modules.tools.contracts import Target
@@ -305,7 +306,7 @@ def execute(db, ctx, run, name, args):
         results = generation.list_generations(db, ctx.project.id, job.target_type, job.target_id)
         return {
             "status": job.status,
-            "error": job.error,
+            "error": job_error_text(job),
             "outputs": [
                 {"id": str(g.id), "type": g.output_type, "blob_hash": g.output_blob_hash}
                 for g in results

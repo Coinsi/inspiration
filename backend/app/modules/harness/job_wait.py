@@ -16,6 +16,7 @@ from app.core.errors import AppError
 from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt, ProductionTask
+from app.modules.generation.error_copy import job_error_reference
 from app.modules.harness import service
 from app.modules.harness.error_copy import error_fields
 from app.modules.harness.media_tools import observe_job
@@ -115,7 +116,7 @@ def poll_waiting(db, run):
                 else "GENERATION_JOB_FAILED"
                 if job.status == "failed"
                 else "GENERATION_JOB_CANCELED",
-                **error_fields(job.error or msg("harness.canceledJobResultsKept")),
+                **error_fields(job_error_reference(job) or msg("harness.canceledJobResultsKept")),
                 "job_id": str(job.id),
                 "retryable": False,
                 "recovery": "resume_receipt"

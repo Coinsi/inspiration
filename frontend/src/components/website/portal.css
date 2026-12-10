@@ -170,3 +170,12 @@ a.portal-skip, .portal-home a.portal-skip { color: hsl(var(--bg)); }
 .portal-status h1 { font-size: 22px; }
 .portal-status > div:not(.standalone-header-actions) { display: flex; align-items: center; gap: 20px; }
 .portal-status a { text-decoration: underline; text-underline-offset: 4px; }
+.portal-hero-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 22px; }
+.portal-agent-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; color: white; font-size: 14px; font-weight: 550; text-shadow: 0 1px 5px #000; }
+.portal-agent-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 600px) {
+  .portal-nav nav { overflow-x: auto; gap: 2px; }
+  .portal-nav nav a { flex-shrink: 0; white-space: nowrap; padding-inline: 6px; }
+  .portal-nav nav a > svg { display: none; }
+  .portal-hero-actions { gap: 4px 16px; }
+}

@@ -17,6 +17,7 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { newPasswordLengthError } from "@/lib/password-length";
 import { LoginBackground } from "@/components/LoginBackground";
+import { methodIntent, useCreativeMethods } from "@/lib/creativeMethods";
 import { preloadEntry } from "@/lib/preload-entry";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
 import { cancelDesktopGoogleAuth, getDesktopGoogleAuth, googleAuthError, safeAuthNext, startGoogleAuth, type AuthProviders } from "@/lib/google-auth";
@@ -28,6 +29,12 @@ export default function Login() {
   const requestedPath = new URLSearchParams(location.search).get("next") || "";
   const returnPath = safeAuthNext(requestedPath);
   const enteringAdmin = returnPath.startsWith("/admin/");
+  const nextUrl = new URL(returnPath, "https://inspiration.invalid");
+  const connecting = nextUrl.pathname === "/projects" && nextUrl.searchParams.get("launch") === "connections";
+  const connectingCli = connecting && nextUrl.searchParams.get("client") === "cli";
+  const intent = nextUrl.pathname === "/projects" ? methodIntent(nextUrl.searchParams) : null;
+  const methods = useCreativeMethods(!!intent);
+  const methodName = intent ? methods.data?.find(m => m.id === intent.slug)?.name : undefined;
   const registeredEmail: string | undefined = location.state?.registeredEmail;
   const [email, setEmail] = useState(registeredEmail ?? "");
   const { t, lang } = useI18n(),
@@ -197,7 +204,9 @@ export default function Login() {
                 : uiText("account:backToYourStudio")}
           </h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            {enteringAdmin
+            {connectingCli ? uiText("agents:loginForTerminal") : connecting ? uiText("agents:loginForAssistant")
+              : intent ? (methodName ? uiText("agents:loginForMethod", { name: methodName }) : uiText("agents:loginForTask"))
+              : enteringAdmin
               ? uiText("account:signInWithAPlatformAdministratorAccountToManageThe")
               : uiText("account:yourStoriesReferencesAndIdeasAreWaiting")}
           </p>

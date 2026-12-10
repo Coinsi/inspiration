@@ -11,7 +11,7 @@ const registry = read(path.join(locales, "languages.json"));
 const domains = Object.fromEntries(fs.readdirSync(path.join(locales, "zh")).filter(f => f.endsWith(".json"))
   .map(f => [f.slice(0, -5), read(path.join(locales, "zh", f))]));
 const problems = [];
-const invariant = new Set(["JPG / PNG / WebP ·", "Inspiration", "1 USD =", "CNY", "px · PNG",
+const invariant = new Set(["CLI", "MCP", "Inspiration MCP", "PowerShell", "JPG / PNG / WebP ·", "Inspiration", "1 USD =", "CNY", "px · PNG",
   "https://api.example.com/v1", "skills/ai-director", "SKILL.md", "Ctrl / ⌘ + S", "UTF-8",
   "GB18030", "GitHub", "Google", "WISE", "MediaCMS", "AI", "Ctrl K", "Esc", "https://example.com", "/blog/", "MB", "INSPIRATION", "Inspiration ·", "· SHA256"]);
 const categoryIds = new Set(["创作指南", "产品更新", "灵感笔记"]);
@@ -105,14 +105,22 @@ function sameKeys(source, target, location) {
 }
 const errors = read(path.join(backend, "zh/errors.json"));
 const labels = read(path.join(backend, "zh/labels.json"));
+const cli = path.join(repo, "cli/locales");
+const terminal = read(path.join(cli, "zh.json"));
 const native = read(path.join(desktop, "zh.json"));
 const intents = new Map();
-for (const dir of [desktop, backend]) {
+for (const dir of [desktop, backend, cli]) {
   if (JSON.stringify(read(path.join(dir, "languages.json"))) !== JSON.stringify(registry)) fail("Outdated registry at " + path.relative(repo, dir));
 }
 for (const language of Object.keys(registry)) {
   sameKeys(errors, read(path.join(backend, language, "errors.json")), language + " API");
   sameKeys(labels, read(path.join(backend, language, "labels.json")), language + " system labels");
+  const commandMessages = read(path.join(cli, language + ".json"));
+  sameKeys(terminal, commandMessages, language + " CLI");
+  for (const [key, value] of Object.entries(terminal)) {
+    const format = text => text?.match(/%[sdqw]/g)?.join(",") ?? "";
+    if (format(commandMessages[key]) !== format(value)) fail(language + " CLI format arguments: " + key);
+  }
   sameKeys(native, read(path.join(desktop, language + ".json")), language + " desktop");
   const commands = read(path.join(backend, language, "commands.json"));
   for (const intent of ["pause", "cancel", "resume", "confirm", "reject"]) {
@@ -134,6 +142,10 @@ walk(path.join(repo, "backend/app"), file => {
   }
   if (/\b(?:Unauthorized|Forbidden|NotFound|Conflict|CapabilityUnsupported|QuotaExceeded|ProviderError|Locked|TooManyAttempts)\(\s*f?["'][^"'\n]*\p{Script=Han}/u.test(code)) fail(path.relative(repo, file) + " contains an untranslated API error");
 });
+for (const file of fs.readdirSync(path.dirname(cli)).filter(name => name.endsWith(".go"))) {
+  const code = fs.readFileSync(path.join(path.dirname(cli), file), "utf8");
+  for (const [, key] of code.matchAll(/\btr\("([^"]+)"\)/g)) if (!Object.hasOwn(terminal, key)) fail(file + " unknown CLI message " + key);
+}
 const desktopSrc = path.dirname(desktop);
 for (const name of ["main.cjs", "google-sign-in.cjs", "updates.cjs", "window-chrome.cjs"]) {
   const source = ts.createSourceFile(name, fs.readFileSync(path.join(desktopSrc, name), "utf8"),

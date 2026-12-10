@@ -21,7 +21,7 @@ from app.modules.tools.capabilities import ToolPolicy, register_contract
 
 class Models(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    modality: Literal["text", "image", "video"] | None = None
+    modality: Literal["text", "image", "video", "audio"] | None = None
     offset: int = Field(default=0, ge=0, le=10000)
     limit: int = Field(default=30, ge=1, le=100)
 
@@ -38,7 +38,7 @@ def list_models(db, ctx, context, args):
         if (
             not row.enabled
             or config.get("hidden_from_catalog")
-            or modality not in {"text", "image", "video"}
+            or modality not in {"text", "image", "video", "audio"}
             or row.kind != ("llm" if modality == "text" else "generation")
             or (args.modality and args.modality != modality)
         ):
@@ -76,7 +76,7 @@ def list_models(db, ctx, context, args):
             # Never echo raw adapter errors: they may contain an address or key.
             unavailable.append({**item, "reason": display("models.configurationUnavailable")})
     defaults, suggested = {}, {}
-    for modality in ("text", "image", "video"):
+    for modality in ("text", "image", "video", "audio"):
         selected = [item for item in models if item["modality"] == modality]
         default = next((item for item in selected if item["is_default"]), None)
         defaults[modality] = default["provider"] if default else None

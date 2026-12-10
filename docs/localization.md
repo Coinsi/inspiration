@@ -16,7 +16,7 @@ API 使用 `app.core.localization.msg` 记录系统错误的键和参数，HTTP 
 
 ## 新增一个语种
 
-在 `frontend` 目录运行以下命令。例如新增日语时，第一条命令会创建网页、API 和桌面端的翻译模板，并按照日语复数规则生成数量键。
+在 `frontend` 目录运行以下命令。例如新增日语时，第一条命令会创建网页、API、桌面端和 CLI 的翻译模板，并按照日语复数规则生成数量键。
 
 ```sh
 npm run locales:new -- ja
@@ -24,7 +24,7 @@ npm run locales:new -- ja
 
 1. 对照中文或英文目录填入翻译、具名插值和明确的操作指令。官网初始内容可以提供 `backend/app/modules/website/defaults.ja.json`，已有站点和博客可以在编辑器中制作本地化版本。
 2. 在 `frontend/src/locales/languages.json` 中加入该语言。填写自称、短名称、用于 `Intl` 的区域标签、书写方向和句间分隔符。例如日语可使用 `{"name":"日本語","short":"日本語","tag":"ja-JP","dir":"ltr","sentenceSeparator":""}`。初次载入新语种时按需读取资源。
-3. 运行下面的同步、校验与测试命令。同步会更新语言包入口和后端、桌面端的注册表副本，CI 会检查缺键、空值、意外键、插值、复数类别、新增的硬编码界面文案和无效引用。
+3. 运行下面的同步、校验与测试命令。同步会更新语言包入口、各端的注册表及独立 Python CLI 的内嵌译文，CI 会检查缺键、空值、意外键、插值、复数类别、新增的硬编码界面文案和无效引用。
 4. 构建后在 `frontend` 运行 `node tests/header-preferences.mjs`，使用本机 Chrome 和 `desktop` 依赖中的 Playwright 自动检查顶栏位置、键盘选项、草稿与刷新行为。在 `desktop` 运行 `npm run test:smoke` 可验证断网切换与重连。新增语种时，再用该语言的长文本检查实际表单、弹窗和错误提示。
 
 ```sh
@@ -35,3 +35,9 @@ node --test tests/*.test.mjs
 ```
 
 `frontend/tests/localization.test.mjs` 临时注册阿拉伯语，覆盖资源回退、双数和多种复数、从右到左、切换时保留输入，以及异步加载时后一次选择优先。API 与桌面端的对应回归测试分别在 `backend/tests/test_localization.py` 和 `desktop/tests/localization.test.cjs`。
+
+## 命令行与离线目录
+
+原生 CLI 支持 `inspiration --lang en methods`，独立 Python CLI 支持 `python inspiration.py --lang en --help`。两者依次读取显式选项、`INSPIRATION_LANG`、`LC_ALL`、`LC_MESSAGES` 和 `LANG`，并将选定语言随 API 请求发送。CLI 文案在 `cli/locales/<语言>.json` 中维护。内置创作方法的名称、步骤和示例来自后端 `labels.json`，方法编号与版本跨语言一致。
+
+修改创作方法或 CLI 译文后，运行 `npm run locales:sync`，然后在仓库根目录使用后端 Python 环境和 Go 运行 `python cli/package.py`。这会同步离线目录、重建 Windows、macOS 和 Linux 的六个发行包并更新 SHA-256 清单。

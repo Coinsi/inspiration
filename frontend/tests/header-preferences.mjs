@@ -12,6 +12,8 @@ const { chromium } = process.env.PLAYWRIGHT_MODULE
   : createRequire(new URL("../../desktop/package.json", import.meta.url))("playwright");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const site = JSON.parse(await readFile(new URL("../../backend/app/modules/website/defaults.json", import.meta.url), "utf8"));
+const methodCatalogues = Object.fromEntries(await Promise.all([["zh", "catalogue.json"], ["en", "catalogue.en.json"]].map(async ([locale, file]) =>
+  [locale, JSON.parse(await readFile(new URL("../../cli/" + file, import.meta.url), "utf8"))])));
 const server = await preview({ root, logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch({ channel: "chrome" });
@@ -23,6 +25,10 @@ async function fixture(width, signedIn) {
     ? route.fallback() : route.fulfill({ status: 404, body: "" }));
   if (signedIn) await installMobileFixture(context);
   else await context.route("**/api/**", route => route.fulfill({ status: 404, json: {} }));
+  await context.route("**/api/v1/creative-methods", route => {
+    const locale = route.request().headers()["accept-language"]?.startsWith("en") ? "en" : "zh";
+    return route.fulfill({ json: methodCatalogues[locale] });
+  });
   const reply = json => route => route.fulfill({ json });
   await context.route("**/api/v1/auth/providers", reply({ providers: [], registration_enabled: true }));
   await context.route("**/api/v1/website", reply({ revision: 1, content: site, media_types: {} }));
@@ -111,6 +117,7 @@ try {
 
       for (const [path, surface] of [
         [`/projects/${projectId}/canvas?canvas=canvas-1`, ".workspace-header"],
+        [`/projects/${projectId}/agent-consent?client_id=inspiration-cli`, "main .standalone-header-actions"],
         ["/projects", ".home-header"], ["/admin/users", ".admin-topbar"], ["/billing", ".billing-topbar"],
       ]) {
         await page.goto(base + path);
@@ -151,13 +158,31 @@ try {
       assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
       for (const [path, surface] of [
         ["/", ".portal-nav"], ["/blog", ".portal-nav"], ["/blog/missing-article", ".portal-nav"], ["/download", ".portal-nav"],
+        ["/for-agents", ".portal-nav"], ["/for-agents/connect", ".portal-nav"], ["/for-agents/cli?os=windows", ".portal-nav"],
         ["/register", ".standalone-header-actions"], ["/auth/google/complete?error=google_cancelled", ".standalone-header-actions"],
       ]) {
         await page.goto(base + path);
         await visibleActions(page, surface);
+        if (path.startsWith("/for-agents/cli")) {
+          await page.getByRole("heading", { name: "Run your first command" }).waitFor();
+          assert.match(await page.locator(".cli-shell-line code").textContent(), /--lang en methods$/);
+        }
+        if (path === "/for-agents/connect") {
+          assert.equal(await page.locator(".connect-hero-copy h1 em").innerText(), "agent");
+          assert.equal(await page.locator('a[href="/agent-connection.en.md"]').count(), 1);
+        }
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         await visibleActions(page, surface);
       }
+      await page.goto(base + "/for-agents/shot-continuity");
+      await page.getByRole("heading", { name: methodCatalogues.en[0].name, exact: true }).waitFor();
+      const methodActions = await visibleActions(page, ".portal-nav");
+      await methodActions.language.click();
+      await page.getByRole("option", { name: "简体中文", exact: true }).click();
+      await page.getByRole("heading", { name: methodCatalogues.zh[0].name, exact: true }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/for-agents/shot-continuity");
+      await selectEnglishWithKeyboard(page, methodActions.language);
+      await page.getByRole("heading", { name: methodCatalogues.en[0].name, exact: true }).waitFor();
       if (width === 360) {
         await guest.context.route("**/api/v1/website", route => route.fulfill({ status: 503, json: {} }));
         await page.goto(base + "/");

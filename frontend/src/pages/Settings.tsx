@@ -1,5 +1,6 @@
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
+import ExternalConnection from "@/components/ExternalConnection";
 import CreativePreferences from "@/components/CreativePreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -178,7 +179,8 @@ function SettingsContent({ projectId }: { projectId: string }) {
           )}
           {(visited.includes("connections") || active === "connections") && (
             <section hidden={active !== "connections"}>
-              <ConnectionPane projectId={projectId} />
+              {active === "connections" && <ExternalConnection key={projectId} projectId={projectId} />}
+              <details className="settings-config"><summary>{uiText("agents:useALocalStdioConnection")}</summary><ConnectionPane projectId={projectId} /></details>
             </section>
           )}
         </div>
@@ -422,7 +424,7 @@ function ConnectionPane({ projectId }: { projectId: string }) {
     <div className="settings-pane">
       <div className="settings-pane-heading">
         <span>{uiText("interface:currentProjectDesktopAssistant")}</span>
-        <h2>{uiText("interface:externalAiConnection")}</h2>
+        <h3>{uiText("agents:localStdioConnection")}</h3>
         <p>{uiText("interface:letAnExternalAssistantThatSupportsMcpReadThe")}</p>
       </div>
       <div className="settings-connection-card">

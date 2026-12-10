@@ -15,7 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { clientSuffix, methodIntent, projectMethod, useCreativeMethods } from "@/lib/creativeMethods";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
 import { api, blobUrl, type Project } from "@/lib/api";
@@ -51,8 +52,31 @@ function ProjectCover({ project, label }: { project: Project; label: string }) {
 export default function Projects() {
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const intent = methodIntent(searchParams);
+  const methods = useCreativeMethods(!!intent);
+  const methodName = intent ? methods.data?.find(m => m.id === intent.slug)?.name : undefined;
   const requested = searchParams.get("launch") || "workbench";
+  const connecting = requested === "connections";
   const launchRoute = ["workbench", "canvas", "director", "scripts", "bible", "storyboard", "assets", "cuts"].includes(requested) ? requested : "workbench";
+  const client = searchParams.get("client");
+  const cli = connecting && client === "cli";
+  const system = searchParams.get("os");
+  const osQuery = cli && (system === "windows" || system === "macos" || system === "linux" || system === "unix") ? "&os=" + system : "";
+  const guideQuery = client ? "?client=" + encodeURIComponent(client) : "";
+  const guideUrl = cli ? "/for-agents/cli" + (osQuery ? "?" + osQuery.slice(1) : "") : "/for-agents/connect" + guideQuery;
+  const cliLogin = cli && searchParams.get("client_id") === "inspiration-cli";
+  const projectUrl = (id: string) => {
+    if (cliLogin) {
+      const auth = new URLSearchParams();
+      for (const key of ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope"]) {
+        auth.set(key, searchParams.get(key) ?? "");
+      }
+      auth.set("resource", window.location.origin + "/api/v1/projects/" + id + "/mcp");
+      return "/projects/" + id + "/agent-consent?" + auth;
+    }
+    return intent ? projectMethod(id, intent.slug, intent.mode, client) : `/projects/${id}/${connecting ? "settings?section=connections" + clientSuffix(client) + osQuery : launchRoute}`;
+  };
   const { me } = useAuth();
   const { t: tr, lang } = useI18n();
   const toast = useToast();
@@ -213,7 +237,7 @@ export default function Projects() {
             .map((p) => (
               <Link
                 key={p.id}
-                to={`/projects/${p.id}/${launchRoute}`}
+                to={projectUrl(p.id)}
                 className="home-recent"
                 onClick={() => setNavOpen(false)}
               >
@@ -250,7 +274,11 @@ export default function Projects() {
         </header>
 
         <main className="home-content">
-          <StudioScenes />
+          {intent || connecting ? <header className="space-y-2">
+            <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}${guideQuery}` : guideUrl}>← {connecting ? uiText("agents:backToConnectionGuide") : uiText("agents:backToCreativeMethods")}</Link>
+            <h1 className="text-2xl font-medium">{cli ? uiText("agents:chooseAProjectForTheCli") : connecting ? uiText("agents:chooseAProjectForYourExternalAssistant") : uiText("agents:chooseAProjectToContinueValue", { value: methodName ? `「${methodName}」` : uiText("agents:creativeTask") })}</h1>
+            <p className="text-sm text-muted-foreground">{cli ? cliLogin ? uiText("agents:afterChoosingAProjectConfirmThatThisDeviceMay") : uiText("agents:afterChoosingAProjectYouCanViewTheLocal") : connecting || intent?.mode === "external" ? uiText("agents:yourExternalAssistantConnectsOnlyToTheProjectYou") : uiText("agents:chooseTheMaterialsToWorkOnInTheNext")}{uiText("agents:youCanAlsoCreateAProject")}</p>
+          </header> : <StudioScenes />}
           <section id="project-list" className="space-y-6 scroll-mt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="flex items-baseline gap-2 text-xl font-semibold tracking-tight">
@@ -263,7 +291,7 @@ export default function Projects() {
             </div>
 
             {open && (
-              <ProjectDialog onClose={() => setOpen(false)} onSaved={saved} />
+              <ProjectDialog onClose={() => setOpen(false)} onSaved={p => { saved(); if (intent || connecting) navigate(projectUrl(p.id)); }} />
             )}
             {trashOpen && (
               <ProjectTrashDialog
@@ -334,7 +362,7 @@ export default function Projects() {
                       <ProjectCover key={p.cover_blob_hash || "jacket"} project={p} label={`${p.name} · ${uiText("account:projectCover")}`} />
                       <div className="flex flex-1 flex-col gap-2 p-5">
                         <h2 className="line-clamp-2 break-words text-lg font-semibold [font-family:var(--font-editorial)]">
-                          <Link className="project-card-link" title={p.name} to={`/projects/${p.id}/${launchRoute}`}>{p.name}</Link>
+                          <Link className="project-card-link" title={p.name} to={projectUrl(p.id)}>{p.name}</Link>
                         </h2>
                         {p.description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{p.description}</p>}
                         <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">

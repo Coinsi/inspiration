@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811
 
+import base64
 import hashlib
 import importlib.util
 import io
@@ -41,9 +42,9 @@ def attachments(studio, tmp_path, monkeypatch):
     return studio
 
 
-def picture():
+def picture(color=(120, 80, 40)):
     output = io.BytesIO()
-    Image.new("RGB", (40, 24), (120, 80, 40)).save(output, "PNG")
+    Image.new("RGB", (40, 24), color).save(output, "PNG")
     return output.getvalue()
 
 
@@ -207,6 +208,76 @@ def test_send_failure_rolls_back_adoption_and_unready_cannot_bind(attachments):
         db.rollback()
     assert client.get(base(ids)).json()["items"] == []
     assert client.delete(f"{base(ids)}/{row['id']}").status_code == 200
+
+
+def test_interleaved_chat_images_keep_the_same_numbers_in_ark_and_history(attachments, monkeypatch):
+    from app.adapters.generation.mock import MockProvider
+    from app.adapters.generation.native_media import ArkVideoProvider
+    from app.modules.harness.context import build_context
+    from tests.test_conversation_media import media_message
+    from tests.test_conversations import setup
+
+    monkeypatch.setattr(settings, "production_harness_enabled", False)
+    client, sessions, ids, _, path = setup(attachments, monkeypatch)
+    library = post_ok(client, path + "/messages", media_message())["messages"][-1]["context"][
+        "outputs"
+    ][0]
+    street = upload(client, ids, picture((32, 70, 90)), "街道.png")
+    gate = upload(client, ids, picture((90, 60, 30)), "城门.png")
+    expected = [street["blob_hash"], library["blob_hash"], gate["blob_hash"]]
+    assert len(set(expected)) == 3
+
+    capabilities, submit = MockProvider.capabilities, MockProvider.submit
+    ark = ArkVideoProvider(
+        config={"model": "doubao-seedance-2-5-260628", "max_reference_images": 3}
+    )
+    requests = []
+
+    def allow_references(self):
+        caps = capabilities(self)
+        caps.features.add("reference")
+        caps.max_reference_images = 3
+        return caps
+
+    def capture_http(method, path, *, json):
+        requests.append(json["content"])
+        return {"id": "offline-reference-order"}
+
+    def capture_submit(self, req):
+        ark.submit(req)
+        return submit(self, req)
+
+    monkeypatch.setattr(MockProvider, "capabilities", allow_references)
+    monkeypatch.setattr(MockProvider, "submit", capture_submit)
+    monkeypatch.setattr(ark, "_request", capture_http)
+    payload = media_message(
+        "video", references=[{"attachment_id": street["id"]}, {"generation_id": library["id"]}]
+    )
+    payload.update(
+        content="图片1的街道、图片2的光线、图片3的城门", attachments=[{"attachment_id": gate["id"]}]
+    )
+    user, reply = post_ok(client, path + "/messages", payload)["messages"][-2:]
+    assert reply["status"] == "completed", reply["error"]
+    assert len(requests) == 1
+    prompt, *images = requests[0]
+    assert payload["content"] in prompt["text"]
+    assert [image["role"] for image in images] == ["reference_image"] * 3
+    assert [
+        hashlib.sha256(base64.b64decode(image["image_url"]["url"].split(",", 1)[1])).hexdigest()
+        for image in images
+    ] == expected
+    with sessions() as db:
+        packet = build_context(
+            db,
+            context(db, ids),
+            goal="继续使用这些图片",
+            history=[
+                {"id": user["id"], "role": "user", "content": user["content"], **user["context"]}
+            ],
+        )
+        assert [
+            item["reference"]["expected_blob_hash"] for item in packet["history"][0]["attachments"]
+        ] == expected
 
 
 def test_metadata_revision_preserves_original_filename(attachments):

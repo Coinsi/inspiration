@@ -12,6 +12,7 @@ import {
   type GenJob,
   type Project,
 } from "@/lib/api";
+import { MediaAudio } from "@/components/MediaAudio";
 import { MediaVideo } from "@/components/MediaVideo";
 import { MediaImage } from "@/components/MediaImage";
 import { ACTIVE_JOBS, JOB_LABEL } from "@/lib/task-center";
@@ -68,7 +69,7 @@ export function ProviderMediaTest({
   return (
     <section className="provider-models provider-lab">
       <h3 className="provider-panel-title">
-        <FlaskConical size={17} />{uiText("library:test")}{purpose === "image" ? uiText("common:image") : uiText("gen.video")}{uiText("gen.gen")}</h3>
+        <FlaskConical size={17} />{uiText("library:test")}{purpose === "image" ? uiText("models:capability.image") : purpose === "audio" ? uiText("common:audio") : uiText("models:capability.video")}{uiText("gen.gen")}</h3>
       {pickProject && model && (
         <label>{uiText("library:testItem")}<SelectField
             label={uiText("library:testItem")}
@@ -125,6 +126,8 @@ const parameterLabels: Record<string, string> = {
   get resolution() { return uiText("library:clarity"); },
   get aspect_ratio() { return uiText("wb.info.ratio"); },
   get quality() { return uiText("library:quality"); },
+  get voice() { return uiText("models:voice"); },
+  get instrumental() { return uiText("models:vocalOptions"); },
 };
 
 function TestForm({
@@ -241,13 +244,15 @@ function TestForm({
     files.error;
   return (
     <>
-      <label>{uiText("library:describedContentToBeGenerated")}<textarea
+      <label>
+        {model?.protocol.endsWith("_speech") ? uiText("models:textToNarrate") : uiText("library:describedContentToBeGenerated")}
+        <textarea
           disabled={!model || !projectId || busy}
           value={prompt}
           rows={3}
           maxLength={6000}
           placeholder={
-            purpose === "video"
+            purpose === "audio" ? (model?.protocol.endsWith("_speech") ? uiText("models:enterTheWordsToNarrate") : model?.protocol.endsWith("_sfx") ? uiText("models:forExampleAWoodenDoorClosesSoftlyAsRain") : uiText("models:describeTheGenreRhythmAndMood")) : purpose === "video"
               ? uiText("library:theCameraApproachesAPotOfGreenPlantsBy")
               : uiText("library:aPotOfGreenPlantsByTheWindowWith")
           }
@@ -255,8 +260,8 @@ function TestForm({
         />
       </label>
       <div className="provider-test-params">
-        {!model &&
-          (purpose === "video" ? [uiText("wb.info.ratio"), uiText("library:durationSeconds")] : [uiText("wb.info.ratio")]).map(
+        {!model && purpose !== "audio" &&
+          (purpose === "video" ? [uiText("wb.info.ratio"), uiText("models:durationSeconds")] : [uiText("wb.info.ratio")]).map(
             (name) => (
               <label key={name}>
                 {name}
@@ -302,7 +307,7 @@ function TestForm({
       {multimodal && !!model?.max_reference_images && <label>{uiText("library:referenceMethod")}<SelectField label={uiText("library:referenceMethod")} disabled={busy} value={referenceMode} onChange={setReferenceMode}
           options={[{ value: "reference", label: uiText("library:normalMaterialReference") }, { value: "frames", label: uiText("library:startAndEndFrames") }]} />
       </label>}
-      {(!model ||
+      {purpose !== "audio" && (!model ||
         model.max_reference_images > 0 ||
         !!model.max_reference_videos) && (
         <ProviderReferenceField
@@ -351,7 +356,7 @@ function TestForm({
           const url = blobUrl(projectId, g.output_blob_hash!);
           return (
             <figure className="provider-result" key={g.id}>
-              {g.output_type === "video" ? (
+              {g.output_type === "audio" ? <MediaAudio src={url} label={uiText("models:generatedAudio")} /> : g.output_type === "video" ? (
                 <MediaVideo src={blobUrl(projectId, g.output_blob_hash!, "playback")}
                   label={uiText("library:testingTheGeneratedVideo")} presentation="studio"
                   poster={blobUrl(projectId, g.output_blob_hash!, "thumbnail")} />

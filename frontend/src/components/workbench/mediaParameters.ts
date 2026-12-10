@@ -1,4 +1,5 @@
 import { message as uiText, currentLanguage, type Lang } from "@/lib/localization";
+import legacyAudioValues from "./audioParameterValues.json";
 import { api } from "@/lib/api";
 import type { ReferenceCapabilities } from "./referenceProblem";
 
@@ -33,6 +34,11 @@ export function ratioFollowsImage(policy: RatioPolicy | undefined, references: r
 
 export function parameterValueLabel(key: string, value: string | number, locale: Lang = currentLanguage()) {
   if (key === "aspect_ratio" && value === "adaptive") return uiText("workbench:autoAspectRatio", { lng: locale });
+  if (key === "instrumental") {
+    // Provider presets and saved projects use the original wire values.
+    if (value === legacyAudioValues.instrumental || value === "instrumental") return uiText("models:instrumentalOnly", { lng: locale });
+    if (value === legacyAudioValues.auto || value === "auto") return uiText("models:automatic", { lng: locale });
+  }
   return String(value);
 }
 

@@ -704,7 +704,10 @@ def test_http_global_guidance_confirmation_is_explicit_and_same_conversation(stu
     assert len(post_ok(client, path + "/messages", payload)["messages"]) == 6
 
 
-def test_http_direct_media_generates_real_local_output_without_text_model(studio):
+@pytest.mark.parametrize("audio", [False, True], ids=["image", "speech"])
+def test_http_direct_media_generates_real_local_output_without_text_model(
+    studio, audio, tmp_path, monkeypatch
+):
     client, sessions, ids, path = api_conversation(studio)
     payload = {
         "request_key": str(uuid.uuid4()),
@@ -713,6 +716,33 @@ def test_http_direct_media_generates_real_local_output_without_text_model(studio
         "model_provider": "there-is-no-text-model",
         "media": {"provider": "mock", "request_type": "image"},
     }
+    if audio:
+        from app.adapters.generation.audio import ElevenLabsSpeech
+        from tests.test_model_channels import add, setup
+
+        root, channel = setup(
+            client,
+            ids["project"],
+            provider_template_id="elevenlabs",
+            endpoint="https://api.elevenlabs.io/v1",
+        )
+        profile = add(
+            client,
+            root,
+            channel,
+            model="eleven_multilingual_v2",
+            name="配音",
+            protocol="elevenlabs_speech",
+            modality="audio",
+        )
+        payload["media"] = {"provider": profile["provider_name"], "request_type": "audio"}
+        clip = tmp_path / "narration.wav"
+        media_engine.run(["-f", "lavfi", "-i", "sine=frequency=180:duration=0.5", str(clip)])
+
+        def speech(self, method, endpoint, **kwargs):
+            assert kwargs["json"]["text"] == payload["content"]
+            return clip.read_bytes()
+        monkeypatch.setattr(ElevenLabsSpeech, "_request", speech)
     created = post_ok(client, path + "/messages", payload)
     run_id = uuid.UUID(created["messages"][-1]["task_id"])
     with sessions() as db:
@@ -731,6 +761,7 @@ def test_http_direct_media_generates_real_local_output_without_text_model(studio
     reply = detail["messages"][-1]
     assert reply["status"] == "completed", reply
     assert len(reply["context"]["outputs"]) == 1
+    assert reply["context"]["outputs"][0]["type"] == payload["media"]["request_type"]
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
         run = db.get(ProductionRun, run_id)

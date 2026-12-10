@@ -58,7 +58,7 @@ def message_out(m):
         and (context.get("media_progress") or context.get("outputs"))
     ):
         text = m.content or ""
-        kinds = ("图片", "视频")
+        kinds = ("图片", "视频", "音频", "素材")
         queued = {f"收到，我来按这些要求生成{k}。" for k in kinds}
         complete = {
             f"{prefix}已生成{k}{ending}"

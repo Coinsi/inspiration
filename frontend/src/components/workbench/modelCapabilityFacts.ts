@@ -1,4 +1,5 @@
 import { formatLocale, message as uiText } from "@/lib/localization";
+import { audioKind, audioPurpose } from "@/lib/model-presentation";
 import type { ProviderConfig } from "@/lib/api";
 import type { CreationMode } from "./ConversationMedia";
 import { parameterValueLabel, type MediaCapabilities } from "./mediaParameters";
@@ -45,6 +46,13 @@ export function modelCapabilityFacts(
 ): ModelFact[] {
   if (mode === "text") return textFacts(model);
   if (!caps) return [];
+  if (mode === "audio") {
+    const label = audioPurpose(model) || uiText("common:audio");
+    return [
+      fact("input", audioKind(model) === "speech" ? uiText("workbench:narrationText") : uiText("workbench:textDescription")),
+      fact("output", caps.modalities.includes("audio") ? label : uiText("workbench:audioGenerationIsUnavailableOnThisChannel")),
+    ];
+  }
   if (caps.modalities && !caps.modalities.includes(mode))
     return [fact("output", mode === "video" ? uiText("models:capability.noVideo") : uiText("models:capability.noImage"))];
 

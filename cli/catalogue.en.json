@@ -1,0 +1,102 @@
+[
+  {
+    "id": "shot-continuity",
+    "name": "Shot continuity check",
+    "description": "Compare adjacent shots for changes in action, lighting, and props. Use the preceding shot as evidence for each edit.",
+    "input": "at least two existing shots in the same scene",
+    "output": "Proposed edits showing the conflict, original text, and suggested correction",
+    "target": "shot",
+    "minimum": 2,
+    "revision": 1,
+    "goal": "Check continuity across these shots, identify conflicts supported by evidence, and submit minimal edits for my review.",
+    "instructions": "First, read each shot within the authorized scope. List the conflicts in terms of time, weather, lighting, character movements, and direction of entry and exit. Do not guess scenes that are not provided. Propose the minimum editing changes for clear conflicts, while maintaining the original plot and user's existing style. Wait for review; after approval, re-read to confirm the actual status. If rejected, follow the remarks. Finally, explain the issues that have been resolved and those that still require human judgment.",
+    "required_tools": [
+      "object.read",
+      "object.propose_edit"
+    ],
+    "example": {
+      "title": "The letter in the rainy alley",
+      "context": "The action is continuous. The letter never changes hands.",
+      "rows": [
+        [
+          "Shot 07 · Wide",
+          "She grips the envelope in her left hand and walks into the alley."
+        ],
+        [
+          "Shot 08 · Close-up",
+          "She passes the same letter through the doorway with her right hand."
+        ]
+      ],
+      "result": "The hand holding the letter in shot 08 contradicts the previous shot.",
+      "edit_row": 1,
+      "before": "She passes the same letter through the doorway with her right hand.",
+      "after": "She passes the same letter through the doorway with her left hand."
+    }
+  },
+  {
+    "id": "footage-search",
+    "name": "Find evidence in assets",
+    "description": "Find footage from a short description and get the asset version, timecodes, and evidence behind each match.",
+    "input": "a description of the shot and videos indexed in the project library",
+    "output": "Candidate clips with asset names, pinned versions, and start and end times",
+    "target": null,
+    "minimum": 0,
+    "revision": 1,
+    "goal": "Find the following scene in the project library. List the asset version, time range, and evidence for each match.",
+    "instructions": "Break the user’s goal into up to three concise search descriptions and call library.search. Distinguish semantic matches, visual annotations, and dialogue annotations. Dialogue alone does not establish what appears on screen. Do not promise exhaustive results. Include the asset name, pinned version ID, time range in milliseconds, similarity, and whether a human verified the match. If nothing matches, describe the search coverage and limitations without inventing footage.",
+    "required_tools": [
+      "library.search"
+    ],
+    "example": {
+      "title": "Four seconds of an umbrella crossing a rainy street",
+      "context": "The edit needs a wide shot to follow a reflection in a car window.",
+      "rows": [
+        [
+          "Search description",
+          "A lone pedestrian with an umbrella crosses a neon-lit intersection on a rainy night."
+        ],
+        [
+          "Visual annotation",
+          "Rainy street.mov · Version 2 · 00:07–00:11"
+        ]
+      ],
+      "result": "Start at the seven-second mark. A visual annotation identifies this street scene.",
+      "before": "",
+      "after": ""
+    }
+  },
+  {
+    "id": "character-brief",
+    "name": "Refine character design",
+    "description": "Turn scattered descriptions into a reusable character brief while preserving established story details.",
+    "input": "a character asset in the project and the traits to preserve",
+    "output": "Character brief revisions that can be reviewed individually",
+    "target": "asset",
+    "minimum": 1,
+    "revision": 1,
+    "goal": "Refine the selected character’s visual brief. Preserve their established identity and appearance, and submit changes for my review.",
+    "instructions": "First, read the current names and introductions of the authorized characters. Then, organize the sense of age, clothing, hairstyle, color scheme, and distinctive features around the style proposed by the user. Priorities should be given to those with clear settings, while missing facts should be marked as creative suggestions. Propose minimal field modifications for review; do not automatically generate or alter other characters. After approval, verify the results and output reusable visual key points.",
+    "required_tools": [
+      "object.read",
+      "object.propose_edit"
+    ],
+    "example": {
+      "title": "The recorder on the last bus",
+      "context": "The next scene must preserve this character’s clothing and belongings.",
+      "rows": [
+        [
+          "Original description",
+          "The recorder wears an old dark coat. She always carries a notebook."
+        ],
+        [
+          "Creative constraints",
+          "Keep the clothing and props from the original, leaving age and hair color open."
+        ]
+      ],
+      "result": "The next storyboard can reuse these clothing and prop notes.",
+      "edit_row": 0,
+      "before": "The recorder wears an old dark coat. She always carries a notebook.",
+      "after": "Clothing: an old dark coat. Personal prop: a notebook."
+    }
+  }
+]

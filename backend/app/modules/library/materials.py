@@ -109,7 +109,7 @@ def catalog(
             Generation.project_id == project_id,
             GenerationJob.project_id == project_id,
             GenerationJob.status == "succeeded",
-            Generation.output_type.in_(("image", "video")),
+            Generation.output_type.in_(("image", "video", "audio")),
             Generation.provider.not_in(("upload", "local", "library")),
         )
     )

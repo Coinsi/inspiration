@@ -31,6 +31,7 @@ import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import type { Skill, SkillCard } from "@/lib/skills";
+import { projectMethod } from "@/lib/creativeMethods";
 import { categories } from "@/lib/skills";
 import {
   SkillReader,
@@ -191,7 +192,7 @@ function SkillWorkspace({
   });
   const templates = useQuery({
     queryKey: ["skill-templates", projectId, currentLanguage()],
-    queryFn: () => api.get<Skill[]>(`${base}/skills/templates`),
+    queryFn: () => api.get<Skill[]>(`${base}/skills/templates?include_methods=true`),
   });
   const tools = useQuery({
     queryKey: ["agent-tools", projectId, currentLanguage()],
@@ -545,7 +546,11 @@ function SkillWorkspace({
                       data-skill-id={s.id}
                       key={s.id ?? s.name}
                     >
-                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}><EffectCover src={s.cover_image} name={s.name} /></button>
+                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}>
+                        {s.method_example ? <span className="knowledge-method-output">
+                          <small>{uiText("tasks:exampleDeliverableTitle", { title: s.method_example.title })}</small><strong>{s.method_example.output}</strong>
+                        </span> : <EffectCover src={s.cover_image} name={s.name} />}
+                      </button>
                       <div className="knowledge-card-top">
                         <span className={`knowledge-tile tone-${g.key}`}>
                           <Icon size={23} />
@@ -588,8 +593,9 @@ function SkillWorkspace({
                                 : s.source_metadata?.kind === "file"
                                   ? uiText("tasks:fileImport")
                                   : uiText("tasks:projectMethods")}
-                          <i />{uiText("tasks:fileCountFiles", { file_count: s.file_count })}</span>
-                        {!s.id ? (
+                          <i />{uiText("tasks:skillFileCount", { count: s.file_count })}</span>
+                        {!s.id ? <>
+                          {s.method_id && <Link className="knowledge-reader-action" to={projectMethod(projectId, s.method_id)}>{uiText("tasks:useInProject")}<ArrowUpRight size={13} /></Link>}
                           <button
                             disabled={busy || !canEdit}
                             onClick={() =>
@@ -603,9 +609,9 @@ function SkillWorkspace({
                                 category: s.category,
                               })
                             }
-                          >{uiText("tasks:useTemplate")}<ArrowUpRight size={13} />
+                          >{uiText("tasks:createASkillFromTemplate")}<ArrowUpRight size={13} />
                           </button>
-                        ) : s.project_id === projectId ? (
+                        </> : s.project_id === projectId ? (
                           <button
                             aria-label={uiText("tasks:editSkillName", { name: s.name })}
                             disabled={busy || !canEdit}
@@ -1152,6 +1158,7 @@ function SkillWorkspace({
         actions={
           reading && !draft ? (
             <>
+              {reading.method_id && <Link className="knowledge-reader-action" to={projectMethod(projectId, reading.method_id)}>{uiText("tasks:useInProject")}<ArrowUpRight size={14} /></Link>}
               {reading.id && (
                 <button
                   className={`knowledge-reader-action ${reading.favorite ? "is-liked" : ""}`}
@@ -1174,12 +1181,12 @@ function SkillWorkspace({
                   size="sm"
                   disabled={busy}
                   onClick={() => {
-                    const { project_id: _, favorite: __, ...doc } = reading;
+                    const { project_id: _, favorite: __, method_id: _method, method_example: _example, ...doc } = reading;
                     void choose(doc);
                   }}
                 >
                   <Pencil size={14} />
-                  {reading.id ? uiText("tasks:editingSkills") : uiText("tasks:useTemplate")}
+                  {reading.id ? uiText("tasks:editingSkills") : uiText("tasks:createASkillFromTemplate")}
                 </Button>
               ) : (
                 canEdit && (

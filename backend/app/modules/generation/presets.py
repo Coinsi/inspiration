@@ -180,7 +180,7 @@ def suggestions():
             }
             for model in models
         ]
-    choices["bailian-media"] = []
+    choices["bailian-media"] = list(choices["happywan"])
     for model, first_frame in video_specs.WAN_VIDEO_INPUTS.items():
         facts = video_specs.documented("bailian-media", model)
         label = (
@@ -237,6 +237,16 @@ def suggestions():
             "lifecycle_note": display('generation.thePreFilledDurationAndSizeAreForCompatibility'),
         }
     ]
+    from app.adapters.generation.audio import AUDIO_ADAPTERS, AUDIO_LABELS
+
+    for adapter in AUDIO_ADAPTERS:
+        vendor, kind = adapter.name.split("_")
+        purpose_name = display("generation.instrumentalOnly") if adapter.name == "mureka_music" else render_labels(AUDIO_LABELS[kind])
+        choices.setdefault(vendor, []).extend(
+            dict(id=model, model=model, name=f"{model} · {purpose_name}",
+                 modality="audio", protocol=adapter.name, parameters=adapter.options)
+            for model in adapter.models
+        )
     return choices
 
 

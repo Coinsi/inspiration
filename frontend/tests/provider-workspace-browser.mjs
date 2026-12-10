@@ -852,10 +852,18 @@ try {
   assert.equal(personalChannels[0].models.length, 0);
   await mine.getByRole("button", { name: "视频生成", exact: true }).click();
   if (process.env.PROVIDER_FIXTURE_CATALOG) {
-    for (const name of ["腾讯混元", "HappyWan · 阿里云百炼", "Muse Video（兼容渠道）"]) {
+    for (const name of ["腾讯混元", "阿里云百炼", "Muse Video（兼容渠道）"]) {
       await mine.getByRole("button", { name, exact: true }).click();
       const address = await mine.getByLabel("Base URL", { exact: true }).inputValue();
-      assert.equal(address, name === "腾讯混元" ? "https://tokenhub.tencentmaas.com/v1" : "");
+      assert.equal(address, name === "腾讯混元" ? "https://tokenhub.tencentmaas.com/v1" : name === "阿里云百炼" ? "https://dashscope.aliyuncs.com/api/v1" : "");
+    }
+  }
+  if (process.env.PROVIDER_FIXTURE_CATALOG) {
+    assert.equal(await mine.getByRole("button", { name: "HappyWan · 阿里云百炼", exact: true }).count(), 0);
+    await mine.getByRole("button", { name: "音频生成", exact: true }).click();
+    for (const name of ["Google Gemini", "MiniMax", "ElevenLabs", "Mureka", "Atlas Cloud", "Sonilo", "阶跃星辰 / StepFun"]) {
+      await mine.getByRole("button", { name, exact: true }).click();
+      await mine.getByRole("heading", { name: "测试音频生成" }).waitFor();
     }
   }
   assert.deepEqual(errors, []);

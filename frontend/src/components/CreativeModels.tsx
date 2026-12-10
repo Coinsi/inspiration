@@ -1,8 +1,10 @@
+import { parameterValueLabel } from "./workbench/mediaParameters";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText, currentLanguage } from "@/lib/localization";
 import { modelConfigRoot, modelConfigQueryKey } from "@/lib/model-config-scope";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
+import { AudioLines } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -67,6 +69,7 @@ const names: Record<string, string> = {
   get image() { return uiText("common:image"); },
   get video() { return uiText("gen.video"); },
   get text() { return uiText("models:text"); },
+  get audio() { return uiText("common:audio"); },
 };
 const emptyPrice: ModelPrice = { mode: "unconfigured", amount: "0" };
 
@@ -218,7 +221,7 @@ export function CreativeModels({
       )}
       <div className="creative-toolbar">
         <div className="creative-tabs" aria-label={uiText("models:modelType")}>
-          {["all", "image", "video", "text"].map((k) => (
+          {["all", "image", "video", "audio", "text"].map((k) => (
             <button
               key={k}
               aria-pressed={filter === k}
@@ -246,7 +249,7 @@ export function CreativeModels({
                 ? Film
                 : m.modality === "text"
                   ? MessageSquare
-                  : Image;
+                  : m.modality === "audio" ? AudioLines : Image;
             return (
               <article className="creative-model-card" key={m.id}>
                 <div className="creative-card-top">
@@ -281,7 +284,7 @@ export function CreativeModels({
                       {r.channel_name}
                     </span>
                   ))}
-                  {m.route_count > 3 && <span>+{m.route_count - 3}</span>}
+                  {m.route_count > 3 && <span>{uiText("models:text2")}{m.route_count - 3}</span>}
                 </div>
                 <footer>
                   <span>
@@ -655,6 +658,7 @@ function Simulation({
     aspect_ratio: uiText("models:aspectRatio"),
     resolution: uiText("models:clarity"),
     quality: uiText("models:imageQuality"),
+    instrumental: uiText("models:vocalOptions"), voice: uiText("models:voice"),
   };
   return (
     <EditorFrame
@@ -685,7 +689,7 @@ function Simulation({
               <option value="">{uiText("models:none")}</option>
               {vs.map((v) => (
                 <option key={v} value={String(v)}>
-                  {v}
+                  {parameterValueLabel(k, v)}
                 </option>
               ))}
             </StudioSelect>

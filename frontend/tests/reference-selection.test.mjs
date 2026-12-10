@@ -262,7 +262,7 @@ test('historical attachment previews and reuse preserve attachment and reference
     await act(async () => tree.root.findByProps({ 'aria-label': '预览 音频 1' }).props.onClick());
     assert.equal(tree.root.findByType('audio').props.controls, true);
     await act(async () => tree.root.findByProps({ 'aria-label': '再次引用 音频 1' }).props.onClick());
-    await act(async () => tree.root.findByProps({ 'aria-label': '再次引用 图片 2' }).props.onClick());
+    await act(async () => tree.root.findByProps({ 'aria-label': '再次引用 图片 1' }).props.onClick());
     assert.equal(reused[0].id, attachment.id);
     assert.equal(reused[0].filename, attachment.filename);
     assert.equal(reused[0].source_type, 'attachment');
@@ -281,11 +281,12 @@ test('historical image previews use media labels without exposing filenames or c
     })));
   });
   try {
-    assert.equal(tree.root.findByProps({'aria-label':'预览 图片 1'}).props.disabled,false);
+    // Older requests bind library references first and uploads second.
+    assert.equal(tree.root.findByProps({'aria-label':'预览 图片 2'}).props.disabled,false);
     assert.doesNotMatch(JSON.stringify(tree.toJSON()), /人物服装参考\.webp/);
-    assert.equal(tree.root.findByProps({'aria-label':'预览 图片 2'}).props.disabled,true);
+    assert.equal(tree.root.findByProps({'aria-label':'预览 图片 1'}).props.disabled,true);
     assert.equal(tree.root.findAllByProps({className:'message-attachment-fallback'}).length,1);
-    await act(async()=>tree.root.findByProps({'aria-label':'再次引用 图片 2'}).props.onClick());
+    await act(async()=>tree.root.findByProps({'aria-label':'再次引用 图片 1'}).props.onClick());
     assert.equal(reused[0],unnamed,'display names must not replace the original reference object');
   } finally { await act(async()=>tree.unmount()); }
 });

@@ -1,6 +1,18 @@
 import { message as uiText, currentLanguage, type Lang } from "./localization";
 import type { ProviderConfig } from "./api";
 
+export function audioKind(model?: ProviderConfig) {
+  return model?.config.audio_kind || String(model?.config.protocol || "").split("_").pop();
+}
+
+export function audioPurpose(model?: ProviderConfig) {
+  const kind = audioKind(model);
+  if (kind === "speech") return uiText("models:narration");
+  if (kind === "music") return uiText("models:music");
+  if (kind === "sfx") return uiText("editing:effect");
+  return "";
+}
+
 export function modelDisplayName(model: ProviderConfig) {
   return model.display_name || String(model.config.model || model.provider_name);
 }

@@ -273,8 +273,11 @@ def _get_chapter(
 
 
 # ── 剧本 / 场次 ──
-def create_script(db: Session, ctx: ProjectContext, title: str) -> Script:
+def create_script(
+    db: Session, ctx: ProjectContext, title: str, *, script_id: uuid.UUID | None = None
+) -> Script:
     s = Script(
+        id=script_id,
         project_id=ctx.project.id,
         code=coding.next_code(db, ctx.project, "script"),
         title=title,

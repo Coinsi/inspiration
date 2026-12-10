@@ -130,6 +130,12 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
       setImportMessage(uiText("workbench:materialReadingFailedMessage", { message: imported.error.message }));
     else if (imported.data) {
       const item = imported.data;
+      if (item.output_type === "audio") {
+        const next = new URLSearchParams(searchParams);
+        next.set("view", "chat");
+        setSearchParams(next, { replace: true });
+        return;
+      }
       if (importAsReference) {
         if (!item.reference_available)
           setImportMessage(

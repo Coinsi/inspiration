@@ -248,3 +248,18 @@ def test_model_route_preview_localizes_estimate_and_reference_errors(studio):  #
     error = response.json()["error"]
     assert error["message"] == "Unsupported parameter: size=not-an-option."
     assert error["detail"]["routes"][0]["reason"] == error["message"]
+
+
+def test_generation_failure_retains_language_and_external_diagnostics():
+    from types import SimpleNamespace
+
+    from app.core.localization import label_ref, msg
+    from app.modules.generation.error_copy import job_error_reference, set_job_error
+
+    job = SimpleNamespace(routing_state={"phase": "dispatching"}, error=None)
+    set_job_error(job, msg("generation.requiredAudioProtocol", model="Example", kind=label_ref("generation.mediaMusic")))
+    assert job_error_reference(job).render("en") == "Example requires the Music protocol."
+    assert job.routing_state["phase"] == "dispatching"
+    set_job_error(job, "原始诊断 / Original diagnostic")
+    assert job_error_reference(job) == job.error == "原始诊断 / Original diagnostic"
+    assert "system_error" not in job.routing_state

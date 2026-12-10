@@ -43,6 +43,7 @@ import {
 type OutputParameters = Record<string, (string | number)[]>;
 
 export type Model = {
+  workspace_id?: string | null;
   id: string;
   provider_name: string;
   name: string;
@@ -97,6 +98,7 @@ export type Catalog = {
 const kinds: Record<string, string> = {
   get image() { return uiText("common:image"); },
   get video() { return uiText("gen.video"); },
+  get audio() { return uiText("common:audio"); },
   get text() { return uiText("models:text"); },
 };
 const paramNames: Record<string, string> = {
@@ -105,6 +107,8 @@ const paramNames: Record<string, string> = {
   get duration() { return uiText("models:durationSeconds"); },
   get aspect_ratio() { return uiText("wb.info.ratio"); },
   get resolution() { return uiText("models:clarity"); },
+  get voice() { return uiText("models:voiceId"); },
+  get instrumental() { return uiText("models:vocalOptions"); },
 };
 
 function parameterHint(key: string, inherited: (string | number)[] | undefined, maxSeconds: number) {
@@ -433,7 +437,7 @@ export function ChannelsPane({
                   <span>{uiText("models:addedToTheModelForCreativeUse")}</span>
                 )}
                 {channel.models.length > 8 && (
-                  <span>+{channel.models.length - 8}</span>
+                  <span>{uiText("models:text2")}{channel.models.length - 8}</span>
                 )}
               </div>
             )}
@@ -810,6 +814,8 @@ export function ModelEditor({
   const [sdkProvider, setSdkProvider] = useState(
     model?.sdk_provider || initialRoute?.sdk_provider || "openai",
   );
+  const [workspace, setWorkspace] = useState(model?.workspace_id ?? "");
+  const needsWorkspace = protocol === "happywan_video" && /^https:\/\/dashscope(?:-intl|-us)?\.aliyuncs\.com\/api\/v1\/?$/.test(channel.endpoint);
   const [protocolChosen, setProtocolChosen] = useState(!!model || !!defaults);
   const guideQuery = useModelGuide(base, channel, code, modality, protocol, sdkProvider);
   const guide = guideQuery.data;
@@ -899,6 +905,7 @@ export function ModelEditor({
       const body = {
         name,
         model: code,
+        ...(needsWorkspace && { workspace_id: workspace.trim() }),
         protocol,
         sdk_provider:
           protocol === "litellm" || protocol === "cloud_llm"
@@ -952,6 +959,7 @@ export function ModelEditor({
       >
         <fieldset className="model-form" disabled={save.isPending}>
           <p className="text-sm text-muted-foreground">{uiText("models:useTheAddressAndKeyOfName", { name: channel.name })}</p>
+          {needsWorkspace && <label>{uiText("models:bailianWorkspaceId")}<Input required pattern="[a-z0-9][a-z0-9\-]{0,62}" value={workspace} onChange={e => setWorkspace(e.target.value)} /></label>}
           <div className="model-form-grid">
             <label>{uiText("models:displayName")}<Input
                 autoFocus
@@ -1083,14 +1091,14 @@ export function ModelEditor({
           )}
           {modality && protocol && modality !== "text" && (
             <details className="model-optional-settings">
-              <summary>{personal ? uiText("models:advancedOptionsReferenceImagesAndGenerationParameters") : uiText("models:advancedOptionsReferenceImagesGenerationParametersAndFees")}</summary>
+              <summary>{modality === "audio" ? (personal ? uiText("models:generationParameters") : uiText("models:generationParametersAndPricing")) : personal ? uiText("models:advancedOptionsReferenceImagesAndGenerationParameters") : uiText("models:advancedOptionsReferenceImagesGenerationParametersAndFees")}</summary>
               <div className="model-form">
                 {!personal && <PriceFields
                   value={price}
                   onChange={setPrice}
                   video={modality === "video"}
                 />}
-                {guide && <>
+                {guide && modality !== "audio" && <>
                   <ReferenceLimitField kind="image" limit={guide.limit_images} value={refs}
                     onChange={(images) => { updateLimits({ images }); if (!images) setMask(false); }} />
                   {modality === "video" && <ReferenceLimitField kind="video" limit={guide.limit_videos}

@@ -22,7 +22,7 @@ export type ModelGuide = {
   combined_limit: number;
   suggested_images: number;
   suggested_videos: number;
-  image_use: "reference" | "first_frame" | "frames" | "multimodal" | "subject" | "understanding";
+  image_use: "none" | "reference" | "first_frame" | "frames" | "multimodal" | "subject" | "understanding";
   documentation_url: string | null;
   parameters: Record<string, (string | number)[]>;
   inherits_output_parameters?: boolean;
@@ -36,7 +36,7 @@ export const modalityNames: Record<string, string> = {
   get text() { return uiText("models:text"); }, get image() { return uiText("common:image"); }, get video() { return uiText("gen.video"); }, get audio() { return uiText("common:audio"); }, get file() { return uiText("models:file"); }, get embedding() { return uiText("models:vector"); }, "3d": "3D",
 };
 const sources = { get directory() { return uiText("models:supplierCatalog"); }, get documentation() { return uiText("models:modelInformation"); }, get sdk() { return uiText("models:sdkInclusionMayResultInIncompleteInformation"); } };
-const uses = { get reference() { return uiText("detail.ref"); }, get first_frame() { return uiText("models:firstFrameModelcapabilitysummary"); }, get frames() { return uiText("models:firstFrameLastFrame"); },
+const uses = { none: "", get reference() { return uiText("detail.ref"); }, get first_frame() { return uiText("models:firstFrameModelcapabilitysummary"); }, get frames() { return uiText("models:firstFrameLastFrame"); },
   get multimodal() { return uiText("models:startAndEndFramesOrMultiMaterialReferences"); }, get subject() { return uiText("models:characterReferenceDiagram"); }, get understanding() { return uiText("models:imageUnderstanding"); } };
 
 export function useModelGuide(base: string, channel: Channel | undefined, code: string,
@@ -91,24 +91,24 @@ export function ModelCapabilitySummary({ query, modality, configured }: {
           (facts.documentation_url && commonSource !== "documentation")) && <small>{sources[facts[`${key}_source`]!]}</small>}</dd>
       </div>)}
       {(facts.outputs?.length !== 1 || facts.outputs[0] !== modality) && <div><dt>{uiText("models:thisOutput")}</dt><dd>{modalityNames[modality]}</dd></div>}
-      <div><dt>{modality === "text" ? uiText("models:imageUnderstanding") : uiText("models:imageReference")}</dt>
+      {modality !== "audio" && <div><dt>{modality === "text" ? uiText("models:imageUnderstanding") : uiText("models:imageReference")}</dt>
         <dd>{modality === "text"
           ? <>{referenceText(facts.model_images, facts.limit_images, uiText("models:imagesGenerationpanel"))}{facts.limit_images > 0 && <small>{uiText("models:eachDialogueMessageCanIncludeUpTo8Items")}</small>}</>
           : <>{referenceText(facts.model_images, facts.limit_images, uiText("models:imagesGenerationpanel"))}{facts.limit_images > 0 && <small>{uses[facts.image_use]}</small>}</>}
-        </dd></div>
+        </dd></div>}
       {modality === "text" && (facts.limit_images > 0 || facts.inputs?.includes("video") || facts.inputs?.includes("audio")) &&
         <div><dt>{uiText("models:videoUnderstanding")}</dt><dd>{uiText("models:readKeyFramesOrAudioTracksBasedOnEnabledCapabilities")}<small>{uiText("models:keyFramesAreCountedAsImageCountsTheOriginal")}</small></dd></div>}
-      {modality !== "text" && <div><dt>{uiText("models:videoReference")}</dt><dd>{referenceText(facts.model_videos, facts.limit_videos, uiText("models:clips"))}{facts.video_delivery_issue && <small>{facts.video_delivery_issue}</small>}</dd></div>}
+      {(modality === "image" || modality === "video") && <div><dt>{uiText("models:videoReference")}</dt><dd>{referenceText(facts.model_videos, facts.limit_videos, uiText("models:clips"))}{facts.video_delivery_issue && <small>{facts.video_delivery_issue}</small>}</dd></div>}
       {modality !== "text" && facts.inputs?.includes("audio") && <div><dt>{uiText("models:audioReference")}</dt><dd>{uiText("models:currentlyThisAccessIsNotAvailable")}</dd></div>}
       {modality !== "text" && facts.limit_images + facts.limit_videos > facts.combined_limit &&
         <div><dt>{uiText("models:mixedReference")}</dt><dd>{uiText("models:theTotalNumberOfImagesAndVideosIsUp", { combined_limit: facts.combined_limit })}</dd></div>}
-      {modality !== "text" && <div><dt>{uiText("models:generationSpecifications")}</dt><dd>{[
+      {(modality === "image" || modality === "video") && <div><dt>{uiText("models:generationSpecifications")}</dt><dd>{[
         facts.max_output_seconds ? uiText("models:forTheLongestMaxOutputSecondsSeconds", { max_output_seconds: facts.max_output_seconds }) : "",
         (facts.parameters.resolution ?? facts.parameters.size)?.join(" / "),
         facts.parameters.aspect_ratio?.map(ratio => ratio === "adaptive" ? uiText("models:automatic") : ratio).join(" / "),
       ].filter(Boolean).join(" · ") || (modality === "image" ? uiText("models:sizeInformationIsPending") : uiText("models:durationAndSizeInformationArePending"))}
         {facts.aspect_ratio_from_first_frame && <small>{uiText("models:whenUsingTheFirstFrameTheAspectRatioFollowsThe")}</small>}</dd></div>}
-      {configured && <div><dt>{uiText("models:currentSettings")}</dt><dd>{[
+      {configured && modality !== "audio" && <div><dt>{uiText("models:currentSettings")}</dt><dd>{[
         configured.images ? uiText("models:numberOfImagesImages", { images: configured.images }) : "",
         configured.videos ? uiText("models:segmentOfVideoVideos", { videos: configured.videos }) : "",
         configured.audioClips ? uiText("models:audioClipsSegmentAudioclips", { audioClips: configured.audioClips }) : "",

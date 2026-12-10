@@ -98,6 +98,7 @@
   "correctedHistory": "Corrected History",
   "correctingEvidenceJudgment": "Correcting Evidence Judgment",
   "countsReflectTypeSearchFiltersRefreshedEvery5Seconds": "Counts reflect type/search filters; refreshed every 5 seconds.",
+  "createASkillFromTemplate": "Create a skill from template",
   "createNewCharacterRoles": "Create New Character Roles",
   "createSkill": "Create Skill",
   "createSkills": "Create Skills",
@@ -147,6 +148,7 @@
   "evidenceType": "Evidence Type",
   "evidenceVideoVersion": "Evidence video version",
   "exampleCheckTheDescriptionOfThisGroupOfShots": "Example: Check the description of this group of shots by the sea, ensuring that the light and the characters' movements are consistent.",
+  "exampleDeliverableTitle": "Example deliverable · {{title}}",
   "externalAiConnection": "External AI connection ↗",
   "failed": "Failed",
   "failedUnitFailed": " · {{failed}} {{unit}} failed",
@@ -496,6 +498,7 @@
   "upTo40SupportingFiles": "Up to 40 supporting files",
   "upload": "Upload",
   "uploadYourSkillFileOrConnectToGithubTo": "Upload your skill file or connect to GitHub to automatically read the name, description, and supporting files. Once confirmed, you can use it in your creation.",
+  "useInProject": "Use in project",
   "useTemplate": "Use template",
   "useTheConfiguredModelForUpToMaxturnsTurns": "Use the configured model for up to {{maxTurns}} turns; can be paused at any time.",
   "useThisVersionSIdentityAndAssessmentTheCurrent": "Use this version’s identity and assessment. The current assessment will remain in the history.",
@@ -539,5 +542,7 @@
   "whereResultsAreSaved": "Where results are saved",
   "workingOnCurrentValue": " · Working on {{current}} {{value}}",
   "yourContentRemainsInTheProjectPleaseTryAgainLater": "Your content remains in the project. Please try again later.",
-  "zipSkillPack": "ZIP Skill Pack"
+  "zipSkillPack": "ZIP Skill Pack",
+  "skillFileCount_one": "{{count}} file",
+  "skillFileCount_other": "{{count}} files"
 }

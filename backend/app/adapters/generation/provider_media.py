@@ -466,6 +466,12 @@ class HunyuanVideo(JsonMedia):
 
 
 class HappyWanVideo(BailianVideo):
+    def __init__(self, endpoint=None, token=None, config=None, **kwargs):
+        super().__init__(
+            video_specs.happywan_endpoint(endpoint, (config or {}).get("workspace_id")),
+            token, config, **kwargs,
+        )
+
     name = "happywan_video"
     supports_single_last_frame = True
     max_refs = GENERATION_REFERENCE_LIMIT

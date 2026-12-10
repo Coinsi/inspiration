@@ -17,8 +17,10 @@ from sqlalchemy import and_, or_, select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.localization import msg
 from app.models.engineering import EngineeringDelivery
 from app.models.generation import GenerationJob
+from app.modules.generation.error_copy import set_job_error
 
 log = logging.getLogger(__name__)
 LEASE_SECONDS = 60
@@ -44,7 +46,7 @@ def policy(job):
         origin is None
         and snapshot.get("operation", "generate") == "generate"
         and job.provider not in {"mock", "local"}
-        and getattr(job, "request_type", None) == "video"
+        and getattr(job, "request_type", None) in ("video", "audio")
     ):
         return "video_receipt"
     return "local_replay" if _local_eligible(job) else None
@@ -356,7 +358,7 @@ def recover_expired(limit=20):
                     known = job.external_job_id and state.get("phase") in {"accepted", "generated"}
                     if not known:
                         job.routing_state = {**state, "phase": "submission_unknown"}
-                    job.error = "视频工作进程已中断，请核对原任务的接收状态"
+                    set_job_error(job, msg("generation.workerInterrupted"))
                     event(job, "failed", job.error)
                     row.state, row.last_error = "acknowledged", "RemoteWorkerLost"
                 else:

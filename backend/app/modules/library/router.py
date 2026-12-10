@@ -133,7 +133,7 @@ def material_state(
 @router.get("/generated")
 def generated_catalog(
     query: str = Query(default="", max_length=255),
-    kind: Literal["image", "video"] | None = None,
+    kind: Literal["image", "video", "audio"] | None = None,
     offset: int = Query(default=0, ge=0, le=1_000_000),
     limit: int = Query(default=24, ge=1, le=100),
     ctx: ProjectContext = Depends(get_project_context),

@@ -281,7 +281,10 @@ def test_capability_inventory_does_not_claim_unimplemented_generation(studio, mo
         assert result.status == "succeeded"
         limitations = {item["capability"]: item for item in result.data["limitations"]}
         assert not limitations["transcription"]["configured"]
-        assert all(not value["harness_available"] for value in limitations.values())
-        assert not limitations["audio.music_generation"]["domain_available"]
+        for kind in ("music_generation", "speech_generation", "sound_effect_generation"):
+            capability = limitations["audio." + kind]
+            assert capability["harness_available"] and capability["domain_available"]
+            assert capability["tool"] == "media.generate"
+        assert not limitations["image.semantic_inpaint"]["harness_available"]
         assert limitations["image.semantic_inpaint"]["domain_available"]
         assert jobs_count(db) == 0

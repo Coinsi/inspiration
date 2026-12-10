@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Box, Clapperboard, FileText, Images, Pause, Play, Plus, Users } from "lucide-react";
 import { api } from "@/lib/api";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { useInViewport } from "@/lib/use-in-viewport";
 import { SiteMedia } from "./SiteMedia";
 import { PublicHeader, PublicFooter } from "./PublicNavigation";
@@ -26,17 +27,6 @@ export const defaultBanners: SiteBanner[] = [
   { id: "ideas", get title() { return uiText("website:inspirationForTheNextMasterpiece"); }, get description() { return uiText("website:fromMaterialsToStoriesDiscoverNewCreativePossibilities"); }, media_id: null, href: "/projects", enabled: true },
 ];
 
-function useReducedMotion() {
-  useI18n();
-  const [reduced, setReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return reduced;
-}
 
 function safeHref(value: string) {
   if (/[\u0000-\u001f\\]/.test(value)) return "";
@@ -48,7 +38,7 @@ function BannerLink({ href, className, children }: { href: string; className?: s
   useI18n();
   const url = new URL(href, window.location.origin);
   // Editors can also link to media, downloads, or server endpoints on this origin.
-  const publicPage = /^\/(?:blog(?:\/[^/.]+)?|projects|login|register|billing|download)?\/?$/.test(url.pathname);
+  const publicPage = /^\/(?:blog(?:\/[^/.]+)?|for-agents(?:\/[a-z0-9-]+)?|projects|login|register|billing|download)?\/?$/.test(url.pathname);
   if (url.origin === window.location.origin && publicPage) {
     return <Link to={url.pathname + url.search + url.hash} className={className}>{children}</Link>;
   }
@@ -136,7 +126,8 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
             {c.announcement && <p className="portal-announcement">{c.announcement}</p>}
             <h1>{c.title}</h1>
             <p className="portal-hero-subtitle">{c.subtitle}</p>
-            <Link className="portal-launch-main" to={destination("canvas")}>{uiText("website:createNewCanvas")}<ArrowRight size={17} /></Link>
+            <div className="portal-hero-actions"><Link className="portal-launch-main" to={destination("canvas")}>{uiText("canvas:newCanvas")}<ArrowRight size={17} /></Link>
+              <Link className="portal-agent-link" to="/for-agents">{uiText("website:createWithAnAgent")}<ArrowRight size={16} /></Link></div>
           </div>
           {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? uiText("website:playBackgroundVideo") : uiText("website:pauseBackgroundVideo")} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
         </div>
