@@ -135,7 +135,9 @@ def cloud(config, packet, media_parts):
     try:
         return DecisionResult(json.loads(raw), usage)
     except ValueError as exc:
-        raise ProviderError(msg('harness.theModelDidNotReturnAValidSingleStructured')) from exc
+        raise ProviderError(
+            msg("harness.theModelDidNotReturnAValidSingleStructured"), {"retryable": True}
+        ) from exc
 
 
 register_kernel("cloud_llm", cloud)

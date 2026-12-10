@@ -91,12 +91,12 @@ def _config_digest(db, job):
         raise Conflict(msg('harness.theOriginalModelPathCanNoLongerBeDetermined'))
     if job.provider.startswith(personal.PREFIX):
         row, key = personal.resolve(db, job.provider, job.created_by, snapshot)
-        config = personal.profile(row.models[key])
+        config = personal.profile(row.models[key], row.endpoint)
         if config != snapshot.get("model_profile"):
             raise Conflict(msg('harness.thePersonalModelParametersHaveChangedAndTheOriginalTask'))
         identity = {
             "id": str(row.id),
-            "revision": row.revision,
+            "revision": snapshot["personal_service"]["revision"],
             "key": key,
             "endpoint": row.endpoint,
             "config": config,

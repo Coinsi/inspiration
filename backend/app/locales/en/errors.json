@@ -1,4 +1,5 @@
 {
+  "generation.imageCountMismatch": "Requested {{expected}} images and received {{actual}}. No points were charged.",
   "activity.taskNotFound": "Task not found.",
   "adapters.addAFirstFrameImageBeforeUsingALast": "Add a first-frame image before using a last frame.",
   "adapters.bflDidNotReturnTheCorrespondingTaskQueryAddress": "BFL did not return the corresponding task query address.",

@@ -127,7 +127,7 @@ const resourceFields = [
   {key:"max_media_transfer_bytes",get label() { return uiText("workbench:maximumMediaTransferCapacityGib"); },value:4,min:0,max:200,factor:1073741824},
   {key:"max_total_actions",get label() { return uiText("workbench:maximumNumberOfTotalExecutionSteps"); },value:240,min:1,max:2000,factor:1},
   {key:"max_actions",get label() { return uiText("workbench:maximumNumberOfExecutionsPerStep"); },value:40,min:1,max:200,factor:1},
-  {key:"max_active_seconds",get label() { return uiText("workbench:maximumCumulativeExecutionTimeMinutes"); },value:120,min:1,max:1440,factor:60},
+  {key:"max_active_seconds",get label() { return uiText("workbench:maximumCumulativeExecutionTimeMinutes"); },value:120,min:1,max:30*24*60,factor:60},
   {key:"max_preview_jobs",get label() { return uiText("workbench:maximumNumberOfPreviewRenderings"); },value:12,min:0,max:100,factor:1},
 ];
 function resourceNumber(value:number, unit:string) {

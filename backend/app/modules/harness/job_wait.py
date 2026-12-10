@@ -10,7 +10,7 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core.errors import AppError
 from app.core.localization import msg
@@ -64,7 +64,13 @@ def poll_waiting(db, run):
             select(ProductionTask)
             .where(
                 ProductionTask.run_id == run.id,
-                ProductionTask.status == "waiting_job",
+                or_(
+                    ProductionTask.status == "waiting_job",
+                    and_(
+                        ProductionTask.status == "uncertain",
+                        ProductionTask.error["code"].astext == "RESULT_NOT_MATERIALIZED",
+                    ),
+                ),
             )
             .order_by(ProductionTask.created_at, ProductionTask.id)
         )
@@ -124,9 +130,16 @@ def poll_waiting(db, run):
                 else "inspect_existing_job_before_authorizing_new_generation",
             }
             task.result = receipt
+            if job.actual_cost == 0 and not data.get("outputs"):
+                from app.modules.harness.resources import settle_units
+
+                for key, entry in run.context.get("resource_reservations", {}).items():
+                    if entry.get("job_id") == str(job.id):
+                        settle_units(run, key, {unit: 0 for unit in entry["reserved"]})
             changed.append(_record(db, run, task, "task.job_failed", task.error))
         elif job.status == "succeeded" and data["records_ready"]:
             state = copy.deepcopy(task.state)
+            state.pop("missing_output_since", None)
             state["validation_job_id"] = str(job.id)
             state["steps"] = [
                 *state.get("steps", []),
@@ -152,6 +165,14 @@ def poll_waiting(db, run):
                 )
             )
         elif job.status == "succeeded":
+            since = task.state.get("missing_output_since")
+            if since is None:
+                task.state = {**task.state, "missing_output_since": service.now().timestamp()}
+            elif task.status != "uncertain" and service.now().timestamp() - since >= 900:
+                task.status = "uncertain"
+                changed.append(
+                    _record(db, run, task, "task.output_repair_required", {"job_id": str(job.id)})
+                )
             task.error = {
                 "code": "RESULT_NOT_MATERIALIZED",
                 **error_fields(msg("worker.RESULT_NOT_MATERIALIZED.unreadable")),
@@ -206,7 +227,8 @@ def _recover_generation(db, run, task, attempt):
                 GenerationJob.created_by == run.created_by,
                 origin["run_id"].astext == str(run.id),
                 origin["task_id"].astext == str(task.id),
-                origin["request_key"].astext == str(attempt.id),
+                origin["request_key"].astext
+                == attempt.operation.get("request_key", str(attempt.id)),
             )
             .limit(2)
         )
@@ -261,7 +283,7 @@ def recover_uncertain(db, run):
         )
     )
     for task in rows:
-        if task.error.get("code") == "GENERATION_SUBMISSION_UNCERTAIN":
+        if task.error.get("code") in {"GENERATION_SUBMISSION_UNCERTAIN", "RESULT_NOT_MATERIALIZED"}:
             # This is a confirmed ambiguous provider submission, not a lost
             # tool receipt. Reattaching it each sweep would hide the attention
             # state without making progress and must never submit it again.

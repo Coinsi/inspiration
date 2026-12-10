@@ -72,6 +72,10 @@ def _reference(db, ctx, kind, ident, blob_hash):
     )
 
 
+class SubmissionPaused(Exception):
+    """The unsubmitted job remains in the durable queue until the run resumes."""
+
+
 def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
     if not origin.get("run_id") and not origin.get("task_id"):
         # Local deterministic tools retain their ordinary non-agent business API.
@@ -80,7 +84,12 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
                 msg("harness.theProductionTaskLacksASustainableAccountabilityForExecution")
             )
         return
-    run = db.get(ProductionRun, uuid.UUID(str(origin.get("run_id"))), populate_existing=True)
+    run = db.get(
+        ProductionRun,
+        uuid.UUID(str(origin.get("run_id"))),
+        populate_existing=True,
+        with_for_update=not receiving and tool == "media.generate",
+    )
     task = db.get(ProductionTask, uuid.UUID(str(origin.get("task_id"))), populate_existing=True)
     if (
         not run
@@ -93,6 +102,12 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
         or (origin.get("plan_revision") is not None and task.revision != origin["plan_revision"])
     ):
         raise Forbidden(msg('harness.theProductionTaskHasBeenCanceledOrItsAttribution'))
+    if (
+        not receiving
+        and tool == "media.generate"
+        and (run.status == "paused" or run.context.get("guidance_pending"))
+    ):
+        raise SubmissionPaused()
     if not receiving and _EFFECTS[tool] not in run.policy.get("effects", []):
         raise Forbidden(msg('harness.thisProductionNoLongerGrantsAuthorizationForThisTool'))
     allowed = task.specification.get("allowed_tools")

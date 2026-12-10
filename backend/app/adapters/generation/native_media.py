@@ -378,7 +378,7 @@ class ArkVideoProvider(NativeMedia):
             raise ProviderError(msg('adapters.theVideoServiceHasReturnedReceiptsForOtherTasks'))
         status = data.get("status")
         if status in ("queued", "running"):
-            return GenerationResult(status="running")
+            return GenerationResult.in_progress(status)
         if status == "expired":
             raise ProviderError(msg('adapters.theVideoTaskHasExpiredPleaseCheckTheResultOf'))
         content = data.get("content")
@@ -450,7 +450,7 @@ class MiniMaxVideoProvider(NativeMedia):
         if data.get("task_id") and str(data["task_id"]) != handle.external_job_id:
             raise ProviderError(msg('adapters.conchHasReturnedTheReceiptsForOtherTasksPlease'))
         if data.get("status") in ("Preparing", "Queueing", "Processing"):
-            return GenerationResult(status="running")
+            return GenerationResult.in_progress(data["status"])
         if data.get("status") == "Fail":
             if data.get("file_id"):
                 raise ProviderError(msg('adapters.theFailureStatusOfTheConchReturnDoesNot'))

@@ -16,7 +16,7 @@ from app.adapters.contracts import (
 from app.core import audit
 from app.core.crypto import decrypt, encrypt
 from app.core.deps import ProjectContext
-from app.core.errors import CapabilityUnsupported, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import display, msg
 from app.models.enums import JobStatus, QuotaScope
 from app.models.generation import Generation, GenerationJob, ProviderConfig, Quota
@@ -294,6 +294,13 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
             raise CapabilityUnsupported(
                 msg("generation.theModelChannelHasChangedPleaseSubmitYourCreation")
             )
+        if (snapshot or {}).get("endpoint_hash"):
+            import hashlib
+
+            if snapshot["endpoint_hash"] != hashlib.sha256(r.endpoint.encode()).hexdigest():
+                raise CapabilityUnsupported(
+                    msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
+                )
         adapter_name = config.get("protocol", name)
         kwargs = {
             "endpoint": r.endpoint,
@@ -641,7 +648,14 @@ def _shot_request_key(ctx, shot_id, data, snapshot):
             ),
         }
     return fingerprint(
-        [ctx.project.id, ctx.user.id, shot_id, data.provider, data.variation_key, content]
+        [
+            ctx.project.id,
+            ctx.user.id,
+            shot_id,
+            data.provider,
+            data.variation_key or data.request_key,
+            content,
+        ]
     )
 
 
@@ -663,6 +677,26 @@ def submit(
 ) -> GenerationJob:
     # Serialize connection removal with new generation submissions.
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
+    client_request = None
+    if reuse_shot and gen_in.request_key:
+        client_request = gen_in.model_dump(mode="json")
+        existing = db.scalar(
+            select(GenerationJob).where(
+                GenerationJob.project_id == ctx.project.id,
+                GenerationJob.created_by == ctx.user.id,
+                GenerationJob.target_type == target_type,
+                GenerationJob.target_id == target_id,
+                GenerationJob.input_snapshot["client_request"]["request_key"].astext
+                == str(gen_in.request_key),
+                GenerationJob.input_snapshot["retry_of"].astext.is_(None),
+            )
+        )
+        if existing:
+            if existing.input_snapshot["client_request"] != client_request:
+                raise Conflict(
+                    msg("harness.theSystemRequestIdentifierHasBeenUsedForDifferentGeneration")
+                )
+            return existing
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if mask and ("inpaint" not in caps.features or not gen_in.source_generation_id):
@@ -722,6 +756,7 @@ def submit(
         estimated_cost=est.points,
         created_by=ctx.user.id,
         input_snapshot={
+            **({"client_request": client_request} if client_request else {}),
             **model_snapshot(db, ctx.project.id, gen_in.provider),
             "reference_origin": public_base(),
             **(provider.snapshot() if hasattr(provider, "snapshot") else {}),
@@ -802,6 +837,21 @@ def submit(
         )
         if previous:
             return previous
+        if (
+            target_type == "shot"
+            and "endpoint_hash" in job.input_snapshot
+            and not gen_in.request_key
+        ):
+            legacy = {k: v for k, v in job.input_snapshot.items() if k != "endpoint_hash"}
+            old_key = _shot_request_key(ctx, target_id, gen_in, legacy)
+            previous = db.scalar(
+                select(GenerationJob)
+                .where(GenerationJob.shot_input_key == old_key)
+                .order_by(GenerationJob.created_at.desc(), GenerationJob.id)
+                .limit(1)
+            )
+            if previous:
+                return previous
         job.shot_input_key = key
     reserve_check(db, ctx.project.id, est.points, user_id=ctx.user.id)
     db.add(job)
@@ -809,6 +859,10 @@ def submit(
     from app.modules.generation.billing import prepare as prepare_billing
 
     prepare_billing(db, job)
+    from app.modules.engineering import delivery
+
+    if delivery.eligible(job):
+        delivery.enqueue(db, job)
     audit.record(
         db,
         action="generation.submit",

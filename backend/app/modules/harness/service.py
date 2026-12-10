@@ -266,12 +266,19 @@ def create(db, ctx, data):
     db.flush()
     event(db, run, "run.created", {"goal": data.goal}, actor_id=ctx.user.id)
     if not data.plan:
+        from app.modules.harness.plan_contracts import initial_output
+
+        output = initial_output(data.goal)
         add_plan(
             db,
             run,
             schemas.Plan(
                 summary="理解需求并准备制作方案",
-                tasks=[schemas.TaskSpec(key="coordinator", goal=data.goal, role="coordinator")],
+                tasks=[
+                    schemas.TaskSpec(
+                        key="coordinator", goal=data.goal, role="coordinator", **output
+                    )
+                ],
             ),
         )
     return out(db, run)
@@ -335,12 +342,45 @@ def control(db, ctx, run_id, data):
         if run.status != "paused":
             raise Conflict(msg('harness.onlyTasksThatArePausedCanContinue'))
         run.status = run.context.get("resume_status", "queued")
+        if run.status == "paused":  # Rows written by earlier versions.
+            run.status = "queued"
         run.error = {}
     elif data.action == "cancel":
         if run.status == "succeeded":
             raise Conflict(msg('harness.theTaskHasBeenCompletedAndCannotBeCanceled'))
+        from app.models.generation import GenerationJob
+        from app.modules.generation import jobs
         from app.modules.harness.transcription_wait import cancel_owned
 
+        # cancel() takes the same run-before-job locks as a worker crossing the
+        # submission boundary. Accepted jobs can still settle their original receipts.
+        unsent = db.scalars(
+            select(GenerationJob.id)
+            .where(
+                GenerationJob.project_id == run.project_id,
+                GenerationJob.created_by == run.created_by,
+                GenerationJob.input_snapshot["harness_origin"]["run_id"].astext == str(run.id),
+                GenerationJob.status.in_(("pending", "submitted", "running")),
+                GenerationJob.external_job_id.is_(None),
+                GenerationJob.routing_state["resume"].astext.is_(None),
+                (GenerationJob.routing_state["phase"].astext == "preparing")
+                | (
+                    (GenerationJob.status == "pending")
+                    & (
+                        GenerationJob.routing_state["phase"].astext.is_(None)
+                        | (
+                            GenerationJob.routing_state["phase"].astext.in_(
+                                ("queued_alternate", "waiting_provider_capacity")
+                            )
+                        )
+                    )
+                ),
+            )
+            .order_by(GenerationJob.id)
+            .with_for_update()
+        ).all()
+        for job_id in unsent:
+            jobs.cancel(db, ctx, job_id)
         cancel_owned(db, run)
         run.status = "canceled"
         for task in rows:
@@ -501,7 +541,11 @@ def control(db, ctx, run_id, data):
             if task.state.get("retries", 0) >= run.policy["max_retries"]:
                 raise Conflict(msg('harness.thisStepHasReachedTheMaximumNumberOfRetries'))
         for task in targets:
-            task.state = {**task.state, "retries": task.state.get("retries", 0) + 1}
+            task.state = {
+                **task.state,
+                "retries": task.state.get("retries", 0) + 1,
+                "decision_retries": 0,
+            }
             if task.id in frozen_actions:
                 task.state = {**task.state, "pending_action": frozen_actions[task.id]}
             task.status, task.error = "queued", {}
@@ -734,7 +778,7 @@ def control(db, ctx, run_id, data):
         run.status, run.plan, run.result = "queued", {}, {}
     if data.action != "steer":
         run.revision += 1
-    if was_paused and data.action not in {"resume", "cancel", "pause"}:
+    if was_paused and run.status != "paused" and data.action not in {"resume", "cancel", "pause"}:
         run.context = {**run.context, "resume_status": run.status}
         run.status = "paused"
     event(
@@ -784,6 +828,13 @@ def reconcile(db, run):
             "running" if impact and impact.status in {"queued", "running"} else "needs_attention"
         )
         return
+    pending_plan = next(
+        (t for t in rows if t.status == "waiting_plan" and t.state.get("pending_plan")), None
+    )
+    if pending_plan:
+        run.status, run.plan = "needs_plan_approval", pending_plan.state["pending_plan"]
+        run.context = {**run.context, "pending_plan_task_id": str(pending_plan.id)}
+        return
     active = [t for t in rows if t.status != "superseded"]
     if active and all(t.status == "succeeded" for t in active):
         run.status = "succeeded"
@@ -828,6 +879,28 @@ def claim(db, run_id, *, lease_seconds=180):
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
     recover_uncertain(db, run)
+    rows = tasks(db, run)
+    for task in rows:
+        if task.status == "running" and task.lease_expires_at and task.lease_expires_at < now():
+            attempt = db.scalar(
+                select(ProductionAttempt).where(
+                    ProductionAttempt.task_id == task.id,
+                    ProductionAttempt.lease_token == task.lease_token,
+                )
+            )
+            if attempt:
+                from app.modules.harness.resources import record_elapsed
+
+                record_elapsed(attempt, task.lease_expires_at)
+            # An expired lease is not proof that an external call never happened.
+            task.status, task.lease_token = "uncertain", None
+            task.error = {
+                "code": "LEASE_EXPIRED",
+                **error_fields(msg("worker.LEASE_EXPIRED.interrupted")),
+                "retryable": False,
+            }
+            event(db, run, "task.uncertain", {"task_id": str(task.id)})
+    db.flush()
     poll_waiting(db, run)
     from app.modules.harness import transcription_wait
 
@@ -863,28 +936,32 @@ def claim(db, run_id, *, lease_seconds=180):
             {"code": "ACTIVE_TIME_LIMIT", **error_fields(msg("worker.ACTIVE_TIME_LIMIT.reached"))},
         )
         return None
-    for task in rows:
-        if task.status == "running" and task.lease_expires_at and task.lease_expires_at < now():
-            # An expired lease is not proof that an external call never happened.
-            task.status, task.lease_token = "uncertain", None
-            task.error = {
-                "code": "LEASE_EXPIRED",
-                **error_fields(msg("worker.LEASE_EXPIRED.interrupted")),
-                "retryable": False,
-            }
-            event(db, run, "task.uncertain", {"task_id": str(task.id)})
-    reconcile(db, run)
     if (
         not impact_pending
         and sum(t.status == "running" for t in rows) >= run.policy["max_parallel"]
     ):
         return None
     completed = {str(t.id) for t in rows if t.status == "succeeded"}
+    available = resources.summary(run)
+
+    def ready(task):
+        waiting = task.state.get("waiting_capacity", {})
+        if waiting:
+            pending = any(
+                t.status in {"running", "waiting_job", "validating_job"} for t in rows if t != task
+            )
+            if pending and any(
+                amount > available[unit]["remaining"] for unit, amount in waiting.items()
+            ):
+                return False
+        return task.state.get("retry_after", 0) <= now().timestamp()
+
     task = next(
         (
             t
             for t in rows
             if t.status in {"queued", "validating_job"}
+            and ready(t)
             and set(t.dependencies) <= completed
             and (not impact_pending or guidance.is_impact(t))
         ),
@@ -905,6 +982,8 @@ def claim(db, run_id, *, lease_seconds=180):
         )
         reconcile(db, run)
         return None
+    if "waiting_capacity" in task.state:
+        task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}
     token = uuid.uuid4()
     task.status, task.lease_token, task.lease_expires_at = (
         "running",
@@ -974,7 +1053,9 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
         return False
     from app.modules.harness.resources import record_elapsed
 
-    record_elapsed(attempt)
+    record_elapsed(
+        attempt, task.lease_expires_at if attempt.lease_token == task.lease_token else None
+    )
     if task.status == "running" and task.lease_expires_at and task.lease_expires_at < now():
         task.status, task.lease_token = "uncertain", None
         task.error = {

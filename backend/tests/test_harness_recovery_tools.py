@@ -353,6 +353,11 @@ def test_changed_original_configuration_is_rejected_before_dispatch(studio, monk
     with sessions() as db:
         row = db.get(PersonalModelService if mode == "personal" else ModelChannel, cid)
         row.revision += 1
+        if mode == "personal":
+            # Simulate an actual credential change. An unrelated model edit has
+            # its own regression test and does not invalidate this video's receipt.
+            row.credentials_encrypted = encrypt("replacement-fixture")
+            row.connection_revision = row.revision
         db.commit()
         result = receive(db, ids, rid, tid, jid)
         assert result.status == "failed"

@@ -116,7 +116,7 @@ class MiniMaxH3VideoProvider(NativeMedia):
             raise ProviderError(msg('adapters.theReturnedTaskFromMinimaxH3DoesNot'))
         status = task.get("status")
         if status in ("queued", "running"):
-            return GenerationResult(status="running")
+            return GenerationResult.in_progress(status)
         if status in ("failed", "cancelled"):
             if isinstance(task.get("content"), dict) and task["content"].get("url"):
                 raise ProviderError(

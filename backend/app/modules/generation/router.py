@@ -176,10 +176,13 @@ def cancel_job(
 @router.post("/jobs/{job_id}/retry", response_model=schemas.JobOut)
 def retry_job(
     job_id: uuid.UUID,
+    data: schemas.RetryIn | None = None,
     ctx: ProjectContext = Depends(TRIGGER),
     db: Session = Depends(get_db, scope="function"),
 ):
-    return jobs.retry(db, ctx, job_id)
+    return service.describe_job(
+        db, jobs.retry(db, ctx, job_id, request_key=data.request_key if data else None)
+    )
 
 
 @router.post("/generations/{gen_id}/refine", response_model=schemas.JobOut)
@@ -259,6 +262,27 @@ def upload_media(
         raise CapabilityUnsupported(
             msg("generation.theFileCannotBeDecodedPleaseSelectAValid")
         ) from exc
+    import hashlib
+
+    from app.models.identity import Project
+
+    digest = hashlib.sha256(data).hexdigest()
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    existing = db.scalar(
+        select(Generation)
+        .join(GenerationJob, GenerationJob.id == Generation.job_id)
+        .where(
+            Generation.project_id == ctx.project.id,
+            Generation.target_type == target_type,
+            Generation.target_id == target_id,
+            Generation.output_blob_hash == digest,
+            GenerationJob.created_by == ctx.user.id,
+            GenerationJob.input_snapshot["operation"].astext == "upload",
+        )
+        .limit(1)
+    )
+    if existing:
+        return existing
     blob = cas.put_bytes(db, data, "video/mp4" if typ == "video" else "image/png")
     job = GenerationJob(
         project_id=ctx.project.id,
@@ -401,7 +425,9 @@ def generate_asset(
     ctx: ProjectContext = Depends(TRIGGER),
     db: Session = Depends(get_db, scope="function"),
 ):
-    return service.describe_job(db, service.submit(db, ctx, "asset", asset_id, data))
+    return service.describe_job(
+        db, service.submit(db, ctx, "asset", asset_id, data, reuse_shot=True)
+    )
 
 
 @router.get("/jobs/{job_id}", response_model=schemas.JobOut)

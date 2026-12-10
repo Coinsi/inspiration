@@ -57,7 +57,7 @@ def blocked_generation_action(db, run, task):
         .where(
             Creation.project_id == run.project_id,
             Creation.created_by == run.created_by,
-            Creation.request_key == attempt.id,
+            Creation.request_key == attempt.operation.get("request_key", attempt.id),
         )
         .limit(1)
     )

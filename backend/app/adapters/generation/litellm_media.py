@@ -178,7 +178,7 @@ class LiteLLMMediaProvider(GenerationProvider):
         try:
             result = sdk().video_status(video_id=handle.external_job_id, **params)
             if result.status in ("queued", "in_progress", "processing"):
-                return GenerationResult(status="running")
+                return GenerationResult.in_progress(result.status)
             if result.status in ("canceled", "cancelled"):
                 return GenerationResult.confirmed_failure(
                     "供应商已取消视频生成", kind="provider_canceled"

@@ -20,7 +20,7 @@ class Policy(Strict):
     max_tasks: int = Field(default=64, ge=1, le=256)
     max_actions: int = Field(default=40, ge=1, le=200)
     max_total_actions: int = Field(default=240, ge=1, le=2000)
-    max_active_seconds: int = Field(default=7200, ge=60, le=86400)
+    max_active_seconds: int = Field(default=7200, ge=60, le=30 * 86400)
     max_preview_jobs: int = Field(default=12, ge=0, le=100)
     max_model_tokens: int = Field(default=4000000, ge=0, le=100000000)
     max_model_output_tokens: int = Field(default=8192, ge=256, le=32768)

@@ -85,11 +85,17 @@ export function CanvasLibraryPanel({
       canceled = true;
     };
   }, [state.data?.status, job, shot, resultAttempt]);
+  const retryIntent = useRef<{ job: typeof job; key: string } | null>(null);
   async function retry() {
     setBusy(true);
     setError("");
     try {
-      const next = await api.post<GenJob>(`${root}/jobs/${job}/retry`);
+      if (!retryIntent.current || retryIntent.current.job !== job) {
+        retryIntent.current = { job, key: crypto.randomUUID() };
+      }
+      const next = await api.post<GenJob>(`${root}/jobs/${job}/retry`, {
+        request_key: retryIntent.current.key,
+      });
       setJob(next.id);
       setResultAttempt((n) => n + 1);
       setResult(null);

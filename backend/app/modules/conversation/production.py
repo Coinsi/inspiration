@@ -573,6 +573,18 @@ def _project(db, message, run):
         None,
     )
     outputs = _outputs(db, run, rows)
+    if run.status == "succeeded":
+        selected = [
+            o["reference"]
+            for task in rows
+            if not task.parent_id
+            for o in task.result.get("verified_outputs", [])
+            if o.get("reference")
+        ]
+        if selected:
+            available = {(o["id"], o["blob_hash"]): o for o in outputs}
+            keys = dict.fromkeys((ref.get("id"), ref.get("expected_blob_hash")) for ref in selected)
+            outputs = [available[key] for key in keys if key in available]
     request_media = ((run.context or {}).get("conversation_request") or {}).get("media") or {}
     system_media_reply = False
     parts = []

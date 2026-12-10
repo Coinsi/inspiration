@@ -1,4 +1,5 @@
 {
+  "generation.imageCountMismatch": "请求 {{expected}} 张图片，实际返回 {{actual}} 张，本次未结算",
   "activity.taskNotFound": "任务不存在",
   "adapters.addAFirstFrameImageBeforeUsingALast": "请先添加首帧图片，再使用尾帧",
   "adapters.bflDidNotReturnTheCorrespondingTaskQueryAddress": "BFL 未返回对应的任务查询地址",

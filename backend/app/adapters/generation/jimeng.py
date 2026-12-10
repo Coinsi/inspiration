@@ -103,7 +103,7 @@ class JimengProvider(GenerationProvider):
 
         status = data.get("status")
         if status in ("running", "pending"):
-            return GenerationResult(status="running")
+            return GenerationResult.in_progress(status)
         if status == "succeeded":
             outputs = [
                 Output(url=u, type=data.get("type", "image")) for u in data.get("outputs", [])

@@ -166,6 +166,11 @@ def retry_snapshot(db, old, snapshot, *, resuming):
         snapshot.pop(KEY, None)
 
 
+def awaiting_route(job):
+    if _info(job):
+        _mark(job, "reserved", reservation_job_id=str(_root(job)))
+
+
 def dispatching(db, job):
     prepare(db, job)
     if _info(job):

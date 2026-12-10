@@ -153,6 +153,7 @@ def update(channel_id: uuid.UUID, data: channels.ChannelIn, user=USER, db=DB):
     ) and not data.token:
         return {"id": row.id}
     if data.token or row.endpoint != data.endpoint:
+        row.connection_revision = row.revision + 1
         row.verification = {}
     if data.token or row.endpoint != data.endpoint or row.provider_template_id != target:
         row.directory_capabilities = {}

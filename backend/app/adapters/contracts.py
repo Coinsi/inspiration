@@ -137,10 +137,16 @@ class GenerationResult(BaseModel):
     outputs: list[Output] = Field(default_factory=list)
     cost_raw: dict | None = None
     error: str | None = None
+    provider_status: Literal["queued", "running"] | None = None
     # Only a terminal status from a query for the accepted task can release its hold.
     # Transport errors, unreadable outputs and missing results leave this unset.
     failure_kind: ProviderFailureKind | None = None
     failure_code: str | None = None
+
+    @classmethod
+    def in_progress(cls, status: str) -> Self:
+        queued = status.lower() in {"queued", "queueing", "pending", "in_queue"}
+        return cls(status="running", provider_status="queued" if queued else "running")
 
     @classmethod
     def confirmed_failure(

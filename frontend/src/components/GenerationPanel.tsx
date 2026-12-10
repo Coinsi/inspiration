@@ -933,7 +933,7 @@ function GenerationPanelContent({
                   </Button>
                 </GenerationModelSelect>
               </div>
-              {targetType === "shot" && provider &&
+              {provider &&
                 !!gens?.some((g) => g.output_type === type) && (
                   <Button
                     variant="outline"

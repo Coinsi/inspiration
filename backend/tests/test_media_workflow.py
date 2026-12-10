@@ -521,6 +521,14 @@ def test_character_generation_transmits_reference_and_retains_retry_provenance(s
     )
     failed = post_ok(client, url + "/character", body)
     assert failed["status"] == "failed"
+    assert client.post(base + f"/jobs/{failed['id']}/retry").status_code == 409
+    from app.modules.generation.model_routing import SubmissionRejected
+
+    def reject(*_):
+        raise SubmissionRejected.for_status("invalid request", 400)
+
+    monkeypatch.setattr(provider, "submit", reject)
+    failed = post_ok(client, url + "/character", body)
     monkeypatch.delattr(provider, "submit")
     retried = post_ok(client, base + f"/jobs/{failed['id']}/retry")
     assert retried["status"] == "succeeded"

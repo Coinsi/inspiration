@@ -38,7 +38,7 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
             raise ProviderError("temporary network failure")
         if states.get(task) == "done":
             return {"status": "completed", "url": "https://media.example/video.mp4"}
-        return {"status": "in_progress"}
+        return {"status": states.get(task, "in_progress")}
 
     monkeypatch.setattr(delivery, "publish", publish)
     monkeypatch.setattr(JsonMedia, "_request", upstream)
@@ -72,7 +72,28 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
         handles = {jid: db.get(GenerationJob, jid).external_job_id for jid in job_ids}
         assert len(set(handles.values())) == 3
         assert all(db.get(GenerationJob, jid).status == "running" for jid in job_ids)
+    # Already accepted by the provider for three days, including a legacy 20-minute deadline.
+    with sessions() as db:
+        job = db.get(GenerationJob, early)
+        past = (datetime.now(UTC) - timedelta(days=3)).timestamp()
+        receipt = {**job.routing_state["poll_receipt"], "deadline": past + 1200, "started_at": past}
+        job.routing_state = {**job.routing_state, "poll_receipt": receipt}
+        db.commit()
+    from app.modules.conversation import media_progress
+
+    states[handles[early]] = "queued"
     execute(early, True)
+    with sessions() as db:
+        assert (
+            media_progress.project("video", job=db.get(GenerationJob, early))["phase"] == "queued"
+        )
+    states[handles[early]] = "in_progress"
+    execute(early, True)
+    with sessions() as db:
+        assert (
+            media_progress.project("video", job=db.get(GenerationJob, early))["phase"]
+            == "generating"
+        )
     states[handles[early]] = "offline"
     execute(early, True)
     states[handles[later]] = "done"

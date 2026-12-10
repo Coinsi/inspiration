@@ -244,6 +244,21 @@ def generate(db, ctx, context, args):
         )
         from app.modules.harness.resources import reserve_units
 
+        reservations = run.context.get("resource_reservations", {}).values()
+        outstanding = [e["job_id"] for e in reservations if e.get("job_id") and not e.get("actual")]
+        pending_jobs = (
+            {
+                str(jid)
+                for jid in db.scalars(
+                    select(GenerationJob.id).where(
+                        GenerationJob.id.in_(outstanding),
+                        GenerationJob.status.in_((*jobs.ACTIVE, "succeeded")),
+                    )
+                )
+            }
+            if outstanding
+            else set()
+        )
         reserve_units(
             run,
             "generate:" + str(request_key),
@@ -252,6 +267,7 @@ def generate(db, ctx, context, args):
                 "media_transfer_bytes": args.count * 256 * 1024 * 1024,
             },
             job_id=job.id,
+            pending_jobs=pending_jobs,
         )
         job.input_snapshot = {
             **job.input_snapshot,

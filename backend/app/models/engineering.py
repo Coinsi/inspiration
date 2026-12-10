@@ -84,6 +84,14 @@ class EngineeringDocumentRevision(Base, TimestampMixin):
     created_by: Mapped[uuid.UUID] = mapped_column(UUID)
 
 
+class GenerationDispatchTurn(Base):
+    """Last dispatch per owner, shared by all queue pumps."""
+
+    __tablename__ = "generation_dispatch_turn"
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    served_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class EngineeringDelivery(Base, TimestampMixin):
     """Transactional handoff for local engineering render jobs, until worker claim."""
 
@@ -95,6 +103,7 @@ class EngineeringDelivery(Base, TimestampMixin):
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     last_error: Mapped[str | None] = mapped_column(String(255))
+    image_receipt: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
     lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 

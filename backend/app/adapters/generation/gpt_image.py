@@ -97,14 +97,6 @@ class GptImageProvider(GenerationProvider):
             raise ProviderError(
                 msg("adapters.gptImageHasNotReturnedTheImageValue", value=str(data)[:300])
             )
-        if len(b64s) + len(urls) != req.count:
-            raise ProviderError(
-                msg(
-                    "adapters.requestForCountImageButTheSupplierOnlyReturned",
-                    count=req.count,
-                    value=len(b64s) + len(urls),
-                )
-            )
         return JobHandle(
             external_job_id=f"gpt-image-{uuid.uuid4().hex[:8]}",
             raw={"b64s": b64s, "urls": urls, "usage": data.get("usage")},

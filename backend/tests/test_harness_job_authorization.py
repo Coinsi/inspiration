@@ -231,14 +231,18 @@ def test_permission_revoked_during_cas_blocks_final_database_publication(studio,
     failed_without_output(sessions, jid)
 
 
-def test_pause_keeps_inflight_receipt_without_implicitly_resuming(studio, monkeypatch):
+def test_pause_defers_unsubmitted_job_until_resume(studio, monkeypatch):
     sessions, ids, rid, tid, jid = staged_generate(studio, monkeypatch)
     with sessions() as db:
         db.get(ProductionRun, rid).status = "paused"
         db.commit()
         jobs.execute(db, jid)
+        assert db.get(GenerationJob, jid).status == "pending"
+        assert not db.scalar(select(Generation).where(Generation.job_id == jid))
+        db.get(ProductionRun, rid).status = "running"
+        db.commit()
+        jobs.execute(db, jid)
         assert db.get(GenerationJob, jid).status == "succeeded"
-        assert db.get(ProductionRun, rid).status == "paused"
         assert not db.scalar(select(Generation).where(Generation.job_id == jid)).is_selected
 
 

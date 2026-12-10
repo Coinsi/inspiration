@@ -74,7 +74,7 @@ class JsonMedia(NativeMedia):
             "starting",
             "rendering",
         }:
-            return GenerationResult(status="running")
+            return GenerationResult.in_progress(state)
         if state in {"expired", "timeout", "deleted"}:
             raise ProviderError(msg('adapters.theSupplierSTaskRecordHasExpiredTimedOut'))
         if state in {

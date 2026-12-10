@@ -115,8 +115,8 @@ def estimate(data: Create, ctx: ProjectContext = RUN, db: Session = DB):
 def generate(data: Create, ctx: ProjectContext = RUN, db: Session = DB):
     job = create_job(db, ctx, data)
     if job.status != "pending" or (job.cost_raw or {}).get("events"):
-        return job
-    return jobs.dispatch(db, job)
+        return service.describe_job(db, job)
+    return service.describe_job(db, jobs.dispatch(db, job))
 
 
 def create_job(db, ctx, data):
@@ -194,7 +194,7 @@ def history(
             "work_id": row.work_id,
             "request": row.request,
             "jobs": [
-                schemas.JobOut.model_validate(j)
+                service.describe_job(db, j)
                 for j in db.scalars(
                     select(GenerationJob)
                     .where(

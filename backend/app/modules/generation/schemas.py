@@ -71,6 +71,7 @@ class StorySourceScope(BaseModel):
 
 class GenerateIn(StorySourceScope):
     variation_key: uuid.UUID | None = None
+    request_key: uuid.UUID | None = None
     skills: list[SkillUse] = Field(default_factory=list, max_length=4)
     provider: str = "mock"
     request_type: RequestType = RequestType.image
@@ -111,6 +112,10 @@ class JobOut(BaseModel):
     routing_state: dict = Field(default_factory=dict)
     cost_raw: dict | None = None
     credit_reservation: JobCredits | None = None
+
+
+class RetryIn(BaseModel):
+    request_key: uuid.UUID | None = None
 
 
 class RefineIn(BaseModel):
