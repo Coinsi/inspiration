@@ -537,7 +537,7 @@ function SkillWorkspace({
                     <Icon size={17} />
                     {g.label}
                   </h2>
-                  <span>{uiText("tasks:lengthItems", { length: g.items.length })}</span>
+                  <span>{uiText("tasks:itemCount", { count: g.items.length })}</span>
                 </div>
                 <div className="knowledge-grid">
                   {g.items.map((s) => (
@@ -689,7 +689,7 @@ function SkillWorkspace({
         )}
         {!loading && total > 0 && (
           <div className="knowledge-pagination">
-            <span>{uiText("tasks:totalResults", { total })}{archived ? uiText("tasks:archiveSkills") : uiText("tasks:skills")}
+            <span>{uiText(archived ? "tasks:archivedSkillCount" : "tasks:skillCount", { count: total })}
               {total > 24 && scope !== "templates"
                 ? uiText("tasks:pageValueValue2", { value: offset / 24 + 1, value2: Math.ceil(total / 24) })
                 : ""}

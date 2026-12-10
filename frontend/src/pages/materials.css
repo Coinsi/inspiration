@@ -503,6 +503,7 @@
   }
   .materials-heading {
     align-items: center;
+    flex-wrap: wrap;
     margin-bottom: 16px;
   }
   .materials-heading h1 { font-size: 24px; }

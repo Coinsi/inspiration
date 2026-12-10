@@ -271,7 +271,7 @@ function Collection({ projectId }: { projectId: string }) {
           </Link>
           {!deleted && canEdit && (
             <Button onClick={() => setUpload({})}>
-              <Plus size={16} />{uiText("nav.assetImport")}</Button>
+              <Plus size={16} />{uiText("library:importMedia")}</Button>
           )}
         </div>
       </header>
@@ -337,7 +337,7 @@ function Collection({ projectId }: { projectId: string }) {
           </div>
           <p className="materials-total" role="status">
             {list.isError ? uiText("library:countUnavailable") : list.data
-              ? uiText("library:valueTotalItemsOfMaterial", { value: query ? `“${query}” · ` : "", total: list.data.total })
+              ? uiText(query ? "library:materialSearchCount" : "library:materialCount", { query, count: list.data.total })
               : uiText("library:readingMaterials")}
           </p>
           {mutation.error && (
@@ -378,7 +378,7 @@ function Collection({ projectId }: { projectId: string }) {
                 >{uiText("shots.clearFilter")}</Button>
               ) : !deleted && canEdit ? (
                 <Button onClick={() => setUpload({})}>
-                  <Plus size={16} />{uiText("nav.assetImport")}</Button>
+                  <Plus size={16} />{uiText("library:importMedia")}</Button>
               ) : null}
             </div>
           ) : (

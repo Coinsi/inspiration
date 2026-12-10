@@ -1501,6 +1501,10 @@
   }
 }
 
+@media (max-width: 360px) {
+  .knowledge-tabs svg { display: none; }
+}
+
 /* A missing preview should leave the skill itself first in the reading order. */
 .knowledge-method-output { display: grid; align-content: center; gap: 8px; padding: 18px; min-height: 95px; text-align: left; background: hsl(var(--surface)); color: hsl(var(--fg)); }
 .knowledge-method-output small { font-size: 12px; color: hsl(var(--muted)); }

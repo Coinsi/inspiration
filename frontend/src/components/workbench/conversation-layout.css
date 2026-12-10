@@ -216,7 +216,7 @@
 .conversation-compose-context { margin: 8px 2px 0; font-size: 12px; color: hsl(var(--muted)); }
 .conversation-model-notice { margin: 8px 2px 0; font-size: 13px; line-height: 1.6; color: hsl(var(--muted)); overflow-wrap: anywhere; }
 .conversation-model-notice[role="alert"] { color: hsl(var(--danger)); }
-.conversation-model-notice :is(button, a) { color: hsl(var(--fg)); text-decoration: underline; text-underline-offset: 3px; padding-block: 3px; }
+.conversation-model-notice :is(button, a) { display: inline-block; max-width: 100%; color: hsl(var(--fg)); text-decoration: underline; text-underline-offset: 3px; padding-block: 3px; }
 .conversation-jump { align-self: center; display: inline-flex; align-items: center; gap: 6px; margin: 4px auto 10px; padding: 7px 12px; border: 1px solid hsl(var(--border)); border-radius: 20px; background: hsl(var(--card)); font-size: 12px; box-shadow: 0 3px 12px #0001; }
 .conversation-connection { align-self: center; margin: 6px 14px; color: hsl(var(--muted)); font-size: 12px; }
 .conversation-connection button { text-decoration: underline; margin-left: 8px; }

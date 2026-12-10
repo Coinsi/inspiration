@@ -110,7 +110,7 @@ export default function ForAgents() {
               ? `/login?next=${encodeURIComponent(methodPicker(method.id, "studio"))}`
               : "/login"
         }
-        accountLabel={me ? uiText("account:enterYourStudio") : uiText("website:registerLogin")}
+        accountLabel={me ? uiText("website:enterYourStudio") : uiText("website:registerLogin")}
         mainId="methods-main"
       />
       <div className="agent-page-bar">{sectionNav}</div>

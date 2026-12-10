@@ -115,6 +115,15 @@ try {
       await visibleActions(page, ".workspace-header");
       assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
 
+      if (width < 768) {
+        for (const [route, selector] of [["skills", ".knowledge-tabs"], ["materials", ".materials-heading"]]) {
+          await page.goto(base + `/projects/${projectId}/${route}`);
+          await selectEnglishWithKeyboard(page, (await visibleActions(page, ".workspace-header")).language);
+          const fits = await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+          assert.ok(fits, `English ${route} controls overflow at ${width}px`);
+        }
+      }
+
       for (const [path, surface] of [
         [`/projects/${projectId}/canvas?canvas=canvas-1`, ".workspace-header"],
         [`/projects/${projectId}/agent-consent?client_id=inspiration-cli`, "main .standalone-header-actions"],
@@ -153,6 +162,14 @@ try {
       await theme.click();
       await selectEnglishWithKeyboard(page, language);
       assert.equal(await page.locator("#login-email").inputValue(), "draft@example.test");
+      if (width < 768) {
+        const [brand, actions, title] = await Promise.all(
+          [".login-brand", ".standalone-header-actions", ".login-story h1"].map(selector => page.locator(selector).boundingBox()),
+        );
+        assert.ok(title.y >= Math.max(brand.y + brand.height, actions.y + actions.height),
+          `English login title overlaps the header at ${width}px`);
+        assert.ok(brand.x + brand.width <= actions.x, `English brand overlaps the login controls at ${width}px`);
+      }
       await page.reload();
       await page.getByRole("button", { name: "Switch to dark theme" }).waitFor();
       assert.equal(await page.locator("html").getAttribute("lang"), "en-US");

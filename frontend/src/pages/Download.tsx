@@ -49,7 +49,7 @@ export default function Download() {
     <main className="download-main portal-width">
       <header className="download-heading">
         <div className="download-intro">
-          <h1>{uiText("website:downloadInspiration")}<span>{uiText("website:desktopVersion")}</span></h1>
+          <h1>{uiText("website:desktopDownloadHeading")}</h1>
           <p>{uiText("website:placeTheCreativeWorkspaceOnYourDesktopLogInWith")}</p>
           <Link className="download-text-link" to={destination}>{uiText("website:openTheWebVersion")}<ArrowRight size={15} /></Link>
         </div>

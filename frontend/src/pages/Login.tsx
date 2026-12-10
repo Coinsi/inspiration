@@ -179,11 +179,7 @@ export default function Login() {
           </span>
         </div>
         <div className="login-story">
-          <h1>
-            {(
-              <>{uiText("account:letTheImagesInTheMind")}<br />{uiText("account:becomeYourOwnCreation")}</>
-            )}
-          </h1>
+          <h1>{uiText("account:creativeTagline")}</h1>
           <p>
             {uiText("account:fromTheFirstIdeaToAStoryOfYourOwn")}
             <br />

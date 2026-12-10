@@ -433,8 +433,7 @@ function TaskPage({ projectId }: { projectId: string }) {
                   </time>
                   {j.result_count > 0 && (
                     <span>
-                      {j.result_count}
-                      {uiText("tasks:results")}
+                      {uiText("tasks:resultCount", { count: j.result_count })}
                     </span>
                   )}
                   <span>#{j.id.slice(0, 8)}</span>

@@ -1621,15 +1621,21 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           {attachmentProblem && <p className="conversation-attachment-notice" role="alert">{attachmentProblem}</p>}
           {mode !== "audio" && attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">{uiText("workbench:theAttachmentIsReadyForSending")}</p>}
           {providers.isError && (
-            <p className="conversation-model-notice" role="alert">{uiText("workbench:currentlyItIsNotPossibleToReadTheModel")}<button type="button" onClick={() => void providers.refetch()}>{uiText("workbench:repopulateTheModelList")}</button>
+            <p className="conversation-model-notice" role="alert">
+              {uiText("workbench:currentlyItIsNotPossibleToReadTheModel")}{" "}
+              <button type="button" onClick={() => void providers.refetch()}>{uiText("workbench:repopulateTheModelList")}</button>
             </p>
           )}
           {providers.isSuccess && !displayedModels.length && (
-            <p className="conversation-model-notice" role="status">{uiText("workbench:noAvailableOptions")}{modeLabels[mode]}{uiText("workbench:model")}<Link to={`${root}/settings?section=channels`}>{uiText("workbench:configurationModel")}</Link>
+            <p className="conversation-model-notice" role="status">
+              {uiText("workbench:noModelAvailable", { mode: modeLabels[mode] })}{" "}
+              <Link to={`${root}/settings?section=channels`}>{uiText("workbench:configurationModel")}</Link>
             </p>
           )}
           {providers.isSuccess && (mode === "text" ? !!provider && !selectedProvider && models.length > 0 : media.needsModelSelection) && (
-            <p className="conversation-model-notice" role="status">{uiText("workbench:lastTimeUsed")}{modeLabels[mode]}{uiText("workbench:theModelIsNoLongerAvailable")}<button type="button" disabled={busy} onClick={() => setModelPickerOpen(true)}>{uiText("workbench:reSelectTheModel")}</button>
+            <p className="conversation-model-notice" role="status">
+              {uiText("workbench:previousModelUnavailable", { mode: modeLabels[mode] })}{" "}
+              <button type="button" disabled={busy} onClick={() => setModelPickerOpen(true)}>{uiText("workbench:reSelectTheModel")}</button>
             </p>
           )}
           {providers.isSuccess && media.retryCapabilities && (
@@ -1649,7 +1655,8 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             )}
           {blocked && (
             <p className="conversation-note">
-              {statuses[latest!.status]}{uiText("workbench:afterCompletingTheCurrentTaskYouCanContinueSendingOr")}</p>
+              {uiText("workbench:taskBlocksSending", { status: statuses[latest!.status] })}
+            </p>
           )}
           </div>
         </div></ComposerPrimitive.Root>

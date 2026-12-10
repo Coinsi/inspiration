@@ -154,6 +154,10 @@ a.portal-skip, .portal-home a.portal-skip { color: hsl(var(--bg)); }
   .portal-section-heading a { flex-shrink: 0; }
 }
 @media (max-width: 380px) {
+  .portal-nav { padding-inline: 12px; column-gap: 6px; }
+  .portal-nav > .portal-brand { font-size: 17px; gap: 6px; }
+  .portal-account > a { padding-inline: 8px; }
+  .portal-account > a svg { display: none; }
   .portal-nav nav a { padding-inline: 4px; gap: 3px; }
   .portal-nav .site-github-link { padding-inline: 4px; }
   .portal-nav .site-github-link > svg:last-child { display: none; }

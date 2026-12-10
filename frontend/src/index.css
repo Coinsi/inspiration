@@ -702,6 +702,7 @@
 }
 .login-story h1 {
   font-family: var(--font-editorial);
+  white-space: pre-line;
   font-size: clamp(32px, 3.2vw, 52px);
   line-height: 1.4;
   letter-spacing: -0.04em;
@@ -946,6 +947,8 @@
   }
   .login-art {
     min-height: clamp(148px, 21dvh, 198px);
+    display: flex;
+    flex-direction: column;
     background-size: 300% auto;
     background-position: 50% 46%;
   }
@@ -959,9 +962,8 @@
     border-radius: 10px;
   }
   .login-story {
-    left: 25px;
-    right: 25px;
-    bottom: 24px;
+    position: static;
+    margin: auto 80px 24px 25px;
   }
   .login-art::after {
     background: linear-gradient(180deg, transparent 70%, hsl(var(--bg) / .2) 80%, hsl(var(--bg)));
@@ -989,6 +991,9 @@
   .login-footer {
     bottom: 25px;
   }
+}
+@media (max-width: 360px) {
+  .login-brand { margin-inline-start: 12px; gap: 6px; }
 }
 .login-video-poster,
 .login-background-video {
