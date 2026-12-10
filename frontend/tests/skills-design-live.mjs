@@ -218,7 +218,7 @@ try {
     .click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "使用模板", exact: true })
+    .getByRole("button", { name: "从模板创建技能", exact: true })
     .click();
   await page
     .getByRole("dialog")

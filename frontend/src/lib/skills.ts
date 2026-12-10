@@ -5,6 +5,8 @@ export type SkillFile = {
 };
 export type SkillUse = { id: string; revision: number; name?: string };
 export type Skill = {
+  method_id?: string;
+  method_example?: { title: string; output: string };
   cover_image?: string;
   id?: string;
   revision?: number;

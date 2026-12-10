@@ -139,6 +139,8 @@ export default function AppShell() {
         ? lang === "zh"
           ? "回收站"
           : "Trash"
+        : destinationPath.startsWith(`/projects/${projectId}/methods/`)
+          ? (lang === "zh" ? "创作方法" : "Creative methods")
         : destination
           ? t(destination.label)
           : "Inspiration";

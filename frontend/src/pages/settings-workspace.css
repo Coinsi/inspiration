@@ -111,6 +111,8 @@
   color: hsl(var(--faint));
   letter-spacing: 0.07em;
 }
+.settings-pane.mcp-pane { display: grid; align-content: start; gap: 20px; }
+.settings-pane.mcp-pane > .studio-link { justify-self: start; }
 .settings-pane h2 {
   font-size: 23px;
   font-weight: 600;

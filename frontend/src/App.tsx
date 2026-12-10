@@ -8,6 +8,9 @@ const Login = lazy(() => import("@/pages/Login"));
 const GoogleAuthComplete = lazy(() => import("@/pages/GoogleAuthComplete"));
 const Projects = lazy(() => import("@/pages/Projects"));
 const Landing = lazy(() => import("@/pages/Landing"));
+const AgentConsent = lazy(() => import("@/pages/AgentConsent"));
+const ForAgents = lazy(() => import("@/pages/ForAgents"));
+const MethodWorkspace = lazy(() => import("@/pages/MethodWorkspace"));
 const Download = lazy(() => import("@/pages/Download"));
 const Billing = lazy(() => import("@/pages/Billing"));
 const ModelAdmin = lazy(() => import("@/pages/ModelAdmin"));
@@ -83,6 +86,7 @@ export default function App() {
     <Suspense fallback={<WorkspaceLoading />}>
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/for-agents/:slug?" element={<ForAgents />} />
         <Route path="/download" element={<Download />} />
         <Route path="/blog" element={<Blog />} />
         <Route path="/blog/:slug" element={<BlogArticle />} />
@@ -104,6 +108,7 @@ export default function App() {
             <Route path="blog/:postId" element={<BlogAdmin />} />
           </Route>
           <Route path="/projects" element={<Projects />} />
+          <Route path="/projects/:projectId/agent-consent" element={<AgentConsent />} />
           <Route path="/billing" element={<Billing />} />
           <Route path="/projects/:projectId" element={<AppShell />}>
             <Route index element={<Navigate to="workbench" replace />} />
@@ -123,6 +128,7 @@ export default function App() {
             <Route path="storyboard" element={<Storyboard />} />
             <Route path="script-overview" element={<ScriptOverview />} />
             <Route path="prompts" element={<Prompts />} />
+            <Route path="methods/:slug" element={<MethodWorkspace />} />
             <Route path="skills" element={<Skills />} />
             <Route path="director" element={<Director />} />
             <Route path="evidence" element={<Evidence />} />

@@ -590,7 +590,7 @@ export function AgentWorkspace({
                         {run.turns} / {run.max_turns} 轮
                       </span>
                       <span>
-                        {run.engine === "mock"
+                        {run.engine === "external" ? "外部助手" : run.engine === "mock"
                           ? "离线机制测试"
                           : "项目文本模型"}
                       </span>

@@ -234,6 +234,7 @@ def advance(run_id):
                         "name": s["name"],
                         "description": s["description"],
                         "revision": s["revision"],
+                        **({"instructions": s["instructions"]} if s.get("method_id") else {}),
                     }
                     for s in (r.skill_snapshot or [])
                 ],
