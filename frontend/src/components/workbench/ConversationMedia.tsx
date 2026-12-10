@@ -17,7 +17,7 @@ import {
   RotateCcw,
   Scissors,
 } from "lucide-react";
-import { api, blobUrl, type ProviderConfig } from "@/lib/api";
+import { blobUrl, type ProviderConfig } from "@/lib/api";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaVideo } from "@/components/MediaVideo";
@@ -25,7 +25,7 @@ import { Lightbox } from "@/components/ImageViewer";
 import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
 import { ComposerParameters } from "./ComposerParameters";
-import { composerParameters, type MediaCapabilities } from "./mediaParameters";
+import { composerParameters, mediaCapabilitiesQuery } from "./mediaParameters";
 import { referenceInput } from "./referenceInput";
 import {
   ComposerReferences,
@@ -86,11 +86,7 @@ export function useConversationMedia(
   const provider = selected?.provider_name ?? "";
   const needsModelSelection = !!savedChoice && !selected && models.length > 0;
   const caps = useQuery({
-    queryKey: ["capabilities", projectId, provider],
-    queryFn: () =>
-      api.get<MediaCapabilities>(
-        `/projects/${projectId}/providers/${provider}/capabilities`,
-      ),
+    ...mediaCapabilitiesQuery(projectId, provider),
     enabled: mode !== "text" && !!provider,
   });
   const paramKey = `${mode}:${provider}`;

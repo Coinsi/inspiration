@@ -47,6 +47,7 @@ class NativeMedia(GenerationProvider):
             modalities={self.modality},
             features=features,
             max_reference_images=refs,
+            standalone_last_frame="last_frame" in features and self.supports_single_last_frame,
             reference_transports={"image": ["data_url"]} if refs else {},
             max_video_seconds=self.config.get("max_video_seconds", 12)
             if self.modality == "video"

@@ -19,7 +19,10 @@ class Capabilities(BaseModel):
     modalities: set[Literal["image", "video"]] = Field(default_factory=set)
     features: set[str] = Field(default_factory=set)  # img2img/inpaint/controlnet/reference/lora
     max_reference_images: int = 0
+    # General visual guidance, excluding images used as first or last frames.
+    max_reference_only_images: int | None = None
     max_reference_videos: int = 0
+    supports_frame_pair: bool | None = None
     exclusive_frame_references: bool = False
     standalone_last_frame: bool = False
     aspect_ratio_from_image: bool = False

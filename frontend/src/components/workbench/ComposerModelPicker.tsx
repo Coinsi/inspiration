@@ -1,4 +1,5 @@
 import { SearchField } from "@/components/ui/search-field";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { verificationLabel } from "@/lib/model-config-scope";
 import {
   useEffect,
@@ -13,22 +14,12 @@ import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName, modelFamily as family, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
-function badges(model: ProviderConfig) {
-  const schema = (model.config.param_schema ||
-    model.capabilities?.param_schema ||
-    {}) as Record<string, { enum?: unknown[] }>;
-  const tags: string[] = [];
-  if (schema.resolution?.enum?.length)
-    tags.push(schema.resolution.enum.join(" / "));
-  if (schema.size?.enum?.length)
-    tags.push(schema.size.enum.slice(0, 3).join(" / "));
-  if (schema.duration?.enum?.length)
-    tags.push(`最长 ${Math.max(...schema.duration.enum.map(Number))} 秒`);
-  if (Number(model.capabilities?.max_reference_images) > 0)
-    tags.push("支持参考图");
-  return tags.slice(0, 3);
-}
+import { ComposerModelHint, ComposerModelOptionDetails } from "./ComposerModelInfo";
+import type { CreationMode } from "./ConversationMedia";
+
 export function ComposerModelPicker({
+  projectId,
+  mode,
   models,
   value,
   followsDefault,
@@ -42,6 +33,8 @@ export function ComposerModelPicker({
   error,
   retry,
 }: {
+  projectId: string;
+  mode: CreationMode;
   models: ProviderConfig[];
   value: string;
   followsDefault: boolean;
@@ -161,7 +154,9 @@ export function ComposerModelPicker({
     };
   }, [open, onOpenChange]);
   return (
+    <Tooltip.Provider delayDuration={250} skipDelayDuration={150}>
     <div className="composer-model-picker" ref={root}>
+      <ComposerModelHint projectId={projectId} model={selected} mode={mode} current hidden={open || loading}>
       <button
         ref={trigger}
         className="composer-control composer-model-trigger"
@@ -170,13 +165,13 @@ export function ComposerModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title={triggerLabel || "选择模型"}
         disabled={disabled}
         onClick={() => onOpenChange(!open)}
       >
         <span>{visibleLabel}</span>
         <ChevronDown size={14} className={open ? "is-open" : ""} aria-hidden="true" />
       </button>
+      </ComposerModelHint>
       {open &&
         createPortal(
           <div
@@ -329,8 +324,9 @@ export function ComposerModelPicker({
                   aria-label={query ? "模型搜索结果" : `${active}模型`}
                 >
                   {options.map((model) => (
+                    <ComposerModelHint key={model.provider_name} projectId={projectId} model={model} side="right"
+                      mode={mode} current={model.provider_name === value}>
                       <button
-                        key={model.provider_name}
                         type="button"
                         role="option"
                         aria-selected={model.provider_name === value}
@@ -347,20 +343,11 @@ export function ComposerModelPicker({
                           <strong>
                             {modelDisplayName(model)}
                           </strong>
-                          <small>
-                            {!model.enabled
-                              ? "连接不可用"
-                              : model.provider_name === "mock"
-                                ? "只验证流程，不调用云端模型"
-                                : String(
-                                    model.config.description ||
-                                      (model.kind === "llm"
-                                        ? "文字创作与故事构思"
-                                        : model.config.modality === "video"
-                                          ? "视频生成与镜头创作"
-                                          : "图片生成与视觉创作"),
-                                  )}
-                          </small>
+                          {!model.enabled ? <small>连接不可用</small>
+                            : model.provider_name === "mock" ? <small>只验证流程，不调用云端模型</small>
+                            : !!model.config.description && <small>{String(model.config.description)}</small>}
+                          {model.enabled && <ComposerModelOptionDetails projectId={projectId}
+                            model={model} mode={mode} current={model.provider_name === value} />}
                           <span className="composer-model-origin">
                             {modelSourceLabel(model) || "项目服务"}
                             {model.config.is_default ? (model.config.scope === "platform" ? " · 平台默认" : " · 项目默认") : ""}
@@ -368,13 +355,6 @@ export function ComposerModelPicker({
                               ? ` · ${verificationLabel(model.config.verification as { status: string })}`
                               : ""}
                           </span>
-                          {!!badges(model).length && (
-                            <span className="composer-model-badges">
-                              {badges(model).map((tag) => (
-                                <span key={tag}>{tag}</span>
-                              ))}
-                            </span>
-                          )}
                         </span>
                         {price(model) && (
                           <span
@@ -388,7 +368,8 @@ export function ComposerModelPicker({
                           {model.provider_name === value && <Check size={18} />}
                         </span>
                       </button>
-                    ))}
+                    </ComposerModelHint>
+                  ))}
                 </div>
               </div>
             )}
@@ -422,5 +403,6 @@ export function ComposerModelPicker({
           document.body,
         )}
     </div>
+    </Tooltip.Provider>
   );
 }

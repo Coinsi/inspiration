@@ -341,6 +341,7 @@ def select_default(db, ctx, data):
 
 def all_candidates(db, row):
     from app.modules.generation.channels import video_profile
+    from app.modules.generation.model_capabilities import creator_capabilities
     from app.modules.generation.service import _provider_instance
 
     candidates, rejected = [], []
@@ -351,7 +352,7 @@ def all_candidates(db, row):
         caps = None
         if not reason and row.modality != "text":
             try:
-                caps = _provider_instance(db, row.project_id, p.provider_name).capabilities()
+                caps = creator_capabilities(_provider_instance(db, row.project_id, p.provider_name))
             except CapabilityUnsupported as exc:
                 reason = exc.message
         if reason:
@@ -461,7 +462,10 @@ def plan(db, row, req):
 def aggregate(db, row):
     candidates, _ = all_candidates(db, row)
     caps = Capabilities(
-        modalities={row.modality} if row.modality != "text" else set(), strict_parameters=True
+        modalities={row.modality} if row.modality != "text" else set(),
+        strict_parameters=True,
+        max_reference_only_images=0,
+        supports_frame_pair=False,
     )
     image_ratio_policies: set[bool] = set()
     frame_ratio_policies: set[bool] = set()
@@ -474,16 +478,22 @@ def aggregate(db, row):
             image_ratio_policies.add(c.aspect_ratio_from_image)
             frame_policies.append(c.exclusive_frame_references)
             if c.features.intersection({"first_frame", "last_frame"}):
-                frame_ratio_policies.add(c.aspect_ratio_from_image or c.aspect_ratio_from_first_frame)
+                frame_ratio_policies.add(
+                    c.aspect_ratio_from_image or c.aspect_ratio_from_first_frame
+                )
         if c.reference_unavailable_reason:
             caps.reference_unavailable_reason = c.reference_unavailable_reason
         caps.standalone_last_frame |= c.standalone_last_frame
+        caps.supports_frame_pair = caps.supports_frame_pair or bool(c.supports_frame_pair)
         caps.features |= c.features
         for kind, transports in c.reference_transports.items():
             caps.reference_transports[kind] = sorted(
                 set(caps.reference_transports.get(kind, [])) | set(transports)
             )
         caps.max_reference_images = max(caps.max_reference_images, c.max_reference_images)
+        caps.max_reference_only_images = max(
+            caps.max_reference_only_images, c.max_reference_only_images or 0
+        )
         caps.max_reference_videos = max(caps.max_reference_videos, c.max_reference_videos)
         caps.max_video_seconds = max(caps.max_video_seconds or 0, c.max_video_seconds or 0)
         for key, spec in c.param_schema.items():

@@ -3,7 +3,9 @@ import { referenceItemLimit, type ReferenceRole } from "./referenceInput";
 export type ReferenceCapabilities = {
   features: string[];
   max_reference_images: number;
+  max_reference_only_images?: number | null;
   max_reference_videos?: number;
+  supports_frame_pair?: boolean | null;
   reference_unavailable_reason?: string | null;
   exclusive_frame_references?: boolean;
   standalone_last_frame?: boolean;
@@ -97,18 +99,43 @@ export function referencePickState(selection: ReferenceSelection, candidate: Ref
   return { role, problem: sameKind.length >= kindLimit ? `当前模型最多支持 ${kindLimit} ${unit}，本次已添加 ${sameKind.length} 项，请先移除已选内容。` : "" };
 }
 
+export function referenceCapabilityDetails(mode: string, caps: ReferenceCapabilities) {
+  const limit = referenceItemLimit(mode);
+  const features = caps.features ?? [];
+  const images = Math.min(caps.max_reference_images ?? 0, limit);
+  const videos = features.includes("video_reference") ? Math.min(caps.max_reference_videos ?? 0, limit) : 0;
+  const first = mode === "video" && images > 0 && features.includes("first_frame");
+  const last = mode === "video" && images > 0 && features.includes("last_frame");
+  const pair = first && last && images >= 2 && caps.supports_frame_pair !== false;
+  const ordinary = features.includes("reference") || features.includes("img2img")
+    ? Math.min(images, caps.max_reference_only_images ?? images) : 0;
+  const frames = [];
+  if (first) frames.push(pair || (last && caps.standalone_last_frame) ? "首帧 1 张" : "仅首帧 1 张");
+  if (last && caps.standalone_last_frame) frames.push("单独尾帧 1 张");
+  if (pair) frames.push("首尾帧各 1 张");
+
+  const references = [];
+  if (ordinary) references.push(`参考图最多 ${ordinary} 张`);
+  if (videos) references.push(`参考视频最多 ${videos} 段`);
+  if (ordinary && videos && ordinary + videos > limit) references.push(`合计最多 ${limit} 项`);
+  if (references.length || frames.length) {
+    if (!ordinary && mode === "video") references.push("普通参考图未开放");
+    if (!videos && mode === "video") references.push("视频参考未开放");
+  } else {
+    references.push(caps.reference_unavailable_reason || (caps.max_reference_images == null
+      ? "参考输入未声明" : "当前渠道未开放图片或视频参考"));
+  }
+  const exclusive = frames.length > 0 && (ordinary || videos > 0) && caps.exclusive_frame_references;
+  return {
+    frames: frames.join(" · "), references: references.join(" · "),
+    usage: exclusive ? "关键帧与普通参考素材分开使用" : "",
+  };
+}
+
 export function referenceSelectionHint(selection: ReferenceSelection): string {
   if (selection.mode === "text") return "可添加图片、视频和音频，本次合计最多 8 项。";
   const unavailable = capabilityProblem(selection);
   if (unavailable) return unavailable;
-  const caps = selection.capabilities!;
-  const imageRoles = [
-    ...(caps.features.some(feature => feature === "reference" || feature === "img2img") ? ["参考图"] : []),
-    ...(selection.mode === "video" && caps.features.includes("first_frame") ? ["首帧"] : []),
-    ...(selection.mode === "video" && caps.features.includes("last_frame") ? ["尾帧"] : []),
-  ];
-  const images = caps.max_reference_images > 0 && imageRoles.length ? `图片最多 ${caps.max_reference_images} 张（${imageRoles.join("、")}）` : "不支持图片参考";
-  const videos = caps.features.includes("video_reference") && caps.max_reference_videos ? `视频最多 ${caps.max_reference_videos} 个` : "不支持视频参考";
-  const total = Math.min(referenceItemLimit(selection.mode), caps.max_reference_images + (caps.max_reference_videos ?? 0));
-  return [images, videos, total > 0 && `本次合计最多 ${total} 项`, caps.exclusive_frame_references && "首尾帧与普通参考素材分开使用"].filter(Boolean).join("。") + "。";
+  const { frames, references, usage } = referenceCapabilityDetails(selection.mode, selection.capabilities!);
+  return [frames, references, usage].filter(Boolean).join("。") + "。";
 }

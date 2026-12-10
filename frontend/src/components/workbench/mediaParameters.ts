@@ -1,3 +1,4 @@
+import { api } from "@/lib/api";
 import type { ReferenceCapabilities } from "./referenceProblem";
 
 type RatioPolicy = {
@@ -8,8 +9,18 @@ type MediaReference = { kind?: string; role?: string };
 
 export type MediaCapabilities = ReferenceCapabilities & RatioPolicy & {
   modalities: string[];
+  max_video_seconds?: number | null;
   param_schema: Record<string, { enum?: (string | number)[] }>;
 };
+
+export function mediaCapabilitiesQuery(projectId: string, provider: string) {
+  return {
+    queryKey: ["capabilities", projectId, provider],
+    queryFn: () => api.get<MediaCapabilities>(
+      `/projects/${projectId}/providers/${encodeURIComponent(provider)}/capabilities`,
+    ),
+  };
+}
 
 export function ratioFollowsImage(policy: RatioPolicy | undefined, references: readonly MediaReference[]) {
   return references.some(ref =>
