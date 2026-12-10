@@ -24,7 +24,9 @@ def bind_inputs(db, ctx, conversation, message, data):
         key = (ref.source_type, ref.source_id)
         if key in seen:
             if seen[key] != ref.role:
-                raise Conflict(msg('conversation.theSameMaterialCannotServeAsDifferentReferenceRoles'))
+                raise Conflict(
+                    msg("conversation.theSameMaterialCannotServeAsDifferentReferenceRoles")
+                )
             continue
         seen[key] = ref.role
         references.append(ref)

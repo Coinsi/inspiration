@@ -13,7 +13,9 @@ from app.modules.timeline import editing, service
 def resolve(db, ctx, work_id, selection):
     timeline = service._get_timeline(db, ctx.project.id, selection.timeline_id)
     if work_id and timeline.id not in timeline_ids(db, work_id):
-        raise CapabilityUnsupported(msg('conversation.thisClipBelongsToAnotherWorkPleaseSelectADifferent'))
+        raise CapabilityUnsupported(
+            msg("conversation.thisClipBelongsToAnotherWorkPleaseSelectADifferent")
+        )
     if timeline.revision == selection.revision:
         doc = editing.document(db, ctx.project.id, timeline.id)
     else:
@@ -84,6 +86,8 @@ def resolve(db, ctx, work_id, selection):
                 (entry for entry in matches if entry["id"] == str(selection.clip_id)), None
             )
             if not focus:
-                raise CapabilityUnsupported(msg('conversation.thereAreNoSpecifiedTrackSegmentsDesignatedInThe'))
+                raise CapabilityUnsupported(
+                    msg("conversation.thereAreNoSpecifiedTrackSegmentsDesignatedInThe")
+                )
             result["focus"] = {"track": track, **focus}
     return result

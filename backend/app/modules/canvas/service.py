@@ -54,7 +54,9 @@ def graph_order(document):
             or parent == n["id"]
             or nodes[parent].get("parentId")
         ):
-            raise CapabilityUnsupported(msg('canvas.groupingIsNotSupportedNestedGroupsAreNotCurrently'))
+            raise CapabilityUnsupported(
+                msg("canvas.groupingIsNotSupportedNestedGroupsAreNotCurrently")
+            )
     for e in document["edges"]:
         a, b = e["source"], e["target"]
         key = (a, b, e["targetHandle"])
@@ -88,7 +90,9 @@ def graph_order(document):
             if degree[child] == 0:
                 ready.append(child)
     if len(result) != len(nodes):
-        raise CapabilityUnsupported(msg('canvas.thereAreCircularDependenciesPleaseRemoveTheConnectionsThat'))
+        raise CapabilityUnsupported(
+            msg("canvas.thereAreCircularDependenciesPleaseRemoveTheConnectionsThat")
+        )
     return result
 
 
@@ -101,7 +105,9 @@ def resolve(db, project_id, node, strict=False):
     target_id = d.get("target_id")
     if not target_id:
         if strict:
-            raise CapabilityUnsupported(msg('canvas.nodeValueHasNotYetSelectedAnyCharactersOr', value=d['label']))
+            raise CapabilityUnsupported(
+                msg("canvas.nodeValueHasNotYetSelectedAnyCharactersOr", value=d["label"])
+            )
         return result
     target_type = kind if kind in ("shot", "asset") else d["target_type"]
     target = jobs.validate_target(db, project_id, target_type, uuid.UUID(target_id))
@@ -143,7 +149,9 @@ def validate(db, project_id, document, strict=False):
             if mention["alias"] in aliases or not any(
                 e["source"] == mention["node_id"] and e["target"] == n["id"] for e in data["edges"]
             ):
-                raise CapabilityUnsupported(msg('canvas.theIntelligentCitationMustCorrespondToAUniqueName'))
+                raise CapabilityUnsupported(
+                    msg("canvas.theIntelligentCitationMustCorrespondToAUniqueName")
+                )
             aliases.add(mention["alias"])
         resolve(db, project_id, n, strict)
     return data
@@ -233,7 +241,9 @@ def start_run(db, ctx, canvas_id, data):
         nodes = {n["id"]: n for n in document["nodes"]}
         target = nodes.get(data.target_node_id)
         if not target or target["data"]["kind"] != "generate":
-            raise CapabilityUnsupported(msg('canvas.pleaseSelectTheGenerationNodeInTheCurrentCanvas'))
+            raise CapabilityUnsupported(
+                msg("canvas.pleaseSelectTheGenerationNodeInTheCurrentCanvas")
+            )
         included = {data.target_node_id}
         pending = [data.target_node_id]
         while pending:
@@ -279,7 +289,9 @@ def start_run(db, ctx, canvas_id, data):
                     defaults = _canvas_default_providers(db, ctx)
                 generation["provider"] = defaults.get(generation["request_type"])
                 if not generation["provider"]:
-                    raise CapabilityUnsupported(msg('canvas.selectAModelForTheCanvasNodeOrConfigure'))
+                    raise CapabilityUnsupported(
+                        msg("canvas.selectAModelForTheCanvasNodeOrConfigure")
+                    )
             chosen = [SkillUse(**s) for s in generation.get("skills", [])]
             skill_snapshots[node["id"]] = selected_versions(db, ctx.project.id, chosen)
             compose_documents(skill_snapshots[node["id"]], "")

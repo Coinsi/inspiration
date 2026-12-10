@@ -1,12 +1,10 @@
-from app.core.localization import display
-
 import uuid
-
-from app.core.localization import DEFAULT, LANGUAGES
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.core.localization import DEFAULT, LANGUAGES, display
 
 
 class Strict(BaseModel):

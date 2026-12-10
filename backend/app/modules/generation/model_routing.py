@@ -148,10 +148,14 @@ class RoutedProvider(GenerationProvider):
             str(ch.id) != route["channel_id"]
             or hashlib.sha256(ch.endpoint.encode()).hexdigest() != route["endpoint_hash"]
         ):
-            raise CapabilityUnsupported(msg('generation.channelAddressHasChangedPleaseCheckTheOriginalTask'))
+            raise CapabilityUnsupported(
+                msg("generation.channelAddressHasChangedPleaseCheckTheOriginalTask")
+            )
         config = route["model_profile"]
         if not resume and (p.config.get("revision", 1) != config.get("revision", 1)):
-            raise CapabilityUnsupported(msg('generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit'))
+            raise CapabilityUnsupported(
+                msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
+            )
         return generation_registry.create(
             config["protocol"],
             endpoint=ch.endpoint,
@@ -165,7 +169,9 @@ class RoutedProvider(GenerationProvider):
             None,
         )
         if not route or not resumable_profile(route["model_profile"]):
-            raise Conflict(msg('generation.theOriginalVideoStreamCannotContinueReceivingTheResults'))
+            raise Conflict(
+                msg("generation.theOriginalVideoStreamCannotContinueReceivingTheResults")
+            )
         self.active, self.actual_route = self._instance(route, resume=True), route
 
     def submit(self, req):
@@ -186,7 +192,9 @@ class RoutedProvider(GenerationProvider):
             )
             return JobHandle(external_job_id=resume["external_job_id"])
         if not self.row.enabled:
-            raise CapabilityUnsupported(msg('generation.theCreationModelHasBeenDiscontinuedPleaseSelectA'))
+            raise CapabilityUnsupported(
+                msg("generation.theCreationModelHasBeenDiscontinuedPleaseSelectA")
+            )
         last_error = "没有可继续提交的线路，请检查渠道状态或参数"
         rejections = []
         for route in self.plan["candidates"]:
@@ -200,7 +208,9 @@ class RoutedProvider(GenerationProvider):
             try:
                 handle = self.active.submit(req)
                 if not handle.external_job_id:
-                    raise ProviderError(msg('generation.taskNumberHasNotBeenReturnedFromUpstreamPlease'))
+                    raise ProviderError(
+                        msg("generation.taskNumberHasNotBeenReturnedFromUpstreamPlease")
+                    )
             except SubmissionRejected as exc:
                 self._record("rejected", route, exc.message)
                 last_error = exc.message

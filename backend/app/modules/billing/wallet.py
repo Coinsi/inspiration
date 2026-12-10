@@ -179,7 +179,9 @@ def adjust(
             units,
             reason,
         ):
-            raise Conflict(msg('billing.duplicateRequestsHaveInconsistentContentWithTheOriginalIntegration'))
+            raise Conflict(
+                msg("billing.duplicateRequestsHaveInconsistentContentWithTheOriginalIntegration")
+            )
         return existing
     if operation not in {"grant", "revoke"} or not 0 < units <= MAX_ADJUSTMENT_UNITS:
         raise CapabilityUnsupported(msg('billing.theAdjustmentOfCreditsHasNoEffect'))

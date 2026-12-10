@@ -32,7 +32,9 @@ def wise_client():
 
 def check_capacity(blob):
     if blob.size_bytes > settings.library_processing_max_transfer_bytes:
-        raise ProviderError(msg('library.theMaterialExceedsTheTransmissionLimitForASingleProcessing'))
+        raise ProviderError(
+            msg("library.theMaterialExceedsTheTransmissionLimitForASingleProcessing")
+        )
     folder = Path(settings.library_processing_temp_dir).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(folder).free < blob.size_bytes + settings.library_processing_reserve_bytes:
@@ -119,9 +121,13 @@ def poll_wise(db, run, version, project_id, stopped):
             count = item.get("vector_count", 0) if isinstance(item, dict) else 0
             state = item.get("state") if isinstance(item, dict) else None
             if state not in ("ready", "unavailable") or type(count) is not int or count < 0:
-                raise ProviderError(msg('library.wiseDoesNotReturnTheIndexCompletionCredentialsForThe'))
+                raise ProviderError(
+                    msg("library.wiseDoesNotReturnTheIndexCompletionCredentialsForThe")
+                )
             if state == "ready" and count == 0:
-                raise ProviderError(msg('library.wiseReturnsEmptyIndicesMakingItImpossibleToConfirm'))
+                raise ProviderError(
+                    msg("library.wiseReturnsEmptyIndicesMakingItImpossibleToConfirm")
+                )
             clean[cap] = {"state": state, "vector_count": count}
         run.outputs = {**run.outputs, "capabilities": clean, "revision": remote.get("revision")}
     return remote
@@ -193,7 +199,9 @@ def process(run_id, stopped=lambda: False):
                 "failed",
                 "canceled",
             ):
-                raise ProviderError(msg('library.unknownTaskStatusReturnedByTheMaterialProcessingService'))
+                raise ProviderError(
+                    msg("library.unknownTaskStatusReturnedByTheMaterialProcessingService")
+                )
             run.outputs = {
                 key: value for key, value in run.outputs.items() if key != "dispatch_retry"
             }
@@ -236,7 +244,9 @@ def process(run_id, stopped=lambda: False):
                     else remote_status
                 }
             if remote_status == "failed":
-                raise ProviderError(msg('library.upstreamMaterialProcessingFailedPleaseCheckTheServiceLogAnd'))
+                raise ProviderError(
+                    msg("library.upstreamMaterialProcessingFailedPleaseCheckTheServiceLogAnd")
+                )
             if run.status == "ready" and run.provider == "mediacms" and run.operation == "process":
                 from app.modules.library.processing_mediacms import publish
 

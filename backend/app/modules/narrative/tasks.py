@@ -91,7 +91,9 @@ def run_once():
                 )
             )
             if not user or not user.is_active or not membership or project.deleted_at:
-                raise Forbidden(msg('narrative.accountOrProjectPermissionsHaveChangedPleaseCheckAndTry'))
+                raise Forbidden(
+                    msg("narrative.accountOrProjectPermissionsHaveChangedPleaseCheckAndTry")
+                )
             ctx = ProjectContext(project, membership, user)
             require(ctx.role, "narrative.edit")
             script = service.generate_script_from_chapter(

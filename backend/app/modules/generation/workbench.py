@@ -49,7 +49,9 @@ def prepare(db, ctx, data):
 
         get_work(db, ctx.project.id, data.work_id)
     if data.request_type.value not in ("image", "video"):
-        raise CapabilityUnsupported(msg('generation.theWorkbenchMediaCreationSupportsImagesAndVideos'))
+        raise CapabilityUnsupported(
+            msg("generation.theWorkbenchMediaCreationSupportsImagesAndVideos")
+        )
     provider = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if data.request_type.value not in caps.modalities:
@@ -59,15 +61,21 @@ def prepare(db, ctx, data):
     for ref in data.references:
         key = (ref.source_type, ref.source_id)
         if key in unique:
-            raise CapabilityUnsupported(msg('generation.theSameMaterialCannotBeReferencedRepeatedly'))
+            raise CapabilityUnsupported(
+                msg("generation.theSameMaterialCannotBeReferencedRepeatedly")
+            )
         unique.add(key)
         item = reference_media.resolve(db, ctx.project.id, ref, user_id=ctx.user.id)
         if item["kind"] == "video" and data.request_type.value != "video":
-            raise CapabilityUnsupported(msg('generation.theReferenceVideoCanOnlyBeUsedForVideoGeneration'))
+            raise CapabilityUnsupported(
+                msg("generation.theReferenceVideoCanOnlyBeUsedForVideoGeneration")
+            )
         if ref.role != "reference" and (
             data.request_type.value != "video" or ref.role not in caps.features
         ):
-            raise CapabilityUnsupported(msg('generation.theSelectedModelDoesNotSupportThisInputFor'))
+            raise CapabilityUnsupported(
+                msg("generation.theSelectedModelDoesNotSupportThisInputFor")
+            )
         if ref.role != "reference" and sum(r.role == ref.role for r in data.references) > 1:
             raise CapabilityUnsupported(msg('generation.onlyOneFrameCanBeSelectedForTheFirst'))
         refs.append(

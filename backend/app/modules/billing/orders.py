@@ -128,18 +128,24 @@ def public_checkout_origin(value: str) -> str:
         or parsed.fragment
         or any(c.isspace() or c in "\\%" for c in value)
     ):
-        raise CapabilityUnsupported(msg('billing.thePaymentSiteMustIncludeACompleteHttpsDomainName'))
+        raise CapabilityUnsupported(
+            msg("billing.thePaymentSiteMustIncludeACompleteHttpsDomainName")
+        )
     return value
 
 
 def _fernet() -> Fernet:
     key = settings.credentials_fernet_key
     if not key:
-        raise CapabilityUnsupported(msg('billing.pleaseConfigureTheEncryptedKeyForTheServerCredentials'))
+        raise CapabilityUnsupported(
+            msg("billing.pleaseConfigureTheEncryptedKeyForTheServerCredentials")
+        )
     try:
         return Fernet(key.encode())
     except ValueError as exc:
-        raise CapabilityUnsupported(msg('billing.theServerSCredentialEncryptionKeyIsInvalid')) from exc
+        raise CapabilityUnsupported(
+            msg("billing.theServerSCredentialEncryptionKeyIsInvalid")
+        ) from exc
 
 
 def encrypt_config(values: dict[str, str]) -> bytes:
@@ -211,7 +217,9 @@ def create_order(
             plan_id,
             provider_id,
         ):
-            raise Conflict(msg('billing.duplicateRequestsContainInconsistentContentWithTheOriginalOrder'))
+            raise Conflict(
+                msg("billing.duplicateRequestsContainInconsistentContentWithTheOriginalOrder")
+            )
         db.commit()
         return ensure_checkout(db, existing.id)
 
@@ -320,7 +328,9 @@ def confirm_payment(db: Session, provider_id: uuid.UUID, evidence: PaymentEviden
     try:
         order_id = uuid.UUID(evidence.order_id)
     except (ValueError, TypeError) as exc:
-        raise CapabilityUnsupported(msg('billing.theOrderNumberInThePaymentNotificationIsInvalid')) from exc
+        raise CapabilityUnsupported(
+            msg("billing.theOrderNumberInThePaymentNotificationIsInvalid")
+        ) from exc
     order = find_order(db, order_id, lock=True)
     if order.provider_id != provider_id:
         raise Conflict(msg('billing.thePaymentChannelDoesNotMatchTheOriginalOrder'))

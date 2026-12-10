@@ -185,7 +185,9 @@ def save_input_capabilities(
 ):
     row = owned(db, user.id, service_id, lock=True)
     if row.revision != data.revision:
-        raise Conflict(msg('generation.serviceConfigurationHasChangedPleaseReadTheInformationAgain'))
+        raise Conflict(
+            msg("generation.serviceConfigurationHasChangedPleaseReadTheInformationAgain")
+        )
     spec = row.models.get(model_key)
     if not row.enabled or not spec or not spec.get("enabled", True):
         raise NotFound(msg('generation.theIndividualModelNoLongerExistsOrHasBeen'))
@@ -367,12 +369,18 @@ def resolve(db, name, user_id, snapshot=None):
     if key not in row.models:
         key = next((k for k in row.models if provider_name(row.id, k) == name), None)
     if not row.enabled or key not in row.models or not row.models[key].get("enabled", True):
-        raise CapabilityUnsupported(msg('generation.thisPersonalServiceOrModelHasBeenDeactivatedPlease'))
+        raise CapabilityUnsupported(
+            msg("generation.thisPersonalServiceOrModelHasBeenDeactivatedPlease")
+        )
     if not row.endpoint or not row.credentials_encrypted:
-        raise CapabilityUnsupported(msg('generation.personalModelConnectionIsPendingConfigurationPleaseSaveThe'))
+        raise CapabilityUnsupported(
+            msg("generation.personalModelConnectionIsPendingConfigurationPleaseSaveThe")
+        )
     frozen = (snapshot or {}).get("personal_service")
     if frozen and (frozen.get("id") != str(row.id) or frozen.get("revision") != row.revision):
-        raise Conflict(msg('generation.personalModelConfigurationHasChangedPleaseVerifyTheOriginal'))
+        raise Conflict(
+            msg("generation.personalModelConfigurationHasChangedPleaseVerifyTheOriginal")
+        )
     return row, key
 
 

@@ -78,11 +78,14 @@ def story_queries(ctx, projection):
     chapters = (
         select(
             Chapter.id,
-            func.coalesce(Chapter.title, func.replace(
-                display("activity.chapterNumber", number="{ordinal}"), "{ordinal}", cast(Chapter.ordinal, String)
-            )).label(
-                "title"
-            ),
+            func.coalesce(
+                Chapter.title,
+                func.replace(
+                    display("activity.chapterNumber", number="{ordinal}"),
+                    "{ordinal}",
+                    cast(Chapter.ordinal, String),
+                ),
+            ).label("title"),
             Novel.deleted_at.is_(None).label("available"),
         )
         .join(Novel, Novel.id == Chapter.novel_id)
@@ -163,7 +166,10 @@ def fill_detail(db, ctx, task, result):
             path = f"/narrative?novel={chapter.novel_id}&chapter={chapter.id}"
             label = display('activity.viewOriginalChapter')
         elif row["target_type"] == "scene":
-            path, label = f"/storyboard?scene={task.target_id}", display('activity.viewingSceneStoryboards')
+            path, label = (
+                f"/storyboard?scene={task.target_id}",
+                display("activity.viewingSceneStoryboards"),
+            )
         else:
             path, label = f"/scripts/{task.target_id}", display('activity.viewTheScript')
             if task.operation == "script_decompose":
@@ -220,7 +226,9 @@ def fill_detail(db, ctx, task, result):
         result["actions"].append(
             {
                 "name": "retry",
-                "label": display('activity.pleaseRetryForTheUnfinishedScenes') if unfinished else display('activity.recoveryCompletedResult'),
+                "label": display("activity.pleaseRetryForTheUnfinishedScenes")
+                if unfinished
+                else display("activity.recoveryCompletedResult"),
                 "path": f"{root}/creative-tool-tasks/{task.id}/retry-scenes",
                 "payload": None,
                 "note": "",

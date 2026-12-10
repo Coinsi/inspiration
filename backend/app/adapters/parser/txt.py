@@ -20,7 +20,10 @@ def _decode(raw: bytes) -> str:
             return raw.decode("utf-16")
         except UnicodeDecodeError as exc:
             from app.core.errors import CapabilityUnsupported
-            raise CapabilityUnsupported(msg('adapters.theTextEncodingIsIncompletePleaseReExportTheUtf')) from exc
+
+            raise CapabilityUnsupported(
+                msg("adapters.theTextEncodingIsIncompletePleaseReExportTheUtf")
+            ) from exc
     for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk", "big5"):
         try:
             return raw.decode(enc)

@@ -51,12 +51,18 @@ class TimeMap(Strict):
                 raise ValueError(display('engineering.theTimeMappingMustCoverInSequenceWithEach'))
             seen.add(segment.id)
             if (not rate) != segment.hold:
-                raise ValueError(display('engineering.zeroRateMustExplicitlyStopTheFrameRenderingNon'))
+                raise ValueError(
+                    display("engineering.zeroRateMustExplicitlyStopTheFrameRenderingNon")
+                )
             if segment.join == "continuous" and (prior_source is None or source != prior_source):
-                raise ValueError(display('engineering.theContinuouslyMappedSourceBoundariesAreInconsistent'))
+                raise ValueError(
+                    display("engineering.theContinuouslyMappedSourceBoundariesAreInconsistent")
+                )
             source_end = source + (stop - start) * rate
             if min(source, source_end) < low or max(source, source_end) > high:
-                raise ValueError(display('engineering.theTimeMappingExceedsTheDeclaredSourceDomain'))
+                raise ValueError(
+                    display("engineering.theTimeMappingExceedsTheDeclaredSourceDomain")
+                )
             if not rate and source == high:
                 raise ValueError(display('engineering.aFreezeFrameCannotFallOnTheExcludedEnd'))
             if not rate and self.audio_policy not in {"none", "mute"}:

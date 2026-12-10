@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 from app.core.auth_controls import limit_auth, revocation_key
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.security import create_access_token, decode_access_token
 from app.core.localization import LANGUAGES, msg, preferred_language
+from app.core.security import create_access_token, decode_access_token
 from app.modules.identity import google
 
 router = APIRouter(prefix="/auth/google", tags=["auth"])
@@ -118,11 +118,13 @@ def _desktop_failure(error, request):
     message = google.ERROR_MESSAGES.get(error, google.ERROR_MESSAGES["google_internal_error"])
     return _no_cache(
         HTMLResponse(
-            f'<!doctype html><html lang="{LANGUAGES[locale]["tag"]}" dir="{LANGUAGES[locale]["dir"]}"><meta charset="utf-8">'
+            f'<!doctype html><html lang="{LANGUAGES[locale]["tag"]}" dir="{LANGUAGES[locale]["dir"]}">'
+            '<meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>{escape(msg('auth.googleTitle').render(locale))}</title>"
             f"<body><h1>{escape(msg('auth.googleIncomplete').render(locale))}</h1>"
-            f"<p>{escape(message.render(locale))}</p><p>{escape(msg('auth.returnToApp').render(locale))}</p></body></html>",
+            f"<p>{escape(message.render(locale))}</p>"
+            f"<p>{escape(msg('auth.returnToApp').render(locale))}</p></body></html>",
             status_code=400,
             headers={"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"},
         )

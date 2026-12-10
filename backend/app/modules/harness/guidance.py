@@ -339,7 +339,9 @@ def _validate(db, run, entry, decision):
             raise Conflict(msg('harness.theScopeOfInfluenceCannotExceedTheStepsExplicitly'))
     elif decision.action == "global":
         if decision.operation != "steer" or not decision.evidence:
-            raise Conflict(msg('harness.overallAdjustmentRequiresOriginalEvidenceAndManualConfirmation'))
+            raise Conflict(
+                msg("harness.overallAdjustmentRequiresOriginalEvidenceAndManualConfirmation")
+            )
         ids = list(anchored)
     elif decision.action == "retract":
         evidence_ids = {e.decision_id for e in decision.evidence if e.decision_id}

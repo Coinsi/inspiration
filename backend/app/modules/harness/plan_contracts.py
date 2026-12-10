@@ -57,7 +57,9 @@ def assert_frozen_tool(name, frozen, *, ctx=None, context=None):
         raise Conflict(msg('harness.theToolHasNotYetReadAndFixedTheContract'))
     capability = capabilities.get_capability(name, ctx=ctx, context=context)
     if snapshot(capability) != expected:
-        raise Conflict(msg('harness.theToolVersionOrExecutionContractHasChangedConfirm'), {"tool": name})
+        raise Conflict(
+            msg("harness.theToolVersionOrExecutionContractHasChangedConfirm"), {"tool": name}
+        )
     if not capability.available:
         raise CapabilityUnsupported(capability.unavailable_reason)
     return capability
@@ -109,7 +111,9 @@ def _capability(ctx, context, run, name):
     if capability.effect not in run.policy.get("effects", []) or capability.effect == "adopt":
         raise Forbidden(msg('harness.theProductionPlanIncludesUnauthorizedActions'), {"tool": name})
     if policy.charges_on_invoke and Decimal(str(run.policy.get("budget_points", 0))) <= 0:
-        raise QuotaExceeded(msg('harness.theProductionPlanIncludesBillingOperationsPleaseSetTheExecution'))
+        raise QuotaExceeded(
+            msg("harness.theProductionPlanIncludesBillingOperationsPleaseSetTheExecution")
+        )
     return capability
 
 
@@ -190,7 +194,9 @@ def _preflight(db, ctx, context, name, parsed):
         from app.modules.harness.media_context import describe_media
 
         if parsed.metadata_only and (parsed.frame_times_ms or parsed.include_audio):
-            raise CapabilityUnsupported(msg('harness.onlyMetadataChecksCannotIncludeFrameExtractionOrTrialListening'))
+            raise CapabilityUnsupported(
+                msg("harness.onlyMetadataChecksCannotIncludeFrameExtractionOrTrialListening")
+            )
         return {"reference": describe_media(db, ctx, parsed.reference)["reference"]}
     if name in {"media.job_observe", "job.read"}:
         from app.modules.generation.service import get_job
@@ -242,7 +248,9 @@ def _compose(db, ctx, args):
         elif duration is not None:
             length = info["metadata"].get("duration_ms")
             if length is None or start + duration > length:
-                raise CapabilityUnsupported(msg('harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed'))
+                raise CapabilityUnsupported(
+                    msg("harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed")
+                )
         refs.append(info["reference"])
 
     if recipe.mode == "image":
@@ -311,10 +319,14 @@ def validate_plan(db, ctx, run, plan, parent=None):
             details = _preflight(db, ctx, context, task.tool, parsed)
             if available[task.tool].policy.charges_on_invoke:
                 if "estimated_points" not in details:
-                    raise CapabilityUnsupported(msg('harness.theBillingToolLacksAReadOnlyEstimationPreview'))
+                    raise CapabilityUnsupported(
+                        msg("harness.theBillingToolLacksAReadOnlyEstimationPreview")
+                    )
                 amount = Decimal(str(details["estimated_points"]))
                 if not amount.is_finite() or amount < 0:
-                    raise CapabilityUnsupported(msg('harness.theEstimatedCostReturnedByTheToolIsInvalid'))
+                    raise CapabilityUnsupported(
+                        msg("harness.theEstimatedCostReturnedByTheToolIsInvalid")
+                    )
                 estimated_total += amount
             if task.tool in {"media.generate", "media.estimate"}:
                 for ref in parsed.references:

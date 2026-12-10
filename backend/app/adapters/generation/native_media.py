@@ -59,30 +59,46 @@ class NativeMedia(GenerationProvider):
 
     def validate_request(self, req):
         if req.request_type != self.modality or req.count != 1:
-            raise CapabilityUnsupported(msg('adapters.thisInterfaceGeneratesOneResultPerTimePleaseSetThe'))
+            raise CapabilityUnsupported(
+                msg("adapters.thisInterfaceGeneratesOneResultPerTimePleaseSetThe")
+            )
         if req.mask:
-            raise CapabilityUnsupported(msg('adapters.thisInterfaceDoesNotSupportMasksPleaseUseTheReference'))
+            raise CapabilityUnsupported(
+                msg("adapters.thisInterfaceDoesNotSupportMasksPleaseUseTheReference")
+            )
         if set(req.provider_params) - self.allowed_parameters:
-            raise CapabilityUnsupported(msg('adapters.theSelectedGenerationParametersAreNotSupportedByThe'))
+            raise CapabilityUnsupported(
+                msg("adapters.theSelectedGenerationParametersAreNotSupportedByThe")
+            )
         caps = self.capabilities()
         for key, value in req.provider_params.items():
             if value not in caps.param_schema.get(key, {}).get("enum", []):
-                raise CapabilityUnsupported(msg('adapters.theSelectedParameterValueIsNotSupportedByThe'))
+                raise CapabilityUnsupported(
+                    msg("adapters.theSelectedParameterValueIsNotSupportedByThe")
+                )
         self._validate_references(req.references, caps)
 
     def _validate_references(self, references, caps):
         if any(r.kind != "image" for r in references):
-            raise CapabilityUnsupported(msg('adapters.theCurrentInterfaceOnlyAcceptsImageReferences'))
+            raise CapabilityUnsupported(
+                msg("adapters.theCurrentInterfaceOnlyAcceptsImageReferences")
+            )
         if len(references) > caps.max_reference_images:
-            raise CapabilityUnsupported(msg('adapters.theNumberOfReferenceImagesExceedsTheCurrentModelLimit'))
+            raise CapabilityUnsupported(
+                msg("adapters.theNumberOfReferenceImagesExceedsTheCurrentModelLimit")
+            )
         if self.modality == "video":
             roles = [r.role for r in references]
             if any(r not in ("ref", "reference", "first_frame", "last_frame") for r in roles):
-                raise CapabilityUnsupported(msg('adapters.theCurrentVideoInterfaceOnlySupportsTheFirstFrame'))
+                raise CapabilityUnsupported(
+                    msg("adapters.theCurrentVideoInterfaceOnlySupportsTheFirstFrame")
+                )
             if roles == ["last_frame"] and not self.supports_single_last_frame:
                 raise CapabilityUnsupported(msg('adapters.addAFirstFrameImageBeforeUsingALast'))
             if len(roles) == 2 and sorted(roles) != ["first_frame", "last_frame"]:
-                raise CapabilityUnsupported(msg('adapters.pleaseSpecifyTheFirstFrameAndTheLastFrame'))
+                raise CapabilityUnsupported(
+                    msg("adapters.pleaseSpecifyTheFirstFrameAndTheLastFrame")
+                )
 
     def estimate_cost(self, req):
         self.validate_request(req)
@@ -168,7 +184,9 @@ class NativeMedia(GenerationProvider):
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
                         if len(body) > 2 * 1024 * 1024:
-                            raise ProviderError(msg('adapters.theServiceReturnedDataExceedingTheReceivedLimit'))
+                            raise ProviderError(
+                                msg("adapters.theServiceReturnedDataExceedingTheReceivedLimit")
+                            )
                     import json
 
                     data = json.loads(body)
@@ -179,7 +197,9 @@ class NativeMedia(GenerationProvider):
             raise
         except Exception:
             # Do not expose upstream bodies, request URLs, prompts or credentials.
-            raise ProviderError(msg('adapters.theFormatOfTheServiceConnectionOrResponseIs')) from None
+            raise ProviderError(
+                msg("adapters.theFormatOfTheServiceConnectionOrResponseIs")
+            ) from None
 
     def _image(self, ref):
         from app.adapters.generation.reference_transport import image_data_url
@@ -261,7 +281,9 @@ class ArkVideoProvider(NativeMedia):
                 caps.features.add("video_reference")
                 caps.reference_transports["video"] = ["public_url"]
             else:
-                caps.reference_unavailable_reason = display('generation.pleaseProvideAPubliclyAccessibleHttpsMaterialAddressFor')
+                caps.reference_unavailable_reason = display(
+                    "generation.pleaseProvideAPubliclyAccessibleHttpsMaterialAddressFor"
+                )
         return caps
 
     def validate_request(self, req):
@@ -319,7 +341,9 @@ class ArkVideoProvider(NativeMedia):
                 from app.modules.media.generation_reference import reference_url
 
                 if ref.mime not in ("video/mp4", "video/quicktime"):
-                    raise CapabilityUnsupported(msg('adapters.pleaseSelectAVerifiedMp4OrMovReference'))
+                    raise CapabilityUnsupported(
+                        msg("adapters.pleaseSelectAVerifiedMp4OrMovReference")
+                    )
                 content.append(
                     {
                         "type": "video_url",

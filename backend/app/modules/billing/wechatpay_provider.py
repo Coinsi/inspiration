@@ -30,9 +30,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
-
 from app.core.localization import msg
+
+from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
 
 _ORIGIN = "https://api.mch.weixin.qq.com"
 _SIGNATURE_TYPE = "WECHATPAY2-SHA256-RSA2048"
@@ -57,7 +57,9 @@ def _keys(config: dict[str, str]) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
             raise ValueError
         return private, public
     except (ValueError, TypeError, KeyError, UnsupportedAlgorithm):
-        raise ProviderError(msg('billing.wechatPayRequiresAValidRsa2048MerchantPrivateKey')) from None
+        raise ProviderError(
+            msg("billing.wechatPayRequiresAValidRsa2048MerchantPrivateKey")
+        ) from None
 
 
 def validate_wechatpay_config(config: dict[str, str]) -> None:

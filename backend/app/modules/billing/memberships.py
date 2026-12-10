@@ -35,7 +35,9 @@ def duration_days(duration: int, duration_unit: str) -> int:
         raise CapabilityUnsupported(msg('billing.invalidMembershipValidityFormat'))
     days = duration * multiplier
     if days > MAX_MEMBERSHIP_DAYS:
-        raise CapabilityUnsupported(msg('billing.theValidityPeriodOfAMembershipPeriodCannotExceed3650'))
+        raise CapabilityUnsupported(
+            msg("billing.theValidityPeriodOfAMembershipPeriodCannotExceed3650")
+        )
     return days
 
 
@@ -91,7 +93,9 @@ def fulfill(db: Session, order: BillingOrder, moment: datetime) -> MembershipTer
     try:
         expires_at = starts_at + timedelta(days=order.membership_days)
     except OverflowError:
-        raise Conflict(msg('billing.theCumulativeValidityPeriodOfAMembershipExceedsTheAllowable')) from None
+        raise Conflict(
+            msg("billing.theCumulativeValidityPeriodOfAMembershipExceedsTheAllowable")
+        ) from None
     term = MembershipTerm(
         order_id=order.id,
         user_id=order.user_id,
@@ -269,7 +273,9 @@ def settle(db: Session, job_id: uuid.UUID, used_units: int) -> None:
             not all(completed)
             or sum(allocation.settled_units for _, allocation in rows) != remaining
         ):
-            raise Conflict(msg('billing.membershipReservationsHaveBeenSettledAccordingToDifferentQuotas'))
+            raise Conflict(
+                msg("billing.membershipReservationsHaveBeenSettledAccordingToDifferentQuotas")
+            )
         return
     # Check every source before mutating any one of them. Refunds cannot freeze
     # a reserved term; expiry, however, is allowed while a task is in flight.

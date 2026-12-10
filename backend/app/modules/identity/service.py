@@ -26,7 +26,11 @@ def register_user(db: Session, data: schemas.RegisterIn) -> User:
         )
     )
     if exists:
-        raise Conflict(msg('identity.emailOrUsernameIsAlreadyInUse') if data.username else msg('identity.emailHasBeenUsed'))
+        raise Conflict(
+            msg("identity.emailOrUsernameIsAlreadyInUse")
+            if data.username
+            else msg("identity.emailHasBeenUsed")
+        )
     user = User(
         username=username,
         email=email,
@@ -38,7 +42,11 @@ def register_user(db: Session, data: schemas.RegisterIn) -> User:
             db.add(user)
             db.flush()
     except IntegrityError as exc:
-        raise Conflict(msg('identity.emailOrUsernameIsAlreadyInUse') if data.username else msg('identity.emailHasBeenUsed')) from exc
+        raise Conflict(
+            msg("identity.emailOrUsernameIsAlreadyInUse")
+            if data.username
+            else msg("identity.emailHasBeenUsed")
+        ) from exc
     from app.modules.billing.wallet import grant_welcome
 
     grant_welcome(db, user.id)
@@ -72,7 +80,11 @@ def authenticate(db: Session, data: schemas.LoginIn) -> User:
         or not user.password_hash
         or not verify_password(data.password, user.password_hash)
     ):
-        raise Unauthorized(msg('identity.incorrectEmailOrPassword') if data.email is not None else msg('identity.incorrectUsernameOrPassword'))
+        raise Unauthorized(
+            msg("identity.incorrectEmailOrPassword")
+            if data.email is not None
+            else msg("identity.incorrectUsernameOrPassword")
+        )
     return user
 
 

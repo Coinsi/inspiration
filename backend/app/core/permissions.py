@@ -2,9 +2,8 @@
 
 写操作按 (action -> 允许角色集合) 校验;读操作默认对项目任意成员开放。
 """
-from app.core.localization import msg
-
 from app.core.errors import Forbidden
+from app.core.localization import msg
 from app.models.enums import Role
 
 # 写/敏感动作 → 允许的角色
@@ -41,4 +40,7 @@ def can(role: Role, action: str) -> bool:
 
 def require(role: Role, action: str) -> None:
     if not can(role, action):
-        raise Forbidden(msg('core.theCharacterValueDoesNotHaveTheAuthorityTo', value=role.value, action=action), {"action": action, "role": role.value})
+        raise Forbidden(
+            msg("core.theCharacterValueDoesNotHaveTheAuthorityTo", value=role.value, action=action),
+            {"action": action, "role": role.value},
+        )

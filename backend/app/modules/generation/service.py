@@ -282,12 +282,16 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
 
         r = resolved(db, pc)
         if missing_connection_settings(r):
-            raise CapabilityUnsupported(msg('generation.modelConnectionLacksAnAddressOrKeyPleaseReconnect'))
+            raise CapabilityUnsupported(
+                msg("generation.modelConnectionLacksAnAddressOrKeyPleaseReconnect")
+            )
         if not r.enabled or pc.kind != "generation":
             raise CapabilityUnsupported(msg('generation.thisServiceProviderHasBeenDeactivated'))
         config = (snapshot or {}).get("model_profile") or r.config
         if config.get("channel_id") != pc.config.get("channel_id"):
-            raise CapabilityUnsupported(msg('generation.theModelChannelHasChangedPleaseSubmitYourCreation'))
+            raise CapabilityUnsupported(
+                msg("generation.theModelChannelHasChangedPleaseSubmitYourCreation")
+            )
         adapter_name = config.get("protocol", name)
         kwargs = {
             "endpoint": r.endpoint,
@@ -334,7 +338,9 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
                 provider.estimate_cost = configured_estimate
         return provider
     except KeyError as exc:
-        raise CapabilityUnsupported(msg('generation.theGeneratedSupplierHasNotYetBeenConnected')) from exc
+        raise CapabilityUnsupported(
+            msg("generation.theGeneratedSupplierHasNotYetBeenConnected")
+        ) from exc
 
 
 def _final_prompt(
@@ -453,14 +459,18 @@ def _validated_input(
         for name, value in data.provider_params.items():
             allowed = caps.param_schema.get(name, {}).get("enum", [])
             if value not in allowed:
-                raise CapabilityUnsupported(msg('generation.theModelDoesNotDeclareSupportForThisParameterOr', name=name))
+                raise CapabilityUnsupported(
+                    msg("generation.theModelDoesNotDeclareSupportForThisParameterOr", name=name)
+                )
     if data.request_type.value == "video":
         for name in ("duration", "aspect_ratio", "resolution"):
             if name not in data.provider_params:
                 continue
             allowed = caps.param_schema.get(name, {}).get("enum", [])
             if data.provider_params[name] not in allowed:
-                raise CapabilityUnsupported(msg('generation.theSupplierDoesNotSupportThisParameterName', name=name))
+                raise CapabilityUnsupported(
+                    msg("generation.theSupplierDoesNotSupportThisParameterName", name=name)
+                )
     return data
 
 
@@ -477,7 +487,9 @@ def _explicit_references(db, project_id, data, caps):
             continue
         # Explicit source images travel as ordinary references, not as masks or frames.
         if feature not in caps.features and not (role == "ref" and "reference" in caps.features):
-            raise CapabilityUnsupported(msg('generation.supplierDoesNotIndicateSupportForFeature', feature=feature))
+            raise CapabilityUnsupported(
+                msg("generation.supplierDoesNotIndicateSupportForFeature", feature=feature)
+            )
         if role != "ref" and data.request_type.value != "video":
             raise CapabilityUnsupported(msg('generation.theFirstAndLastFramesAreOnlyUsedForVideo'))
         g = source(db, project_id, gen_id, True)
@@ -528,7 +540,9 @@ def _production_inputs(db, project_id, target_type, target_id, data):
     if not data.has_source_scope:
         return inputs, prompt, None
     if target_type != "asset":
-        raise CapabilityUnsupported(msg('generation.specifyingTheSourceRangeIsRequiredWhenGeneratingMaterials'))
+        raise CapabilityUnsupported(
+            msg("generation.specifyingTheSourceRangeIsRequiredWhenGeneratingMaterials")
+        )
     from app.models.asset import Asset
     from app.modules.generation.prompt_context import scoped_asset
 
@@ -648,10 +662,16 @@ def submit(
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if mask and ("inpaint" not in caps.features or not gen_in.source_generation_id):
-        raise CapabilityUnsupported(msg('generation.theSupplierDidNotIndicateSupportForPartialRedrawing'))
+        raise CapabilityUnsupported(
+            msg("generation.theSupplierDidNotIndicateSupportForPartialRedrawing")
+        )
     if gen_in.request_type.value not in caps.modalities:
         raise CapabilityUnsupported(
-            msg('generation.supplierProviderDoesNotSupportValue', provider=gen_in.provider, value=gen_in.request_type.value),
+            msg(
+                "generation.supplierProviderDoesNotSupportValue",
+                provider=gen_in.provider,
+                value=gen_in.request_type.value,
+            ),
             {"modalities": list(caps.modalities)},
         )
     inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)

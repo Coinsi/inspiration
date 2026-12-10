@@ -290,7 +290,9 @@ def invoke_external(db, ctx, data):
         return {"kind": "result", "result": result}
     require(ctx.role, "agent.run")
     if not data.request_key:
-        raise CapabilityUnsupported(msg('agent.theModificationProposalMustIncludeAUuidRequestNumber'))
+        raise CapabilityUnsupported(
+            msg("agent.theModificationProposalMustIncludeAUuidRequestNumber")
+        )
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     old = db.scalar(
         select(AgentRun).where(

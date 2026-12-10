@@ -53,29 +53,32 @@ PROTOCOLS = {
         for adapter in MEDIA_ADAPTERS
     },
     "litellm": {
-        "name": label_ref('generation.litellmMultiSupplierSdk'),
+        "name": label_ref("generation.litellmMultiSupplierSdk"),
         "types": ["image", "video"],
         "sdk_providers": SDK_PROVIDERS,
     },
-    "gpt_image": {"name": label_ref('generation.openaiImagesCompatible'), "types": ["image"]},
-    "openai_video": {"name": label_ref('generation.openaiVideosCompatible'), "types": ["video"]},
-    "video_v1": {"name": label_ref('generation.videoV1JsonTextReferenceImages'), "types": ["video"]},
-    "ark_image": {"name": label_ref('generation.volcanicArkImage'), "types": ["image"]},
-    "ark_video": {"name": label_ref('generation.volcanicArkVideo'), "types": ["video"]},
-    "minimax_video": {"name": label_ref('generation.minimaxSeaflowerVideo'), "types": ["video"]},
+    "gpt_image": {"name": label_ref("generation.openaiImagesCompatible"), "types": ["image"]},
+    "openai_video": {"name": label_ref("generation.openaiVideosCompatible"), "types": ["video"]},
+    "video_v1": {
+        "name": label_ref("generation.videoV1JsonTextReferenceImages"),
+        "types": ["video"],
+    },
+    "ark_image": {"name": label_ref("generation.volcanicArkImage"), "types": ["image"]},
+    "ark_video": {"name": label_ref("generation.volcanicArkVideo"), "types": ["video"]},
+    "minimax_video": {"name": label_ref("generation.minimaxSeaflowerVideo"), "types": ["video"]},
     minimax_models.H3_PROTOCOL: {
-        "name": label_ref('generation.minimaxH3Video'),
+        "name": label_ref("generation.minimaxH3Video"),
         "types": ["video"],
         "parameter_keys": ["duration", "resolution", "aspect_ratio"],
         "max_refs": 2,
     },
     "cloud_llm": {
-        "name": label_ref('generation.textModelLitellmCompatibleWithOpenai'),
+        "name": label_ref("generation.textModelLitellmCompatibleWithOpenai"),
         "types": ["text"],
         "sdk_providers": SDK_PROVIDERS,
     },
-    "jimeng": {"name": label_ref('generation.oldCustomSubmitStatus'), "types": ["image", "video"]},
-    "mock": {"name": label_ref('generation.offlineTesting'), "types": ["image", "video"]},
+    "jimeng": {"name": label_ref("generation.oldCustomSubmitStatus"), "types": ["image", "video"]},
+    "mock": {"name": label_ref("generation.offlineTesting"), "types": ["image", "video"]},
 }
 
 
@@ -121,7 +124,9 @@ class ChannelIn(BaseModel):
                     display('generation.happywanRequiresADedicatedDomainNameForTheBailian')
                 )
         if self.token and self.clear_token:
-            raise ValueError(display('generation.theReplacementAndKeyRemovalCannotBePerformedSimultaneously'))
+            raise ValueError(
+                display("generation.theReplacementAndKeyRemovalCannotBePerformedSimultaneously")
+            )
         return self
 
 
@@ -166,14 +171,20 @@ class ModelIn(BaseModel):
             raise ValueError(display('generation.doNotAccessThisProtocol'))
         if self.protocol in ("litellm", "cloud_llm"):
             if self.sdk_provider not in SDK_PROVIDERS[self.modality]:
-                raise ValueError(display('generation.theSelectedSupplierDoesNotSupportTheIntegrationWith'))
+                raise ValueError(
+                    display("generation.theSelectedSupplierDoesNotSupportTheIntegrationWith")
+                )
         elif self.sdk_provider != "openai":
             raise ValueError(display('generation.onlyTheSdkIntegrationMethodAllowsForSettingThe'))
         if self.protocol == "litellm":
             if self.modality == "video" and self.max_reference_images > 1:
-                raise ValueError(display('generation.theCurrentSdkVideoIntegrationSupportsAMaximumOf'))
+                raise ValueError(
+                    display("generation.theCurrentSdkVideoIntegrationSupportsAMaximumOf")
+                )
             if self.mask_editing and self.sdk_provider != "openai":
-                raise ValueError(display('generation.onlyOpenaiSdkImageMaskEditingIsCurrentlyAvailable'))
+                raise ValueError(
+                    display("generation.onlyOpenaiSdkImageMaskEditingIsCurrentlyAvailable")
+                )
 
         if self.input_capabilities is not None and self.modality != "text":
             raise ValueError(display('generation.inputUnderstandingAbilityIsOnlyUsedForTextModels'))
@@ -181,7 +192,9 @@ class ModelIn(BaseModel):
             self.protocol, self.model, self.modality
         )
         if self.max_reference_videos > videos:
-            raise ValueError(display('generation.thisInterfaceSupportsUpToVideosReferenceVideos', videos=videos))
+            raise ValueError(
+                display("generation.thisInterfaceSupportsUpToVideosReferenceVideos", videos=videos)
+            )
         if self.price.mode == "per_second" and self.modality != "video":
             raise ValueError(display('generation.pricingPerSecondIsUsedOnlyForVideos'))
         if self.modality == "text" and self.price.mode != "unconfigured":
@@ -197,7 +210,9 @@ class ModelIn(BaseModel):
         ):
             raise ValueError(display('generation.maskEditingNeedsToSupportTheImagesProtocolFor'))
         if self.protocol == "openai_video" and self.max_reference_images > 1:
-            raise ValueError(display('generation.theVideosProtocolOnlyAcceptsOneStartingReferenceDrawing'))
+            raise ValueError(
+                display("generation.theVideosProtocolOnlyAcceptsOneStartingReferenceDrawing")
+            )
         if self.protocol == "video_v1" and self.max_reference_images > 14:
             raise ValueError(display('generation.theMaximumNumberOfReferenceImagesForVideoV'))
         if self.protocol == "video_v1" and not self.parameters.get("duration"):
@@ -230,7 +245,11 @@ class ModelIn(BaseModel):
             )
             limit = 120 if extended_durations else 30
             if not values or len(values) > limit or any(len(str(v)) > 80 for v in values):
-                raise ValueError(display('generation.theParameterValue1MustBeReplacedWith1', value1=key, limit=limit))
+                raise ValueError(
+                    display(
+                        "generation.theParameterValue1MustBeReplacedWith1", value1=key, limit=limit
+                    )
+                )
             if key == "duration" and any(
                 not str(v).isdigit() or not 0 < int(v) <= self.max_video_seconds for v in values
             ):
@@ -357,7 +376,9 @@ def require_matching_credential_origin(ch, data):
     if ch and ch.credentials_encrypted and not data.token and not data.clear_token:
         old, new = urlsplit(ch.endpoint), urlsplit(data.endpoint)
         if (old.scheme, old.netloc.lower()) != (new.scheme, new.netloc.lower()):
-            raise CapabilityUnsupported(msg('generation.afterSwitchingTheDomainNameOrProtocolOfThe'))
+            raise CapabilityUnsupported(
+                msg("generation.afterSwitchingTheDomainNameOrProtocolOfThe")
+            )
 
 
 def save_channel(db, ctx, data, channel_id=None):
@@ -373,7 +394,9 @@ def save_channel(db, ctx, data, channel_id=None):
             existing = db.get(ModelChannel, data.request_id)
             if existing:
                 if existing.project_id != ctx.project.id:
-                    raise Conflict(msg('generation.createdIdentifierHasBeenUsedPleaseCreateItAgain'))
+                    raise Conflict(
+                        msg("generation.createdIdentifierHasBeenUsedPleaseCreateItAgain")
+                    )
                 return existing
         row = ModelChannel(id=data.request_id or uuid.uuid4(), project_id=ctx.project.id)
         db.add(row)
@@ -417,8 +440,18 @@ def validate_model_output(data, template_id):
         data.model, template_id=template_id, protocol=data.protocol
     )
     if expected and data.enabled and data.modality != expected:
-        purpose = {"text": display('generation.textAndUnderstanding'), "image": display('generation.imageGeneration'), "video": display('generation.videoGeneration')}[expected]
-        raise CapabilityUnsupported(msg('generation.modelBelongsToThePurposePleaseCorrectThePurpose', model=data.model, purpose=purpose))
+        purpose = {
+            "text": display("generation.textAndUnderstanding"),
+            "image": display("generation.imageGeneration"),
+            "video": display("generation.videoGeneration"),
+        }[expected]
+        raise CapabilityUnsupported(
+            msg(
+                "generation.modelBelongsToThePurposePleaseCorrectThePurpose",
+                model=data.model,
+                purpose=purpose,
+            )
+        )
 
 
 def apply_model_facts(channel, data, *, creating):
@@ -461,26 +494,40 @@ def apply_model_facts(channel, data, *, creating):
         durations = facts["parameters"]["duration"]
         if not min(durations) <= data.max_video_seconds <= max(durations):
             raise CapabilityUnsupported(
-                msg('generation.theMaximumDurationForThisModelMustBeBetweenValue', value=min(durations), value2=max(durations))
+                msg(
+                    "generation.theMaximumDurationForThisModelMustBeBetweenValue",
+                    value=min(durations),
+                    value2=max(durations),
+                )
             )
         for key, values in data.parameters.items():
             if any(v not in facts["parameters"].get(key, []) for v in values):
-                raise CapabilityUnsupported(msg('generation.thisModelDoesNotSupportTheSelectedValueOption', value=key))
+                raise CapabilityUnsupported(
+                    msg("generation.thisModelDoesNotSupportTheSelectedValueOption", value=key)
+                )
     if (
         facts.get("outputs_source") in ("directory", "documentation")
         and data.modality not in facts["outputs"]
     ):
-        raise CapabilityUnsupported(msg('generation.thisModelSInformationDoesNotIncludeTheSelectedChannels'))
+        raise CapabilityUnsupported(
+            msg("generation.thisModelSInformationDoesNotIncludeTheSelectedChannels")
+        )
     if (
         data.max_reference_images > facts["limit_images"]
         or data.max_reference_videos > facts["limit_videos"]
     ):
-        raise CapabilityUnsupported(msg('generation.theNumberOfSelectedReferenceMaterialsExceedsTheMaximum'))
+        raise CapabilityUnsupported(
+            msg("generation.theNumberOfSelectedReferenceMaterialsExceedsTheMaximum")
+        )
     if data.input_capabilities and facts.get("inputs_source") in ("directory", "documentation"):
         if data.input_capabilities.max_images > facts["limit_images"]:
-            raise CapabilityUnsupported(msg('generation.theNumberOfImageUnderstandingTasksExceedsTheMaximum'))
+            raise CapabilityUnsupported(
+                msg("generation.theNumberOfImageUnderstandingTasksExceedsTheMaximum")
+            )
         if set(data.input_capabilities.modalities) - set(facts["inputs"]):
-            raise CapabilityUnsupported(msg('generation.thisModelSInformationDoesNotIncludeTheSelected'))
+            raise CapabilityUnsupported(
+                msg("generation.thisModelSInformationDoesNotIncludeTheSelected")
+            )
     return data
 
 
@@ -500,7 +547,9 @@ def save_model(db, ctx, channel_id, data, model_id=None):
             old = db.get(ProviderConfig, data.request_id)
             if old:
                 if old.project_id != ctx.project.id or old.config.get("channel_id") != str(ch.id):
-                    raise Conflict(msg('generation.createdIdentifierHasBeenUsedPleaseCreateItAgain'))
+                    raise Conflict(
+                        msg("generation.createdIdentifierHasBeenUsedPleaseCreateItAgain")
+                    )
                 return old
         row = ProviderConfig(
             id=data.request_id or uuid.uuid4(),
@@ -530,7 +579,9 @@ def save_model(db, ctx, channel_id, data, model_id=None):
         db.add(row)
     if data.is_default:
         if not data.enabled or not ch.enabled:
-            raise CapabilityUnsupported(msg('generation.theDefaultModelAndItsChannelsMustBeEnabled'))
+            raise CapabilityUnsupported(
+                msg("generation.theDefaultModelAndItsChannelsMustBeEnabled")
+            )
         for other in db.scalars(
             select(ProviderConfig).where(ProviderConfig.project_id == ctx.project.id)
         ):
@@ -736,7 +787,9 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
             raise CapabilityUnsupported(msg('generation.pleaseSelectTheEnabledTextModel'))
         candidates, _ = catalog.all_candidates(db, model)
         if not candidates:
-            raise CapabilityUnsupported(msg('generation.theSelectedTextModelDoesNotHaveAnyAvailable'))
+            raise CapabilityUnsupported(
+                msg("generation.theSelectedTextModelDoesNotHaveAnyAvailable")
+            )
         row = db.get(ProviderConfig, uuid.UUID(catalog.ordered(candidates)[0]["profile_id"]))
     else:
         row = db.scalar(
@@ -770,10 +823,14 @@ def llm_config(db, project_id):
     if logical:
         model = logical[0]
         if not model.enabled:
-            raise CapabilityUnsupported(msg('generation.theDefaultTextModelHasBeenDisabledPleaseAdjustIt'))
+            raise CapabilityUnsupported(
+                msg("generation.theDefaultTextModelHasBeenDisabledPleaseAdjustIt")
+            )
         candidates, _ = catalog.all_candidates(db, model)
         if not candidates:
-            raise CapabilityUnsupported(msg('generation.theDefaultTextModelDoesNotHaveAnyAvailable'))
+            raise CapabilityUnsupported(
+                msg("generation.theDefaultTextModelDoesNotHaveAnyAvailable")
+            )
         selected = catalog.ordered(candidates)[0]
         row = db.get(ProviderConfig, uuid.UUID(selected["profile_id"]))
         return resolved(db, row)
@@ -792,10 +849,14 @@ def llm_config(db, project_id):
         r = resolved(db, row)
         if r.enabled:
             if missing_connection_settings(r):
-                raise CapabilityUnsupported(msg('generation.theChannelForTheDefaultTextModelIsMissing'))
+                raise CapabilityUnsupported(
+                    msg("generation.theChannelForTheDefaultTextModelIsMissing")
+                )
             return r
     if any(row.config.get("channel_id") for row in rows):
-        raise CapabilityUnsupported(msg('generation.theProjectTextModelOrChannelHasBeenDisabledPlease'))
+        raise CapabilityUnsupported(
+            msg("generation.theProjectTextModelOrChannelHasBeenDisabledPlease")
+        )
     return llm_config(db, None) if project_id is not None else None
 
 
@@ -913,13 +974,18 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
             ) as response:
                 if response.status_code != 200:
                     raise ProviderError(
-                        msg('generation.modelDirectoryReadingFailedHttpStatusCodeCheckTheAddress', status_code=response.status_code)
+                        msg(
+                            "generation.modelDirectoryReadingFailedHttpStatusCodeCheckTheAddress",
+                            status_code=response.status_code,
+                        )
                     )
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
                     if len(data) > 2 * 1024 * 1024:
-                        raise ProviderError(msg('generation.modelDirectoryIsTooLargePleaseAddModelsManually'))
+                        raise ProviderError(
+                            msg("generation.modelDirectoryIsTooLargePleaseAddModelsManually")
+                        )
         import json
 
         payload = json.loads(data)
@@ -974,12 +1040,16 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
             "documentation_url": documentation_url,
             "truncated": len(ids) > 1000
             or bool(payload.get("nextPageToken") or payload.get("has_more")),
-            "message": display('generation.directoryConnectionSuccessfulGenerationCapabilitiesStillNeedToBe'),
+            "message": display(
+                "generation.directoryConnectionSuccessfulGenerationCapabilitiesStillNeedToBe"
+            ),
         }
     except ProviderError:
         raise
     except Exception as exc:
-        raise ProviderError(msg('generation.unableToReadTheModelDirectoryPleaseCheckTheAddress')) from exc
+        raise ProviderError(
+            msg("generation.unableToReadTheModelDirectoryPleaseCheckTheAddress")
+        ) from exc
 
 
 def locked_channel_profiles(db, ctx, channel_id, revision):

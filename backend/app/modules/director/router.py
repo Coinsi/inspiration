@@ -179,7 +179,9 @@ def previsualization(
             data = file.file.read(1024 * 1024 + 1)
             size += len(data)
             if len(data) > 1024 * 1024 or size > 32 * 1024 * 1024:
-                raise CapabilityUnsupported(msg('director.thePreviewImageExceedsThe32MbLimitPlease'))
+                raise CapabilityUnsupported(
+                    msg("director.thePreviewImageExceedsThe32MbLimitPlease")
+                )
             try:
                 with Image.open(io.BytesIO(data)) as im:
                     if im.format != "JPEG" or not (
@@ -192,7 +194,9 @@ def previsualization(
                     im.load()
                     im.convert("RGB").save(path / f"{i:04d}.jpg", quality=90)
             except (ValueError, OSError, Image.DecompressionBombError) as exc:
-                raise CapabilityUnsupported(msg('director.thePreviewContainsInvalidOrInconsistentImages')) from exc
+                raise CapabilityUnsupported(
+                    msg("director.thePreviewContainsInvalidOrInconsistentImages")
+                ) from exc
         try:
             media_engine.run(
                 [
@@ -217,7 +221,9 @@ def previsualization(
                 ]
             )
         except ValueError as exc:
-            raise CapabilityUnsupported(msg('director.previewVideoSynthesisFailedPleaseTryAgain')) from exc
+            raise CapabilityUnsupported(
+                msg("director.previewVideoSynthesisFailedPleaseTryAgain")
+            ) from exc
         output = (path / "preview.mp4").read_bytes()
     audit.record(
         db,

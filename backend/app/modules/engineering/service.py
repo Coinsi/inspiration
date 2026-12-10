@@ -230,12 +230,16 @@ def propose(db, ctx, work_id, data):
     )
     if prior:
         if prior.fingerprint != fp:
-            raise Conflict(msg('engineering.theRequestIdentifierHasBeenUsedForDifferentModifications'))
+            raise Conflict(
+                msg("engineering.theRequestIdentifierHasBeenUsedForDifferentModifications")
+            )
         return change_out(prior)
     if data.base_revision > row.engineering_revision:
         raise Conflict(msg('engineering.theProjectBaselineVersionDoesNotExistYet'))
     if any(isinstance(c, schemas.Restore) for c in data.commands) and len(data.commands) != 1:
-        raise CapabilityUnsupported(msg('engineering.theRestorationOperationRequiresIndividualReview'))
+        raise CapabilityUnsupported(
+            msg("engineering.theRestorationOperationRequiresIndividualReview")
+        )
     base = snapshot_at(db, row.id, data.base_revision)
     candidate = copy.deepcopy(base)
     imports = [c for c in data.commands if isinstance(c, schemas.ImportPackage)]
@@ -252,7 +256,9 @@ def propose(db, ctx, work_id, data):
             )
             .limit(1)
         ):
-            raise Conflict(msg('engineering.theWorkAlreadyHasWorkingDocumentsPleaseImportThemAfter'))
+            raise Conflict(
+                msg("engineering.theWorkAlreadyHasWorkingDocumentsPleaseImportThemAfter")
+            )
     update = {}
     timeline_updates = []
     editing_commands = [
@@ -261,7 +267,9 @@ def propose(db, ctx, work_id, data):
         if isinstance(c, (schemas.EditTimeline, schemas.RestoreTimeline, schemas.EditDocument))
     ]
     if editing_commands and any(isinstance(c, schemas.CaptureTimeline) for c in data.commands):
-        raise CapabilityUnsupported(msg('engineering.editingModificationsCannotBeCombinedWithRewindingPleaseMaintain'))
+        raise CapabilityUnsupported(
+            msg("engineering.editingModificationsCannotBeCombinedWithRewindingPleaseMaintain")
+        )
     native_commands = []
     for c in data.commands:
         if isinstance(c, schemas.RetargetInstancePath):
@@ -308,7 +316,9 @@ def propose(db, ctx, work_id, data):
 
             doc, fixed = documents.read_revision(db, row.id, c.document_id, c.document_revision)
             if not document_types.adapter(doc.kind, c.target_schema_version).editable:
-                raise CapabilityUnsupported(msg('engineering.thisTypeRequiresADedicatedMigrationAdapter'))
+                raise CapabilityUnsupported(
+                    msg("engineering.thisTypeRequiresADedicatedMigrationAdapter")
+                )
             inputs, payload, steps = document_types.migrate(
                 doc.kind, fixed.schema_version, c.target_schema_version, fixed.inputs, fixed.payload
             )
@@ -349,14 +359,18 @@ def propose(db, ctx, work_id, data):
 
                 doc, fixed = read_revision(db, row.id, c.document_id, c.document_revision)
                 if doc.kind != "sequence.timeline" or not doc.source_timeline_id:
-                    raise CapabilityUnsupported(msg('engineering.thisDocumentHasNotBeenConnectedToTheEditorYet'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.thisDocumentHasNotBeenConnectedToTheEditorYet")
+                    )
                 editor = (
                     c.document.model_dump(mode="json")
                     if c.document
                     else copy.deepcopy(fixed.payload["editor"])
                 )
                 if c.document and c.document.revision != c.timeline_revision:
-                    raise Conflict(msg('engineering.theVersionsOfTheTimelineHaveInconsistentPrerequisites'))
+                    raise Conflict(
+                        msg("engineering.theVersionsOfTheTimelineHaveInconsistentPrerequisites")
+                    )
                 editor["revision"] = c.timeline_revision
                 c = schemas.EditTimeline(
                     operation="timeline.edit",
@@ -366,7 +380,9 @@ def propose(db, ctx, work_id, data):
                 )
             update = propose_timeline(db, ctx, row, candidate, c)
             if any(u["timeline_id"] == update["timeline_id"] for u in timeline_updates):
-                raise Conflict(msg('engineering.oneEngineeringChangeCannotInvolveRepeatedModificationsToThe'))
+                raise Conflict(
+                    msg("engineering.oneEngineeringChangeCannotInvolveRepeatedModificationsToThe")
+                )
             timeline_updates.append(update)
             continue
         if isinstance(c, schemas.CaptureTimeline):
@@ -500,7 +516,9 @@ def accept(db, ctx, work_id, change_id, data):
 
     changed = conflicts(db, ctx, row, change, snapshot_at(db, row.id, row.engineering_revision))
     if changed:
-        raise Conflict(msg('engineering.theSelectedReadOrWritePremiseHasChangedPlease'), {"conflicts": changed})
+        raise Conflict(
+            msg("engineering.theSelectedReadOrWritePremiseHasChangedPlease"), {"conflicts": changed}
+        )
     validate_sources(db, ctx, row.id, change.snapshot)
     from app.modules.engineering.documents import closure
 
@@ -510,7 +528,9 @@ def accept(db, ctx, work_id, change_id, data):
         issues = review_items(closure(db, row.id, change.snapshot["manifest_ref"]))
         required = {item["key"] for item in issues}
         if required - set(data.acknowledged_reviews):
-            raise Conflict(msg('engineering.thereAreSynchronizationChangesThatNeedReviewPleaseCheckAnd'))
+            raise Conflict(
+                msg("engineering.thereAreSynchronizationChangesThatNeedReviewPleaseCheckAnd")
+            )
     committed_snapshot = copy.deepcopy(change.snapshot)
     from app.modules.engineering.review import pin_native_artifacts
 
@@ -561,7 +581,9 @@ def rebase(db, ctx, work_id, change_id, data):
     )
     if prior:
         if prior.rebased_from_id != change.id or prior.base_revision != data.expected_revision:
-            raise Conflict(msg('engineering.theRequestIdentifierHasBeenUsedForDifferentModifications'))
+            raise Conflict(
+                msg("engineering.theRequestIdentifierHasBeenUsedForDifferentModifications")
+            )
         return change_out(prior)
     if change.status != "proposed":
         raise Conflict(msg('engineering.onlyCandidatesThatHaveNotBeenAdoptedAreAllowed'))
@@ -571,7 +593,10 @@ def rebase(db, ctx, work_id, change_id, data):
     commands = collaboration.replay_commands(db, row, change, current)
     changed = collaboration.conflicts(db, ctx, row, change, current)
     if changed:
-        raise Conflict(msg('engineering.theCandidateDependenciesOrModificationsConflictWithEachOther'), {"conflicts": changed})
+        raise Conflict(
+            msg("engineering.theCandidateDependenciesOrModificationsConflictWithEachOther"),
+            {"conflicts": changed},
+        )
     declared = [
         schemas.ReadPrecondition(kind=read["kind"], id=read["id"], revision=revision)
         for read in change.read_preconditions

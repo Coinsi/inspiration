@@ -99,7 +99,9 @@ def _direct_plan(db, ctx, conversation, data):
     )
     budget = max(1, math.ceil(quote["estimated_points"]))
     if budget > 1000000:
-        raise Conflict(msg('conversation.thisGenerationExceedsTheSingleProductionBudgetLimitPlease'))
+        raise Conflict(
+            msg("conversation.thisGenerationExceedsTheSingleProductionBudgetLimitPlease")
+        )
     label = "图片" if data.media.request_type == "image" else "视频"
     plan = schemas.Plan(
         summary=f"按本次要求生成{label}候选，保存后在对话中预览。",
@@ -231,7 +233,9 @@ def start(db, ctx, conversation, message, data, history):
 
             if guidance.action == "guidance":
                 if run.revision != guidance.expected_revision:
-                    raise Conflict(msg('conversation.productionStatusHasChangedPleaseRefreshThePageAnd'))
+                    raise Conflict(
+                        msg("conversation.productionStatusHasChangedPleaseRefreshThePageAnd")
+                    )
                 received_guidance = inbox.receive(
                     db,
                     ctx,
@@ -281,7 +285,9 @@ def start(db, ctx, conversation, message, data, history):
                 prior.conversation_id != conversation.id
                 or prior.context.get("conversation_request") != request
             ):
-                raise Conflict(msg('conversation.theSameMessageIdentifierCannotBeUsedForDifferentCreative'))
+                raise Conflict(
+                    msg("conversation.theSameMessageIdentifierCannotBeUsedForDifferentCreative")
+                )
             run = prior
         else:
             references, omitted = _history_references(db, ctx, history)
@@ -598,8 +604,15 @@ def _project(db, message, run):
         if steps:
             parts.append("\n\n" + "\n".join(f"{i + 1}. {goal}" for i, goal in enumerate(steps)))
         budget = run.policy.get("budget_points", 0)
-        parts.extend(("\n\n", label_ref("conversation.budget", budget=budget) if budget else label_ref("conversation.noBudget"),
-                      label_ref("conversation.confirmPlan")))
+        parts.extend(
+            (
+                "\n\n",
+                label_ref("conversation.budget", budget=budget)
+                if budget
+                else label_ref("conversation.noBudget"),
+                label_ref("conversation.confirmPlan"),
+            )
+        )
     elif questions:
         for question in questions:
             if parts:
@@ -610,14 +623,23 @@ def _project(db, message, run):
         for task in reviews:
             if parts:
                 parts.append("\n\n")
-            parts.append(task.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
-                         or label_ref("conversation.reviewReady"))
+            parts.append(
+                task.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
+                or label_ref("conversation.reviewReady")
+            )
         simple_review = (
             len(reviews) == 1
             and reviews[0].state.get("review", {}).get("review", {}).get("tool")
             == "object.propose_edit"
         )
-        parts.extend(("\n\n", label_ref("conversation.reviewDecision") if simple_review else label_ref("conversation.previewCandidates")))
+        parts.extend(
+            (
+                "\n\n",
+                label_ref("conversation.reviewDecision")
+                if simple_review
+                else label_ref("conversation.previewCandidates"),
+            )
+        )
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
         system_media_reply = True
         kind = "image" if outputs[0]["type"] == "image" else "video"

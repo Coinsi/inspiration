@@ -59,7 +59,9 @@ def _build(
             }
         )
     if sum(m["size"] for m in media) > MAX_BYTES:
-        raise CapabilityUnsupported(msg('engineering.singleProjectArchivingCurrentlySupportsUpTo100Gib'))
+        raise CapabilityUnsupported(
+            msg("engineering.singleProjectArchivingCurrentlySupportsUpTo100Gib")
+        )
     from app.modules.engineering import archive_transfer
 
     envelope = {"format": FORMAT, "package": package, "media": media}
@@ -108,7 +110,9 @@ def _build(
                         archive_transfer.check(canceled)
                         size += len(chunk)
                         if size > entry["size"]:
-                            raise Conflict(msg('engineering.theMediaSizeDoesNotMatchTheFixedVersion'))
+                            raise Conflict(
+                                msg("engineering.theMediaSizeDoesNotMatchTheFixedVersion")
+                            )
                         digest.update(chunk)
                         target.write(chunk)
                         progress(
@@ -192,7 +196,9 @@ def inspect(path, *, canceled=lambda: False, progress=lambda event: None):
             check(canceled)
             return envelope
     except (ValueError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError) as exc:
-        raise CapabilityUnsupported(msg('engineering.projectArchivingVerificationFailed'), {"reason": str(exc)}) from exc
+        raise CapabilityUnsupported(
+            msg("engineering.projectArchivingVerificationFailed"), {"reason": str(exc)}
+        ) from exc
 
 
 def restore(
@@ -259,7 +265,9 @@ def restore(
     resources = [node for node in order if node.kind == "resource"]
     for node in resources:
         if media[node.payload["blob_hash"]]["mime"] not in MEDIA_MIMES[node.payload["media_type"]]:
-            raise CapabilityUnsupported(msg('engineering.theMediaFormatDoesNotMatchTheProjectStatement'))
+            raise CapabilityUnsupported(
+                msg("engineering.theMediaFormatDoesNotMatchTheProjectStatement")
+            )
     # Validate the whole archive before writing any source records. Files are CAS
     # objects; a later DB rollback may leave unreferenced bytes. Physical GC is
     # intentionally not enabled yet; never infer deletability from this import alone.
@@ -330,7 +338,9 @@ def restore(
                 for item in editor[collection]:
                     replacement = rebound.get(("generation", item["generation_id"]))
                     if not replacement:
-                        raise Conflict(msg('engineering.theEditingProcessLacksFixedMediaDependencies'))
+                        raise Conflict(
+                            msg("engineering.theEditingProcessLacksFixedMediaDependencies")
+                        )
                     item["generation_id"] = replacement
                     if collection == "items":
                         item["shot_id"] = None

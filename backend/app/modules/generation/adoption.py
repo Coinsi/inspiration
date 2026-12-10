@@ -92,13 +92,17 @@ def freeze_timeline_sources(db, ctx, shot_id, previous):
 def select_output(db, ctx, g, expected=None, check_expected=False):
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     if g.target_type not in ("shot", "asset"):
-        raise CapabilityUnsupported(msg('generation.pleaseFirstSelectTheShotsCharactersAndScenesYou'))
+        raise CapabilityUnsupported(
+            msg("generation.pleaseFirstSelectTheShotsCharactersAndScenesYou")
+        )
     target = jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
     db.refresh(target, with_for_update=g.target_type == "shot")
     if not g.output_blob_hash or g.output_type not in ("image", "video"):
         raise CapabilityUnsupported(msg('generation.pleaseSelectTheCompletedImageOrVideo'))
     if g.target_type == "asset" and g.output_type != "image":
-        raise CapabilityUnsupported(msg('generation.theRepresentativeImagesOfCharactersAndScenesCanOnly'))
+        raise CapabilityUnsupported(
+            msg("generation.theRepresentativeImagesOfCharactersAndScenesCanOnly")
+        )
     job = db.get(GenerationJob, g.job_id)
     if not job or job.status != "succeeded":
         raise CapabilityUnsupported(msg('generation.waitForTheGenerationTaskToSucceedBeforeUsing'))

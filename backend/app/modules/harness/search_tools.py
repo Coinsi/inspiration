@@ -34,7 +34,9 @@ def search(db, ctx, context, args):
         from app.modules.harness.media_context import inspect_media
 
         if args.mode != "semantic":
-            raise CapabilityUnsupported(msg('harness.markedRetrievalUsesTextConditionsForReferenceFromMedia'))
+            raise CapabilityUnsupported(
+                msg("harness.markedRetrievalUsesTextConditionsForReferenceFromMedia")
+            )
         observed = inspect_media(
             db,
             ctx,
@@ -49,12 +51,16 @@ def search(db, ctx, context, args):
                 (p.get("input_audio") for p in parts if p.get("type") == "input_audio"), None
             )
             if not audio:
-                raise CapabilityUnsupported(msg('harness.noAvailableTrialClipsForTheReferenceMaterialPlease'))
+                raise CapabilityUnsupported(
+                    msg("harness.noAvailableTrialClipsForTheReferenceMaterialPlease")
+                )
             payload["audio"] = "data:audio/wav;base64," + audio["data"]
         else:
             image = next((p.get("image_url") for p in parts if p.get("type") == "image_url"), None)
             if not image:
-                raise CapabilityUnsupported(msg('harness.noReferenceMaterialsHaveAvailableImagesPleaseSpecifyThe'))
+                raise CapabilityUnsupported(
+                    msg("harness.noReferenceMaterialsHaveAvailableImagesPleaseSpecifyThe")
+                )
             payload["image"] = image["url"]
     elif args.frame_time_ms is not None:
         raise CapabilityUnsupported(msg('harness.takingFramesRequiresAFixedReferenceMaterial'))

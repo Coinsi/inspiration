@@ -49,7 +49,9 @@ class Brief(BaseModel):
         self.prompt, self.question = self.prompt.strip(), self.question.strip()
         if self.question:
             if self.prompt or self.reference_keys or self.summary:
-                raise ValueError(display('harness.aClarificationCannotSubmitAGenerationRequestAtThe'))
+                raise ValueError(
+                    display("harness.aClarificationCannotSubmitAGenerationRequestAtThe")
+                )
         elif not self.prompt:
             raise ValueError(display('harness.theCompleteGenerationInstructionsCannotBeEmpty'))
         if len(set(self.reference_keys)) != len(self.reference_keys):
@@ -180,7 +182,9 @@ def decide(config, value, base_arguments, media_parts=()):
             message=brief.summary,
         ), usage
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        raise ProviderError(msg('harness.unableToReliablyOrganizeAndGenerateTheRequiredContent')) from exc
+        raise ProviderError(
+            msg("harness.unableToReliablyOrganizeAndGenerateTheRequiredContent")
+        ) from exc
 
 
 def freeze(db, ctx, run, task, action):

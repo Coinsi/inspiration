@@ -29,7 +29,12 @@ MODELS = {
     "creative": CreativeToolTask,
     "adaptation": ScriptGenerationTask,
 }
-LABELS = {"pause": label_ref('activity.pause'), "resume": label_ref('activity.resume'), "cancel": label_ref('activity.stop'), "retry": label_ref('activity.retryUnfinished')}
+LABELS = {
+    "pause": label_ref("activity.pause"),
+    "resume": label_ref("activity.resume"),
+    "cancel": label_ref("activity.stop"),
+    "retry": label_ref("activity.retryUnfinished"),
+}
 
 
 def object_link(db, ctx, kind, object_id):
@@ -171,7 +176,10 @@ def detail(db, ctx, kind, task_id):
             )
             resumable = not conversation.archived_at and not newer
         else:
-            result["source"] = {"label": display('activity.viewRunAndReview'), "path": f"{root}/agent?run={run.id}"}
+            result["source"] = {
+                "label": display("activity.viewRunAndReview"),
+                "path": f"{root}/agent?run={run.id}",
+            }
         result["result_note"] = run.result or (
             display('activity.proposedToWaitForConfirmationHasNotBeenApplied')
             if run.status == "waiting_review"
@@ -180,7 +188,9 @@ def detail(db, ctx, kind, task_id):
         result["scope"] = [
             object_link(db, ctx, t.get("target_type"), t.get("target_id")) for t in run.scope
         ]
-        result["recovery_note"] = display('activity.continuingWillPreserveTheCompletedStepsStoppingATask')
+        result["recovery_note"] = display(
+            "activity.continuingWillPreserveTheCompletedStepsStoppingATask"
+        )
         if not resumable:
             result["recovery_note"] = (
                 display('activity.thisIsAnOldTaskOrArchivedConversationPlease')
@@ -219,7 +229,9 @@ def detail(db, ctx, kind, task_id):
                         name,
                         f"/agent/runs/{run.id}/control",
                         {"action": name},
-                        display('activity.theCloudRequestsThatHaveBeenIssuedMayStill') if name == "cancel" else "",
+                        display("activity.theCloudRequestsThatHaveBeenIssuedMayStill")
+                        if name == "cancel"
+                        else "",
                     )
             if (
                 resumable
@@ -238,18 +250,26 @@ def detail(db, ctx, kind, task_id):
                     display('activity.thisExecutionStepHasBeenUsedUpPleaseReturn')
                 )
     elif kind == "canvas":
-        result["source"] = {"label": display('activity.backToCanvas'), "path": f"{root}/canvas?canvas={run.canvas_id}"}
+        result["source"] = {
+            "label": display("activity.backToCanvas"),
+            "path": f"{root}/canvas?canvas={run.canvas_id}",
+        }
         result["result_note"] = (
             display('activity.runOnCanvasVersionRevisionNodeOutputsAreSaved', revision=run.revision)
         )
         result["scope"] = [
-            {"label": display('activity.thisCanvasVersionRevision', revision=run.revision), "path": result["source"]["path"]}
+            {
+                "label": display("activity.thisCanvasVersionRevision", revision=run.revision),
+                "path": result["source"]["path"],
+            }
         ]
         result["progress"] = {
             "completed": sum(s.get("status") == "succeeded" for s in run.steps.values()),
             "total": len(run.steps),
         }
-        result["recovery_note"] = display('activity.retryOnlyReExecutesFailedNodesWhileRetainingSuccessful')
+        result["recovery_note"] = display(
+            "activity.retryOnlyReExecutesFailedNodesWhileRetainingSuccessful"
+        )
         for step in run.steps.values():
             if step.get("job_id"):
                 child(step["job_id"])
@@ -278,7 +298,12 @@ def detail(db, ctx, kind, task_id):
             + quote(f"{root}/tasks?kind={kind}&task={task_id}", safe=""),
         }
         result["scope"] = [
-            {"label": display('activity.nameVersionOrdinal', name=media.name, ordinal=version.ordinal), "path": result["source"]["path"]}
+            {
+                "label": display(
+                    "activity.nameVersionOrdinal", name=media.name, ordinal=version.ordinal
+                ),
+                "path": result["source"]["path"],
+            }
         ]
         editable = can(ctx.role, "asset.edit") and media.deleted_at is None
         result["recovery_note"] = display('activity.theProcessedResultIsTheDesignatedVersionOfThis')
@@ -335,7 +360,9 @@ def detail(db, ctx, kind, task_id):
             if editable and run.status == "failed":
                 action("retry", f"/library/versions/{version.id}/retry")
             if run.status == "uploading":
-                result["recovery_note"] = display('activity.theFileIsStillBeingUploadedPleaseReturnTo')
+                result["recovery_note"] = display(
+                    "activity.theFileIsStillBeingUploadedPleaseReturnTo"
+                )
         if kind in ("index", "transcription"):
             result["progress"] = {"completed": run.completed, "total": run.total}
         if getattr(run, "cancel_requested", False) and run.status not in (
@@ -343,9 +370,16 @@ def detail(db, ctx, kind, task_id):
             "failed",
             "canceled",
         ):
-            result["recovery_note"] = display('activity.requestStoppedWaitingForTheCurrentStepToComplete')
+            result["recovery_note"] = display(
+                "activity.requestStoppedWaitingForTheCurrentStepToComplete"
+            )
         if media.deleted_at:
-            result["source"] = {"label": display('activity.openTrash'), "path": f"{root}/materials?tab=trash"}
-            result["recovery_note"] = display('activity.materialsAreInTheRecycleBinAndTheProcessing')
+            result["source"] = {
+                "label": display("activity.openTrash"),
+                "path": f"{root}/materials?tab=trash",
+            }
+            result["recovery_note"] = display(
+                "activity.materialsAreInTheRecycleBinAndTheProcessing"
+            )
     result["children"] = list({j["id"]: j for j in result["children"]}.values())
     return result

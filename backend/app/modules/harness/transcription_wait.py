@@ -56,7 +56,9 @@ def _checked(db, ctx, run, task, ident):
     if row.status == "ready":
         data = schemas.Save(revision=row.revision, cues=row.cues)
         if row.completed != row.total or any(c.end_ms > entry["duration_ms"] for c in data.cues):
-            raise Conflict(msg('harness.theTranscriptionCheckpointOrSubtitleRangeIsIncompletePleaseReview'))
+            raise Conflict(
+                msg("harness.theTranscriptionCheckpointOrSubtitleRangeIsIncompletePleaseReview")
+            )
     return row, observe(db, ctx, ident)
 
 

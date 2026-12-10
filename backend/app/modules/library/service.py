@@ -251,7 +251,10 @@ def begin_upload(db, ctx, data):
 
     if data.size_bytes > settings.library_max_upload_bytes:
         raise CapabilityUnsupported(
-            msg('library.individualMaterialsCanBeUpToValueGb', value=settings.library_max_upload_bytes // (1024**3))
+            msg(
+                "library.individualMaterialsCanBeUpToValueGb",
+                value=settings.library_max_upload_bytes // (1024**3),
+            )
         )
     media_type = media_types.for_filename(data.filename)
     if media_type == "image" and data.size_bytes > media_types.MAX_IMAGE_BYTES:
@@ -314,7 +317,10 @@ def append_chunk(db, ctx, version_id, offset, upload):
     if v.status != "uploading":
         raise Conflict(msg('library.theUploadHasEndedOrBeenCancelled'))
     if offset != v.uploaded_bytes:
-        raise Conflict(msg('library.uploadLocationHasChangedPleaseSynchronizeTheProgressBefore'), {"uploaded_bytes": v.uploaded_bytes})
+        raise Conflict(
+            msg("library.uploadLocationHasChangedPleaseSynchronizeTheProgressBefore"),
+            {"uploaded_bytes": v.uploaded_bytes},
+        )
     data = upload.file.read(CHUNK_SIZE + 1)
     if len(data) != min(CHUNK_SIZE, v.size_bytes - offset) or not data:
         raise CapabilityUnsupported(msg('library.invalidBlockSizeOrUploadRange'))

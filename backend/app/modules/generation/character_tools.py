@@ -1,8 +1,7 @@
 """Reference-based character presets; estimates and submissions use the same prompt."""
 
-from app.core.localization import msg
-
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.modules.generation import jobs, schemas, service
 from app.modules.generation.asset_sheets import CHARACTER
 
@@ -62,7 +61,9 @@ def catalog():
 def prepare(db, ctx, gen_id, data):
     source = jobs.source(db, ctx.project.id, gen_id, True)
     if source.target_type not in ("asset", "shot"):
-        raise CapabilityUnsupported(msg('generation.pleaseSelectACharacterImageFromTheAssetsOrScenes'))
+        raise CapabilityUnsupported(
+            msg("generation.pleaseSelectACharacterImageFromTheAssetsOrScenes")
+        )
     jobs.validate_target(db, ctx.project.id, source.target_type, source.target_id)
     preset = PRESETS[data.mode].get(data.preset)
     if not preset:

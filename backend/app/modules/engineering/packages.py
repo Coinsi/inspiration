@@ -100,7 +100,9 @@ def inspect(raw):
             raise ValueError("外部媒体清单不完整或重复")
         return package, order
     except (ValueError, KeyError, TypeError) as exc:
-        raise CapabilityUnsupported(msg('engineering.projectVerificationFailed'), {"reason": str(exc)}) from exc
+        raise CapabilityUnsupported(
+            msg("engineering.projectVerificationFailed"), {"reason": str(exc)}
+        ) from exc
 
 
 def import_snapshot(db, ctx, work_id, raw):
@@ -170,7 +172,9 @@ def import_snapshot(db, ctx, work_id, raw):
                 normalized = current.model_dump(mode="json")
                 frozen = {"clips": [], "tracks": {"audio": [], "visuals": [], "subtitles": []}}
                 if current.audio or current.visuals or current.subtitles:
-                    raise CapabilityUnsupported(msg('engineering.theTrackForTheEmptyScreenEditIsNot'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.theTrackForTheEmptyScreenEditIsNot")
+                    )
             timeline.store(snapshot, t.id, normalized, frozen)
             for item in snapshot["resources"]:
                 if "resource_id" not in item:

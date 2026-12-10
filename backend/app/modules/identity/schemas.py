@@ -67,7 +67,9 @@ class RegisterIn(BaseModel):
         import re
 
         if value is not None and not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
-            raise ValueError(display('identity.usernameCanOnlyContainEnglishLettersNumbersUnderscoresHyphens'))
+            raise ValueError(
+                display("identity.usernameCanOnlyContainEnglishLettersNumbersUnderscoresHyphens")
+            )
         return value
 
     @field_validator("password")
@@ -146,7 +148,9 @@ class MemberIn(MemberIdentifierIn):
         if sum(value is not None for value in (self.user_id, self.username, self.email)) != 1:
             raise ValueError(display('identity.enterAUserIdEmailAddressOrUsername'))
         if self.expected_user_id is not None and self.user_id is not None:
-            raise ValueError(display('identity.userConfirmationInformationCanOnlyBeSubmittedAlongWith'))
+            raise ValueError(
+                display("identity.userConfirmationInformationCanOnlyBeSubmittedAlongWith")
+            )
         return self
 
 

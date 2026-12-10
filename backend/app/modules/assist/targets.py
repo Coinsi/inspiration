@@ -47,7 +47,13 @@ def register(cls):
 def get_adapter(target_type: str) -> "TargetAdapter":
     a = _ADAPTERS.get(target_type)
     if a is None:
-        raise NotFound(msg('assist.unsupportedDialogueObjectTypeTargetTypeSupportedValue', target_type=target_type, value=','.join(sorted(_ADAPTERS))))
+        raise NotFound(
+            msg(
+                "assist.unsupportedDialogueObjectTypeTargetTypeSupportedValue",
+                target_type=target_type,
+                value=",".join(sorted(_ADAPTERS)),
+            )
+        )
     return a
 
 

@@ -189,7 +189,9 @@ def submit(
             or previous.operation != data.operation
             or previous.payload != payload
         ):
-            raise Conflict(msg('narrative.theSameSubmissionIdentifierCannotBeUsedForDifferentContent'))
+            raise Conflict(
+                msg("narrative.theSameSubmissionIdentifierCannotBeUsedForDifferentContent")
+            )
         return receipt(previous)
     from app.modules.generation.channels import validate_text_override
 

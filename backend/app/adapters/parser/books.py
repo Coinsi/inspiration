@@ -67,7 +67,9 @@ class ZippedBook(NovelParser):
                 _check_archive(book)
                 doc = self.document(book, progress)
                 if not any(c.content.strip() for c in doc.chapters):
-                    raise CapabilityUnsupported(msg('adapters.theFileContainsNoReadableTextPleaseExportIt'))
+                    raise CapabilityUnsupported(
+                        msg("adapters.theFileContainsNoReadableTextPleaseExportIt")
+                    )
                 return doc
         except (
             BadZipFile,
@@ -79,7 +81,9 @@ class ZippedBook(NovelParser):
             OSError,
             NotImplementedError,
         ) as exc:
-            raise CapabilityUnsupported(msg('adapters.theBookFileIsDamagedEncryptedOrUnsupportedExport')) from exc
+            raise CapabilityUnsupported(
+                msg("adapters.theBookFileIsDamagedEncryptedOrUnsupportedExport")
+            ) from exc
 
 
 @parser_registry.register("docx")
@@ -247,7 +251,9 @@ def epub_rows(file):
             finally:
                 rows.close()
     except (BadZipFile, KeyError, XML.ParseError, DefusedXmlException, NotImplementedError) as exc:
-        raise CapabilityUnsupported(msg('adapters.theBookFileIsDamagedEncryptedOrUnsupportedExport')) from exc
+        raise CapabilityUnsupported(
+            msg("adapters.theBookFileIsDamagedEncryptedOrUnsupportedExport")
+        ) from exc
 
 
 @parser_registry.register("pdf")
@@ -264,7 +270,9 @@ class PdfBook(NovelParser):
         try:
             reader = PdfReader(file)
             if reader.is_encrypted:
-                raise CapabilityUnsupported(msg('adapters.thePdfIsEncryptedPleaseExportTheUnencryptedText'))
+                raise CapabilityUnsupported(
+                    msg("adapters.thePdfIsEncryptedPleaseExportTheUnencryptedText")
+                )
             if len(reader.pages) > 2000:
                 raise CapabilityUnsupported(msg('adapters.thePdfHasTooManyPagesPleaseImportIt'))
             pages, size = [], 0
@@ -275,8 +283,12 @@ class PdfBook(NovelParser):
                     raise CapabilityUnsupported(msg('adapters.thePdfTextIsTooLongSplitTheDocument'))
                 pages.append(text)
         except (PyPdfError, ValueError, KeyError, OSError) as exc:
-            raise CapabilityUnsupported(msg('adapters.unableToReadThisPdfPleaseExportTheText')) from exc
+            raise CapabilityUnsupported(
+                msg("adapters.unableToReadThisPdfPleaseExportTheText")
+            ) from exc
         text = "\n\n".join(pages).strip()
         if not text:
-            raise CapabilityUnsupported(msg('adapters.thisPdfDoesNotContainExtractableTextPleaseIdentifyThe'))
+            raise CapabilityUnsupported(
+                msg("adapters.thisPdfDoesNotContainExtractableTextPleaseIdentifyThe")
+            )
         return TxtParser().parse(io.BytesIO(text.encode()))

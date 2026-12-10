@@ -77,45 +77,51 @@ CATALOG = {
     for t in [
         Tool(
             "present",
-            label_ref('tools.presentTool'),
+            label_ref("tools.presentTool"),
             PresentArgs,
         ),
         Tool(
             "skill.load",
-            label_ref('tools.loadTheFixedVersionOfTheSkillSelectedBy'),
+            label_ref("tools.loadTheFixedVersionOfTheSkillSelectedBy"),
             IdArgs,
         ),
         Tool(
             "skill.read_file",
-            label_ref('tools.readTheTextReferenceFileInTheFixedVersion'),
+            label_ref("tools.readTheTextReferenceFileInTheFixedVersion"),
             SkillFileArgs,
         ),
         Tool(
             "project.overview",
-            label_ref('tools.readNamesAndIdsForUpTo50Characters'),
+            label_ref("tools.readNamesAndIdsForUpTo50Characters"),
             Empty,
         ),
-        Tool("object.read", label_ref('tools.readTheCurrentStateOfAnObjectAndInstructions'), ObjectArgs),
+        Tool(
+            "object.read",
+            label_ref("tools.readTheCurrentStateOfAnObjectAndInstructions"),
+            ObjectArgs,
+        ),
         Tool(
             "object.propose_edit",
-            label_ref('tools.proposeTheMinimumEditingOperationsForObjectsWithinThe'),
+            label_ref("tools.proposeTheMinimumEditingOperationsForObjectsWithinThe"),
             EditArgs,
             True,
         ),
         Tool(
             "library.search",
-            label_ref('tools.searchForClipsInTheVideoAndReturnThe'),
+            label_ref("tools.searchForClipsInTheVideoAndReturnThe"),
             SearchArgs,
         ),
-        Tool("canvas.read", label_ref('tools.readTheSavedNodesAndConnectionsOnOneCanvas'), IdArgs),
-        Tool("job.read", label_ref('tools.readingTheTaskStatusReturningAnErrorAndResult'), IdArgs),
+        Tool("canvas.read", label_ref("tools.readTheSavedNodesAndConnectionsOnOneCanvas"), IdArgs),
+        Tool("job.read", label_ref("tools.readingTheTaskStatusReturningAnErrorAndResult"), IdArgs),
         Tool(
             "generation.request",
-            label_ref('tools.forCharactersOrShotsWithinTheAuthorizedScopeA'),
+            label_ref("tools.forCharactersOrShotsWithinTheAuthorizedScopeA"),
             GenerateArgs,
             True,
         ),
-        Tool("finish", label_ref('tools.completeThisTaskAndIndicateTheActualResultUnfinished'), Empty),
+        Tool(
+            "finish", label_ref("tools.completeThisTaskAndIndicateTheActualResultUnfinished"), Empty
+        ),
     ]
 }
 
@@ -272,7 +278,9 @@ def execute(db, ctx, run, name, args):
                 raise CapabilityUnsupported(msg('tools.valueCannotBeEmpty', value=key))
             length = getattr(column.type, "length", None)
             if isinstance(value, str) and length and len(value) > length:
-                raise CapabilityUnsupported(msg('tools.valueExceedsTheMaximumLengthOfLength', value=key, length=length))
+                raise CapabilityUnsupported(
+                    msg("tools.valueExceedsTheMaximumLengthOfLength", value=key, length=length)
+                )
         if len(json.dumps(preview, ensure_ascii=False, default=str)) > 200000:
             raise CapabilityUnsupported(msg('tools.theModifiedObjectIsTooLargePleaseSplitThe'))
         if fingerprint(preview) == fingerprint(state):

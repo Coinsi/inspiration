@@ -21,7 +21,9 @@ def single_submission_client(endpoint, token):
         nonlocal attempted
         if request.method == "POST":
             if attempted:
-                raise ProviderError(msg('adapters.submissionResultPendingVerificationAutomaticReSubmissionHasBeen'))
+                raise ProviderError(
+                    msg("adapters.submissionResultPendingVerificationAutomaticReSubmissionHasBeen")
+                )
             attempted = True
 
     def after_receive(response):
@@ -73,7 +75,13 @@ def failure(exc, operation="模型请求"):
     # SDK exception text may contain request bodies, bearer keys or signed URLs.
     status = getattr(exc, "status_code", None)
     suffix = f"（HTTP {status}）" if isinstance(status, int) else ""
-    return ProviderError(msg('adapters.operationFailedWithSuffixPleaseVerifyTheModelCapability', operation=operation, suffix=suffix))
+    return ProviderError(
+        msg(
+            "adapters.operationFailedWithSuffixPleaseVerifyTheModelCapability",
+            operation=operation,
+            suffix=suffix,
+        )
+    )
 
 
 def _chat_failure(exc, *, receiving):
@@ -104,7 +112,9 @@ def _chat_failure(exc, *, receiving):
         message = "模型回复传输中断，未收到完整结果" if receiving else "无法连接模型服务"
         return ProviderError(message)
     if stream_failure and receiving:
-        return ProviderError(msg('adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived'))
+        return ProviderError(
+            msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived")
+        )
     return failure(cause)
 
 

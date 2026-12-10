@@ -127,10 +127,12 @@ PRESETS["ark"]["models"].update(
 # Lifecycle data checked with GetFoundationModelVersion on 2026-09-28.
 # Activation state alone does not mean a concrete model version is still serving.
 PRESETS["ark"]["models"]["seedream-4.5"].update(
-    recommended=False, lifecycle_note=label_ref('generation.itHasEnteredTheRetirementPhaseItIsRecommended')
+    recommended=False,
+    lifecycle_note=label_ref("generation.itHasEnteredTheRetirementPhaseItIsRecommended"),
 )
 PRESETS["ark"]["models"]["seedance-1.5-pro"].update(
-    recommended=False, lifecycle_note=label_ref('generation.theOfficialWebsiteHasBeenTakenOfflineByThe')
+    recommended=False,
+    lifecycle_note=label_ref("generation.theOfficialWebsiteHasBeenTakenOfflineByThe"),
 )
 PRESETS["ark"]["models"]["seedream-4.0"]["recommended"] = False
 PRESETS["ark"]["models"] = dict(
@@ -181,7 +183,11 @@ def suggestions():
     choices["bailian-media"] = []
     for model, first_frame in video_specs.WAN_VIDEO_INPUTS.items():
         facts = video_specs.documented("bailian-media", model)
-        label = display('generation.firstFrameVideoGeneration') if first_frame else display('generation.textToVideo')
+        label = (
+            display("generation.firstFrameVideoGeneration")
+            if first_frame
+            else display("generation.textToVideo")
+        )
         choices["bailian-media"].append(dict(
             id=model, model=model, name=f"{model} · {label}", modality="video",
             protocol="bailian_video", parameters=facts["parameters"],
@@ -296,7 +302,9 @@ def connect(db, ctx, data):
             None,
         )
         if profile and not profile.enabled:
-            raise Conflict(msg('generation.valueHasBeenDisabledPleaseEnableItInThe', value=spec['name']))
+            raise Conflict(
+                msg("generation.valueHasBeenDisabledPleaseEnableItInThe", value=spec["name"])
+            )
         if not profile:
             profile = channels.save_model(
                 db,
@@ -318,7 +326,11 @@ def connect(db, ctx, data):
         )
         if bound:
             if not bound.enabled:
-                raise Conflict(msg('generation.nameHasBeenDisabledPleaseEnableItInTheCreation', name=bound.name))
+                raise Conflict(
+                    msg(
+                        "generation.nameHasBeenDisabledPleaseEnableItInTheCreation", name=bound.name
+                    )
+                )
             result.append(model_catalog.public(db, bound))
             continue
         ident = uuid.uuid5(
@@ -327,9 +339,16 @@ def connect(db, ctx, data):
         existing = db.get(CreativeModel, ident)
         if existing:
             if not existing.enabled:
-                raise Conflict(msg('generation.nameHasBeenDisabledPleaseEnableItInTheCreation', name=existing.name))
+                raise Conflict(
+                    msg(
+                        "generation.nameHasBeenDisabledPleaseEnableItInTheCreation",
+                        name=existing.name,
+                    )
+                )
             if len(existing.definition.get("routes", [])) >= 30:
-                raise CapabilityUnsupported(msg('generation.thisModelAlreadyHas30LinesPleaseOrganizeTheExisting'))
+                raise CapabilityUnsupported(
+                    msg("generation.thisModelAlreadyHas30LinesPleaseOrganizeTheExisting")
+                )
             definition = {
                 **existing.definition,
                 "routes": [

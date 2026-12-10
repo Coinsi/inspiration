@@ -88,7 +88,9 @@ def catalog(user=USER, db=DB):
 
 def validate_template(db, target, previous=None):
     if target and target != previous and not any(t["id"] == target for t in listing(db)):
-        raise CapabilityUnsupported(msg('generation.theServiceProviderTemplateIsNoLongerAvailableOr'))
+        raise CapabilityUnsupported(
+            msg("generation.theServiceProviderTemplateIsNoLongerAvailableOr")
+        )
 
 
 def validate_connection(db, data, stored=None, *, resolve=False):
@@ -167,7 +169,10 @@ def check(data: channels.ChannelIn, channel_id: uuid.UUID | None = None, user=US
     row = active_service(db, user.id, channel_id) if channel_id else None
     validate_connection(db, data, row, resolve=True)
     result = channels.check_channel_connection(db, row, data)
-    return {"message": display("generation.personalCatalogLoaded"), "model_count": len(result["models"])}
+    return {
+        "message": display("generation.personalCatalogLoaded"),
+        "model_count": len(result["models"]),
+    }
 
 
 @router.post("/{channel_id}/discover")

@@ -116,7 +116,9 @@ def _execution(db, ctx, context):
             uuid.UUID(str(grant[k])) for k in ("run_id", "task_id", "request_key")
         )
     except (KeyError, ValueError, TypeError) as exc:
-        raise Forbidden(msg('harness.pleaseGenerateTaskIdentifiersAndRequestIdentifiersThatRequire')) from exc
+        raise Forbidden(
+            msg("harness.pleaseGenerateTaskIdentifiersAndRequestIdentifiersThatRequire")
+        ) from exc
     run = db.scalar(
         select(ProductionRun)
         .where(ProductionRun.id == run_id)
@@ -177,7 +179,9 @@ def reserve_run_budget(db, run, request_key, estimated_points, job, *, limit=Non
         else:
             held += _points(entry["estimated_points"])
     if held + requested > limit_points:
-        raise QuotaExceeded(msg('harness.insufficientProductionBudgetIncludingReservationsForOtherParallelSteps'))
+        raise QuotaExceeded(
+            msg("harness.insufficientProductionBudgetIncludingReservationsForOtherParallelSteps")
+        )
     ledger[key] = {"job_id": str(job.id), "estimated_points": str(requested)}
     run.context = {**run.context, "budget_reservations": ledger}
     db.flush()

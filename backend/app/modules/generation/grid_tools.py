@@ -22,7 +22,9 @@ def crop_grid(raw, rows, columns, cells):
                     msg('generation.theImageSplittingSupportsImagesWithAMaximumSide')
                 )
             if getattr(source, "n_frames", 1) > 1:
-                raise CapabilityUnsupported(msg('generation.pleaseConvertTheAnimatedImageIntoAStaticPicture'))
+                raise CapabilityUnsupported(
+                    msg("generation.pleaseConvertTheAnimatedImageIntoAStaticPicture")
+                )
             image = ImageOps.exif_transpose(source).convert("RGBA")
         width, height = image.size
         if width < columns or height < rows:

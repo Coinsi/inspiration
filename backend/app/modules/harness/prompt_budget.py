@@ -39,5 +39,7 @@ def bounded(packet, system):
         value["prompt_omissions"] = {"older_steps_or_history": removed}
     # Never silently discard current user decisions, dependencies or fixed references.
     if size() > MAX_BYTES:
-        raise CapabilityUnsupported(msg('harness.currentTaskContextExceedsRequestBudgetPleaseReduceThe'))
+        raise CapabilityUnsupported(
+            msg("harness.currentTaskContextExceedsRequestBudgetPleaseReduceThe")
+        )
     return value

@@ -56,7 +56,9 @@ class ContextReference(Strict):
             if self.work_id is None or self.revision is None:
                 raise ValueError(display('harness.theEngineeringDocumentMustSpecifyTheWorkAndA'))
             if self.expected_blob_hash or self.region or self.start_ms is not None:
-                raise ValueError(display('harness.pleaseUseFixedDocumentsAndExamplesForDocumentPositioning'))
+                raise ValueError(
+                    display("harness.pleaseUseFixedDocumentsAndExamplesForDocumentPositioning")
+                )
         elif self.work_id is not None or self.revision is not None:
             raise ValueError(display('harness.theMediaCitationUsesANonModifiableRecordId'))
         if (self.start_ms is None) != (self.end_ms is None):
@@ -115,9 +117,13 @@ def effective_facts(facts, *, scopes=None):
         for old in fact.supersedes:
             previous = by_id.get(old)
             if previous and (previous.sequence >= fact.sequence or previous.kind != fact.kind):
-                raise Conflict(msg('harness.theSubstitutionRelationshipMustPointToAnEarlierRecordOf'))
+                raise Conflict(
+                    msg("harness.theSubstitutionRelationshipMustPointToAnEarlierRecordOf")
+                )
             if previous and previous.scope != fact.scope:
-                raise Conflict(msg('harness.theLocalRequirementsCannotOverrideTheRequirementsForOther'))
+                raise Conflict(
+                    msg("harness.theLocalRequirementsCannotOverrideTheRequirementsForOther")
+                )
             invalid.add(old)
     latest = {}
     for fact in records:
@@ -259,7 +265,9 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         )
         if not fits:
             if ref.required:
-                raise CapabilityUnsupported(msg('harness.theRequiredMaterialsOrDocumentsExceedTheContextBudget'))
+                raise CapabilityUnsupported(
+                    msg("harness.theRequiredMaterialsOrDocumentsExceedTheContextBudget")
+                )
             omitted.append({"id": str(ref.id), "reason": "context_budget"})
             return
         packet["references"].append(item)
@@ -281,7 +289,9 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
     )
     for message in reversed(selected):
         if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
-            raise CapabilityUnsupported(msg('harness.historicalMessagesCanOnlyBeFromTheSourceUserOr'))
+            raise CapabilityUnsupported(
+                msg("harness.historicalMessagesCanOnlyBeFromTheSourceUserOr")
+            )
         item = {
             "id": str(message.get("id", "")),
             "role": message["role"],

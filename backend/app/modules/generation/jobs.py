@@ -124,14 +124,21 @@ def reserve_check(db, project_id, points, *, user_id=None):
         if quota is None:
             continue
         if quota.blocked:
-            raise QuotaExceeded(msg('generation.labelGenerationUsageHasBeenSuspendedPleaseContactThe', label=label))
+            raise QuotaExceeded(
+                msg("generation.labelGenerationUsageHasBeenSuspendedPleaseContactThe", label=label)
+            )
         if points <= 0 or not quota.limit_cost:
             continue
         query = (
             pending if quota.user_id is None else pending.where(GenerationJob.created_by == user_id)
         )
         if float(quota.used_cost) + float(db.scalar(query)) + points > float(quota.limit_cost):
-            raise QuotaExceeded(msg('generation.labelPointsAreInsufficientIncludingTheReservedPointsFor', label=label))
+            raise QuotaExceeded(
+                msg(
+                    "generation.labelPointsAreInsufficientIncludingTheReservedPointsFor",
+                    label=label,
+                )
+            )
 
 
 def dispatch(db, job):
@@ -858,7 +865,9 @@ def execute(db, job_id, *, receipt_only=False):
                     break
                 if receipt_only:
                     if time.time() >= receipt["deadline"]:
-                        raise ProviderError(msg('generation.theUpstreamVideoTaskIsNotYetCompletedThe'))
+                        raise ProviderError(
+                            msg("generation.theUpstreamVideoTaskIsNotYetCompletedThe")
+                        )
                     delivery.wait_for_poll(db, job, 5)
                     db.commit()
                     return

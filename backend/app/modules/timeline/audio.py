@@ -44,7 +44,9 @@ def upload(db, ctx, timeline_id, file):
             if not info["has_audio"]:
                 raise ValueError("文件中没有可解码音频")
         except ValueError as exc:
-            raise CapabilityUnsupported(msg('timeline.unableToReadAudioPleaseCheckTheFileFormat')) from exc
+            raise CapabilityUnsupported(
+                msg("timeline.unableToReadAudioPleaseCheckTheFileFormat")
+            ) from exc
         blob = cas.put_file(db, path, fmt[1], duration_ms=info["duration_ms"])
     name = Path(file.filename or "音频").name[:255]
     job = GenerationJob(

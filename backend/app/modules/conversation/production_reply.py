@@ -1,6 +1,5 @@
 """Resolve a reply to one versioned run without granting broader authority."""
 
-import re
 import uuid
 
 from app.core.errors import Conflict

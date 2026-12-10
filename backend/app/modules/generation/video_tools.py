@@ -64,7 +64,9 @@ def source_bytes(db, ctx, gen_id):
     try:
         data = cas.read_bytes(blob)
     except Exception as exc:
-        raise CapabilityUnsupported(msg('generation.unableToReadTheSourceFilePleaseCheckTheStorage')) from exc
+        raise CapabilityUnsupported(
+            msg("generation.unableToReadTheSourceFilePleaseCheckTheStorage")
+        ) from exc
     if len(data) > MAX_BYTES:
         raise CapabilityUnsupported(msg('generation.theVideoFileExceeds256Mb'))
     return data

@@ -30,7 +30,9 @@ def execute_finish_validation(ticket, sessions):
         request = copy.deepcopy(task.state["validation_finish"])
         action = FinishAction.model_validate(request["action"])
         if request["requirements"] != task.specification.get("output_requirements", {}):
-            raise Conflict(msg('harness.deliveryAndAcceptanceRequirementsHaveChangedPleaseReconfirmThe'))
+            raise Conflict(
+                msg("harness.deliveryAndAcceptanceRequirementsHaveChangedPleaseReconfirmThe")
+            )
         outputs = artifact_outputs(db, ctx, collect_receipts(db, run, task), action.artifacts)
         prepared = [
             prepare_validation(db, ctx, output, expected=request["requirements"])

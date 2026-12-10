@@ -95,15 +95,23 @@ class Send(BaseModel):
         limit = GENERATION_REFERENCE_LIMIT if self.media else CHAT_ATTACHMENT_LIMIT
         references = self.media.references if self.media else self.references
         if len(self.attachments) + len(references) > limit:
-            raise ValueError(display('conversation.thisTimeYouCanAddUpToLimitReference', limit=limit))
+            raise ValueError(
+                display("conversation.thisTimeYouCanAddUpToLimitReference", limit=limit)
+            )
         if len({a.attachment_id for a in self.attachments}) != len(self.attachments):
             raise ValueError(display('conversation.theSameAttachmentCannotBeAddedRepeatedly'))
         if self.media and self.references:
-            raise ValueError(display('conversation.generateReferencePleaseUseTheReferenceGeneratedInThis'))
+            raise ValueError(
+                display("conversation.generateReferencePleaseUseTheReferenceGeneratedInThis")
+            )
         if self.production and self.media:
-            raise ValueError(display('conversation.pleaseSendSeparateRequestsForTaskGuidanceAndIndividual'))
+            raise ValueError(
+                display("conversation.pleaseSendSeparateRequestsForTaskGuidanceAndIndividual")
+            )
         if self.media and (self.mode != "standard" or self.scope):
-            raise ValueError(display('conversation.generateDirectlyInStandardModeWithoutModifyingTheSelected'))
+            raise ValueError(
+                display("conversation.generateDirectlyInStandardModeWithoutModifyingTheSelected")
+            )
         if self.media and len(self.content) > 6000:
             raise ValueError(display('conversation.imageAndVideoPromptsRequireAMaximumOf6000'))
         return self

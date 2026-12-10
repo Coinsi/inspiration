@@ -36,10 +36,14 @@ def preflight(nodes, root):
         node = mapped[key]
         if node["kind"] == "resource":
             if node["payload"]["media_type"] not in {"audio", "video"}:
-                raise CapabilityUnsupported(msg('engineering.theAudioDocumentCanOnlyUseAudioStreams'))
+                raise CapabilityUnsupported(
+                    msg("engineering.theAudioDocumentCanOnlyUseAudioStreams")
+                )
             return 1
         if node["kind"] != "audio.document" or node["schema_version"] != 1:
-            raise CapabilityUnsupported(msg('engineering.thisAudioDependencyTypeOrVersionIsNotConnected'))
+            raise CapabilityUnsupported(
+                msg("engineering.thisAudioDependencyTypeOrVersionIsNotConnected")
+            )
         active.add(key)
         doc = AudioDocument.model_validate(node["payload"])
         total, count = 0, 0
@@ -52,10 +56,14 @@ def preflight(nodes, root):
                     samples(clip.source_range.end, doc.sample_rate),
                 )
                 if start + right - left > 1800 * doc.sample_rate:
-                    raise CapabilityUnsupported(msg('engineering.theCurrentAudioPreviewLastsUpTo30Minutes'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.theCurrentAudioPreviewLastsUpTo30Minutes")
+                    )
                 total += visit(node["inputs"][clip.source]["target"])
         if not count or count > 64 or total > 256:
-            raise CapabilityUnsupported(msg('engineering.theCurrentAudioPreviewRequires164ClipsWith'))
+            raise CapabilityUnsupported(
+                msg("engineering.theCurrentAudioPreviewRequires164ClipsWith")
+            )
         active.remove(key)
         costs[key] = total
         return total
@@ -158,7 +166,9 @@ def execute(plan, read_blob, disk_blob, canceled):
                     )
                     with wave.open(str(decoded), "rb") as audio:
                         if audio.getnframes() != end - start:
-                            raise CapabilityUnsupported(msg('engineering.theClipRangeExceedsTheSourceAudioItCannot'))
+                            raise CapabilityUnsupported(
+                                msg("engineering.theClipRangeExceedsTheSourceAudioItCannot")
+                            )
                     gain = (
                         0
                         if track.muted or clip.muted

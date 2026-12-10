@@ -111,7 +111,9 @@ def material_profile(
     try:
         data = schemas.MaterialProfileIn.model_validate_json(metadata)
     except ValidationError as exc:
-        raise CapabilityUnsupported(msg('library.checkTheLengthAndFormatOfTheNameDescription')) from exc
+        raise CapabilityUnsupported(
+            msg("library.checkTheLengthAndFormatOfTheNameDescription")
+        ) from exc
     return materials.update_profile(db, ctx, source, item_id, data, file)
 
 

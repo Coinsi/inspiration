@@ -102,12 +102,16 @@ def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
         )
         thumbnail = (state.poster_hash if state else None) or item.thumbnail_hash
     if kind not in (("image", "video", "audio") if allow_audio else ("image", "video")):
-        raise CapabilityUnsupported(msg('generation.theCurrentInterfaceDoesNotSupportAudioReferencesAudio'))
+        raise CapabilityUnsupported(
+            msg("generation.theCurrentInterfaceDoesNotSupportAudioReferencesAudio")
+        )
     blob = db.get(Blob, blob_hash)
     if not blob or blob.size_bytes <= 0:
         raise NotFound(msg('generation.theOriginalFileOfTheMaterialDoesNotExist'))
     if not blob.mime.startswith(kind + "/"):
-        raise CapabilityUnsupported(msg('generation.theMaterialTypeDoesNotMatchTheOriginalFileFormat'))
+        raise CapabilityUnsupported(
+            msg("generation.theMaterialTypeDoesNotMatchTheOriginalFileFormat")
+        )
     return {
         "id": ref.source_id,
         "source_type": ref.source_type,

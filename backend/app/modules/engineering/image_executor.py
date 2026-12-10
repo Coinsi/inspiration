@@ -26,21 +26,31 @@ def preflight(nodes, root):
     for n in nodes:
         if n["kind"] == "resource":
             if n["payload"]["media_type"] != "image":
-                raise CapabilityUnsupported(msg('engineering.theImageExecutorDoesNotSupportThisMediaStream'))
+                raise CapabilityUnsupported(
+                    msg("engineering.theImageExecutorDoesNotSupportThisMediaStream")
+                )
             continue
         if n["kind"] != "image.document" or n["schema_version"] != 1:
-            raise CapabilityUnsupported(msg('engineering.thisDependencyHasNotBeenConnectedToTheImageExecutor'))
+            raise CapabilityUnsupported(
+                msg("engineering.thisDependencyHasNotBeenConnectedToTheImageExecutor")
+            )
         doc = ImageDocument.model_validate(n["payload"])
         if doc.canvas.width * doc.canvas.height > MAX_PIXELS or len(doc.layers) > 64:
-            raise CapabilityUnsupported(msg('engineering.theCurrentCpuPreviewSupportsUpTo16Million'))
+            raise CapabilityUnsupported(
+                msg("engineering.theCurrentCpuPreviewSupportsUpTo16Million")
+            )
         if doc.canvas.color_space != "srgb":
             raise CapabilityUnsupported(msg('engineering.theCurrentImageExecutorOnlySupportsSrgb'))
         for layer in doc.layers:
             t = layer.transform
             if layer.blend != "normal" or t.rotation != 0 or t.scale_x != 1 or t.scale_y != 1:
-                raise CapabilityUnsupported(msg('engineering.theCurrentImageExecutorDoesNotSupportThisBlendingMode'))
+                raise CapabilityUnsupported(
+                    msg("engineering.theCurrentImageExecutorDoesNotSupportThisBlendingMode")
+                )
             if t.x != int(t.x) or t.y != int(t.y):
-                raise CapabilityUnsupported(msg('engineering.theCurrentImageExecutorOnlySupportsIntegerPixelPositions'))
+                raise CapabilityUnsupported(
+                    msg("engineering.theCurrentImageExecutorOnlySupportsIntegerPixelPositions")
+                )
     if len(nodes) > 128:
         raise CapabilityUnsupported(msg('engineering.theCurrentImageExecutorDependsOnMoreThan128'))
     costs, visiting = {}, set()
@@ -59,7 +69,9 @@ def preflight(nodes, root):
                 if name:
                     total += cost(node["inputs"][name]["target"])
         if total > 256:
-            raise CapabilityUnsupported(msg('engineering.theNumberOfNestedImageEvaluationsExceedsTheCurrentPreview'))
+            raise CapabilityUnsupported(
+                msg("engineering.theNumberOfNestedImageEvaluationsExceedsTheCurrentPreview")
+            )
         visiting.remove(key)
         costs[key] = total
         return total
@@ -119,7 +131,9 @@ def render(plan, read_blob, canceled=lambda: False):
                         msg('engineering.theCurrentImageExecutorDoesNotSupportCmykOrEmbedded')
                     )
                 if image.width * image.height > MAX_PIXELS:
-                    raise CapabilityUnsupported(msg('engineering.theSourceImageExceedsTheCurrentPreviewPixelLimit'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.theSourceImageExceedsTheCurrentPreviewPixelLimit")
+                    )
                 result = ImageOps.exif_transpose(image).convert("RGBA")
         else:
             doc = ImageDocument.model_validate(n["payload"])
@@ -132,7 +146,9 @@ def render(plan, read_blob, canceled=lambda: False):
                 if layer.mask:
                     mask = evaluate(n["inputs"][layer.mask]["target"])
                     if mask.size != source.size:
-                        raise CapabilityUnsupported(msg('engineering.theMaskSizeMustBeConsistentWithTheSourceImage'))
+                        raise CapabilityUnsupported(
+                            msg("engineering.theMaskSizeMustBeConsistentWithTheSourceImage")
+                        )
                     alpha = ImageChops.multiply(
                         alpha, ImageChops.multiply(mask.convert("L"), mask.getchannel("A"))
                     )

@@ -88,7 +88,9 @@ def preflight(db, ctx, context, args):
         ),
     )
     if info["media_type"] not in {"video", "audio"}:
-        raise CapabilityUnsupported(msg('harness.transcriptionOnlyAcceptsFixedAudioAndVideoMaterials'))
+        raise CapabilityUnsupported(
+            msg("harness.transcriptionOnlyAcceptsFixedAudioAndVideoMaterials")
+        )
     length = info["metadata"].get("duration_ms")
     if not length or length > MAX_DURATION_MS or info["size_bytes"] > MAX_SOURCE_BYTES:
         raise CapabilityUnsupported(msg('harness.theScriptShouldHaveAConfirmedDurationOfUp'))
@@ -154,7 +156,9 @@ def transcribe(db, ctx, context, args):
             uuid.UUID(str(grant[k])) for k in ("run_id", "task_id", "request_key")
         )
     except (KeyError, TypeError, ValueError) as exc:
-        raise Forbidden(msg('harness.transcriptionRequiresPersistentSystemTasksAndRequestIdentifiers')) from exc
+        raise Forbidden(
+            msg("harness.transcriptionRequiresPersistentSystemTasksAndRequestIdentifiers")
+        ) from exc
     run = db.get(ProductionRun, run_id)
     task = db.get(ProductionTask, task_id)
     if (
@@ -169,7 +173,9 @@ def transcribe(db, ctx, context, args):
     prior = ledger.get(str(key))
     if prior:
         if prior["task_id"] != str(task.id) or prior["fingerprint"] != fingerprint:
-            raise Conflict(msg('harness.thisSystemRequestIdentifierHasBeenUsedForDifferentTranscription'))
+            raise Conflict(
+                msg("harness.thisSystemRequestIdentifierHasBeenUsedForDifferentTranscription")
+            )
         # A lost receipt never submits recognition again, even if the service
         # is down, the config changed, or a completed draft was subsequently edited.
         return {**observe(db, ctx, uuid.UUID(prior["transcription_id"])), "reused": True}

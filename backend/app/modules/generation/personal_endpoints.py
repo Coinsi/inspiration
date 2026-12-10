@@ -35,6 +35,8 @@ def validate_endpoint(db, endpoint, row=None, *, resolve=False):
             records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
             addresses = [ipaddress.ip_address(record[4][0]) for record in records]
         except (OSError, ValueError):
-            raise ProviderError(msg('generation.unableToParseTheServiceAddressPleaseVerifyThe')) from None
+            raise ProviderError(
+                msg("generation.unableToParseTheServiceAddressPleaseVerifyThe")
+            ) from None
     if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
         raise CapabilityUnsupported(unavailable)

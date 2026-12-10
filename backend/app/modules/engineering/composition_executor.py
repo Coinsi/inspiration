@@ -25,11 +25,15 @@ def seconds(value):
 
 def preflight(nodes, root):
     if any(n["kind"] == "composition.document" and n["schema_version"] != 1 for n in nodes):
-        raise CapabilityUnsupported(msg('engineering.theCurrentCompositeExecutorDoesNotSupportThisTime'))
+        raise CapabilityUnsupported(
+            msg("engineering.theCurrentCompositeExecutorDoesNotSupportThisTime")
+        )
     by_ref = {(n["id"], n["revision"]): n for n in nodes}
     main = by_ref[(root["id"], root["revision"])]
     if main["kind"] != "composition.document":
-        raise CapabilityUnsupported(msg('engineering.dynamicCompositionExecutorRequiresTheSynthesisDocumentRoot'))
+        raise CapabilityUnsupported(
+            msg("engineering.dynamicCompositionExecutorRequiresTheSynthesisDocumentRoot")
+        )
     root_doc = CompositionDocument.model_validate(main["payload"])
     frames = seconds(root_doc.duration) * seconds(root_doc.frame_rate)
     if (
@@ -40,11 +44,15 @@ def preflight(nodes, root):
     if root_doc.canvas.alpha != "opaque":
         raise CapabilityUnsupported(msg('engineering.theCurrentMp4OutputRequiresAClearSelectionOf'))
     if frames.denominator != 1 or frames < 1 or frames > 1800:
-        raise CapabilityUnsupported(msg('engineering.theCurrentSynthesisPreviewRequiresAnIntegerFrameDurationWith'))
+        raise CapabilityUnsupported(
+            msg("engineering.theCurrentSynthesisPreviewRequiresAnIntegerFrameDurationWith")
+        )
     if root_doc.canvas.width % 2 or root_doc.canvas.height % 2:
         raise CapabilityUnsupported(msg('engineering.theCurrentH264PreviewRequiresAnEvenWidthAnd'))
     if frames * root_doc.canvas.width * root_doc.canvas.height > 512_000_000:
-        raise CapabilityUnsupported(msg('engineering.synthesisPreviewExceedsTheCurrentFrameSPixelBudget'))
+        raise CapabilityUnsupported(
+            msg("engineering.synthesisPreviewExceedsTheCurrentFrameSPixelBudget")
+        )
     static_nodes = []
     for node in nodes:
         out = copy.deepcopy(node)
@@ -62,9 +70,13 @@ def preflight(nodes, root):
                         - seconds(layer.active.start)
                     )
                     if end > seconds(source.duration):
-                        raise CapabilityUnsupported(msg('engineering.theUseOfNestedCompositingExtendsBeyondTheOriginal'))
+                        raise CapabilityUnsupported(
+                            msg("engineering.theUseOfNestedCompositingExtendsBeyondTheOriginal")
+                        )
                 elif layer.source_start.numerator:
-                    raise CapabilityUnsupported(msg('engineering.theSourcePointOfTheStaticImageMustBe'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.theSourcePointOfTheStaticImageMustBe")
+                    )
                 layers.append(layer.model_dump(mode="json", exclude={"active", "source_start"}))
             out["kind"] = "image.document"
             out["payload"] = {"canvas": doc.canvas.model_dump(), "layers": layers}

@@ -125,7 +125,8 @@ class WiseClient:
                 and (exc.response.status_code >= 500 or exc.response.status_code == 429)
             )
             raise ProviderError(
-                msg('library.wiseServiceRequestFailedPleaseCheckTheConnectionModelAnd'), {"retryable": retryable}
+                msg("library.wiseServiceRequestFailedPleaseCheckTheConnectionModelAnd"),
+                {"retryable": retryable},
             ) from exc
 
     def health(self):

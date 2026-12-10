@@ -76,14 +76,18 @@ def append(db, ctx, work_id, job_id, offset, data):
         with path.open("rb") as stream:
             stream.seek(offset)
             if stream.read(len(data)) != data:
-                raise Conflict(msg('engineering.theRepeatedShardContentIsInconsistentPleaseSelectThe'))
+                raise Conflict(
+                    msg("engineering.theRepeatedShardContentIsInconsistentPleaseSelectThe")
+                )
         return archive_jobs.output(row)
     if offset != row.uploaded_bytes:
         raise Conflict(msg('engineering.theOrderOfSegmentsIsInconsistentPleaseRefreshThe'))
     with path.open("r+b" if path.exists() else "w+b") as target:
         target.seek(0, 2)
         if target.tell() < row.uploaded_bytes:
-            raise Conflict(msg('engineering.confirmedTemporaryFilesAreMissingPleaseCreateAndUpload'))
+            raise Conflict(
+                msg("engineering.confirmedTemporaryFilesAreMissingPleaseCreateAndUpload")
+            )
         # A process may die after fsync but before committing the receipt.
         target.truncate(row.uploaded_bytes)
         target.seek(row.uploaded_bytes)

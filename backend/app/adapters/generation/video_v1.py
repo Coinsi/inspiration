@@ -3,11 +3,10 @@
 Reference media use short-lived public URLs, minted only at submission time.
 """
 
-from app.core.localization import display, msg
-
 from app.adapters.contracts import Capabilities, JobHandle, generation_registry, reference_error
 from app.adapters.generation.openai_video import OpenAIVideoProvider
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import display, msg
 
 
 @generation_registry.register("video_v1")
@@ -53,15 +52,23 @@ class VideoV1Provider(OpenAIVideoProvider):
             if problem := reference_error(req.references, caps):
                 raise CapabilityUnsupported(problem)
             if any(r.role not in ("ref", "reference") for r in req.references):
-                raise CapabilityUnsupported(msg('adapters.thisAccessUsesAGeneralReferenceImageAndDoes'))
+                raise CapabilityUnsupported(
+                    msg("adapters.thisAccessUsesAGeneralReferenceImageAndDoes")
+                )
         values = req.provider_params
         if set(values) - {"duration", "resolution", "aspect_ratio"}:
-            raise CapabilityUnsupported(msg('adapters.videoV1SupportsParametersForDurationResolutionAndAspect'))
+            raise CapabilityUnsupported(
+                msg("adapters.videoV1SupportsParametersForDurationResolutionAndAspect")
+            )
         if "duration" not in values:
-            raise CapabilityUnsupported(msg('adapters.pleaseSpecifyTheVideoDurationAvoidUsingTheDefault'))
+            raise CapabilityUnsupported(
+                msg("adapters.pleaseSpecifyTheVideoDurationAvoidUsingTheDefault")
+            )
         for key, value in values.items():
             if value not in self.config.get("param_schema", {}).get(key, {}).get("enum", []):
-                raise CapabilityUnsupported(msg('adapters.theCurrentModelDoesNotDeclareSupportForThisParameter', value=key))
+                raise CapabilityUnsupported(
+                    msg("adapters.theCurrentModelDoesNotDeclareSupportForThisParameter", value=key)
+                )
 
     def estimate_cost(self, req):
         self.validate_request(req)

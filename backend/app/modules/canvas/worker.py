@@ -116,7 +116,9 @@ def advance(db, run_id):
                 if e["targetHandle"] == "reference":
                     output = steps[e["source"]]["output"]
                     if not output.get("blob_hash"):
-                        raise AppError(msg('canvas.thereAreNoAvailableReferenceImagesAvailableInUpstream'))
+                        raise AppError(
+                            msg("canvas.thereAreNoAvailableReferenceImagesAvailableInUpstream")
+                        )
                     refs.append(ReferenceImage(blob_hash=output["blob_hash"], role="reference"))
             generation = schemas.GenerateIn.model_validate(d["generate"])
             own_text = (

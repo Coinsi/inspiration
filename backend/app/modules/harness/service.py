@@ -194,7 +194,9 @@ def create(db, ctx, data):
     )
     if prior:
         if prior.context.get("request") != data.model_dump(mode="json"):
-            raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForDifferentProduction'))
+            raise Conflict(
+                msg("harness.theSameRequestIdentifierCannotBeUsedForDifferentProduction")
+            )
         return out(db, prior)
     from app.modules.harness.kernel import get_kernel
 
@@ -304,10 +306,15 @@ def control(db, ctx, run_id, data):
         if prior.kind != f"user.{data.action}" or prior.payload.get("request") != data.model_dump(
             mode="json"
         ):
-            raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForDifferentOperations'))
+            raise Conflict(
+                msg("harness.theSameRequestIdentifierCannotBeUsedForDifferentOperations")
+            )
         return out(db, run)
     if data.expected_revision != run.revision:
-        raise Conflict(msg('harness.taskStatusHasBeenUpdatedPleaseRefreshThePageService'), {"revision": run.revision})
+        raise Conflict(
+            msg("harness.taskStatusHasBeenUpdatedPleaseRefreshThePageService"),
+            {"revision": run.revision},
+        )
     execution_context(db, run)
     if run.context.get("guidance_pending") and data.action in {"steer", "reply"}:
         # An impact decision uses its system-derived apply key; other control
@@ -841,7 +848,10 @@ def claim(db, run_id, *, lease_seconds=180):
         run.context = {**run.context, "resume_status": "queued"}
         run.status, run.error = (
             "paused",
-            {"code": "TOTAL_ACTION_LIMIT", **error_fields(msg("worker.TOTAL_ACTION_LIMIT.reached"))},
+            {
+                "code": "TOTAL_ACTION_LIMIT",
+                **error_fields(msg("worker.TOTAL_ACTION_LIMIT.reached")),
+            },
         )
         return None
     from app.modules.harness import resources
@@ -887,7 +897,11 @@ def claim(db, run_id, *, lease_seconds=180):
     if task.attempts >= run.policy["max_actions"]:
         task.status, task.error = (
             "failed",
-            {"code": "ACTION_LIMIT", **error_fields(msg("worker.ACTION_LIMIT.reached")), "retryable": False},
+            {
+                "code": "ACTION_LIMIT",
+                **error_fields(msg("worker.ACTION_LIMIT.reached")),
+                "retryable": False,
+            },
         )
         reconcile(db, run)
         return None

@@ -36,7 +36,9 @@ class Price(BaseModel):
                 or not isinstance(duration, (int, float))
                 or duration <= 0
             ):
-                raise CapabilityUnsupported(msg('generation.theModelBasedOnSecondsRequiresAClearSelection'))
+                raise CapabilityUnsupported(
+                    msg("generation.theModelBasedOnSecondsRequiresAClearSelection")
+                )
             quantity *= Decimal(str(duration))
         return float((self.amount * quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
@@ -146,7 +148,9 @@ def public(db, row, admin=False):
                 "available": not reason,
                 "reason": reason,
                 "channel_name": ch.name if ch else display("generation.removedChannel"),
-                "model_name": p.config.get("display_name", p.provider_name) if p else display("generation.removedModel"),
+                "model_name": p.config.get("display_name", p.provider_name)
+                if p
+                else display("generation.removedModel"),
                 "model": p.config.get("model", "") if p else "",
             }
         )
@@ -319,7 +323,9 @@ def select_default(db, ctx, data):
         if not row:
             modality = profile.config.get("modality")
             if modality not in ("image", "video", "text"):
-                raise CapabilityUnsupported(msg('generation.setTheModelTypeInTheServiceConnectionFirst'))
+                raise CapabilityUnsupported(
+                    msg("generation.setTheModelTypeInTheServiceConnectionFirst")
+                )
             row = save(
                 db,
                 ctx,
@@ -330,7 +336,9 @@ def select_default(db, ctx, data):
                 ),
             )
     if not public(db, row)["available"]:
-        raise CapabilityUnsupported(msg('generation.thisModelIsNotConnectedOrHasBeenDisabledPlease'))
+        raise CapabilityUnsupported(
+            msg("generation.thisModelIsNotConnectedOrHasBeenDisabledPlease")
+        )
     value = CreativeModelIn(
         **{**row.definition, "is_default": True},
         name=row.name,
@@ -451,7 +459,12 @@ def plan(db, row, req):
         elif len(reasons) == 2:
             message = msg("generation.twoRouteProblems", first=reasons[0], second=reasons[1])
         elif len(reasons) > 2:
-            message = msg("generation.threeRouteProblems", first=reasons[0], second=reasons[1], third=reasons[2])
+            message = msg(
+                "generation.threeRouteProblems",
+                first=reasons[0],
+                second=reasons[1],
+                third=reasons[2],
+            )
         raise CapabilityUnsupported(message, {"routes": rejected})
     return {
         "model_id": str(row.id),

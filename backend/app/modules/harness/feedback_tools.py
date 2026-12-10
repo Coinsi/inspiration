@@ -76,7 +76,9 @@ def _native_usages(doc, revision):
             for layer in revision.payload["layers"]
         ]
     if doc.kind not in native_v2.MODELS or revision.schema_version not in {1, 2}:
-        raise CapabilityUnsupported(msg('harness.thisDocumentFormatDoesNotHaveARegisteredPreciseFeedback'))
+        raise CapabilityUnsupported(
+            msg("harness.thisDocumentFormatDoesNotHaveARegisteredPreciseFeedback")
+        )
     payload = revision.payload
     if revision.schema_version == 1:
         _, payload = native_v2.migrate(doc.kind, revision.inputs, payload)
@@ -127,7 +129,9 @@ def _linear(identity, source_start, duration, *, still=False):
 
 def _sequence_usages(doc, revision):
     if revision.schema_version != 1:
-        raise CapabilityUnsupported(msg('harness.thisClipDocumentVersionHasNoRegisteredFeedbackLocations'))
+        raise CapabilityUnsupported(
+            msg("harness.thisClipDocumentVersionHasNoRegisteredFeedbackLocations")
+        )
     frozen, editor = revision.payload["render_snapshot"], revision.payload["editor"]
     from app.modules.media.timing import duration
 
@@ -176,7 +180,9 @@ def _coordinates(usage, args):
     mapping, placement = usage["mapping"], usage["placement"]
     if mapping is None:
         if args.time is not None or args.range is not None:
-            raise CapabilityUnsupported(msg('harness.staticImageInstancesDoNotHaveATimelinePleaseUse'))
+            raise CapabilityUnsupported(
+                msg("harness.staticImageInstancesDoNotHaveATimelinePleaseUse")
+            )
         return [{"space": "static"}]
     if args.time is None and args.range is None:
         raise CapabilityUnsupported(msg('harness.forInstancesWithATimelineItIsNecessaryTo'))

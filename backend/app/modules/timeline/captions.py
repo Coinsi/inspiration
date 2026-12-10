@@ -56,7 +56,9 @@ def preview(db, ctx, timeline_id, items):
                     )
                 )
                 if len(cache[version_id]) > 10000:
-                    raise CapabilityUnsupported(msg('timeline.theOriginalSubtitlesExceed10000EntriesPleaseProcess'))
+                    raise CapabilityUnsupported(
+                        msg("timeline.theOriginalSubtitlesExceed10000EntriesPleaseProcess")
+                    )
             source_start = origin["start_ms"] + item.in_point_ms
             source_end = min(source_start + span, origin["end_ms"])
             for annotation in cache[version_id]:

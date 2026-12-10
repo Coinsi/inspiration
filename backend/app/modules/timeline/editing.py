@@ -149,9 +149,13 @@ def prepare_document(db, ctx, timeline_id, data):
             raise CapabilityUnsupported(msg('timeline.forAudioTracksPleaseSelectTheAudioMaterial'))
         blob = db.get(Blob, g.output_blob_hash)
         if not blob or not blob.duration_ms:
-            raise CapabilityUnsupported(msg('timeline.theAudioLacksDurationInformationPleaseReUploadOrExtract'))
+            raise CapabilityUnsupported(
+                msg("timeline.theAudioLacksDurationInformationPleaseReUploadOrExtract")
+            )
         if a.in_point_ms + a.duration_ms > blob.duration_ms or a.start_ms + a.duration_ms > total:
-            raise CapabilityUnsupported(msg('timeline.theAudioTrackDurationExceedsTheSourceAudioOr'))
+            raise CapabilityUnsupported(
+                msg("timeline.theAudioTrackDurationExceedsTheSourceAudioOr")
+            )
         if a.fade_in_ms + a.fade_out_ms > a.duration_ms:
             raise CapabilityUnsupported(msg('timeline.theTotalDurationOfFadeInAndFadeOutCannot'))
         tracks.append((a, blob))
@@ -286,7 +290,9 @@ def resolve_visuals(db, ctx, visuals, total):
             < min(v.start_ms + v.duration_ms, other.start_ms + other.duration_ms)
             for other in visuals
         ):
-            raise CapabilityUnsupported(msg('timeline.theSameSceneTrackCannotOverlapPleaseUseAnother'))
+            raise CapabilityUnsupported(
+                msg("timeline.theSameSceneTrackCannotOverlapPleaseUseAnother")
+            )
         g = jobs.source(db, ctx.project.id, v.generation_id)
         jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
         if g.output_type not in ("image", "video"):
@@ -301,7 +307,9 @@ def resolve_visuals(db, ctx, visuals, total):
 
                 blob.duration_ms = metadata(db, ctx, g.id)["duration_ms"]
             if v.in_point_ms + v.duration_ms > blob.duration_ms:
-                raise CapabilityUnsupported(msg('timeline.theOverlayClipExceedsTheDurationOfTheSourceVideo'))
+                raise CapabilityUnsupported(
+                    msg("timeline.theOverlayClipExceedsTheDurationOfTheSourceVideo")
+                )
         result.append(
             {
                 **v.model_dump(mode="json"),

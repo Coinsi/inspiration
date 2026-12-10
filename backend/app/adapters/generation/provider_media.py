@@ -57,7 +57,9 @@ class JsonMedia(NativeMedia):
 
     def progress(self, state, url=None):
         if not isinstance(state, str):
-            raise ProviderError(msg('adapters.taskStatusIsCurrentlyUnavailablePleaseContinueSearchingFor'))
+            raise ProviderError(
+                msg("adapters.taskStatusIsCurrentlyUnavailablePleaseContinueSearchingFor")
+            )
         state = state.lower()
         if state in {
             "queued",
@@ -213,7 +215,9 @@ class WaveSpeedImage(JsonMedia):
     def submission(self, req):
         segments = self.config["model"].split("/")
         if len(segments) < 2:
-            raise CapabilityUnsupported(msg('adapters.copyTheModelIdContainingTheServiceProviderPrefix'))
+            raise CapabilityUnsupported(
+                msg("adapters.copyTheModelIdContainingTheServiceProviderPrefix")
+            )
         return "/" + "/".join(path_segment(s) for s in segments), {
             "prompt": req.prompt,
             **req.provider_params,
@@ -385,7 +389,9 @@ class BailianVideo(JsonMedia):
     def _validate_references(self, references, caps):
         super()._validate_references(references, caps)
         if video_specs.WAN_VIDEO_INPUTS.get(self.config.get("model")) and not references:
-            raise CapabilityUnsupported(msg('adapters.thisVideoGenerationModelRequiresAFirstFrameImage'))
+            raise CapabilityUnsupported(
+                msg("adapters.thisVideoGenerationModelRequiresAFirstFrameImage")
+            )
 
     def _headers(self):
         return {**super()._headers(), "X-DashScope-Async": "enable"}
@@ -478,7 +484,9 @@ class HappyWanVideo(BailianVideo):
             caps.features.add("video_reference")
             caps.reference_transports["video"] = ["public_url"]
         elif videos:
-            caps.reference_unavailable_reason = display('generation.pleaseProvideAPubliclyAccessibleHttpsMaterialAddressFor')
+            caps.reference_unavailable_reason = display(
+                "generation.pleaseProvideAPubliclyAccessibleHttpsMaterialAddressFor"
+            )
         return caps
 
     def _validate_references(self, references, caps):
@@ -486,14 +494,20 @@ class HappyWanVideo(BailianVideo):
             raise CapabilityUnsupported(problem)
         videos = [r for r in references if r.kind == "video"]
         if any(r.mime and r.mime not in ("video/mp4", "video/quicktime") for r in videos):
-            raise CapabilityUnsupported(msg('adapters.happywanVideoReferenceSupportsMp4OrMovFormats'))
+            raise CapabilityUnsupported(
+                msg("adapters.happywanVideoReferenceSupportsMp4OrMovFormats")
+            )
         if any((r.size_bytes or 0) > 200 * 1024 * 1024 for r in videos):
-            raise CapabilityUnsupported(msg('adapters.happywanSIndividualReferenceVideosMustBeWithin200'))
+            raise CapabilityUnsupported(
+                msg("adapters.happywanSIndividualReferenceVideosMustBeWithin200")
+            )
         if (
             any(r.duration_ms is not None and not 2000 <= r.duration_ms <= 45000 for r in videos)
             or sum(r.duration_ms or 0 for r in videos) > 45000
         ):
-            raise CapabilityUnsupported(msg('adapters.happywanSIndividualReferenceVideosShouldBe2To'))
+            raise CapabilityUnsupported(
+                msg("adapters.happywanSIndividualReferenceVideosShouldBe2To")
+            )
 
     def submission(self, req):
         from app.modules.media.generation_reference import reference_url
@@ -506,7 +520,9 @@ class HappyWanVideo(BailianVideo):
             else:
                 _, data, _ = image_file(ref)
                 if len(data) > 30 * 1024 * 1024:
-                    raise CapabilityUnsupported(msg('adapters.happywanSReferenceImagesMustBeWithin30Mb'))
+                    raise CapabilityUnsupported(
+                        msg("adapters.happywanSReferenceImagesMustBeWithin30Mb")
+                    )
                 role = ref.role if ref.role in ("first_frame", "last_frame") else "reference_image"
                 media.append({"type": role, "url": ref.data_url})
         if media:

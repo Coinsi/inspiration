@@ -65,7 +65,9 @@ def _resolve(db, ctx, reference):
         name, typ, version_id = item["title"], item["kind"], None
         meta = {key: item.get(key) for key in ("duration_ms", "width", "height", "has_audio")}
     else:
-        raise CapabilityUnsupported(msg('harness.mediaInspectionOnlyAcceptsFixedMaterialVersionsDialogueAttachmentsOr'))
+        raise CapabilityUnsupported(
+            msg("harness.mediaInspectionOnlyAcceptsFixedMaterialVersionsDialogueAttachmentsOr")
+        )
     if blob is None:
         raise NotFound(msg('harness.theMaterialFileDoesNotExist'))
     if ref.expected_blob_hash and ref.expected_blob_hash != blob.hash:
@@ -84,7 +86,9 @@ def _resolve(db, ctx, reference):
         and meta.get("duration_ms") is not None
         and ref.end_ms > meta["duration_ms"]
     ):
-        raise CapabilityUnsupported(msg('harness.theSelectedDurationExceedsTheSourceMaterialSLength'))
+        raise CapabilityUnsupported(
+            msg("harness.theSelectedDurationExceedsTheSourceMaterialSLength")
+        )
     return (
         ref,
         blob,
@@ -194,7 +198,9 @@ def inspect_media(
     ctx = revalidate_context(db, ctx)
     ref, blob, result, version_id = _resolve(db, ctx, reference)
     if blob.size_bytes > MAX_SOURCE_BYTES:
-        raise CapabilityUnsupported(msg('harness.theMaterialExceeds256MbPleaseCreateSmallerTestable'))
+        raise CapabilityUnsupported(
+            msg("harness.theMaterialExceeds256MbPleaseCreateSmallerTestable")
+        )
     times = list(frame_times_ms or [])
     if (
         len(times) > MAX_FRAMES
@@ -211,7 +217,9 @@ def inspect_media(
         try:
             part, dimensions = _image_part(cas.read_bytes(blob), ref.region)
         except OSError as exc:
-            raise CapabilityUnsupported(msg('harness.theImageFileCannotBeReadAndHasNotBeen')) from exc
+            raise CapabilityUnsupported(
+                msg("harness.theImageFileCannotBeReadAndHasNotBeen")
+            ) from exc
         result["content_parts"] = [part]
         result["coverage"]["image"] = {
             "region": ref.region.model_dump() if ref.region else None,
@@ -229,9 +237,13 @@ def inspect_media(
                 ref.end_ms if ref.end_ms is not None else info["duration_ms"],
             )
             if end > info["duration_ms"]:
-                raise CapabilityUnsupported(msg('harness.theSelectedIntervalExceedsTheActualDecodingDuration'))
+                raise CapabilityUnsupported(
+                    msg("harness.theSelectedIntervalExceedsTheActualDecodingDuration")
+                )
             if any(t < start or t >= end for t in times):
-                raise CapabilityUnsupported(msg('harness.theFrameExtractionTimeMustBeWithinTheSelected'))
+                raise CapabilityUnsupported(
+                    msg("harness.theFrameExtractionTimeMustBeWithinTheSelected")
+                )
             if typ == "video" and times:
                 with video_tools.process_files(
                     path, {"operation": "frames", "times_ms": times}, canceled
@@ -255,9 +267,13 @@ def inspect_media(
                     result["coverage"]["region"] = ref.region.model_dump() if ref.region else None
             if include_audio:
                 if not info.get("has_audio"):
-                    raise CapabilityUnsupported(msg('harness.thisMaterialDoesNotContainReadableAudioTracks'))
+                    raise CapabilityUnsupported(
+                        msg("harness.thisMaterialDoesNotContainReadableAudioTracks")
+                    )
                 if end - start > MAX_AUDIO_MS:
-                    raise CapabilityUnsupported(msg('harness.eachTrialListenLastsUpTo15SecondsPlease'))
+                    raise CapabilityUnsupported(
+                        msg("harness.eachTrialListenLastsUpTo15SecondsPlease")
+                    )
                 with tempfile.TemporaryDirectory(prefix="harness-audio-") as tmp:
                     dest = Path(tmp) / "sample.wav"
                     media_engine.run(
@@ -314,7 +330,9 @@ def inspect_media(
         for p in result["content_parts"]
     )
     if encoded_size > MAX_CONTENT_BYTES:
-        raise CapabilityUnsupported(msg('harness.multimodalContentExceedsTheContextTransmissionLimitPleaseReduce'))
+        raise CapabilityUnsupported(
+            msg("harness.multimodalContentExceedsTheContextTransmissionLimitPleaseReduce")
+        )
     result["observation"] = (
         "decoded_media_supplied" if result["content_parts"] else "metadata_and_existing_text_only"
     )

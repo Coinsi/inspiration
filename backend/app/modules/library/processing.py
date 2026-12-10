@@ -167,10 +167,14 @@ def submit(db, ctx, version_id, data):
         getattr(settings, f"library_{data.provider}_url")
         and getattr(settings, f"library_{data.provider}_token")
     ):
-        raise CapabilityUnsupported(msg('library.materialProcessingServiceHasNotBeenConfiguredWithConnection'))
+        raise CapabilityUnsupported(
+            msg("library.materialProcessingServiceHasNotBeenConfiguredWithConnection")
+        )
     capabilities = sorted(set(data.capabilities))
     if not capabilities or not set(capabilities).issubset(enabled_capabilities(data.provider)):
-        raise CapabilityUnsupported(msg('library.theServiceHasNotEnabledTheSelectedProcessingCapabilities'))
+        raise CapabilityUnsupported(
+            msg("library.theServiceHasNotEnabledTheSelectedProcessingCapabilities")
+        )
     if not set(capabilities).issubset(capabilities_for_media(data.provider, version.media_type)):
         raise CapabilityUnsupported(
             msg('library.theImageHasAPreviewGeneratedDuringStorageAndNo')

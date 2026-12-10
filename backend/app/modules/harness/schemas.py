@@ -67,7 +67,9 @@ class TaskSpec(Strict):
                 self.quality_requirements.get("criteria")
                 or self.quality_requirements.get("require_human_review")
             ) and self.expected_output != "artifact":
-                raise ValueError(display('harness.creativeAndHumanReviewRequirementsMustCorrespondToThe'))
+                raise ValueError(
+                    display("harness.creativeAndHumanReviewRequirementsMustCorrespondToThe")
+                )
             if self.kind == "tool":
                 raise ValueError(
                     display('harness.stepsInvolvingCreativeOrManualAcceptanceRequirementsRequireInspection')

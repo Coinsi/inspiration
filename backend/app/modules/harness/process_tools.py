@@ -175,7 +175,9 @@ def _execution(db, ctx, context, args):
     try:
         key = uuid.UUID(str(grant["request_key"]))
     except (KeyError, ValueError, TypeError) as exc:
-        raise Forbidden(msg('harness.mediaProcessingRequiresAStableRequestIdentifierProvidedByThe')) from exc
+        raise Forbidden(
+            msg("harness.mediaProcessingRequiresAStableRequestIdentifierProvidedByThe")
+        ) from exc
     if str(args.work_id) != str(context.work_id):
         raise Forbidden(msg('harness.theProcessingResultMustBeRelatedToTheCurrent'))
     authorize(db, ctx, context)
@@ -211,7 +213,9 @@ def _recipe(args, info):
             width = round((round((x + cw) * w) - round(x * w)) * operation.scale)
             height = round((round((y + ch) * h) - round(y * h)) * operation.scale)
             if min(width, height) < 1 or max(width, height) > 8192 or width * height > 40_000_000:
-                raise CapabilityUnsupported(msg('harness.theOutputSizeMustBeBetween18192PixelsAndMust'))
+                raise CapabilityUnsupported(
+                    msg("harness.theOutputSizeMustBeBetween18192PixelsAndMust")
+                )
             cap = min(MAX_BYTES, width * height * 4 + 1024 * 1024)
         else:
             cap = MAX_BYTES
@@ -233,7 +237,9 @@ def _recipe(args, info):
         or (name == "frames" and max(options["times_ms"]) >= duration)
         or (name != "frames" and options["end_ms"] > duration)
     ):
-        raise CapabilityUnsupported(msg('harness.theProcessingRangeExceedsTheOriginalVideoDurationOrThe'))
+        raise CapabilityUnsupported(
+            msg("harness.theProcessingRangeExceedsTheOriginalVideoDurationOrThe")
+        )
     if name == "audio" and metadata.get("has_audio") is False:
         raise CapabilityUnsupported(msg('harness.thisVideoDoesNotHaveAnAudioTrack'))
     count = len(options["times_ms"]) if name == "frames" else 1

@@ -206,14 +206,18 @@ def _plan_values(data: PlanIn, db: Session, current: MembershipPlan | None = Non
     monthly_id = values["monthly_plan_id"]
     if monthly_id is not None:
         if current is not None and monthly_id == current.id:
-            raise CapabilityUnsupported(msg('billing.theMembershipPackageCannotBeAssociatedWithItselfAs'))
+            raise CapabilityUnsupported(
+                msg("billing.theMembershipPackageCannotBeAssociatedWithItselfAs")
+            )
         if days != 360:
             raise CapabilityUnsupported(msg('billing.annualSubscriptionPlanForOnly360DaysCanBe'))
         monthly = db.get(MembershipPlan, monthly_id)
         if monthly is None:
             raise NotFound(msg('billing.theAssociatedMonthlyPaymentPlanDoesNotExist'))
         if memberships.duration_days(monthly.duration, monthly.duration_unit) != 30:
-            raise CapabilityUnsupported(msg('billing.theValidityPeriodOfTheAssociatedMonthlyPaymentPlanMust'))
+            raise CapabilityUnsupported(
+                msg("billing.theValidityPeriodOfTheAssociatedMonthlyPaymentPlanMust")
+            )
         if monthly.currency != data.currency:
             raise CapabilityUnsupported(msg('billing.theAnnualAndMonthlyPaymentPlansMustUseThe'))
         if data.credits < monthly.credits * 12:
@@ -726,11 +730,15 @@ def create_provider(data: ProviderIn, db: DB, user: Super):
         and settings.app_env.lower() in {"prod", "production"}
         and not credentials.get("secret_key", "").startswith(("sk_live_", "rk_live_"))
     ):
-        raise CapabilityUnsupported(msg('billing.productionEnvironmentStripeChannelRequiresAFormalKey'))
+        raise CapabilityUnsupported(
+            msg("billing.productionEnvironmentStripeChannelRequiresAFormalKey")
+        )
     try:
         validate_provider_config(data.kind, credentials)
     except (ValueError, ProviderError) as exc:
-        raise CapabilityUnsupported(msg('billing.paymentChannelParametersAreMissingOrIncorrectInFormat')) from exc
+        raise CapabilityUnsupported(
+            msg("billing.paymentChannelParametersAreMissingOrIncorrectInFormat")
+        ) from exc
     row = BillingProvider(
         **data.model_dump(exclude={"config"}, exclude_none=True),
         config_enc=orders.encrypt_config(credentials),
@@ -892,11 +900,15 @@ def resolve_points(job_id: uuid.UUID, data: ResolveReservationIn, db: DB, user: 
         raise Conflict(msg('billing.currentlySomeTasksAreBeingRestoredOrHaveAlready'))
     if data.action == "release":
         if data.units is not None:
-            raise CapabilityUnsupported(msg('billing.returningWithAReservationDoesNotRequireFillingIn'))
+            raise CapabilityUnsupported(
+                msg("billing.returningWithAReservationDoesNotRequireFillingIn")
+            )
         credit_wallet.release_generation(db, job_id)
     else:
         if data.units is None or data.units > row.units:
-            raise CapabilityUnsupported(msg('billing.theDeductedPointsMustBeWithinTheReservedQuota'))
+            raise CapabilityUnsupported(
+                msg("billing.theDeductedPointsMustBeWithinTheReservedQuota")
+            )
         credit_wallet.settle_generation(db, job_id, data.units)
     action = "billing.generation_hold_resolved"
     audit.record(

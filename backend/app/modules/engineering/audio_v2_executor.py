@@ -25,7 +25,9 @@ def read_document(node):
     elif node["schema_version"] == 2:
         payload = node["payload"]
     else:
-        raise CapabilityUnsupported(msg('engineering.theAudioTimeMappingFormatHasNotBeenConnectedTo'))
+        raise CapabilityUnsupported(
+            msg("engineering.theAudioTimeMappingFormatHasNotBeenConnectedTo")
+        )
     return native_v2.AudioDocument.model_validate(payload)
 
 
@@ -40,7 +42,9 @@ def preflight(nodes, root):
     mapped = {(n["id"], n["revision"]): n for n in nodes}
     main = mapped[(root["id"], root["revision"])]
     if main["kind"] != "audio.document" or main["schema_version"] != 2:
-        raise CapabilityUnsupported(msg('engineering.theSecondVersionAudioExecutorRequiresTheRootOf'))
+        raise CapabilityUnsupported(
+            msg("engineering.theSecondVersionAudioExecutorRequiresTheRootOf")
+        )
     active, costs = set(), {}
 
     def visit(ref):
@@ -52,10 +56,14 @@ def preflight(nodes, root):
         node = mapped[key]
         if node["kind"] == "resource":
             if node["payload"]["media_type"] not in {"audio", "video"}:
-                raise CapabilityUnsupported(msg('engineering.theAudioDocumentCanOnlyReferenceTheAudioStream'))
+                raise CapabilityUnsupported(
+                    msg("engineering.theAudioDocumentCanOnlyReferenceTheAudioStream")
+                )
             return 1
         if node["kind"] != "audio.document":
-            raise CapabilityUnsupported(msg('engineering.thisDependencyTypeHasNotBeenConnectedToTheAudio'))
+            raise CapabilityUnsupported(
+                msg("engineering.thisDependencyTypeHasNotBeenConnectedToTheAudio")
+            )
         active.add(key)
         doc = read_document(node)
         total, count = 0, 0
@@ -63,10 +71,14 @@ def preflight(nodes, root):
             for clip in track.clips:
                 mapping = clip.source_map
                 if mapping.audio_policy == "none":
-                    raise CapabilityUnsupported(msg('engineering.theAudioMustClearlyDefineTheSoundProcessingStrategy'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.theAudioMustClearlyDefineTheSoundProcessingStrategy")
+                    )
                 end = sample_count(value(clip.start) + value(mapping.duration), doc.sample_rate)
                 if end > 1800 * doc.sample_rate:
-                    raise CapabilityUnsupported(msg('engineering.theAudioPreviewLastsUpTo30Minutes'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.theAudioPreviewLastsUpTo30Minutes")
+                    )
                 sample_count(value(clip.start), doc.sample_rate)
                 for segment in mapping.segments:
                     count += 1
@@ -80,14 +92,20 @@ def preflight(nodes, root):
                     ):
                         sample_count(boundary, doc.sample_rate)
                     if speed and not 1 / 16 <= speed <= 16:
-                        raise CapabilityUnsupported(msg('engineering.theAudioSpeedRangeIsFrom116To'))
+                        raise CapabilityUnsupported(
+                            msg("engineering.theAudioSpeedRangeIsFrom116To")
+                        )
                     if duration * speed > 1800:
-                        raise CapabilityUnsupported(msg('engineering.singleAudioSourceDurationUpTo30Minutes'))
+                        raise CapabilityUnsupported(
+                            msg("engineering.singleAudioSourceDurationUpTo30Minutes")
+                        )
                     if mapping.audio_policy in {"resample", "reverse"} and speed:
                         sample_count(speed, doc.sample_rate)
                 total += len(mapping.segments) * visit(node["inputs"][clip.source]["target"])
         if not count or count > 64 or total > 256:
-            raise CapabilityUnsupported(msg('engineering.theCurrentAudioPreviewRequires164SegmentsFor'))
+            raise CapabilityUnsupported(
+                msg("engineering.theCurrentAudioPreviewRequires164SegmentsFor")
+            )
         active.remove(key)
         costs[key] = total
         return total
@@ -143,7 +161,9 @@ def render_segment(source, segment, policy, doc, allocate, canceled):
     )
     with wave.open(str(decoded), "rb") as audio:
         if audio.getnframes() != end - start:
-            raise CapabilityUnsupported(msg('engineering.theMappingRangeExceedsTheSourceAudioMissingMaterials'))
+            raise CapabilityUnsupported(
+                msg("engineering.theMappingRangeExceedsTheSourceAudioMissingMaterials")
+            )
     filters = []
     if policy == "mute":
         filters.append("volume=0")
@@ -178,7 +198,9 @@ def render_segment(source, segment, policy, doc, allocate, canceled):
             produced = audio.getnframes()
         tolerance = min(rate // 20, wanted // 10)
         if not produced or abs(produced - wanted) > tolerance:
-            raise CapabilityUnsupported(msg('engineering.thisSpeedExceedsTheAllowedTimingToleranceExtendTheClip'))
+            raise CapabilityUnsupported(
+                msg("engineering.thisSpeedExceedsTheAllowedTimingToleranceExtendTheClip")
+            )
         decoded, filters = processed, []
     # Temporal DSP can have a short tail; the requested edit interval is exact.
     # Source coverage and DSP length were verified before bounded tail fitting.

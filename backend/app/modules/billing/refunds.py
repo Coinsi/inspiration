@@ -88,7 +88,9 @@ def make_request(
         raise CapabilityUnsupported(msg('billing.theRefundAmountExceedsTheRefundableAmountOfThe'))
     if order.plan_id is not None:
         if requested_amount != order.amount_minor:
-            raise CapabilityUnsupported(msg('billing.memberOrdersSupportFullRefundOfTheOriginalPrice'))
+            raise CapabilityUnsupported(
+                msg("billing.memberOrdersSupportFullRefundOfTheOriginalPrice")
+            )
         if not memberships.can_refund(db, order):
             raise Conflict(msg('billing.membershipQuotaHasBeenUsedOrThereAreTasks'))
     # Calculate from the cumulative refund to avoid losing or creating
@@ -228,7 +230,9 @@ def resolve_easypay_refund(
     order, refund = _pair(db, refund_id)
     provider = db.get(BillingProvider, order.provider_id)
     if provider.kind != "easypay":
-        raise CapabilityUnsupported(msg('billing.pleaseCheckTheRefundStatusThroughTheOriginalPaymentChannel'))
+        raise CapabilityUnsupported(
+            msg("billing.pleaseCheckTheRefundStatusThroughTheOriginalPaymentChannel")
+        )
     if refund.status == outcome:
         return refund
     if refund.status != "pending":

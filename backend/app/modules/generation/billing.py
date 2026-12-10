@@ -87,7 +87,9 @@ def quoted_units(job):
 
         price = snap.get("model_profile", {}).get("price", {})
         if price.get("mode") not in ("per_request", "per_second"):
-            raise CapabilityUnsupported(msg('generation.thePlatformModelHasNotConfiguredAnyValidPoints'))
+            raise CapabilityUnsupported(
+                msg("generation.thePlatformModelHasNotConfiguredAnyValidPoints")
+            )
         try:
             amounts = [
                 Price(**price).quote(
@@ -103,7 +105,9 @@ def quoted_units(job):
         except (ValueError, TypeError) as exc:
             raise CapabilityUnsupported(msg('generation.platformModelCreditPriceInvalid')) from exc
     if any(value is None or isinstance(value, bool) for value in amounts):
-        raise CapabilityUnsupported(msg('generation.thePlatformModelHasLinesWithoutConfiguredPointValues'))
+        raise CapabilityUnsupported(
+            msg("generation.thePlatformModelHasLinesWithoutConfiguredPointValues")
+        )
     units = [wallet.points_to_units(value) for value in amounts]
     if not units or min(units) <= 0:
         raise CapabilityUnsupported(msg('generation.thePlatformModelPointsPriceMustBeGreaterThan'))
@@ -114,7 +118,9 @@ def prepare(db, job):
     """Called after job flush and again before execution; never commits."""
     if _info(job):
         if wallet.generation_reservation_status(db, _root(job)) != "reserved":
-            raise Conflict(msg('generation.missingIntegrationReservationRecordsPleaseContactTheAdministrator'))
+            raise Conflict(
+                msg("generation.missingIntegrationReservationRecordsPleaseContactTheAdministrator")
+            )
         return
     if not wallet.payment_required(db) or not platform_funded(db, job):
         return

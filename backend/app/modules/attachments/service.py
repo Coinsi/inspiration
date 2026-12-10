@@ -104,7 +104,9 @@ def begin(db, ctx, data):
         else settings.library_max_upload_bytes
     )
     if data.size_bytes > limit:
-        raise CapabilityUnsupported(msg('attachments.theAttachmentSizeExceedsTheLimit'), {"max_bytes": limit})
+        raise CapabilityUnsupported(
+            msg("attachments.theAttachmentSizeExceedsTheLimit"), {"max_bytes": limit}
+        )
     upload_budget.reserve(db, data.size_bytes)
     item = Attachment(
         project_id=ctx.project.id,
@@ -126,11 +128,16 @@ def append(db, ctx, attachment_id, offset, upload):
     if item.status != "uploading":
         raise Conflict(msg('attachments.theAttachmentCannotBeUploadedNowPleaseCheckTheUpload'))
     if offset != item.uploaded_bytes:
-        raise Conflict(msg('attachments.uploadProgressHasChangedPleaseRefreshTheProgressBefore'), {"uploaded_bytes": item.uploaded_bytes})
+        raise Conflict(
+            msg("attachments.uploadProgressHasChangedPleaseRefreshTheProgressBefore"),
+            {"uploaded_bytes": item.uploaded_bytes},
+        )
     data = upload.file.read(CHUNK_SIZE + 1)
     expected = min(CHUNK_SIZE, item.size_bytes - offset)
     if not data or len(data) != expected:
-        raise CapabilityUnsupported(msg('attachments.theFileSizeOfTheAttachmentIsIncorrect'), {"expected_bytes": expected})
+        raise CapabilityUnsupported(
+            msg("attachments.theFileSizeOfTheAttachmentIsIncorrect"), {"expected_bytes": expected}
+        )
     path = staging_path(item.id)
     if offset and (not path.is_file() or path.stat().st_size < offset):
         raise Conflict(msg('attachments.theAttachmentTemporaryStorageFileIsIncompletePleaseRemove'))
@@ -155,7 +162,10 @@ def complete(db, ctx, attachment_id):
     if item.status not in ("uploading", "failed"):
         raise Conflict(msg('attachments.attachmentHasBeenCanceledUnableToCompleteUpload'))
     if item.uploaded_bytes != item.size_bytes:
-        raise Conflict(msg('attachments.theAttachmentHasNotBeenUploadedYet'), {"uploaded_bytes": item.uploaded_bytes})
+        raise Conflict(
+            msg("attachments.theAttachmentHasNotBeenUploadedYet"),
+            {"uploaded_bytes": item.uploaded_bytes},
+        )
     path = staging_path(item.id)
     if not path.is_file() or path.stat().st_size != item.size_bytes:
         item.status, item.error = "failed", "附件暂存文件不完整，请移除后重新添加"
@@ -294,7 +304,8 @@ def update(db, ctx, attachment_id, data):
     metadata_changed = any(value is not None for value in (data.title, data.description, data.tags))
     if metadata_changed and item.metadata_revision != data.expected_revision:
         raise Conflict(
-            msg('attachments.theAttachmentInformationHasChangedRefreshBeforeEditingIt'), {"metadata_revision": item.metadata_revision}
+            msg("attachments.theAttachmentInformationHasChangedRefreshBeforeEditingIt"),
+            {"metadata_revision": item.metadata_revision},
         )
     for key in ("title", "description", "tags"):
         value = getattr(data, key)

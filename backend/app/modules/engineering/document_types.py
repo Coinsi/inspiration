@@ -51,7 +51,9 @@ def describe():
 def adapter(kind, version):
     found = _TYPES.get((kind, version))
     if not found:
-        raise CapabilityUnsupported(msg('engineering.theExecutionAdapterForThisDocumentTypeOrVersion'))
+        raise CapabilityUnsupported(
+            msg("engineering.theExecutionAdapterForThisDocumentTypeOrVersion")
+        )
     return found
 
 
@@ -101,7 +103,9 @@ def register_migration(kind, source, target, transform):
 
 def migrate(kind, source, target, inputs, payload):
     if target <= source:
-        raise CapabilityUnsupported(msg('engineering.theFormatConversionMustPointToAnUpdatedVersion'))
+        raise CapabilityUnsupported(
+            msg("engineering.theFormatConversionMustPointToAnUpdatedVersion")
+        )
     adapter(kind, source).validate(inputs, payload)
     inputs, payload = copy.deepcopy(inputs), copy.deepcopy(payload)
     steps = []
@@ -140,7 +144,9 @@ def sequence(inputs, payload):
     if payload["aspect_ratio"] not in {"16:9", "9:16", "1:1"}:
         raise CapabilityUnsupported(msg('engineering.thisFormatIsNotSupported'))
     if set(payload["editor"]) != {"items", "audio", "subtitles", "visuals"}:
-        raise CapabilityUnsupported(msg('engineering.theOldEditingAdapterCannotInterpretThisEditingDocument'))
+        raise CapabilityUnsupported(
+            msg("engineering.theOldEditingAdapterCannotInterpretThisEditingDocument")
+        )
     TimelineDocumentIn.model_validate({**payload["editor"], "revision": 0})
     for link in inputs.values():
         if set(link) != {"target", "media_type"} or set(link["target"]) != {"id", "revision"}:
@@ -158,7 +164,9 @@ def manifest(inputs, payload):
         raise CapabilityUnsupported(msg('engineering.thisProjectListFormatIsNotSupported'))
     for link in inputs.values():
         if set(link) != {"target", "accepts"} or not isinstance(link["accepts"], str):
-            raise CapabilityUnsupported(msg('engineering.theProjectListContainsUnsupportedInputTypes'))
+            raise CapabilityUnsupported(
+                msg("engineering.theProjectListContainsUnsupportedInputTypes")
+            )
         if (
             set(link["target"]) != {"id", "revision"}
             or type(link["target"]["revision"]) is not int
@@ -174,7 +182,9 @@ def manifest(inputs, payload):
         if not isinstance(streams, list) or any(s not in {"picture", "sound"} for s in streams):
             raise CapabilityUnsupported(msg('engineering.invalidOutputStreamDeclaration'))
         if expected is not None and streams != expected:
-            raise CapabilityUnsupported(msg('engineering.theOutputStreamDoesNotMatchTheDocumentType'))
+            raise CapabilityUnsupported(
+                msg("engineering.theOutputStreamDoesNotMatchTheDocumentType")
+            )
 
 
 register(DocumentType("work.manifest", 1, manifest, False))

@@ -93,7 +93,9 @@ class Document(Strict):
                 else 0
             )
             if sum((a + t * b) ** 2 for a, b in zip(start, delta, strict=True)) < 0.01 - 1e-9:
-                raise ValueError(display('director.theCameraPositionHasPassedTheFramingTargetPlease'))
+                raise ValueError(
+                    display("director.theCameraPositionHasPassedTheFramingTargetPlease")
+                )
         return self
 
 

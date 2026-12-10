@@ -376,7 +376,9 @@ def save(template_id: str, data: TemplateIn, user=ADMIN, db=DB):
     import re
 
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,79}", template_id):
-        raise Conflict(msg('generation.theTemplateOnlySupportsLowercaseLettersNumbersHyphensAndUnderscores'))
+        raise Conflict(
+            msg("generation.theTemplateOnlySupportsLowercaseLettersNumbersHyphensAndUnderscores")
+        )
     db.execute(text("SELECT pg_advisory_xact_lock(18423, 60)"))
     row = db.get(ProviderTemplate, template_id)
     if data.revision != (row.revision if row else 0):

@@ -96,7 +96,9 @@ class QualityReport(Strict):
             for ref in self.artifacts
         ]
         if len(set(identities)) != len(identities):
-            raise ValueError(display('harness.theQualityReportCannotRepeatedlyReferenceTheSameProduct'))
+            raise ValueError(
+                display("harness.theQualityReportCannotRepeatedlyReferenceTheSameProduct")
+            )
         return self
 
 
@@ -267,7 +269,9 @@ def _evaluate(db, ctx, run, task, report, report_id):
             evidence.get("criterion_id") != exception.criterion_id
             or evidence.get("reference") != expected_ref
         ):
-            raise Conflict(msg('harness.forCertainExceptionsThisQualityRequirementAndFixedMaterials'))
+            raise Conflict(
+                msg("harness.forCertainExceptionsThisQualityRequirementAndFixedMaterials")
+            )
         exceptions[(exception.criterion_id, exception.artifact_index)] = fact.id
     from app.modules.harness.evidence import evidence_tasks
 
@@ -280,7 +284,9 @@ def _evaluate(db, ctx, run, task, report, report_id):
             value = _receipt(db, run, task, ident, "media.inspect", allowed_ids)
             # A valid ID is not visual evidence. Reauthorize fixed bytes and keep actual coverage.
             if not isinstance(value.get("reference"), dict):
-                raise Conflict(msg('harness.theObservationReceiptDoesNotContainFixedMediaReferences'))
+                raise Conflict(
+                    msg("harness.theObservationReceiptDoesNotContainFixedMediaReferences")
+                )
             fixed = ContextReference.model_validate(value["reference"])
             describe_media(db, ctx, fixed)
             observations[ident] = value

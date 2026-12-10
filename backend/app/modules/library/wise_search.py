@@ -100,7 +100,9 @@ def search(db, ctx, data):
     require_optional([data.target])
     audio = getattr(data, "audio", None)
     if sum(bool(value) for value in (data.image, audio, data.query.strip())) > 1:
-        raise CapabilityUnsupported(msg('library.retrievalIsPerformedUsingReferenceImagesReferenceAudioOr'))
+        raise CapabilityUnsupported(
+            msg("library.retrievalIsPerformedUsingReferenceImagesReferenceAudioOr")
+        )
     if audio and data.target != "audio":
         raise CapabilityUnsupported(msg('library.referenceAudioCanOnlyBeUsedForAudioSearch'))
     if data.image and data.target == "audio":
@@ -142,9 +144,13 @@ def search(db, ctx, data):
         )
     else:
         if not data.query.strip():
-            raise CapabilityUnsupported(msg('library.pleaseEnterASearchDescriptionOrAddReferenceMaterials'))
+            raise CapabilityUnsupported(
+                msg("library.pleaseEnterASearchDescriptionOrAddReferenceMaterials")
+            )
         if data.target == "face":
-            raise CapabilityUnsupported(msg('library.faceReferenceImagesAreRequiredForCharacterRetrieval'))
+            raise CapabilityUnsupported(
+                msg("library.faceReferenceImagesAreRequiredForCharacterRetrieval")
+            )
         result = client.search(
             ctx.project.id,
             {
@@ -304,4 +310,6 @@ def reference_audio(value):
                 raise ValueError("Decoded reference exceeds limit")
             return output.read_bytes()
     except Exception as exc:
-        raise CapabilityUnsupported(msg('library.theReferenceAudioCannotBeReadPleaseSelectAn')) from exc
+        raise CapabilityUnsupported(
+            msg("library.theReferenceAudioCannotBeReadPleaseSelectAn")
+        ) from exc

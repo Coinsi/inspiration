@@ -18,6 +18,8 @@ from decimal import Decimal
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit
 from uuid import UUID
 
+from app.core.localization import msg
+
 from .easypay_http import normalize_api_base, request_json
 from .providers import (
     MAX_CHECKOUT_QR_BYTES,
@@ -27,8 +29,6 @@ from .providers import (
     ProviderError,
     RefundEvidence,
 )
-
-from app.core.localization import msg
 
 _REQUIRED_CONFIG = {"api_base", "pid", "pkey", "payment_type", "payment_mode"}
 _OPTIONAL_CONFIG = {"channel_id", "refund_success_code"}
@@ -69,7 +69,9 @@ def validate_easypay_config(config: dict[str, str]) -> None:
         or config.get("refund_success_code", "1") not in ("", "0", "1")
         or (config.get("channel_id") and not re.fullmatch(r"[0-9]{1,32}", config["channel_id"]))
     ):
-        raise ProviderError(msg('billing.invalidConfigurationForPaymentMerchantsPaymentMethodsOrRefund'))
+        raise ProviderError(
+            msg("billing.invalidConfigurationForPaymentMerchantsPaymentMethodsOrRefund")
+        )
     normalize_api_base(config["api_base"])
 
 
@@ -234,7 +236,9 @@ class EasyPayProvider:
         if qr and size > MAX_CHECKOUT_QR_BYTES:
             raise _error()
         if self._config["pkey"] in unquote(unquote(value)):
-            raise ProviderError(msg('billing.theReturnAddressOfYipayContainsSensitiveConfigurationsAnd'))
+            raise ProviderError(
+                msg("billing.theReturnAddressOfYipayContainsSensitiveConfigurationsAnd")
+            )
         try:
             parsed = urlsplit(value)
             scheme = parsed.scheme.lower()
@@ -289,7 +293,9 @@ class EasyPayProvider:
                     raise ValueError
                 params["clientip"] = str(ipaddress.ip_address(order.client_ip))
             except ValueError:
-                raise ProviderError(msg('billing.easyPayScanningOrderRequiresAValidClientIp')) from None
+                raise ProviderError(
+                    msg("billing.easyPayScanningOrderRequiresAValidClientIp")
+                ) from None
         params["sign"] = _sign(params, self._config["pkey"])
         params["sign_type"] = "MD5"
         if self._config["payment_mode"] == "popup":
@@ -427,7 +433,9 @@ class EasyPayProvider:
             ):
                 raise ValueError
         except (ValueError, TypeError, UnicodeError):
-            raise ProviderError(msg('billing.paymentNotificationVerificationFailedEasypayprovider')) from None
+            raise ProviderError(
+                msg("billing.paymentNotificationVerificationFailedEasypayprovider")
+            ) from None
         reference = params.get("out_trade_no", "")
         if not re.fullmatch(r"[0-9a-f]{32}", reference):
             raise _error()
@@ -441,7 +449,9 @@ class EasyPayProvider:
             or evidence.amount_minor != amount
             or evidence.payment_id != payment_id
         ):
-            raise ProviderError(msg('billing.paymentNotificationHasNotBeenConfirmedThroughGatewayVerification'))
+            raise ProviderError(
+                msg("billing.paymentNotificationHasNotBeenConfirmedThroughGatewayVerification")
+            )
         return evidence
 
     @staticmethod

@@ -49,7 +49,9 @@ def create_router(prefix, manage):
     ):
         result = channels.check_connection(db, ctx, data, channel_id)
         return {
-            "message": display('generation.addressAndAuthenticationPassedModelDirectoryIsReadableActual'),
+            "message": display(
+                "generation.addressAndAuthenticationPassedModelDirectoryIsReadableActual"
+            ),
             "model_count": len(result["models"]),
         }
 

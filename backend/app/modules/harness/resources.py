@@ -23,7 +23,9 @@ def reserve_units(run, key, amounts, *, job_id=None):
     entries = dict(run.context.get("resource_reservations", {}))
     if key in entries:
         if entries[key]["reserved"] != amounts:
-            raise QuotaExceeded(msg('harness.theSameResourceReservationCannotBeUsedForDifferentOperations'))
+            raise QuotaExceeded(
+                msg("harness.theSameResourceReservationCannotBeUsedForDifferentOperations")
+            )
         if job_id and entries[key].get("job_id") not in {None, str(job_id)}:
             raise QuotaExceeded(msg('harness.theSameResourceCannotBeReservedForAnotherTask'))
         if job_id and not entries[key].get("job_id"):
@@ -36,7 +38,9 @@ def reserve_units(run, key, amounts, *, job_id=None):
             e.get("actual", {}).get(unit, e["reserved"].get(unit, 0)) for e in entries.values()
         )
         if amount < 0 or used + amount > run.policy.get(field, default):
-            raise QuotaExceeded(msg('harness.theBudgetForThisProductionIsInsufficientUnitThe', unit=unit))
+            raise QuotaExceeded(
+                msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=unit)
+            )
     entries[key] = {
         "reserved": dict(amounts),
         "actual": {},
@@ -49,7 +53,9 @@ def reserve_units(run, key, amounts, *, job_id=None):
 def ensure_limits(run):
     for unit, state in summary(run).items():
         if state["measured"] + state["reserved_or_unknown"] > state["limit"]:
-            raise QuotaExceeded(msg('harness.thisProductionHasExceededTheResourceLimitUnitPlease', unit=unit))
+            raise QuotaExceeded(
+                msg("harness.thisProductionHasExceededTheResourceLimitUnitPlease", unit=unit)
+            )
 
 
 def settle_units(run, key, actual):
@@ -205,7 +211,9 @@ def reserve_preview(db, run, ticket, arguments):
         "output_id": arguments.get("output_id"),
     }
     if key in reservations and reservations[key] != selected:
-        raise QuotaExceeded(msg('harness.theSamePreviewReservationCannotBeUsedForDifferentCandidates'))
+        raise QuotaExceeded(
+            msg("harness.theSamePreviewReservationCannotBeUsedForDifferentCandidates")
+        )
     if key not in reservations:
         if len(reservations) >= run.policy.get("max_preview_jobs", 12):
             raise QuotaExceeded(msg('harness.theNumberOfPreviewAttemptsForThisProductionHas'))

@@ -53,7 +53,9 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
             raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForSwitchingTo'))
         return {**service.out(db, run), "model_provider": run.model_provider}
     if run.revision != data.expected_revision:
-        raise Conflict(msg('harness.taskStatusHasBeenUpdatedPleaseRefreshThePage'), {"revision": run.revision})
+        raise Conflict(
+            msg("harness.taskStatusHasBeenUpdatedPleaseRefreshThePage"), {"revision": run.revision}
+        )
     if run.status != "paused":
         raise Conflict(msg('harness.pauseTheTaskFirstSwitchTheKernelAfterCompleting'))
     rows = service.tasks(db, run)
@@ -66,7 +68,9 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
         data.protocol_version != kernel.PROTOCOL_VERSION
         or getattr(adapter, "protocol_version", kernel.PROTOCOL_VERSION) != kernel.PROTOCOL_VERSION
     ):
-        raise CapabilityUnsupported(msg('harness.theExecutionEngineIsIncompatibleWithTheCurrentProject'))
+        raise CapabilityUnsupported(
+            msg("harness.theExecutionEngineIsIncompatibleWithTheCurrentProject")
+        )
     if data.engine == "cloud_llm":
         from app.modules.assist.service import _engine
 
@@ -75,10 +79,14 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
             isinstance(value, str) and value.strip()
             for value in (configured.base_url, configured.api_key, configured.model)
         ):
-            raise CapabilityUnsupported(msg('harness.theTextModelHasNotBeenFullyConfiguredPleaseCheck'))
+            raise CapabilityUnsupported(
+                msg("harness.theTextModelHasNotBeenFullyConfiguredPleaseCheck")
+            )
         # Configuration is resolved for validation only. Never persist decrypted credentials.
     elif data.provider is not None:
-        raise CapabilityUnsupported(msg('harness.thisKernelDoesNotUseTextModelConfigurationPleaseDo'))
+        raise CapabilityUnsupported(
+            msg("harness.thisKernelDoesNotUseTextModelConfigurationPleaseDo")
+        )
 
     previous = {"engine": run.engine, "provider": run.model_provider}
     current = {"engine": data.engine, "provider": data.provider}

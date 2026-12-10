@@ -55,5 +55,7 @@ class UpdateIn(BaseModel):
     def require_revision(self):
         if any(value is not None for value in (self.title, self.description, self.tags)):
             if self.expected_revision is None:
-                raise ValueError(display('attachments.toModifyTheAttachmentInformationYouNeedTheCurrent'))
+                raise ValueError(
+                    display("attachments.toModifyTheAttachmentInformationYouNeedTheCurrent")
+                )
         return self

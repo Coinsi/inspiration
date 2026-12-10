@@ -34,14 +34,18 @@ def reference_for_attachment(item):
                 raw[key] = item[key]
     ref = ContextReference.model_validate(raw)
     if ref.kind == "document" or not ref.expected_blob_hash:
-        raise CapabilityUnsupported(msg('harness.theDialogueAttachmentsRequireAFixedFileVersionPlease'))
+        raise CapabilityUnsupported(
+            msg("harness.theDialogueAttachmentsRequireAFixedFileVersionPlease")
+        )
     return ref
 
 
 def history_attachments(items):
     """Keep discoverable identity and coverage without binary or arbitrary fields."""
     if not isinstance(items, list) or len(items) > MAX_CURRENT_REFERENCES:
-        raise CapabilityUnsupported(msg('harness.theNumberOfHistoricalAttachmentsHasExceededTheLimit'))
+        raise CapabilityUnsupported(
+            msg("harness.theNumberOfHistoricalAttachmentsHasExceededTheLimit")
+        )
     return [
         {
             "reference": reference_for_attachment(item).model_dump(mode="json"),
@@ -95,7 +99,9 @@ def current_media_parts(db, ctx, references, contract):
     if visual_count and "image" not in limits.modalities:
         raise CapabilityUnsupported(msg('harness.theCurrentModelDoesNotDeclareTheAbilityTo'))
     if visual_count > limits.max_images:
-        raise CapabilityUnsupported(msg('harness.insufficientImagesAvailableForTheCurrentModelPleaseReduce'))
+        raise CapabilityUnsupported(
+            msg("harness.insufficientImagesAvailableForTheCurrentModelPleaseReduce")
+        )
     # Reserve one image for every visual input before allocating extra video frames.
     spare_frames = limits.max_images - visual_count
     remaining_audio = limits.max_audio_clips
@@ -109,7 +115,9 @@ def current_media_parts(db, ctx, references, contract):
         options = {"include_transcript": True, "include_audio": False}
         note = ""
         if kind in {"video", "audio"} and (not end or end <= start):
-            raise CapabilityUnsupported(msg('harness.theDurationOfTheAttachmentHasNotBeenConfirmedSo'))
+            raise CapabilityUnsupported(
+                msg("harness.theDurationOfTheAttachmentHasNotBeenConfirmedSo")
+            )
         if kind == "video":
             count = min(MAX_VIDEO_FRAMES, 1 + spare_frames, end - start)
             spare_frames -= count - 1
@@ -120,11 +128,15 @@ def current_media_parts(db, ctx, references, contract):
         elif kind == "audio":
             if "audio" in limits.modalities:
                 if remaining_audio <= 0:
-                    raise CapabilityUnsupported(msg('harness.audioAttachmentsHaveExceededTheMaximumNumberLimitPlease'))
+                    raise CapabilityUnsupported(
+                        msg("harness.audioAttachmentsHaveExceededTheMaximumNumberLimitPlease")
+                    )
                 remaining_audio -= 1
                 sample_ms = min(MAX_AUDIO_MS, int(limits.max_audio_seconds * 1000))
                 if sample_ms < 1:
-                    raise CapabilityUnsupported(msg('harness.theCurrentModelSAudioDurationIsInsufficientTo'))
+                    raise CapabilityUnsupported(
+                        msg("harness.theCurrentModelSAudioDurationIsInsufficientTo")
+                    )
                 reference = {**reference, "start_ms": start, "end_ms": min(end, start + sample_ms)}
                 options["include_audio"] = True
                 note = "仅提供 coverage.audio_ranges 标注区间的音频，不能推断其余内容。"

@@ -62,7 +62,9 @@ class MiniMaxH3VideoProvider(NativeMedia):
         if not req.prompt.strip():
             raise CapabilityUnsupported(msg('adapters.h3VideoRequiresANonEmptySceneDescription'))
         if any(ref.kind != "image" for ref in req.references):
-            raise CapabilityUnsupported(msg('adapters.theCurrentH3VideoIntegrationSupportsTheFirstAnd'))
+            raise CapabilityUnsupported(
+                msg("adapters.theCurrentH3VideoIntegrationSupportsTheFirstAnd")
+            )
         schema = self.config["param_schema"]
         required = ("duration", "resolution") if req.references else self.allowed_parameters
         if any(not schema[key]["enum"] for key in required):
@@ -117,7 +119,9 @@ class MiniMaxH3VideoProvider(NativeMedia):
             return GenerationResult(status="running")
         if status in ("failed", "cancelled"):
             if isinstance(task.get("content"), dict) and task["content"].get("url"):
-                raise ProviderError(msg('adapters.minimaxReturnedInconsistentTaskStatusAndResultsPleaseVerify'))
+                raise ProviderError(
+                    msg("adapters.minimaxReturnedInconsistentTaskStatusAndResultsPleaseVerify")
+                )
             return _failed_task(task)
         if status != "succeeded":
             raise ProviderError(msg('adapters.minimaxH3TaskStatusIsCurrentlyUnavailablePlease'))

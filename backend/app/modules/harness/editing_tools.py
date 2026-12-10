@@ -172,7 +172,9 @@ def _execution(db, ctx, context):
     try:
         key = uuid.UUID(str(grant["request_key"]))
     except (KeyError, TypeError, ValueError) as exc:
-        raise Forbidden(msg('harness.theCandidateForProductionRequiresAStableRequestIdentifier')) from exc
+        raise Forbidden(
+            msg("harness.theCandidateForProductionRequiresAStableRequestIdentifier")
+        ) from exc
     provenance = schemas.Provenance()
     if grant.get("run_id") or grant.get("task_id"):
         try:
@@ -213,16 +215,22 @@ def _resolve(db, ctx, source, allowed, *, start=0, duration=None):
     info = describe_media(db, ctx, ContextReference(**source.model_dump()))
     kind = info["media_type"]
     if kind not in allowed:
-        raise CapabilityUnsupported(msg('harness.thisEditingPositionDoesNotSupportThisMaterialType'))
+        raise CapabilityUnsupported(
+            msg("harness.thisEditingPositionDoesNotSupportThisMaterialType")
+        )
     if kind == "image":
         if start:
             raise CapabilityUnsupported(msg('harness.theSourcePointOfTheStaticImageMustBe'))
     elif duration is not None:
         length = info["metadata"].get("duration_ms")
         if length is None:
-            raise CapabilityUnsupported(msg('harness.theSourceMaterialLacksDurationPleaseCompleteTheMediaStorage'))
+            raise CapabilityUnsupported(
+                msg("harness.theSourceMaterialLacksDurationPleaseCompleteTheMediaStorage")
+            )
         if start + duration > length:
-            raise CapabilityUnsupported(msg('harness.theEditingRangeExceedsTheFixedSourceMaterialDuration'))
+            raise CapabilityUnsupported(
+                msg("harness.theEditingRangeExceedsTheFixedSourceMaterialDuration")
+            )
     blob = db.get(Blob, source.expected_blob_hash)
     from app.storage import cas
 

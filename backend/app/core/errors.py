@@ -71,6 +71,10 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         headers={"Vary": "Accept-Language", "Content-Language": LANGUAGES[locale]["tag"]},
         content={
             "detail": jsonable_encoder(exc.errors()),
-            "error": {"code": "VALIDATION_ERROR", "message": problem.render(locale), "message_key": problem.key},
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": problem.render(locale),
+                "message_key": problem.key,
+            },
         },
     )

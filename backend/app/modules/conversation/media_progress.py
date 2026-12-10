@@ -20,7 +20,11 @@ _STAGES = {
     "stopped": ("conversation.stageStopped", "conversation.stageStoppedNote"),
     "preparing_brief": ("conversation.stageBrief", "conversation.stageBriefNote"),
 }
-_KINDS = {"image": "conversation.kindImage", "video": "conversation.kindVideo", "audio": "conversation.kindAudio"}
+_KINDS = {
+    "image": "conversation.kindImage",
+    "video": "conversation.kindVideo",
+    "audio": "conversation.kindAudio",
+}
 
 
 def localized_progress(row, locale=None):

@@ -41,7 +41,9 @@ def defaults():
     for locale in LANGUAGES.keys() - {DEFAULT}:
         path = Path(__file__).with_name(f"defaults.{locale}.json")
         if path.is_file():
-            base["translations"][locale] = SiteEdition.model_validate_json(path.read_text(encoding="utf-8")).model_dump(mode="json")
+            base["translations"][locale] = SiteEdition.model_validate_json(
+                path.read_text(encoding="utf-8")
+            ).model_dump(mode="json")
     return base
 
 
@@ -107,7 +109,9 @@ def validate_media(db, content, verify_storage=False):
     for value in media_ids(content):
         media = db.get(WebsiteMedia, uuid.UUID(value))
         if media is None:
-            raise CapabilityUnsupported(msg('website.theOfficialWebsiteMaterialDoesNotExistPleaseUpload'))
+            raise CapabilityUnsupported(
+                msg("website.theOfficialWebsiteMaterialDoesNotExistPleaseUpload")
+            )
         if verify_storage:
             blob = db.get(Blob, media.blob_hash)
             try:
@@ -115,7 +119,9 @@ def validate_media(db, content, verify_storage=False):
                     if not stream.read(1):
                         raise ValueError()
             except Exception as exc:
-                raise CapabilityUnsupported(msg('website.theMaterialDisplayedIsUnreadableAndNotReleasedPlease')) from exc
+                raise CapabilityUnsupported(
+                    msg("website.theMaterialDisplayedIsUnreadableAndNotReleasedPlease")
+                ) from exc
 
 
 def types(db, content):
@@ -242,7 +248,9 @@ def upload_media(file: UploadFile = File(...), user: User = ADMIN, db: Session =
             while chunk := file.file.read(1024 * 1024):
                 size += len(chunk)
                 if size > 80 * 1024 * 1024:
-                    raise CapabilityUnsupported(msg('website.theFilesDisplayedOnTheOfficialWebsiteShouldNot'))
+                    raise CapabilityUnsupported(
+                        msg("website.theFilesDisplayedOnTheOfficialWebsiteShouldNot")
+                    )
                 target.write(chunk)
         try:
             with path.open("rb") as stream:
@@ -280,7 +288,9 @@ def upload_media(file: UploadFile = File(...), user: User = ADMIN, db: Session =
                         raise ValueError()
                     image.load()
         except Exception as exc:
-            raise CapabilityUnsupported(msg('website.pleaseSelectAValidStaticJpgPngWebpImageOr')) from exc
+            raise CapabilityUnsupported(
+                msg("website.pleaseSelectAValidStaticJpgPngWebpImageOr")
+            ) from exc
         blob = cas.put_file(db, path, mime)
         media = WebsiteMedia(
             blob_hash=blob.hash,

@@ -70,7 +70,9 @@ def submit(db, ctx, usage_id, data):
             raise Conflict(msg('library.theAudioAndVideoReferenceLacksAValidTime'))
         time_ms = data.time_ms if data.time_ms is not None else (usage.start_ms + usage.end_ms) // 2
         if data.output_type == "image" and not usage.start_ms <= time_ms < usage.end_ms:
-            raise CapabilityUnsupported(msg('library.referenceFrameTimeMustBeWithinTheReferencedClip'))
+            raise CapabilityUnsupported(
+                msg("library.referenceFrameTimeMustBeWithinTheReferencedClip")
+            )
         if data.output_type != "image" and usage.end_ms - usage.start_ms > 60_000:
             raise CapabilityUnsupported(msg('library.shortenTheReferenceRangeTo60SecondsOrLess'))
     options = {

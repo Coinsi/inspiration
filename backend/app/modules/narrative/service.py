@@ -901,14 +901,18 @@ def _scene_save_plan(
             if (not scene or scene.script_position is None or
                 scene.adapted_from_chapter_id != chapter_id or
                 sc.source_revision != fingerprint(scene.script_blocks)):
-                raise Conflict(msg('narrative.thisStoryboardSuggestionCorrespondsToTheSceneBeingModified'))
+                raise Conflict(
+                    msg("narrative.thisStoryboardSuggestionCorrespondsToTheSceneBeingModified")
+                )
         else:
             scene = keyed.get(key)
             if scene and scene.script_anchor and scene.script_position is None:
                 raise Conflict(msg('narrative.thisSceneHasBeenRemovedFromTheScriptPleaseCheck'))
             if scene and scene.script_anchor and identity != ((scene.title or "").strip(),
                         (scene.body or "").strip() or (scene.summary or "").strip()):
-                raise Conflict(msg('narrative.thisStoryboardSuggestionCorrespondsToTheSceneBeingModified'))
+                raise Conflict(
+                    msg("narrative.thisStoryboardSuggestionCorrespondsToTheSceneBeingModified")
+                )
         if scene is None:
             candidates = legacy[identity]
             while candidates and candidates[0].id in matched:
@@ -1076,7 +1080,9 @@ def apply_entities(db: Session, ctx: ProjectContext, data: schemas.ApplyEntities
                     member = db.get(SceneElement, e.element_id) if e.element_id else None
                     if (not scene or not member or not member.active or member.scene_id != scene.id
                             or member.kind != e.type or member.name != e.name or member.evidence != e.evidence):
-                        raise Conflict(msg('narrative.thisSceneMaterialHasBeenUpdatedPleaseReviewIt'))
+                        raise Conflict(
+                            msg("narrative.thisSceneMaterialHasBeenUpdatedPleaseReviewIt")
+                        )
                 a = resolve(
                     db,
                     ctx,

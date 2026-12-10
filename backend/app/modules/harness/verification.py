@@ -35,7 +35,9 @@ def _select_artifacts(available, requested):
         try:
             ref = ContextReference.model_validate(item.get("reference", item))
         except (ValidationError, AttributeError):
-            raise Conflict(msg('harness.theDeliveryOptionsMustIncludeAFixedGeneratedRecordId')) from None
+            raise Conflict(
+                msg("harness.theDeliveryOptionsMustIncludeAFixedGeneratedRecordId")
+            ) from None
         if (
             ref.kind != "generation"
             or not ref.expected_blob_hash

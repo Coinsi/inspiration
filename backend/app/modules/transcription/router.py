@@ -99,7 +99,9 @@ def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = EDIT
             raise Conflict(msg('transcription.thisVideoHasATranscriptionTaskCurrentlyUnderway'))
         health = service.inference("/health")
         if health.get("model_key") != r.model_key:
-            raise Conflict(msg('transcription.theRecognitionModelHasChangedPleaseCreateANewTranscription'))
+            raise Conflict(
+                msg("transcription.theRecognitionModelHasChangedPleaseCreateANewTranscription")
+            )
         r.status = "queued"
         r.error = None
         r.cancel_requested = False

@@ -1,8 +1,7 @@
 """Derive engineering prerequisites from actual reads, never a model assertion."""
 
-from app.core.localization import msg
-
 from app.core.errors import Conflict
+from app.core.localization import msg
 
 
 def track(previous, arguments, result):

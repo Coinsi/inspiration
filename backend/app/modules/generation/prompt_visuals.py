@@ -27,7 +27,9 @@ def _declared_inputs(pc):
     try:
         return InputCapabilities.model_validate(declaration)
     except ValidationError:
-        raise CapabilityUnsupported(msg('generation.theInputCapabilityDeclarationOfTheTextModelIsInvalid')) from None
+        raise CapabilityUnsupported(
+            msg("generation.theInputCapabilityDeclarationOfTheTextModelIsInvalid")
+        ) from None
 
 
 def validate_explicit(pc, references):
@@ -48,7 +50,9 @@ def image_url(db, blob_hash):
     try:
         with Image.open(io.BytesIO(cas.read_bytes(blob))) as original:
             if original.width * original.height > 40_000_000:
-                raise CapabilityUnsupported(msg('generation.hintWordReferenceImageWithAMaximumResolutionOf'))
+                raise CapabilityUnsupported(
+                    msg("generation.hintWordReferenceImageWithAMaximumResolutionOf")
+                )
             original.thumbnail((1024, 1024))
             image = ImageOps.exif_transpose(original).convert("RGBA")
             rgb = Image.new("RGB", image.size, "white")
@@ -58,7 +62,9 @@ def image_url(db, blob_hash):
     except CapabilityUnsupported:
         raise
     except Exception as exc:
-        raise CapabilityUnsupported(msg('generation.unableToReadTheReferenceImagePleaseCheckThe')) from exc
+        raise CapabilityUnsupported(
+            msg("generation.unableToReadTheReferenceImagePleaseCheckThe")
+        ) from exc
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 

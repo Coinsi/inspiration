@@ -60,7 +60,9 @@ def describe():
 def resolve(identity):
     executor = _EXECUTORS.get(identity)
     if executor is None:
-        raise CapabilityUnsupported(msg('engineering.executorVersionIsNotAvailableFrozenTasksCannotBe'))
+        raise CapabilityUnsupported(
+            msg("engineering.executorVersionIsNotAvailableFrozenTasksCannotBe")
+        )
     return executor
 
 
@@ -78,7 +80,9 @@ def compile_plan(db, work_id, ref):
         if node["kind"] == "resource":
             blob = db.get(Blob, node["payload"]["blob_hash"])
             if not blob or blob.size_bytes > executor.max_source_bytes:
-                raise CapabilityUnsupported(msg('engineering.theSourceFileExceedsTheMaximumSizeAllowedBy'))
+                raise CapabilityUnsupported(
+                    msg("engineering.theSourceFileExceedsTheMaximumSizeAllowedBy")
+                )
     verify(plan)
     return plan, executor.output_type
 

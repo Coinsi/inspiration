@@ -38,7 +38,9 @@ def ownership(directory):
 
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise Conflict(msg('engineering.theProjectHasAnOngoingProcessArchivedPleaseTry')) from exc
+            raise Conflict(
+                msg("engineering.theProjectHasAnOngoingProcessArchivedPleaseTry")
+            ) from exc
         try:
             yield
         finally:
@@ -108,7 +110,9 @@ def stage(directory, blob, entry, *, canceled, progress, chunk_size):
                 check(canceled)
                 chunk = source.read(min(chunk_size, entry["size"] - offset))
                 if not chunk:
-                    raise Conflict(msg('engineering.mediaReadingEndedPrematurelyTryToRecoverTheExport'))
+                    raise Conflict(
+                        msg("engineering.mediaReadingEndedPrematurelyTryToRecoverTheExport")
+                    )
                 target.write(chunk)
                 target.flush()
                 os.fsync(target.fileno())
@@ -117,7 +121,9 @@ def stage(directory, blob, entry, *, canceled, progress, chunk_size):
                 progress(offset)
     if offset != entry["size"] or digest.hexdigest() != entry["hash"]:
         partial.unlink(missing_ok=True)
-        raise Conflict(msg('engineering.temporaryMediaVerificationFailedRetryingWillReloadTheMaterial'))
+        raise Conflict(
+            msg("engineering.temporaryMediaVerificationFailedRetryingWillReloadTheMaterial")
+        )
     check(canceled)
     partial.replace(final)
     return final

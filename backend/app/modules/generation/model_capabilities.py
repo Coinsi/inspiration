@@ -390,7 +390,9 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
         from app.modules.media.generation_reference import public_base
 
         if not public_base():
-            result["video_delivery_issue"] = display('generation.theCurrentSiteMustHaveAPublicHttpsMaterial')
+            result["video_delivery_issue"] = display(
+                "generation.theCurrentSiteMustHaveAPublicHttpsMaterial"
+            )
     result["documentation_url"] = docs.get("url")
     if template == "minimax" and model in minimax_models.MEDIA_NOTES:
         result["usage_note"] = minimax_models.MEDIA_NOTES[model]

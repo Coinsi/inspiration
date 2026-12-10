@@ -225,7 +225,9 @@ def listing(
     if with_identity:
         identity(db, ctx, with_identity)
         if not identity_id or with_identity == identity_id:
-            raise CapabilityUnsupported(msg('evidence.crossFrameRetrievalRequiresTwoDifferentIdentities'))
+            raise CapabilityUnsupported(
+                msg("evidence.crossFrameRetrievalRequiresTwoDifferentIdentities")
+            )
         other = aliased(IdentityEvidence)
         where.extend(
             [

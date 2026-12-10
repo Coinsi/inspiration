@@ -28,9 +28,9 @@ from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
-
 from app.core.localization import msg
+
+from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
 
 _GATEWAY = "https://openapi.alipay.com/gateway.do"
 _CHINA = timezone(timedelta(hours=8))
@@ -52,7 +52,9 @@ def _keys(config: dict[str, str]) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
             raise ValueError
         return private, public
     except (KeyError, ValueError, TypeError, UnsupportedAlgorithm):
-        raise ProviderError(msg('billing.alipayRequiresAValidRsa2048ApplicationPrivateKeyAnd')) from None
+        raise ProviderError(
+            msg("billing.alipayRequiresAValidRsa2048ApplicationPrivateKeyAnd")
+        ) from None
 
 
 def validate_alipay_config(config: dict[str, str]) -> None:

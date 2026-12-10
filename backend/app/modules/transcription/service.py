@@ -29,7 +29,9 @@ def inference(path, payload=None):
         with urllib.request.urlopen(req, timeout=120 if payload else 5) as response:
             return json.loads(response.read(1_000_000))
     except Exception as exc:
-        raise ProviderError(msg('transcription.theSpeechRecognitionServiceIsCurrentlyUnavailablePleaseCheck')) from exc
+        raise ProviderError(
+            msg("transcription.theSpeechRecognitionServiceIsCurrentlyUnavailablePleaseCheck")
+        ) from exc
 
 
 def get(db, ctx, id, lock=False):
@@ -89,7 +91,9 @@ def execution_snapshot(db, version):
     from app.models.storage import Blob
 
     if settings.harness_transcription_cost_mode != "self_hosted" or not settings.transcriber_url:
-        raise CapabilityUnsupported(msg('transcription.theExecutionStrategyOfTheTranscriptionServiceIsNot'))
+        raise CapabilityUnsupported(
+            msg("transcription.theExecutionStrategyOfTheTranscriptionServiceIsNot")
+        )
     blob = db.get(Blob, version.original_hash)
     if not blob or blob.size_bytes > 256 * 1024 * 1024 or not 0 < version.duration_ms <= 1_800_000:
         raise CapabilityUnsupported(msg('transcription.fixedInputExceedsExecutionLimit'))
@@ -201,7 +205,9 @@ def save(db, ctx, id, data):
         raise Conflict(msg('transcription.theSubtitlesDraftHasBeenUpdatedPleaseReloadThe'))
     _, v = library.version(db, ctx.project.id, r.version_id)
     if any(c.end_ms > v.duration_ms for c in data.cues):
-        raise CapabilityUnsupported(msg('transcription.theSubtitlesExceedTheOriginalDurationOfTheVideo'))
+        raise CapabilityUnsupported(
+            msg("transcription.theSubtitlesExceedTheOriginalDurationOfTheVideo")
+        )
     r.cues = sorted(
         [c.model_dump(mode="json") for c in data.cues],
         key=lambda c: (c["start_ms"], c["end_ms"], c["id"]),

@@ -318,7 +318,9 @@ def apply_action(db, ticket, action):
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
     if impact and not isinstance(action, schemas.ToolAction):
-        raise Conflict(msg('harness.guidanceEvaluationCanOnlyReadInformationAndSubmitStructuredImpact'))
+        raise Conflict(
+            msg("harness.guidanceEvaluationCanOnlyReadInformationAndSubmitStructuredImpact")
+        )
     if run.status == "paused" and not impact:
         state["pending_action"] = action.model_dump(mode="json")
         service.finish_attempt(db, ticket, status="queued", state=state)

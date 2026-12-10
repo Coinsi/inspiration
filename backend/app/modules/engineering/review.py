@@ -96,7 +96,9 @@ def fixed_timeline_draft(data, before):
                     None,
                 )
                 if not previous or not previous.get("generation_id"):
-                    raise Conflict(msg('engineering.theOldBaselineCandidateMustSpecifyTheFootageFor'))
+                    raise Conflict(
+                        msg("engineering.theOldBaselineCandidateMustSpecifyTheFootageFor")
+                    )
                 item["generation_id"] = previous["generation_id"]
     return TimelineDocumentIn.model_validate(raw)
 
@@ -263,7 +265,9 @@ def preview_native(db, ctx, work_id, change, data, *, execution_snapshot=None):
     if prior:
         if prior.input_snapshot.get("engineering_output_id") != output_id:
             if prior.status in jobs.ACTIVE:
-                raise Conflict(msg('engineering.anotherOutputIsStillInPreviewCompleteOrCancelBefore'))
+                raise Conflict(
+                    msg("engineering.anotherOutputIsStillInPreviewCompleteOrCancelBefore")
+                )
         elif prior.status not in ("failed", "canceled") or data.retry_job_id != prior.id:
             change.preview_job_id = prior.id
             return service.change_out(change)

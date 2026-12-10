@@ -52,13 +52,23 @@ def message_out(m):
         context["media_progress"] = localized_progress(context["media_progress"])
     # Older assistant receipts stored the generated status as Chinese prose.
     # Recognize the complete legacy templates only when the receipt contains media evidence.
-    if m.role == "assistant" and "system_media_reply" not in context and (context.get("media_progress") or context.get("outputs")):
+    if (
+        m.role == "assistant"
+        and "system_media_reply" not in context
+        and (context.get("media_progress") or context.get("outputs"))
+    ):
         text = m.content or ""
         kinds = ("图片", "视频")
         queued = {f"收到，我来按这些要求生成{k}。" for k in kinds}
-        complete = {f"{prefix}已生成{k}{ending}" for k in kinds
-                    for prefix in ("", "模拟测试：")
-                    for ending in ("，可以预览、继续讨论或作为下一次创作的参考。", "候选，可以预览或继续修改。")}
+        complete = {
+            f"{prefix}已生成{k}{ending}"
+            for k in kinds
+            for prefix in ("", "模拟测试：")
+            for ending in (
+                "，可以预览、继续讨论或作为下一次创作的参考。",
+                "候选，可以预览或继续修改。",
+            )
+        }
         context["system_media_reply"] = text in queued or text in complete
         context["simulated"] = text in complete and text.startswith("模拟测试：")
     kind = "generation" if m.execution_kind == "generation" else "agent"
@@ -70,7 +80,9 @@ def message_out(m):
         "status": m.status,
         "context": context,
         "progress": m.progress,
-        "error": localized_error({**system_error, "message": m.error})["message"] if system_error and m.role == "assistant" else m.error,
+        "error": localized_error({**system_error, "message": m.error})["message"]
+        if system_error and m.role == "assistant"
+        else m.error,
         "created_at": m.created_at,
         "task_id": m.execution_id,
         "execution_kind": m.execution_kind,

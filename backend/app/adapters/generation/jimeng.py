@@ -35,7 +35,9 @@ class JimengProvider(GenerationProvider):
 
     def _require(self):
         if not self.endpoint or not self.token:
-            raise ProviderError(msg('adapters.immingHasnTConfiguredEndpointsKeysPleaseConfigureThem'))
+            raise ProviderError(
+                msg("adapters.immingHasnTConfiguredEndpointsKeysPleaseConfigureThem")
+            )
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
@@ -111,4 +113,6 @@ class JimengProvider(GenerationProvider):
             return GenerationResult.confirmed_failure("供应商已取消生成", kind="provider_canceled")
         if status == "failed" and not data.get("outputs"):
             return GenerationResult.confirmed_failure("供应商确认生成失败，请查看供应商任务记录")
-        raise ProviderError(msg('adapters.providerReturnedAnUnverifiableTaskStatusPleaseContinueTo'))
+        raise ProviderError(
+            msg("adapters.providerReturnedAnUnverifiableTaskStatusPleaseContinueTo")
+        )

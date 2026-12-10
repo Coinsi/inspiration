@@ -256,7 +256,9 @@ def upload_media(
                 ImageOps.exif_transpose(im).save(buf, "PNG")
                 data = buf.getvalue()
     except Exception as exc:
-        raise CapabilityUnsupported(msg('generation.theFileCannotBeDecodedPleaseSelectAValid')) from exc
+        raise CapabilityUnsupported(
+            msg("generation.theFileCannotBeDecodedPleaseSelectAValid")
+        ) from exc
     blob = cas.put_bytes(db, data, "video/mp4" if typ == "video" else "image/png")
     job = GenerationJob(
         project_id=ctx.project.id,

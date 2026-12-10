@@ -101,7 +101,13 @@ def to_asset(db: Session, ctx: ProjectContext, setting_id: uuid.UUID, asset_id=N
     s = _get(db, ctx.project.id, setting_id)
     asset_type = _CATEGORY_TO_ASSET.get(s.category)
     if asset_type is None:
-        raise Conflict(msg('setting.categoryCategoryCannotBeConvertedToAnAssetSupported', category=s.category, value=','.join(_CATEGORY_TO_ASSET)))
+        raise Conflict(
+            msg(
+                "setting.categoryCategoryCannotBeConvertedToAnAssetSupported",
+                category=s.category,
+                value=",".join(_CATEGORY_TO_ASSET),
+            )
+        )
     from app.modules.asset.story_sources import resolve
 
     a = resolve(

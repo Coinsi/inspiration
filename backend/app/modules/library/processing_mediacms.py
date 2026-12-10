@@ -65,7 +65,9 @@ def collect_file(db, remote, item, *, kind, version, stopped):
         if kind == "proxy":
             info = probe_media(target, version.media_type, stopped)
             if abs(info["duration_ms"] - version.duration_ms) > 1500:
-                raise ProviderError(msg('library.theTranscodedFileAndTheOriginalAssetHaveDifferent'))
+                raise ProviderError(
+                    msg("library.theTranscodedFileAndTheOriginalAssetHaveDifferent")
+                )
             mime = "audio/mp4" if audio else "video/mp4"
             if item.get("mime") != mime:
                 raise ProviderError(msg('library.thePreviewFileIsNotAvailableForBrowsersIn'))
@@ -207,7 +209,9 @@ def poll_mediacms(db, run, version, project_id, stopped):
                 if run.outputs.get("dispatch_retry", run.status == "queued"):
                     remote.request_encode(identity)
                     return {"status": "waiting", "phase": "transcoding"}
-                raise ProviderError(msg('library.materialTranscodingFailedPleaseCheckAndHandleTheIssue'))
+                raise ProviderError(
+                    msg("library.materialTranscodingFailedPleaseCheckAndHandleTheIssue")
+                )
             if run.outputs.get("encoding_completion") != progress:
                 checkpoint(db, run, encoding_completion=progress)
             if "preview" in run.capabilities:
@@ -220,7 +224,9 @@ def poll_mediacms(db, run, version, project_id, stopped):
                     and str(item.get("resolution")) != "0-original"
                 ]
                 if not encodings:
-                    raise ProviderError(msg('library.materialTranscodingHasCompletedButNoPreviewFileHas'))
+                    raise ProviderError(
+                        msg("library.materialTranscodingHasCompletedButNoPreviewFileHas")
+                    )
                 # Choose a bounded preview profile instead of downloading every rendition.
                 encodings.sort(
                     key=lambda item: (
@@ -252,7 +258,11 @@ def poll_mediacms(db, run, version, project_id, stopped):
                     if run.outputs.get("dispatch_retry", run.status == "queued"):
                         remote.request_transcription(identity, retry=True)
                         return {"status": "waiting", "phase": "transcribing"}
-                    raise ProviderError(msg('library.speechTranscriptionFailedPleaseCheckTheAudioTrackAndTranscription'))
+                    raise ProviderError(
+                        msg(
+                            "library.speechTranscriptionFailedPleaseCheckTheAudioTrackAndTranscription"
+                        )
+                    )
                 if transcription["status"] != "success":
                     return {"status": "waiting", "phase": "transcribing"}
                 checkpoint(db, run, transcript_hash=transcript_blob(db, transcription, version))

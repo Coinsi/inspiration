@@ -92,7 +92,9 @@ class MediaSearchIn(BaseModel):
             raise ValueError(display('library.theReferenceAreaIsUsedOnlyAsAReference'))
         if self.engine == "wise" and self.mode == "semantic" and self.target == "face":
             if not self.image or self.query.strip():
-                raise ValueError(display('library.faceReferenceImagesAreRequiredForCharacterRetrieval'))
+                raise ValueError(
+                    display("library.faceReferenceImagesAreRequiredForCharacterRetrieval")
+                )
         if self.audio and (self.image or self.query.strip()):
             raise ValueError(display('library.theReferenceAudioMustBeUsedSeparatelyNeitherText'))
         if self.audio and (

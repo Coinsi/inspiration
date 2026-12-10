@@ -1,8 +1,7 @@
 """Read-only stable instance time lookup shared by API and engineering tools."""
 
-from app.core.localization import msg
-
 from app.core.errors import CapabilityUnsupported, NotFound
+from app.core.localization import msg
 from app.modules.engineering import documents, native_v2
 from app.modules.engineering.native import Time
 from app.modules.engineering.timing import encoded, inverse, source_at, value
@@ -11,7 +10,9 @@ from app.modules.engineering.timing import encoded, inverse, source_at, value
 def locate(db, work_id, query):
     doc, revision = documents.read_revision(db, work_id, query.document_id, query.revision)
     if doc.kind not in native_v2.MODELS or revision.schema_version not in (1, 2):
-        raise CapabilityUnsupported(msg('engineering.theDocumentFormatDoesNotContainAParseableTime'))
+        raise CapabilityUnsupported(
+            msg("engineering.theDocumentFormatDoesNotContainAParseableTime")
+        )
     payload = revision.payload
     if revision.schema_version == 1:
         _, payload = native_v2.migrate(doc.kind, revision.inputs, payload)

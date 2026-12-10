@@ -33,9 +33,13 @@ def draw_mask(size, strokes):
     """Normalized brush coordinates; transparent pixels are the editable region."""
     w, h = size
     if w * h > 16_000_000 or max(w, h) > 8192:
-        raise CapabilityUnsupported(msg('generation.partialRepaintingSupportsUpTo16MillionPixelsWith'))
+        raise CapabilityUnsupported(
+            msg("generation.partialRepaintingSupportsUpTo16MillionPixelsWith")
+        )
     if sum(len(s.points) for s in strokes) > 20000:
-        raise CapabilityUnsupported(msg('generation.theBrushTrajectoryIsTooComplexPleaseSimplifyThe'))
+        raise CapabilityUnsupported(
+            msg("generation.theBrushTrajectoryIsTooComplexPleaseSimplifyThe")
+        )
     alpha = Image.new("L", size, 255)
     draw = ImageDraw.Draw(alpha)
     for stroke in strokes:
@@ -73,7 +77,9 @@ def inpaint(db, ctx, generation_id, data):
     except CapabilityUnsupported:
         raise
     except Exception as exc:
-        raise CapabilityUnsupported(msg('generation.unableToReadTheOriginalImagePleaseCheckTheMaterial')) from exc
+        raise CapabilityUnsupported(
+            msg("generation.unableToReadTheOriginalImagePleaseCheckTheMaterial")
+        ) from exc
     mask_blob = cas.put_bytes(db, mask_bytes, "image/png")
     return service.submit(
         db,
@@ -147,7 +153,9 @@ def optimize_prompt(db, ctx, data):
         )
         caps = provider.capabilities()
         if data.media_type not in caps.modalities:
-            raise CapabilityUnsupported(msg('generation.theTargetSupplierDoesNotSupportTheSelectedGeneration'))
+            raise CapabilityUnsupported(
+                msg("generation.theTargetSupplierDoesNotSupportTheSelectedGeneration")
+            )
         target = {"provider": data.target_provider, "capabilities": caps.model_dump(mode="json")}
     pc = _llm_config(db, ctx.project.id, data.model_provider, ctx.user.id)
     if (

@@ -45,7 +45,9 @@ def read(db, ctx, context, args):
         from app.modules.engineering.locate import locate
 
         if args.time_query is None:
-            raise CapabilityUnsupported(msg('engineering.timePositioningRequiresFixedDocumentRevisionsExamplesAndTime'))
+            raise CapabilityUnsupported(
+                msg("engineering.timePositioningRequiresFixedDocumentRevisionsExamplesAndTime")
+            )
         return locate(db, work.id, args.time_query)
     if args.view == "overview":
         return {
@@ -60,10 +62,14 @@ def read(db, ctx, context, args):
         }
     if args.view == "document":
         if not args.document_id or not args.revision:
-            raise CapabilityUnsupported(msg('engineering.pleaseProvideAFixedDocumentIdAndRevisionWhen'))
+            raise CapabilityUnsupported(
+                msg("engineering.pleaseProvideAFixedDocumentIdAndRevisionWhen")
+            )
         return documents.sequence_view(db, work.id, args.document_id, args.revision)
     if not args.change_id:
-        raise CapabilityUnsupported(msg('engineering.readingTheCandidateRequiresProvidingTheCandidateId'))
+        raise CapabilityUnsupported(
+            msg("engineering.readingTheCandidateRequiresProvidingTheCandidateId")
+        )
     change = review.get_change(db, work.id, args.change_id)
     before = service.snapshot_at(db, work.id, change.base_revision)
     return {

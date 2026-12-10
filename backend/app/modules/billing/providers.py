@@ -102,67 +102,75 @@ def provider_catalog() -> list[dict]:
             "kind": "stripe",
             "name": "Stripe Checkout",
             "fields": [
-                field("secret_key", display('billing.secretKey'), True),
-                field("webhook_secret", display('billing.webhookSecret'), True),
+                field("secret_key", display("billing.secretKey"), True),
+                field("webhook_secret", display("billing.webhookSecret"), True),
             ],
         },
         {
             "kind": "alipay",
-            "name": display('billing.alipayComputerWebsitePayment'),
+            "name": display("billing.alipayComputerWebsitePayment"),
             "fields": [
-                field("app_id", display('billing.appId')),
-                field("seller_id", display('billing.paymentMerchantUid')),
-                field("app_private_key", display('billing.applicationPrivateKeyPem'), True),
-                field("alipay_public_key", display('billing.alipayPublicKeyPem')),
+                field("app_id", display("billing.appId")),
+                field("seller_id", display("billing.paymentMerchantUid")),
+                field("app_private_key", display("billing.applicationPrivateKeyPem"), True),
+                field("alipay_public_key", display("billing.alipayPublicKeyPem")),
             ],
         },
         {
             "kind": "wechatpay",
-            "name": display('billing.wechatPayNative'),
+            "name": display("billing.wechatPayNative"),
             "fields": [
-                field("app_id", display('billing.appIdProviders')),
-                field("mch_id", display('billing.merchantNumber')),
-                field("merchant_serial", display('billing.merchantApiCertificateSerialNumber')),
-                field("merchant_private_key", display('billing.merchantApiPrivateKeyPem'), True),
-                field("api_v3_key", display('billing.apiV3Key'), True),
-                field("platform_public_key_id", display('billing.wechatPayPublicKeyId')),
-                field("platform_public_key", display('billing.wechatPayPublicKeyPem')),
+                field("app_id", display("billing.appIdProviders")),
+                field("mch_id", display("billing.merchantNumber")),
+                field("merchant_serial", display("billing.merchantApiCertificateSerialNumber")),
+                field("merchant_private_key", display("billing.merchantApiPrivateKeyPem"), True),
+                field("api_v3_key", display("billing.apiV3Key"), True),
+                field("platform_public_key_id", display("billing.wechatPayPublicKeyId")),
+                field("platform_public_key", display("billing.wechatPayPublicKeyPem")),
             ],
         },
         {
             "kind": "easypay",
-            "name": display('billing.easyPay'),
+            "name": display("billing.easyPay"),
             "fields": [
-                field("api_base", display('billing.gatewayHttpsAddress')),
-                field("pid", display('billing.merchantIdPid')),
-                field("pkey", display('billing.merchantKeyKey'), True),
+                field("api_base", display("billing.gatewayHttpsAddress")),
+                field("pid", display("billing.merchantIdPid")),
+                field("pkey", display("billing.merchantKeyKey"), True),
                 field(
                     "payment_type",
-                    display('billing.paymentMethod'),
+                    display("billing.paymentMethod"),
                     default="alipay",
                     options=[
-                        {"value": "alipay", "label": display('billing.alipay')},
-                        {"value": "wxpay", "label": display('billing.wechatPay')},
+                        {"value": "alipay", "label": display("billing.alipay")},
+                        {"value": "wxpay", "label": display("billing.wechatPay")},
                     ],
                 ),
                 field(
                     "payment_mode",
-                    display('billing.checkoutMethod'),
+                    display("billing.checkoutMethod"),
                     default="qrcode",
                     options=[
-                        {"value": "qrcode", "label": display('billing.orderInterfaceQrCodeRedirect')},
-                        {"value": "popup", "label": display('billing.jumpToPaymentCounter')},
+                        {
+                            "value": "qrcode",
+                            "label": display("billing.orderInterfaceQrCodeRedirect"),
+                        },
+                        {"value": "popup", "label": display("billing.jumpToPaymentCounter")},
                     ],
                 ),
-                field("channel_id", display('billing.specifyChannelId'), required=False),
+                field("channel_id", display("billing.specifyChannelId"), required=False),
                 field(
                     "refund_success_code",
-                    display('billing.successfulRefundReturnCode'),
+                    display("billing.successfulRefundReturnCode"),
                     required=False,
                     default="1",
                     options=[
-                        {"value": "1", "label": display('billing.label1DefaultForYizhip')},
-                        {"value": "0", "label": display('billing.label0AccordingToServiceProviderSDocumentation')},
+                        {"value": "1", "label": display("billing.label1DefaultForYizhip")},
+                        {
+                            "value": "0",
+                            "label": display(
+                                "billing.label0AccordingToServiceProviderSDocumentation"
+                            ),
+                        },
                     ],
                 ),
             ],
@@ -177,7 +185,9 @@ def validate_provider_config(kind: str, config: dict[str, str]) -> None:
     keys = {field["key"] for field in catalog["fields"]}
     required = {field["key"] for field in catalog["fields"] if field["required"]}
     if not isinstance(config, dict) or not required <= set(config) <= keys:
-        raise ProviderError(msg('billing.paymentChannelConfigurationFieldsAreIncompleteOrContainUnknown'))
+        raise ProviderError(
+            msg("billing.paymentChannelConfigurationFieldsAreIncompleteOrContainUnknown")
+        )
     if any(
         not isinstance(value, str) or not value.strip() or len(value) > 16384
         for value in config.values()

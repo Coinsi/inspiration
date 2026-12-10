@@ -62,7 +62,9 @@ def retarget(db, work_id, command):
     )
     enumerate_instances = _ADAPTERS.get((doc.kind, fixed.schema_version))
     if not enumerate_instances:
-        raise CapabilityUnsupported(msg('engineering.thisDocumentTypeIsNotYetRegisteredForInstance'))
+        raise CapabilityUnsupported(
+            msg("engineering.thisDocumentTypeIsNotYetRegisteredForInstance")
+        )
     inputs, payload = copy.deepcopy(fixed.inputs), copy.deepcopy(fixed.payload)
     instances = {str(item["id"]): (item, slots) for item, slots in enumerate_instances(payload)}
     seen = set()

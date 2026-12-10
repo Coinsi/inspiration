@@ -75,7 +75,9 @@ def _parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
     except (ValueError, TypeError) as exc:
-        raise ProviderError(msg('adapters.theContentReturnedByTheModelIsUnparseablePlease')) from exc
+        raise ProviderError(
+            msg("adapters.theContentReturnedByTheModelIsUnparseablePlease")
+        ) from exc
     if not isinstance(data, dict):
         raise ProviderError(msg('adapters.theDataFormatReturnedByTheModelIsIncorrect'))
     return data

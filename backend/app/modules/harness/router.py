@@ -66,7 +66,9 @@ def events(
             "id": row.id,
             "sequence": row.sequence,
             "kind": row.kind,
-            "payload": localized_error(row.payload) if "code" in (row.payload or {}) else row.payload,
+            "payload": localized_error(row.payload)
+            if "code" in (row.payload or {})
+            else row.payload,
             "created_at": row.created_at,
         }
         for row in rows

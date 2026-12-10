@@ -69,7 +69,9 @@ def capture_contract(db, ctx, work_id, base, data, timeline_updates):
         key = (kind, str(identity))
         if key in reads:
             if reads[key]["value"] != value:
-                raise Conflict(msg('engineering.theReadingConditionsForTheSameObjectAreInconsistent'))
+                raise Conflict(
+                    msg("engineering.theReadingConditionsForTheSameObjectAreInconsistent")
+                )
             reads[key]["origins"] = sorted(set([*reads[key]["origins"], origin]))
         else:
             reads[key] = {"kind": kind, "id": str(identity), "value": value, "origins": [origin]}
@@ -223,5 +225,8 @@ def replay_commands(db, work, change, current):
             isinstance(command, schemas.PutNativeDocument) and not command.publish_output
             for command in data.commands
         ):
-            raise Conflict(msg('engineering.theDerivedHiddenDocumentsMustBeProcessedByA'), {"reason": "replay_unsupported"})
+            raise Conflict(
+                msg("engineering.theDerivedHiddenDocumentsMustBeProcessedByA"),
+                {"reason": "replay_unsupported"},
+            )
     return data.commands

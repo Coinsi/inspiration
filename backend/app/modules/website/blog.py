@@ -78,7 +78,9 @@ def check_cover(db, content, verify=False):
                 if not stream.read(1):
                     raise ValueError()
         except Exception as exc:
-            raise CapabilityUnsupported(msg('website.theArticleCoverCouldNotBeReadTheArticle')) from exc
+            raise CapabilityUnsupported(
+                msg("website.theArticleCoverCouldNotBeReadTheArticle")
+            ) from exc
 
 
 def admin_out(row):
@@ -123,7 +125,10 @@ def public_list(
         filters.append(
             or_(
                 *(
-                    func.coalesce(BlogPost.published["translations"][locale][k].astext, BlogPost.published[k].astext).icontains(q.strip(), autoescape=True)
+                    func.coalesce(
+                        BlogPost.published["translations"][locale][k].astext,
+                        BlogPost.published[k].astext,
+                    ).icontains(q.strip(), autoescape=True)
                     for k in ("title", "excerpt", "body")
                 )
             )
@@ -140,7 +145,9 @@ def public_list(
 
 
 @router.get("/blog/{slug}")
-def public_detail(slug: str, response: Response, db: Session = DB, accept_language: str = Header(default="")):
+def public_detail(
+    slug: str, response: Response, db: Session = DB, accept_language: str = Header(default="")
+):
     response.headers["Cache-Control"] = "no-cache"
     response.headers["Vary"] = "Accept-Language"
     locale = preferred_language(accept_language)
@@ -237,7 +244,10 @@ def change(
         if row.archived:
             raise Conflict(msg('website.restoreTheArchivedArticleFirst'))
         content = Article.model_validate(row.draft).model_dump(mode="json")
-        if any(len(text["body"].strip()) < 20 or not text["excerpt"].strip() for text in (content, *content["translations"].values())):
+        if any(
+            len(text["body"].strip()) < 20 or not text["excerpt"].strip()
+            for text in (content, *content["translations"].values())
+        ):
             raise CapabilityUnsupported(msg('website.pleaseFillInTheSummaryAndATextOf'))
         check_cover(db, content, True)
         row.published = content

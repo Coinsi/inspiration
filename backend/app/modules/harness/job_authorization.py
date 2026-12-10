@@ -76,7 +76,9 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
     if not origin.get("run_id") and not origin.get("task_id"):
         # Local deterministic tools retain their ordinary non-agent business API.
         if tool != "media.process" or job.provider != "local":
-            raise Forbidden(msg('harness.theProductionTaskLacksASustainableAccountabilityForExecution'))
+            raise Forbidden(
+                msg("harness.theProductionTaskLacksASustainableAccountabilityForExecution")
+            )
         return
     run = db.get(ProductionRun, uuid.UUID(str(origin.get("run_id"))), populate_existing=True)
     task = db.get(ProductionTask, uuid.UUID(str(origin.get("task_id"))), populate_existing=True)
@@ -200,10 +202,14 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             "video_trim",
             "video_audio",
         }:
-            raise Forbidden(msg('harness.theLocalProcessingTaskCannotSwitchToUnauthorizedOperations'))
+            raise Forbidden(
+                msg("harness.theLocalProcessingTaskCannotSwitchToUnauthorizedOperations")
+            )
         ref = snapshot.get("source_reference", {})
         if ref.get("expected_blob_hash") != snapshot.get("source_blob"):
-            raise Conflict(msg('harness.handleInconsistenciesBetweenTheSourceFileAndFixedReferences'))
+            raise Conflict(
+                msg("harness.handleInconsistenciesBetweenTheSourceFileAndFixedReferences")
+            )
         _reference(db, ctx, ref.get("kind"), ref.get("id"), ref.get("expected_blob_hash"))
     elif tool == "engineering.preview":
         if job.provider != "local" or snapshot.get("operation") not in {
@@ -211,7 +217,9 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             "engineering_image",
             "engineering_render",
         }:
-            raise Forbidden(msg('harness.engineeringPreviewCannotBeSwitchedToUnauthorizedOperationOr'))
+            raise Forbidden(
+                msg("harness.engineeringPreviewCannotBeSwitchedToUnauthorizedOperationOr")
+            )
         _engineering_sources(db, ctx, snapshot)
     else:
         if job.provider == "local" or snapshot.get("operation", "generate") != "generate":

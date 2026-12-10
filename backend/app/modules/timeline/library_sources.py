@@ -98,7 +98,9 @@ def _duration(blob, kind, known):
                 with cas.local_file(blob) as path:
                     known = probe_media(path, kind)["duration_ms"]
             except (ValueError, OSError) as exc:
-                raise CapabilityUnsupported(msg('timeline.theDurationOfThisMaterialIsUnreadablePleaseCheckThe')) from exc
+                raise CapabilityUnsupported(
+                    msg("timeline.theDurationOfThisMaterialIsUnreadablePleaseCheckThe")
+                ) from exc
         blob.duration_ms = known
     return known or blob.duration_ms
 

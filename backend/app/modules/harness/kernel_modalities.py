@@ -36,7 +36,9 @@ class InputCapabilities(BaseModel):
         if ("audio" in self.modalities) != (
             self.max_audio_clips > 0 and self.max_audio_seconds > 0
         ):
-            raise ValueError(display('harness.theAudioComprehensionAbilityMustAlsoIndicateTheNumber'))
+            raise ValueError(
+                display("harness.theAudioComprehensionAbilityMustAlsoIndicateTheNumber")
+            )
         if "audio" not in self.modalities and (self.max_audio_clips or self.max_audio_seconds):
             raise ValueError(display('harness.whenAudioUnderstandingIsNotEnabledTheAudioLimit'))
         return self
@@ -55,7 +57,9 @@ def input_contract(engine: str, model_config: dict | None = None) -> dict:
     try:
         return InputCapabilities.model_validate(declaration or {}).model_dump(mode="json")
     except ValidationError:
-        raise CapabilityUnsupported(msg('harness.theModelSInputCapabilityDeclarationIsInvalidPleaseReconfigure')) from None
+        raise CapabilityUnsupported(
+            msg("harness.theModelSInputCapabilityDeclarationIsInvalidPleaseReconfigure")
+        ) from None
 
 
 def resolve_cloud_input(
@@ -105,7 +109,9 @@ def resolve_cloud_input(
             from app.core.errors import AppError
 
             if preferred_profile and isinstance(exc, AppError):
-                raise Conflict(msg('harness.theFixedTextModelIsNoLongerAvailablePleasePause')) from None
+                raise Conflict(
+                    msg("harness.theFixedTextModelIsNoLongerAvailablePleasePause")
+                ) from None
             raise
         if (
             preferred_profile
@@ -141,7 +147,9 @@ def resolve_cloud_input(
         }
         declaration = pc.config or {}
     if not all(isinstance(v, str) and v.strip() for v in config.values()):
-        raise CapabilityUnsupported(msg('harness.theTextModelHasNotBeenFullyConfiguredPleaseCheckKernelmodalities'))
+        raise CapabilityUnsupported(
+            msg("harness.theTextModelHasNotBeenFullyConfiguredPleaseCheckKernelmodalities")
+        )
     return {
         "config": config,
         "input_contract": input_contract("cloud_llm", declaration),
@@ -163,7 +171,9 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
                 or not isinstance(part["text"], str)
                 or len(part["text"]) > 32000
             ):
-                raise CapabilityUnsupported(msg('harness.theMediaDescriptionFormatIsInvalidOrTooLong'))
+                raise CapabilityUnsupported(
+                    msg("harness.theMediaDescriptionFormatIsInvalidOrTooLong")
+                )
             continue
         if kind == "image_url":
             if "image" not in limits.modalities:
@@ -175,7 +185,9 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
             if not isinstance(url, str) or not any(
                 url.startswith(f"data:image/{mime};base64,") for mime in ("jpeg", "png", "webp")
             ):
-                raise CapabilityUnsupported(msg('harness.theImageContextMustComeFromAlreadyReadLocal'))
+                raise CapabilityUnsupported(
+                    msg("harness.theImageContextMustComeFromAlreadyReadLocal")
+                )
             data = url.split(",", 1)[1]
             images += 1
         elif kind == "input_audio":
@@ -185,7 +197,9 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
                 )
             value = part.get("input_audio", {})
             if not isinstance(value, dict) or value.get("format") != "wav":
-                raise CapabilityUnsupported(msg('harness.theCurrentMediaContextOnlySupportsDecodedWavAudio'))
+                raise CapabilityUnsupported(
+                    msg("harness.theCurrentMediaContextOnlySupportsDecodedWavAudio")
+                )
             data = value.get("data")
             audio += 1
         else:
@@ -193,7 +207,9 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
                 msg('harness.thisMediaInputFormatIsNotSupportedTheVideo')
             )
         if not isinstance(data, str) or len(data) > limits.max_media_bytes * 4 / 3 + 4:
-            raise CapabilityUnsupported(msg('harness.theMediaContextIsTooLargePleaseReduceTheSelection'))
+            raise CapabilityUnsupported(
+                msg("harness.theMediaContextIsTooLargePleaseReduceTheSelection")
+            )
         try:
             raw = base64.b64decode(data, validate=True)
         except (ValueError, binascii.Error):
@@ -206,9 +222,13 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
                 with wave.open(io.BytesIO(raw), "rb") as source:
                     seconds = source.getnframes() / source.getframerate()
             except (wave.Error, EOFError, ZeroDivisionError):
-                raise CapabilityUnsupported(msg('harness.theAudioContextIsNotAValidWavFile')) from None
+                raise CapabilityUnsupported(
+                    msg("harness.theAudioContextIsNotAValidWavFile")
+                ) from None
             if seconds > limits.max_audio_seconds:
-                raise CapabilityUnsupported(msg('harness.theAudioClipExceedsTheDurationLimitDeclaredByThe'))
+                raise CapabilityUnsupported(
+                    msg("harness.theAudioClipExceedsTheDurationLimitDeclaredByThe")
+                )
     if (
         images > limits.max_images
         or audio > limits.max_audio_clips

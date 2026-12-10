@@ -71,7 +71,9 @@ def review_items(nodes):
     manifests = [node for node in nodes if node["kind"] == "work.manifest"]
     if not manifests:
         if any(node["kind"] == KIND for node in nodes):
-            raise CapabilityUnsupported(msg('engineering.crossDocumentSynchronizationCheckRequiresAWorkOutputList'))
+            raise CapabilityUnsupported(
+                msg("engineering.crossDocumentSynchronizationCheckRequiresAWorkOutputList")
+            )
         return []
     manifest = manifests[-1]
     roots = {
@@ -82,19 +84,27 @@ def review_items(nodes):
     for output in manifest["payload"]["outputs"].values():
         ref = manifest["inputs"][output["input"]]["target"]
         if roots[ref["id"]] != ref and any(node["kind"] == KIND for node in nodes):
-            raise CapabilityUnsupported(msg('engineering.theSameDocumentHasMultipleOutputRevisionsDoNot'))
+            raise CapabilityUnsupported(
+                msg("engineering.theSameDocumentHasMultipleOutputRevisionsDoNot")
+            )
     result, parsed = [], {}
     member_count = 0
     for node in nodes:
         if node["kind"] != KIND:
             continue
         if node["schema_version"] != 1:
-            raise CapabilityUnsupported(msg('engineering.thisCrossDocumentSynchronizationFormatCannotBeVerifiedYet'))
+            raise CapabilityUnsupported(
+                msg("engineering.thisCrossDocumentSynchronizationFormatCannotBeVerifiedYet")
+            )
         doc = validate(node["inputs"], node["payload"])
         for constraint in doc.constraints:
             member_count += len(constraint.members)
             if member_count > MAX_MEMBERS:
-                raise CapabilityUnsupported(msg('engineering.crossDocumentSynchronizationMembersExceedTheCurrentVerificationBudget'))
+                raise CapabilityUnsupported(
+                    msg(
+                        "engineering.crossDocumentSynchronizationMembersExceedTheCurrentVerificationBudget"
+                    )
+                )
             links = copy.deepcopy(node["inputs"])
             entries, members, reasons = {}, [], []
             bound = {}
@@ -113,7 +123,9 @@ def review_items(nodes):
                         1,
                         2,
                     ):
-                        raise CapabilityUnsupported(msg('engineering.theTimeFormatOfTheSynchronizationMembersCannotBe'))
+                        raise CapabilityUnsupported(
+                            msg("engineering.theTimeFormatOfTheSynchronizationMembersCannotBe")
+                        )
                     if target["schema_version"] == 1:
                         _, payload = native_v2.migrate(target["kind"], target["inputs"], payload)
                     parsed[key] = native_v2.MODELS[target["kind"]].model_validate(payload)

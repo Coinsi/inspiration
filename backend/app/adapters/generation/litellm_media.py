@@ -44,7 +44,9 @@ class LiteLLMMediaProvider(GenerationProvider):
         from litellm.utils import ProviderConfigManager
 
         if self.provider not in SDK_PROVIDERS.get(self.modality, ()):
-            raise CapabilityUnsupported(msg('adapters.theCurrentIntegrationMethodDoesNotSupportTheSelectedSupplier'))
+            raise CapabilityUnsupported(
+                msg("adapters.theCurrentIntegrationMethodDoesNotSupportTheSelectedSupplier")
+            )
         factory = (
             ProviderConfigManager.get_provider_video_config
             if self.modality == "video"
@@ -103,7 +105,9 @@ class LiteLLMMediaProvider(GenerationProvider):
         if req.references and self.modality == "video":
             requested.add("input_reference")
         if requested - supported:
-            raise CapabilityUnsupported(msg('adapters.theSelectedParameterOrReferenceMaterialIsNotSupported'))
+            raise CapabilityUnsupported(
+                msg("adapters.theSelectedParameterOrReferenceMaterialIsNotSupported")
+            )
 
     def estimate_cost(self, req):
         self.validate_request(req)
@@ -125,7 +129,9 @@ class LiteLLMMediaProvider(GenerationProvider):
                     params["input_reference"] = images[0]
                 result = sdk().video_generation(**params)
                 if not result.id:
-                    raise ProviderError(msg('adapters.theVideoServiceDidNotReturnTheTaskIdentifier'))
+                    raise ProviderError(
+                        msg("adapters.theVideoServiceDidNotReturnTheTaskIdentifier")
+                    )
                 # SDK IDs include provider/model needed to resume after process restart.
                 return JobHandle(external_job_id=result.id)
             params["n"] = req.count
@@ -182,7 +188,9 @@ class LiteLLMMediaProvider(GenerationProvider):
                     "供应商确认视频生成失败，请查看渠道任务记录"
                 )
             if result.status != "completed":
-                raise ProviderError(msg('adapters.theVideoServiceReturnedAnUnknownStatusPleaseRetain'))
+                raise ProviderError(
+                    msg("adapters.theVideoServiceReturnedAnUnknownStatusPleaseRetain")
+                )
             content = sdk().video_content(video_id=handle.external_job_id, **params)
             if not isinstance(content, bytes) or not content or len(content) > 256 * 1024 * 1024:
                 raise ProviderError(msg('adapters.videoResultIsEmptyOrExceeds256MbLimit'))

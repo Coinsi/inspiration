@@ -47,7 +47,9 @@ def append(
     preserve_unknown=False,
 ):
     if kind not in SUPPORTED and not preserve_unknown:
-        raise CapabilityUnsupported(msg('engineering.noVerifierOrExecutionAdapterRegisteredForThisEditing'))
+        raise CapabilityUnsupported(
+            msg("engineering.noVerifierOrExecutionAdapterRegisteredForThisEditing")
+        )
     schema_version = schema_version or SUPPORTED.get(kind)
     try:
         if preserve_unknown:
@@ -55,7 +57,9 @@ def append(
         else:
             document_types.adapter(kind, schema_version).validate(inputs, payload)
     except ValueError as exc:
-        raise CapabilityUnsupported(msg('engineering.invalidProjectDocumentStructure'), {"reason": str(exc)}) from exc
+        raise CapabilityUnsupported(
+            msg("engineering.invalidProjectDocumentStructure"), {"reason": str(exc)}
+        ) from exc
     doc = db.get(Document, document_id)
     if doc and (
         doc.work_id != work_id or doc.kind != kind or doc.source_timeline_id != timeline_id
@@ -211,7 +215,9 @@ def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
 def compile_sequence(db, work_id, reference):
     doc, row = read_revision(db, work_id, uuid.UUID(reference["id"]), reference["revision"])
     if doc.kind != "sequence.timeline":
-        raise CapabilityUnsupported(msg('engineering.thisDocumentDoesNotSupportEditingAndRendering'))
+        raise CapabilityUnsupported(
+            msg("engineering.thisDocumentDoesNotSupportEditingAndRendering")
+        )
     frozen = copy.deepcopy(row.payload["render_snapshot"])
     leaves = [*frozen["clips"], *frozen["tracks"]["audio"], *frozen["tracks"]["visuals"]]
     used = set()
@@ -224,7 +230,9 @@ def compile_sequence(db, work_id, reference):
             db, work_id, uuid.UUID(link["target"]["id"]), link["target"]["revision"]
         )
         if child.kind != "resource" or resource.inputs:
-            raise CapabilityUnsupported(msg('engineering.theCurrentEditingAdapterOnlyAcceptsInputFromFixed'))
+            raise CapabilityUnsupported(
+                msg("engineering.theCurrentEditingAdapterOnlyAcceptsInputFromFixed")
+            )
         if (
             item["blob_hash"] != resource.payload["blob_hash"]
             or link["media_type"] != resource.payload["media_type"]
@@ -312,7 +320,9 @@ def sync_working(db, ctx, work_id, timeline_id):
         )
     else:
         if document["audio"] or document["visuals"] or document["subtitles"]:
-            raise CapabilityUnsupported(msg('engineering.theCurrentSequenceAdapterDoesNotSupportAudioOr'))
+            raise CapabilityUnsupported(
+                msg("engineering.theCurrentSequenceAdapterDoesNotSupportAudioOr")
+            )
         frozen = {"clips": [], "tracks": {"audio": [], "visuals": [], "subtitles": []}}
     snapshot = {"resources": []}
     timeline.store(snapshot, timeline_id, document, frozen)
@@ -384,7 +394,9 @@ def closure(db, work_id, reference):
         if key in seen:
             return
         if len(seen) >= 2000 or len(active) >= 32:
-            raise CapabilityUnsupported(msg('engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable'))
+            raise CapabilityUnsupported(
+                msg("engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable")
+            )
         active.add(key)
         doc, row = read_revision(db, work_id, uuid.UUID(ref["id"]), ref["revision"])
         for link in row.inputs.values():

@@ -94,10 +94,16 @@ class GptImageProvider(GenerationProvider):
         b64s = [item.get("b64_json") for item in data.get("data", []) if item.get("b64_json")]
         urls = [item.get("url") for item in data.get("data", []) if item.get("url")]
         if not b64s and not urls:
-            raise ProviderError(msg('adapters.gptImageHasNotReturnedTheImageValue', value=str(data)[:300]))
+            raise ProviderError(
+                msg("adapters.gptImageHasNotReturnedTheImageValue", value=str(data)[:300])
+            )
         if len(b64s) + len(urls) != req.count:
             raise ProviderError(
-                msg('adapters.requestForCountImageButTheSupplierOnlyReturned', count=req.count, value=len(b64s) + len(urls))
+                msg(
+                    "adapters.requestForCountImageButTheSupplierOnlyReturned",
+                    count=req.count,
+                    value=len(b64s) + len(urls),
+                )
             )
         return JobHandle(
             external_job_id=f"gpt-image-{uuid.uuid4().hex[:8]}",
@@ -212,7 +218,9 @@ class GptImageProvider(GenerationProvider):
                         b64 = evt["data"][0].get("b64_json")
                     etype = str(evt.get("type", ""))
                     if etype == "error" or evt.get("error"):
-                        raise ProviderError(msg('adapters.gptImageStreamingRequestFailedNoPreviewImageSaved'))
+                        raise ProviderError(
+                            msg("adapters.gptImageStreamingRequestFailedNoPreviewImageSaved")
+                        )
                     if b64 and etype in {"image_generation.completed", "image_edit.completed"}:
                         completed_b64 = b64
                         usage = evt.get("usage")

@@ -64,7 +64,8 @@ def limit_auth(db, request: Request, action):
         counter.commit()
     if count > limit:
         raise TooManyAttempts(
-            msg('core.tryToDoThisTooFrequentlyPleaseTryAgain'), {"retry_after": max(1, int((expiry - now).total_seconds()))}
+            msg("core.tryToDoThisTooFrequentlyPleaseTryAgain"),
+            {"retry_after": max(1, int((expiry - now).total_seconds()))},
         )
 
 

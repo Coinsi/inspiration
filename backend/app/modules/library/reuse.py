@@ -62,7 +62,8 @@ def create(db, ctx, data):
         )
         if target_item.deleted_at:
             raise Conflict(
-                msg('library.thisVersionHasBeenReclaimedInThisProjectS'), {"media_id": str(target_item.id)}
+                msg("library.thisVersionHasBeenReclaimedInThisProjectS"),
+                {"media_id": str(target_item.id)},
             )
         return {"media_id": target_item.id, "version_id": target.id, "reused": True}
     target_item = LibraryMedia(project_id=ctx.project.id, name=item.name, folder_id=data.folder_id)

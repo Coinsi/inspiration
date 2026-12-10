@@ -57,11 +57,17 @@ def preflight(nodes, root):
                 child_ref = node["inputs"][layer.source]["target"]
                 child = by_ref[(child_ref["id"], child_ref["revision"])]
                 if layer.source_map.audio_policy != "none":
-                    raise CapabilityUnsupported(msg('engineering.thisCompositeExecutorOnlyOutputsImagesDoNotIgnore'))
+                    raise CapabilityUnsupported(
+                        msg("engineering.thisCompositeExecutorOnlyOutputsImagesDoNotIgnore")
+                    )
                 if child["kind"] == "composition.document":
                     source = read_document(child)
                     if value(layer.source_map.source_domain.end) > value(source.duration):
-                        raise CapabilityUnsupported(msg('engineering.timeMappingSourceDomainExceedsTheSourceSynthesisDuration'))
+                        raise CapabilityUnsupported(
+                            msg(
+                                "engineering.timeMappingSourceDomainExceedsTheSourceSynthesisDuration"
+                            )
+                        )
                 layers.append(layer.model_dump(mode="json", exclude={"active", "source_map"}))
             out["kind"], out["schema_version"] = "image.document", 1
             out["payload"] = {"canvas": doc.canvas.model_dump(), "layers": layers}
@@ -80,7 +86,9 @@ def sample_time(doc, coordinate, reverse=False):
     index = ceil(coordinate * fps) - 1 if reverse else (coordinate * fps).__floor__()
     at = Fraction(index) / fps
     if not 0 <= at < value(doc.duration):
-        raise CapabilityUnsupported(msg('engineering.theMappingPositionHasNoSourceCompositeFramesFor'))
+        raise CapabilityUnsupported(
+            msg("engineering.theMappingPositionHasNoSourceCompositeFramesFor")
+        )
     return at
 
 

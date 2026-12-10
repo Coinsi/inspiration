@@ -26,7 +26,10 @@ class Registry(Generic[T]):
     def create(self, name: str, **kwargs) -> T:
         cls = self._factories.get(name)
         if cls is None:
-            raise NotFound(msg('registry.kindStrategyNotRegisteredName', kind=self.kind, name=name), {"available": list(self._factories)})
+            raise NotFound(
+                msg("registry.kindStrategyNotRegisteredName", kind=self.kind, name=name),
+                {"available": list(self._factories)},
+            )
         return cls(**kwargs)
 
     def names(self) -> list[str]:

@@ -1,8 +1,7 @@
 """Writing briefs for the different things that can be previewed and applied in the studio."""
 
-from app.core.localization import msg
-
 from app.core.errors import ProviderError
+from app.core.localization import msg
 
 MODES = {
     "expand": "把现有意图展开为一份可直接制作的提示词。",

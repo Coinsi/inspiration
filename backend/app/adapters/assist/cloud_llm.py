@@ -99,7 +99,9 @@ class CloudLLMAssist(AssistEngine):
             if not isinstance(data, dict):
                 raise ValueError
         except (ValueError, AttributeError) as exc:
-            raise ProviderError(msg('adapters.theRevisedFormatReturnedByTheModelIsIncomplete')) from exc
+            raise ProviderError(
+                msg("adapters.theRevisedFormatReturnedByTheModelIsIncomplete")
+            ) from exc
         ops = data.get("ops") or []
         if (
             not isinstance(ops, list)

@@ -32,7 +32,9 @@ def inference(path, payload=None):
         with urllib.request.urlopen(request, timeout=180 if payload else 5) as response:
             return json.loads(response.read(1_000_000))
     except Exception as exc:
-        raise ProviderError(msg('library.theLocalContentRetrievalServiceIsTemporarilyUnavailablePleaseCheck')) from exc
+        raise ProviderError(
+            msg("library.theLocalContentRetrievalServiceIsTemporarilyUnavailablePleaseCheck")
+        ) from exc
 
 
 def embed(payload, expected=None):
@@ -272,7 +274,9 @@ def image_payload(raw):
         image.save(out, "JPEG", quality=85)
         return base64.b64encode(out.getvalue()).decode()
     except Exception as exc:
-        raise CapabilityUnsupported(msg('library.selectValidReferenceImagesThatAreLessThan2')) from exc
+        raise CapabilityUnsupported(
+            msg("library.selectValidReferenceImagesThatAreLessThan2")
+        ) from exc
 
 
 def search(db, ctx, data):
