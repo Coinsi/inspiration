@@ -65,7 +65,7 @@ function PromptCard({
             text.split("\n\n")[0]
           )}
         </div>
-        {copyState !== "manual" && (
+        {copyState !== "manual" && text.includes("\n\n") && (
           <button
             type="button"
             className="connect-expand"
@@ -100,6 +100,8 @@ function PromptCard({
 export default function AgentConnectGuide() {
   const [params] = useSearchParams();
   const client = agentClient(params.get("client"));
+  const endpoint = window.location.origin + "/api/v1/mcp";
+  const address = useCopyText(endpoint);
   const [starter, setStarter] = useState<string>(creativeStarters[0].id);
   const example = creativeStarters.find((item) => item.id === starter) ?? creativeStarters[0];
   const projectLink =
@@ -147,8 +149,14 @@ export default function AgentConnectGuide() {
                 <span aria-hidden="true" className="connect-step-number">
                   01
                 </span>{uiText("agents:connectName", { name: client.name })}</h3>
-              <p>{client.id === "chatgpt" ? uiText("agents:promptAuthorize", { name: client.name }) : uiText("agents:promptConnect", { name: client.name })}
-              </p>
+              <p>{uiText("agents:accountConnectHelp")}</p>
+              <div className="my-3 flex flex-wrap items-center gap-2">
+                <code className="break-all text-sm">{endpoint}</code>
+                <button type="button" className="connect-copy" onClick={() => void address.copy()}>
+                  <Copy size={14} />{uiText(address.copyState === "copied" ? "agents:copied" : "agents:copyAddress")}
+                </button>
+                {address.copyState === "manual" && <textarea aria-label={uiText("agents:serverAddress")} ref={address.fallback} readOnly value={endpoint} />}
+              </div>
               <PromptCard
                 primary
                 caption={uiText("agents:setupPrompt")}
@@ -157,8 +165,10 @@ export default function AgentConnectGuide() {
                 expandLabel={uiText("agents:showFullPrompt")}
                 collapseLabel={uiText("agents:hidePrompt")}
                 link={
-                  <Link to={connectionPicker(client.id)}>{uiText("agents:selectAndConnectAProject")}<ArrowUpRight size={15} />
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <a href="/account/connections">{uiText("agents:authorizedApps")}</a>
+                    <Link to={connectionPicker(client.id)}>{uiText("agents:projectTokenFallback")} <ArrowUpRight size={15} /></Link>
+                  </div>
                 }
               />
             </article>

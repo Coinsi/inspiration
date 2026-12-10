@@ -1,4 +1,6 @@
 {
+  "accountLoginRequired": "请先通过 login 授权账号连接。",
+  "projectsUsage": "用法：inspiration projects 或 inspiration use 项目UUID",
   "accessDenied": "当前连接无权访问这个项目。",
   "argsFile": "参数文件",
   "argsHelp": "UTF-8 JSON 参数文件",
@@ -79,7 +81,7 @@
   "unauthorized": "HTTP 401：项目授权已失效，请重新运行 login",
   "unknownCommand": "未知命令 %q，运行 inspiration --help 查看用法",
   "urlRequired": "%s 需要地址",
-  "usage": "Inspiration CLI\n\n  inspiration methods [方法编号]         查看随程序提供的创作方法和步骤\n  inspiration login [--project 项目编号]  在浏览器中选择并授权项目\n  inspiration check                     确认当前项目和连接状态\n  inspiration overview                  读取项目中的分镜、角色和剧本\n  inspiration search \"画面描述\" [--mode annotated|semantic]\n  inspiration tools                     查看可用工具及参数\n  inspiration call 工具名 --args-file 参数.json [--request-key UUID]\n  inspiration run 运行编号               查看提议和执行状态\n  inspiration logout                    退出并撤销这台设备的授权\n\n  --site 站点地址    使用指定站点。methods 会读取该站点的最新目录\n  --json            以 JSON 列出方法，项目命令始终输出 JSON\n  --lang 语言标签     选择语言，也可设置 INSPIRATION_LANG\n  --version         查看当前程序版本\n  login --no-browser 在终端显示授权链接，在同一台设备的浏览器中打开\n",
+  "usage": "Inspiration CLI\n\n  inspiration methods [方法编号]         查看随程序提供的创作方法和步骤\n  inspiration login [--project 项目编号]  在浏览器中选择并授权项目\n  inspiration projects                  列出获准访问的项目\n  inspiration use PROJECT_UUID          切换到已授权项目\n  inspiration check                     确认当前项目和连接状态\n  inspiration overview                  读取项目中的分镜、角色和剧本\n  inspiration search \"画面描述\" [--mode annotated|semantic]\n  inspiration tools                     查看可用工具及参数\n  inspiration call 工具名 --args-file 参数.json [--request-key UUID]\n  inspiration run 运行编号               查看提议和执行状态\n  inspiration logout                    退出并撤销这台设备的授权\n\n  --site 站点地址    使用指定站点。methods 会读取该站点的最新目录\n  --json            以 JSON 列出方法，项目命令始终输出 JSON\n  --lang 语言标签     选择语言，也可设置 INSPIRATION_LANG\n  --version         查看当前程序版本\n  login --no-browser 在终端显示授权链接，在同一台设备的浏览器中打开\n",
   "uuidRequired": "--request-key 需要 UUID",
   "welcome": "\n1  浏览创作方法    2  登录项目    3  查看当前项目    4  命令帮助    0  退出\n请选择："
 }

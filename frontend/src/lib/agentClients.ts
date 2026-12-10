@@ -93,14 +93,7 @@ export function clientConfig(
 }
 
 export function connectionPrompt(id: AgentClientId, origin: string) {
-  const item = agentClient(id);
-  return [
-    uiText("agents:connectMyInspirationProjectToNameAfterConnectingShow", { name: item.name }),
-    uiText("agents:firstHaveMeOpenOriginValueToSelectA", { origin, value: connectionPicker(id) }),
-    item.steps,
-    id === "chatgpt" ? uiText("agents:iLlAuthorizeAccessInMyBrowser") : uiText("agents:iLlPutTheTokenInMyClientS"),
-    uiText("agents:afterConnectingCallCheckConnectionAndShowMeThe"),
-  ].join("\n\n");
+  return uiText("agents:oauthConnectPrompt", { name: agentClient(id).name, url: origin + "/api/v1/mcp" });
 }
 
 export const creativeStarters = [
