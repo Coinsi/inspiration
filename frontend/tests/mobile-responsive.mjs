@@ -145,6 +145,10 @@ async function phoneInteractions(context, variant, repeat) {
   const result = { variant: variant.name, repeat, checks: [], errors };
   try {
     await visit("/workbench");
+    const header = page.locator(".workspace-header");
+    const projectMenu = await header.locator(".workspace-project-menu button").boundingBox();
+    const navigation = await header.getByRole("button", { name: "打开导航", exact: true }).boundingBox();
+    assert.ok(projectMenu && navigation && Math.abs(projectMenu.y - navigation.y) < 4, "project and navigation share one header row");
     await page.getByRole("button", { name: "打开导航", exact: true }).click();
     const nav = page.getByRole("dialog", { name: "项目导航", exact: true });
     await nav.waitFor({ state: "visible" });
@@ -155,7 +159,8 @@ async function phoneInteractions(context, variant, repeat) {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "打开导航", undefined, { timeout: 3000 });
     assert.equal(await page.getByRole("button", { name: "打开导航", exact: true }).evaluate(el => el === document.activeElement), true);
     result.checks.push("navigation opens, fits, closes with Escape and restores focus");
-    await page.getByRole("button", { name: "查找功能", exact: true }).click();
+    await page.getByRole("button", { name: "打开导航", exact: true }).click();
+    await nav.getByRole("button", { name: "查找功能", exact: true }).click();
     const searchTools = page.getByRole("searchbox", { name: "查找功能", exact: true });
     await searchTools.fill("画布");
     await searchTools.press("Enter");

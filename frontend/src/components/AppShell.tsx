@@ -260,7 +260,7 @@ export default function AppShell() {
           {!compact && (
             <>
               <span className="flex-1 text-left">
-                {uiText("interface:quickNavigationAppshell")}
+                {uiText(narrow ? "interface:findATool" : "interface:quickNavigationAppshell")}
               </span>
               <kbd className="studio-shortcut hidden md:inline-flex">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
             </>
@@ -464,7 +464,7 @@ export default function AppShell() {
             </StudioSelect>
           )}
           <button
-            className={cn(iconBtn, "ml-auto")}
+            className={cn(iconBtn, "ml-auto hidden sm:flex")}
             onClick={() => setNavigatorOpen(true)}
             aria-label={uiText("interface:findATool")}
           >

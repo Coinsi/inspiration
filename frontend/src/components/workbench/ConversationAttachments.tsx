@@ -177,7 +177,8 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }:
     <div className="conversation-add-menu">
       <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
-          <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled}>
+          <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled}
+            aria-label={uiText("workbench:addContent")} title={uiText("workbench:addContent")}>
             <Paperclip size={17} /><span>{uiText("workbench:addContent")}</span>
           </button>
         </DropdownMenu.Trigger>
