@@ -37,6 +37,25 @@ def validate_output(data: bytes, output_type: str) -> tuple[bytes, dict]:
         except (OSError, SyntaxError) as exc:
             raise ValueError("供应商返回的图片不能解码，未保存为成功结果") from exc
     with tempfile.TemporaryDirectory(prefix="inspiration-validate-") as tmp:
+        if output_type == "audio":
+            from app.modules.generation.video_tools import probe_file
+
+            path = Path(tmp) / "input.audio"
+            path.write_bytes(data)
+            if data.startswith(b"ID3") or (
+                len(data) >= 2 and data[0] == 255 and data[1] & 0xE0 == 0xE0
+            ):
+                fmt, mime = "mp3", "audio/mpeg"
+            elif data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+                fmt, mime = "wav", "audio/wav"
+            elif data[4:8] == b"ftyp":
+                fmt, mime = "mov", "audio/mp4"
+            else:
+                raise ValueError("供应商返回的音频格式无法识别")
+            info = probe_file(path, input_format=fmt)
+            if not info["has_audio"] or info["has_video"]:
+                raise ValueError("供应商未返回可播放的音频")
+            return data, {"duration_ms": info["duration_ms"], "mime": mime}
         path = Path(tmp) / "output.mp4"
         path.write_bytes(data)
         if data[4:8] != b"ftyp":

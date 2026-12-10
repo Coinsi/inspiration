@@ -52,7 +52,7 @@ class CreativeModelIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
-    modality: Literal["image", "video", "text"]
+    modality: Literal["image", "video", "text", "audio"]
     enabled: bool = True
     is_default: bool = False
     revision: int | None = None
@@ -139,6 +139,12 @@ def public(db, row, admin=False):
         p, ch, reason = route_profile(db, row.project_id, route)
         if p and p.config.get("modality") != row.modality:
             reason = "渠道模型类型已改变"
+        elif (
+            p
+            and row.modality == "audio"
+            and row.definition.get("audio_kind") != p.config["protocol"].rsplit("_", 1)[-1]
+        ):
+            reason = "渠道音频用途已改变"
         routes.append(
             {
                 **route,
@@ -180,12 +186,17 @@ def save(db, ctx, data, model_id=None):
             if existing.project_id != ctx.project.id:
                 raise Conflict("创建标识已使用")
             return existing
+    audio_kinds = set()
     for route in data.routes:
         p, _, _ = route_profile(db, ctx.project.id, route.model_dump(mode="json"))
         if not p:
             raise NotFound("绑定的渠道模型不属于当前项目或已不存在")
         if p.config.get("modality") != data.modality:
             raise CapabilityUnsupported("线路与创作模型的类型不一致")
+        if data.modality == "audio":
+            audio_kinds.add(p.config["protocol"].rsplit("_", 1)[-1])
+    if len(audio_kinds) > 1:
+        raise CapabilityUnsupported("同一创作模型的备用线路需要支持相同的音频用途")
     if row and row.modality != data.modality:
         raise Conflict("已创建模型不能改变媒体类型，请新建模型")
     if not row:
@@ -207,6 +218,8 @@ def save(db, ctx, data, model_id=None):
     row.definition = data.model_dump(
         mode="json", exclude={"name", "modality", "enabled", "revision", "request_id"}
     )
+    if audio_kinds:
+        row.definition = {**row.definition, "audio_kind": audio_kinds.pop()}
     db.flush()
     audit.record(
         db,
@@ -235,7 +248,7 @@ def import_profiles(db, ctx):
         if not p.config.get("channel_id") or str(p.id) in bound:
             continue
         modality = p.config.get("modality")
-        if modality not in ("image", "video", "text"):
+        if modality not in ("image", "video", "text", "audio"):
             continue
         save(
             db,
@@ -254,7 +267,7 @@ def import_profiles(db, ctx):
 
 class ClearDefaultIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    modality: Literal["text", "image", "video"]
+    modality: Literal["text", "image", "video", "audio"]
 
 
 def clear_default(db, ctx, modality):
@@ -317,7 +330,7 @@ def select_default(db, ctx, data):
         )
         if not row:
             modality = profile.config.get("modality")
-            if modality not in ("image", "video", "text"):
+            if modality not in ("image", "video", "text", "audio"):
                 raise CapabilityUnsupported("请先在服务连接中完善此模型的类型")
             row = save(
                 db,
@@ -331,7 +344,8 @@ def select_default(db, ctx, data):
     if not public(db, row)["available"]:
         raise CapabilityUnsupported("此模型尚未连接或已停用，请先检查服务连接")
     value = CreativeModelIn(
-        **{**row.definition, "is_default": True},
+        **{k: v for k, v in row.definition.items() if k not in {"audio_kind", "is_default"}},
+        is_default=True,
         name=row.name,
         modality=row.modality,
         revision=row.revision,
@@ -349,6 +363,12 @@ def all_candidates(db, row):
         p, ch, reason = route_profile(db, row.project_id, route)
         if p and p.config.get("modality") != row.modality:
             reason = "渠道模型类型已改变"
+        elif (
+            p
+            and row.modality == "audio"
+            and row.definition.get("audio_kind") != p.config["protocol"].rsplit("_", 1)[-1]
+        ):
+            reason = "渠道音频用途已改变"
         caps = None
         if not reason and row.modality != "text":
             try:

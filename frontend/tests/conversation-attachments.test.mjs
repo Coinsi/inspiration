@@ -10,8 +10,8 @@ import { create, act } from 'react-test-renderer';
 const cache = new URL('../node_modules/.cache/attachment-tests/', import.meta.url);
 await mkdir(cache, { recursive: true });
 const output = new URL('uploads.mjs', cache);
-await build({ stdin: { contents: `export * from './src/components/workbench/attachmentUpload'; export * from './src/lib/library'; export * from './src/components/workbench/referenceProblem'; export * from './src/components/workbench/referenceInput';`, resolveDir: fileURLToPath(new URL('..', import.meta.url)), loader: 'ts' }, outfile: fileURLToPath(output), bundle: true, packages: 'external', platform: 'node', format: 'esm', alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } });
-const { uploadConversationAttachment: upload, fileFingerprint, digest, persistedAttachmentDrafts, restoreAttachmentDrafts, referenceProblem, referenceInput, referenceDetailPath, retryAttachmentReferences, validateAttachmentFile } = await import(output.href);
+await build({ stdin: { contents: `export * from './src/components/workbench/attachmentUpload'; export * from './src/lib/library'; export * from './src/components/workbench/referenceProblem'; export * from './src/components/workbench/referenceInput'; export * from './src/components/workbench/conversationReferenceOrder';`, resolveDir: fileURLToPath(new URL('..', import.meta.url)), loader: 'ts' }, outfile: fileURLToPath(output), bundle: true, packages: 'external', platform: 'node', format: 'esm', alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } });
+const { uploadConversationAttachment: upload, fileFingerprint, digest, persistedAttachmentDrafts, restoreAttachmentDrafts, referenceProblem, referenceInput, referenceDetailPath, retryAttachmentReferences, validateAttachmentFile, orderedMedia, conversationInputFields, mediaLabels } = await import(output.href);
 const hookOutput = new URL('hook.mjs', cache);
 await build({ entryPoints: [fileURLToPath(new URL('../src/components/workbench/useConversationAttachments.ts', import.meta.url))], outfile: fileURLToPath(hookOutput), bundle: true, packages: 'external', platform: 'node', format: 'esm', alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } });
 const { useConversationAttachments } = await import(hookOutput.href);
@@ -97,6 +97,26 @@ test('editing a retry combines distinct uploaded and reused files and deduplicat
   const reused = { attachment_id: 'reused', role: 'first_frame' };
   assert.deepEqual(retryAttachmentReferences({ attachments: [local], media: { references: [local, reused, { generation_id: 'result', role: 'reference' }] } }), [local, reused]);
   assert.deepEqual(retryAttachmentReferences({ attachments: [local], references: [reused, local] }), [local, reused]);
+});
+test('mixed media numbers follow selection order by type, including after a removal or an upload retry', () => {
+  const local = { client_id: 'draft', kind: 'image', role: 'reference', state: 'ready', attachment: { id: 'file', blob_hash: 'file-hash' } };
+  const clip = { id: 'clip', source_type: 'generation', kind: 'video', role: 'reference' };
+  const scene = { id: 'scene', source_type: 'media_version', kind: 'image', role: 'reference' };
+  const first = orderedMedia([local], [clip], ['generation:clip']);
+  const withScene = orderedMedia([local], [clip, scene], first.map(item => item.key));
+  const labels = items => mediaLabels(items.map(item => (item.upload ?? item.reference).kind), true);
+  assert.deepEqual(labels(withScene), ['视频 1', '图片 1', '图片 2']);
+  assert.deepEqual(conversationInputFields(withScene, true).references, [
+    { generation_id: 'clip', role: 'reference' }, { attachment_id: 'file', role: 'reference' }, { media_version_id: 'scene', role: 'reference' },
+  ]);
+  const keys = withScene.map(item => item.key);
+  const removed = orderedMedia([], [clip, scene], keys);
+  assert.deepEqual(labels(removed), ['视频 1', '图片 1']);
+  const readded = orderedMedia([local], [clip, scene], removed.map(item => item.key));
+  assert.deepEqual(readded.map(item => item.key), ['generation:clip', 'media_version:scene', 'upload:draft']);
+  const pending = orderedMedia([{ ...local, state: 'processing' }], [clip, scene], keys);
+  assert.deepEqual(labels(pending), labels(withScene));
+  assert.throws(() => conversationInputFields(pending, true), /附件就绪/);
 });
 test('a background upload updates only its original conversation after switching drafts', { timeout: 10000 }, async t => {
   const completed = deferred();

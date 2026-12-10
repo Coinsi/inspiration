@@ -160,7 +160,7 @@ export function useConversationAttachments(projectId: string, scopeKey: string, 
       });
       write(key, () => []); setError("");
     },
-    restore: (attachments: ConversationAttachment[]) => write(key, () => attachments.map(attachment => ({ client_id: crypto.randomUUID(), filename: attachment.filename, kind: attachment.kind, size_bytes: attachment.size_bytes, role: attachment.role || "reference", state: "ready", attachment }))),
+    restore: (attachments: ConversationAttachment[]) => write(key, () => attachments.map(attachment => ({ client_id: attachment.id, filename: attachment.filename, kind: attachment.kind, size_bytes: attachment.size_bytes, role: attachment.role || "reference", state: "ready", attachment }))),
     restoreDrafts: (drafts: AttachmentDraft[]) => write(key, () => drafts),
   };
 }

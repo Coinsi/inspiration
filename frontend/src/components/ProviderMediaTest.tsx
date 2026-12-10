@@ -10,6 +10,7 @@ import {
   type GenJob,
   type Project,
 } from "@/lib/api";
+import { MediaAudio } from "@/components/MediaAudio";
 import { MediaVideo } from "@/components/MediaVideo";
 import { MediaImage } from "@/components/MediaImage";
 import { ACTIVE_JOBS, JOB_LABEL } from "@/lib/task-center";
@@ -66,7 +67,7 @@ export function ProviderMediaTest({
     <section className="provider-models provider-lab">
       <h3 className="provider-panel-title">
         <FlaskConical size={17} />
-        测试{purpose === "image" ? "图片" : "视频"}生成
+        测试{purpose === "image" ? "图片" : purpose === "audio" ? "音频" : "视频"}生成
       </h3>
       {pickProject && model && (
         <label>
@@ -128,6 +129,8 @@ const parameterLabels: Record<string, string> = {
   resolution: "清晰度",
   aspect_ratio: "画面比例",
   quality: "质量",
+  voice: "音色",
+  instrumental: "人声选项",
 };
 
 function TestForm({
@@ -244,14 +247,14 @@ function TestForm({
   return (
     <>
       <label>
-        描述想生成的内容
+        {model?.protocol.endsWith("_speech") ? "要朗读的文本" : "描述想生成的内容"}
         <textarea
           disabled={!model || !projectId || busy}
           value={prompt}
           rows={3}
           maxLength={6000}
           placeholder={
-            purpose === "video"
+            purpose === "audio" ? (model?.protocol.endsWith("_speech") ? "输入要朗读的台词…" : model?.protocol.endsWith("_sfx") ? "例如，木门轻轻合上，远处传来雨声" : "描述曲风、节奏和氛围…") : purpose === "video"
               ? "例如，镜头缓缓推近窗边的一盆绿植"
               : "例如，一盆窗边的绿植，柔和的晨光"
           }
@@ -259,7 +262,7 @@ function TestForm({
         />
       </label>
       <div className="provider-test-params">
-        {!model &&
+        {!model && purpose !== "audio" &&
           (purpose === "video" ? ["画面比例", "时长（秒）"] : ["画面比例"]).map(
             (name) => (
               <label key={name}>
@@ -307,7 +310,7 @@ function TestForm({
         <SelectField label="参考方式" disabled={busy} value={referenceMode} onChange={setReferenceMode}
           options={[{ value: "reference", label: "普通素材参考" }, { value: "frames", label: "首尾帧" }]} />
       </label>}
-      {(!model ||
+      {purpose !== "audio" && (!model ||
         model.max_reference_images > 0 ||
         !!model.max_reference_videos) && (
         <ProviderReferenceField
@@ -357,7 +360,7 @@ function TestForm({
           const url = blobUrl(projectId, g.output_blob_hash!);
           return (
             <figure className="provider-result" key={g.id}>
-              {g.output_type === "video" ? (
+              {g.output_type === "audio" ? <MediaAudio src={url} label="生成的音频" /> : g.output_type === "video" ? (
                 <MediaVideo src={blobUrl(projectId, g.output_blob_hash!, "playback")}
                   label="测试生成的视频" presentation="studio"
                   poster={blobUrl(projectId, g.output_blob_hash!, "thumbnail")} />

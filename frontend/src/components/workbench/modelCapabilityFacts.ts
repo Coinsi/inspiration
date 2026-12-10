@@ -1,3 +1,4 @@
+import { audioPurpose } from "@/lib/model-presentation";
 import type { ProviderConfig } from "@/lib/api";
 import type { CreationMode } from "./ConversationMedia";
 import { parameterValueLabel, type MediaCapabilities } from "./mediaParameters";
@@ -36,6 +37,11 @@ export function modelCapabilityFacts(
 ): ModelFact[] {
   if (mode === "text") return textFacts(model);
   if (!caps) return [];
+  if (mode === "audio") {
+    const label = audioPurpose(model) || "音频";
+    return [{ label: "输入", value: label === "配音" ? "朗读文本" : "文字描述" },
+      { label: "输出", value: caps.modalities.includes("audio") ? label : "当前渠道未开放音频生成" }];
+  }
   if (caps.modalities && !caps.modalities.includes(mode))
     return [{ label: "输出", value: mode === "video" ? "当前渠道未开放视频生成" : "当前渠道未开放图片生成" }];
 

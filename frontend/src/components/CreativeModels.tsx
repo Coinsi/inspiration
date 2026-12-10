@@ -1,6 +1,7 @@
 import { modelConfigRoot, modelConfigQueryKey } from "@/lib/model-config-scope";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
+import { AudioLines } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -65,6 +66,7 @@ const names: Record<string, string> = {
   image: "图片",
   video: "视频",
   text: "文字",
+  audio: "音频",
 };
 const emptyPrice: ModelPrice = { mode: "unconfigured", amount: "0" };
 
@@ -228,7 +230,7 @@ export function CreativeModels({
       )}
       <div className="creative-toolbar">
         <div className="creative-tabs" aria-label="模型类型">
-          {["all", "image", "video", "text"].map((k) => (
+          {["all", "image", "video", "audio", "text"].map((k) => (
             <button
               key={k}
               aria-pressed={filter === k}
@@ -256,7 +258,7 @@ export function CreativeModels({
                 ? Film
                 : m.modality === "text"
                   ? MessageSquare
-                  : Image;
+                  : m.modality === "audio" ? AudioLines : Image;
             return (
               <article className="creative-model-card" key={m.id}>
                 <div className="creative-card-top">
@@ -692,6 +694,7 @@ function Simulation({
     aspect_ratio: "画幅比例",
     resolution: "清晰度",
     quality: "图片质量",
+    instrumental: "人声选项", voice: "音色",
   };
   return (
     <EditorFrame

@@ -89,7 +89,7 @@ def publish(db, message, job):
     message.context["media_progress"] = project(
         job.request_type, job=job, completed_outputs=len(message.context["outputs"])
     )
-    kind = "图片" if job.request_type == "image" else "视频"
+    kind = {"image": "图片", "video": "视频", "audio": "音频"}.get(job.request_type, "素材")
     prefix = "模拟测试：" if job.provider == "mock" else ""
     message.content = (
         f"{prefix}已生成{kind}，可以预览、继续讨论或作为下一次创作的参考。"

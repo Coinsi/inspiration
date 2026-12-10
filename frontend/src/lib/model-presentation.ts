@@ -1,5 +1,13 @@
 import type { ProviderConfig } from "./api";
 
+export function audioPurpose(model?: ProviderConfig) {
+  const kind = model?.config.audio_kind || String(model?.config.protocol || "").split("_").pop();
+  if (kind === "speech") return "配音";
+  if (kind === "music") return "音乐";
+  if (kind === "sfx") return "音效";
+  return "";
+}
+
 export function modelDisplayName(model: ProviderConfig) {
   return model.display_name || String(model.config.model || model.provider_name);
 }

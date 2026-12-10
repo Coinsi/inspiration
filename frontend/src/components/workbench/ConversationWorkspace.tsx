@@ -2,12 +2,13 @@ import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { ConversationTabStrip } from "./ConversationTabStrip";
 import { addressTab, useConversationTabs, type ConversationTab, type ConversationTabsState } from "./useConversationTabs";
+import { audioPurpose } from "@/lib/model-presentation";
 import { beginnings } from "./conversationBeginnings";
 import { AssistantConversation } from "./AssistantConversation";
 import { useConversationStream } from "./useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
-import { referenceDetailPath, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
-import { referenceInput, referenceItemLimit } from "./referenceInput";
+import { referenceDetailPath, referenceItemLimit, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
+import { conversationInputFields, orderedMedia, restoredMediaOrder, selectedMessageMedia } from "./conversationReferenceOrder";
 import { referenceProblem } from "./referenceProblem";
 import { useConversationAttachments } from "./useConversationAttachments";
 import { ComposerAttachmentTray, ConversationAddMenu, ConversationAttachmentPicker, MessageAttachments, type MessageAttachmentItem } from "./ConversationAttachments";
@@ -46,6 +47,7 @@ import { ConversationNavigationHost } from "@/lib/conversation-navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  AudioLines,
   ArrowUp,
   ArrowDown,
   MoreHorizontal,
@@ -103,7 +105,7 @@ import "./conversation-layout.css";
 const TaskInspector = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
 );
-const modeLabels: Record<CreationMode, string> = { text: "对话", image: "图片", video: "视频" };
+const modeLabels: Record<CreationMode, string> = { text: "对话", image: "图片", video: "视频", audio: "音频" };
 type CutSelection = { timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
 type Target = { target_type: string; target_id: string };
 type Message = {
@@ -127,7 +129,7 @@ type Message = {
     outputs?: MediaOutput[];
     attachments?: ConversationAttachment[];
     references?: ComposerReference[];
-    media?: { request_type: string };
+    media?: { request_type: MediaOutput["type"] };
     production?: { run_id: string; is_current: boolean; revision: number; status: string };
   };
   progress: { id: string; tool: string; message: string; status: string }[];
@@ -148,7 +150,7 @@ type RetryInput = {
   references?: ReferenceInput[];
   media: {
     provider: string;
-    request_type: "image" | "video";
+    request_type: "image" | "video" | "audio";
     provider_params: Record<string, string | number>;
     references: ReferenceInput[];
   } | null;
@@ -156,6 +158,7 @@ type RetryInput = {
 type ComposerSnapshot = {
   draft: string; mode: CreationMode; provider: string; targets: Target[]; skills: SkillUse[];
   references: ComposerReference[]; attachments: AttachmentDraft[]; mediaProvider: string; mediaChoice: string;
+  mediaOrder: string[];
   mediaParameters: Record<string, string | number>;
 };
 type Detail = Conversation & { messages: Message[]; has_older: boolean };
@@ -361,7 +364,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const [composerNotice, setComposerNotice] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [completionNotice, setCompletionNotice] = useState("");
-  const [submission, setSubmission] = useState<{ content: string; mode: CreationMode; attachments: ConversationAttachment[]; references: ComposerReference[] } | null>(null);
+  const [submission, setSubmission] = useState<{ content: string; mode: CreationMode; items: MessageAttachmentItem[] } | null>(null);
   const list = useQuery({
     queryKey: ["conversations", projectId, archived, query, offset],
     enabled: visible,
@@ -397,6 +400,24 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     providers.data || [],
     attachments.items,
   );
+  const [mediaOrder, setMediaOrder] = usePersistentState<string[]>(`${scopeKey}.mediaOrder`, []);
+  const selectedMedia = useMemo(() => {
+    // A pending request from an older client must retain its original wire order on retry.
+    const order = !mediaOrder.length && pending
+      ? media.refs.map(ref => `${ref.source_type || "generation"}:${ref.id}`)
+      : mediaOrder;
+    return orderedMedia(attachments.items, media.refs, order);
+  }, [attachments.items, media.refs, mediaOrder, pending]);
+  const audioType = audioPurpose(media.selected);
+  const audioPlaceholder = audioType === "配音" ? (zh ? "输入要朗读的台词…" : "Enter the words to narrate…")
+    : audioType === "音乐" ? (zh ? "描述音乐的风格、乐器和节奏…" : "Describe the style, instruments and tempo…")
+    : audioType === "音效" ? (zh ? "描述声音的来源、环境和变化…" : "Describe the sound, setting and how it changes…")
+    : (zh ? "选择模型，输入台词或声音描述…" : "Choose a model and describe your audio…");
+  const inputMedia = mode === "audio" ? [] : selectedMedia;
+  useLayoutEffect(() => {
+    const keys = selectedMedia.map(item => item.key);
+    if (keys.length !== mediaOrder.length || keys.some((key, i) => key !== mediaOrder[i])) setMediaOrder(keys);
+  }, [selectedMedia, mediaOrder, setMediaOrder]);
   const workId = selected ? detail.data?.work_id || "" : draftWork;
   const models = (providers.data || []).filter(
     (p) => p.kind === "llm" && p.enabled && !p.config.hidden_from_catalog,
@@ -597,7 +618,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     },
   });
   const send = useMutation({
-    onMutate: (text: string) => { setSubmission({ content: text.trim(), mode, attachments: attachments.items.flatMap(item => item.attachment ? [item.attachment] : []), references: media.refs }); followLatest.current = true; setAtBottom(true); setComposerNotice(""); setMoreOpen(false); },
+    onMutate: (text: string) => { setSubmission({ content: text.trim(), mode, items: selectedMessageMedia(inputMedia) }); followLatest.current = true; setAtBottom(true); setComposerNotice(""); setMoreOpen(false); },
     onSettled: () => setSubmission(null),
     onError: async error => {
       // A confirmed revision conflict did not commit. Network/unknown failures
@@ -608,6 +629,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       }
     },
     mutationFn: async (text: string) => {
+      const inputs = conversationInputFields(inputMedia, mode === "video");
       const body = {
         content: text.trim(),
         model_provider: selectedProvider || null,
@@ -617,10 +639,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           timeline_id: cutSelection.timelineId, revision: cutSelection.revision, clip_id: cutSelection.clipId ?? null,
           start_ms: cutSelection.start, end_ms: cutSelection.end, track: cutSelection.track,
         } : null,
-        skills,
-        attachments: attachments.references.map(item => ({ ...item, role: mode !== "video" ? "reference" : item.role })),
-        references: mode === "text" ? media.refs.map(item => referenceInput(item, "reference")) : [],
-        media: mode === "text" ? null : media.request,
+        skills: mode === "audio" ? [] : skills,
+        attachments: inputs.attachments,
+        references: mode === "text" ? inputs.references : [],
+        media: mode === "text" ? null : { ...media.request, references: inputs.references },
         production: mode === "text" && latest?.context.production?.is_current !== false && latest?.context.production &&
           !["succeeded", "canceled"].includes(latest.context.production.status)
           ? { run_id: latest.context.production.run_id, action: "respond", expected_revision: latest.context.production.revision }
@@ -653,7 +675,8 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           mode: "text",
           mediaModels: media.choices,
           mediaParameters: media.parameters,
-          references: [],
+          references: mode === "audio" ? media.refs : [],
+          mediaOrder: mode === "audio" ? mediaOrder : [],
           targets,
           skills,
         })) {
@@ -676,8 +699,11 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       setDraft("");
       setMode("text");
       setComposerUndo(null);
-      attachments.clear();
-      media.setRefs([]);
+      if (mode !== "audio") {
+        attachments.clear();
+        media.setRefs([]);
+        setMediaOrder([]);
+      }
       void qc.invalidateQueries({ queryKey: ["saved-conversation-attachments", projectId] });
       setPending(null);
       if (tab.legacy) {
@@ -753,6 +779,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       setPending(null);
       attachments.restore(restored);
       media.setRefs(refs);
+      setMediaOrder(restoredMediaOrder(original.media?.references ?? original.references ?? [], original.attachments ?? []));
       if (original.media) {
         setMode(original.media.request_type);
         media.restore(
@@ -760,7 +787,6 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           original.media.provider,
           original.media.provider_params,
         );
-        media.setRefs(refs);
       } else {
         setMode("text");
         setProvider(original.model_provider || "");
@@ -849,7 +875,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   }, [hasDraft, scope, tab.id, tab.legacy, tab.draft]);
   const describe = tabs.describe;
   useEffect(() => { if (title !== undefined) describe(tab.id, title, tab.draft); }, [describe, tab.id, tab.draft, title]);
-  const attachmentProblem = mode === "text" ? "" : referenceProblem(media.capabilities, [...media.refs, ...attachments.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })));
+  const attachmentProblem = mode === "text" || mode === "audio" ? "" : referenceProblem(media.capabilities, [...media.refs, ...attachments.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })));
   // Match the API's Unicode character count for the trimmed text we submit.
   const draftLimit = mode === "text" ? 8000 : 6000;
   const draftLength = useMemo(() => Array.from(draft.trim()).length, [draft]);
@@ -861,7 +887,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     list.isSuccess &&
     !blocked &&
     (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0))) &&
-    attachments.ready && !attachmentProblem &&
+    (mode === "audio" || attachments.ready) && !attachmentProblem &&
     !detail.data?.archived &&
     (!selected || detail.isSuccess) &&
     !providers.isFetching &&
@@ -911,6 +937,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     } else {
       rememberComposer("已载入提示词，可撤销恢复原草稿。");
       setDraft(item.prompt);
+      if (item.output_type === "audio") media.restore("audio", item.provider, {});
       setMode(item.output_type);
     }
     const next = addressTab(new URLSearchParams(params), tab);
@@ -925,6 +952,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       draft, mode, provider, targets, skills,
       references: media.refs,
       attachments: attachments.items,
+      mediaOrder: selectedMedia.map(item => item.key),
       mediaProvider: media.provider,
       mediaChoice: media.choices[mode] || "",
       mediaParameters: media.parameters[`${mode}:${media.provider}`] ?? {},
@@ -935,7 +963,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     if (!composerUndo) return;
     const previous = composerUndo;
     setDraft(previous.draft); setMode(previous.mode); setProvider(previous.provider); setTargets(previous.targets); setSkills(previous.skills);
-    media.setRefs(previous.references); attachments.restoreDrafts(previous.attachments);
+    media.setRefs(previous.references); attachments.restoreDrafts(previous.attachments); setMediaOrder(previous.mediaOrder);
     if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters, previous.mediaChoice);
     setComposerUndo(null); setComposerNotice("已恢复原来的输入。"); focusComposer();
   };
@@ -945,7 +973,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     rememberComposer("已添加这份参考，现有内容已保留。");
     const range = selection?.startSeconds !== undefined && selection?.endSeconds !== undefined
       ? ` ${selection.startSeconds.toFixed(2)}–${selection.endSeconds.toFixed(2)} 秒` : "";
-    const title = `${output.type === "video" ? "视频" : "图片"}${selection ? ` · 方案 ${selection.index + 1}` : ""}${range}`;
+    const title = `${modeLabels[output.type]}${selection ? ` · 方案 ${selection.index + 1}` : ""}${range}`;
     media.setRefs(current => exists ? current : [...current, { id: output.id, source_type: "generation", title, blob_hash: output.blob_hash, kind: output.type, thumbnail_hash: output.thumbnail_hash, role: "reference" }]);
     if (range) setDraft(current => `${current}${current.trim() ? "\n\n" : ""}针对${title}：`);
     setMode(nextMode); focusComposer();
@@ -1315,9 +1343,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     status={m.status}
                     kind={
                       m.execution_kind === "generation"
-                        ? m.context.media?.request_type === "video"
-                          ? "视频"
-                          : "图片"
+                        ? modeLabels[m.context.media?.request_type || "image"]
                         : "创作"
                     }
                     createdAt={m.created_at}
@@ -1340,14 +1366,14 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           }}</ThreadPrimitive.Messages>
           {submission && <>
             <article className="conversation-message conversation-message-user" aria-label="正在发送的消息">
-              <MessageAttachments projectId={projectId} attachments={submission.attachments} references={submission.references} />
+              <MessageAttachments projectId={projectId} items={submission.items} />
               {submission.content && (
                 <div className="conversation-user-content">
                   <ConversationText content={submission.content} user />
                 </div>
               )}
             </article>
-            <div className="conversation-submitting" role="status"><Loader2 size={15} className="conversation-spinner" />正在发送{submission.mode === "text" ? "" : submission.mode === "image" ? "图片创作要求" : "视频创作要求"}…</div>
+            <div className="conversation-submitting" role="status"><Loader2 size={15} className="conversation-spinner" />正在发送{submission.mode === "text" ? "" : modeLabels[submission.mode] + "创作要求"}…</div>
           </>}
           </div>
           </TabsPrimitive.Content>
@@ -1374,7 +1400,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               aria-controls={composerBodyId}
               onClick={focusComposer}
             >
-              <span className="conversation-composer-mode">{zh ? modeLabels[mode] : { text: "Chat", image: "Image", video: "Video" }[mode]}</span>
+              <span className="conversation-composer-mode">{zh ? modeLabels[mode] : { text: "Chat", image: "Image", video: "Video", audio: "Audio" }[mode]}</span>
               <span className="conversation-composer-summary">{composerSummary}</span>
               {composerContentCount > 0 && <span className="conversation-composer-count"><Paperclip size={13} aria-hidden="true" />{composerContentCount}</span>}
               <span className="conversation-composer-toggle-label">
@@ -1384,8 +1410,8 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             </button>
           )}
           <div id={composerBodyId} className="conversation-compose-body" hidden={composerCollapsed}>
-          <ComposerAttachmentTray projectId={projectId} uploads={attachments} references={media.refs} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />
-          {((mode === "text" && targets.length > 0) || skills.length > 0) && (
+          {mode !== "audio" && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
+          {((mode === "text" && targets.length > 0) || (mode !== "audio" && skills.length > 0)) && (
             <div className="conversation-attachments" aria-label="本轮已选内容">
               {(mode === "text" ? targets : []).map((t) => {
                 const item = objects.items.find(
@@ -1459,6 +1485,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   ? (zh ? "可以先写下想法，当前任务结束后继续发送…" : "Draft your next message while the current task finishes…")
                   : mode === "image"
                     ? (zh ? "描述想生成的画面，也可以引用上面的图片继续修改…" : "Describe the image, or add a reference to refine it…")
+                    : mode === "audio" ? audioPlaceholder
                     : mode === "video"
                       ? (zh ? "描述镜头、动作和氛围，直接生成一段视频…" : "Describe the shot, movement and mood of your video…")
                       : awaitingReply ? (zh ? "回复上面的问题，或告诉我想调整的地方…" : "Reply to the question or describe what you want to change…") : ongoing ? (zh ? "继续补充要求，或讨论下一步…" : "Add more details, or discuss the next step…") : (zh ? "聊聊想法，或一起完善故事和镜头…" : "Share an idea, develop a story, or explore a shot…")
@@ -1489,6 +1516,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 options={[
                   { value: "text", label: zh ? modeLabels.text : "Chat", icon: <Type size={17} aria-hidden="true" /> },
                   { value: "image", label: zh ? modeLabels.image : "Image", icon: <Image size={17} aria-hidden="true" /> },
+                  { value: "audio", label: zh ? modeLabels.audio : "Audio", icon: <AudioLines size={17} aria-hidden="true" /> },
                   { value: "video", label: zh ? modeLabels.video : "Video", icon: <Video size={17} aria-hidden="true" /> },
                 ]}
               />
@@ -1527,7 +1555,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   showReferences={false}
                 />
               )}
-              <button
+              {mode !== "audio" && <button
                 className="conversation-tool conversation-tool-plain"
                 type="button"
                 disabled={busy}
@@ -1540,10 +1568,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               >
                 <Sparkles size={17} />
                 <span>技能</span>
-              </button>
+              </button>}
             </div>
             <div className="conversation-compose-actions">
-              <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => setContextOpen(true)} />
+              {mode !== "audio" && <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => setContextOpen(true)} />}
               <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label="创作设置" aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
               {latest?.execution_kind === "production" && ["queued", "running"].includes(latest.context.production?.status || "") &&
                 <button type="button" className="conversation-tool" aria-label="停止后续步骤" title="停止后续步骤；已提交的生成仍可能完成" disabled={control.isPending}
@@ -1595,9 +1623,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             </p>
           )}
           {ongoing && !send.isPending && <p className="conversation-compose-context">生成期间可继续对话。</p>}
-          {attachments.error && <p className="conversation-attachment-notice" role="alert">{attachments.error}</p>}
+          {mode !== "audio" && attachments.error && <p className="conversation-attachment-notice" role="alert">{attachments.error}</p>}
           {attachmentProblem && <p className="conversation-attachment-notice" role="alert">{attachmentProblem}</p>}
-          {attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">附件就绪后可发送。</p>}
+          {mode !== "audio" && attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">附件就绪后可发送。</p>}
           {providers.isError && (
             <p className="conversation-model-notice" role="alert">
               暂时无法读取模型列表。<button type="button" onClick={() => void providers.refetch()}>重新读取模型列表</button>
@@ -1638,7 +1666,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           )}
           </div>
         </div></ComposerPrimitive.Root>
-        {!messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
+        {beginnings[mode].starters.length > 0 && !messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
           <div className="conversation-starters" role="group" aria-label={zh ? `${modeLabels[mode]}灵感` : "Creative prompts"}>
             <p className="conversation-starters-instruction">{zh ? "选择一个起点，填入提示词" : "Choose a starting point to fill the prompt"}</p>
             {beginnings[mode].starters.map(({ label, prompt, englishLabel, englishPrompt, frame }) => (

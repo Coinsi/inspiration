@@ -38,7 +38,7 @@ class Update(BaseModel):
 class MediaRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: str = Field(min_length=1, max_length=120)
-    request_type: Literal["image", "video"]
+    request_type: Literal["image", "video", "audio"]
     provider_params: dict[str, str | int | float | bool] = Field(default_factory=dict)
     references: list[Reference] = Field(default_factory=list, max_length=GENERATION_REFERENCE_LIMIT)
 

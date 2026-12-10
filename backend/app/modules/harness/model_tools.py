@@ -20,7 +20,7 @@ from app.modules.tools.capabilities import ToolPolicy, register_contract
 
 class Models(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    modality: Literal["text", "image", "video"] | None = None
+    modality: Literal["text", "image", "video", "audio"] | None = None
     offset: int = Field(default=0, ge=0, le=10000)
     limit: int = Field(default=30, ge=1, le=100)
 
@@ -37,7 +37,7 @@ def list_models(db, ctx, context, args):
         if (
             not row.enabled
             or config.get("hidden_from_catalog")
-            or modality not in {"text", "image", "video"}
+            or modality not in {"text", "image", "video", "audio"}
             or row.kind != ("llm" if modality == "text" else "generation")
             or (args.modality and args.modality != modality)
         ):
@@ -73,7 +73,7 @@ def list_models(db, ctx, context, args):
             # Never echo raw adapter errors: they may contain an address or key.
             unavailable.append({**item, "reason": "本地模型配置或能力声明不可用，请检查模型服务"})
     defaults, suggested = {}, {}
-    for modality in ("text", "image", "video"):
+    for modality in ("text", "image", "video", "audio"):
         selected = [item for item in models if item["modality"] == modality]
         default = next((item for item in selected if item["is_default"]), None)
         defaults[modality] = default["provider"] if default else None
@@ -99,7 +99,7 @@ def register_tools():
     registry.register(
         registry.Tool(
             "media.models",
-            "读取本项目及当前用户的可用文字、图片、视频模型和默认选择、参考限制、参数选项；不联网、不生成。",
+            "读取本项目及当前用户的可用文字、图片、视频和音频模型和默认选择、参考限制、参数选项；不联网、不生成。",
             Models,
             group="media",
         ),

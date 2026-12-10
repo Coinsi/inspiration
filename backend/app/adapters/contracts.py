@@ -16,7 +16,7 @@ from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 
 class Capabilities(BaseModel):
     strict_parameters: bool = False
-    modalities: set[Literal["image", "video"]] = Field(default_factory=set)
+    modalities: set[Literal["image", "video", "audio"]] = Field(default_factory=set)
     features: set[str] = Field(default_factory=set)  # img2img/inpaint/controlnet/reference/lora
     max_reference_images: int = 0
     # General visual guidance, excluding images used as first or last frames.
@@ -91,7 +91,7 @@ def reference_error(refs: list[ReferenceImage], caps: Capabilities) -> str:
 
 
 class GenerationRequest(BaseModel):
-    request_type: Literal["image", "video"]
+    request_type: Literal["image", "video", "audio"]
     prompt: str
     negative: str | None = None
     references: list[ReferenceImage] = Field(default_factory=list)
@@ -115,7 +115,7 @@ class JobHandle(BaseModel):
 class Output(BaseModel):
     data: bytes | None = None
     url: str | None = None
-    type: Literal["image", "video"] = "image"
+    type: Literal["image", "video", "audio"] = "image"
     meta: dict = Field(default_factory=dict)
 
 

@@ -97,7 +97,7 @@ def _direct_plan(db, ctx, conversation, data):
     budget = max(1, math.ceil(quote["estimated_points"]))
     if budget > 1000000:
         raise Conflict("本次生成估价超出单次制作预算上限，请调整生成参数")
-    label = "图片" if data.media.request_type == "image" else "视频"
+    label = {"image": "图片", "video": "视频", "audio": "音频"}.get(data.media.request_type, "素材")
     plan = schemas.Plan(
         summary=f"按本次要求生成{label}候选，保存后在对话中预览。",
         tasks=[
@@ -616,14 +616,14 @@ def _project(db, message, run):
             else "请在执行详情中预览并选择要采用的候选，也可以直接告诉我修改意见。"
         )
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
-        label = "图片" if outputs[0]["type"] == "image" else "视频"
+        label = {"image": "图片", "video": "视频", "audio": "音频"}.get(outputs[0]["type"], "素材")
         mock = (
             run.context.get("conversation_request", {}).get("media", {}).get("provider") == "mock"
         )
         content = ("模拟测试：" if mock else "") + f"已生成{label}候选，可以预览或继续修改。"
     elif message.context.get("media") and run.status in {"queued", "running"} and not content:
         kind = run.context.get("conversation_request", {}).get("media", {}).get("request_type")
-        label = "视频" if kind == "video" else "图片"
+        label = {"video": "视频", "audio": "音频"}.get(kind, "图片")
         content = f"收到，我来按这些要求生成{label}。"
     message.status = STATES.get(run.status, "failed")
     message.content = content

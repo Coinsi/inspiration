@@ -39,6 +39,7 @@ export const beginnings = {
       },
     ],
   },
+  audio: { title: "想创作什么声音？", englishTitle: "What would you like to hear?", starters: [] },
   video: {
     title: "想让哪个瞬间动起来？", englishTitle: "Which moment would you set in motion?",
     starters: [

@@ -41,6 +41,7 @@ import {
 type OutputParameters = Record<string, (string | number)[]>;
 
 export type Model = {
+  workspace_id?: string | null;
   id: string;
   provider_name: string;
   name: string;
@@ -96,10 +97,13 @@ const kinds: Record<string, string> = {
   image: "图片",
   video: "视频",
   text: "文字",
+  audio: "音频",
 };
 const paramNames: Record<string, string> = {
   size: "画面尺寸",
   quality: "图片质量",
+  voice: "音色 ID",
+  instrumental: "人声选项",
   duration: "时长（秒）",
   aspect_ratio: "画面比例",
   resolution: "清晰度",
@@ -851,6 +855,8 @@ export function ModelEditor({
   const [sdkProvider, setSdkProvider] = useState(
     model?.sdk_provider || initialRoute?.sdk_provider || "openai",
   );
+  const [workspace, setWorkspace] = useState(model?.workspace_id ?? "");
+  const needsWorkspace = protocol === "happywan_video" && /^https:\/\/dashscope(?:-intl|-us)?\.aliyuncs\.com\/api\/v1\/?$/.test(channel.endpoint);
   const [protocolChosen, setProtocolChosen] = useState(!!model || !!defaults);
   const guideQuery = useModelGuide(base, channel, code, modality, protocol, sdkProvider);
   const guide = guideQuery.data;
@@ -940,6 +946,7 @@ export function ModelEditor({
       const body = {
         name,
         model: code,
+        ...(needsWorkspace && { workspace_id: workspace.trim() }),
         protocol,
         sdk_provider:
           protocol === "litellm" || protocol === "cloud_llm"
@@ -995,6 +1002,7 @@ export function ModelEditor({
           <p className="text-sm text-muted-foreground">
             使用「{channel.name}」的地址和密钥
           </p>
+          {needsWorkspace && <label>百炼业务空间 ID<Input required pattern="[a-z0-9][a-z0-9\-]{0,62}" value={workspace} onChange={e => setWorkspace(e.target.value)} /></label>}
           <div className="model-form-grid">
             <label>
               显示名称
@@ -1147,14 +1155,14 @@ export function ModelEditor({
           )}
           {modality && protocol && modality !== "text" && (
             <details className="model-optional-settings">
-              <summary>{personal ? "高级选项 · 参考图与生成参数" : "高级选项 · 参考图、生成参数与费用"}</summary>
+              <summary>{modality === "audio" ? (personal ? "生成参数" : "生成参数与费用") : personal ? "高级选项 · 参考图与生成参数" : "高级选项 · 参考图、生成参数与费用"}</summary>
               <div className="model-form">
                 {!personal && <PriceFields
                   value={price}
                   onChange={setPrice}
                   video={modality === "video"}
                 />}
-                {guide && <>
+                {guide && modality !== "audio" && <>
                   <ReferenceLimitField kind="image" limit={guide.limit_images} value={refs}
                     onChange={(images) => { updateLimits({ images }); if (!images) setMask(false); }} />
                   {modality === "video" && <ReferenceLimitField kind="video" limit={guide.limit_videos}

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, text
 
 from app.adapters.generation import video_specs
+from app.adapters.generation.audio import AUDIO_ADAPTERS
 from app.core import audit
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -19,7 +20,7 @@ from app.modules.generation.channels import ChannelIn, ModelIn
 
 class Route(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    modality: Literal["text", "image", "video"]
+    modality: Literal["text", "image", "video", "audio"]
     protocol: str
     sdk_provider: str = "openai"
 
@@ -45,7 +46,7 @@ class TemplateIn(BaseModel):
     note: str = Field(default="", max_length=2000)
     discovery_protocol: Literal["openai", "anthropic", "gemini", "openrouter", "manual"] = "openai"
     enabled: bool = True
-    routes: list[Route] = Field(min_length=1, max_length=3)
+    routes: list[Route] = Field(min_length=1, max_length=16)
     revision: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
@@ -55,8 +56,10 @@ class TemplateIn(BaseModel):
             u = urlsplit(self.key_url)
             if u.scheme != "https" or not u.hostname or u.username or u.password:
                 raise ValueError("密钥指引需为 HTTPS 网页")
-        if len({r.modality for r in self.routes}) != len(self.routes):
-            raise ValueError("每种用途只能配置一个默认接入协议")
+        if len(
+            {(r.modality, r.protocol if r.modality == "audio" else "") for r in self.routes}
+        ) != len(self.routes):
+            raise ValueError("用途或音频协议重复，请检查接入配置")
         return self
 
 
@@ -319,6 +322,20 @@ BUILTINS = {
         "填写服务商提供的 Base URL 与密钥。该入口使用 OpenAI Videos 的创建、查询和下载接口。",
     ),
 }
+
+
+for vendor, name, endpoint, key_url in (
+    ("elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1", "https://elevenlabs.io/app/settings/api-keys"),
+    ("mureka", "Mureka", "https://api.mureka.ai/v1", "https://platform.mureka.ai/"),
+    ("atlas", "Atlas Cloud", "https://api.atlascloud.ai/api/v1", "https://www.atlascloud.ai/console"),
+    ("sonilo", "Sonilo", "https://api.sonilo.com/v1", "https://platform.sonilo.com/"),
+    ("stepfun", "阶跃星辰 / StepFun", "https://api.stepfun.com/v1", "https://platform.stepfun.com/"),
+):
+    BUILTINS[vendor] = seed(name, vendor, endpoint, key_url, [], discovery="manual")
+for adapter in AUDIO_ADAPTERS:
+    BUILTINS[adapter.name.split("_")[0]]["routes"].append(
+        dict(modality="audio", protocol=adapter.name, sdk_provider="openai")
+    )
 
 
 def listing(db, all_rows=False):

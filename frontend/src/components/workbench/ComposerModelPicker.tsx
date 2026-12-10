@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
-import { modelDisplayName, modelFamily as family, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
+import { audioPurpose, modelDisplayName, modelFamily as family, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
 import { ComposerModelHint, ComposerModelOptionDetails } from "./ComposerModelInfo";
 import type { CreationMode } from "./ConversationMedia";
@@ -68,7 +68,7 @@ export function ComposerModelPicker({
   const query = search.trim().toLowerCase();
   const visibleLabel = loading ? "读取模型…" : selectedLabel || (value ? "模型不可用，请重选" : "选择模型");
   const visible = models.filter((m) =>
-    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)}`
+    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)} ${mode === "audio" ? audioPurpose(m) : ""}`
       .toLowerCase()
       .includes(query),
   );

@@ -20,6 +20,8 @@ from app.core.errors import CapabilityUnsupported, ProviderError
 
 
 class NativeMedia(GenerationProvider):
+    max_response_bytes = 2 * 1024 * 1024
+    timeout = 180
     modality = "video"
     allowed_parameters = set()
     max_refs = 1
@@ -93,11 +95,11 @@ class NativeMedia(GenerationProvider):
     def _headers(self):
         return {"Authorization": "Bearer " + self.token}
 
-    def _request(self, method, path, *, origin=None, **kwargs):
+    def _request(self, method, path, *, origin=None, binary=False, **kwargs):
         if not self.endpoint or not self.token:
             raise ProviderError("请先填写服务密钥")
         try:
-            with httpx.Client(timeout=180, follow_redirects=False) as client:
+            with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                 with client.stream(
                     method,
                     (origin or self.endpoint) + path,
@@ -166,10 +168,12 @@ class NativeMedia(GenerationProvider):
                     body = bytearray()
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
-                        if len(body) > 2 * 1024 * 1024:
+                        if len(body) > self.max_response_bytes:
                             raise ProviderError("服务返回的数据超过接收上限")
                     import json
 
+                    if binary:
+                        return bytes(body)
                     data = json.loads(body)
                     if not isinstance(data, dict):
                         raise ValueError("Expected object")

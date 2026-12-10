@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   resolution: "清晰度",
   duration: "时长",
   quality: "质量",
+  voice: "音色", instrumental: "人声选项",
 };
 export function ComposerParameters({
   controls,
@@ -62,6 +63,7 @@ export function ComposerParameters({
     };
   }, [open]);
   const picture = Object.keys(controls).filter((key) => key !== "duration");
+  const parameterGroup = picture.some(k => k === "voice" || k === "instrumental") ? "音频参数" : "画面参数";
   const pictureLabels = picture.map((key) => parameterValueLabel(key, controls[key]));
   if (ratioFromImage) pictureLabels.push("沿用图片比例");
   const selected = open === "duration" ? ["duration"] : picture;
@@ -85,7 +87,7 @@ export function ComposerParameters({
           type="button"
           data-parameter="picture"
           className="composer-control"
-          aria-label={`画面参数 · ${pictureLabels.join(" · ")}`}
+          aria-label={`${parameterGroup} · ${pictureLabels.join(" · ")}`}
           aria-haspopup="dialog"
           aria-controls={open === "picture" ? id : undefined}
           aria-expanded={open === "picture"}
@@ -122,7 +124,7 @@ export function ComposerParameters({
           ref={menu}
           tabIndex={-1}
           role="dialog"
-          aria-label={open === "picture" ? "画面参数" : "视频时长"}
+          aria-label={open === "picture" ? parameterGroup : "视频时长"}
           onKeyDown={event => {
             if (event.key !== "Tab") return;
             const buttons = Array.from(event.currentTarget.querySelectorAll("button:not(:disabled)"));

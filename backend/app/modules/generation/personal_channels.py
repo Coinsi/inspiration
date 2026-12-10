@@ -172,7 +172,7 @@ def check(data: channels.ChannelIn, channel_id: uuid.UUID | None = None, user=US
 @router.post("/{channel_id}/discover")
 def discover(
     channel_id: uuid.UUID,
-    purpose: Literal["text", "image", "video"] | None = None,
+    purpose: Literal["text", "image", "video", "audio"] | None = None,
     user=USER,
     db=DB,
 ):
@@ -187,7 +187,7 @@ def discover(
 def capability_guide(
     channel_id: uuid.UUID,
     model: str = Query(min_length=1, max_length=128),
-    modality: Literal["text", "image", "video"] = "text",
+    modality: Literal["text", "image", "video", "audio"] = "text",
     protocol: str = Query(max_length=64),
     sdk_provider: str = Query(default="openai", max_length=40),
     user=USER,

@@ -41,6 +41,21 @@ def endpoint_provider(endpoint):
     return None
 
 
+# Only official regional gateways may reuse their credential on a workspace subdomain.
+DASHSCOPE_REGIONS = {
+    "https://dashscope.aliyuncs.com/api/v1": "cn-beijing",
+    "https://dashscope-intl.aliyuncs.com/api/v1": "ap-southeast-1",
+    "https://dashscope-us.aliyuncs.com/api/v1": "us-east-1",
+}
+
+
+def happywan_endpoint(endpoint, workspace):
+    region = DASHSCOPE_REGIONS.get((endpoint or "").rstrip("/"))
+    if region and workspace and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", workspace):
+        return f"https://{workspace}.{region}.maas.aliyuncs.com/api/v1"
+    return endpoint
+
+
 def documented(provider, model):
     if provider == "bailian-media" and model in WAN_VIDEO_INPUTS:
         first_frame = WAN_VIDEO_INPUTS[model]
@@ -67,7 +82,7 @@ def documented(provider, model):
             max_output_seconds=5,
             url=HUNYUAN_DOC,
         )
-    if provider == "happywan" and model in HAPPYWAN_IDS:
+    if provider in ("happywan", "bailian-media") and model in HAPPYWAN_IDS:
         return dict(
             inputs=["text", "image", "video", "audio"],
             outputs=["video"],
@@ -81,7 +96,7 @@ def documented(provider, model):
 
 
 def video_profile(config, endpoint):
-    provider = endpoint_provider(endpoint)
+    provider = endpoint_provider(happywan_endpoint(endpoint, config.get("workspace_id")))
     if not provider or config.get("protocol") != provider + "_video":
         return config
     facts = documented(provider, config.get("model"))

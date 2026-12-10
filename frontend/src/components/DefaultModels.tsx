@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   Film,
+  AudioLines,
   Image,
   MessageSquare,
   ArrowRight,
@@ -65,6 +66,7 @@ const groups = [
     description: "文生视频、图生视频与镜头创作",
     icon: Film,
   },
+  { type: "audio", name: "默认音频模型", description: "音乐、配音与音效生成", icon: AudioLines },
   {
     type: "text",
     name: "默认文字模型",

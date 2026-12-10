@@ -20,13 +20,13 @@ import {
 import { blobUrl, type ProviderConfig } from "@/lib/api";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { MediaImage } from "@/components/MediaImage";
+import { MediaAudio } from "@/components/MediaAudio";
 import { MediaVideo } from "@/components/MediaVideo";
 import { Lightbox } from "@/components/ImageViewer";
 import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
 import { ComposerParameters } from "./ComposerParameters";
 import { composerParameters, mediaCapabilitiesQuery } from "./mediaParameters";
-import { referenceInput } from "./referenceInput";
 import {
   ComposerReferences,
   ReferencePreview,
@@ -34,10 +34,10 @@ import {
 } from "./ComposerReferences";
 import "./conversation-media-result.css";
 
-export type CreationMode = "text" | "image" | "video";
+export type CreationMode = "text" | "image" | "video" | "audio";
 export type MediaOutput = {
   id: string;
-  type: "image" | "video";
+  type: "image" | "video" | "audio";
   blob_hash: string;
   thumbnail_hash?: string;
 };
@@ -95,11 +95,9 @@ export function useConversationMedia(
     parameters[paramKey],
     [...refs, ...attachments],
   );
-  const references = refs.map((r) =>
-    referenceInput(r, mode === "image" ? "reference" : r.role),
-  );
   return {
     models,
+    selected,
     defaultModel,
     provider,
     needsModelSelection,
@@ -139,7 +137,6 @@ export function useConversationMedia(
       provider,
       request_type: mode,
       provider_params: controls,
-      references,
     },
   };
 }
@@ -354,6 +351,15 @@ export function ConversationMediaCard({
   const dimensions = (width: number, height: number) => {
     if (width > 0 && height > 0) setRatio(width / height);
   };
+  if (output.type === "audio") return (
+    <figure className="conversation-media-result">
+      <MediaAudio src={src} label={multiple ? `音轨 ${index + 1}` : "生成的音频"} />
+      <figcaption>
+        <Link to={`/projects/${projectId}/materials?generation=${output.id}${returnTo ? `&return=${encodeURIComponent(returnTo)}` : ""}`}>素材详情</Link>
+        {onRecreate && <button type="button" disabled={disabled} onClick={() => onRecreate(output)}>再次创作</button>}
+      </figcaption>
+    </figure>
+  );
   return (
     <figure
       ref={figure}

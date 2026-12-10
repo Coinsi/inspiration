@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 
 from app.adapters.generation import ark_models, video_specs
 from app.adapters.generation.litellm_media import SDK_PROVIDERS
-from app.adapters.generation.provider_media import MEDIA_ADAPTERS
+from app.adapters.generation import MEDIA_ADAPTERS
 from app.core import audit
 from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
@@ -23,6 +23,12 @@ from app.modules.generation.model_scope import lock_model_scope
 from app.modules.harness.kernel_modalities import InputCapabilities
 
 MEDIA_BRANDS = {
+    "google": "Google Gemini",
+    "elevenlabs": "ElevenLabs",
+    "stepfun": "阶跃星辰",
+    "sonilo": "Sonilo",
+    "atlas": "Atlas Cloud",
+    "mureka": "Mureka",
     "hunyuan": "腾讯混元",
     "happywan": "HappyWan",
     "muse": "Muse",
@@ -42,7 +48,7 @@ PROTOCOLS = {
     **{
         adapter.name: {
             "name": MEDIA_BRANDS[adapter.name.rsplit("_", 1)[0]]
-            + (" 图片" if adapter.modality == "image" else " 视频"),
+            + " " + {"image": "图片", "video": "视频", "music": "音乐", "speech": "配音", "sfx": "音效"}[adapter.name.rsplit("_", 1)[1]],
             "types": [adapter.modality],
             "parameter_keys": sorted(adapter.allowed_parameters),
             "max_refs": adapter.max_refs,
@@ -142,12 +148,13 @@ class ModelIn(BaseModel):
     model: str = Field(min_length=1, max_length=128)
     protocol: str = Field(min_length=1, max_length=64)
     sdk_provider: str = Field(default="openai", max_length=40)
-    modality: Literal["image", "video", "text"]
+    modality: Literal["image", "video", "text", "audio"]
     enabled: bool = True
     is_default: bool = False
     revision: int | None = None
     request_id: uuid.UUID | None = None
     input_capabilities: InputCapabilities | None = None
+    workspace_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
     max_reference_images: int = Field(default=0, ge=0, le=16)
     max_reference_videos: int = Field(default=0, ge=0, le=10)
     mask_editing: bool = False
@@ -159,10 +166,12 @@ class ModelIn(BaseModel):
 
     @model_validator(mode="after")
     def supported(self):
+        if self.workspace_id and self.protocol != "happywan_video":
+            raise ValueError("业务空间仅用于 HappyWan 视频模型")
         if self.protocol not in PROTOCOLS:
             raise ValueError("未接入此协议")
         if self.protocol in ("litellm", "cloud_llm"):
-            if self.sdk_provider not in SDK_PROVIDERS[self.modality]:
+            if self.sdk_provider not in SDK_PROVIDERS.get(self.modality, ()):
                 raise ValueError("所选供应商不支持该 SDK 接入用途")
         elif self.sdk_provider != "openai":
             raise ValueError("只有 SDK 接入方式可以设置 SDK 供应商")
@@ -281,6 +290,7 @@ def public_model(row, endpoint=None):
     return {
         "id": row.id,
         "provider_name": row.provider_name,
+        "workspace_id": c.get("workspace_id"),
         "name": c.get("display_name", row.provider_name),
         "model": c.get("model", ""),
         "protocol": c.get("protocol", row.provider_name),
@@ -410,6 +420,17 @@ def save_channel(db, ctx, data, channel_id=None):
 
 
 def validate_model_output(data, template_id):
+    from app.adapters.generation.audio import AUDIO_ADAPTERS, AUDIO_LABELS
+
+    for adapter in AUDIO_ADAPTERS:
+        vendor, kind = adapter.name.split("_")
+        if (
+            data.enabled
+            and template_id == vendor
+            and data.model in adapter.models
+            and data.protocol != adapter.name
+        ):
+            raise CapabilityUnsupported(f"{data.model} 需要使用{AUDIO_LABELS[kind]}协议")
     expected = minimax_models.expected_output(
         data.model, template_id=template_id, protocol=data.protocol
     )
@@ -421,6 +442,12 @@ def validate_model_output(data, template_id):
 def apply_model_facts(channel, data, *, creating):
     if not data.enabled:
         return data
+    if (
+        data.protocol == "happywan_video"
+        and channel.endpoint.rstrip("/") in video_specs.DASHSCOPE_REGIONS
+        and not data.workspace_id
+    ):
+        raise CapabilityUnsupported("请填写当前百炼地域的业务空间 ID")
     facts = model_capabilities.guide(
         channel, data.model, data.modality, data.protocol, data.sdk_provider
     )
@@ -554,6 +581,7 @@ def save_model(db, ctx, channel_id, data, model_id=None):
     row.config = {
         **{k: v for k, v in row.config.items() if k in ("rate", "quality", "size", "features")},
         "channel_id": str(ch.id),
+        "workspace_id": data.workspace_id,
         "display_name": data.name,
         "model": data.model,
         "protocol": minimax_models.video_protocol(ch.endpoint, data.model, data.protocol),

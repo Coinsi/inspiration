@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.adapters.generation import video_specs
 from app.adapters.generation.ark_models import ARK_MULTIMODAL, official_video_model
-from app.adapters.generation.provider_media import MEDIA_ADAPTERS
+from app.adapters.generation import MEDIA_ADAPTERS
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.modules.generation import minimax_models
 
@@ -78,6 +78,8 @@ def directory_types(entry, protocol=None):
 
 def route_limits(protocol, model, modality):
     """Ceilings for this application. A transport ceiling is not a model specification."""
+    if modality == "audio":
+        return 0, 0, "none"
     if modality == "text":
         return 16, 0, "understanding"
     if protocol == "ark_video" and (limits := ARK_MULTIMODAL.get(model)):
@@ -203,8 +205,17 @@ def official_template(channel):
 
 
 def documented_facts(template, model):
+    from app.adapters.generation.audio import AUDIO_ADAPTERS
     from app.modules.generation.presets import PRESETS
 
+    for adapter in AUDIO_ADAPTERS:
+        if adapter.name.split("_")[0] == template and model in adapter.models:
+            return {
+                "inputs": ["text", "image"] if template == "google" else ["text"],
+                "outputs": ["audio"],
+                "url": adapter.docs,
+                "parameters": adapter.options,
+            }
     if facts := video_specs.documented(template, model):
         return facts
     if template in ("ark", "byteplus") and (limits := ARK_MULTIMODAL.get(model)):
@@ -411,7 +422,16 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
                 inherits_output_parameters=True,
                 aspect_ratio_from_first_frame=ark.ratio_from_first_frame,
             )
-        elif template in ("hunyuan", "happywan") and protocol == template + "_video" and docs:
+        elif (
+            protocol in ("hunyuan_video", "happywan_video")
+            and docs.get("parameters")
+            and (
+                template
+                and protocol == template + "_video"
+                or template == "bailian-media"
+                and protocol == "happywan_video"
+            )
+        ):
             result.update(inherits_output_parameters=True, aspect_ratio_from_first_frame=True)
             result["usage_note"] = (
                 "图片决定画面比例，仅支持一张 JPEG 或 PNG 首帧。"

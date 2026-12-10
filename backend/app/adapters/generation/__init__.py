@@ -10,7 +10,10 @@ from app.adapters.generation import (  # noqa: F401
     openai_video,
     video_v1,
 )
-from app.adapters.generation.provider_media import MEDIA_ADAPTERS
+from app.adapters.generation.provider_media import MEDIA_ADAPTERS as VISUAL_ADAPTERS
+from app.adapters.generation.audio import AUDIO_ADAPTERS
+
+MEDIA_ADAPTERS = (*VISUAL_ADAPTERS, *AUDIO_ADAPTERS)
 
 for adapter in MEDIA_ADAPTERS:
     generation_registry.register(adapter.name)(adapter)

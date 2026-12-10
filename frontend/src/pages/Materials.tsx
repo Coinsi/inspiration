@@ -35,6 +35,7 @@ import {
 import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
 import { AdoptMaterial } from "@/components/AdoptMaterial";
 import { MaterialVideoPreview } from "@/components/MaterialVideoPreview";
+import { MediaAudio } from "@/components/MediaAudio";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaPreview } from "@/components/MediaPreview";
 import { MediaVideo } from "@/components/MediaVideo";
@@ -603,6 +604,8 @@ function Collection({ projectId }: { projectId: string }) {
                   label={generated.data.title}
                   filename={`inspiration-${generation}`}
                 />
+              ) : generated.data.output_type === "audio" ? (
+                <MediaAudio src={blobUrl(projectId, generated.data.blob_hash)} label={generated.data.title} />
               ) : (
                 <MediaVideo
                   src={blobUrl(projectId, generated.data.blob_hash, "playback")}
@@ -616,12 +619,8 @@ function Collection({ projectId }: { projectId: string }) {
               <div className="material-result-kind">
                 {generated.data.output_type === "image" ? (
                   <ImageIcon size={15} />
-                ) : (
-                  <Film size={15} />
-                )}
-                {generated.data.output_type === "image"
-                  ? "生成图片"
-                  : "生成视频"}
+                ) : generated.data.output_type === "audio" ? <AudioLines size={15} /> : <Film size={15} />}
+                生成{kindNames[generated.data.output_type]}
                 <span>已保存到素材库</span>
               </div>
               {generated.data.title.length > 60 ? (
@@ -728,7 +727,7 @@ function Collection({ projectId }: { projectId: string }) {
                   来源任务
                 </Link>
               </div>
-              <div className="material-result-usage">
+              {generated.data.output_type !== "audio" && <div className="material-result-usage">
                 <h3>作品使用</h3>
                 <AdoptMaterial
                   key={generation}
@@ -736,7 +735,7 @@ function Collection({ projectId }: { projectId: string }) {
                   generationId={generation}
                   kind={generated.data.output_type}
                 />
-              </div>
+              </div>}
               <details className="material-result-prompt">
                 <summary>
                   生成提示词

@@ -11,6 +11,7 @@ import {
   Trash2,
   Image as ImageIcon,
   Clapperboard,
+  AudioLines,
   MessageSquare,
   RefreshCw,
   SlidersHorizontal,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/model-connection";
 import { modelConfigRoot, verificationLabel } from "@/lib/model-config-scope";
 import { useAuth } from "@/lib/auth";
+import { SelectField } from "./ui/select-field";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { useConfirm } from "./ui/confirm";
@@ -62,6 +64,7 @@ const purposes = [
   { id: "text", name: "文字与理解", icon: MessageSquare },
   { id: "image", name: "图片生成", icon: ImageIcon },
   { id: "video", name: "视频生成", icon: Clapperboard },
+  { id: "audio", name: "音频生成", icon: AudioLines },
 ];
 type WorkspaceProps = {
   syncPurpose?: boolean;
@@ -81,7 +84,8 @@ export function useProviderTemplates(platform: boolean) {
 }
 
 export function findChannelTemplate(channel: Channel, templates: ProviderTemplate[]) {
-  return templates.find(t => t.id === channel.provider_template_id) ??
+  const id = channel.provider_template_id === "happywan" ? "bailian-media" : channel.provider_template_id;
+  return templates.find(t => t.id === id) ??
     templates.find(t => t.endpoint && t.endpoint.replace(/\/$/, "") === channel.endpoint.replace(/\/$/, ""));
 }
 
@@ -167,8 +171,12 @@ export function ProviderWorkspace({
       (route) => route.modality === target,
     );
   const applicableChannels = channels.filter(channel => supportsPurpose(channel));
-  const visibleChannels = applicableChannels.filter((channel) =>
-    matches(channel.name, channelTemplate(channel)?.id),
+  const bailianConnections = applicableChannels.filter(c => channelTemplate(c)?.id === "bailian-media");
+  const representative = bailianConnections.find(c => "channel:" + c.id === selection)
+    ?? bailianConnections.find(c => c.provider_template_id === "bailian-media") ?? bailianConnections[0];
+  const directoryChannels = applicableChannels.filter(c => !bailianConnections.includes(c) || c === representative);
+  const visibleChannels = directoryChannels.filter((channel) =>
+    matches(channel.name, channelTemplate(channel)?.name) || matches(channelTemplate(channel)?.id || ""),
   );
   const otherCustomChannels = channels.filter(
     (channel) =>
@@ -178,7 +186,7 @@ export function ProviderWorkspace({
   );
   const available = directory.filter(
     (t) =>
-      t.enabled &&
+      t.enabled && t.id !== "happywan" &&
       t.routes.some((r) => r.modality === purpose) &&
       !applicableChannels.some((c) => channelTemplate(c)?.id === t.id),
   );
@@ -198,7 +206,7 @@ export function ProviderWorkspace({
     activeChannel?.models.filter((m) => m.enabled && m.modality === purpose)
       .length ?? 0;
   const modelLabel =
-    purpose === "text" ? "文字" : purpose === "image" ? "图片" : "视频";
+    purpose === "text" ? "文字" : purpose === "image" ? "图片" : purpose === "audio" ? "音频" : "视频";
   const connectionState =
     activeChannel?.enabled === false
       ? "已停用"
@@ -235,8 +243,8 @@ export function ProviderWorkspace({
           <header>
             <strong>服务商</strong>
             <span title="已保存连接 / 此用途可选服务">
-              {applicableChannels.length} /{" "}
-              {applicableChannels.length + available.length}
+              {directoryChannels.length} /{" "}
+              {directoryChannels.length + available.length}
             </span>
           </header>
           <label className="provider-search">
@@ -261,7 +269,7 @@ export function ProviderWorkspace({
               return (
                 <button
                   className="provider-choice"
-                  aria-label={c.name}
+                  aria-label={t?.id === "bailian-media" ? t.name : c.name}
                   aria-description={
                     c.enabled && c.has_token ? "已保存连接" : "待配置"
                   }
@@ -270,7 +278,7 @@ export function ProviderWorkspace({
                   onClick={() => void navigate(`channel:${c.id}`)}
                 >
                   <ModelBrandIcon brand={t?.icon || c.name} />
-                  <span>{c.name}</span>
+                  <span>{t?.id === "bailian-media" ? t.name : c.name}</span>
                   <i
                     className={c.enabled && c.has_token ? "configured" : ""}
                     title={c.enabled && c.has_token ? "已配置" : "待配置"}
@@ -364,7 +372,7 @@ export function ProviderWorkspace({
                 />
                 <div>
                   <h2>
-                    {activeChannel?.name ||
+                    {(templateFor?.id === "bailian-media" && templateFor.name) || activeChannel?.name ||
                       activeTemplate?.name ||
                       "接入自己的服务"}
                     <span className="provider-heading-purpose">
@@ -381,6 +389,11 @@ export function ProviderWorkspace({
                     {connectionState}
                   </p>
                 </div>
+                {activeChannel && templateFor?.id === "bailian-media" && bailianConnections.length > 1 && (
+                  <SelectField label="已保存的百炼连接" value={activeChannel.id}
+                    options={bailianConnections.map(c => ({ value: c.id, label: c.name, description: c.endpoint }))}
+                    onChange={id => void navigate("channel:" + id)} />
+                )}
                 {platform && templateFor && (
                   <Button
                     variant="ghost"
@@ -506,16 +519,18 @@ function ProviderConnection({
     purposes.find((p) => p.id === outputs.get(id.trim()) && p.id !== purpose)
       ?.name;
   const selectedOtherPurpose = otherPurpose(code);
+  const manualDirectory = purpose === "audio" || template?.discovery_protocol === "manual";
   const suggested = suggestions.filter(
-    (m) => m.modality === purpose && m.protocol ===
-      connectionProtocol(endpoint, purpose, m.model, defaults?.protocol),
+    (m) => m.modality === purpose && (purpose === "audio"
+      ? template?.routes.some(route => route.protocol === m.protocol)
+      : m.protocol === connectionProtocol(endpoint, purpose, m.model, defaults?.protocol)),
   );
   const selectedSuggestion = suggested.find((m) => m.model === code.trim());
   const selectedDirectoryModel = codes?.find((model) => model.id === code.trim());
   const choices = mergeModelChoices(codes ?? [], configured.filter(m => !otherPurpose(m.model)), suggested);
   const selectedModel = matchingConfigured[0];
   const guide = useModelGuide(base, dirty ? undefined : channel, code, purpose,
-    selectedModel?.protocol || connectionProtocol(endpoint, purpose, code, defaults?.protocol),
+    selectedModel?.protocol || selectedSuggestion?.protocol || connectionProtocol(endpoint, purpose, code, defaults?.protocol),
     selectedModel?.sdk_provider || defaults?.sdk_provider);
   const documentedCount = codes?.filter((model) => model.source === "documentation").length ?? 0;
   const save = useMutation({
@@ -744,7 +759,7 @@ function ProviderConnection({
                 >
                   {save.isPending ? "保存中…" : "保存连接"}
                 </Button>
-                {template?.discovery_protocol !== "manual" && (
+                {!manualDirectory && (
                   <Button
                     type="button"
                     variant="outline"
@@ -771,7 +786,7 @@ function ProviderConnection({
                 value={code}
                 onChange={setCode}
               />
-              {template?.discovery_protocol === "manual" ? (
+              {manualDirectory ? (
                 <Button type="button" variant="outline" onClick={() => setListRevision(n => n + 1)}>
                   浏览型号
                 </Button>
@@ -807,7 +822,7 @@ function ProviderConnection({
                 )}
               </small>
             )}
-            {template?.discovery_protocol === "manual" && (
+            {manualDirectory && (
               <small>
                 {suggested.length
                   ? "预置型号的可用权限以供应商账号为准，也可手动填写 ID。"
@@ -954,7 +969,7 @@ function ProviderConnection({
           suggestion={selectedSuggestion}
           personal={personal}
           defaults={
-            defaults || {
+            (selectedSuggestion && { modality: purpose, protocol: selectedSuggestion.protocol, sdk_provider: "openai" }) || defaults || {
               modality: purpose,
               protocol: connectionProtocol(channel.endpoint, purpose, code),
               sdk_provider: "openai",

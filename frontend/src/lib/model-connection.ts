@@ -64,6 +64,7 @@ export function connectionProtocol(
     preferred === "minimax_video" || (officialMiniMaxVideo && (!preferred || preferred === "openai_video"));
   if (nativeMiniMax && modality === "video" && /^MiniMax-H3(?:-Highspeed|-Lite|-Max)?$/.test(model.trim()))
     return "minimax_h3_video";
+  if (modality === "video" && preferred === "bailian_video" && ["happywan", "happywan-prime", "happywan-prime-us"].includes(model.trim())) return "happywan_video";
   if (preferred) return preferred;
   if (modality === "video" && documentedVideoProtocol) return documentedVideoProtocol;
   if (host === "ark.cn-beijing.volces.com")

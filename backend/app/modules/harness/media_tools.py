@@ -37,7 +37,7 @@ class Strict(BaseModel):
 class GenerateArgs(Strict):
     provider: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=6000)
-    request_type: Literal["image", "video"] = "image"
+    request_type: Literal["image", "video", "audio"] = "image"
     count: int = Field(default=1, ge=1, le=8)
     params: dict = Field(default_factory=dict)
     provider_params: dict = Field(default_factory=dict)

@@ -23,6 +23,10 @@ const server = createServer(async (req, res) => { const name = ({ '/fixture.js':
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, channel: 'chrome' });
 const png = await readFile(resolve('public/images/studio-scenes.webp'));
+const mixedPictures = new Map([
+  ['street.webp', await readFile(resolve('src/components/workbench/stills/platform-dialogue.webp'))],
+  ['gate.webp', await readFile(resolve('src/components/workbench/stills/theatre.webp'))],
+]);
 const uploads = new Map(); const conversations = new Map(); const sends = []; const errors = [];
 const libraryFrame = { id: 'sunset-frame', source_type: 'generation', kind: 'image', title: '落日', blob_hash: 'fixture-image' };
 let failChunk = false;
@@ -36,20 +40,51 @@ try {
     const method = route.request().method();
     const data = method === 'POST' && !path.includes('/chunk') ? route.request().postDataJSON() : null;
     const ok = json => route.fulfill({ json });
-    if (path === '/providers') return ok([{ provider_name: 'text-model', kind: 'llm', enabled: true, config: { is_default: true, label: '文字模型', model: 'text' } }, { provider_name: 'video-model', kind: 'generation', enabled: true, config: { modality: 'video', model: 'video' } }]);
+    if (path === '/providers') return ok([{ provider_name: 'text-model', kind: 'llm', enabled: true, config: { is_default: true, label: '文字模型', model: 'text' } }, { provider_name: 'video-model', kind: 'generation', enabled: true, config: { modality: 'video', model: 'video' } }, { provider_name: 'speech-model', kind: 'generation', enabled: true, config: { modality: 'audio', model: 'Narrator', protocol: 'elevenlabs_speech' } }]);
+    if (path === '/providers/speech-model/capabilities') return ok({ modalities: ['audio'], features: [], max_reference_images: 0, param_schema: {} });
     if (path.endsWith('/capabilities')) return ok({
-      modalities: ['video'], features: ['reference', 'first_frame'], max_reference_images: 2,
+      modalities: ['video'], features: ['reference', 'first_frame'], max_reference_images: 3,
       max_reference_videos: 0, aspect_ratio_from_first_frame: true,
       param_schema: { aspect_ratio: { enum: ['adaptive', '16:9', '9:16'] }, resolution: { enum: ['720p', '1080p'] }, duration: { enum: Array.from({ length: 27 }, (_, i) => i + 4) } },
     });
     if (path === '/works') return ok([]);
     if (path === '/workbench/references') return ok({ items: [libraryFrame], has_more: false });
+    if (path === '/workbench/references/' + libraryFrame.id) return ok(libraryFrame);
     if (path === '/conversations') { if (method === 'POST') { const c = { id: data.id, title: '新的对话', work_id: null, archived: false, updated_at: new Date().toISOString(), messages: [], has_older: false }; conversations.set(c.id, c); return ok(c); } return ok([...conversations.values()]); }
-    if (path.startsWith('/conversations/')) { const id = path.split('/')[2]; const c = conversations.get(id); if (path.endsWith('/retry-input')) return ok(retryInput); if (path.endsWith('/messages')) { sends.push(data); c.messages = [{ id: crypto.randomUUID(), ordinal: 1, role: 'user', content: data.content || '请分析附件', status: 'completed', created_at: new Date().toISOString(), context: { attachments: data.attachments.map(r => { const a = uploads.get(r.attachment_id); a.saved_at = new Date().toISOString(); return { ...a, role: r.role }; }), references: [] }, progress: [] }]; return ok(c); } return ok(c); }
+    if (path.startsWith('/conversations/')) {
+      const c = conversations.get(path.split('/')[2]);
+      if (path.endsWith('/retry-input')) return ok(retryInput);
+      if (path.endsWith('/messages')) {
+        sends.push(data);
+        const describe = r => {
+          if (!r.attachment_id) return { ...libraryFrame, role: r.role };
+          const file = uploads.get(r.attachment_id);
+          file.saved_at = new Date().toISOString();
+          return { ...file, source_type: 'attachment', role: r.role };
+        };
+        const context = { attachments: data.attachments.map(describe), references: (data.media?.references ?? data.references).map(describe) };
+        c.messages = [{ id: crypto.randomUUID(), ordinal: 1, role: 'user', content: data.content || '请分析附件', status: 'completed', created_at: new Date().toISOString(), context, progress: [] }];
+        if (data.media?.request_type === 'audio') c.messages.push({
+          id: crypto.randomUUID(), ordinal: 2, role: 'assistant', execution_kind: 'generation', content: '音频已生成',
+          status: 'completed', created_at: new Date().toISOString(), progress: [],
+          context: { media: data.media, outputs: [{ id: 'narration', type: 'audio', blob_hash: 'narration.wav' }] },
+        });
+      }
+      return ok(c);
+    }
     if (path === '/attachments/uploads') { const a = { ...data, id: data.request_key, title: data.filename, filename: data.filename, kind: data.filename.endsWith('.mp3') ? 'audio' : data.filename.endsWith('.mp4') ? 'video' : 'image', status: 'uploading', uploaded_bytes: 0, chunk_size: 8 * 1024 * 1024, blob_hash: null, chunk_hashes: [] }; uploads.set(a.id, a); return ok(a); }
     if (path === '/attachments') return ok({ items: [...uploads.values()].filter(a => a.saved_at), has_more: false });
-    if (path.startsWith('/attachments/')) { const a = uploads.get(path.split('/')[2]); if (path.endsWith('/chunk')) { if (failChunk) { failChunk = false; return route.fulfill({ status: 503, json: { error: { message: '网络暂时断开' } } }); } a.uploaded_bytes = a.size_bytes; return ok(a); } if (path.endsWith('/complete')) { a.status = 'ready'; a.blob_hash = 'fixture-image'; return ok(a); } if (method === 'DELETE') { a.status = 'cancelled'; return route.fulfill({ status: 204 }); } if (deferLookup && method === 'GET') { deferLookup = false; await new Promise(resolve => { finishLookup = resolve; lookupStarted(); }); } return ok(a); }
-    if (path.startsWith('/blobs/')) return route.fulfill({ body: png, contentType: 'image/webp' });
+    if (path.startsWith('/attachments/')) { const a = uploads.get(path.split('/')[2]); if (path.endsWith('/chunk')) { if (failChunk) { failChunk = false; return route.fulfill({ status: 503, json: { error: { message: '网络暂时断开' } } }); } a.uploaded_bytes = a.size_bytes; return ok(a); } if (path.endsWith('/complete')) { a.status = 'ready'; a.blob_hash = mixedPictures.has(a.filename) ? a.filename : 'fixture-image'; return ok(a); } if (method === 'DELETE') { a.status = 'cancelled'; return route.fulfill({ status: 204 }); } if (deferLookup && method === 'GET') { deferLookup = false; await new Promise(resolve => { finishLookup = resolve; lookupStarted(); }); } return ok(a); }
+    if (path === '/blobs/narration.wav') {
+      const samples = 2400;
+      const wav = Buffer.alloc(44 + samples * 2);
+      wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
+      return route.fulfill({ body: wav, contentType: 'audio/wav' });
+    }
+    if (path.startsWith('/blobs/')) return route.fulfill({ body: mixedPictures.get(path.split('/')[2]) ?? png, contentType: 'image/webp' });
     throw new Error(`Unexpected API ${method} ${path}`);
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/projects/fixture/workbench`);
@@ -70,7 +105,7 @@ try {
   assert.equal(await page.locator('.conversation-attachment-card').count(), 0);
   const tabs = page.getByRole('tablist', { name: '已打开的对话' });
   await tabs.getByRole('tab').first().click();
-  await page.getByRole('button', { name: '预览 character.webp', exact: true }).waitFor();
+  await page.getByRole('button', { name: '预览 图片 1 character.webp', exact: true }).waitFor();
   const firstSend = page.waitForResponse(r => r.url().endsWith('/messages') && r.request().method() === 'POST');
   await page.getByRole('button', { name: '发送附件', exact: true }).click();
   await firstSend;
@@ -83,10 +118,10 @@ try {
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   // Clipboard files join the same upload pipeline.
   await page.getByRole('textbox', { name: '对话消息' }).evaluate((el, bytes) => { const data = new DataTransfer(); data.items.add(new File([new Uint8Array(bytes)], 'pasted.webp', { type: 'image/webp' })); el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data })); }, [...png]);
-  await page.getByRole('button', { name: '预览 pasted.webp', exact: true }).waitFor();
+  await page.getByRole('button', { name: '预览 图片 1 pasted.webp', exact: true }).waitFor();
   await page.getByRole('button', { name: '移除 pasted.webp', exact: true }).click();
   await page.locator('.conversation-compose').evaluate((el, bytes) => { const data = new DataTransfer(); data.items.add(new File([new Uint8Array(bytes)], 'dropped.webp', { type: 'image/webp' })); el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: data })); }, [...png]);
-  await page.getByRole('button', { name: '预览 dropped.webp', exact: true }).waitFor();
+  await page.getByRole('button', { name: '预览 图片 1 dropped.webp', exact: true }).waitFor();
   await page.getByRole('button', { name: '移除 dropped.webp', exact: true }).click();
   await page.getByRole('button', { name: '添加内容', exact: true }).click();
   await page.getByRole('menuitem', { name: '选取 素材与对话附件', exact: true }).click();
@@ -110,7 +145,7 @@ try {
   await page.getByRole('button', { name: '本轮创作方式' }).click();
   await page.getByRole('option', { name: '视频', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: '不支持音频参考' }).first().waitFor();
-  assert.equal(await page.getByRole('button', { name: '预览 voice.mp3', exact: true }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: '预览 音频 1 voice.mp3', exact: true }).count(), 1);
   await page.screenshot({ path: resolve(out, 'desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -149,7 +184,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.conversation-attachment-card').length === 2);
   // Ready picture tiles expose their names for preview and removal without visible captions.
   assert.equal(await page.locator('.conversation-attachment-card.is-ready .attachment-caption').count(), 0);
-  assert.equal(await page.getByRole('button', { name: '预览 other', exact: true }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: '预览 图片 2 other', exact: true }).count(), 1);
   const picture = page.getByRole('button', { name: /^画面参数/ });
   assert.match(await picture.innerText(), /沿用图片比例/);
   await page.getByRole('button', { name: '移除 other', exact: true }).click();
@@ -181,6 +216,65 @@ try {
   await sent;
   assert.deepEqual(sends.at(-1).media.references, [{ generation_id: libraryFrame.id, role: 'first_frame' }]);
   assert.deepEqual(sends.at(-1).media.provider_params, { duration: 30, resolution: '1080p' });
+
+  // Add uploads on either side of a library reference. Reload, submit, and restore the same prompt.
+  const mixed = 'mixed-reference-order';
+  conversations.set(mixed, { ...fixtureConversation(mixed), messages: [] });
+  await page.goto(`http://127.0.0.1:${server.address().port}/projects/fixture/workbench?conversation=${mixed}`);
+  await page.getByRole('button', { name: '本轮创作方式' }).click();
+  await page.getByRole('option', { name: '视频', exact: true }).click();
+  await files.setInputFiles({ name: 'street.webp', mimeType: 'image/webp', buffer: mixedPictures.get('street.webp') });
+  await page.locator('.conversation-attachment-card.is-ready').waitFor();
+  await page.getByRole('button', { name: '添加内容', exact: true }).click();
+  await page.getByRole('menuitem', { name: '选取 素材与对话附件', exact: true }).click();
+  await page.getByRole('button', { name: '引用 落日', exact: true }).click();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await files.setInputFiles({ name: 'gate.webp', mimeType: 'image/webp', buffer: mixedPictures.get('gate.webp') });
+  const prompt = '以图片1的街道开场，光线参考图片2，镜头停在图片3的城门前。';
+  await page.getByRole('textbox', { name: '对话消息' }).fill(prompt);
+  const verifyTray = async () => {
+    await page.waitForFunction(() => document.querySelectorAll('.conversation-attachment-card.is-ready').length === 3);
+    assert.deepEqual(await page.locator('.attachment-thumbnail').evaluateAll(nodes => nodes.map(node => [node.title, node.textContent.trim()])),
+      [['street.webp', '图片 1'], ['落日', '图片 2'], ['gate.webp', '图片 3']]);
+  };
+  await verifyTray();
+  await page.reload();
+  await verifyTray();
+  assert.equal(await page.getByRole('textbox', { name: '对话消息' }).inputValue(), prompt);
+  await page.locator('.conversation-attachment-tray').screenshot({ path: resolve(out, 'mixed-reference-order.png') });
+  const mixedSent = page.waitForResponse(r => r.url().endsWith('/messages') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '发送消息' }).click();
+  await mixedSent;
+  const body = sends.at(-1);
+  const uploadId = filename => [...uploads.values()].find(file => file.filename === filename).id;
+  assert.deepEqual([...body.media.references, ...body.attachments], [
+    { attachment_id: uploadId('street.webp'), role: 'reference' },
+    { generation_id: libraryFrame.id, role: 'reference' },
+    { attachment_id: uploadId('gate.webp'), role: 'reference' },
+  ]);
+  assert.equal(body.content, prompt);
+  retryInput = body;
+  conversations.get(mixed).messages.push(failed);
+  await page.reload();
+  await page.locator('.message-attachment-visual img').nth(2).waitFor();
+  assert.deepEqual(await page.locator('.message-attachment-visual').evaluateAll(nodes => nodes.map(node => [
+    new URL(node.querySelector('img').src).pathname.split('/').at(-1), node.querySelector('.attachment-number').textContent,
+  ])), [['street.webp', '图片 1'], ['fixture-image', '图片 2'], ['gate.webp', '图片 3']]);
+  await page.getByRole('button', { name: '修改后重试', exact: true }).click();
+  await verifyTray();
+  assert.equal(await page.getByRole('textbox', { name: '对话消息' }).inputValue(), prompt);
+  await page.getByRole('button', { name: '本轮创作方式' }).click();
+  await page.getByRole('option', { name: '音频', exact: true }).click();
+  await page.getByPlaceholder('输入要朗读的台词…').fill('一场春雨落下。');
+  assert.equal(await page.locator('.conversation-attachment-card').count(), 0);
+  await page.getByRole('button', { name: '发送消息' }).click();
+  const track = page.getByLabel('音轨试听', { exact: true });
+  await track.waitFor();
+  await page.waitForFunction(() => document.querySelector('audio[controls]')?.duration > 0);
+  await track.evaluate(audio => audio.play());
+  assert.equal(sends.at(-1).media.provider, 'speech-model');
+  assert.deepEqual(sends.at(-1).media.references, []);
+  assert.deepEqual(sends.at(-1).attachments, []);
   assert.deepEqual(errors, []);
-  console.log('Attachment upload, reuse, retries, mobile layout and library first-frame video submission passed.');
+  console.log('Attachment upload, reuse, retries, mobile layout, frame roles, mixed reference ordering and audio playback passed.');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

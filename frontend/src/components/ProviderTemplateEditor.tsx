@@ -6,6 +6,7 @@ import {
   Clapperboard,
   Image as ImageIcon,
   MessageSquare,
+  AudioLines,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "./ui/button";
@@ -24,6 +25,7 @@ const capabilities = [
     icon: MessageSquare,
     protocol: "cloud_llm",
   },
+  { id: "audio", name: "音频生成", icon: AudioLines, protocol: "minimax_music" },
   { id: "image", name: "图片生成", icon: ImageIcon, protocol: "gpt_image" },
   {
     id: "video",
@@ -234,7 +236,17 @@ export function ProviderTemplateEditor({
                 ))}
               </div>
               <div className="template-route">
-                <label className="template-toggle">
+                {current.id === "audio" ? protocolOptions.map(option => (
+                  <label className="template-toggle" key={option.value}>
+                    <input type="checkbox"
+                      checked={value.routes.some(r => r.modality === "audio" && r.protocol === option.value)}
+                      onChange={e => update({ routes: e.target.checked
+                        ? [...value.routes, { modality: "audio", protocol: option.value, sdk_provider: "openai" }]
+                        : value.routes.filter(r => r.modality !== "audio" || r.protocol !== option.value) })}
+                    />
+                    {option.label}
+                  </label>
+                )) : <label className="template-toggle">
                   <input
                     type="checkbox"
                     checked={!!route}
@@ -251,8 +263,8 @@ export function ProviderTemplateEditor({
                     }
                   />
                   启用{current.name}
-                </label>
-                {route && (
+                </label>}
+                {current.id !== "audio" && route && (
                   <div className="template-fields">
                     <label>
                       接入协议

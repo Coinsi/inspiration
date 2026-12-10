@@ -93,6 +93,7 @@ def list_providers(db: Session, project_id: uuid.UUID, user_id=None) -> list[Pro
                 config={
                     "modality": row.modality,
                     "protocol": "routed",
+                    **({"audio_kind": row.definition.get("audio_kind")} if row.modality == "audio" else {}),
                     "is_default": info["is_default"],
                     "description": info["description"],
                     "route_count": info["available_routes"],
@@ -585,10 +586,12 @@ def estimate(
     inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)
     from app.modules.identity.preferences import guide
 
-    prompt = guide(db, ctx.project.id, prompt, "generation")
+    if gen_in.request_type != "audio":
+        prompt = guide(db, ctx.project.id, prompt, "generation")
     from app.modules.skill.service import compose as compose_skills
 
-    prompt, used_skills = compose_skills(db, ctx.project.id, gen_in.skills, prompt)
+    if gen_in.request_type != "audio":
+        prompt, _ = compose_skills(db, ctx.project.id, gen_in.skills, prompt)
     caps = provider.capabilities()
     gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps)
     refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs, scoped_hashes=scoped_hashes)
@@ -657,7 +660,9 @@ def submit(
     original_prompt = prompt
     from app.modules.identity.preferences import guide
 
-    if project_guidance is None:
+    if gen_in.request_type == "audio":
+        skill_snapshot = []
+    elif project_guidance is None:
         prompt = guide(db, ctx.project.id, prompt, "generation")
     elif project_guidance:
         prompt = "【项目创作偏好】\n" + project_guidance + "\n\n【本次要求】\n" + (prompt or "")

@@ -10,7 +10,7 @@ export type GeneratedMaterial = {
   metadata_revision?: number;
   poster_hash?: string | null;
   prompt: string;
-  output_type: "image" | "video";
+  output_type: "image" | "video" | "audio";
   reference_available: boolean;
   blob_hash: string;
   model_name: string;

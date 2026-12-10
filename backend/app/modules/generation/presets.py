@@ -177,7 +177,7 @@ def suggestions():
             }
             for model in models
         ]
-    choices["bailian-media"] = []
+    choices["bailian-media"] = list(choices["happywan"])
     for model, first_frame in video_specs.WAN_VIDEO_INPUTS.items():
         facts = video_specs.documented("bailian-media", model)
         label = "首帧图生视频" if first_frame else "文生视频"
@@ -230,6 +230,16 @@ def suggestions():
             "lifecycle_note": "预填的时长和尺寸是兼容渠道示例，可按实际接口修改。",
         }
     ]
+    from app.adapters.generation.audio import AUDIO_ADAPTERS, AUDIO_LABELS
+
+    for adapter in AUDIO_ADAPTERS:
+        vendor, kind = adapter.name.split("_")
+        purpose_name = "纯音乐" if adapter.name == "mureka_music" else AUDIO_LABELS[kind]
+        choices.setdefault(vendor, []).extend(
+            dict(id=model, model=model, name=f"{model} · {purpose_name}",
+                 modality="audio", protocol=adapter.name, parameters=adapter.options)
+            for model in adapter.models
+        )
     return choices
 
 
