@@ -28,11 +28,22 @@ def _root(job):
     return uuid.UUID(_info(job)["reservation_job_id"])
 
 
-def credits_for_job(db, job):
+def reservations_for_jobs(db, jobs):
+    roots = {_root(job) for job in jobs if _info(job)}
+    if not roots:
+        return {}
+    return {
+        row.job_id: row
+        for row in db.scalars(select(CreditReservation).where(CreditReservation.job_id.in_(roots)))
+    }
+
+
+def credits_for_job(db, job, *, reservations=None):
     """Read the shared reservation, including later recovery or an operator's resolution."""
     if not _info(job):
         return None
-    row = db.get(CreditReservation, _root(job))
+    root = _root(job)
+    row = db.get(CreditReservation, root) if reservations is None else reservations.get(root)
     if row is None:
         return None
     units = row.settled_units if row.status == "settled" else row.units

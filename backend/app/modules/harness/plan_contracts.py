@@ -13,7 +13,6 @@ from decimal import Decimal
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound, QuotaExceeded
 from app.core.localization import msg
 from app.core.permissions import require
-from app.models.generation import GenerationJob
 from app.modules.harness.context import resolve_reference, revalidate_context
 from app.modules.tools import capabilities, registry
 from app.modules.tools.contracts import ToolContext
@@ -321,14 +320,16 @@ def initial_output(goal):
 
 
 def _reserved(db, run):
+    from app.modules.harness.media_tools import reservation_costs
+
     total = Decimal(0)
-    for reservation in run.context.get("budget_reservations", {}).values():
-        job = db.get(GenerationJob, uuid.UUID(reservation["job_id"]))
-        if not job or job.project_id != run.project_id:
+    ledger = run.context.get("budget_reservations", {})
+    costs = reservation_costs(db, run, ledger)
+    for reservation in ledger.values():
+        if reservation["job_id"] not in costs:
             raise Conflict(msg('harness.runningBudgetRecordsCannotBeVerifiedPleaseCheckThe'))
-        total += Decimal(
-            str(job.actual_cost if job.actual_cost is not None else reservation["estimated_points"])
-        )
+        cost = costs[reservation["job_id"]]
+        total += Decimal(str(cost if cost is not None else reservation["estimated_points"]))
     return total
 
 

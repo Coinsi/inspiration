@@ -50,6 +50,26 @@ def tasks(db, run):
     )
 
 
+def latest_attempts(db, task_ids):
+    if not task_ids:
+        return {}
+    latest_id = (
+        select(ProductionAttempt.id)
+        .where(ProductionAttempt.task_id == ProductionTask.id)
+        .order_by(ProductionAttempt.number.desc())
+        .limit(1)
+        .correlate(ProductionTask)
+        .scalar_subquery()
+    )
+    query = (
+        select(ProductionAttempt)
+        .select_from(ProductionTask)
+        .join(ProductionAttempt, ProductionAttempt.id == latest_id)
+        .where(ProductionTask.id.in_(task_ids))
+    )
+    return {attempt.task_id: attempt for attempt in db.scalars(query)}
+
+
 def get_run(db, ctx, run_id, lock=False):
     query = select(ProductionRun).where(
         ProductionRun.id == run_id, ProductionRun.project_id == ctx.project.id
@@ -794,8 +814,9 @@ def control(db, ctx, run_id, data):
     return out(db, run)
 
 
-def reconcile(db, run):
-    rows = tasks(db, run)
+def reconcile(db, run, rows=None):
+    if rows is None:
+        rows = tasks(db, run)
     by_id = {str(t.id): t for t in rows}
     for task in rows:
         if task.status in {"waiting_children", "blocked"} and task.state.get("children"):
@@ -875,48 +896,63 @@ def claim(db, run_id, *, lease_seconds=180):
             **error_fields(msg("worker.FORMAT_VERSION_UNSUPPORTED.migration")),
         }
         return None
-    execution_context(db, run)
+    ctx = execution_context(db, run)
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
-    recover_uncertain(db, run)
     rows = tasks(db, run)
-    for task in rows:
-        if task.status == "running" and task.lease_expires_at and task.lease_expires_at < now():
-            attempt = db.scalar(
+    if any(t.status == "uncertain" for t in rows):
+        recover_uncertain(db, run, rows=rows, ctx=ctx)
+    expired = [
+        task
+        for task in rows
+        if task.status == "running" and task.lease_expires_at and task.lease_expires_at < now()
+    ]
+    if expired:
+        tokens = {t.lease_token for t in expired}
+        attempts = {
+            (a.task_id, a.lease_token): a
+            for a in db.scalars(
                 select(ProductionAttempt).where(
-                    ProductionAttempt.task_id == task.id,
-                    ProductionAttempt.lease_token == task.lease_token,
+                    ProductionAttempt.task_id.in_([t.id for t in expired]),
+                    ProductionAttempt.lease_token.in_(tokens),
                 )
             )
-            if attempt:
-                from app.modules.harness.resources import record_elapsed
+        }
+    for task in expired:
+        attempt = attempts.get((task.id, task.lease_token))
+        if attempt:
+            from app.modules.harness.resources import record_elapsed
 
-                record_elapsed(attempt, task.lease_expires_at)
-            # An expired lease is not proof that an external call never happened.
-            task.status, task.lease_token = "uncertain", None
-            task.error = {
-                "code": "LEASE_EXPIRED",
-                **error_fields(msg("worker.LEASE_EXPIRED.interrupted")),
-                "retryable": False,
-            }
-            event(db, run, "task.uncertain", {"task_id": str(task.id)})
+            record_elapsed(attempt, task.lease_expires_at)
+        # An expired lease is not proof that an external call never happened.
+        task.status, task.lease_token = "uncertain", None
+        task.error = {
+            "code": "LEASE_EXPIRED",
+            **error_fields(msg("worker.LEASE_EXPIRED.interrupted")),
+            "retryable": False,
+        }
+        event(db, run, "task.uncertain", {"task_id": str(task.id)})
     db.flush()
-    poll_waiting(db, run)
+    poll_waiting(db, run, rows=rows, ctx=ctx)
     from app.modules.harness import transcription_wait
 
-    transcription_wait.recover_uncertain(db, run)
-    transcription_wait.poll_waiting(db, run)
+    if any(t.status == "uncertain" for t in rows):
+        transcription_wait.recover_uncertain(db, run, rows=rows, ctx=ctx)
+    if any(t.status == "waiting_transcription" for t in rows):
+        transcription_wait.poll_waiting(db, run)
     from app.modules.harness.candidate_wait import reconcile as reconcile_candidates
 
-    reconcile_candidates(db, run)
-    reconcile(db, run)
+    if any(t.status == "waiting_candidate" for t in rows):
+        reconcile_candidates(db, run, rows=rows)
+    reconcile(db, run, rows)
     from app.modules.harness import guidance
 
     impact_pending = guidance.pending(run)
     was_paused = run.status == "paused"
     if run.status not in {"queued", "running"} and not (impact_pending and was_paused):
         return None
-    rows = tasks(db, run)
+    if not any(t.status in {"queued", "validating_job", "running"} for t in rows):
+        return None
     if sum(t.attempts for t in rows) >= run.policy.get("max_total_actions", 240):
         run.context = {**run.context, "resume_status": "queued"}
         run.status, run.error = (

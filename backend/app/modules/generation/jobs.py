@@ -3,17 +3,21 @@
 import copy
 import hashlib
 import io
+import ssl
 import tempfile
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import UTC, datetime
+from http.client import IncompleteRead
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 from sqlalchemy import and_, func, or_, select
 
 from app.adapters.contracts import GenerationRequest, GenerationResult, JobHandle, ReferenceImage
+from app.adapters.generation.audio_download import TemporaryDownloadError, retryable_http_status
 from app.core import audit
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -156,20 +160,39 @@ def _wait_for_provider_capacity(db, job):
     return True
 
 
-def validate_target(db, project_id, target_type, target_id):
+def _target_models():
     from app.models.asset import Asset
     from app.models.creation import Creation
     from app.models.shot import Shot
     from app.models.timeline import Timeline
     from app.models.work import CreativeWork
 
-    cls = {
+    return {
         "shot": Shot,
         "asset": Asset,
         "timeline": Timeline,
         "creation": Creation,
         "work": CreativeWork,
-    }.get(target_type)
+    }
+
+
+def available_targets(db, project_id, jobs):
+    grouped = {}
+    for job in jobs:
+        grouped.setdefault(job.target_type, set()).add(job.target_id)
+    valid = set()
+    for kind, cls in _target_models().items():
+        if kind not in grouped:
+            continue
+        query = select(cls.id).where(cls.project_id == project_id, cls.id.in_(grouped[kind]))
+        if hasattr(cls, "deleted_at"):
+            query = query.where(cls.deleted_at.is_(None))
+        valid.update((kind, ident) for ident in db.scalars(query))
+    return valid
+
+
+def validate_target(db, project_id, target_type, target_id):
+    cls = _target_models().get(target_type)
     target = db.get(cls, target_id) if cls else None
     if target is None or target.project_id != project_id or getattr(target, "deleted_at", None):
         raise NotFound(msg('generation.theTargetDoesNotExist'))
@@ -189,27 +212,40 @@ def reserve_check(db, project_id, points, *, user_id=None):
     # Serialize submits/retries for a project, including when there is no quota row yet.
     from app.models.identity import Project
 
-    db.scalar(select(Project).where(Project.id == project_id).with_for_update())
-    from app.modules.generation.service import get_member_quota, get_project_quota
-
-    project_quota = get_project_quota(db, project_id)
-    member_quota = get_member_quota(db, project_id, user_id) if user_id else None
-    pending = select(func.coalesce(func.sum(GenerationJob.estimated_cost), 0)).where(
-        GenerationJob.project_id == project_id, GenerationJob.status.in_(ACTIVE)
+    db.scalar(select(Project.id).where(Project.id == project_id).with_for_update())
+    project_scope = and_(Quota.scope == "project", Quota.user_id.is_(None))
+    scope = (
+        or_(project_scope, and_(Quota.scope == "user", Quota.user_id == user_id))
+        if user_id
+        else project_scope
     )
-    for quota, label in ((project_quota, "项目"), (member_quota, "成员")):
-        if quota is None:
-            continue
+    quotas = list(
+        db.scalars(
+            select(Quota)
+            .where(Quota.project_id == project_id, scope)
+            .order_by(Quota.user_id.asc().nulls_first(), Quota.id)
+        )
+    )
+    active_costs = None
+    for quota in quotas:
+        label = "项目" if quota.user_id is None else "成员"
         if quota.blocked:
             raise QuotaExceeded(
                 msg("generation.labelGenerationUsageHasBeenSuspendedPleaseContactThe", label=label)
             )
         if points <= 0 or not quota.limit_cost:
             continue
-        query = (
-            pending if quota.user_id is None else pending.where(GenerationJob.created_by == user_id)
-        )
-        if float(quota.used_cost) + float(db.scalar(query)) + points > float(quota.limit_cost):
+        if active_costs is None:
+            estimated = func.sum(GenerationJob.estimated_cost)
+            query = select(
+                func.coalesce(estimated, 0),
+                func.coalesce(estimated.filter(GenerationJob.created_by == user_id), 0),
+            ).where(GenerationJob.project_id == project_id, GenerationJob.status.in_(ACTIVE))
+            if not any(q.user_id is None and q.limit_cost for q in quotas):
+                query = query.where(GenerationJob.created_by == user_id)
+            active_costs = db.execute(query).one()
+        reserved = active_costs[0] if quota.user_id is None else active_costs[1]
+        if float(quota.used_cost) + float(reserved) + points > float(quota.limit_cost):
             raise QuotaExceeded(
                 msg(
                     "generation.labelPointsAreInsufficientIncludingTheReservedPointsFor",
@@ -241,8 +277,9 @@ def dispatch(db, job):
             ):
                 execute(db, job.id)
                 db.refresh(job)
-        # Normal workers publish from the durable outbox, including after restart.
-        db.refresh(job)
+        else:
+            # Normal workers publish from the durable outbox, including after restart.
+            db.refresh(job)
         return job
     db.commit()
     if settings.celery_eager:
@@ -279,22 +316,22 @@ def _local(job_id, *, receipt_only=False):
 
 def recover_local():
     """Single-process local executor only: surface interrupted work and resume its queue."""
+    from app.models.engineering import EngineeringDelivery
+    from app.modules.engineering import delivery
+
     with SessionLocal() as db:
-        rows = list(
-            db.scalars(
-                select(GenerationJob).where(
-                    GenerationJob.status.in_(ACTIVE),
-                    GenerationJob.cost_raw["executor"].astext == "local",
-                )
+        rows = db.execute(
+            select(GenerationJob, EngineeringDelivery.job_id)
+            .outerjoin(EngineeringDelivery, EngineeringDelivery.job_id == GenerationJob.id)
+            .where(
+                GenerationJob.status.in_(ACTIVE),
+                GenerationJob.cost_raw["executor"].astext == "local",
             )
         )
         pending = []
-        for job in rows:
-            from app.models.engineering import EngineeringDelivery
-            from app.modules.engineering import delivery
-
-            if delivery.eligible(job) and db.get(EngineeringDelivery, job.id):
-                continue  # Durable dispatcher and expiring ownership handle this job.
+        for job, delivery_id in rows:
+            if delivery_id and delivery.eligible(job):
+                continue
             if job.status == "pending":
                 pending.append(job.id)
             else:
@@ -641,7 +678,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
     prepare_billing(db, new)
     from app.modules.engineering import delivery
 
-    if delivery.eligible(new):
+    if defer_dispatch and delivery.eligible(new):
         delivery.enqueue(db, new)
     audit.record(
         db,
@@ -780,6 +817,7 @@ def execute(db, job_id, *, receipt_only=False):
     db.commit()
     from app.modules.harness.job_authorization import SubmissionPaused
 
+    release_token = lease_token
     stop_heartbeat = None
     snap = copy.deepcopy(job.input_snapshot)
     project_id, provider_name = job.project_id, job.provider
@@ -1004,6 +1042,7 @@ def execute(db, job_id, *, receipt_only=False):
                     }
                     delivery.wait_for_poll(db, job, 0)
                     db.commit()
+                    release_token = None
                     return
                 db.commit()
             receipt = (job.routing_state or {}).get("poll_receipt", {})
@@ -1042,6 +1081,7 @@ def execute(db, job_id, *, receipt_only=False):
                         db, job, min(300, 5 * 2 ** receipt["consecutive_errors"])
                     )
                     db.commit()
+                    release_token = None
                     return
                 delivery.fence(db, job_id)
                 if result.status != "running":
@@ -1056,6 +1096,7 @@ def execute(db, job_id, *, receipt_only=False):
                     age = max(0, time.time() - receipt.get("started_at", time.time()))
                     delivery.wait_for_poll(db, job, min(120, 5 + int(age / 60)))
                     db.commit()
+                    release_token = None
                     return
                 time.sleep(2)
             if result and result.status == "failed" and result.failure_kind:
@@ -1092,13 +1133,49 @@ def execute(db, job_id, *, receipt_only=False):
                     download_limit = 256 * 1024 * 1024
                     if output_limit is not None:
                         download_limit = min(download_limit, max(0, output_limit - received_bytes))
-                    if snap["request_type"] == "audio":
-                        from app.adapters.generation.audio_download import fetch_audio
+                    try:
+                        if snap["request_type"] == "audio":
+                            from app.adapters.generation.audio_download import fetch_audio
 
-                        data = fetch_audio(out.url, download_limit)
-                    else:
-                        with urllib.request.urlopen(out.url, timeout=120) as response:
-                            data = response.read(download_limit + 1)
+                            data = fetch_audio(out.url, download_limit)
+                        else:
+                            with urllib.request.urlopen(out.url, timeout=120) as response:
+                                data = response.read(download_limit + 1)
+                    except (
+                        TimeoutError,
+                        ConnectionError,
+                        IncompleteRead,
+                        URLError,
+                        TemporaryDownloadError,
+                    ) as exc:
+                        transient = (
+                            retryable_http_status(exc.code)
+                            if isinstance(exc, HTTPError)
+                            else not isinstance(
+                                getattr(exc, "reason", None), ssl.SSLCertVerificationError
+                            )
+                        )
+                        if not (transient and receipt and lease_token):
+                            raise
+                        # The paid submission already has a durable receipt. Only repeat its read.
+                        job = db.scalar(
+                            select(GenerationJob)
+                            .where(GenerationJob.id == job_id)
+                            .with_for_update()
+                            .execution_options(populate_existing=True)
+                        )
+                        delivery.fence(db, job_id)
+                        if job.status == "canceled":
+                            return
+                        errors = receipt.get("download_errors", 0) + 1
+                        job.routing_state = {
+                            **job.routing_state,
+                            "poll_receipt": {**receipt, "download_errors": errors},
+                        }
+                        delivery.wait_for_poll(db, job, min(300, 5 * 2 ** min(errors, 6)))
+                        db.commit()
+                        release_token = None
+                        return
                     if len(data) > 256 * 1024 * 1024:
                         raise ValueError("供应商输出超过 256 MB")
                 if not data:
@@ -1329,6 +1406,12 @@ def execute(db, job_id, *, receipt_only=False):
             if job.status == "canceled":
                 # A definite rejection may arrive after the user canceled during submit.
                 if rejected or (job.routing_state or {}).get("phase") in ("rejected", "skipped"):
+                    if (
+                        rejected
+                        and not job.external_job_id
+                        and not (job.routing_state or {}).get("resume")
+                    ):
+                        job.actual_cost = 0
                     unsuccessful(db, job, explicitly_rejected=rejected)
                     db.commit()
                 return
@@ -1338,6 +1421,8 @@ def execute(db, job_id, *, receipt_only=False):
                 and _wait_for_provider_capacity(db, job)
             ):
                 return
+            if rejected and not job.external_job_id and not (job.routing_state or {}).get("resume"):
+                job.actual_cost = 0
             unsuccessful(db, job, explicitly_rejected=rejected)
             message = exc.message if isinstance(exc, AppError) else str(exc)
             if (
@@ -1362,4 +1447,4 @@ def execute(db, job_id, *, receipt_only=False):
         # its token is obsolete. Release that transaction before cleanup opens
         # another session, or its own row lock would deadlock cleanup.
         db.rollback()
-        delivery.release(job_id, lease_token, SessionLocal)
+        delivery.release(job_id, release_token, SessionLocal)

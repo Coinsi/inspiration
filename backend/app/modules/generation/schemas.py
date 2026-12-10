@@ -136,6 +136,7 @@ class MaskStroke(BaseModel):
 
 
 class InpaintIn(BaseModel):
+    request_key: uuid.UUID | None = None
     provider: str = Field(min_length=1, max_length=64)
     prompt: str = Field(min_length=1, max_length=8000)
     strokes: list[MaskStroke] = Field(min_length=1, max_length=100)
@@ -204,6 +205,7 @@ class RenderIn(BaseModel):
 
 
 class CharacterToolIn(BaseModel):
+    request_key: uuid.UUID | None = None
     provider: str = Field(min_length=1, max_length=64)
     mode: Literal["view", "expression", "sheet"]
     preset: str = Field(min_length=1, max_length=64)

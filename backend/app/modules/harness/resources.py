@@ -1,6 +1,6 @@
 """Shared application resource ceilings; reservations survive worker restarts."""
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Float, and_, case, cast, func, select, text
 
 from app.core.errors import QuotaExceeded
 from app.core.localization import msg
@@ -170,18 +170,28 @@ def summary(run):
 def active_seconds(db, run):
     from app.modules.harness.service import now
 
-    attempts = db.execute(
-        select(ProductionAttempt, ProductionTask.lease_expires_at, ProductionTask.lease_token)
-        .join(ProductionTask)
-        .where(ProductionTask.run_id == run.id)
+    elapsed = ProductionAttempt.operation["elapsed_ms"].astext
+    active = and_(
+        ProductionAttempt.status == "started",
+        ProductionAttempt.lease_token == ProductionTask.lease_token,
+        ProductionTask.lease_expires_at.is_not(None),
     )
-    total = 0.0
-    for attempt, expires, token in attempts:
-        if "elapsed_ms" in attempt.operation:
-            total += attempt.operation["elapsed_ms"] / 1000
-        elif attempt.status == "started" and attempt.lease_token == token and expires:
-            total += max(0, (min(now(), expires) - attempt.created_at).total_seconds())
-    return total
+    duration = func.extract(
+        "epoch", func.least(now(), ProductionTask.lease_expires_at) - ProductionAttempt.created_at
+    )
+    seconds = case(
+        (elapsed.is_not(None), cast(elapsed, Float) / 1000),
+        (active, func.greatest(0, duration)),
+        else_=0,
+    )
+    return float(
+        db.scalar(
+            select(func.coalesce(func.sum(seconds), 0))
+            .select_from(ProductionAttempt)
+            .join(ProductionTask)
+            .where(ProductionTask.run_id == run.id)
+        )
+    )
 
 
 def capacity(db, run):

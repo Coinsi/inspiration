@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.core.errors import AppError, Conflict
 from app.core.localization import msg
-from app.models.harness import ProductionAttempt, ProductionTask
+from app.models.harness import ProductionTask
 from app.modules.harness import service
 from app.modules.harness.media_context import describe_media
 from app.modules.harness.transcription_tools import observe
@@ -168,22 +168,23 @@ def poll_waiting(db, run):
     return changed
 
 
-def recover_uncertain(db, run):
+def recover_uncertain(db, run, *, rows=None, ctx=None):
     if run.status in {"canceled", "superseded"}:
         return []
-    ctx = service.execution_context(db, run)
+    reservations = run.context.get("transcription_reservations", {})
+    if not reservations:
+        return []
+    candidates = {entry.get("task_id") for entry in reservations.values()}
+    if rows is None:
+        rows = service.tasks(db, run)
+    waiting = [t for t in rows if t.status == "uncertain" and str(t.id) in candidates]
+    if not waiting:
+        return []
+    ctx = ctx or service.execution_context(db, run)
+    attempts = service.latest_attempts(db, [t.id for t in waiting])
     changed = []
-    for task in db.scalars(
-        select(ProductionTask).where(
-            ProductionTask.run_id == run.id, ProductionTask.status == "uncertain"
-        )
-    ):
-        attempt = db.scalar(
-            select(ProductionAttempt)
-            .where(ProductionAttempt.task_id == task.id)
-            .order_by(ProductionAttempt.number.desc())
-            .limit(1)
-        )
+    for task in waiting:
+        attempt = attempts.get(task.id)
         if (
             not attempt
             or attempt.operation.get("phase") != "tool"

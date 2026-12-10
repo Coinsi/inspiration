@@ -34,6 +34,15 @@ def non_eager(studio, monkeypatch):
     return client, sessions, ids
 
 
+def make_poll_due(db, jid):
+    from datetime import UTC, datetime, timedelta
+
+    row = db.get(EngineeringDelivery, jid)
+    assert row.state == "awaiting_poll" and row.poll_not_before
+    row.next_attempt_at = row.poll_not_before = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+
+
 def test_saved_image_receipt_survives_worker_loss(studio, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
@@ -145,6 +154,73 @@ def test_migration_backfills_only_unfinished_remote_images(library_migration_sch
     """)
         ).all()
     ) == {"pending": "pending", "running": "acknowledged"}
+    for status in ("pending", "running", "succeeded"):
+        connection.execute(
+            text("""
+            INSERT INTO generation_job
+              (id,project_id,target_type,target_id,provider,request_type,status,priority,params,input_snapshot,routing_state)
+            VALUES (:id,:project,'shot',:shot,'local','image',:status,0,
+                    '{}','{"operation":"refine"}','{}')
+        """),
+            {"id": uuid.uuid4(), "project": project, "shot": ids["shot"], "status": status},
+        )
+    from sqlalchemy.orm import Session
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        owner = connection.scalar(
+            text("SELECT owner_id FROM project WHERE id = :p"), {"p": project}
+        )
+        run = ProductionRun(
+            project_id=project,
+            created_by=owner,
+            request_key=uuid.uuid4(),
+            goal="Legacy reservations",
+        )
+        db.add(run)
+        db.flush()
+        legacy = {}
+        for phase in ("rejected", "submission_unknown"):
+            job = GenerationJob(
+                project_id=project,
+                created_by=owner,
+                target_id=ids["shot"],
+                provider="legacy",
+                request_type="image",
+                status="failed",
+                input_snapshot={"harness_origin": {"run_id": str(run.id)}},
+                routing_state={"phase": phase},
+            )
+            db.add(job)
+            db.flush()
+            legacy[phase] = {
+                "job_id": str(job.id),
+                "status": "reserved",
+                "actual": {},
+                "reserved": {"output_storage_bytes": 256},
+            }
+        run.context = {"resource_reservations": legacy}
+        run_id = run.id
+        db.commit()
+    command.upgrade(config, "0081_generation_delivery")
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        entries = db.get(ProductionRun, run_id).context["resource_reservations"]
+        assert entries["rejected"]["actual"] == {"output_storage_bytes": 0}
+        assert db.get(GenerationJob, uuid.UUID(legacy["rejected"]["job_id"])).actual_cost == 0
+        assert entries["submission_unknown"] == legacy["submission_unknown"]
+        assert (
+            db.get(GenerationJob, uuid.UUID(legacy["submission_unknown"]["job_id"])).actual_cost
+            is None
+        )
+    assert dict(
+        connection.execute(
+            text("""
+        SELECT j.status, d.state FROM generation_job j
+        JOIN engineering_delivery d ON j.id = d.job_id WHERE j.provider = 'local'
+    """)
+        ).all()
+    ) == {"pending": "pending", "running": "acknowledged"}
+    command.downgrade(config, "0080_generation_receipts")
+    command.upgrade(config, "0081_generation_delivery")
     command.downgrade(config, "0079_agent_oauth")
     command.upgrade(config, "0080_generation_receipts")
 
@@ -327,10 +403,15 @@ def test_slow_image_parks_and_recovers_transient_poll_without_resubmit(studio, m
         db.commit()
         jobs.execute(db, jid)
         assert db.get(EngineeringDelivery, jid).state == "awaiting_poll"
+        for _ in range(9):
+            jobs.execute(db, jid, receipt_only=True)
+        assert calls == ["submit", "poll"]
+        make_poll_due(db, jid)
         jobs.execute(db, jid, receipt_only=True)
         assert db.get(GenerationJob, jid).routing_state["poll_receipt"]["consecutive_errors"] == 1
         # A process can exit after terminal commit and before releasing its lease.
         monkeypatch.setattr(delivery, "release", lambda *_: None)
+        make_poll_due(db, jid)
         jobs.execute(db, jid, receipt_only=True)
         assert db.get(EngineeringDelivery, jid).image_receipt is None
         assert db.get(GenerationJob, jid).status == "succeeded"

@@ -8,13 +8,15 @@ stay as snapshots rather than being rewritten when a production is replanned.
 import copy
 import math
 import uuid
+from collections import Counter
 
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from app.core.errors import AppError, Conflict, NotFound
 from app.core.localization import display, label_ref, msg
 from app.models.conversation import ConversationMessage
-from app.models.generation import Generation, GenerationJob
+from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
 from app.modules.conversation.reply_copy import assemble, media_reply
 from app.modules.harness import schemas, service
@@ -436,57 +438,83 @@ def _job_ids(rows):
     return ids
 
 
-def _outputs(db, run, rows):
-    from app.modules.harness.media_tools import observe_job
+def _projection_jobs(db, run, rows):
+    receipt_ids = set()
+    task_jobs = {}
+    for task in rows:
+        ids = _job_ids([task])
+        receipt_ids.update(ids)
+        for key in ("waiting_job_id", "validation_job_id"):
+            try:
+                ids.add(uuid.UUID(str(task.state[key])))
+            except (KeyError, ValueError, TypeError):
+                pass
+        task_jobs[task.id] = sorted(ids, key=str)
+    all_ids = {ident for ids in task_jobs.values() for ident in ids}
+    if not all_ids:
+        return receipt_ids, task_jobs, {}
+    jobs = db.scalars(
+        select(GenerationJob)
+        .where(
+            GenerationJob.project_id == run.project_id,
+            GenerationJob.created_by == run.created_by,
+            GenerationJob.id.in_(all_ids),
+        )
+        .options(
+            load_only(
+                GenerationJob.id,
+                GenerationJob.target_type,
+                GenerationJob.target_id,
+                GenerationJob.request_type,
+                GenerationJob.status,
+                GenerationJob.routing_state,
+                GenerationJob.created_at,
+                GenerationJob.updated_at,
+            )
+        )
+    )
+    return receipt_ids, task_jobs, {job.id: job for job in jobs}
 
+
+def _outputs(db, run, receipt_ids, owned):
+    from app.modules.generation.jobs import available_targets
+    from app.modules.harness.media_tools import output_records
+
+    jobs = [
+        owned[ident]
+        for ident in sorted(receipt_ids, key=str)
+        if ident in owned and owned[ident].status == "succeeded"
+    ]
+    if not jobs:
+        return []
+    service.execution_context(db, run)
+    targets = available_targets(db, run.project_id, jobs)
+    ids = [j.id for j in jobs if (j.target_type, j.target_id) in targets]
+    records = output_records(db, run.project_id, ids, thumbnails=True)
     result = []
-    ctx = None
-    for job_id in sorted(_job_ids(rows), key=str):
-        job = db.get(GenerationJob, job_id)
-        if (
-            not job
-            or job.project_id != run.project_id
-            or job.created_by != run.created_by
-            or job.status != "succeeded"
-        ):
-            continue
-        if ctx is None:
-            ctx = service.execution_context(db, run)
-        actual = observe_job(db, ctx, job)
-        if not actual["materialized"]:
-            continue
-        for output in actual["outputs"]:
-            generation = db.get(Generation, uuid.UUID(output["id"]))
-            result.append(
+    for ident in ids:
+        outputs = records.get(ident, [])
+        if all(o["record_ready"] for o in outputs):
+            result.extend(
                 {
-                    "id": str(generation.id),
-                    "type": generation.output_type,
-                    "blob_hash": generation.output_blob_hash,
-                    "thumbnail_hash": generation.thumbnail_hash,
-                    "job_id": str(job.id),
+                    "id": o["id"],
+                    "type": o["kind"],
+                    "blob_hash": o["blob_hash"],
+                    "thumbnail_hash": o["thumbnail_hash"],
+                    "job_id": str(ident),
                 }
+                for o in outputs
             )
     return result
 
 
-def _media_progress(db, run, rows, outputs):
+def _media_progress(run, rows, outputs, task_jobs, jobs):
     from app.modules.conversation.media_progress import project
 
+    counts = Counter(o["job_id"] for o in outputs)
     candidates = []
     for task in rows:
-        ids = _job_ids([task])
-        for key in ("waiting_job_id", "validation_job_id"):
-            value = task.state.get(key)
-            if value:
-                try:
-                    ids.add(uuid.UUID(str(value)))
-                except (ValueError, TypeError):
-                    continue
-        owned = []
-        for job_id in sorted(ids, key=str):
-            job = db.get(GenerationJob, job_id)
-            if job and job.project_id == run.project_id and job.created_by == run.created_by:
-                owned.append(job)
+        owned = [jobs[ident] for ident in task_jobs[task.id] if ident in jobs]
         for job in owned:
             candidates.append(
                 project(
@@ -494,7 +522,7 @@ def _media_progress(db, run, rows, outputs):
                     job=job,
                     task=task,
                     run=run,
-                    completed_outputs=sum(o.get("job_id") == str(job.id) for o in outputs),
+                    completed_outputs=counts[str(job.id)],
                 )
             )
         if not owned and task.specification.get("tool") == "media.generate":
@@ -533,6 +561,8 @@ def _ui_blocks(db, rows):
         .where(
             ProductionAttempt.task_id.in_([t.id for t in rows]),
             ProductionAttempt.status == "succeeded",
+            ProductionAttempt.result["tool"].astext == "present",
+            ProductionAttempt.result["status"].astext == "succeeded",
         )
         .order_by(ProductionAttempt.created_at, ProductionAttempt.id)
     ):
@@ -572,7 +602,8 @@ def _project(db, message, run):
         ),
         None,
     )
-    outputs = _outputs(db, run, rows)
+    receipt_ids, task_jobs, jobs = _projection_jobs(db, run, rows)
+    outputs = _outputs(db, run, receipt_ids, jobs)
     if run.status == "succeeded":
         selected = [
             o["reference"]
@@ -588,7 +619,7 @@ def _project(db, message, run):
     request_media = ((run.context or {}).get("conversation_request") or {}).get("media") or {}
     system_media_reply = False
     parts = []
-    media_progress = _media_progress(db, run, rows, outputs)
+    media_progress = _media_progress(run, rows, outputs, task_jobs, jobs)
     questions = [
         {
             "task_id": str(t.id),

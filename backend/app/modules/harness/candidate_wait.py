@@ -34,19 +34,35 @@ def begin(db, ctx, run, task, action):
     }
 
 
-def reconcile(db, run):
+def reconcile(db, run, *, rows=None):
     """Observe domain decision as a wake-up event. Caller holds run lock."""
     from app.modules.harness import service
 
     if run.status in {"canceled", "superseded"}:
         return
-    for task in db.scalars(
-        select(ProductionTask).where(
-            ProductionTask.run_id == run.id, ProductionTask.status == "waiting_candidate"
+    if rows is None:
+        rows = list(
+            db.scalars(
+                select(ProductionTask).where(
+                    ProductionTask.run_id == run.id, ProductionTask.status == "waiting_candidate"
+                )
+            )
         )
-    ):
+    waiting = [t for t in rows if t.status == "waiting_candidate"]
+    if not waiting:
+        return
+    ids = {uuid.UUID(t.state["waiting_candidate"]["change_id"]) for t in waiting}
+    changes = {
+        c.id: c
+        for c in db.scalars(
+            select(EngineeringChange)
+            .where(EngineeringChange.work_id == run.work_id, EngineeringChange.id.in_(ids))
+            .execution_options(populate_existing=True)
+        )
+    }
+    for task in waiting:
         target = task.state["waiting_candidate"]
-        change = db.get(EngineeringChange, uuid.UUID(target["change_id"]), populate_existing=True)
+        change = changes.get(uuid.UUID(target["change_id"]))
         if (
             not change
             or change.work_id != run.work_id

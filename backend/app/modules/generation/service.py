@@ -3,7 +3,7 @@
 import base64
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import app.adapters.generation  # noqa: F401  触发供应商注册
@@ -659,6 +659,28 @@ def _shot_request_key(ctx, shot_id, data, snapshot):
     )
 
 
+def edit_request(db, ctx, source_id, operation, data):
+    """Serialize keyed edits before preparing masks, resolving models or reserving credits."""
+    if not data.request_key:
+        return None, None
+    from app.modules.narrative.tool_tasks import fingerprint
+
+    key = fingerprint([ctx.project.id, ctx.user.id, source_id, operation, data.request_key])
+    # Concurrent retries wait only for this edit, including while its mask is prepared.
+    lock_key = int.from_bytes(bytes.fromhex(key)[:8], "big", signed=True)
+    db.execute(select(func.pg_advisory_xact_lock(lock_key)))
+    intent = {"key": key, "digest": fingerprint(data.model_dump(mode="json"))}
+    existing = db.scalar(
+        select(GenerationJob).where(
+            GenerationJob.shot_input_key == key,
+            GenerationJob.input_snapshot["retry_of"].astext.is_(None),
+        )
+    )
+    if existing and (existing.input_snapshot or {}).get("edit_request") != intent:
+        raise Conflict(msg("harness.theSystemRequestIdentifierHasBeenUsedForDifferentGeneration"))
+    return existing, intent
+
+
 def submit(
     db: Session,
     ctx: ProjectContext,
@@ -674,9 +696,10 @@ def submit(
     skill_snapshot: list | None = None,
     project_guidance: str | None = None,
     reuse_shot: bool = False,
+    edit_intent: dict | None = None,
 ) -> GenerationJob:
     # Serialize connection removal with new generation submissions.
-    db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     client_request = None
     if reuse_shot and gen_in.request_key:
         client_request = gen_in.model_dump(mode="json")
@@ -827,6 +850,9 @@ def submit(
             "inherit_scene", True
         ):
             job.input_snapshot["scene_visual_source"] = str(shot.scene_id)
+    if edit_intent:
+        job.shot_input_key = edit_intent["key"]
+        job.input_snapshot = {**job.input_snapshot, "edit_request": edit_intent}
     if reuse_shot:
         key = _shot_request_key(ctx, target_id, gen_in, job.input_snapshot)
         previous = db.scalar(
@@ -861,7 +887,7 @@ def submit(
     prepare_billing(db, job)
     from app.modules.engineering import delivery
 
-    if delivery.eligible(job):
+    if defer_dispatch and delivery.eligible(job):
         delivery.enqueue(db, job)
     audit.record(
         db,
@@ -909,12 +935,12 @@ def get_job(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> Generation
     return j
 
 
-def describe_job(db: Session, job: GenerationJob) -> schemas.JobOut:
+def describe_job(db: Session, job: GenerationJob, *, reservations=None) -> schemas.JobOut:
     from app.modules.generation.billing import credits_for_job
 
     result = schemas.JobOut.model_validate(job)
     result.error = job_error_text(job)
-    result.credit_reservation = credits_for_job(db, job)
+    result.credit_reservation = credits_for_job(db, job, reservations=reservations)
     return result
 
 

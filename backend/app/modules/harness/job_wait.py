@@ -10,16 +10,18 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, literal_column, or_, select, tuple_
+from sqlalchemy.orm import load_only
 
-from app.core.errors import AppError
+from app.core.errors import AppError, NotFound
 from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt, ProductionTask
 from app.modules.generation.error_copy import job_error_reference
+from app.modules.generation.jobs import available_targets
 from app.modules.harness import service
 from app.modules.harness.error_copy import error_fields
-from app.modules.harness.media_tools import observe_job
+from app.modules.harness.media_tools import job_observation, output_records
 
 
 def _receipt(data):
@@ -53,32 +55,100 @@ def _store_receipt(task, receipt):
     return True
 
 
-def poll_waiting(db, run):
+def _waiting_job_id(task):
+    try:
+        return uuid.UUID(str(task.state.get("waiting_job_id")))
+    except (ValueError, TypeError):
+        return None
+
+
+def poll_waiting(db, run, *, rows=None, ctx=None):
     """Refresh waiting_job tasks and return newly recorded transition events."""
     if run.status in {"canceled", "superseded"}:
         return []
-    ctx = service.execution_context(db, run)
-    changed = []
-    rows = list(
-        db.scalars(
-            select(ProductionTask)
-            .where(
-                ProductionTask.run_id == run.id,
-                or_(
-                    ProductionTask.status == "waiting_job",
-                    and_(
-                        ProductionTask.status == "uncertain",
-                        ProductionTask.error["code"].astext == "RESULT_NOT_MATERIALIZED",
+    if rows is None:
+        rows = list(
+            db.scalars(
+                select(ProductionTask)
+                .where(
+                    ProductionTask.run_id == run.id,
+                    or_(
+                        ProductionTask.status == "waiting_job",
+                        and_(
+                            ProductionTask.status == "uncertain",
+                            ProductionTask.error["code"].astext == "RESULT_NOT_MATERIALIZED",
+                        ),
                     ),
-                ),
+                )
+                .order_by(ProductionTask.created_at, ProductionTask.id)
             )
-            .order_by(ProductionTask.created_at, ProductionTask.id)
         )
+    else:
+        rows = [
+            t
+            for t in rows
+            if t.status == "waiting_job"
+            or (t.status == "uncertain" and t.error.get("code") == "RESULT_NOT_MATERIALIZED")
+        ]
+    if not rows:
+        return []
+    if ctx is None:
+        service.execution_context(db, run)
+    refs = {t.id: _waiting_job_id(t) for t in rows}
+    ids = set(refs.values()) - {None}
+    owned = (
+        {
+            j.id: j
+            for j in db.scalars(
+                select(GenerationJob)
+                .where(
+                    GenerationJob.project_id == run.project_id,
+                    GenerationJob.created_by == run.created_by,
+                    GenerationJob.id.in_(ids),
+                )
+                .options(
+                    load_only(
+                        GenerationJob.id,
+                        GenerationJob.target_id,
+                        GenerationJob.target_type,
+                        GenerationJob.provider,
+                        GenerationJob.status,
+                        GenerationJob.actual_cost,
+                        GenerationJob.estimated_cost,
+                        GenerationJob.error,
+                        GenerationJob.routing_state,
+                        GenerationJob.external_job_id,
+                    )
+                )
+                .execution_options(populate_existing=True)
+            )
+        }
+        if ids
+        else {}
     )
+    # Only failed jobs with a known upstream receipt need the frozen submission snapshot.
+    failed = [
+        j.id
+        for j in owned.values()
+        if j.status == "failed"
+        and j.actual_cost is None
+        and (j.routing_state or {}).get("phase") in {"accepted", "generated"}
+    ]
+    if failed:
+        list(
+            db.scalars(
+                select(GenerationJob)
+                .where(GenerationJob.id.in_(failed))
+                .options(load_only(GenerationJob.input_snapshot))
+                .execution_options(populate_existing=False)
+            )
+        )
+    targets = available_targets(db, run.project_id, owned.values())
+    outputs = output_records(db, run.project_id, list(owned))
+    changed = []
     for task in rows:
-        try:
-            job_id = uuid.UUID(str(task.state.get("waiting_job_id")))
-        except (ValueError, TypeError):
+        job_id = refs[task.id]
+        if not job_id:
             task.status = "uncertain"
             task.error = {
                 "code": "JOB_REFERENCE_MISSING",
@@ -87,8 +157,8 @@ def poll_waiting(db, run):
             }
             changed.append(_record(db, run, task, "task.job_unresolved", task.error))
             continue
-        job = db.get(GenerationJob, job_id, populate_existing=True)
-        if not job or job.project_id != run.project_id or job.created_by != run.created_by:
+        job = owned.get(job_id)
+        if not job:
             task.status = "uncertain"
             task.error = {
                 "code": "JOB_REFERENCE_INVALID",
@@ -97,13 +167,13 @@ def poll_waiting(db, run):
             }
             changed.append(_record(db, run, task, "task.job_unresolved", task.error))
             continue
-        try:
-            data = observe_job(db, ctx, job, check_storage=False)
-        except AppError as exc:
+        if (job.target_type, job.target_id) not in targets:
+            exc = NotFound(msg("generation.theTargetDoesNotExist"))
             task.status = "uncertain"
             task.error = {"code": exc.code, **error_fields(exc.message), "retryable": False}
             changed.append(_record(db, run, task, "task.job_unresolved", task.error))
             continue
+        data = job_observation(job, outputs.get(job_id, []))
         receipt = _receipt(data)
         updated = _store_receipt(task, receipt)
         if job.status in {"failed", "canceled"}:
@@ -218,21 +288,32 @@ def _recover_generation(db, run, task, attempt):
         ):
             return []
         return [job]
+    return _generation_matches(db, run, [attempt]).get(task.id, [])
+
+
+def _generation_matches(db, run, attempts):
+    keys = {
+        (str(a.task_id), a.operation.get("request_key", str(a.id))): a.task_id for a in attempts
+    }
+    if not keys:
+        return {}
     origin = GenerationJob.input_snapshot["harness_origin"]
-    return list(
-        db.scalars(
-            select(GenerationJob)
-            .where(
-                GenerationJob.project_id == run.project_id,
-                GenerationJob.created_by == run.created_by,
-                origin["run_id"].astext == str(run.id),
-                origin["task_id"].astext == str(task.id),
-                origin["request_key"].astext
-                == attempt.operation.get("request_key", str(attempt.id)),
-            )
-            .limit(2)
+    task, request = origin["task_id"].astext, origin["request_key"].astext
+    rows = db.execute(
+        select(GenerationJob, task, request)
+        .options(load_only(GenerationJob.id))
+        .where(
+            GenerationJob.project_id == run.project_id,
+            GenerationJob.created_by == run.created_by,
+            GenerationJob.input_snapshot.op("#>>")(literal_column("'{harness_origin,run_id}'"))
+            == str(run.id),
+            tuple_(task, request).in_(keys),
         )
     )
+    matches = {}
+    for job, task_id, key in rows:
+        matches.setdefault(keys[task_id, key], []).append(job)
+    return matches
 
 
 def _recover_preview(db, ctx, run, attempt):
@@ -262,7 +343,7 @@ def _recover_preview(db, ctx, run, attempt):
     return [job] if job and job.created_by == run.created_by else []
 
 
-def recover_uncertain(db, run):
+def recover_uncertain(db, run, *, rows=None, ctx=None):
     """Reattach only an unambiguous persisted job matching the original operation.
 
     A missing match is not proof that no external submission occurred. Leave it
@@ -270,30 +351,31 @@ def recover_uncertain(db, run):
     """
     if run.status in {"canceled", "superseded"}:
         return []
-    ctx = service.execution_context(db, run)
-    changed = []
-    rows = list(
-        db.scalars(
-            select(ProductionTask)
-            .where(
-                ProductionTask.run_id == run.id,
-                ProductionTask.status == "uncertain",
-            )
-            .order_by(ProductionTask.created_at, ProductionTask.id)
-        )
+    if rows is None:
+        rows = service.tasks(db, run)
+    rows = [
+        t
+        for t in rows
+        if t.status == "uncertain"
+        and t.error.get("code")
+        not in {"GENERATION_SUBMISSION_UNCERTAIN", "RESULT_NOT_MATERIALIZED"}
+    ]
+    if not rows:
+        return []
+    ctx = ctx or service.execution_context(db, run)
+    attempts = service.latest_attempts(db, [t.id for t in rows])
+    media = _generation_matches(
+        db,
+        run,
+        [
+            a
+            for a in attempts.values()
+            if a.operation.get("tool") in {"media.generate", "media.process"}
+        ],
     )
+    changed = []
     for task in rows:
-        if task.error.get("code") in {"GENERATION_SUBMISSION_UNCERTAIN", "RESULT_NOT_MATERIALIZED"}:
-            # This is a confirmed ambiguous provider submission, not a lost
-            # tool receipt. Reattaching it each sweep would hide the attention
-            # state without making progress and must never submit it again.
-            continue
-        attempt = db.scalar(
-            select(ProductionAttempt)
-            .where(ProductionAttempt.task_id == task.id)
-            .order_by(ProductionAttempt.number.desc())
-            .limit(1)
-        )
+        attempt = attempts.get(task.id)
         if not attempt:
             continue
         phase = attempt.operation.get("phase")
@@ -387,7 +469,9 @@ def recover_uncertain(db, run):
             attempt.status = "reconciled"
             changed.append(_record(db, run, task, "task.safe_recovered", {"tool": name}))
             continue
-        if name in {"media.generate", "media.process", "media.resume_receipt"}:
+        if name in {"media.generate", "media.process"}:
+            matches = media.get(task.id, [])
+        elif name == "media.resume_receipt":
             matches = _recover_generation(db, run, task, attempt)
         elif name == "engineering.preview":
             matches = _recover_preview(db, ctx, run, attempt)

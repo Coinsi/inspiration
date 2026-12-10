@@ -22,6 +22,7 @@ from tests.test_generation_billing import account
 from tests.test_harness_finish_validation import claim, queue_finish
 from tests.test_harness_runtime import registered_fixture_kernel  # noqa: F401
 from tests.test_litellm_sdk import js, upstream
+from tests.test_generation_receipt_recovery import make_poll_due
 from tests.test_media_workflow import changing_video, studio  # noqa: F401
 from tests.test_model_channels import add, setup
 from tests.test_platform_models import ROOT, admin
@@ -198,6 +199,7 @@ def test_unrelated_text_config_preserves_accepted_personal_video(studio, monkeyp
         )
     )
     with sessions() as db:
+        make_poll_due(db, jid)
         jobs.execute(db, jid, receipt_only=True)
     result = ok(client.get(base + "/jobs/" + str(jid)))
     assert result["status"] == "running", result["error"]

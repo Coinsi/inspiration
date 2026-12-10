@@ -13,6 +13,7 @@ from app.models.engineering import EngineeringDelivery
 from app.models.generation import Generation, GenerationJob
 from app.modules.engineering import delivery
 from app.modules.generation import jobs
+from tests.test_generation_receipt_recovery import make_poll_due
 from tests.test_media_workflow import changing_video, studio  # noqa: F401
 from tests.test_model_channels import add, setup
 
@@ -87,6 +88,8 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
         assert (
             media_progress.project("video", job=db.get(GenerationJob, early))["phase"] == "queued"
         )
+    with sessions() as db:
+        make_poll_due(db, early)
     states[handles[early]] = "in_progress"
     execute(early, True)
     with sessions() as db:
@@ -94,6 +97,8 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
             media_progress.project("video", job=db.get(GenerationJob, early))["phase"]
             == "generating"
         )
+    with sessions() as db:
+        make_poll_due(db, early)
     states[handles[early]] = "offline"
     execute(early, True)
     states[handles[later]] = "done"
@@ -106,6 +111,7 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
         assert db.get(GenerationJob, early).status == "running"
         assert db.get(GenerationJob, canceled).status == "canceled"
         job = db.get(GenerationJob, early)
+        make_poll_due(db, early)
         assert delivery.claim(db, job, receipt_only=True)
         row = db.get(EngineeringDelivery, early)
         row.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)

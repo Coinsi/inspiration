@@ -118,7 +118,16 @@ def preview(db, ctx, gen_id, data):
 
 
 def submit(db, ctx, gen_id, data):
+    existing, intent = service.edit_request(db, ctx, gen_id, "character", data)
+    if existing:
+        return existing
     source, request, preset = prepare(db, ctx, gen_id, data)
     return service.submit(
-        db, ctx, source.target_type, source.target_id, request, character_preset=preset
+        db,
+        ctx,
+        source.target_type,
+        source.target_id,
+        request,
+        character_preset=preset,
+        edit_intent=intent,
     )
