@@ -1354,6 +1354,7 @@ function Editor({
             >
               <Save size={15} /><span>{uiText("detail.save")}</span></Button>
             <Button
+              className="canvas-run-action"
               disabled={
                 busy ||
                 !!active ||

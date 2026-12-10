@@ -46,6 +46,7 @@
 @media (max-width: 374px) {
   .canvas-page-header .canvas-create-action { width: 44px; padding-inline: 0; }
   .canvas-create-action span { display: none; }
+  .canvas-surface .canvas-addbar > button { padding-inline: 6px; }
 }
 .canvas-document-menu { display: none; }
 .canvas-document-heading > input {
@@ -598,6 +599,7 @@
   .canvas-document-bar .canvas-reuse-toggle { display: none; }
   .canvas-document-bar .canvas-save-action { margin-inline-start: auto; padding-inline: 0; }
   .canvas-save-action span { display: none; }
+  .canvas-run-action { padding-inline: 9px; }
   .canvas-addbar {
     left: 10px;
     top: 12px;

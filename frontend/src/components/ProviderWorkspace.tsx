@@ -63,10 +63,10 @@ export type ProviderTemplate = {
   routes: ProviderRoute[];
 };
 const purposes = [
-  { id: "text", get name() { return uiText("models:textAndComprehension"); }, icon: MessageSquare },
-  { id: "image", get name() { return uiText("models:imageGeneration"); }, icon: ImageIcon },
-  { id: "video", get name() { return uiText("models:videoGeneration"); }, icon: Clapperboard },
-  { id: "audio", get name() { return uiText("models:audioGeneration"); }, icon: AudioLines },
+  { id: "text", get name() { return uiText("models:textAndComprehension"); }, get shortName() { return uiText("models:capability.text"); }, icon: MessageSquare },
+  { id: "image", get name() { return uiText("models:imageGeneration"); }, get shortName() { return uiText("models:capability.image"); }, icon: ImageIcon },
+  { id: "video", get name() { return uiText("models:videoGeneration"); }, get shortName() { return uiText("models:capability.video"); }, icon: Clapperboard },
+  { id: "audio", get name() { return uiText("models:audioGeneration"); }, get shortName() { return uiText("common:audio"); }, icon: AudioLines },
 ];
 type WorkspaceProps = {
   syncPurpose?: boolean;
@@ -205,12 +205,10 @@ export function ProviderWorkspace({
   const activeTemplate = directory.find((t) => "template:" + t.id === current);
   const templateFor =
     activeTemplate ?? (activeChannel && channelTemplate(activeChannel));
-  const purposeName = purposes.find((p) => p.id === purpose)!.name;
+  const { name: purposeName, shortName: modelLabel } = purposes.find((p) => p.id === purpose)!;
   const enabledModels =
     activeChannel?.models.filter((m) => m.enabled && m.modality === purpose)
       .length ?? 0;
-  const modelLabel =
-    purpose === "text" ? uiText("models:capability.text") : purpose === "image" ? uiText("models:capability.image") : purpose === "audio" ? uiText("common:audio") : uiText("models:capability.video");
   const connectionState =
     activeChannel?.enabled === false
       ? uiText("models:discontinued")
@@ -240,7 +238,8 @@ export function ProviderWorkspace({
               }}
             >
               <p.icon size={16} />
-              <span>{p.name}</span>
+              <span className="provider-purpose-name">{p.name}</span>
+              <span className="provider-purpose-short">{p.shortName}</span>
             </button>
           ))}
         </nav>

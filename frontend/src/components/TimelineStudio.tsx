@@ -738,12 +738,15 @@ function TimelineDraft({
           <Button
             size="sm"
             variant="ghost"
+            className="cut-inspector-action"
+            aria-label={uiText("editing:inspector")}
+            title={uiText("editing:inspector")}
             aria-expanded={propertiesOpen}
             aria-controls="editing-properties"
             onClick={() => setPropertiesOpen(!propertiesOpen)}
           >
             <PanelRight size={15} />
-            {uiText("editing:inspector")}
+            <span>{uiText("editing:inspector")}</span>
           </Button>
           <Button
             className="cut-more"

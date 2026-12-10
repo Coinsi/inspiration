@@ -80,7 +80,7 @@
   padding-left: 32px;
   background: hsl(var(--bg));
 }
-.provider-connect-short { display: none; }
+.provider-connect-short, .provider-purpose-short { display: none; }
 .provider-directory-tools > button {
   width: 100%;
   margin-top: 9px;
@@ -709,6 +709,10 @@
   }
 }
 
+@container provider (max-width: 345px) {
+  .provider-purpose-name { display: none; }
+  .provider-purpose-short { display: inline; }
+}
 .provider-manual-id button {
   display: flex;
   align-items: center;
