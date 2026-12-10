@@ -63,6 +63,7 @@ def _read(output_kind, scope="project"):
 
 _POLICIES = {
     "project.overview": _read("project_summary"),
+    "shot.list": _read("shot_list"),
     "object.read": _read("object_state"),
     "library.search": _read("media_search_results"),
     "canvas.read": _read("canvas_document"),

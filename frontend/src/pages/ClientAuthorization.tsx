@@ -1,0 +1,187 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { api, type Project } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+
+type Grant = { id: string; client: string; callback: string; projects: string[]; scope: string };
+
+export default function ClientAuthorization({ consent = false }: { consent?: boolean }) {
+  const { t } = useI18n();
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string[]>(
+    params.get("project_hint") ? [params.get("project_hint")!] : [],
+  );
+  const [readOnly, setReadOnly] = useState(
+    !(params.get("scope") ?? "project:creative").split(" ").includes("project:creative"),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const clientId = params.get("client_id") ?? "";
+  const profile = (params.get("scope") ?? "").split(" ").includes("profile");
+  const projects = useQuery({
+    queryKey: ["projects"],
+    enabled: !consent || !profile,
+    queryFn: () => api.get<Project[]>("/projects"),
+  });
+  const client = useQuery({
+    queryKey: ["oauth-client", clientId],
+    enabled: consent,
+    queryFn: () =>
+      api.get<{ name: string }>("/agent-oauth/client?client_id=" + encodeURIComponent(clientId)),
+  });
+  const grants = useQuery({
+    queryKey: ["account-oauth-grants"],
+    enabled: !consent,
+    queryFn: () => api.get<Grant[]>("/agent-oauth/connections"),
+  });
+  const callback = params.get("redirect_uri") ?? "";
+  async function decide(allow: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      const reply = await api.post<{ redirect: string }>("/agent-oauth/consent", {
+        request: Object.fromEntries(params),
+        allow,
+        read_only: readOnly,
+        project_ids: profile
+          ? []
+          : selected.filter((id) => projects.data?.some((project) => project.id === id)),
+      });
+      const destination = new URL(reply.redirect),
+        expected = new URL(callback);
+      if (
+        destination.origin !== expected.origin ||
+        destination.pathname !== expected.pathname ||
+        !["https:", "http:"].includes(destination.protocol)
+      )
+        throw Error(t("agents:invalidAuthorizationReturnUrl"));
+      window.location.assign(destination.href);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  async function revoke(id: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api.del("/agent-oauth/connections/" + id);
+      await grants.refetch();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="min-h-screen grid place-items-center bg-background p-5">
+      <section className="w-full max-w-xl rounded-2xl border bg-card p-6 space-y-5">
+        <h1 className="text-2xl font-semibold">
+          {consent
+            ? t("agents:accountGrant", { name: client.data?.name ?? "…" })
+            : t("agents:authorizedApps")}
+        </h1>
+        {consent ? (
+          <>
+            <p className="text-sm break-all">
+              {t("agents:callbackSite")} · <code>{callback}</code>
+            </p>
+            {profile ? (
+              <p>{t("agents:profileOnlyGrant")}</p>
+            ) : (
+              <>
+                <fieldset disabled={busy} className="space-y-2">
+                  <legend className="font-medium">{t("agents:sharedProjects")}</legend>
+                  {projects.data?.map((p) => (
+                    <label key={p.id} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(p.id)}
+                        onChange={(e) =>
+                          setSelected(
+                            e.target.checked
+                              ? [...selected, p.id]
+                              : selected.filter((id) => id !== p.id),
+                          )
+                        }
+                      />
+                      {p.name}
+                    </label>
+                  ))}
+                  {projects.data?.length === 0 && <p>{t("agents:noProjectsGrant")}</p>}
+                </fieldset>
+                <label className="block">
+                  {t("agents:grantMode")}
+                  <select
+                    className="block w-full border rounded p-2 bg-background"
+                    disabled={busy}
+                    value={readOnly ? "read" : "creative"}
+                    onChange={(e) => setReadOnly(e.target.value === "read")}
+                  >
+                    <option value="read">{t("agents:readOnlyGrant")}</option>
+                    {(params.get("scope") ?? "project:creative")
+                      .split(" ")
+                      .includes("project:creative") && (
+                      <option value="creative">{t("agents:creativeGrant")}</option>
+                    )}
+                  </select>
+                </label>
+              </>
+            )}
+            <p className="text-sm text-muted-foreground">{t("agents:renewLifetime")}</p>
+            {window.top !== window.self ? (
+              <p role="alert">{t("agents:openTheAuthorizationPageInASeparateWindow")}</p>
+            ) : (
+              <div className="flex gap-3">
+                <Button
+                  disabled={busy || (!profile && !projects.data) || !client.data}
+                  onClick={() => void decide(true)}
+                >
+                  {t("agents:allowConnection")}
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
+                  {t("agents:denyAccess")}
+                </Button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {grants.data?.length === 0 && <p>{t("agents:noAuthorizedApps")}</p>}
+            {grants.data?.map((g) => (
+              <article key={g.id} className="border-t pt-3 space-y-1">
+                <h2 className="font-semibold">{g.client}</h2>
+                <p className="text-sm break-all">{g.callback}</p>
+                <p>
+                  {g.projects
+                    .map((id) => projects.data?.find((p) => p.id === id)?.name ?? id)
+                    .join(" · ") || t("agents:grantProjectsNum", { count: 0 })}
+                </p>
+                <p>
+                  {t(
+                    g.scope.split(" ").includes("profile")
+                      ? "agents:profileOnlyGrant"
+                      : g.scope.split(" ").includes("project:creative")
+                        ? "agents:creativeGrant"
+                        : "agents:readOnlyGrant",
+                  )}
+                </p>
+                <Button variant="outline" disabled={busy} onClick={() => void revoke(g.id)}>
+                  {t("agents:revokeAccess")}
+                </Button>
+              </article>
+            ))}
+            <Link className="studio-link" to="/for-agents/connect">
+              {t("agents:mcpConnectionGuide")}
+            </Link>
+          </>
+        )}
+        {(error || projects.error || client.error || grants.error) && (
+          <p role="alert">{error || (projects.error || client.error || grants.error)?.message}</p>
+        )}
+      </section>
+    </main>
+  );
+}

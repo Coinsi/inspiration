@@ -46,13 +46,30 @@ func openBrowser(target string) error {
 }
 
 func authorizationURL(site, project string, auth url.Values) string {
+	auth.Set("resource", site+"/api/v1/mcp")
 	if project != "" {
-		auth.Set("resource", site+"/api/v1/projects/"+project+"/mcp")
-		return site + "/projects/" + project + "/agent-consent?" + auth.Encode()
+		auth.Set("project_hint", project)
 	}
-	auth.Set("launch", "connections")
-	auth.Set("client", "cli")
-	return site + "/projects?" + auth.Encode()
+	return site + "/oauth/consent?" + auth.Encode()
+}
+
+type tokenResponse struct {
+	Access   string `json:"access_token"`
+	Refresh  string `json:"refresh_token"`
+	Lifetime int64  `json:"expires_in"`
+}
+
+func obtainToken(site string, form url.Values, s session) (session, error) {
+	var grant tokenResponse
+	err := fetchJSON("POST", site+"/api/v1/agent-oauth/token", "", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), &grant)
+	if err != nil {
+		return s, err
+	}
+	if grant.Access == "" || grant.Refresh == "" || grant.Lifetime <= 0 {
+		return s, errors.New(tr("missingGrant"))
+	}
+	s.Token, s.Refresh, s.Expires = grant.Access, grant.Refresh, time.Now().Unix()+grant.Lifetime
+	return s, nil
 }
 
 func exchange(site, resource, callback, code, verifier string) (session, error) {
@@ -62,23 +79,17 @@ func exchange(site, resource, callback, code, verifier string) (session, error) 
 		return s, errors.New(tr("invalidLoginResult"))
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "resource": {resource}, "redirect_uri": {callback}, "code_verifier": {verifier}, "code": {code}}
-	var grant struct {
-		Access string `json:"access_token"`
-	}
-	err = fetchJSON("POST", site+"/api/v1/agent-oauth/token", "", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), &grant)
-	if err != nil {
-		return s, err
-	}
-	if grant.Access == "" {
-		return s, errors.New(tr("missingGrant"))
-	}
-	return session{Endpoint: resource, Token: grant.Access}, nil
+	return obtainToken(site, form, session{Endpoint: resource})
 }
 
 func revoke(s session) error {
 	site, err := resourceSite(s.Endpoint)
 	if err != nil {
 		return err
+	}
+	if s.Refresh != "" {
+		form := url.Values{"token": {s.Refresh}, "client_id": {clientID}}
+		return fetchJSON("POST", site+"/api/v1/agent-oauth/revoke", "", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), nil)
 	}
 	return fetchJSON("POST", site+"/api/v1/agent-oauth/cli/logout", s.Token, "", nil, nil)
 }
@@ -116,7 +127,7 @@ func login(site, project string, manual bool) error {
 	}
 	defer listener.Close()
 	callback := "http://" + listener.Addr().String() + "/callback"
-	auth := url.Values{"client_id": {clientID}, "redirect_uri": {callback}, "response_type": {"code"}, "scope": {"project:creative"}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "state": {state}}
+	auth := url.Values{"client_id": {clientID}, "redirect_uri": {callback}, "response_type": {"code"}, "scope": {"project:creative offline_access"}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "state": {state}}
 	target := authorizationURL(site, project, auth)
 
 	done := make(chan error, 1)
@@ -146,8 +157,21 @@ func login(site, project string, manual bool) error {
 		} else {
 			var next session
 			next, result = exchange(site, q.Get("resource"), callback, q.Get("code"), verifier)
+			next.Project = q.Get("project")
 			if result == nil {
-				result = saveSession(next)
+				result = withSessionLock(func() error {
+					// An explicit successful login can also repair an unreadable local session.
+					previous, _ := loadSession()
+					if err := saveSession(next); err != nil {
+						return err
+					}
+					if previous.Token != "" {
+						if err := revoke(previous); err != nil {
+							fmt.Fprintln(os.Stderr, tr("oldGrantActive"))
+						}
+					}
+					return nil
+				})
 				if result != nil {
 					_ = revoke(next)
 				}
@@ -185,11 +209,6 @@ func login(site, project string, manual bool) error {
 		if result != nil {
 			return result
 		}
-		if old.Token != "" {
-			if err := revoke(old); err != nil {
-				fmt.Fprintln(os.Stderr, tr("oldGrantActive"))
-			}
-		}
 		fmt.Println(tr("signedIn"))
 		return nil
 	case <-time.After(5 * time.Minute):
@@ -198,6 +217,10 @@ func login(site, project string, manual bool) error {
 }
 
 func logout(site string) error {
+	return withSessionLock(func() error { return logoutLocked(site) })
+}
+
+func logoutLocked(site string) error {
 	s, err := loadSession()
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Println(tr("noSavedGrant"))
