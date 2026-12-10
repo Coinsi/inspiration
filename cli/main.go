@@ -147,6 +147,44 @@ func execute(opts options, command string, args []string) error {
 			return errors.New(tr("logoutUsage"))
 		}
 		return logout(opts.site)
+	case "projects", "use":
+		if (command == "projects" && len(args) != 0) || (command == "use" && (len(args) != 1 || !uuidPattern.MatchString(args[0]))) {
+			return errors.New(tr("projectsUsage"))
+		}
+		s, err := projectSession(opts)
+		if err != nil {
+			return err
+		}
+		if command == "projects" {
+			result, err := s.call("list_projects", map[string]any{})
+			if err != nil {
+				return err
+			}
+			return printJSON(result)
+		}
+		if s.Refresh == "" {
+			return errors.New(tr("accountLoginRequired"))
+		}
+		s.Project = args[0]
+		result, err := s.call("check_connection", map[string]any{})
+		if err != nil {
+			return err
+		}
+		err = withSessionLock(func() error {
+			current, e := loadSession()
+			if e != nil {
+				return e
+			}
+			if current.Token != s.Token {
+				return errors.New(tr("connectionFailed"))
+			}
+			current.Project = s.Project
+			return saveSession(current)
+		})
+		if err != nil {
+			return err
+		}
+		return printJSON(result)
 	case "check", "overview", "tools", "search", "call", "run":
 		name, values, err := toolArguments(command, args)
 		if err != nil {

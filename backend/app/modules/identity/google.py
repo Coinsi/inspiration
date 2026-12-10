@@ -164,6 +164,7 @@ def safe_next(raw: str) -> str:
     allowed = (
         parsed.path == "/projects"
         or parsed.path.startswith("/projects/")
+        or parsed.path in {"/oauth/consent", "/account/connections"}
         or parsed.path == "/billing"
         or parsed.path == "/admin/billing"
         or parsed.path == "/admin/website"

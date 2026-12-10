@@ -189,6 +189,7 @@ function SettingsContent({
               {editableUsername && <span>@{editableUsername}</span>}
             </div>
           </div>
+          <a className="studio-link" href="/account/connections">{uiText("agents:authorizedApps")}</a>
           {tabs.map(({ key, label, icon: Icon }) => (
             <button
               key={key}

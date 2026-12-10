@@ -68,7 +68,7 @@ export default function AgentConsent() {
               <p className="break-all text-sm text-muted-foreground">{projectId}</p>
             </div>
             <p className="text-sm leading-7">{uiText("agents:clientnameCanReadStoryboardsCharactersAndAssetsWithinYour", { clientName })}</p>
-            <p className="text-sm text-muted-foreground">{uiText("agents:accessLastsUpTo30DaysRevokeItAt")}</p>
+            <p className="text-sm text-muted-foreground">{uiText(cli ? "agents:accessLastsUpTo30DaysRevokeItAt" : "agents:legacyProjectRenewal")}</p>
             <div className="flex flex-wrap gap-3">
               <Button disabled={pending} onClick={() => void decide(true)}>{uiText("agents:allowConnection")}</Button>
               <Button disabled={pending} variant="outline" onClick={() => void decide(false)}>{uiText("agents:denyAccess")}</Button>

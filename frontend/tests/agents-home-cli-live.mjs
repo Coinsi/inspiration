@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
@@ -35,6 +35,7 @@ const env = {
     ),
   ),
   PATH: cliDir,
+  INSPIRATION_LANG: "zh",
   INSPIRATION_CONFIG_DIR: path.join(cliDir, "config"),
 };
 const opts = { cwd: cliDir, env, windowsHide: true, encoding: "utf8", timeout: 35000 };
@@ -63,7 +64,7 @@ async function startLogin(project) {
   });
   const lines = createInterface({ input: child.stderr });
   for await (const line of lines) {
-    if (line.startsWith(base + "/projects")) return { url: line, exited };
+    if (line.startsWith(base + "/oauth/consent?")) return { url: line, exited };
   }
   throw Error("CLI did not provide a browser authorization URL");
 }
@@ -296,11 +297,10 @@ try {
   const firstLogin = await startLogin();
   await page.goto(firstLogin.url);
   await page.waitForURL("**/login?next=*");
-  await page.getByText("登录后选择要在本机终端中使用的项目。").waitFor();
   await page.locator("#login-email").fill(TEST_EMAIL);
   await page.locator("#login-password").fill(TEST_PASSWORD);
   await page.locator("form button[type=submit]").click();
-  await page.getByRole("heading", { name: "选择 CLI 要连接的项目" }).waitFor();
+  await page.getByRole("heading", { name: "允许 Inspiration CLI 连接 Inspiration？" }).waitFor();
   headers = {
     Authorization:
       "Bearer " + (await page.evaluate(() => localStorage.getItem("inspiration_token"))),
@@ -313,11 +313,18 @@ try {
   assert.ok(created.ok());
   projectId = (await created.json()).id;
   await page.reload();
-  await page.getByRole("main").getByRole("link", { name, exact: true }).click();
-  await page.getByRole("heading", { name: "允许 Inspiration CLI 连接这个项目？" }).waitFor();
+  await page.getByRole("checkbox", { name, exact: true }).check();
   await page.getByRole("button", { name: "允许连接" }).click();
   await page.getByText(/已连接 Inspiration 项目/).waitFor();
   assert.equal(await firstLogin.exited, 0);
+  assert.ok((await cli(["projects"])).includes(projectId));
+  assert.equal(JSON.parse(await cli(["use", projectId])).project_id, projectId);
+  const sessionFile = path.join(env.INSPIRATION_CONFIG_DIR, "session.json");
+  const stored = JSON.parse(await readFile(sessionFile, "utf8"));
+  assert.ok(stored.refresh_token);
+  await writeFile(sessionFile, JSON.stringify({ ...stored, expires_at: 0 }));
+  await Promise.all([cli(["check"]), cli(["check"]), cli(["projects"])]);
+  assert.ok(JSON.parse(await readFile(sessionFile, "utf8")).refresh_token !== stored.refresh_token);
   assert.equal(JSON.parse(await cli(["check"])).project_id, projectId);
   assert.ok(JSON.parse(await cli(["overview"])));
   assert.ok(JSON.parse(await cli(["search", "雨夜", "--mode", "annotated"])));
@@ -361,7 +368,7 @@ try {
   await page.goto(settings);
   await page.getByRole("button", { name: "复制登录命令" }).click();
   assert.ok((await clipboard()).endsWith(" login --project " + projectId));
-  await page.getByRole("button", { name: "撤销 Inspiration CLI 授权" }).waitFor();
+  await page.getByRole("link", { name: "已授权的应用" }).first().waitFor();
   assert.equal(
     (
       await (
@@ -377,8 +384,8 @@ try {
   assert.equal(JSON.parse(await cli(["check"])).project_id, projectId);
   await cli(["logout"]);
   assert.equal(
-    (await (await context.request.get(projectApi + "/agent/connection/cli", { headers })).json())
-      .active,
+    (await (await context.request.get(base + "/api/v1/agent-oauth/connections", { headers })).json())
+      .some(grant => grant.projects.includes(projectId)),
     false,
   );
   await assert.rejects(cli(["check"]), (error) => error.stderr.includes("login"));
@@ -386,7 +393,9 @@ try {
   await page.goto(again.url);
   await page.getByRole("button", { name: "允许连接" }).click();
   assert.equal(await again.exited, 0);
-  assert.ok((await context.request.delete(projectApi + "/agent/connection/cli", { headers })).ok());
+  await page.goto(base + "/account/connections");
+  await page.getByRole("article").filter({ hasText: name }).getByRole("button", { name: "撤销授权" }).click();
+  await page.getByRole("article").filter({ hasText: name }).waitFor({ state: "detached" });
   await assert.rejects(cli(["check"]), (error) => error.stderr.includes("401"));
   console.log(
     "Navigation centered without movement at widths 320, 390, 768, 960, 1440, 2336. Six native archives and hashes verified. Downloaded host CLI ran with empty tool PATH. Offline methods, browser consent, project tools, review, logout and remote revocation passed.",
@@ -399,7 +408,10 @@ try {
       );
   } finally {
     await browser.close();
-    for (const child of logins) child.kill();
-    await rm(cliDir, { recursive: true, force: true });
+    await Promise.all([...logins].map(child => new Promise(resolve => {
+      child.once("close", resolve);
+      child.kill();
+    })));
+    await rm(cliDir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
