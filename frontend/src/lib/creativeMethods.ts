@@ -1,3 +1,4 @@
+import { agentClient } from "./agentClients";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 
@@ -44,8 +45,12 @@ export function methodPicker(slug: string, mode: MethodMode) {
   return `/projects?${new URLSearchParams({ method: slug, via: mode })}`;
 }
 
-export function projectMethod(project: string, slug: string, mode: MethodMode = "studio") {
-  return `/projects/${encodeURIComponent(project)}/methods/${encodeURIComponent(slug)}?via=${mode}`;
+export function clientSuffix(value: string | null) {
+  return value && agentClient(value).id === value ? `&client=${value}` : "";
+}
+
+export function projectMethod(project: string, slug: string, mode: MethodMode = "studio", client: string | null = null) {
+  return `/projects/${encodeURIComponent(project)}/methods/${encodeURIComponent(slug)}?via=${mode}${clientSuffix(client)}`;
 }
 
 export function handoffText(

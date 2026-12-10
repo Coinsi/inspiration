@@ -7,13 +7,14 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request, Response
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
+from mcp.types import ToolAnnotations
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth_controls import token_hash
 from app.core.database import get_db
-from app.core.errors import Forbidden, NotFound
-from app.modules.agent import connections, schemas, service, tools
+from app.core.errors import Forbidden, NotFound, Unauthorized
+from app.modules.agent import connections, mcp_oauth, schemas, service, tools
 from app.modules.skill.methods import METHODS, get_method
 
 router = APIRouter(tags=["creative methods"])
@@ -42,10 +43,18 @@ def method_detail(slug: str):
 def _project_call(request, action):
     # Check membership and commit before reporting a successful tool call.
     with Session(request.state.mcp_bind) as db, db.begin():
-        ctx = connections.authenticate(db, request.state.mcp_project, request.state.mcp_digest)
-        result = action(db, ctx)
-        connections.record_use(db, ctx.project.id, request.state.mcp_digest)
-        return result
+        if request.state.oauth_resource:
+            ctx = mcp_oauth.authenticate(
+                db,
+                request.state.mcp_project,
+                request.state.mcp_digest,
+                request.state.oauth_resource,
+                record=True,
+            )
+        else:
+            ctx = connections.authenticate(db, request.state.mcp_project, request.state.mcp_digest)
+            connections.record_use(db, ctx.project.id, request.state.mcp_digest)
+        return action(db, ctx)
 
 
 def create_server():
@@ -57,7 +66,9 @@ def create_server():
         ),
     )
 
-    @server.tool()
+    read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
+    @server.tool(annotations=read_only)
     async def check_connection(ctx: Context) -> dict[str, Any]:
         """Return the connected project ID and name to verify the task's destination."""
         return await run_in_threadpool(
@@ -66,7 +77,7 @@ def create_server():
             lambda db, p: {"project_id": str(p.project.id), "name": p.project.name},
         )
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     async def read_creative_method(method_id: str, revision: int) -> dict[str, Any]:
         """Read a public method's instructions, required materials and expected output."""
         record = method_detail(method_id)
@@ -74,12 +85,12 @@ def create_server():
             raise ValueError("方法版本已更新，请重新打开案例并确认当前版本")
         return record
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     async def list_creative_tools() -> list[dict[str, Any]]:
         """List the supported project operations and their argument schemas."""
         return [item for item in tools.catalogue() if item["name"] in PUBLIC_TOOLS]
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False))
     async def invoke_creative_tool(
         ctx: Context, tool: str, arguments: dict, request_key: uuid.UUID | None = None
     ) -> dict[str, Any]:
@@ -96,7 +107,7 @@ def create_server():
 
         return await run_in_threadpool(_project_call, ctx.request_context.request, invoke)
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     async def read_creative_run(ctx: Context, run_id: uuid.UUID) -> dict[str, Any]:
         """Read the status and actual result of an external proposal after human review."""
 
@@ -120,9 +131,7 @@ class McpResponse(Response):
 @router.api_route(
     "/projects/{project_id}/mcp", methods=["GET", "POST", "DELETE"], include_in_schema=False
 )
-def transport(
-    project_id: uuid.UUID, request: Request, db: Session = DB
-):
+def transport(project_id: uuid.UUID, request: Request, db: Session = DB):
     origin = request.headers.get("origin")
     if origin:
         try:
@@ -133,10 +142,22 @@ def transport(
         if not valid_origin:
             raise Forbidden("此来源不能使用项目连接")
     scheme, _, secret = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not secret.startswith("insp_mcp_"):
-        return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    if scheme.lower() != "bearer":
+        return mcp_oauth.challenge(request, project_id)
     request.state.mcp_project = project_id
     request.state.mcp_digest = token_hash(secret)
-    connections.authenticate(db, project_id, request.state.mcp_digest)
+    request.state.oauth_resource = None
+    try:
+        if secret.startswith("insp_oauth_"):
+            request.state.oauth_resource = mcp_oauth.resource_url(request, project_id)
+            mcp_oauth.authenticate(
+                db, project_id, request.state.mcp_digest, request.state.oauth_resource
+            )
+        elif secret.startswith("insp_mcp_"):
+            connections.authenticate(db, project_id, request.state.mcp_digest)
+        else:
+            return mcp_oauth.challenge(request, project_id)
+    except Unauthorized:
+        return mcp_oauth.challenge(request, project_id)
     request.state.mcp_bind = db.get_bind()
     return McpResponse()

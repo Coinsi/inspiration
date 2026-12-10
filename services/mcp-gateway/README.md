@@ -10,6 +10,6 @@ Use a separate Python 3.12 virtual environment and install `requirements.txt`. C
 
 Tools: `check_connection`, `read_creative_method`, `list_creative_tools`, `invoke_creative_tool`, `read_creative_run`, `list_creative_skills`. Read calls return project data. Write calls create a durable review request in the web Agent page. A new UUID `request_key` is required for each write; reuse it when retrying the same uncertain request. Approval uses the existing object permissions, current state check, immutable versions and execution logs. No shell, arbitrary file or SQL access is exposed.
 
-The remote endpoint is `/api/v1/projects/{project_id}/mcp`. It accepts the project connection token issued in Settings. This local bridge still uses an application access token for its REST calls. Open the review path in the web project to approve a proposal.
+The remote endpoint is `/api/v1/projects/{project_id}/mcp`. It accepts the project connection token issued in Settings. ChatGPT can authorize the same endpoint using OAuth with its published client metadata, S256 PKCE, and explicit per-project consent. The public `/for-agents/connect` page includes client-specific setup and creative prompts. This local bridge still uses an application access token for its REST calls. Open the review path in the web project to approve a proposal.
 
 Verified with MCP Python SDK 2.2.0 over a real child-process stdio connection. See `docs/23-技能与外部工具验收.md` for application acceptance coverage.

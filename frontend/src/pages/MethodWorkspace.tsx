@@ -10,6 +10,7 @@ import { assetChoices } from "@/lib/assetChoices";
 import { shotChoices } from "@/lib/shotLabels";
 import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import {
+  clientSuffix,
   handoffText,
   projectMethod,
   useCreativeMethods,
@@ -69,6 +70,7 @@ export default function MethodWorkspace() {
     <MethodForm
       key={storageKey}
       storageKey={storageKey}
+      clientId={params.get("client")}
       projectId={projectId}
       method={method}
       role={me.memberships.find((m) => m.project_id === projectId)?.role ?? ""}
@@ -83,12 +85,14 @@ function MethodForm({
   mode,
   role,
   storageKey,
+  clientId,
 }: {
   projectId: string;
   method: CreativeMethod;
   mode: MethodMode;
   role: string;
   storageKey: string;
+  clientId: string | null;
 }) {
   const root = `/projects/${projectId}`;
   const project = useQuery({ queryKey: ["project", projectId], queryFn: () => api.get<Project>(root) });
@@ -221,13 +225,13 @@ function MethodForm({
       <section className="method-form">
         <nav className="method-mode" aria-label="执行方式">
           <Link
-            to={projectMethod(projectId, method.id)}
+            to={projectMethod(projectId, method.id, "studio", clientId)}
             aria-current={mode === "studio" ? "page" : undefined}
           >
             网页创作助理
           </Link>
           <Link
-            to={projectMethod(projectId, method.id, "external")}
+            to={projectMethod(projectId, method.id, "external", clientId)}
             aria-current={mode === "external" ? "page" : undefined}
           >
             外部 Agent
@@ -381,7 +385,7 @@ function MethodForm({
           <div className="method-handoff">
             <Link
               className="method-text"
-              to={`${root}/settings?section=connections&method=${method.id}`}
+              to={`${root}/settings?section=connections&method=${method.id}${clientSuffix(clientId)}`}
             >
               <Cable size={16} />
               连接外部助手

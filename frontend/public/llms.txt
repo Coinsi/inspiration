@@ -4,4 +4,5 @@ Project-based filmmaking tools for agents. Public methods are available without 
 
 - [Creative methods for people](/for-agents)
 - [Machine-readable catalogue with versioned instructions, inputs, outputs and examples](/api/v1/creative-methods)
+- [Client-specific MCP setup and copyable creative briefs](/for-agents/connect)
 - [Connection guide and review workflow](/agent-connection.md)

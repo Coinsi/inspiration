@@ -8,6 +8,7 @@ const Login = lazy(() => import("@/pages/Login"));
 const GoogleAuthComplete = lazy(() => import("@/pages/GoogleAuthComplete"));
 const Projects = lazy(() => import("@/pages/Projects"));
 const Landing = lazy(() => import("@/pages/Landing"));
+const AgentConsent = lazy(() => import("@/pages/AgentConsent"));
 const ForAgents = lazy(() => import("@/pages/ForAgents"));
 const MethodWorkspace = lazy(() => import("@/pages/MethodWorkspace"));
 const Download = lazy(() => import("@/pages/Download"));
@@ -107,6 +108,7 @@ export default function App() {
             <Route path="blog/:postId" element={<BlogAdmin />} />
           </Route>
           <Route path="/projects" element={<Projects />} />
+          <Route path="/projects/:projectId/agent-consent" element={<AgentConsent />} />
           <Route path="/billing" element={<Billing />} />
           <Route path="/projects/:projectId" element={<AppShell />}>
             <Route index element={<Navigate to="workbench" replace />} />

@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { methodIntent, projectMethod, useCreativeMethods } from "@/lib/creativeMethods";
+import { clientSuffix, methodIntent, projectMethod, useCreativeMethods } from "@/lib/creativeMethods";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
@@ -56,7 +56,8 @@ export default function Projects() {
   const requested = searchParams.get("launch") || "workbench";
   const connecting = requested === "connections";
   const launchRoute = ["workbench", "canvas", "director", "scripts", "bible", "storyboard", "assets", "cuts"].includes(requested) ? requested : "workbench";
-  const projectUrl = (id: string) => intent ? projectMethod(id, intent.slug, intent.mode) : `/projects/${id}/${connecting ? "settings?section=connections" : launchRoute}`;
+  const client = searchParams.get("client");
+  const projectUrl = (id: string) => intent ? projectMethod(id, intent.slug, intent.mode, client) : `/projects/${id}/${connecting ? "settings?section=connections" + clientSuffix(client) : launchRoute}`;
   const { me } = useAuth();
   const { t: tr, lang } = useI18n();
   const toast = useToast();
