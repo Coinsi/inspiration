@@ -127,8 +127,7 @@
 .integrated-history.is-empty .conversation-messages { scrollbar-gutter: auto; }
 .integrated-history .conversation-heading { padding: 10px 22px; }
 @media (max-width: 767px) {
-  .workbench-chat-page.studio-page { display: flex; flex-direction: column; height: 100%; min-height: 0; container: chat-page / size; }
-  .workbench-creation-tabs { flex-shrink: 0; }
+  .workbench-page { container: chat-page / size; }
   .workbench-creation-tabs button { min-height: 44px; }
   .conversation-workspace.integrated-history { flex: 1; min-height: 0; height: auto; }
   .integrated-history .conversation-main { min-width: 0; }
@@ -139,14 +138,21 @@
   .integrated-history .conversation-tool { padding: 8px; min-height: 44px; }
   .integrated-history .conversation-send { width: 44px; height: 44px; }
   .integrated-history .conversation-compose textarea { font-size: 16px; }
-  .integrated-history .conversation-heading { padding: 8px 12px; flex-wrap: wrap; }
+  .integrated-history .conversation-heading { padding: 8px 12px; flex-wrap: nowrap; }
   .integrated-history :is(.conversation-work-trigger, .conversation-heading-title > button, .composer-model-trigger, .composer-control) { min-height: 44px; }
+  .conversation-tab-item .conversation-tab-title, .conversation-tab-item .conversation-tab-close { height: 44px; }
+  .conversation-tab-item { max-width: min(172px, 46vw); }
+  .conversation-tab-item .conversation-tab-close { width: 32px; }
   .integrated-history .conversation-starters { width: calc(100% - 24px); gap: 8px; }
   .conversation-still { height: clamp(52px, 16vw, 86px); }
   .conversation-still-caption { font-size: 12px; }
   .conversation-still-caption svg { width: 12px; }
 }
 @media (max-width: 600px) {
+  .conversation-tab-item[data-active="false"] .conversation-tab-close { display: none; }
+  .conversation-tab-item[data-active="false"] .conversation-tab-title { padding-inline-end: 10px; }
+  .conversation-work-trigger span, .conversation-work-trigger svg:last-child { display: none; }
+  .integrated-history .conversation-work-trigger { min-width: 40px; justify-content: center; }
   .integrated-history .conversation-starters {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

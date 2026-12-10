@@ -54,7 +54,23 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/projects/fixture/workbench`);
   const files = page.locator('.conversation-add-menu input[type=file]');
+  let finishUpload;
+  const uploadGate = new Promise(resolve => { finishUpload = resolve; });
+  await page.route('**/attachments/*/complete', async route => {
+    await uploadGate;
+    await route.fallback();
+  }, { times: 1 });
+  const completing = page.waitForRequest(request => request.url().endsWith('/complete'));
   await files.setInputFiles({ name: 'character.webp', mimeType: 'image/webp', buffer: png });
+  await completing;
+  await page.getByRole('button', { name: '新建对话页签' }).click();
+  const completed = page.waitForResponse(response => response.url().endsWith('/complete'));
+  finishUpload();
+  await completed;
+  assert.equal(await page.locator('.conversation-attachment-card').count(), 0);
+  const tabs = page.getByRole('tablist', { name: '已打开的对话' });
+  await tabs.getByRole('tab').first().click();
+  await page.getByRole('button', { name: '预览 character.webp', exact: true }).waitFor();
   const firstSend = page.waitForResponse(r => r.url().endsWith('/messages') && r.request().method() === 'POST');
   await page.getByRole('button', { name: '发送附件', exact: true }).click();
   await firstSend;

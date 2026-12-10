@@ -30,24 +30,30 @@ try {
     return { before: before.top, after: (await scroll(owner)).top };
   };
   const shell = page.locator(".app-main");
+  const chatBody = page.locator(".conversation-main");
   await visit("workbench");
   const draft = page.getByRole("textbox", { name: "对话消息", exact: true });
   await draft.waitFor();
   assert.ok((await scroll(draft)).range <= 1);
-  console.log("PASS empty composer scrolls the shell", await wheelOver(draft, shell));
+  console.log("PASS empty composer scrolls below the workbench tabs", await wheelOver(draft, chatBody));
+  assert.equal((await scroll(shell)).range, 0);
 
   await draft.fill(Array.from({ length: 90 }, (_, i) => "描写清晨的画面 " + i).join("\n"));
   await draft.evaluate(el => { el.scrollTop = 0; });
   await draft.hover();
-  const outerBefore = (await scroll(shell)).top;
+  const outerBefore = (await scroll(chatBody)).top;
   console.log("PASS long draft scrolls inside the editor", await wheelOver(draft, draft));
-  assert.equal((await scroll(shell)).top, outerBefore);
+  assert.equal((await scroll(chatBody)).top, outerBefore);
 
   await visit("workbench?conversation=chat-fixture");
   const history = page.getByRole("log", { name: "对话内容", exact: true });
   await page.locator("#conversation-message-message-2").waitFor();
   await history.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  console.log("PASS history at the bottom scrolls the shell", await wheelOver(history, shell));
+  console.log("PASS history at the bottom can reveal the composer", await wheelOver(history, chatBody));
+  const sendBox = await page.locator(".conversation-send").boundingBox();
+  const bodyBox = await chatBody.boundingBox();
+  assert.ok(sendBox.y + sendBox.height <= bodyBox.y + bodyBox.height + 1);
+  assert.equal((await scroll(shell)).range, 0);
 
   await visit("scripts/wheel-test");
   const paper = page.locator(".writing-paper-scroll");

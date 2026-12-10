@@ -160,12 +160,24 @@
 .conversation-compose-tools .composer-mode-select {
   flex-shrink: 0;
 }
-.workbench-chat-page.studio-page {
-  max-width: none;
+.workbench-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  row-gap: 12px;
   padding: 10px 20px 12px;
 }
-.workbench-chat-page > :not([hidden]) ~ :not([hidden]) {
-  margin-top: 12px;
+.workbench-page > [role="tabpanel"] > .conversation-workspace {
+  height: 100%;
+  min-height: 0;
+}
+.workbench-page .conversation-main {
+  overflow-y: auto;
+}
+/* On short screens, leave room to read and let the composer scroll into view. */
+.workbench-page .conversation-workspace:not(.is-empty) .conversation-messages {
+  min-height: min(6rem, 40%);
 }
 .workbench-creation-tabs {
   display: flex;
@@ -177,11 +189,11 @@
   border-radius: 99px;
   color: hsl(var(--muted));
   font-size: 13px;
+  font-weight: 600;
 }
 .workbench-creation-tabs button[aria-selected="true"] {
   background: hsl(var(--primary) / 0.1);
   color: hsl(var(--primary));
-  font-weight: 600;
 }
 .conversation-workspace {
   display: grid;
@@ -354,13 +366,42 @@
   min-width: 0;
   gap: 12px;
 }
-.conversation-heading h2 {
-  max-width: min(44vw, 560px);
+.conversation-heading-title { flex: 1; gap: 6px; }
+.conversation-header-tools, .conversation-sidebar-toggle { flex: none; }
+.conversation-tab-list {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.conversation-tab-list::-webkit-scrollbar { display: none; }
+.conversation-tab-item {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  max-width: clamp(132px, 20vw, 240px);
+  border-radius: 8px;
+  color: hsl(var(--muted));
+}
+.conversation-tab-item[data-active="true"] {
+  color: hsl(var(--fg));
+  background: hsl(var(--elevated));
+}
+.conversation-tab-item .conversation-tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  padding-inline: 10px 4px;
   font-size: 13px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.conversation-tab-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-tab-title:focus-visible, .conversation-tab-close:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; }
+.conversation-tab-item .conversation-tab-close { width: 26px; height: 28px; margin-inline-end: 2px; color: hsl(var(--muted)); }
+.conversation-heading-title .conversation-tab-add { flex: none; }
+@media (hover: hover) and (pointer: fine) {
+  .conversation-tab-item[data-active="false"]:not(:hover):not(:focus-within) .conversation-tab-close { opacity: 0; }
 }
 .conversation-archive-label {
   font-size: 11px;
@@ -865,7 +906,7 @@
   }
 }
 @media (max-width: 760px) {
-  .workbench-chat-page.studio-page {
+  .workbench-page {
     padding: 12px;
   }
   .conversation-workspace {
@@ -903,10 +944,6 @@
   .conversation-heading-title,
   .conversation-header-tools {
     gap: 5px;
-  }
-  .conversation-heading h2 {
-    max-width: min(44vw, 560px);
-    max-width: 110px;
   }
   .conversation-actions {
     gap: 0;

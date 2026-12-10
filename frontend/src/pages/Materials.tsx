@@ -112,12 +112,12 @@ function Collection({ projectId }: { projectId: string }) {
   const returnTo = params.get("return")?.startsWith(`${root}/`)
     ? params.get("return")!
     : `${root}/workbench`;
-  const fromConversation =
-    returnTo.split("?")[0] === `${root}/workbench` &&
-    new URLSearchParams(returnTo.split("?")[1]).has("conversation");
+  const returnParams = new URLSearchParams(returnTo.split("?")[1]);
+  const fromConversation = returnTo.split("?")[0] === `${root}/workbench` &&
+    (returnParams.has("conversation") || returnParams.has("draft"));
   const creativeLink = (key: string, value: string) => {
     const next = new URLSearchParams(
-      fromConversation ? returnTo.split("?")[1] : "",
+      fromConversation ? returnParams : "",
     );
     next.delete("message");
     next.delete("ordinal");

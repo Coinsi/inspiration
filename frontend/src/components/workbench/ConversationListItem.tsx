@@ -23,7 +23,7 @@ export function ConversationListItem({
   disabled: boolean;
   base: string;
   onSelect: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (title?: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -32,9 +32,9 @@ export function ConversationListItem({
   const save = useMutation({
     mutationFn: (data: { title?: string; archived?: boolean }) =>
       api.patch(`${base}/${conversation.id}`, data),
-    onSuccess: async () => {
+    onSuccess: async (_, change) => {
       setEditing(false);
-      await onSaved();
+      await onSaved(change.title);
     },
   });
   useEffect(() => {

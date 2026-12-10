@@ -82,11 +82,15 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
   const overview = view === "overview";
   const recent = useRecentCreativeLocation(projectId);
   const chooseView = (nextView: string) => {
+    if (nextView === view) return;
     const next = new URLSearchParams(params);
     next.set("view", nextView);
+    // A message link sets the initial position. Tab switches resume where the reader left off.
+    next.delete("message");
+    next.delete("ordinal");
     next.delete("reference");
     next.delete("reuse");
-    setParams(next);
+    setParams(next, { preventScrollReset: true });
   };
   const project = useQuery({
     queryKey: ["project", projectId],
@@ -262,9 +266,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
     : 0;
 
   return (
-    <div
-      className={`studio-page workbench-page ${view === "chat" ? "workbench-chat-page" : ""}`}
-    >
+    <div className="workbench-page">
       <div
         className="workbench-creation-tabs"
         role="tablist"
@@ -277,7 +279,10 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
         ].map(([id, label]) => (
           <button
             key={id}
+            type="button"
+            id={`workbench-tab-${id}`}
             role="tab"
+            aria-controls={`workbench-panel-${id}`}
             tabIndex={view === id ? 0 : -1}
             aria-selected={view === id}
             onClick={() => chooseView(id)}
@@ -286,9 +291,17 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
           </button>
         ))}
       </div>
-      {view === "chat" && <ConversationWorkspace projectId={projectId} />}
-      {view === "overview" && (
-        <>
+      <div id="workbench-panel-chat" role="tabpanel" aria-labelledby="workbench-tab-chat" hidden={overview}>
+        <ConversationWorkspace projectId={projectId} visible={!overview} />
+      </div>
+      <div
+        id="workbench-panel-overview"
+        role="tabpanel"
+        aria-labelledby="workbench-tab-overview"
+        hidden={!overview}
+        className="overflow-y-auto overscroll-contain"
+      >
+        {overview && <div className="mx-auto w-full max-w-[1440px] space-y-8 px-1 pb-4 md:px-3 md:pb-8">
           <header className="page-heading workbench-overview-heading items-center">
             <div className="min-w-0">
               <h2 className="text-xl font-semibold tracking-tight">
@@ -466,8 +479,8 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
               <WorkbenchActivity projectId={projectId} />
             </aside>
           </div>
-        </>
-      )}
+        </div>}
+      </div>
     </div>
   );
 }

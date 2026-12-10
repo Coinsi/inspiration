@@ -1,4 +1,7 @@
 import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
+import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { ConversationTabStrip } from "./ConversationTabStrip";
+import { addressTab, useConversationTabs, type ConversationTab, type ConversationTabsState } from "./useConversationTabs";
 import { beginnings } from "./conversationBeginnings";
 import { AssistantConversation } from "./AssistantConversation";
 import { useConversationStream } from "./useConversationStream";
@@ -29,6 +32,7 @@ import { SearchField } from "@/components/ui/search-field";
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -166,18 +170,49 @@ const statuses: Record<string, string> = {
   cancelled: "已停止",
 };
 
-export function ConversationWorkspace({ projectId }: { projectId: string }) {
+export function ConversationWorkspace({ projectId, visible = true }: { projectId: string; visible?: boolean }) {
+  const { me, loading } = useAuth();
+  if (loading) return null;
+  const scope = `conversation.${me?.user.id}.${projectId}`;
+  return <OpenConversations key={scope} projectId={projectId} scope={scope} visible={visible} />;
+}
+
+type TabActivity = "busy" | "error";
+
+function OpenConversations({ projectId, scope, visible }: { projectId: string; scope: string; visible: boolean }) {
+  const tabs = useConversationTabs(scope, visible);
+  const [working, setWorking] = useState<{ tab: ConversationTab; status: TabActivity }[]>([]);
+  const keepWorking = useCallback((tab: ConversationTab, status: TabActivity | null) => {
+    setWorking(previous => {
+      if ((previous.find(item => item.tab.id === tab.id)?.status ?? null) === status) return previous;
+      const others = previous.filter(item => item.tab.id !== tab.id);
+      return status ? [...others, { tab, status }] : others;
+    });
+  }, []);
+  const sessions = working.filter(item => !visible || item.tab.id !== tabs.current.id)
+    .map(item => tabs.open.find(tab => tab.id === item.tab.id) ?? item.tab);
+  if (visible) sessions.push(tabs.current);
+  const activity = new Map(working.map(item => [item.tab.id, item.status]));
+  return <>{sessions.map(tab => <ConversationSession key={tab.id} projectId={projectId} scope={scope}
+    tab={tab} tabs={tabs} visible={visible && tab.id === tabs.current.id} activity={activity} keepWorking={keepWorking} />)}</>;
+}
+
+function ConversationSession({ projectId, scope, tab, tabs, visible, activity, keepWorking }: {
+  projectId: string; scope: string; tab: ConversationTab; tabs: ConversationTabsState; visible: boolean;
+  activity: ReadonlyMap<string, TabActivity>;
+  keepWorking: (tab: ConversationTab, status: TabActivity | null) => void;
+}) {
   const { lang } = useI18n();
   const zh = lang === "zh";
   const navigationHost = useContext(ConversationNavigationHost);
-  const { me } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const root = `/projects/${projectId}`;
   const base = `${root}/conversations`;
   const [params, setParams] = useSearchParams();
-  const selected = params.get("conversation") || "";
+  const selected = tab.draft ? "" : tab.id;
+  const isOpen = visible || tabs.open.some(item => item.id === tab.id);
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
@@ -185,7 +220,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [older, setOlder] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
-  const scopeKey = `conversation.${me?.user.id}.${projectId}.${selected || "new"}`;
+  const scopeKey = `${scope}.${tab.draft && tab.legacy ? "new" : tab.id}`;
   const [draft, setDraft] = usePersistentState(`${scopeKey}.draft`, "");
   const [cutSelection, setCutSelection] = usePersistentState<CutSelection | null>(`${scopeKey}.cut`, null);
   const [mode, setMode] = usePersistentState<CreationMode>(
@@ -224,12 +259,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     fingerprint: string;
     key: string;
   } | null>(`${scopeKey}.pending`, null);
-  const [newId, setNewId] = usePersistentState(
-    `conversation.${me?.user.id}.${projectId}.newId`,
-    crypto.randomUUID(),
-  );
-  const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (visible && tabs.focusRequest.current === "composer") {
+      tabs.focusRequest.current = null;
+      input.current?.focus({ preventScroll: true });
+    }
+  }, [tab.id, visible, tabs.focusRequest]);
   const moreButton = useRef<HTMLButtonElement>(null);
   const extraControls = useRef<HTMLDivElement>(null);
   const expandComposerButton = useRef<HTMLButtonElement>(null);
@@ -273,8 +309,29 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const restoringScroll = useRef(false);
   const restoredPosition = useRef<string | null>(null);
   const skipInitialAutoScroll = useRef(false);
+  const saveReadingPosition = useCallback((list: HTMLDivElement | null) => {
+    if (!list?.clientHeight || !selected || restoredPosition.current !== selected) return;
+    const key = scopeKey + ".position";
+    try {
+      const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+      if (nearEnd && followLatest.current) {
+        sessionStorage.removeItem(key);
+        return;
+      }
+      const top = list.getBoundingClientRect().top;
+      const anchor = Array.from(list.querySelectorAll<HTMLElement>("article[data-ordinal]"))
+        .find(item => item.getBoundingClientRect().bottom > top + 12);
+      if (anchor) sessionStorage.setItem(key, JSON.stringify({
+        id: anchor.dataset.message, ordinal: Number(anchor.dataset.ordinal), offset: anchor.getBoundingClientRect().top - top,
+      }));
+    } catch { /* Reading position is optional. */ }
+  }, [scopeKey, selected]);
+  useLayoutEffect(() => {
+    const list = messageList.current;
+    if (visible && list) return () => saveReadingPosition(list);
+  }, [visible, saveReadingPosition]);
   const returnPosition = useMemo(() => {
-    if (params.get("message"))
+    if (visible && params.get("message"))
       return {
         id: params.get("message")!,
         ordinal: Number(params.get("ordinal")),
@@ -287,9 +344,9 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     } catch {
       return null;
     }
-  }, [selected, location.key, scopeKey]);
+  }, [selected, location.key, scopeKey, visible]);
   const returnLink = (message?: Message) => {
-    const next = new URLSearchParams(params);
+    const next = addressTab(new URLSearchParams(params), tab);
     if (message) {
       next.set("message", message.id);
       next.set("ordinal", String(message.ordinal));
@@ -307,6 +364,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const [submission, setSubmission] = useState<{ content: string; mode: CreationMode; attachments: ConversationAttachment[]; references: ComposerReference[] } | null>(null);
   const list = useQuery({
     queryKey: ["conversations", projectId, archived, query, offset],
+    enabled: visible,
     queryFn: () =>
       api.get<Conversation[]>(
         `${base}?archived=${archived}&offset=${offset}&q=${encodeURIComponent(query)}`,
@@ -315,17 +373,18 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const recent = useQuery({
     queryKey: ["conversations", projectId, false, "", 0],
     queryFn: () => api.get<Conversation[]>(`${base}?archived=false&offset=0&q=`),
+    enabled: visible,
   });
   const detail = useQuery({
     queryKey: ["conversation", projectId, selected],
     queryFn: () => api.get<Detail>(`${base}/${selected}`),
-    enabled: !!selected,
+    enabled: isOpen && !!selected,
     refetchInterval: (q) =>
-      q.state.data?.messages.some((m) => active.has(m.status)) ? 2000 : false,
+      isOpen && q.state.data?.messages.some((m) => active.has(m.status)) ? (visible ? 2000 : 5000) : false,
   });
   const stream = useConversationStream(
     projectId,
-    detail.data?.messages.some((m) => active.has(m.status)) ? selected : null,
+    visible && detail.data?.messages.some((m) => active.has(m.status)) ? selected : null,
   );
   const providers = useQuery({
     queryKey: ["providers", projectId],
@@ -371,7 +430,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       return { ...page, messages: rows };
     },
     enabled:
-      !!selected &&
+      visible && !!selected &&
       detail.isSuccess &&
       !!returnPosition &&
       Number.isInteger(returnPosition.ordinal) &&
@@ -387,7 +446,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
   const latestAssistant = [...messages].reverse().find(m => m.role === "assistant");
   const ongoing = !!latestAssistant?.context.production && ["queued", "running"].includes(latestAssistant.context.production.status);
   const awaitingReply = latestAssistant?.status === "needs_review";
-  const scrollToLatest = () => { followLatest.current = true; setAtBottom(true); bottom.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" }); setCompletionNotice(""); };
+  const scrollToLatest = () => {
+    followLatest.current = true;
+    setAtBottom(true);
+    const list = messageList.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    setCompletionNotice("");
+  };
   useEffect(() => {
     if (!detail.isSuccess || !selected) return;
     const storageKey = `${scopeKey}.awaiting-results`;
@@ -429,16 +494,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     };
   }, [moreOpen]);
   const blocked = !!latest && active.has(latest.status) && latest.execution_kind !== "production";
-  const select = (id: string) => {
-    const next = new URLSearchParams(params);
-    if (id) next.set("conversation", id);
-    else next.delete("conversation");
-    next.set("view", "chat");
-    next.delete("message");
-    next.delete("ordinal");
-    next.delete("attachment");
-    setParams(next);
+  const select = (conversation: ConversationTab) => {
     setSidebarOpen(false);
+    if (conversation.id !== tab.id) {
+      saveReadingPosition(messageList.current);
+      tabs.focusRequest.current = "tab";
+    }
+    tabs.activate(conversation);
   };
   useLayoutEffect(() => {
     setOlder([]);
@@ -446,7 +508,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     restoredPosition.current = null;
     followLatest.current = !returnPosition;
     setAtBottom(!returnPosition);
-  }, [selected]);
+  }, [selected, visible]);
   useLayoutEffect(() => {
     const list = messageList.current;
     if (!list || !detail.isSuccess || restoredPosition.current === selected)
@@ -482,6 +544,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       restoringScroll.current = false;
     };
   }, [
+    visible,
     selected,
     detail.isSuccess,
     messages.length,
@@ -493,8 +556,9 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       skipInitialAutoScroll.current = false;
       return;
     }
-    if (followLatest.current && restoredPosition.current === selected)
-      bottom.current?.scrollIntoView({ block: "nearest" });
+    const list = messageList.current;
+    if (list && followLatest.current && restoredPosition.current === selected)
+      list.scrollTop = list.scrollHeight;
   }, [selected, latest?.id, latest?.content, latest?.status, latest?.context.outputs?.length, submission, atBottom]);
   useLayoutEffect(() => {
     const list = messageList.current, content = messageContent.current;
@@ -508,7 +572,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     observer.observe(content);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [selected, detail.isSuccess]);
+  }, [selected, detail.isSuccess, visible]);
   const refresh = async (id = selected) => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["conversation", projectId, id] }),
@@ -520,16 +584,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     setArchived(false);
     setQuery("");
     setOffset(0);
-    // Reuse the current empty conversation or the one persistent local draft.
-    if (
-      !selected ||
-      (detail.data && !detail.data.archived && !detail.data.messages.length)
-    ) {
-      setSidebarOpen(false);
-      focusComposer();
-      return;
-    }
-    select("");
+    tabs.create();
   };
   const update = useMutation({
     mutationFn: (data: {
@@ -576,7 +631,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       let id = selected;
       if (!id) {
         const c = await api.post<Conversation>(base, {
-          id: newId,
+          id: tab.id,
           work_id: workId || null,
         });
         id = c.id;
@@ -592,7 +647,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     onSuccess: async ({ id, data }) => {
       setSubmission(null);
       if (!selected) {
-        const prefix = `conversation.${me?.user.id}.${projectId}.${id}`;
+        const prefix = `${scope}.${id}`;
         for (const [key, value] of Object.entries({
           provider,
           mode: "text",
@@ -625,14 +680,16 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       media.setRefs([]);
       void qc.invalidateQueries({ queryKey: ["saved-conversation-attachments", projectId] });
       setPending(null);
-      setNewId(crypto.randomUUID());
+      if (tab.legacy) {
+        try { localStorage.removeItem(scope + ".newId"); } catch { /* Storage is optional. */ }
+      }
       qc.setQueryData(["conversation", projectId, id], data);
       followLatest.current = true;
       setAtBottom(true);
       setArchived(false);
       setQuery("");
       setOffset(0);
-      select(id);
+      if (tab.draft) tabs.submitted(id, data.title);
       await refresh(id);
     },
   });
@@ -747,12 +804,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     setWorkOpen(false);
   }, [selected]);
   useEffect(() => {
+    if (!visible) return;
     const cut = location.state?.cutSelection;
     if (cut && cut.projectId === projectId && typeof cut.timelineId === "string") {
       setCutSelection(cut);
       if (!selected) setDraftWork(cut.workId || "");
       setMode("text");
-      navigate(location.pathname + location.search, { replace: true, state: null });
+      navigate(location.pathname + "?" + addressTab(new URLSearchParams(params), tab), { replace: true, state: null, preventScrollReset: true });
       focusComposer();
       return;
     }
@@ -760,11 +818,12 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     if (typeof incoming !== "string" || !incoming.trim()) return;
     setDraft(incoming);
     focusComposer();
-    navigate(location.pathname + location.search, {
+    navigate(location.pathname + "?" + addressTab(new URLSearchParams(params), tab), {
       replace: true,
       state: null,
+      preventScrollReset: true,
     });
-  }, [location.state]);
+  }, [location.state, visible]);
   const error =
     send.error ||
     retryTurn.error ||
@@ -773,6 +832,23 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     control.error ||
     loadOlder.error;
   const busy = send.isPending || retryTurn.isPending || editRetry.isPending;
+  const unfinished = busy || update.isPending || control.isPending || loadOlder.isPending ||
+    (isOpen && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
+    attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state));
+  const status = unfinished ? "busy" : isOpen && error ? "error" : null;
+  useLayoutEffect(() => { keepWorking(tab, status); }, [keepWorking, tab, status]);
+  const title = tab.draft ? draft.trim().replace(/\s+/g, " ").slice(0, 48) : detail.data?.title;
+  const hasDraft = Boolean(draft.trim() || draftWork || cutSelection || pending || targets.length || skills.length || attachments.items.length || media.refs.length);
+  useEffect(() => {
+    if (!tab.draft) return;
+    const key = scope + ".unsent." + tab.id;
+    try {
+      if (hasDraft) localStorage.setItem(key, tab.legacy ? "legacy" : "draft");
+      else localStorage.removeItem(key);
+    } catch { /* The open draft is also available in memory. */ }
+  }, [hasDraft, scope, tab.id, tab.legacy, tab.draft]);
+  const describe = tabs.describe;
+  useEffect(() => { if (title !== undefined) describe(tab.id, title, tab.draft); }, [describe, tab.id, tab.draft, title]);
   const attachmentProblem = mode === "text" ? "" : referenceProblem(media.capabilities, [...media.refs, ...attachments.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })));
   // Match the API's Unicode character count for the trimmed text we submit.
   const draftLimit = mode === "text" ? 8000 : 6000;
@@ -791,7 +867,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     !providers.isFetching &&
     !providers.error &&
     (mode === "text" ? !!selectedProvider : media.ready);
-  const incomingAttachment = params.get("attachment");
+  const incomingAttachment = visible ? params.get("attachment") : null;
   useEffect(() => {
     if (!incomingAttachment) return;
     let alive = true;
@@ -799,11 +875,11 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       if (!alive) return;
       if (item.status !== "ready") { attachments.setError("该附件尚未准备好，请稍后重试。"); return; }
       attachments.addSaved(item, media.refs.length);
-      const next = new URLSearchParams(params); next.delete("attachment"); next.set("view", "chat"); setParams(next, { replace: true });
+      const next = addressTab(new URLSearchParams(params), tab); next.delete("attachment"); next.set("view", "chat"); setParams(next, { replace: true, preventScrollReset: true });
     }).catch(error => { if (alive) attachments.setError(error.message); });
     return () => { alive = false; };
   }, [incomingAttachment, projectId, scopeKey]);
-  const importId = params.get("reference") || params.get("reuse");
+  const importId = visible ? params.get("reference") || params.get("reuse") : null;
   const imported = useQuery({
     queryKey: ["generated-material", projectId, importId],
     queryFn: () =>
@@ -837,11 +913,11 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
       setDraft(item.prompt);
       setMode(item.output_type);
     }
-    const next = new URLSearchParams(params);
+    const next = addressTab(new URLSearchParams(params), tab);
     next.delete("reference");
     next.delete("reuse");
     next.set("view", "chat");
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, preventScrollReset: true });
     focusComposer();
   }, [importId, imported.data]);
   function rememberComposer(notice: string) {
@@ -901,6 +977,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     + (mode === "text" ? targets.length + (cutSelection ? 1 : 0) : 0);
   const composerSummary = draft.trim().replace(/\s+/g, " ") || (zh ? "继续编写消息或提示词" : "Continue writing your message or prompt");
 
+  if (!visible) return null;
   return (
     <AssistantConversation
       key={scopeKey}
@@ -919,13 +996,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
     >
       {navigationHost && createPortal(
         <div className="shell-conversation-list">
-          <button onClick={openDraft} disabled={busy || (!!selected && !detail.isSuccess)} aria-current={!selected ? "page" : undefined}>
+          <button onClick={openDraft}>
             <Plus size={15} />新建对话
           </button>
           {recent.isPending && <p role="status">正在读取对话…</p>}
           {recent.isError && <button onClick={() => recent.refetch()}>对话加载失败，重试</button>}
           {recent.data?.slice(0, 3).map(c => (
-            <button key={c.id} title={c.title} aria-current={selected === c.id ? "page" : undefined} disabled={busy} onClick={() => select(c.id)}>
+            <button key={c.id} title={c.title} aria-current={selected === c.id ? "page" : undefined} onClick={() => select({ id: c.id, title: c.title, draft: false })}>
               <span>{c.title}</span>
             </button>
           ))}
@@ -941,11 +1018,16 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
         <Button
           variant="outline"
           onClick={openDraft}
-          disabled={busy || (!!selected && !detail.isSuccess)}
         >
           <Plus size={16} />
           新的对话
         </Button>
+        {tabs.closedDrafts.length > 0 && !archived && <section aria-label={zh ? "未发送的草稿" : "Unsent drafts"}>
+          <p className="mb-1 text-xs text-muted-foreground">{zh ? "未发送的草稿" : "Unsent drafts"}</p>
+          {tabs.closedDrafts.filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase())).map(item =>
+            <Button key={item.id} type="button" variant="ghost" size="sm" className="max-w-full justify-start"
+              onClick={() => select(item)}><span className="truncate">{item.title || (zh ? "新对话" : "New chat")}</span></Button>)}
+        </section>}
         <SearchField
           label="搜索对话"
           placeholder="搜索对话"
@@ -984,10 +1066,11 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
               key={c.id}
               conversation={c}
               selected={selected === c.id}
-              disabled={busy}
+              disabled={busy && selected === c.id}
               base={base}
-              onSelect={() => select(c.id)}
-              onSaved={async () => {
+              onSelect={() => select({ id: c.id, draft: false, title: c.title })}
+              onSaved={async title => {
+                if (title) describe(c.id, title, false);
                 await refresh(c.id);
               }}
             />
@@ -1021,6 +1104,10 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
         </Link>
       </div>
       </Modal>
+      <TabsPrimitive.Root asChild value={tab.id} onValueChange={id => {
+        const next = tabs.open.find(item => item.id === id);
+        if (next) select(next);
+      }}>
       <div className="conversation-main">
         <header className="conversation-heading">
           <div className="conversation-heading-title">
@@ -1033,14 +1120,13 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             >
               <PanelLeft size={18} />
             </button>
-            <h2>{detail.data?.title || (zh ? "新的对话" : "New conversation")}</h2>
-            {detail.data?.archived && (
-              <span className="conversation-archive-label">已归档</span>
-            )}
+            <ConversationTabStrip tabs={tabs} activity={activity} zh={zh} />
           </div>
           <div className="conversation-header-tools">
+            {detail.data?.archived && <span className="conversation-archive-label">{zh ? "已归档" : "Archived"}</span>}
             <button
               className="conversation-work-trigger"
+              aria-label={workName || (zh ? "关联作品" : "Link work")}
               onClick={() => setWorkOpen(true)}
               disabled={
                 busy ||
@@ -1089,27 +1175,10 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             if (!restoringScroll.current) followLatest.current = nearBottom;
             setAtBottom(nearBottom);
-            if (restoredPosition.current === selected) {
-              const top = el.getBoundingClientRect().top;
-              const visible = [
-                ...el.querySelectorAll<HTMLElement>("article[data-ordinal]"),
-              ].find((item) => item.getBoundingClientRect().bottom > top + 12);
-              if (visible)
-                try {
-                  sessionStorage.setItem(
-                    `${scopeKey}.position`,
-                    JSON.stringify({
-                      id: visible.dataset.message,
-                      ordinal: Number(visible.dataset.ordinal),
-                      offset: visible.getBoundingClientRect().top - top,
-                    }),
-                  );
-                } catch {
-                  /* Browsing still works without session storage. */
-                }
-            }
+            saveReadingPosition(el);
           }}
         >
+          <TabsPrimitive.Content asChild value={tab.id} tabIndex={-1}>
           <div ref={messageContent} className="conversation-reading-column" onClickCapture={event => {
             const trigger = (event.target as Element).closest("summary, button[aria-expanded]");
             if (!trigger || !event.currentTarget.contains(trigger)) return;
@@ -1280,8 +1349,8 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
             </article>
             <div className="conversation-submitting" role="status"><Loader2 size={15} className="conversation-spinner" />正在发送{submission.mode === "text" ? "" : submission.mode === "image" ? "图片创作要求" : "视频创作要求"}…</div>
           </>}
-          <div ref={bottom} />
           </div>
+          </TabsPrimitive.Content>
         </div>
         {(completionNotice || !atBottom) && messages.length > 0 && <button type="button" className="conversation-jump" onClick={scrollToLatest}><ArrowDown size={14} />{completionNotice || "回到最新消息"}</button>}
         {(detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">正在重新连接进度，已有内容会保留。<button type="button" onClick={() => void refresh()}>重新连接</button></p>}
@@ -1583,6 +1652,7 @@ export function ConversationWorkspace({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
+      </TabsPrimitive.Root>
       <ConversationAttachmentPicker mode={mode} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />
       {contextOpen && (
         <ConversationObjectDialog

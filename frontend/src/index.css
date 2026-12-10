@@ -157,9 +157,6 @@
   .glass {
     background: hsl(var(--card));
   }
-  .workbench-page {
-    @apply space-y-8;
-  }
   .workbench-focus {
     @apply grid overflow-hidden rounded-2xl border bg-card md:grid-cols-[minmax(0,1fr)_34%];
     background-image: radial-gradient(
