@@ -29,6 +29,7 @@ import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import type { Skill, SkillCard } from "@/lib/skills";
+import { projectMethod } from "@/lib/creativeMethods";
 import { categories } from "@/lib/skills";
 import {
   SkillReader,
@@ -187,7 +188,7 @@ function SkillWorkspace({
   });
   const templates = useQuery({
     queryKey: ["skill-templates", projectId],
-    queryFn: () => api.get<Skill[]>(`${base}/skills/templates`),
+    queryFn: () => api.get<Skill[]>(`${base}/skills/templates?include_methods=true`),
   });
   const tools = useQuery({
     queryKey: ["agent-tools", projectId],
@@ -555,7 +556,11 @@ function SkillWorkspace({
                       data-skill-id={s.id}
                       key={s.id ?? s.name}
                     >
-                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={`预览技能 ${s.name}`}><EffectCover src={s.cover_image} name={s.name} /></button>
+                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={`预览技能 ${s.name}`}>
+                        {s.method_example ? <span className="knowledge-method-output">
+                          <small>案例交付 · {s.method_example.title}</small><strong>{s.method_example.output}</strong>
+                        </span> : <EffectCover src={s.cover_image} name={s.name} />}
+                      </button>
                       <div className="knowledge-card-top">
                         <span className={`knowledge-tile tone-${g.key}`}>
                           <Icon size={23} />
@@ -600,7 +605,8 @@ function SkillWorkspace({
                                   : "项目方法"}
                           <i /> {s.file_count} 个文件
                         </span>
-                        {!s.id ? (
+                        {!s.id ? <>
+                          {s.method_id && <Link className="knowledge-reader-action" to={projectMethod(projectId, s.method_id)}>在项目中使用 <ArrowUpRight size={13} /></Link>}
                           <button
                             disabled={busy || !canEdit}
                             onClick={() =>
@@ -615,10 +621,10 @@ function SkillWorkspace({
                               })
                             }
                           >
-                            使用模板
+                            从模板创建技能
                             <ArrowUpRight size={13} />
                           </button>
-                        ) : s.project_id === projectId ? (
+                        </> : s.project_id === projectId ? (
                           <button
                             aria-label={`编辑技能 ${s.name}`}
                             disabled={busy || !canEdit}
@@ -1207,6 +1213,7 @@ function SkillWorkspace({
         actions={
           reading && !draft ? (
             <>
+              {reading.method_id && <Link className="knowledge-reader-action" to={projectMethod(projectId, reading.method_id)}>在项目中使用 <ArrowUpRight size={14} /></Link>}
               {reading.id && (
                 <button
                   className={`knowledge-reader-action ${reading.favorite ? "is-liked" : ""}`}
@@ -1229,12 +1236,12 @@ function SkillWorkspace({
                   size="sm"
                   disabled={busy}
                   onClick={() => {
-                    const { project_id: _, favorite: __, ...doc } = reading;
+                    const { project_id: _, favorite: __, method_id: _method, method_example: _example, ...doc } = reading;
                     void choose(doc);
                   }}
                 >
                   <Pencil size={14} />
-                  {reading.id ? "编辑技能" : "使用模板"}
+                  {reading.id ? "编辑技能" : "从模板创建技能"}
                 </Button>
               ) : (
                 canEdit && (

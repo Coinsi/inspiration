@@ -14,7 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { methodIntent, projectMethod, useCreativeMethods } from "@/lib/creativeMethods";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
 import { api, blobUrl, type Project } from "@/lib/api";
@@ -48,8 +49,14 @@ function ProjectCover({ project, label }: { project: Project; label: string }) {
 export default function Projects() {
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const intent = methodIntent(searchParams);
+  const methods = useCreativeMethods(!!intent);
+  const methodName = intent ? methods.data?.find(m => m.id === intent.slug)?.name : undefined;
   const requested = searchParams.get("launch") || "workbench";
+  const connecting = requested === "connections";
   const launchRoute = ["workbench", "canvas", "director", "scripts", "bible", "storyboard", "assets", "cuts"].includes(requested) ? requested : "workbench";
+  const projectUrl = (id: string) => intent ? projectMethod(id, intent.slug, intent.mode) : `/projects/${id}/${connecting ? "settings?section=connections" : launchRoute}`;
   const { me } = useAuth();
   const { t: tr, lang } = useI18n();
   const toast = useToast();
@@ -210,7 +217,7 @@ export default function Projects() {
             .map((p) => (
               <Link
                 key={p.id}
-                to={`/projects/${p.id}/${launchRoute}`}
+                to={projectUrl(p.id)}
                 className="home-recent"
                 onClick={() => setNavOpen(false)}
               >
@@ -247,7 +254,11 @@ export default function Projects() {
         </header>
 
         <main className="home-content">
-          <StudioScenes />
+          {intent || connecting ? <header className="space-y-2">
+            <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}` : "/for-agents#connect"}>← 返回创作方法</Link>
+            <h1 className="text-2xl font-medium">{connecting ? "选择要连接外部助手的项目" : `选择项目，继续${methodName ? `「${methodName}」` : "创作任务"}`}</h1>
+            <p className="text-sm text-muted-foreground">{connecting || intent?.mode === "external" ? "外部助手只连接你选择的项目。" : "在下一步选择要处理的材料。"}也可以新建项目。</p>
+          </header> : <StudioScenes />}
           <section id="project-list" className="space-y-6 scroll-mt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="flex items-baseline gap-2 text-xl font-semibold tracking-tight">
@@ -260,7 +271,7 @@ export default function Projects() {
             </div>
 
             {open && (
-              <ProjectDialog onClose={() => setOpen(false)} onSaved={saved} />
+              <ProjectDialog onClose={() => setOpen(false)} onSaved={p => { saved(); if (intent || connecting) navigate(projectUrl(p.id)); }} />
             )}
             {trashOpen && (
               <ProjectTrashDialog
@@ -333,7 +344,7 @@ export default function Projects() {
                       <ProjectCover key={p.cover_blob_hash || "jacket"} project={p} label={`${p.name} · ${zh ? "项目封面" : "Project cover"}`} />
                       <div className="flex flex-1 flex-col gap-2 p-5">
                         <h2 className="line-clamp-2 break-words text-lg font-semibold [font-family:var(--font-editorial)]">
-                          <Link className="project-card-link" title={p.name} to={`/projects/${p.id}/${launchRoute}`}>{p.name}</Link>
+                          <Link className="project-card-link" title={p.name} to={projectUrl(p.id)}>{p.name}</Link>
                         </h2>
                         {p.description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{p.description}</p>}
                         <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">

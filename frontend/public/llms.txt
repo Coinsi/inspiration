@@ -1,0 +1,7 @@
+# Inspiration
+
+Project-based filmmaking tools for agents. Public methods are available without an account. Project data requires a connection issued by a project member.
+
+- [Creative methods for people](/for-agents)
+- [Machine-readable catalogue with versioned instructions, inputs, outputs and examples](/api/v1/creative-methods)
+- [Connection guide and review workflow](/agent-connection.md)

@@ -30,6 +30,7 @@ from app.modules.harness.transcription_tools import register_tools as register_t
 from app.modules.harness.recovery_tools import register_tools as register_recovery_tools
 from app.modules.harness.model_tools import register_tools as register_model_tools
 from app.modules.conversation.router import router as conversation_router
+from app.modules.agent import connections, creative_methods
 from app.modules.attachments.router import router as attachments_router
 from app.modules.canvas.router import router as canvas_router
 from app.modules.asset.router import router as asset_router
@@ -147,7 +148,10 @@ async def lifespan(app):
 
         billing_stop = start_billing()
     try:
-        yield
+        mcp = creative_methods.create_server()
+        app.state.creative_mcp = mcp.session_manager
+        async with mcp.session_manager.run():
+            yield
     finally:
         if shot_batch_stop:
             await to_thread(shot_batch_stop)
@@ -213,6 +217,8 @@ app.include_router(director_router, prefix="/api/v1")
 app.include_router(evidence_router, prefix="/api/v1")
 app.include_router(transcription_router, prefix="/api/v1")
 app.include_router(agent_router, prefix="/api/v1")
+app.include_router(creative_methods.router, prefix="/api/v1")
+app.include_router(connections.router, prefix="/api/v1")
 app.include_router(production_router, prefix="/api/v1")
 app.include_router(conversation_router, prefix="/api/v1")
 app.include_router(attachments_router, prefix="/api/v1")

@@ -1,3 +1,4 @@
+import ExternalConnection from "@/components/ExternalConnection";
 import CreativePreferences from "@/components/CreativePreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -174,7 +175,8 @@ function SettingsContent({ projectId }: { projectId: string }) {
           )}
           {(visited.includes("connections") || active === "connections") && (
             <section hidden={active !== "connections"}>
-              <ConnectionPane projectId={projectId} />
+              {active === "connections" && <ExternalConnection key={projectId} projectId={projectId} />}
+              <details className="settings-config"><summary>使用本地 stdio 连接</summary><ConnectionPane projectId={projectId} /></details>
             </section>
           )}
         </div>
@@ -427,7 +429,7 @@ function ConnectionPane({ projectId }: { projectId: string }) {
     <div className="settings-pane">
       <div className="settings-pane-heading">
         <span>当前项目 · 桌面助手</span>
-        <h2>外部 AI 连接</h2>
+        <h3>本地 stdio 连接</h3>
         <p>让支持 MCP 的外部助手读取项目，并提交可审阅的创作修改。</p>
       </div>
       <div className="settings-connection-card">

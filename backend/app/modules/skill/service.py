@@ -4,42 +4,9 @@ from app.core import audit
 from app.core.errors import Conflict, NotFound
 from app.models.identity import Project
 from app.models.skill import CreativeSkill, CreativeSkillVersion, SourceImport
+from app.modules.skill.methods import METHODS, template
 
-TEMPLATES = [
-    {
-        "name": "镜头连续性检查",
-        "description": "逐个核对镜头的时间、光线、人物动作与场景连贯性，提出小幅修订。",
-        "instructions": (
-            "先读取授权范围内的每个镜头。列出时间、天气、光线、人物动作和出入画方向中有证据的冲突，不猜测未提供的画面。只对"
-            "明确冲突提出最小编辑操作，保持原剧情和用户已有风格。等待审阅；批准后重新读取确认实际状态，拒绝后遵循备注。最后"
-            "说明已修复项与仍需人工判断的部分。"
-        ),
-        "required_tools": ["object.read", "object.propose_edit"],
-        "source": "Inspiration 内置模板 / 1",
-    },
-    {
-        "name": "素材证据检索",
-        "description": "把创作描述转换成检索问题，返回带版本与时间范围的画面证据。",
-        "instructions": (
-            "根据用户目标拆分至多三条简洁检索描述，调用library.search。始终区分语义相似结果、人工画面标注与台"
-            "词标注。不要根据台词宣称画面存在某物，不保证返回所有相关片段。每个建议附素材名称、固定版本编号与毫秒范围，并说"
-            "明相似度和是否经过人工核实。找不到时说明覆盖范围和检索限制，不编造素材。"
-        ),
-        "required_tools": ["library.search"],
-        "source": "Inspiration 内置模板 / 1",
-    },
-    {
-        "name": "角色设定精修",
-        "description": "保留角色身份与故事约束，整理可用于生成的视觉描述。",
-        "instructions": (
-            "先读取授权角色当前名称和简介，再围绕用户提出的风格整理年龄感、服装、发型、配色和识别点。已有明确设定优先，缺少"
-            "事实时标为创作建议。提出最小字段修改供审阅；不要自动启动生成或改动其他角色。批准后核实结果，输出可复用的视觉要"
-            "点。"
-        ),
-        "required_tools": ["object.read", "object.propose_edit"],
-        "source": "Inspiration 内置模板 / 1",
-    },
-]
+TEMPLATES = [template(method) for method in METHODS.values()]
 
 
 def get(db, project_id, skill_id, lock=False):

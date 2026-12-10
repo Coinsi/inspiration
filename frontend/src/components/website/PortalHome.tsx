@@ -44,7 +44,7 @@ function safeHref(value: string) {
 function BannerLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
   const url = new URL(href, window.location.origin);
   // Editors can also link to media, downloads, or server endpoints on this origin.
-  const publicPage = /^\/(?:blog(?:\/[^/.]+)?|projects|login|register|billing|download)?\/?$/.test(url.pathname);
+  const publicPage = /^\/(?:blog(?:\/[^/.]+)?|for-agents(?:\/[a-z0-9-]+)?|projects|login|register|billing|download)?\/?$/.test(url.pathname);
   if (url.origin === window.location.origin && publicPage) {
     return <Link to={url.pathname + url.search + url.hash} className={className}>{children}</Link>;
   }
@@ -131,7 +131,8 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
             {c.announcement && <p className="portal-announcement">{c.announcement}</p>}
             <h1>{c.title}</h1>
             <p className="portal-hero-subtitle">{c.subtitle}</p>
-            <Link className="portal-launch-main" to={destination("canvas")}>新建画布 <ArrowRight size={17} /></Link>
+            <div className="portal-hero-actions"><Link className="portal-launch-main" to={destination("canvas")}>新建画布 <ArrowRight size={17} /></Link>
+              <Link className="portal-agent-link" to="/for-agents">让 Agent 帮我创作 <ArrowRight size={16} /></Link></div>
           </div>
           {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? "播放背景视频" : "暂停背景视频"} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
         </div>

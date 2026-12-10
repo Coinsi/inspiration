@@ -92,18 +92,48 @@ def create(db, ctx, data):
         )
     )
     if prior:
+        prior_method = next((s for s in prior.skill_snapshot or [] if s.get("method_id")), None)
+        if data.method or prior_method:
+            if not (
+                data.method
+                and prior_method
+                and prior_method["method_id"] == data.method.id
+                and prior_method["revision"] == data.method.revision
+                and prior.goal == data.goal
+                and prior.engine == data.engine
+                and prior.model_provider == data.model_provider
+                and prior.max_turns == data.max_turns
+                and prior.scope == [t.model_dump(mode="json") for t in data.scope]
+            ):
+                raise Conflict("此请求编号已用于其他创作任务")
         return out(prior)
     if data.model_provider:
         from app.modules.generation.channels import selected_llm
 
-        selected_llm(db, ctx.project.id, data.model_provider, user_id=ctx.user.id, for_request=False)
+        selected_llm(
+            db, ctx.project.id, data.model_provider, user_id=ctx.user.id, for_request=False
+        )
     for target in data.scope:
         adapter = get_adapter(target.target_type)
-        adapter.read(db, ctx.project.id, target.target_id)
+        obj, _ = adapter.read(db, ctx.project.id, target.target_id)
+        if (
+            data.method
+            and data.method.id == "character-brief"
+            and getattr(obj, "type", None) != "character"
+        ):
+            from app.core.errors import CapabilityUnsupported
+
+            raise CapabilityUnsupported("角色设定精修需要选择角色资产")
         require(ctx.role, adapter.edit_action)
     from app.modules.skill.service import snapshots
 
-    if data.skill_versions:
+    if data.method:
+        from app.modules.skill.methods import run_snapshot
+
+        if data.skills or data.skill_versions:
+            raise Conflict("内置方法任务只使用指定的方法版本")
+        selected_skills = [run_snapshot(data.method, data.scope)]
+    elif data.skill_versions:
         from app.modules.skill.service import selected_versions
 
         if {s.id for s in data.skill_versions} != set(data.skills):
