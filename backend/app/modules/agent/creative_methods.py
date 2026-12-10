@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
+from pydantic import Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -22,6 +23,7 @@ router = APIRouter(tags=["creative methods"])
 DB = Depends(get_db, scope="function")
 PUBLIC_TOOLS = {
     "project.overview",
+    "shot.list",
     "object.read",
     "object.propose_edit",
     "library.search",
@@ -74,6 +76,7 @@ def create_server():
         "Inspiration",
         instructions=(
             "Check the connected project first. Read the specified creative method and revision. "
+            "Use list_shots to page through a storyboard in scene order. "
             "Use the supplied object IDs. Submit changes for human review in the project."
         ),
     )
@@ -87,6 +90,22 @@ def create_server():
             _project_call,
             ctx.request_context.request,
             lambda db, p: {"project_id": str(p.project.id), "name": p.project.name},
+        )
+
+    @server.tool(annotations=read_only)
+    async def list_shots(
+        ctx: Context, scene_id: uuid.UUID | None = None,
+        offset: Annotated[int, Field(ge=0)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> dict[str, Any]:
+        """List shot IDs and titles in storyboard order, optionally for one scene.
+        Pass next_offset as offset with the same filter until it is null.
+        """
+        arguments = tools.ShotListArgs(scene_id=scene_id, offset=offset, limit=limit)
+        data = schemas.ToolInvocation(tool="shot.list", arguments=arguments.model_dump(mode="json"))
+        return await run_in_threadpool(
+            _project_call, ctx.request_context.request,
+            lambda db, p: service.invoke_external(db, p, data)["result"],
         )
 
     @server.tool(annotations=read_only)

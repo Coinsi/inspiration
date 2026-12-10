@@ -14,7 +14,7 @@ from app.core.localization import label_ref, msg, render_labels
 from app.core.permissions import require
 from app.models.asset import Asset
 from app.models.canvas import Canvas
-from app.models.narrative import Script
+from app.models.narrative import Scene, Script
 from app.models.shot import Shot
 from app.modules.assist.targets import get_adapter
 from app.modules.generation import schemas as generation_schemas
@@ -32,6 +32,12 @@ class Empty(BaseModel):
 
 class ObjectArgs(Target):
     pass
+
+
+class ShotListArgs(Empty):
+    scene_id: uuid.UUID | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 class EditArgs(Target):
@@ -96,6 +102,7 @@ CATALOG = {
             label_ref("tools.readNamesAndIdsForUpTo50Characters"),
             Empty,
         ),
+        Tool("shot.list", label_ref("tools.listStoryboardShots"), ShotListArgs),
         Tool(
             "object.read",
             label_ref("tools.readTheCurrentStateOfAnObjectAndInstructions"),
@@ -245,6 +252,34 @@ def execute(db, ctx, run, name, args):
                 ],
             }
         return result
+    if name == "shot.list":
+        query = (
+            select(
+                Shot.id, Shot.code, Shot.title, Shot.ordinal, Shot.scene_id, Scene.script_id,
+                Scene.title.label("scene_title"),
+            )
+            .join(Scene, Scene.id == Shot.scene_id)
+            .join(Script, Script.id == Scene.script_id)
+            .where(
+                Shot.project_id == ctx.project.id, Shot.deleted_at.is_(None),
+                Scene.project_id == ctx.project.id, Scene.deleted_at.is_(None),
+                Script.project_id == ctx.project.id, Script.deleted_at.is_(None),
+            )
+            .order_by(
+                Script.created_at, Script.id, Scene.script_position.nulls_last(),
+                Scene.ordinal, Scene.id, Shot.ordinal, Shot.created_at, Shot.id,
+            )
+        )
+        if a.scene_id is not None:
+            query = query.where(Scene.id == a.scene_id)
+        rows = db.execute(query.offset(a.offset).limit(a.limit + 1)).mappings().all()
+        return {
+            "items": [
+                {**row, "id": str(row.id), "scene_id": str(row.scene_id), "script_id": str(row.script_id)}
+                for row in rows[:a.limit]
+            ],
+            "next_offset": a.offset + a.limit if len(rows) > a.limit else None,
+        }
     if name in ("object.read", "object.propose_edit"):
         adapter, state = object_state(db, ctx, a)
         if name == "object.read":

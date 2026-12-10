@@ -60,6 +60,16 @@ async def check_connection() -> dict:
 
 
 @server.tool()
+async def list_shots(scene_id: uuid.UUID | None = None, offset: int = 0, limit: int = 50) -> dict:
+    """Page through shot IDs and titles in storyboard order. Pass next_offset until null."""
+    result = await request("POST", "agent/tool-invocations", {
+        "tool": "shot.list",
+        "arguments": {"scene_id": str(scene_id) if scene_id else None, "offset": offset, "limit": limit},
+    })
+    return result["result"]
+
+
+@server.tool()
 async def read_creative_method(method_id: str, revision: int) -> dict:
     """Read the selected public method and verify its revision."""
     import re
