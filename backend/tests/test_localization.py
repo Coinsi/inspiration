@@ -159,7 +159,11 @@ def test_saved_system_reply_localizes_across_reads_and_preserves_the_authors_wor
                 status="completed",
                 request_key=uuid4(),
                 content=text,
-                context={"system_copy": spans},
+                error="执行未完成，请检查任务记录和服务状态",
+                context={
+                    "system_copy": spans,
+                    "system_error": {"message_key": "worker.EXECUTION_ERROR.incomplete"},
+                },
             )
         )
     route = f"/api/v1/projects/{ids['project']}/conversations/{conversation_id}"
@@ -174,4 +178,73 @@ def test_saved_system_reply_localizes_across_reads_and_preserves_the_authors_wor
         == author + "\n\nReply to confirm or describe the changes you want."
     )
     assert messages[1]["content"] == text
-    assert "system_copy" not in messages[0]["context"]
+    assert (
+        messages[0]["error"]
+        == messages[2]["error"]
+        == "Execution did not finish. Check the task record and service status."
+    )
+    assert messages[1]["error"] == "执行未完成，请检查任务记录和服务状态"
+    assert (
+        "system_copy" not in messages[0]["context"] and "system_error" not in messages[0]["context"]
+    )
+
+
+def test_production_errors_render_on_read_without_changing_recovery_or_provider_text(studio):  # noqa: F811
+    from app.core.localization import msg
+    from app.models.harness import ProductionRun, ProductionTask
+    from app.modules.harness.error_copy import error_fields
+    from app.modules.harness.service import event
+    from tests.test_harness_media_tools import setup_run
+
+    client, sessions, ids = studio
+    rid, (tid,) = setup_run(sessions, ids)
+    provider_message = "上游回执 · keep verbatim"
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        task = db.get(ProductionTask, tid)
+        run.error = {"code": "LEASE_EXPIRED", "message": "结果在执行租约到期后返回，需要核对"}
+        task.error = {
+            "code": "ACTION_LIMIT",
+            **error_fields(msg("worker.ACTION_LIMIT.reached")),
+            "retryable": False,
+        }
+        event(db, run, "task.limit", {"task_id": str(tid), **task.error})
+        event(
+            db, run, "task.provider_error", {"code": "PROVIDER_ERROR", "message": provider_message}
+        )
+    path = f"/api/v1/projects/{ids['project']}/production/runs/{rid}"
+    headers = {"Accept-Language": "en-US"}
+    reply = client.get(path, headers=headers)
+    assert reply.status_code == 200
+    result = reply.json()
+    assert "lease expired" in result["error"]["message"]
+    error = result["tasks"][0]["error"]
+    assert error["message"] == "This step has reached its action limit."
+    assert error["code"] == "ACTION_LIMIT" and error["retryable"] is False
+    events = client.get(path + "/events", headers=headers).json()
+    assert [e["payload"]["message"] for e in events] == [error["message"], provider_message]
+    assert client.get(path).json()["tasks"][0]["error"]["message"] == "步骤已达到执行上限"
+
+
+def test_model_route_preview_localizes_estimate_and_reference_errors(studio):  # noqa: F811
+    from tests.test_harness_model_tools import configured
+
+    client, _, _ = studio
+    root, _, model, _ = configured(studio)
+    path = root + f"/creative-models/{model['id']}/simulate"
+    payload = {"request_type": "image", "prompt": "原始作品名称"}
+    headers = {"Accept-Language": "en-GB"}
+    en = client.post(path, json=payload, headers=headers)
+    zh = client.post(path, json=payload)
+    assert en.status_code == zh.status_code == 200
+    english, chinese = en.json(), zh.json()
+    assert english["candidates"] == chinese["candidates"]
+    assert english["estimate"]["points"] == chinese["estimate"]["points"]
+    assert "provider" in english["estimate"]["detail"]["message"].lower()
+    assert "积分" in chinese["estimate"]["detail"]["message"]
+    invalid = {**payload, "provider_params": {"size": "not-an-option"}}
+    response = client.post(path, json=invalid, headers=headers)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["message"] == "Unsupported parameter: size=not-an-option."
+    assert error["detail"]["routes"][0]["reason"] == error["message"]

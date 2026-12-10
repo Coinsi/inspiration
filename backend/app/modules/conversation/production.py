@@ -18,6 +18,7 @@ from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
 from app.modules.conversation.reply_copy import assemble, media_reply
 from app.modules.harness import schemas, service
+from app.modules.harness.error_copy import error_metadata, error_reference
 from app.modules.tools.contracts import ToolContext
 
 KIND = "production"
@@ -580,7 +581,9 @@ def _project(db, message, run):
         if t.status == "waiting_input"
     ]
     errors = [t.error for t in rows if t.error and t.status in {"failed", "uncertain", "blocked"}]
-    error = (run.error or next(iter(errors), {})).get("message")
+    error_record = run.error or next(iter(errors), {})
+    error = error_record.get("message")
+    error_ref = error_reference(error_record)
     replies = [t.result["message"] for t in rows if t.result.get("message") and not t.parent_id]
     content = "\n\n".join(replies)
     if not content and run.status == "running":
@@ -644,6 +647,7 @@ def _project(db, message, run):
         "simulated": request_media.get("provider") == "mock",
         "system_media_reply": system_media_reply,
         "system_copy": system_spans,
+        "system_error": error_metadata(error_ref),
         "generation_brief": next(
             (
                 {k: v for k, v in t.state["generation_brief"].items() if k != "arguments"}

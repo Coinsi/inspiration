@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.models.creation import Creation
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt
+from app.modules.harness.error_copy import localized_error
 
 
 def generation_quota_attempt(db, task):
@@ -75,4 +76,4 @@ def error_view(db, run, task):
         error["retryable"] = blocked_generation_action(
             db, run, task
         ) is not None and task.state.get("retries", 0) < run.policy.get("max_retries", 2)
-    return error
+    return localized_error(error)

@@ -8,8 +8,9 @@ from typing import BinaryIO, Literal, Self
 
 from pydantic import BaseModel, Field
 
-from app.registry.base import Registry
+from app.core.localization import msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
+from app.registry.base import Registry
 
 # ── 共享数据结构 ──
 
@@ -58,35 +59,35 @@ class ReferenceImage(BaseModel):
 
 def reference_error(refs: list[ReferenceImage], caps: Capabilities) -> str:
     if len(refs) > GENERATION_REFERENCE_LIMIT:
-        return f"单次生成的参考素材合计最多 {GENERATION_REFERENCE_LIMIT} 项"
+        return msg("generation.refLimit", limit=GENERATION_REFERENCE_LIMIT)
     images = [r for r in refs if r.kind == "image"]
     videos = [r for r in refs if r.kind == "video"]
     if caps.exclusive_frame_references:
         frames = [r.role for r in refs if r.role in ("first_frame", "last_frame")]
         if frames and len(frames) != len(refs):
-            return "首尾帧与普通参考素材是两种生成方式，请选择其中一种"
+            return msg("generation.mixFrameTypes")
         if frames.count("first_frame") > 1 or frames.count("last_frame") > 1:
-            return "首帧和尾帧各只能添加一张图片"
+            return msg("generation.repeatedFrame")
         if frames and "first_frame" not in frames and not caps.standalone_last_frame:
-            return "请添加一张首帧图片，可再加一张尾帧图片"
+            return msg("generation.firstFrameRequired")
     if images and len(images) > caps.max_reference_images:
         return (caps.reference_unavailable_reason
-                or f"当前模型最多支持 {caps.max_reference_images} 张参考图")
+                or msg("generation.maxImageRefs", limit=caps.max_reference_images))
     if videos and (
         "video_reference" not in caps.features or len(videos) > caps.max_reference_videos
     ):
-        return caps.reference_unavailable_reason or "当前模型不支持该数量的参考视频"
+        return caps.reference_unavailable_reason or msg("generation.videoRefCount")
     for ref in refs:
         if ref.kind == "video" and ref.role not in ("reference", "ref"):
-            return "参考视频只能使用普通参考用途，不能作为首帧或尾帧"
+            return msg("generation.generalVideoRef")
         if ref.role in ("first_frame", "last_frame") and ref.role not in caps.features:
-            return "所选模型不支持此首尾帧输入"
+            return msg("generation.frameUnsupported")
         if (
             ref.kind == "image"
             and ref.role not in ("first_frame", "last_frame")
             and not caps.features.intersection({"reference", "img2img"})
         ):
-            return caps.reference_unavailable_reason or "当前模型不支持参考图片"
+            return caps.reference_unavailable_reason or msg("generation.imageRefUnsupported")
     return ""
 
 

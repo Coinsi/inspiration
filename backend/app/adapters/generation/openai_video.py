@@ -15,7 +15,7 @@ from app.adapters.contracts import (
     generation_registry,
 )
 from app.core.errors import CapabilityUnsupported, ProviderError
-from app.core.localization import msg
+from app.core.localization import display, msg
 
 
 @generation_registry.register("openai_video")
@@ -44,7 +44,7 @@ class OpenAIVideoProvider(GenerationProvider):
         if req.request_type != "video" or req.count != 1:
             raise CapabilityUnsupported(msg('adapters.forTheVideosProtocolCreateOneVideoEachTime'))
         return CostEstimate(
-            points=0, detail={"pricing": "unknown", "message": "未配置计价，实际费用以上游账单为准"}
+            points=0, detail={"pricing": "unknown", "message": display("generation.unconfiguredPrice")}
         )
 
     def _request(self, method, path, **kwargs):

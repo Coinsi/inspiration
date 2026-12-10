@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
+from app.core.localization import display
 from app.models.storage import Blob
 from app.storage import cas
 
@@ -155,7 +156,7 @@ def inventory():
         "objects": count,
         "stored_bytes": int(size),
         "by_mime": [{"mime": mime, "objects": n, "bytes": int(b)} for mime, n, b in kinds],
-        "note": "去重后的当前数据库登记量，包含回收站和历史版本；不等于可回收空间。",
+        "note": display("storage.registeredUsage"),
     }
 
 

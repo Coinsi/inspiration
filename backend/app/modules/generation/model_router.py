@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.adapters.contracts import GenerationRequest
 from app.core.database import get_db
 from app.core.deps import ProjectContext, require_action
+from app.core.localization import display, render_labels
 from app.modules.generation import model_catalog as catalog
 
 
@@ -87,8 +88,8 @@ def create_router(prefix, manage):
                 }
                 for c in plan["candidates"]
             ],
-            "rejected": plan["rejected"],
-            "message": "仅检查配置，不会请求供应商或产生生成费用；实际选择按当时可用线路计算",
+            "rejected": render_labels(plan["rejected"]),
+            "message": display("generation.routingPreview"),
         }
 
     return router

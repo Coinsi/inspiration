@@ -9,6 +9,7 @@ from app.core.errors import Conflict, NotFound
 from app.core.localization import msg
 from app.models.engineering import EngineeringChange
 from app.models.harness import ProductionTask
+from app.modules.harness.error_copy import error_fields
 
 
 def begin(db, ctx, run, task, action):
@@ -54,7 +55,7 @@ def reconcile(db, run):
             task.status = "failed"
             task.error = {
                 "code": "CANDIDATE_CHANGED",
-                "message": "等待的候选无法核验",
+                **error_fields(msg("worker.CANDIDATE_CHANGED.unavailable")),
                 "retryable": False,
             }
             continue

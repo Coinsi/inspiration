@@ -17,6 +17,7 @@ from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
 from app.models.identity import Project
 from app.modules.agent.service import context as execution_context
 from app.modules.harness import schemas
+from app.modules.harness.error_copy import error_fields, localized_error
 
 TERMINAL = {"succeeded", "failed", "canceled", "superseded"}
 
@@ -85,6 +86,7 @@ def out(db, run, detail=True):
             "updated_at",
         )
     }
+    value["error"] = localized_error(value["error"])
     value["resources"] = resource_summary(run)
     if detail:
         value["tasks"] = [
@@ -812,7 +814,7 @@ def claim(db, run_id, *, lease_seconds=180):
         run.status = "paused"
         run.error = {
             "code": "FORMAT_VERSION_UNSUPPORTED",
-            "message": "任务格式或内核协议需要迁移，已有成果已保留",
+            **error_fields(msg("worker.FORMAT_VERSION_UNSUPPORTED.migration")),
         }
         return None
     execution_context(db, run)
@@ -839,7 +841,7 @@ def claim(db, run_id, *, lease_seconds=180):
         run.context = {**run.context, "resume_status": "queued"}
         run.status, run.error = (
             "paused",
-            {"code": "TOTAL_ACTION_LIMIT", "message": "制作任务已达到累计执行上限，成果已保留"},
+            {"code": "TOTAL_ACTION_LIMIT", **error_fields(msg("worker.TOTAL_ACTION_LIMIT.reached"))},
         )
         return None
     from app.modules.harness import resources
@@ -848,7 +850,7 @@ def claim(db, run_id, *, lease_seconds=180):
         run.context = {**run.context, "resume_status": "queued"}
         run.status, run.error = (
             "paused",
-            {"code": "ACTIVE_TIME_LIMIT", "message": "制作已达到累计执行时间上限，成果已保留"},
+            {"code": "ACTIVE_TIME_LIMIT", **error_fields(msg("worker.ACTIVE_TIME_LIMIT.reached"))},
         )
         return None
     for task in rows:
@@ -857,7 +859,7 @@ def claim(db, run_id, *, lease_seconds=180):
             task.status, task.lease_token = "uncertain", None
             task.error = {
                 "code": "LEASE_EXPIRED",
-                "message": "执行中断，先核对调用结果后再继续",
+                **error_fields(msg("worker.LEASE_EXPIRED.interrupted")),
                 "retryable": False,
             }
             event(db, run, "task.uncertain", {"task_id": str(task.id)})
@@ -885,7 +887,7 @@ def claim(db, run_id, *, lease_seconds=180):
     if task.attempts >= run.policy["max_actions"]:
         task.status, task.error = (
             "failed",
-            {"code": "ACTION_LIMIT", "message": "步骤已达到执行上限", "retryable": False},
+            {"code": "ACTION_LIMIT", **error_fields(msg("worker.ACTION_LIMIT.reached")), "retryable": False},
         )
         reconcile(db, run)
         return None
@@ -963,7 +965,7 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
         task.status, task.lease_token = "uncertain", None
         task.error = {
             "code": "LEASE_EXPIRED",
-            "message": "结果在执行租约到期后返回，需要核对",
+            **error_fields(msg("worker.LEASE_EXPIRED.lateResult")),
             "retryable": False,
         }
     attempt.result, attempt.error = result or {}, error or {}

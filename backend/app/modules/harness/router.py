@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.models.harness import ProductionEvent, ProductionRun
 from app.modules.harness import schemas, service
+from app.modules.harness.error_copy import localized_error
 from app.modules.harness.kernel_control import SwitchKernelRequest, switch
 
 router = APIRouter(prefix="/projects/{project_id}/production", tags=["production"])
@@ -65,7 +66,7 @@ def events(
             "id": row.id,
             "sequence": row.sequence,
             "kind": row.kind,
-            "payload": row.payload,
+            "payload": localized_error(row.payload) if "code" in (row.payload or {}) else row.payload,
             "created_at": row.created_at,
         }
         for row in rows

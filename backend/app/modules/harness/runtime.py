@@ -15,6 +15,7 @@ from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden
 from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
+from app.modules.harness.error_copy import error_fields
 from app.modules.tools import capabilities
 from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
@@ -351,7 +352,7 @@ def apply_action(db, ticket, action):
                 status="failed",
                 error={
                     "code": "NO_PROGRESS",
-                    "message": "连续重复相同操作没有推进，请调整任务",
+                    **error_fields(msg("worker.NO_PROGRESS.repeated")),
                     "retryable": False,
                 },
             )
@@ -749,15 +750,15 @@ def execute(ticket, sessions=None):
     except Exception as exc:
         # Never store provider credentials or raw responses in a public failure.
         log.warning("production attempt failed (%s)", type(exc).__name__)
+        if isinstance(exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported)):
+            message = exc.message
+        elif preparing_generation:
+            message = msg("worker.EXECUTION_ERROR.preparation")
+        else:
+            message = msg("worker.EXECUTION_ERROR.incomplete")
         error = {
             "code": exc.code if isinstance(exc, AppError) else "EXECUTION_ERROR",
-            "message": exc.message
-            if isinstance(exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported))
-            else (
-                "没能整理本次创作要求，尚未提交生成。请检查文字模型后重试。"
-                if preparing_generation
-                else "执行未完成，请检查任务记录和服务状态"
-            ),
+            **error_fields(message),
             "retryable": isinstance(exc, Conflict) or preparing_generation,
         }
         with sessions() as db:
@@ -808,7 +809,7 @@ def start(*, concurrency=4, sessions=None):
                                     run.status = "paused"
                                     run.error = {
                                         "code": "PERMISSION_REVOKED",
-                                        "message": "项目权限已变化，制作任务已暂停",
+                                        **error_fields(msg("worker.PERMISSION_REVOKED.paused")),
                                     }
                                     service.event(db, run, "run.permission_revoked")
                             db.commit()

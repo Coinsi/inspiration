@@ -114,8 +114,8 @@ def inventory(db, ctx, context, args):
                 "visual_overlays",
             ],
             "limitations": [
-                "透明度遮罩仅控制合成，不会生成被遮住的内容",
-                "字幕时间由输入提供，不是自动逐字对齐",
+                display("harness.maskLimitation"),
+                display("harness.subtitleTiming"),
             ],
         },
         "limitations": [
@@ -124,33 +124,32 @@ def inventory(db, ctx, context, args):
                 "harness_available": False,
                 "domain_available": True,
                 "reason": (
-                    "现有蒙版重绘接口只接受资产或镜头图片及声明 inpaint 的已配置模型；"
-                    "尚未接入本工具的预算和稳定请求契约"
+                    display("harness.inpaintingAvailability")
                 ),
             },
             {
                 "capability": "video.generative_extend",
                 "harness_available": False,
                 "domain_available": False,
-                "reason": "本地裁剪不会生成新帧；没有已接通的延长执行器",
+                "reason": display("harness.extensionUnavailable"),
             },
             {
                 "capability": "audio.speech_generation",
                 "harness_available": False,
                 "domain_available": False,
-                "reason": "尚无接通的配音生成供应商",
+                "reason": display("harness.voiceUnavailable"),
             },
             {
                 "capability": "audio.music_generation",
                 "harness_available": False,
                 "domain_available": False,
-                "reason": "尚无接通的音乐生成供应商",
+                "reason": display("harness.musicUnavailable"),
             },
             {
                 "capability": "audio.sound_effect_generation",
                 "harness_available": False,
                 "domain_available": False,
-                "reason": "尚无接通的音效生成供应商",
+                "reason": display("harness.soundUnavailable"),
             },
             {
                 "capability": "transcription",
@@ -165,7 +164,7 @@ def inventory(db, ctx, context, args):
                 "capability": "subtitle.word_alignment",
                 "harness_available": False,
                 "domain_available": False,
-                "reason": "现有字幕可编辑句段时间；没有强制逐字对齐执行器",
+                "reason": display("harness.alignmentUnavailable"),
             },
         ],
     }

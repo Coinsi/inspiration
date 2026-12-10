@@ -17,7 +17,7 @@ from app.core import audit
 from app.core.crypto import decrypt, encrypt
 from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, NotFound
-from app.core.localization import msg
+from app.core.localization import display, msg
 from app.models.enums import JobStatus, QuotaScope
 from app.models.generation import Generation, GenerationJob, ProviderConfig, Quota
 from app.models.identity import Membership, Project
@@ -327,7 +327,7 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
                         points=Price(**config["price"]).quote(req),
                         detail={
                             "pricing": "configured",
-                            "message": "项目内部积分，实际费用以上游账单为准",
+                            "message": display("generation.projectPricing"),
                         },
                     )
 

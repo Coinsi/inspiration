@@ -12,8 +12,9 @@ from app.core.localization import msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import Project
 from app.modules.conversation import execution, inputs
-from app.modules.conversation.reply_copy import localize_reply
 from app.modules.conversation.media_progress import localized_progress
+from app.modules.conversation.reply_copy import localize_reply
+from app.modules.harness.error_copy import localized_error
 
 ACTIVE = {"queued", "running", "needs_review", "paused"}
 
@@ -46,6 +47,7 @@ def summary(c):
 def message_out(m):
     context = dict(m.context or {})
     system_spans = context.pop("system_copy", None)
+    system_error = context.pop("system_error", None)
     if context.get("media_progress"):
         context["media_progress"] = localized_progress(context["media_progress"])
     # Older assistant receipts stored the generated status as Chinese prose.
@@ -68,7 +70,7 @@ def message_out(m):
         "status": m.status,
         "context": context,
         "progress": m.progress,
-        "error": m.error,
+        "error": localized_error({**system_error, "message": m.error})["message"] if system_error and m.role == "assistant" else m.error,
         "created_at": m.created_at,
         "task_id": m.execution_id,
         "execution_kind": m.execution_kind,

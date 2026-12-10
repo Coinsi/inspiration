@@ -1,5 +1,6 @@
 """Compare fixed dependency closures, without invalidating historical artifacts."""
 
+from app.core.localization import display
 from app.modules.engineering import documents, instances
 
 
@@ -147,5 +148,5 @@ def compare(db, work_id, before, after, derivations=()):
         "sync_reviews": review_items(new.values()),
         "temporal_impacts": temporal,
         "historical_artifacts_invalidated": False,
-        "note": "固定引用没有升级的其他输出保持原版本；本报告不代表视觉质量评审。",
+        "note": display("engineering.impactScope"),
     }

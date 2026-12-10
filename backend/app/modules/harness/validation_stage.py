@@ -8,6 +8,7 @@ from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun, ProductionTask
 from app.modules.harness import service
+from app.modules.harness.error_copy import error_fields
 from app.modules.harness.technical_validation import (
     prepare_validation,
     record_validation,
@@ -87,7 +88,7 @@ def execute_finish_validation(ticket, sessions):
             if passed
             else {
                 "code": "TECHNICAL_VALIDATION_FAILED",
-                "message": "所选交付文件不符合本步骤的技术要求，成果已保留；不会重新生成或扣费",
+                **error_fields(msg("worker.TECHNICAL_VALIDATION_FAILED.delivery")),
                 "retryable": False,
             }
         )
@@ -183,7 +184,7 @@ def execute_validation(ticket, sessions):
                 "failed",
                 {
                     "code": "TECHNICAL_VALIDATION_FAILED",
-                    "message": "成果未通过技术验收，请查看检查记录；不会自动重新生成或扣费",
+                    **error_fields(msg("worker.TECHNICAL_VALIDATION_FAILED.result")),
                     "retryable": False,
                     "job_id": job_id,
                 },

@@ -126,7 +126,7 @@ export function CreativeModels({
   const root = `${modelConfigRoot(projectId)}`,
     qc = useQueryClient();
   const query = useQuery({
-    queryKey: ["creative-models", projectId],
+    queryKey: ["creative-models", projectId, currentLanguage()],
     queryFn: () => api.get<CreativeModel[]>(`${root}/creative-models`),
   });
   const channels = useQuery({
@@ -629,6 +629,7 @@ function Simulation({
       }),
     );
   const probe = useMutation({
+    mutationKey: ["creative-model-preview", model.id, currentLanguage()],
     mutationFn: () =>
       api.post<{
         candidates: {

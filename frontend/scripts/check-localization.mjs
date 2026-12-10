@@ -129,6 +129,9 @@ walk(path.join(repo, "backend/app"), file => {
   const code = fs.readFileSync(file, "utf8");
   for (const m of code.matchAll(/\bmsg\(\s*["']([\w.]+)["']/g)) if (!Object.hasOwn(errors, m[1])) fail(path.relative(repo, file) + " unknown API message " + m[1]);
   for (const m of code.matchAll(/\b(?:display|label_ref)\(\s*["']([\w.]+)["']/g)) if (!Object.hasOwn(labels, m[1])) fail(path.relative(repo, file) + " unknown display message " + m[1]);
+  if (/"(?:code|pricing)"\s*:\s*"[^"]+"\s*,\s*"message"\s*:\s*f?"[^"\n]*\p{Script=Han}/u.test(code)) {
+    fail(path.relative(repo, file) + " contains an untranslated error or pricing message");
+  }
   if (/\b(?:Unauthorized|Forbidden|NotFound|Conflict|CapabilityUnsupported|QuotaExceeded|ProviderError|Locked|TooManyAttempts)\(\s*f?["'][^"'\n]*\p{Script=Han}/u.test(code)) fail(path.relative(repo, file) + " contains an untranslated API error");
 });
 const desktopSrc = path.dirname(desktop);

@@ -112,7 +112,7 @@ def route_profile(db, project_id, route):
         )
     )
     if not row or not row.config.get("channel_id"):
-        return None, None, "渠道模型已不存在"
+        return None, None, display("generation.profileMissing")
     channel = db.scalar(
         select(ModelChannel).where(
             ModelChannel.id == uuid.UUID(row.config["channel_id"]),
@@ -120,16 +120,16 @@ def route_profile(db, project_id, route):
         )
     )
     if not channel:
-        return row, None, "渠道已不存在"
+        return row, None, display("generation.channelMissing")
     reason = ""
     if not route.get("enabled", True):
-        reason = "线路已停用"
+        reason = display("generation.routeDisabled")
     elif not channel.enabled or not row.enabled:
-        reason = "渠道或模型已停用"
+        reason = display("generation.channelModelDisabled")
     elif row.config.get("protocol") != "mock" and (
         not channel.endpoint or not channel.credentials_encrypted
     ):
-        reason = "渠道尚未配置地址或密钥"
+        reason = display("generation.channelUnconfigured")
     return row, channel, reason
 
 
@@ -139,14 +139,14 @@ def public(db, row, admin=False):
     for route in definition.get("routes", []):
         p, ch, reason = route_profile(db, row.project_id, route)
         if p and p.config.get("modality") != row.modality:
-            reason = "渠道模型类型已改变"
+            reason = display("generation.changedModality")
         routes.append(
             {
                 **route,
                 "available": not reason,
                 "reason": reason,
-                "channel_name": ch.name if ch else "已移除渠道",
-                "model_name": p.config.get("display_name", p.provider_name) if p else "已移除模型",
+                "channel_name": ch.name if ch else display("generation.removedChannel"),
+                "model_name": p.config.get("display_name", p.provider_name) if p else display("generation.removedModel"),
                 "model": p.config.get("model", "") if p else "",
             }
         )
@@ -349,7 +349,7 @@ def all_candidates(db, row):
     for route in row.definition.get("routes", []):
         p, ch, reason = route_profile(db, row.project_id, route)
         if p and p.config.get("modality") != row.modality:
-            reason = "渠道模型类型已改变"
+            reason = display("generation.changedModality")
         caps = None
         if not reason and row.modality != "text":
             try:
@@ -377,9 +377,9 @@ def all_candidates(db, row):
 
 def mismatch(req, caps):
     if req.request_type not in caps.modalities:
-        return "不支持该媒体类型"
+        return msg("generation.mediaTypeUnsupported")
     if req.mask and "inpaint" not in caps.features:
-        return "不支持蒙版重绘"
+        return msg("generation.inpaintUnsupported")
     if req.references:
         from app.adapters.contracts import reference_error
 
@@ -387,7 +387,7 @@ def mismatch(req, caps):
             return problem
     for key, value in req.provider_params.items():
         if value not in caps.param_schema.get(key, {}).get("enum", []):
-            return f"不支持参数 {key}={value}"
+            return msg("generation.parameterUnsupported", name=key, value=value)
     return ""
 
 
@@ -417,7 +417,7 @@ def plan(db, row, req):
         caps = Capabilities(**c["capabilities"])
         reason = mismatch(req, caps)
         if c["model_profile"].get("protocol") in ("openai_video", "video_v1") and req.count != 1:
-            reason = "该视频协议每次只生成一个视频"
+            reason = msg("generation.singleVideo")
         if not reason:
             from app.adapters.contracts import generation_registry
 
@@ -445,11 +445,13 @@ def plan(db, row, req):
         eligible.append({**c, "cost_points": amount})
     if not eligible:
         reasons = list(dict.fromkeys(route["reason"] for route in rejected))
-        message = "当前模型没有可用的生成线路"
+        message = msg("generation.noAvailableRoute")
         if len(reasons) == 1:
             message = reasons[0]
-        elif reasons:
-            message = "当前模型无法使用这组输入。" + "。".join(reasons[:3])
+        elif len(reasons) == 2:
+            message = msg("generation.twoRouteProblems", first=reasons[0], second=reasons[1])
+        elif len(reasons) > 2:
+            message = msg("generation.threeRouteProblems", first=reasons[0], second=reasons[1], third=reasons[2])
         raise CapabilityUnsupported(message, {"routes": rejected})
     return {
         "model_id": str(row.id),
@@ -517,9 +519,9 @@ def estimate_plan(route_plan):
             "pricing": "configured" if all(a is not None for a in amounts) else "unconfigured",
             "min_points": min((a or 0 for a in amounts), default=0),
             "max_points": max((a or 0 for a in amounts), default=0),
-            "message": "按可用线路最高积分预留，成功后按实际线路结算；积分不是供应商账单"
+            "message": display("generation.routedCreditEstimate")
             if all(a is not None for a in amounts)
-            else "有线路未配置积分，实际费用以上游账单为准",
+            else display("generation.routeMissingPrice"),
             "model_name": route_plan["name"],
             "available_routes": len(amounts),
         },

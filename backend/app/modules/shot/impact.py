@@ -2,7 +2,7 @@
 
 from sqlalchemy import func, or_, select
 
-from app.core.localization import msg
+from app.core.localization import display, msg
 from app.models.generation import Generation
 from app.models.shot import Shot, ShotAssetRef
 from app.models.timeline import Timeline, TimelineItem
@@ -241,7 +241,7 @@ def preview(db, asset, change):
                 "title": s.title or s.code,
                 "scene_id": s.scene_id,
                 "state": "possible",
-                "reason": "文字提及，尚未确认是否入镜",
+                "reason": display("shot.mentionedInText"),
                 "evidence": "",
                 "look": "",
             }

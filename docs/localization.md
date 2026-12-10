@@ -8,7 +8,7 @@
 
 一句话使用一个键，数量、名称等动态内容用 `{{name}}` 命名插值。复数交给 i18next 的 `count` 和目标语言的 CLDR 类别。例如 `billing:durationWeeks` 在中文使用 `_other`，在英文使用 `_one` 和 `_other`。数字、时间和货币通过 `formatLocale()` 与 `Intl` 格式化。把状态、操作、路由、表单值和权限保存在稳定 ID 上，渲染时再取文案。
 
-API 使用 `app.core.localization.msg` 记录系统错误的键和参数，HTTP 处理器按 `Accept-Language` 生成消息，并保留错误码、状态码与细节。后端错误资源位于 `backend/app/locales/<语言>/errors.json`。任务状态、支付设置、技能模板等接口展示文案位于同目录的 `labels.json`，在请求内通过 `display()` 获取。模块级内置目录通过 `label_ref()` 标记，在返回时调用 `render_labels()`。保存计划确认、预算或审阅提示时，使用 `reply_copy.assemble()` 标记系统片段。读取历史对话时只翻译这些片段，作品名、模型回复和用户输入保留原文。明确的暂停、继续、取消和确认指令由同目录的 `commands.json` 提供。桌面原生菜单、离线页、升级窗口和浏览器授权完成页使用 `desktop/src/locales/<语言>.json`。
+API 使用 `app.core.localization.msg` 记录系统错误的键和参数，HTTP 处理器按 `Accept-Language` 生成消息，并保留错误码、状态码与细节。后端错误资源位于 `backend/app/locales/<语言>/errors.json`。任务状态、支付设置、技能模板等接口展示文案位于同目录的 `labels.json`，在请求内通过 `display()` 获取。模块级内置目录通过 `label_ref()` 标记，在返回时调用 `render_labels()`。保存计划确认、预算或审阅提示时，使用 `reply_copy.assemble()` 标记系统片段。读取历史对话时只翻译这些片段，作品名、模型回复和用户输入保留原文。后台制作任务通过 `error_fields(msg(...))` 把系统错误的键和参数随回执保存。用户读取任务或对话时再翻译，供应商返回的诊断保留原文。明确的暂停、继续、取消和确认指令由同目录的 `commands.json` 提供。桌面原生菜单、离线页、升级窗口和浏览器授权完成页使用 `desktop/src/locales/<语言>.json`。
 
 官网与博客编辑器中的「内容语言」管理各语言的草稿。保存后仍须发布，公开接口才会提供该版本。历史内容没有对应译稿时显示已发布的原文。作品名称、用户输入、模型创作内容和原始供应商诊断保留各自来源的语言。
 

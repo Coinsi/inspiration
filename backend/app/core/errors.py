@@ -4,7 +4,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.core.localization import LANGUAGES, Message, msg, preferred_language
+from app.core.localization import LANGUAGES, Message, msg, preferred_language, render_labels
 
 
 class AppError(Exception):
@@ -54,7 +54,7 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     headers = {"Content-Language": LANGUAGES[locale]["tag"], "Vary": "Accept-Language"}
     if exc.http_status == 429 and "retry_after" in exc.detail:
         headers["Retry-After"] = str(exc.detail["retry_after"])
-    error = {"code": exc.code, "message": exc.message, "detail": exc.detail}
+    error = {"code": exc.code, "message": exc.message, "detail": render_labels(exc.detail, locale)}
     if isinstance(exc.message, Message):
         error.update(message=exc.message.render(locale), message_key=exc.message.key)
     return JSONResponse(

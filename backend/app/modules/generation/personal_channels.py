@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.core import audit
 from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
-from app.core.localization import msg
+from app.core.localization import display, msg
 from app.models.identity import User
 from app.models.personal_model import PersonalModelService
 from app.modules.generation import channels, minimax_models, model_capabilities, personal, presets
@@ -167,7 +167,7 @@ def check(data: channels.ChannelIn, channel_id: uuid.UUID | None = None, user=US
     row = active_service(db, user.id, channel_id) if channel_id else None
     validate_connection(db, data, row, resolve=True)
     result = channels.check_channel_connection(db, row, data)
-    return {"message": "已使用个人密钥读取模型目录", "model_count": len(result["models"])}
+    return {"message": display("generation.personalCatalogLoaded"), "model_count": len(result["models"])}
 
 
 @router.post("/{channel_id}/discover")

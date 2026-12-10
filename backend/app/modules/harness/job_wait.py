@@ -13,9 +13,11 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import AppError
+from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt, ProductionTask
 from app.modules.harness import service
+from app.modules.harness.error_copy import error_fields
 from app.modules.harness.media_tools import observe_job
 
 
@@ -73,7 +75,7 @@ def poll_waiting(db, run):
             task.status = "uncertain"
             task.error = {
                 "code": "JOB_REFERENCE_MISSING",
-                "message": "缺少已提交任务标识，请核对执行记录",
+                **error_fields(msg("worker.JOB_REFERENCE_MISSING.missing")),
                 "retryable": False,
             }
             changed.append(_record(db, run, task, "task.job_unresolved", task.error))
@@ -83,7 +85,7 @@ def poll_waiting(db, run):
             task.status = "uncertain"
             task.error = {
                 "code": "JOB_REFERENCE_INVALID",
-                "message": "已提交任务不可访问，请核对记录",
+                **error_fields(msg("worker.JOB_REFERENCE_INVALID.missing")),
                 "retryable": False,
             }
             changed.append(_record(db, run, task, "task.job_unresolved", task.error))
@@ -92,7 +94,7 @@ def poll_waiting(db, run):
             data = observe_job(db, ctx, job, check_storage=False)
         except AppError as exc:
             task.status = "uncertain"
-            task.error = {"code": exc.code, "message": exc.message, "retryable": False}
+            task.error = {"code": exc.code, **error_fields(exc.message), "retryable": False}
             changed.append(_record(db, run, task, "task.job_unresolved", task.error))
             continue
         receipt = _receipt(data)
@@ -113,7 +115,7 @@ def poll_waiting(db, run):
                 else "GENERATION_JOB_FAILED"
                 if job.status == "failed"
                 else "GENERATION_JOB_CANCELED",
-                "message": job.error or "生成任务已取消，已有产物保留",
+                **error_fields(job.error or msg("harness.canceledJobResultsKept")),
                 "job_id": str(job.id),
                 "retryable": False,
                 "recovery": "resume_receipt"
@@ -151,7 +153,7 @@ def poll_waiting(db, run):
         elif job.status == "succeeded":
             task.error = {
                 "code": "RESULT_NOT_MATERIALIZED",
-                "message": "上游已完成，但成果尚不可读取",
+                **error_fields(msg("worker.RESULT_NOT_MATERIALIZED.unreadable")),
                 "job_id": str(job.id),
                 "retryable": False,
                 "recovery": "repair_or_reconcile_existing_output",

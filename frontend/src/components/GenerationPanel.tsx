@@ -234,6 +234,7 @@ function GenerationPanelContent({
     setEst(null);
     setEstimateNote("");
   }, [
+    lang,
     provider,
     type,
     controls,
@@ -309,13 +310,16 @@ function GenerationPanelContent({
   };
 
   const estimate = useMutation({
-    mutationFn: (request: typeof payload) =>
-      api.post<{
+    mutationFn: async (request: typeof payload) => {
+      const language = currentLanguage();
+      const result = await api.post<{
         points: number;
         detail?: { pricing?: string; message?: string };
-      }>(`${base}/${t}/${targetId}/estimate`, request),
+      }>(`${base}/${t}/${targetId}/estimate`, request);
+      return { ...result, language };
+    },
     onSuccess: (d, request) => {
-      if (JSON.stringify(request) === payloadSignature.current) {
+      if (d.language === currentLanguage() && JSON.stringify(request) === payloadSignature.current) {
         setEst(d.points);
         setUnpriced(["unknown", "unconfigured"].includes(d.detail?.pricing ?? ""));
         setEstimateNote(

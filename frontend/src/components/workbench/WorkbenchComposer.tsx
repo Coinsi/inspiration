@@ -72,7 +72,7 @@ const mock: ProviderConfig = {
 };
 
 export function WorkbenchComposer({ projectId }: { projectId: string }) {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const { me } = useAuth(),
     qc = useQueryClient(),
     base = `/projects/${projectId}`;
@@ -238,6 +238,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
     references: activeRefs.map((r) => referenceInput(r)),
   };
   const fingerprint = JSON.stringify(payload);
+  const quoteFingerprint = lang + ":" + fingerprint;
   const [quote, setQuote] = useState<{
     fingerprint: string;
     points: number;
@@ -253,7 +254,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
         request_key: crypto.randomUUID(),
       });
       setQuote({
-        fingerprint,
+        fingerprint: quoteFingerprint,
         points: result.points,
         note:
           result.detail.message || uiText("workbench:internalCreditsAreForReferenceOnlyTheActualCosts"),
@@ -599,13 +600,13 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                 disabled={!ready || busy || quoteMutation.isPending}
                 onClick={() => quoteMutation.mutate()}
                 title={
-                  quote?.fingerprint === fingerprint ? quote.note : undefined
+                  quote?.fingerprint === quoteFingerprint ? quote.note : undefined
                 }
               >
                 <Coins size={18} />
                 {quoteMutation.isPending
                   ? uiText("workbench:estimatedToBe")
-                  : quote?.fingerprint === fingerprint
+                  : quote?.fingerprint === quoteFingerprint
                     ? uiText("workbench:estimatedPointsPoints", { points: quote.points })
                     : uiText("workbench:estimatedCredits")}
               </button>

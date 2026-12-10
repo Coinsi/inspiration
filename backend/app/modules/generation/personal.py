@@ -16,7 +16,7 @@ from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
-from app.core.localization import msg
+from app.core.localization import display, msg
 from app.models.generation import GenerationJob, ProviderConfig
 from app.models.identity import User
 from app.models.personal_model import PersonalModelService
@@ -427,7 +427,7 @@ class PersonalProvider:
     def estimate_cost(self, req):
         self.validate_request(req)
         return CostEstimate(
-            points=0, detail={"pricing": "personal", "message": "使用个人供应商额度"}
+            points=0, detail={"pricing": "personal", "message": display("generation.personalQuota")}
         )
 
     def bind_job(self, job_id):

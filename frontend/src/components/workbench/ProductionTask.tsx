@@ -423,9 +423,9 @@ export function ProductionTask({
   /** The adjacent media placeholder already explains the current waiting stage. */
   hasMediaProgress?: boolean;
 }) {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const qc = useQueryClient();
-  const key = ["production-run", projectId, runId];
+  const key = ["production-run", projectId, runId, lang];
   const base = `/projects/${projectId}/production/runs/${runId}`;
   const [expanded, setExpanded] = useState(false);
   const [visibleCount, setVisibleCount] = useState(24);

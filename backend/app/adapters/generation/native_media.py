@@ -88,7 +88,7 @@ class NativeMedia(GenerationProvider):
         self.validate_request(req)
         return CostEstimate(
             points=0,
-            detail={"pricing": "unknown", "message": "未配置内部积分，实际费用以上游账单为准"},
+            detail={"pricing": "unknown", "message": display("generation.unconfiguredCredits")},
         )
 
     def _headers(self):
