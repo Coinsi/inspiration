@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.localization import display
 from app.models.enums import CutKind
 
 
@@ -40,7 +41,7 @@ class TimelineItemIn(BaseModel):
     @model_validator(mode="after")
     def source_required(self):
         if not self.shot_id and not self.generation_id:
-            raise ValueError("片段需要固定素材或关联镜头")
+            raise ValueError(display('timeline.theFootageNeedsToBeFixedOrAssociatedWith'))
         return self
 
 
@@ -99,7 +100,7 @@ class VisualIn(BaseModel):
     @model_validator(mode="after")
     def inside_frame(self):
         if self.x + self.width > 1.000001 or self.y + self.height > 1.000001:
-            raise ValueError("叠加画面的位置和大小须在画框内")
+            raise ValueError(display('timeline.thePositionAndSizeOfTheSuperimposedImagesMust'))
         return self
 
 

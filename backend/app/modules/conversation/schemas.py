@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.localization import display
 from app.modules.generation.workbench import Reference
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.skill.schemas import SkillUse
@@ -18,7 +19,7 @@ class Create(BaseModel):
     @classmethod
     def clean_title(cls, value):
         if not value.strip():
-            raise ValueError("名称不能为空")
+            raise ValueError(display('conversation.nameCannotBeEmpty'))
         return value.strip()
 
 
@@ -31,7 +32,7 @@ class Update(BaseModel):
     @classmethod
     def clean_title(cls, value):
         if value is not None and not value.strip():
-            raise ValueError("名称不能为空")
+            raise ValueError(display('conversation.nameCannotBeEmpty'))
         return value.strip() if value is not None else None
 
 
@@ -89,22 +90,22 @@ class Send(BaseModel):
     def media_controls(self):
         if not self.content:
             if self.media or self.production or not (self.attachments or self.references):
-                raise ValueError("请填写消息或添加要讨论的附件；生成时请描述创作要求")
+                raise ValueError(display('conversation.pleaseFillInTheMessageOrAddTheAttachment'))
             self.content = "请查看这些附件，概括内容并告诉我可以怎样继续使用。"
         limit = GENERATION_REFERENCE_LIMIT if self.media else CHAT_ATTACHMENT_LIMIT
         references = self.media.references if self.media else self.references
         if len(self.attachments) + len(references) > limit:
-            raise ValueError(f"本次最多添加 {limit} 项参考内容")
+            raise ValueError(display('conversation.thisTimeYouCanAddUpToLimitReference', limit=limit))
         if len({a.attachment_id for a in self.attachments}) != len(self.attachments):
-            raise ValueError("同一附件不能重复添加")
+            raise ValueError(display('conversation.theSameAttachmentCannotBeAddedRepeatedly'))
         if self.media and self.references:
-            raise ValueError("生成参考请使用本轮生成的参考内容")
+            raise ValueError(display('conversation.generateReferencePleaseUseTheReferenceGeneratedInThis'))
         if self.production and self.media:
-            raise ValueError("任务指导和单独生成请分别发送")
+            raise ValueError(display('conversation.pleaseSendSeparateRequestsForTaskGuidanceAndIndividual'))
         if self.media and (self.mode != "standard" or self.scope):
-            raise ValueError("直接生成使用标准模式，不修改已选创作对象")
+            raise ValueError(display('conversation.generateDirectlyInStandardModeWithoutModifyingTheSelected'))
         if self.media and len(self.content) > 6000:
-            raise ValueError("图片和视频提示词最多6000字")
+            raise ValueError(display('conversation.imageAndVideoPromptsRequireAMaximumOf6000'))
         return self
 
     @field_validator("content")

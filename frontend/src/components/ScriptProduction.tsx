@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -17,13 +18,13 @@ type ProductionDetails = {
 };
 
 export function ScriptProduction({ projectId, scriptId }: { projectId: string; scriptId: string }) {
-  const { t, lang } = useI18n();
-  const zh = lang === "zh";
+  const { t } = useI18n();
+
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState("scenes");
   const path = `/projects/${projectId}/scripts/${scriptId}`;
-  const label = zh ? "制作概览" : "Production overview";
+  const label = uiText("writing:productionOverview");
   const stats = useQuery({
     queryKey: ["script-stats", scriptId, projectId],
     queryFn: ({ signal }) => api.get<Counts>(path + "/stats", { signal }),
@@ -34,7 +35,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
     enabled: open,
   });
   const data = detail.data;
-  const names = new Map(data?.scenes.map(s => [s.id, s.title || (zh ? `第 ${s.ordinal} 场` : `Scene ${s.ordinal}`)]));
+  const names = new Map(data?.scenes.map(s => [s.id, s.title || (uiText("writing:sceneOrdinal", { ordinal: s.ordinal }))]));
   const counts = new Map<string, number>();
   for (const asset of data?.assets ?? []) counts.set(asset.type, (counts.get(asset.type) ?? 0) + 1);
   const kinds = new Set(["character", "location", "prop", ...counts.keys()]);
@@ -42,7 +43,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
   const shots = stats.data?.shots;
   const materials = stats.data && Object.values(stats.data.assets).reduce((total, n) => total + n, 0);
   const summary = (shots !== undefined && materials !== undefined)
-    ? (zh ? `${shots} 个镜头 · ${materials} 项素材` : `${shots} shots · ${materials} assets`)
+    ? (uiText("writing:shotsShotsMaterialsAssets", { shots, materials }))
     : label;
   return (
     <>
@@ -55,12 +56,12 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
           {detail.isError ? (
             <div role="alert" className="flex items-center gap-2 text-sm">
               <span>{detail.error.message}</span>
-              <Button variant="outline" size="sm" onClick={() => void detail.refetch()}>{zh ? "重试" : "Retry"}</Button>
+              <Button variant="outline" size="sm" onClick={() => void detail.refetch()}>{uiText("common:retry")}</Button>
             </div>
           ) : !data ? <p role="status" className="text-sm text-muted-foreground">{t("common.loading")}</p> : (
             <>
               <Tabs label={label} value={view} onChange={setView} tabs={[
-                { key: "scenes", label: `${zh ? "场次" : "Scenes"} ${data.scenes.length}` },
+                { key: "scenes", label: `${uiText("writing:scene")} ${data.scenes.length}` },
                 ...Array.from(kinds, kind => ({ key: kind, label: `${t(`asset.${kind}`)} ${counts.get(kind) ?? 0}` })),
               ]} />
               {view === "scenes" && data.scenes.length > 0 ? (
@@ -71,7 +72,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
                         to={`/projects/${projectId}/storyboard?scene=${scene.id}`}>
                         <span className="break-words">{names.get(scene.id)}</span>
                         <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
-                          {zh ? `${scene.shots} 个镜头` : `${scene.shots} shots`}<ChevronRight size={14} />
+                          {uiText("writing:shotsShots", { shots: scene.shots })}<ChevronRight size={14} />
                         </span>
                       </Link>
                     </li>
@@ -95,8 +96,8 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
                 </ul>
               ) : (
                 <p className="py-6 text-sm text-muted-foreground">{view === "scenes"
-                  ? (zh ? "剧本还没有场次。" : "This script has no scenes yet.")
-                  : (zh ? `本剧本还没有关联的${t(`asset.${view}`)}。` : `No linked assets of this type in this script.`)}</p>
+                  ? (uiText("writing:thisScriptHasNoScenesYet"))
+                  : (uiText("writing:noValueAreLinkedToThisScriptYet", { value: t(`asset.${view}`) }))}</p>
               )}
             </>
           )}

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +21,7 @@ export type ComposerReference = {
 };
 
 export function ReferencePreview({ projectId, item, priority }: { projectId: string; item: ComposerReference; priority?: boolean }) {
+  useI18n();
   if (item.kind === "audio") return <div className="composer-reference-video flex items-center justify-center"><FileAudio size={32} /></div>;
   return <MediaImage src={blobUrl(projectId, item.thumbnail_hash || item.blob_hash, "thumbnail")} alt={item.title} priority={priority} />;
 }
@@ -39,6 +42,7 @@ export function ComposerReferences({
   maxSelected?: number;
   selection?: ReferenceSelection;
 }) {
+  const { t: uiText } = useI18n();
   const [query, setQuery] = useState(""),
     [offset, setOffset] = useState(0);
   const images = useQuery({
@@ -50,11 +54,11 @@ export function ComposerReferences({
   });
   return (
     <div className="composer-reference-picker">
-      <p>从项目已有的生成结果或上传素材中选择。{!selection && `最多 ${maxSelected} 项。`}{!selection && (includeAudio ? "可选择图片、视频和音频。" : includeVideos ? "可混合选择图片和视频。" : "可选择图片。")}参考会随本次创作保存。</p>
+      <p>{uiText("workbench:pleaseChooseFromTheGeneratedResultsOfTheProject")}{!selection && uiText("workbench:upToMaxselectedItems", { maxSelected })}{!selection && (includeAudio ? uiText("workbench:youCanChooseImagesVideosAndAudio") : includeVideos ? uiText("workbench:youCanMixAndMatchImagesWithVideos") : uiText("workbench:selectAnImage"))}{uiText("workbench:theReferenceWillBeSavedAlongWithThisCreation")}</p>
       <SearchField
         className="w-full"
-        label="搜索参考素材"
-        placeholder="搜索素材名称、描述或提示词"
+        label={uiText("workbench:searchForReferenceMaterials")}
+        placeholder={uiText("workbench:searchForMaterialNamesDescriptionsOrKeywords")}
         value={query}
         onValueChange={(value) => {
           setQuery(value);
@@ -64,57 +68,51 @@ export function ComposerReferences({
       {images.error ? (
         <p role="alert">
           {images.error.message}
-          <Button onClick={() => void images.refetch()}>重新读取</Button>
+          <Button onClick={() => void images.refetch()}>{uiText("workbench:refresh")}</Button>
         </p>
       ) : images.isPending ? (
-        <p role="status">正在读取素材…</p>
+        <p role="status">{uiText("workbench:readingMaterials")}</p>
       ) : (
         <div className="composer-reference-grid">
           {images.data.items.map((item, index) => {
             const isSelected = selected.some(r => r.id === item.id && (r.source_type || "generation") === (item.source_type || "generation"));
             const candidate = { ...item, role: "reference" as const };
             const state = selection ? referencePickState(selection, candidate) : { role: candidate.role, problem: "" };
-            const problem = isSelected ? "" : state.problem || (selected.length >= maxSelected ? "已达到本次添加上限，请先移除已选内容。" : "");
+            const problem = isSelected ? "" : state.problem || (selected.length >= maxSelected ? uiText("workbench:youHaveReachedTheSelectionLimitRemoveAnItemTo") : "");
             return (
             <button
               type="button"
               key={`${item.source_type || "generation"}:${item.id}`}
-              aria-label={`引用 ${item.title}`}
+              aria-label={uiText("workbench:referenceTitle", { title: item.title })}
               aria-pressed={isSelected}
               disabled={!!problem}
-              title={problem || (isSelected ? "已选择，点击移除" : undefined)}
+              title={problem || (isSelected ? uiText("workbench:selectedClickToRemove") : undefined)}
               onClick={() => pick({ ...item, role: state.role })}
             >
               <ReferencePreview projectId={projectId} item={candidate} priority={index === 0} />
-              <span>{item.kind === "video" ? "视频 · " : item.kind === "audio" ? "音频 · " : "图片 · "}{item.title}</span>
+              <span>{item.kind === "video" ? uiText("workbench:video") : item.kind === "audio" ? uiText("workbench:audio") : uiText("workbench:image")}{item.title}</span>
               {problem && <small className="reference-selection-reason">{problem}</small>}
-              {isSelected && <small className="reference-selection-status">已选择 · 点击移除</small>}
-              {!problem && !isSelected && state.role !== "reference" && <small className="reference-selection-status">将用作{state.role === "first_frame" ? "首帧" : "尾帧"}</small>}
+              {isSelected && <small className="reference-selection-status">{uiText("workbench:selectedClickToRemoveComposerreferences")}</small>}
+              {!problem && !isSelected && state.role !== "reference" && <small className="reference-selection-status">{uiText("workbench:willBeUsedAs")}{state.role === "first_frame" ? uiText("workbench:firstFrame") : uiText("workbench:lastFrame")}</small>}
             </button>
             );
           })}
         </div>
       )}
       {images.data?.items.length === 0 && (
-        <p>
-          暂无匹配素材。可先在素材或镜头中上传，也可以用工作台的生成结果作为下一次参考。
-        </p>
+        <p>{uiText("workbench:noMatchingMaterialFoundYouCanUploadTheMaterial")}</p>
       )}
       <div className="flex gap-2 mt-4">
         <Button
           variant="outline"
           disabled={!offset}
           onClick={() => setOffset((n) => Math.max(0, n - 24))}
-        >
-          上一页
-        </Button>
+        >{uiText("common:previous")}</Button>
         <Button
           variant="outline"
           disabled={!images.data?.has_more}
           onClick={() => setOffset((n) => n + 24)}
-        >
-          下一页
-        </Button>
+        >{uiText("common:next")}</Button>
       </div>
     </div>
   );

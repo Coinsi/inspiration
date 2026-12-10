@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 
 from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
 from app.models.identity import Project
@@ -56,7 +57,7 @@ def get_run(db, ctx, run_id, lock=False):
         query = query.with_for_update().execution_options(populate_existing=True)
     run = db.scalar(query)
     if not run or (run.conversation_id and run.created_by != ctx.user.id):
-        raise NotFound("制作任务不存在")
+        raise NotFound(msg('harness.theProductionTaskDoesNotExist'))
     return run
 
 
@@ -119,14 +120,14 @@ def add_plan(db, run, plan, parent=None):
     contracts = validate_plan(db, execution_context(db, run), run, plan, parent)
     current = tasks(db, run)
     if len(current) + len(plan.tasks) > run.policy["max_tasks"]:
-        raise Conflict("制作任务数量已达上限，请缩小计划")
+        raise Conflict(msg('harness.theNumberOfProductionTasksHasReachedTheLimit'))
     depth = 0
     ancestor = parent
     while ancestor:
         depth += 1
         ancestor = db.get(ProductionTask, ancestor.parent_id) if ancestor.parent_id else None
     if depth > run.policy["max_depth"]:
-        raise Conflict("任务委派层级已达上限")
+        raise Conflict(msg('harness.taskAssignmentLevelHasReachedTheUpperLimit'))
     prefix = f"{parent.id.hex[:10]}." if parent else ""
     mapping = {spec.key: uuid.uuid4() for spec in plan.tasks}
     for spec in plan.tasks:
@@ -191,7 +192,7 @@ def create(db, ctx, data):
     )
     if prior:
         if prior.context.get("request") != data.model_dump(mode="json"):
-            raise Conflict("同一请求标识不能用于不同制作需求")
+            raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForDifferentProduction'))
         return out(db, prior)
     from app.modules.harness.kernel import get_kernel
 
@@ -210,7 +211,7 @@ def create(db, ctx, data):
             or conversation.created_by != ctx.user.id
             or conversation.archived_at
         ):
-            raise NotFound("对话不存在或已归档")
+            raise NotFound(msg('harness.theDialogueDoesNotExistOrHasBeenArchived'))
     from app.modules.assist.targets import get_adapter
 
     for target in data.scope:
@@ -224,7 +225,7 @@ def create(db, ctx, data):
     build_context(db, ctx, goal=data.goal, references=data.references)
     pinned_references = [resolve_reference(db, ctx, ref)["reference"] for ref in data.references]
     if data.skill_versions and {s.id for s in data.skill_versions} != set(data.skills):
-        raise Conflict("所选技能与固定版本不一致")
+        raise Conflict(msg('harness.theSelectedSkillDoesNotMatchTheFixedVersion'))
     skills = (
         selected_versions(db, ctx.project.id, data.skill_versions)
         if data.skill_versions
@@ -291,7 +292,7 @@ def control(db, ctx, run_id, data):
     run = get_run(db, ctx, run_id, True)
     require(ctx.role, "agent.run")
     if run.created_by != ctx.user.id:
-        raise Forbidden("只能控制自己发起的制作任务")
+        raise Forbidden(msg('harness.iCanOnlyInitiateProductionTasksMyself'))
     prior = db.scalar(
         select(ProductionEvent).where(
             ProductionEvent.run_id == run.id, ProductionEvent.request_key == data.request_key
@@ -301,34 +302,34 @@ def control(db, ctx, run_id, data):
         if prior.kind != f"user.{data.action}" or prior.payload.get("request") != data.model_dump(
             mode="json"
         ):
-            raise Conflict("同一请求标识不能用于不同操作")
+            raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForDifferentOperations'))
         return out(db, run)
     if data.expected_revision != run.revision:
-        raise Conflict("任务状态已更新，请刷新后操作", {"revision": run.revision})
+        raise Conflict(msg('harness.taskStatusHasBeenUpdatedPleaseRefreshThePageService'), {"revision": run.revision})
     execution_context(db, run)
     if run.context.get("guidance_pending") and data.action in {"steer", "reply"}:
         # An impact decision uses its system-derived apply key; other control
         # requests must go through the pending inbox so it cannot remain orphaned.
         if data.request_key != uuid.uuid5(uuid.UUID(run.context["guidance_pending"]), "apply"):
-            raise Conflict("请先回复当前指导问题，新的意见将由影响评估一起处理")
+            raise Conflict(msg('harness.pleaseReplyToTheCurrentGuidingQuestionFirstNew'))
     rows = tasks(db, run)
     was_paused = run.status == "paused"
     row_ids = {t.id for t in rows}
     if not set(data.task_ids) <= row_ids:
-        raise NotFound("所选步骤不属于此任务")
+        raise NotFound(msg('harness.theSelectedStepDoesNotBelongToThisTask'))
     if data.action == "pause":
         if run.status in TERMINAL or run.status == "paused":
-            raise Conflict("已结束的任务不能暂停")
+            raise Conflict(msg('harness.theTaskThatHasAlreadyEndedCannotBePaused'))
         run.context = {**run.context, "resume_status": run.status}
         run.status = "paused"
     elif data.action == "resume":
         if run.status != "paused":
-            raise Conflict("只有暂停的任务可以继续")
+            raise Conflict(msg('harness.onlyTasksThatArePausedCanContinue'))
         run.status = run.context.get("resume_status", "queued")
         run.error = {}
     elif data.action == "cancel":
         if run.status == "succeeded":
-            raise Conflict("已完成任务不能取消，修改请创建新候选")
+            raise Conflict(msg('harness.theTaskHasBeenCompletedAndCannotBeCanceled'))
         from app.modules.harness.transcription_wait import cancel_owned
 
         cancel_owned(db, run)
@@ -340,7 +341,7 @@ def control(db, ctx, run_id, data):
         from app.modules.harness.retry import generation_quota_attempt
 
         if run.status not in {"paused", "failed", "needs_attention", "needs_plan_approval"}:
-            raise Conflict("请先暂停制作，再调整资源限额")
+            raise Conflict(msg('harness.pauseProductionFirstThenAdjustResourceLimits'))
         run.policy = schemas.Policy.model_validate({**run.policy, **data.limits}).model_dump(
             mode="json"
         )
@@ -361,7 +362,7 @@ def control(db, ctx, run_id, data):
         run.error = {}
     elif data.action == "approve_plan":
         if run.status != "needs_plan_approval" or not run.plan:
-            raise Conflict("没有等待确认的方案")
+            raise Conflict(msg('harness.noProposalsWaitingForConfirmation'))
         if data.budget_points is not None:
             policy = {**run.policy, "budget_points": data.budget_points}
             effects = set(policy["effects"])
@@ -381,7 +382,7 @@ def control(db, ctx, run_id, data):
             None,
         )
         if pending_id and not pending:
-            raise Conflict("待批准的计划已失效，请刷新后重新规划")
+            raise Conflict(msg('harness.theApprovedPlanHasBecomeInvalidPleaseRefreshThe'))
         grant = str(data.request_key)
         run.context = {**run.context, "plan_grants": [*run.context.get("plan_grants", []), grant]}
         if pending:
@@ -425,7 +426,7 @@ def control(db, ctx, run_id, data):
             if t.status == "waiting_input" and (not data.task_ids or t.id in data.task_ids)
         ]
         if not targets:
-            raise Conflict("没有等待回复的步骤")
+            raise Conflict(msg('harness.noStepsToWaitForResponse'))
         for task in targets:
             task.state = {**task.state, "answer": data.message}
             task.status = "queued"
@@ -438,18 +439,18 @@ def control(db, ctx, run_id, data):
 
         task = next(t for t in rows if t.id == data.task_ids[0])
         if task.status != "failed" or run.status == "canceled":
-            raise Conflict("仅失败步骤可以重新接收已有结果")
+            raise Conflict(msg('harness.onlyFailedStepsCanReceiveTheExistingResultsAgain'))
         job_id = task.state.get("waiting_job_id")
         job = db.get(GenerationJob, uuid.UUID(job_id)) if job_id else None
         if not job or (
             str(job.input_snapshot.get("harness_origin", {}).get("run_id")) != str(run.id)
         ):
-            raise Conflict("缺少此制作任务已提交的生成记录")
+            raise Conflict(msg('harness.theProductionTaskSubmissionDoesNotIncludeARecord'))
         problem = resume_problem(job)
         if problem:
             raise Conflict(problem)
         if task.state.get("receipt_retries", 0) >= run.policy.get("max_retries", 2):
-            raise Conflict("重新接收已达到本任务上限，请先核对上游和存储状态")
+            raise Conflict(msg('harness.receptionHasReachedTheLimitForThisTaskPleaseCheck'))
         capability = get_capability("media.resume_receipt")
         frozen = copy.deepcopy(task.state.get("contract") or task.specification.get("contract", {}))
         frozen["contract_version"] = CONTRACT_VERSION
@@ -472,12 +473,12 @@ def control(db, ctx, run_id, data):
         from app.modules.harness.retry import blocked_generation_action
 
         if run.status in {"canceled", "succeeded", "superseded"}:
-            raise Conflict("已结束的制作任务不能重试")
+            raise Conflict(msg('harness.theCompletedProductionTaskCannotBeRetried'))
         targets = [
             t for t in rows if t.status == "failed" and (not data.task_ids or t.id in data.task_ids)
         ]
         if not targets:
-            raise Conflict("没有可以重试的失败步骤；提交结果不确定时请先核对上游状态")
+            raise Conflict(msg('harness.thereAreNoRetryableFailuresWhenTheSubmissionResult'))
         frozen_actions = {}
         for task in targets:
             frozen = blocked_generation_action(db, run, task)
@@ -487,9 +488,9 @@ def control(db, ctx, run_id, data):
                 task.error.get("code") == "QUOTA_EXCEEDED"
                 or task.error.get("retryable") is not True
             ):
-                raise Conflict("此步骤不能直接重试，需要修正输入或核对执行状态")
+                raise Conflict(msg('harness.thisStepCannotBeRetriedDirectlyItIsNecessary'))
             if task.state.get("retries", 0) >= run.policy["max_retries"]:
-                raise Conflict("此步骤已达到重试上限")
+                raise Conflict(msg('harness.thisStepHasReachedTheMaximumNumberOfRetries'))
         for task in targets:
             task.state = {**task.state, "retries": task.state.get("retries", 0) + 1}
             if task.id in frozen_actions:
@@ -500,17 +501,17 @@ def control(db, ctx, run_id, data):
     elif data.action in {"approve_tool", "reject_tool"}:
         task = next(t for t in rows if t.id == data.task_ids[0])
         if task.status != "waiting_review" or task.state.get("review_id") != str(data.review_id):
-            raise Conflict("审阅记录已经变化，请刷新后再决定")
+            raise Conflict(msg('harness.reviewRecordHasChangedPleaseRefreshThePageBefore'))
         attempt = db.get(ProductionAttempt, data.review_id)
         if not attempt or attempt.task_id != task.id or not attempt.result.get("review"):
-            raise NotFound("审阅记录不存在")
+            raise NotFound(msg('harness.reviewRecordDoesNotExist'))
         result = {"decision": data.action, "message": data.message}
         if data.action == "approve_tool":
             proposal = attempt.result["review"]
             # Paid submissions use media.generate's persistent authorization ledger.
             # Do not let a legacy proposal create a second ungoverned submission path.
             if proposal["tool"] != "object.propose_edit":
-                raise Conflict("此提案需在对应工程审阅中处理，生成请使用已授权制作计划")
+                raise Conflict(msg('harness.thisProposalNeedsToBeProcessedInTheCorresponding'))
             from app.modules.tools.contracts import ToolContext
             from app.modules.tools.registry import apply_review
 
@@ -539,14 +540,14 @@ def control(db, ctx, run_id, data):
         run.status = "queued"
     elif data.action == "steer":
         if run.status == "canceled":
-            raise Conflict("已取消任务不能继续，请创建新任务")
+            raise Conflict(msg('harness.theTaskThatHasBeenCanceledCannotBeContinued'))
         # Replace each affected boundary independently. A delegated task has one
         # parent and one grant; joining distinct branches into a root coordinator
         # would silently widen its scope and corrupt both parents' child lists.
         active = [t for t in rows if t.status != "superseded"]
         active_ids = {t.id for t in active}
         if data.task_ids and not set(data.task_ids) <= active_ids:
-            raise Conflict("所选步骤已被替代，请选择当前步骤再指导")
+            raise Conflict(msg('harness.theSelectedStepHasBeenReplacedPleaseSelectThe'))
         affected = affected_tasks(active, data.task_ids or list(active_ids))
         by_id = {t.id: t for t in active}
         while True:
@@ -572,9 +573,9 @@ def control(db, ctx, run_id, data):
         cancel_owned(db, run, affected | aggregators)
         boundaries = [t for t in active if t.id in affected and t.parent_id not in affected]
         if not boundaries:
-            raise Conflict("没有可以调整的当前步骤")
+            raise Conflict(msg('harness.thereIsNoCurrentStepToAdjust'))
         if len(rows) + len(boundaries) > run.policy["max_tasks"]:
-            raise Conflict("制作任务数量已达上限，请缩小计划")
+            raise Conflict(msg('harness.theNumberOfProductionTasksHasReachedTheLimit'))
         owners = {}
         for task_id in affected:
             owner = by_id[task_id]
@@ -952,7 +953,7 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
         or attempt.task_id != task.id
         or attempt.lease_token != uuid.UUID(ticket["lease_token"])
     ):
-        raise NotFound("执行凭据不存在")
+        raise NotFound(msg('harness.executionCredentialNotFound'))
     if attempt.status in {"succeeded", "failed", "late_result"}:
         return False
     from app.modules.harness.resources import record_elapsed

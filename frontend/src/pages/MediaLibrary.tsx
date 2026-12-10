@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { MaterialProfile } from "@/components/MaterialProfile";
@@ -75,6 +76,7 @@ function mediaShotLink(projectId: string, shotId: string, returnTo: string) {
 }
 
 export default function MediaLibrary() {
+  useI18n();
   const { projectId } = useParams();
   return <LibraryContent key={projectId} projectId={projectId!} />;
 }
@@ -92,7 +94,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
     setParams(next);
     setPage(0);
   };
-  const zh = useI18n().lang === "zh",
+  const locale = useI18n().lang,
     base = `/projects/${projectId}/library`,
     qc = useQueryClient();
   const [deleted] = useState(false),
@@ -182,13 +184,13 @@ function LibraryContent({ projectId }: { projectId: string }) {
       <header className="materials-heading">
         <div>
           <h1 className="text-xl font-semibold">
-            {zh ? "文件与版本管理" : "Files & versions"}
+            {uiText("library:filesVersions")}
           </h1>
         </div>
         {canEdit && (
           <Button onClick={() => setUpload({})}>
             <Plus className="h-4 w-4" />
-            {zh ? "导入素材" : "Import media"}
+            {uiText("library:importMedia")}
           </Button>
         )}
       </header>
@@ -200,11 +202,11 @@ function LibraryContent({ projectId }: { projectId: string }) {
             setView("browse");
           }}>
             {view === "browse" && organizing
-              ? zh ? "收起目录与批量管理" : "Close folder management"
-              : zh ? "目录与批量管理" : "Folders & bulk actions"}
+              ? uiText("library:closeFolderManagement")
+              : uiText("library:foldersBulkActions")}
           </ActionMenuItem>
           {canEdit && <ActionMenuItem onSelect={() => setReuseOpen(true)}>
-            {zh ? "从其他项目复用" : "Reuse from another project"}
+            {uiText("library:reuseFromAnotherProject")}
           </ActionMenuItem>}
         </MaterialViewTools>
       </div>
@@ -213,9 +215,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
           role="status"
           className="mb-4 rounded-lg border p-3 text-sm text-muted-foreground"
         >
-          {zh
-            ? "原片当前不可用或已在回收站。独立制作的参考帧和剪辑片段仍保留。"
-            : "The original is unavailable or in the trash. Independent frames and clips are retained."}
+          {uiText("library:theOriginalIsUnavailableOrInTheTrashIndependentFrames")}
         </p>
       )}
       {view === "processing" ? (
@@ -233,7 +233,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
           <div
             className="mb-2 flex flex-wrap gap-2"
             role="group"
-            aria-label={zh ? "素材类型" : "Media type"}
+            aria-label={uiText("library:mediaType")}
           >
             {(["all", "video", "image", "audio"] as const).map((kind) => (
               <Button
@@ -248,10 +248,8 @@ function LibraryContent({ projectId }: { projectId: string }) {
                 }}
               >
                 {kind === "all"
-                  ? zh
-                    ? "全部"
-                    : "All"
-                  : mediaTypeName(kind, zh)}
+                  ? uiText("bible.all")
+                  : mediaTypeName(kind, locale)}
               </Button>
             ))}
           </div>
@@ -261,7 +259,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
               size="sm"
               onClick={() => chooseFolder("all")}
             >
-              {zh ? "查看全部目录" : "All folders"}
+              {uiText("library:allFolders")}
             </Button>
           )}
           {organizing && (
@@ -286,20 +284,20 @@ function LibraryContent({ projectId }: { projectId: string }) {
           )}
           <div className="library-catalog-tools">
             <SearchField
-              label={zh ? "搜索素材" : "Search media"}
+              label={uiText("library:searchMedia")}
               value={search}
               onValueChange={setSearch}
-              placeholder={zh ? "名称、说明或标签" : "Name, description or tag"}
+              placeholder={uiText("library:nameDescriptionOrTag")}
               className="library-catalog-search"
             />
             <Button className="library-display-toggle" variant="outline" size="sm"
               aria-expanded={displayOptionsOpen} aria-controls="library-display-options"
               onClick={() => setDisplayOptionsOpen(!displayOptionsOpen)}>
-              <SlidersHorizontal size={16} />{zh ? "显示" : "Display"}
+              <SlidersHorizontal size={16} />{uiText("library:display")}
             </Button>
             <div id="library-display-options" className={`library-display-options${displayOptionsOpen ? " is-open" : ""}`}>
               <StudioSelect
-                aria-label={zh ? "素材排序" : "Sort media"}
+                aria-label={uiText("library:sortMedia")}
                 className="h-9 rounded-md border bg-bg px-2 text-xs"
                 value={sort}
                 onValueChange={(selectedValue) => {
@@ -307,14 +305,14 @@ function LibraryContent({ projectId }: { projectId: string }) {
                   setPage(0);
                 }}
               >
-                <option value="recent">{zh ? "最近导入" : "Newest"}</option>
-                <option value="oldest">{zh ? "最早导入" : "Oldest"}</option>
-                <option value="name">{zh ? "按名称" : "Name"}</option>
+                <option value="recent">{uiText("library:newest")}</option>
+                <option value="oldest">{uiText("library:oldest")}</option>
+                <option value="name">{uiText("library:name")}</option>
               </StudioSelect>
               <div
                 className="flex rounded-lg border p-0.5"
                 role="group"
-                aria-label={zh ? "素材显示方式" : "Media layout"}
+                aria-label={uiText("library:mediaLayout")}
               >
                 {(["grid", "list"] as const).map((mode) => (
                   <Button
@@ -324,12 +322,8 @@ function LibraryContent({ projectId }: { projectId: string }) {
                     aria-pressed={layout === mode}
                     aria-label={
                       mode === "grid"
-                        ? zh
-                          ? "网格视图"
-                          : "Grid view"
-                        : zh
-                          ? "列表视图"
-                          : "List view"
+                        ? uiText("library:gridView")
+                        : uiText("library:listView")
                     }
                     onClick={() => setLayout(mode)}
                   >
@@ -350,13 +344,13 @@ function LibraryContent({ projectId }: { projectId: string }) {
           )}
           {list.isPending ? (
             <div role="status" className="studio-empty">
-              {zh ? "加载素材…" : "Loading media…"}
+              {uiText("library:loadingMedia")}
             </div>
           ) : list.isError ? (
             <div role="alert" className="studio-empty">
-              <p>{zh ? "素材加载失败" : "Unable to load media"}</p>
+              <p>{uiText("library:unableToLoadMedia")}</p>
               <Button variant="outline" onClick={() => void list.refetch()}>
-                {zh ? "重试" : "Retry"}
+                {uiText("common:retry")}
               </Button>
             </div>
           ) : !filtered.length ? (
@@ -364,39 +358,27 @@ function LibraryContent({ projectId }: { projectId: string }) {
               <Film className="h-9 w-9" />
               <h2 className="text-base font-medium">
                 {search
-                  ? zh
-                    ? "没有匹配的素材"
-                    : "No matches"
+                  ? uiText("library:noMatches")
                   : deleted
-                    ? zh
-                      ? "回收站为空"
-                      : "Trash is empty"
+                    ? uiText("nar.trashEmpty")
                     : folder !== "all"
-                      ? zh
-                        ? "此目录还没有素材"
-                        : "No media in this folder"
-                      : zh
-                        ? "导入第一份创作素材"
-                        : "Bring in your first media"}
+                      ? uiText("library:noMediaInThisFolder")
+                      : uiText("library:bringInYourFirstMedia")}
               </h2>
               <p className="max-w-md text-center text-sm">
-                {zh
-                  ? "上传后自动制作轻量预览；选择起止时间，即可引用到镜头。原有角色与场景仍在资产库中。"
-                  : "Previews are prepared after upload. Select a time range and reference it from a shot. Characters and scenes remain in Assets."}
+                {uiText("library:previewsArePreparedAfterUploadSelectATimeRangeAnd")}
               </p>
               {canEdit && !deleted && !search && (
                 <Button onClick={() => setUpload({})}>
-                  {zh ? "选择素材" : "Choose media"}
+                  {uiText("library:chooseMedia")}
                 </Button>
               )}
             </div>
           ) : (
             <>
               <p className="mb-2 text-xs text-muted-foreground">
-                {zh ? `共 ${list.data.total} 项` : `${list.data.total} results`}
-                {list.data.total > 24 && (zh
-                  ? ` · 当前 ${page * 24 + 1}–${page * 24 + filtered.length} 项`
-                  : ` · ${page * 24 + 1}–${page * 24 + filtered.length} shown`)}
+                {uiText("library:totalResults", { total: list.data.total })}
+                {list.data.total > 24 && (uiText("library:valueValue2Shown", { value: page * 24 + 1, value2: page * 24 + filtered.length }))}
               </p>
               <div
                 className={
@@ -428,7 +410,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                           <label className="absolute left-2 top-2 z-10 flex min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 items-center justify-center rounded bg-background/90 p-2 shadow-sm">
                             <input
                               type="checkbox"
-                              aria-label={`${zh ? "选择" : "Select"} ${item.name}`}
+                              aria-label={`${uiText("common:selectRemovedshotsdialog")} ${item.name}`}
                               checked={item.id in selection}
                               disabled={
                                 !(item.id in selection) &&
@@ -464,16 +446,14 @@ function LibraryContent({ projectId }: { projectId: string }) {
                               }
                             />
                             {deleted
-                              ? zh
-                                ? "已移入回收站"
-                                : "In trash"
-                              : mediaStatus(v?.status || "uploading", zh)}
+                              ? uiText("library:inTrash")
+                              : mediaStatus(v?.status || "uploading", locale)}
                           </div>
                         )}
                         {!deleted && ready && (
                           <button
                             className="absolute inset-0 grid place-items-center bg-black/0 transition-colors hover:bg-black/15 focus-visible:bg-black/20"
-                            aria-label={`${zh ? "预览" : "Preview"} ${item.name}`}
+                            aria-label={`${uiText("common:previewScenerelationgraph")} ${item.name}`}
                             onClick={() => {
                               setSegment(null);
                               setOpenId(item.id);
@@ -503,16 +483,14 @@ function LibraryContent({ projectId }: { projectId: string }) {
                         </h2>
                         <p className="text-xs text-muted-foreground">
                           {v
-                            ? `${mediaTypeName(kind, zh)} · ${mediaSize(v.size_bytes)} · v${v.ordinal} · ${mediaStatus(v.status, zh)}`
+                            ? `${mediaTypeName(kind, locale)} · ${mediaSize(v.size_bytes)} · v${v.ordinal} · ${mediaStatus(v.status, locale)}`
                             : ""}
                           {ready?.duration_ms
                             ? ` · ${mediaTime(ready.duration_ms)}`
                             : ""}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {zh
-                            ? `${item.usage_count} 处镜头引用 · ${item.versions.length} 个版本`
-                            : `${item.usage_count} references · ${item.versions.length} versions`}
+                          {uiText("library:usageCountReferencesLengthVersions", { usage_count: item.usage_count, length: item.versions.length })}
                         </p>
                         {v?.error && (
                           <p role="alert" className="break-words text-xs text-danger">
@@ -529,7 +507,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                 action.mutate(`${item.id}/restore`)
                               }
                             >
-                              {zh ? "恢复素材" : "Restore"}
+                              {uiText("library:restore")}
                             </Button>
                           ) : (
                             <>
@@ -541,7 +519,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                     setOpenId(item.id);
                                   }}
                                 >
-                                  {zh ? "预览与引用" : "Preview & reference"}
+                                  {uiText("library:previewReference")}
                                 </Button>
                               )}
                               {v?.status === "uploading" && (
@@ -549,7 +527,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                   size="sm"
                                   onClick={() => setUpload({ resume: v })}
                                 >
-                                  {zh ? "继续上传" : "Resume upload"}
+                                  {uiText("library:resumeUpload")}
                                 </Button>
                               )}
                               {v?.status === "failed" && (
@@ -560,7 +538,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                     action.mutate(`versions/${v.id}/retry`)
                                   }
                                 >
-                                  {zh ? "重试处理" : "Retry processing"}
+                                  {uiText("library:retryProcessing")}
                                 </Button>
                               )}
                               {(v?.status === "uploading" ||
@@ -572,21 +550,19 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                   onClick={async () => {
                                     if (
                                       await confirm({
-                                        message: zh
-                                          ? "取消此上传版本并清理暂存文件？已入库原片不会被删除。"
-                                          : "Cancel this version and remove its staging file? Stored originals remain.",
+                                        message: uiText("library:cancelThisVersionAndRemoveItsStagingFileStoredOriginals"),
                                       })
                                     )
                                       action.mutate(`versions/${v.id}/cancel`);
                                   }}
                                 >
-                                  {zh ? "取消此版本" : "Cancel version"}
+                                  {uiText("library:cancelVersion")}
                                 </Button>
                               )}
                               {canEdit && (
-                                <ActionMenu label={zh ? `更多操作：${item.name}` : `Actions for ${item.name}`}>
+                                <ActionMenu label={uiText("library:actionsForName", { name: item.name })}>
                                   <ActionMenuItem danger onSelect={() => setImpactId(item.id)}>
-                                    {zh ? "移入回收站" : "Move to trash"}
+                                    {uiText("library:moveToTrash")}
                                   </ActionMenuItem>
                                 </ActionMenu>
                               )}
@@ -604,7 +580,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                             {kind === "video" && (
                               <details className="mt-3 text-xs text-muted-foreground">
                                 <summary className="cursor-pointer">
-                                  {zh ? "基础画面索引" : "Basic visual index"}
+                                  {uiText("library:basicVisualIndex")}
                                 </summary>
                                 <LibraryIndexControl
                                   projectId={projectId}
@@ -626,7 +602,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                     disabled={page === 0}
                     onClick={() => setPage((p) => p - 1)}
                   >
-                    {zh ? "上一页" : "Previous"}
+                    {uiText("common:previous")}
                   </Button>
                   <span className="text-xs text-muted-foreground">
                     {page + 1} / {Math.ceil((list.data?.total || 0) / 24)}
@@ -636,7 +612,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                     disabled={(page + 1) * 24 >= (list.data?.total || 0)}
                     onClick={() => setPage((p) => p + 1)}
                   >
-                    {zh ? "下一页" : "Next"}
+                    {uiText("common:next")}
                   </Button>
                 </div>
               )}
@@ -659,14 +635,14 @@ function LibraryContent({ projectId }: { projectId: string }) {
       )}
       {detail.isLoading && openId && (
         <p role="status" className="text-sm text-muted-foreground">
-          {zh ? "正在读取素材版本…" : "Loading media versions…"}
+          {uiText("library:loadingMediaVersions")}
         </p>
       )}
       {detail.isError && openId && (
         <p role="alert" className="text-sm text-danger">
           {detail.error.message}
           <Button variant="ghost" onClick={() => void detail.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </p>
       )}
@@ -734,6 +710,7 @@ type LibraryDetailProps = {
 };
 
 function LibraryDetail({ onClose, ...props }: LibraryDetailProps & { onClose: () => void }) {
+  useI18n();
   return (
     <Modal open title={props.item.name} onClose={onClose} width={1120} bodyClassName="library-viewer-body">
       <LibraryDetailContent {...props} />
@@ -742,7 +719,7 @@ function LibraryDetail({ onClose, ...props }: LibraryDetailProps & { onClose: ()
 }
 
 export function LibraryDetailContent({ projectId, item, onUpload, onChange, segment }: LibraryDetailProps) {
-  const zh = useI18n().lang === "zh",
+  const locale = useI18n().lang,
     [params] = useSearchParams();
   const location = useLocation();
   const returnPath = location.pathname + location.search;
@@ -830,7 +807,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
         <div className="library-viewer">
           <section
             className="library-viewer-media"
-            aria-label={zh ? "素材预览" : "Media preview"}
+            aria-label={uiText("library:mediaPreview")}
           >
             <div className="library-preview-stage">
               {v && previewUrl ? (
@@ -858,25 +835,19 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   <ImageIcon size={32} strokeWidth={1.25} />
                   <p>
                     {v
-                      ? mediaStatus(v.status, zh)
-                      : zh
-                        ? "此版本不可用"
-                        : "Version unavailable"}
+                      ? mediaStatus(v.status, locale)
+                      : uiText("library:versionUnavailable")}
                   </p>
                   <span>
                     {v?.status === "failed"
-                      ? zh
-                        ? "请重新上传或稍后重试。"
-                        : "Upload again or try later."
-                      : zh
-                        ? "预览准备好后将在这里显示。"
-                        : "Your preview will appear here when ready."}
+                      ? uiText("library:uploadAgainOrTryLater")
+                      : uiText("library:yourPreviewWillAppearHereWhenReady")}
                   </span>
                 </div>
               )}
             </div>
             <div className="library-preview-caption">
-              <span>{zh ? "预览 · 保留完整画面" : "Preview · Full frame"}</span>
+              <span>{uiText("library:previewFullFrame")}</span>
               {isImage && previewUrl && (
                 <Button
                   size="sm"
@@ -884,17 +855,17 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   onClick={() => setEnlarged(true)}
                 >
                   <Maximize2 size={14} />
-                  {zh ? "放大查看" : "Enlarge"}
+                  {uiText("library:enlarge")}
                 </Button>
               )}
             </div>
           </section>
           <aside
             className="library-viewer-info"
-            aria-label={zh ? "素材信息与操作" : "Media details and actions"}
+            aria-label={uiText("library:mediaDetailsAndActions")}
           >
             <div className="library-viewer-heading">
-              <span>{v ? mediaTypeName(kind, zh) : zh ? "素材" : "Media"}</span>
+              <span>{v ? mediaTypeName(kind, locale) : uiText("library:assets")}</span>
               <h3>{item.name}</h3>
             </div>
             <MaterialProfile
@@ -917,19 +888,17 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
             />
             {!v && (
               <p role="alert" className="text-xs text-danger">
-                {zh
-                  ? "链接中的原片版本不可用，请检查版本记录。"
-                  : "The linked source version is unavailable."}
+                {uiText("library:theLinkedSourceVersionIsUnavailable")}
               </p>
             )}
             <div className="library-viewer-version">
               {item.versions.length > 1 ? (
                 <SelectField
-                  label={zh ? "素材版本" : "Media version"}
+                  label={uiText("library:mediaVersion")}
                   value={versionId}
                   options={item.versions.map((version) => ({
                     value: version.id,
-                    label: `v${version.ordinal} · ${mediaStatus(version.status, zh)}`,
+                    label: `v${version.ordinal} · ${mediaStatus(version.status, locale)}`,
                     disabled: version.status !== "ready",
                   }))}
                   onChange={(value) => {
@@ -952,7 +921,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   <span className="library-version-label">
                     v{v.ordinal}
                     <span>·</span>
-                    {mediaStatus(v.status, zh)}
+                    {mediaStatus(v.status, locale)}
                   </span>
                 )
               )}
@@ -960,11 +929,11 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
             {v && (
               <dl className="library-viewer-facts">
                 <div className="library-original-filename">
-                  <dt>{zh ? "原文件名" : "Original filename"}</dt>
+                  <dt>{uiText("library:originalFilename")}</dt>
                   <dd title={v.filename}>{v.filename}</dd>
                 </div>
                 <div>
-                  <dt>{zh ? "文件大小" : "File size"}</dt>
+                  <dt>{uiText("library:fileSize")}</dt>
                   <dd>
                     {v.size_bytes < 1024 * 1024
                       ? `${Math.max(1, Math.round(v.size_bytes / 1024))} KB`
@@ -973,7 +942,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 </div>
                 {!!v.width && !!v.height && (
                   <div>
-                    <dt>{zh ? "尺寸" : "Dimensions"}</dt>
+                    <dt>{uiText("library:dimensions")}</dt>
                     <dd>
                       {v.width} × {v.height}
                     </dd>
@@ -981,33 +950,33 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 )}
                 {!isImage && v.duration_ms != null && (
                   <div>
-                    <dt>{zh ? "时长" : "Duration"}</dt>
+                    <dt>{uiText("sb.duration")}</dt>
                     <dd>{mediaTime(v.duration_ms)}</dd>
                   </div>
                 )}
                 <div>
-                  <dt>{zh ? "已被引用" : "References"}</dt>
+                  <dt>{uiText("library:references")}</dt>
                   <dd>
                     {item.usage_count ? (
                       <button className="studio-link" aria-expanded={showUsages}
                         onClick={() => setShowUsages(!showUsages)}>
-                        {zh ? `${item.usage_count} 处镜头引用` : `${item.usage_count} shot references`}
+                        {uiText("library:usageCountShotReferences", { usage_count: item.usage_count })}
                       </button>
-                    ) : (zh ? "0 次" : "0")}
+                    ) : (uiText("library:label0"))}
                   </dd>
                 </div>
               </dl>
             )}
             {showUsages && (
-              <section aria-label={zh ? "引用镜头" : "Shot references"} className="space-y-2 text-sm">
-                {existingUsages.isPending ? <p role="status">{zh ? "正在读取引用…" : "Loading references…"}</p>
-                  : existingUsages.isError ? <Button variant="outline" size="sm" onClick={() => void existingUsages.refetch()}>{zh ? "重试读取引用" : "Retry"}</Button>
+              <section aria-label={uiText("library:shotReferences")} className="space-y-2 text-sm">
+                {existingUsages.isPending ? <p role="status">{uiText("library:loadingReferences")}</p>
+                  : existingUsages.isError ? <Button variant="outline" size="sm" onClick={() => void existingUsages.refetch()}>{uiText("library:retry")}</Button>
                   : existingUsages.data.length ? <ul className="space-y-2">{existingUsages.data.map(ref => (
                     <li key={ref.id}>{ref.shot_deleted
-                      ? <span className="text-muted-foreground">{ref.shot_title} · {zh ? "镜头已移除" : "Shot removed"}</span>
+                      ? <span className="text-muted-foreground">{ref.shot_title} · {uiText("library:shotRemoved")}</span>
                       : <Link className="studio-link" to={mediaShotLink(projectId, ref.shot_id, fileReturn)}>{ref.shot_title} · v{ref.ordinal} ↗</Link>}
                     </li>
-                  ))}</ul> : <p>{zh ? "暂无镜头引用" : "No shot references"}</p>}
+                  ))}</ul> : <p>{uiText("library:noShotReferences")}</p>}
               </section>
             )}
             <div className="library-viewer-actions">
@@ -1020,12 +989,8 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
               >
                 <Film size={16} />
                 {using
-                  ? zh
-                    ? "收起引用设置"
-                    : "Hide reference settings"
-                  : zh
-                    ? "用到镜头"
-                    : "Use in a shot"}
+                  ? uiText("library:hideReferenceSettings")
+                  : uiText("library:useInAShot")}
               </Button>}
               {v?.original_hash && (
                 <a
@@ -1034,7 +999,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   download
                 >
                   <Download size={15} />
-                  {zh ? "下载原文件" : "Download original"}
+                  {uiText("library:downloadOriginal")}
                 </a>
               )}
             </div>
@@ -1045,24 +1010,18 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
             >
               <h3 className="text-sm font-medium">
                 {isImage
-                  ? zh
-                    ? "将图片用到镜头中"
-                    : "Reference this image in a shot"
-                  : zh
-                    ? "选一个片段，用到镜头中"
-                    : "Reference a segment in a shot"}
+                  ? uiText("library:referenceThisImageInAShot")
+                  : uiText("library:referenceASegmentInAShot")}
               </h3>
               {isImage ? (
                 <p className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
-                  {zh
-                    ? "引用整张图片，无需设置起止时间。"
-                    : "Use the whole image. No time range is needed."}
+                  {uiText("library:useTheWholeImageNoTimeRangeIsNeeded")}
                 </p>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    [start, setStart, zh ? "入点（秒）" : "Start (seconds)"],
-                    [end, setEnd, zh ? "出点（秒）" : "End (seconds)"],
+                    [start, setStart, uiText("library:startSeconds")],
+                    [end, setEnd, uiText("library:endSeconds")],
                   ].map(([value, setter, label], i) => (
                     <label className="space-y-1 text-xs" key={i}>
                       <span>{label as string}</span>
@@ -1084,9 +1043,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
               )}
               {!valid && (
                 <p role="alert" className="text-xs text-danger">
-                  {zh
-                    ? "请选择素材范围内至少0.1秒的片段。"
-                    : "Choose at least 0.1 seconds within the media."}
+                  {uiText("library:chooseAtLeast01SecondsWithinTheMediaMedialibrary")}
                 </p>
               )}
               <div className="space-y-2">
@@ -1108,13 +1065,13 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   className="studio-link text-xs"
                   onClick={() => void shots.refetch()}
                 >
-                  {zh ? "镜头加载失败，重试" : "Failed to load shots. Retry"}
+                  {uiText("library:failedToLoadShotsRetry")}
                 </button>
               )}
               <label className="block space-y-1 text-xs">
-                <span>{zh ? "用途" : "Purpose"}</span>
+                <span>{uiText("library:purpose")}</span>
                 <SelectField
-                  label={zh ? "片段用途" : "Segment purpose"}
+                  label={uiText("library:segmentPurpose")}
                   value={purpose}
                   onChange={(value) => {
                     setPurpose(value);
@@ -1125,23 +1082,21 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                       ? [
                           {
                             value: "visual_reference",
-                            label: zh ? "画面参考" : "Visual reference",
+                            label: uiText("library:visualReference"),
                           },
                         ]
                       : []),
                     {
                       value: "editing_source",
-                      label: zh ? "剪辑备选" : "Editing source",
+                      label: uiText("library:editingSource"),
                     },
                   ]}
                 />
               </label>
               <textarea
-                aria-label={zh ? "片段备注" : "Segment note"}
+                aria-label={uiText("library:segmentNote")}
                 placeholder={
-                  zh
-                    ? "例如：说明这份素材在镜头中的用途"
-                    : "What should this segment inform?"
+                  uiText("library:whatShouldThisSegmentInform")
                 }
                 maxLength={1000}
                 rows={3}
@@ -1153,9 +1108,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 className="w-full rounded-md border bg-bg p-2 text-sm"
               />
               <p className="text-xs text-muted-foreground">
-                {zh
-                  ? "保存后可在该镜头的「参考素材」中查看。"
-                  : "After saving, open References in this shot to see the file."}
+                {uiText("library:afterSavingOpenReferencesInThisShotToSeeThe")}
               </p>
               <Button
                 disabled={
@@ -1167,12 +1120,8 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 onClick={() => reference.mutate(selectedShot)}
               >
                 {reference.isPending
-                  ? zh
-                    ? "保存中…"
-                    : "Saving…"
-                  : reference.isSuccess ? (zh ? "已引用" : "Referenced") : zh
-                    ? "引用到镜头"
-                    : "Reference in shot"}
+                  ? uiText("common:saving")
+                  : reference.isSuccess ? (uiText("library:referenced")) : uiText("library:referenceInShot")}
               </Button>
               {reference.error && (
                 <p role="alert" className="text-xs text-danger">
@@ -1181,12 +1130,12 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
               )}
               {reference.isSuccess && (
                 <p role="status" className="text-sm text-primary">
-                  {zh ? "引用已保存。" : "Reference saved."}{" "}
+                  {uiText("library:referenceSaved")}{" "}
                   <Link
                     className="underline"
                     to={mediaShotLink(projectId, reference.variables, fileReturn)}
                   >
-                    {zh ? "查看镜头参考" : "View shot references"} →
+                    {uiText("library:viewShotReferences")} →
                   </Link>
                 </p>
               )}
@@ -1194,13 +1143,11 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
             {segment?.version_id === versionId && !!segment.matches?.length && (
               <div className="space-y-2 rounded-lg border bg-surface p-3">
                 <p className="text-xs text-muted-foreground">
-                  {zh
-                    ? "选择一个命中区域核对。保留的区域仅来自本次有限候选集；区域框不会改变原图或引用范围。"
-                    : "Inspect a region from this search's bounded candidate set. Boxes do not crop the source or change its reference."}
+                  {uiText("library:inspectARegionFromThisSearchSBoundedCandidateSet")}
                 </p>
                 <div
                   role="group"
-                  aria-label={zh ? "命中区域" : "Matched regions"}
+                  aria-label={uiText("library:matchedRegions")}
                   className="flex max-h-36 flex-wrap gap-2 overflow-y-auto pr-1"
                 >
                   {segment.matches.map((match, index) => (
@@ -1218,7 +1165,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                         reference.reset();
                       }}
                     >
-                      {zh ? `区域 ${index + 1}` : `Region ${index + 1}`}
+                      {uiText("library:regionValue", { value: index + 1 })}
                       {match.matched_at_ms !== null
                         ? ` · ${mediaTime(match.matched_at_ms)}`
                         : ""}
@@ -1229,36 +1176,30 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
             )}
             {v?.reuse_origin && (
               <p className="rounded-lg border bg-muted/40 p-3 text-xs leading-6">
-                {zh
-                  ? `跨项目复用：${v.reuse_origin.name} · 来源 v${v.reuse_origin.ordinal}。本项目使用固定版本，不自动跟随原片更新。`
-                  : `Reused source: ${v.reuse_origin.name} · v${v.reuse_origin.ordinal}. This project retains a fixed version.`}
+                {uiText("library:reusedSourceNameVOrdinalThisProjectRetainsAFixed", { name: v.reuse_origin.name, ordinal: v.reuse_origin.ordinal })}
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              {zh
-                ? "正在查看轻量预览。引用始终指向原文件版本；新增版本不会替换已有引用。"
-                : "Viewing a lightweight preview. References point to the original version and never follow newer uploads automatically."}
+              {uiText("library:viewingALightweightPreviewReferencesPointToTheOriginalVersion")}
             </p>
             {segment?.match_type === "frame" &&
               segment.version_id === versionId && (
                 <p className="rounded-lg border bg-surface px-3 py-2 text-xs leading-6 text-muted-foreground">
-                  {zh
-                    ? `定位到 ${mediaTime(selectedMatch?.matched_at_ms ?? segment.matched_at_ms ?? segment.start_ms)} 的采样画面。当前是定位预览，请播放前后内容，调整引用的起止时间。`
-                    : `Matched a sampled frame at ${mediaTime(selectedMatch?.matched_at_ms ?? segment.matched_at_ms ?? segment.start_ms)}. Play the surrounding footage and adjust the range before referencing it.`}
+                  {uiText("library:matchedASampledFrameAtValuePlayTheSurroundingFootage", { value: mediaTime(selectedMatch?.matched_at_ms ?? segment.matched_at_ms ?? segment.start_ms) })}
                 </p>
               )}
             <section
               className="library-tool-list"
-              aria-label={zh ? "素材工具" : "Media tools"}
+              aria-label={uiText("library:mediaTools")}
             >
-              <h4>{zh ? "素材工具" : "Media tools"}</h4>
+              <h4>{uiText("library:mediaTools")}</h4>
               {v?.status === "ready" && !isImage && (
                 <button
                   className="library-tool-row"
                   onClick={() => setAnnotating(true)}
                 >
                   <Tags size={16} />
-                  <span>{zh ? "标注与字幕" : "Annotations & subtitles"}</span>
+                  <span>{uiText("library:annotationsSubtitles")}</span>
                   <ChevronRight size={14} />
                 </button>
               )}
@@ -1268,7 +1209,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   to={`/projects/${projectId}/evidence?version=${v.id}&start=${startMs}&end=${endMs}&return=${encodeURIComponent(returnPath)}`}
                 >
                   <UserRound size={16} />
-                  <span>{zh ? "标注画面人物" : "Identify people"}</span>
+                  <span>{uiText("library:identifyPeople")}</span>
                   <ChevronRight size={14} />
                 </Link>
               )}
@@ -1281,7 +1222,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   >
                     <Captions size={16} />
                     <span>
-                      {zh ? "转写与编辑字幕" : "Transcribe & edit captions"}
+                      {uiText("library:transcribeEditCaptions")}
                     </span>
                     <ChevronRight size={14} />
                   </Link>
@@ -1296,7 +1237,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 onClick={onUpload}
               >
                 <Upload size={16} />
-                <span>{zh ? "上传新版本" : "Upload new version"}</span>
+                <span>{uiText("library:uploadNewVersion")}</span>
                 <ChevronRight size={14} />
               </button>
             </section>
@@ -1305,7 +1246,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
       {annotating && v && (
         <Modal
           open
-          title={zh ? "标注与字幕" : "Annotations & subtitles"}
+          title={uiText("library:annotationsSubtitles")}
           width={880}
           onClose={() => setAnnotating(false)}
         >
@@ -1345,8 +1286,8 @@ export function ImpactDialog({
   onClose: () => void;
   onChange: () => void;
 }) {
-  const zh = useI18n().lang === "zh",
-    base = `/projects/${projectId}/library`,
+  const { t: uiText } = useI18n();
+  const base = `/projects/${projectId}/library`,
     confirm = useConfirm();
   const toast = useToast();
   const location = useLocation();
@@ -1358,7 +1299,7 @@ export function ImpactDialog({
   const trash = useMutation({
     mutationFn: () => api.post(`${base}/${mediaId}/trash`),
     onSuccess: () => {
-      toast.push(zh ? "素材已移入回收站" : "Media moved to trash", "success");
+      toast.push(uiText("library:mediaMovedToTrash"), "success");
       onChange();
       onClose();
     },
@@ -1375,29 +1316,25 @@ export function ImpactDialog({
     <Modal
       open
       title={impact.data?.name
-        ? zh ? `将「${impact.data.name}」移入回收站？` : `Move “${impact.data.name}” to trash?`
-        : zh ? "移入素材回收站" : "Move media to trash"}
+        ? uiText("library:moveNameToTrash", { name: impact.data.name })
+        : uiText("library:moveMediaToTrash")}
       onClose={onClose}
       width={650}
     >
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          {zh
-            ? "移入后可以在素材回收站恢复原文件及其全部版本。"
-            : "You can restore the original and all its versions from the materials trash."}
+          {uiText("library:youCanRestoreTheOriginalAndAllItsVersionsFrom")}
         </p>
         {impact.isPending ? (
-          <p>{zh ? "检查中…" : "Checking…"}</p>
+          <p>{uiText("library:checking")}</p>
         ) : impact.isError ? (
           <button className="studio-link" onClick={() => void impact.refetch()}>
-            {zh ? "检查失败，重试" : "Check failed. Retry"}
+            {uiText("library:checkFailedRetry")}
           </button>
         ) : (
           <>
             <p className="text-sm">
-              {zh
-                ? `${impact.data.references.length} 处引用 · ${impact.data.active_versions.length} 个上传/处理任务`
-                : `${impact.data.references.length} references · ${impact.data.active_versions.length} active tasks`}
+              {uiText("library:lengthReferencesLength2ActiveTasks", { length: impact.data.references.length, length2: impact.data.active_versions.length })}
             </p>
             {impact.data.references.map((r) => (
               <div
@@ -1407,19 +1344,15 @@ export function ImpactDialog({
                 <p>
                   {r.shot_title} · v{r.ordinal} ·{" "}
                   {r.media_type === "image"
-                    ? zh
-                      ? "整张图片"
-                      : "Whole image"
+                    ? uiText("library:wholeImage")
                     : `${mediaTime(r.start_ms)} — ${mediaTime(r.end_ms)}`}{" "}
                   {r.shot_deleted
-                    ? zh
-                      ? "（镜头已移除，引用仍保留）"
-                      : "(shot deleted, reference retained)"
+                    ? uiText("library:shotDeletedReferenceRetained")
                     : ""}
                 </p>
                 {!r.shot_deleted && (
                   <Link className="studio-link mr-4" to={mediaShotLink(projectId, r.shot_id, location.pathname + location.search)}>
-                    {zh ? "查看镜头参考" : "View shot references"}
+                    {uiText("library:viewShotReferences")}
                   </Link>
                 )}
                 <button
@@ -1428,37 +1361,31 @@ export function ImpactDialog({
                   onClick={async () => {
                     if (
                       await confirm({
-                        message: zh
-                          ? "解除这处片段引用？原素材仍保留。"
-                          : "Remove this usage? The original media remains.",
+                        message: uiText("library:removeThisUsageTheOriginalMediaRemains"),
                       })
                     )
                       remove.mutate(r.id);
                   }}
                 >
-                  {zh ? "解除这处引用" : "Remove this reference"}
+                  {uiText("library:removeThisReference")}
                 </button>
               </div>
             ))}
             {!!impact.data.evidence_count && (
               <p className="text-sm">
-                {zh
-                  ? `另有 ${impact.data.evidence_count} 条身份判断依赖此原片。`
-                  : `${impact.data.evidence_count} identity evidence records depend on this source.`}{" "}
+                {uiText("library:evidenceCountIdentityEvidenceRecordsDependOnThisSource", { evidence_count: impact.data.evidence_count })}{" "}
                 <Link
                   className="studio-link"
                   to={`/projects/${projectId}/evidence`}
                 >
-                  {zh ? "查看证据" : "Review evidence"}
+                  {uiText("library:reviewEvidence")}
                 </Link>
               </p>
             )}
             {!!impact.data.shared_count && (
               <div className="space-y-2 rounded-lg border p-3 text-sm">
                 <p>
-                  {zh
-                    ? `另有 ${impact.data.shared_count} 份跨项目素材依赖原片，需先在对应项目移入回收站。`
-                    : `${impact.data.shared_count} reused project items retain this source. Move them to trash in their projects first.`}
+                  {uiText("library:sharedCountReusedProjectItemsRetainThisSourceMoveThem", { shared_count: impact.data.shared_count })}
                 </p>
                 {impact.data.reuses?.map((r, i) =>
                   r.project_id && r.media_id ? (
@@ -1467,38 +1394,32 @@ export function ImpactDialog({
                       className="studio-link block text-xs"
                       to={`/projects/${r.project_id}/library?media=${r.media_id}&version=${r.version_id}`}
                     >
-                      {r.project_name} · {zh ? "来源版本" : "Source version"}{" "}
+                      {r.project_name} · {uiText("library:sourceVersion")}{" "}
                       {r.source_ordinal} →
                     </Link>
                   ) : (
                     <p key={i} className="text-xs text-muted-foreground">
-                      {zh
-                        ? "其他项目（暂无访问权限或项目已归档）"
-                        : "Another project (unavailable or archived)"}
+                      {uiText("library:anotherProjectUnavailableOrArchived")}
                     </p>
                   ),
                 )}
                 {(impact.data.reuses?.length ?? 0) <
                   impact.data.shared_count && (
                   <p className="text-xs text-muted-foreground">
-                    {zh
-                      ? "这里只显示前100份复用记录，删除检查会覆盖全部。"
-                      : "Showing up to 100 reuse records; deletion checks cover all."}
+                    {uiText("library:showingUpTo100ReuseRecordsDeletionChecksCoverAll")}
                   </p>
                 )}
               </div>
             )}
             {!!impact.data.engineering_count && (
-              <p className="text-sm">{zh
-                ? `制作工程中有 ${impact.data.engineering_count} 处使用了这个文件，需保留原片。`
-                : `Production work uses this file in ${impact.data.engineering_count} places and needs the original.`}</p>
+              <p className="text-sm">{uiText("library:productionWorkUsesThisFileInEngineeringCountPlacesAnd", { engineering_count: impact.data.engineering_count })}</p>
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={onClose}>{zh ? "取消" : "Cancel"}</Button>
+              <Button variant="outline" onClick={onClose}>{uiText("common.cancel")}</Button>
               <Button className="bg-danger text-danger-foreground hover:bg-danger/90"
                 disabled={!impact.data.can_trash || trash.isPending || remove.isPending}
                 onClick={() => trash.mutate()}>
-                {zh ? "移入回收站" : "Move to trash"}
+                {uiText("library:moveToTrash")}
               </Button>
             </div>
           </>

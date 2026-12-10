@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -14,6 +16,7 @@ type SourceItem = {
   tags?: string[];
 };
 export function SourceImporter({ base }: { base: string }) {
+  const { t: uiText } = useI18n();
   const [source, setSource] = useState(""),
     [items, setItems] = useState<SourceItem[]>([]),
     [error, setError] = useState(""),
@@ -28,15 +31,15 @@ export function SourceImporter({ base }: { base: string }) {
         [
           JSON.stringify(
             {
-              source: "示例外部目录",
+              source: uiText("writing:exampleExternalDirectory"),
               items: [
                 {
-                  name: "海边小屋",
+                  name: uiText("writing:beachCabin"),
                   type: "location",
-                  summary: "面朝海岸的木屋，适合清晨场景。",
+                  summary: uiText("writing:cottageFacingTheCoastIdealForEarlyMorningScenes"),
                   source_id: "location-001",
                   source_url: "https://example.com/locations/001",
-                  tags: ["海岸", "木屋"],
+                  tags: [uiText("writing:coast"), uiText("writing:cottage")],
                 },
               ],
             },
@@ -56,21 +59,16 @@ export function SourceImporter({ base }: { base: string }) {
   return (
     <section className="max-w-4xl space-y-5 rounded-2xl border border-border bg-card p-6">
       <div>
-        <h2 className="text-lg font-medium">导入角色与资产目录</h2>
-        <p className="mt-2 text-sm leading-7 text-muted-foreground">
-          读取其他工具导出的 JSON
-          目录，导入名称、描述、标签和来源编号。这里只导入资产信息；视频、图片原文件仍通过素材上传入口导入。
-        </p>
+        <h2 className="text-lg font-medium">{uiText("writing:importCharacterAndAssetsDirectory")}</h2>
+        <p className="mt-2 text-sm leading-7 text-muted-foreground">{uiText("writing:readTheJsonDirectoryExportedByOtherToolsAnd")}</p>
       </div>
       <div className="flex flex-wrap gap-3">
         <label className="studio-link cursor-pointer">
-          <Upload size={16} />
-          选择目录文件
-          <input
+          <Upload size={16} />{uiText("writing:selectTheDirectoryFile")}<input
             className="sr-only"
             type="file"
             accept=".json,application/json"
-            aria-label="选择外部目录文件"
+            aria-label={uiText("writing:selectTheExternalDirectoryFile")}
             disabled={busy}
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -82,7 +80,7 @@ export function SourceImporter({ base }: { base: string }) {
                 setError("");
                 setResult([]);
                 try {
-                  if (file.size > 2_000_000) throw new Error("目录文件最大2MB");
+                  if (file.size > 2_000_000) throw new Error(uiText("writing:theDirectoryFilesCanBeUpTo2Mb"));
                   const data = JSON.parse(await file.text());
                   const rows = Array.isArray(data) ? data : data?.items;
                   if (
@@ -106,7 +104,7 @@ export function SourceImporter({ base }: { base: string }) {
                     (data?.source !== undefined &&
                       typeof data.source !== "string")
                   )
-                    throw new Error("请选择包含1至100项资产的有效目录");
+                    throw new Error(uiText("writing:pleaseSelectAValidDirectoryContaining1To100Assets"));
                   setItems(rows);
                   setSource(data.source || file.name);
                   key.current = crypto.randomUUID();
@@ -121,9 +119,7 @@ export function SourceImporter({ base }: { base: string }) {
             }}
           />
         </label>
-        <Button variant="outline" onClick={sample}>
-          下载格式示例
-        </Button>
+        <Button variant="outline" onClick={sample}>{uiText("writing:downloadFormatExample")}</Button>
       </div>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -133,7 +129,7 @@ export function SourceImporter({ base }: { base: string }) {
       {items.length > 0 && (
         <>
           <label className="block space-y-2 text-xs">
-            <span>目录来源</span>
+            <span>{uiText("writing:directorySource")}</span>
             <input
               className={field}
               value={source}
@@ -180,17 +176,11 @@ export function SourceImporter({ base }: { base: string }) {
                 });
             }}
           >
-            <FileUp size={16} />
-            导入 {items.length} 项资产信息
-          </Button>
+            <FileUp size={16} />{uiText("writing:importLengthItemsOfAssetInformation", { length: items.length })}</Button>
         </>
       )}
       {result.length > 0 && (
-        <div role="status" className="rounded-lg bg-success/10 p-4 text-sm">
-          已导入 {result.length} 项资产并保留来源信息。
-          <Link className="ml-2 text-primary underline" to={`${base}/assets`}>
-            进入资产库
-          </Link>
+        <div role="status" className="rounded-lg bg-success/10 p-4 text-sm">{uiText("writing:lengthItemsHaveBeenImportedAndTheSourceInformation", { length: result.length })}<Link className="ml-2 text-primary underline" to={`${base}/assets`}>{uiText("writing:enterTheAssetLibrary")}</Link>
         </div>
       )}
     </section>

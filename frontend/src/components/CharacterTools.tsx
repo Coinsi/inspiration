@@ -1,3 +1,4 @@
+
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ export function CharacterTools({
   onClose: () => void;
   onJob: (id: string) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const model = useImageEditModel(projectId, initialProvider, "img2img");
   const provider = model.provider;
@@ -73,43 +74,35 @@ export function CharacterTools({
     preview.reset();
     generate.reset();
   };
-  const labels = zh
-    ? { view: "角色视角", expression: "角色表情", sheet: "角色设定图" }
-    : { view: "View", expression: "Expression", sheet: "Character sheet" };
+  const labels = ({ view: uiText("assets:view"), expression: uiText("assets:expression"), sheet: uiText("assets:characterSheet") });
   return (
     <Modal
       open
       onClose={onClose}
-      title={zh ? "角色工具" : "Character tools"}
+      title={uiText("assets:characterTools")}
       width={940}
     >
       <p className="mb-4 text-sm text-muted-foreground">
-        {zh
-          ? "先选择单个角色的清晰参考图。预览只整理要求和估算点数，点击生成后才会调用图片模型。"
-          : "Use a clear reference of one character. Preview only prepares instructions and an estimate; Generate calls the image model."}
+        {uiText("assets:useAClearReferenceOfOneCharacterPreviewOnlyPrepares")}
       </p>
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="min-w-0 space-y-3">
           <img
             src={blobUrl(projectId, generation.output_blob_hash!, "display")}
-            alt={zh ? "角色参考图" : "Character reference"}
+            alt={uiText("assets:characterReference")}
             onError={() => setImageError(true)}
             className="max-h-96 w-full rounded-lg bg-elevated object-contain"
           />
           <p className="text-xs text-muted-foreground">
-            {zh ? "来源素材" : "Source"} {sourceLabel}
+            {uiText("assets:source")} {sourceLabel}
           </p>
           {imageError && (
             <p role="alert" className="text-sm text-danger">
-              {zh
-                ? "参考图无法读取，请检查素材后重试。"
-                : "Cannot load reference. Check the media and try again."}
+              {uiText("assets:cannotLoadReferenceCheckTheMediaAndTryAgain")}
             </p>
           )}
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {zh
-              ? "设定图含五个视图：头肩特写，以及正面、左侧面、右侧面和背面全身。结果保存为新版本，背面细节由模型推演，请核对后采用。"
-              : "The sheet shows a head-and-shoulders portrait on the left and front, left profile, right profile and back full-body views on the right. Review inferred details before adopting the new version."}
+            {uiText("assets:theSheetShowsAHeadAndShouldersPortraitOnThe")}
           </p>
         </div>
         <div className="min-w-0 space-y-4">
@@ -137,9 +130,9 @@ export function CharacterTools({
             ))}
           </div>
           <label className="block text-sm">
-            {zh ? "角色预设" : "Character preset"}
+            {uiText("assets:characterPreset")}
             <StudioSelect
-              aria-label={zh ? "角色预设" : "Character preset"}
+              aria-label={uiText("assets:characterPreset")}
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
               value={preset}
               disabled={busy || !catalog.data}
@@ -150,17 +143,17 @@ export function CharacterTools({
             >
               {catalog.data?.groups[mode].map((p) => (
                 <option key={p.id} value={p.id}>
-                  {zh ? p.label : p.label_en}
+                  {uiText("models:preset." + p.id, { defaultValue: p.label })}
                 </option>
               ))}
             </StudioSelect>
           </label>
           <label className="block text-sm">
-            {zh ? "补充要求（可选）" : "Additional instructions (optional)"}
+            {uiText("assets:additionalInstructionsOptional")}
             <textarea
               rows={3}
               aria-label={
-                zh ? "补充要求（可选）" : "Additional instructions (optional)"
+                uiText("assets:additionalInstructionsOptional")
               }
               maxLength={2000}
               className="mt-1 w-full rounded-md border bg-bg p-2"
@@ -171,9 +164,7 @@ export function CharacterTools({
                 reset();
               }}
               placeholder={
-                zh
-                  ? "例如：保持发饰和领口纹样"
-                  : "For example: preserve the hair ornament and collar pattern"
+                uiText("assets:forExamplePreserveTheHairOrnamentAndCollarPattern")
               }
             />
           </label>
@@ -186,15 +177,13 @@ export function CharacterTools({
           {result && (
             <div className="space-y-3 rounded-lg border p-3">
               <p className="text-sm font-medium">
-                {zh
-                  ? `预计 ${result.points} 点 · 生成 1 张`
-                  : `Estimated ${result.points} points · 1 image`}
+                {uiText("assets:estimatedPointsPoints1Image", { points: result.points })}
               </p>
               <label className="block text-xs text-muted-foreground">
-                {zh ? "实际生成要求" : "Generation instructions"}
+                {uiText("assets:generationInstructions")}
                 <textarea
                   readOnly
-                  aria-label={zh ? "实际生成要求" : "Generation instructions"}
+                  aria-label={uiText("assets:generationInstructions")}
                   rows={7}
                   value={result.prompt}
                   className="mt-1 w-full rounded-md border bg-bg p-2 text-sm text-foreground"
@@ -215,8 +204,8 @@ export function CharacterTools({
               onClick={() => result ? generate.mutate() : preview.mutate(payload)}
             >
               {result
-                ? (generate.isPending ? (zh ? "正在提交…" : "Submitting…") : (zh ? "生成角色素材" : "Generate character image"))
-                : (preview.isPending ? (zh ? "正在预览…" : "Preparing…") : (zh ? "预览要求与点数" : "Preview instructions and cost"))}
+                ? (generate.isPending ? (uiText("assets:submitting")) : (uiText("assets:generateCharacterImage")))
+                : (preview.isPending ? (uiText("assets:preparing")) : (uiText("assets:previewInstructionsAndCost")))}
             </Button>
           </GenerationModelSelect>
           {(preview.error || generate.error) && (

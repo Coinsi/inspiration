@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -27,9 +29,10 @@ type Adjustment = {
 };
 type CreditSettings = { welcome_points: string };
 const pageSize = 25;
-const actions = { grant: "发放积分", revoke: "收回积分" };
+const actions = { get grant() { return uiText("administration:grantCredits"); }, get revoke() { return uiText("administration:recoverPoints"); } };
 
 export function AdminCredits() {
+  const { t: uiText } = useI18n();
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -54,35 +57,35 @@ export function AdminCredits() {
         <form className="billing-toolbar" onSubmit={(e) => {
           e.preventDefault(); setOffset(0); setSearch(input.trim());
         }}>
-          <Input aria-label="搜索积分账号" placeholder="输入完整邮箱或用户名" value={input} maxLength={254} onChange={(e) => setInput(e.target.value)} />
-          <Button variant="outline">查找用户</Button>
+          <Input aria-label={uiText("administration:searchForCreditsAccount")} placeholder={uiText("administration:fullEmailAddressOrUsername")} value={input} maxLength={254} onChange={(e) => setInput(e.target.value)} />
+          <Button variant="outline">{uiText("administration:findUser")}</Button>
         </form>
         {users.isPending && <Loading />}
         {users.error && <ErrorNotice error={users.error} retry={() => void users.refetch()} />}
         {users.data && (users.data.length ? (
           <div className="admin-table-scroll">
-            <table className="admin-resource-table" role="table" aria-label="个人积分余额">
-              <thead><tr><th>用户</th><th>可用积分</th><th>已预留</th><th>可收回赠送积分</th><th><span className="sr-only">操作</span></th></tr></thead>
+            <table className="admin-resource-table" role="table" aria-label={uiText("administration:personalCreditScoreBalance")}>
+              <thead><tr><th>{uiText("administration:userCreditbalances")}</th><th>{uiText("administration:availablePoints")}</th><th>{uiText("administration:reserved")}</th><th>{uiText("administration:returnableGiftPoints")}</th><th><span className="sr-only">{uiText("common:actions")}</span></th></tr></thead>
               <tbody>{users.data.map((user) => (
                 <tr key={user.user_id}>
                   <td><div>{user.display_name || user.username}</div><small>{user.email || user.username}</small></td>
-                  <td><span className="admin-resource-label">可用积分</span>{points(user.available)}</td>
-                  <td><span className="admin-resource-label">已预留</span>{points(user.reserved)}</td>
-                  <td><span className="admin-resource-label">可收回赠送积分</span>{points(user.grant_available)}</td>
-                  <td className="admin-resource-actions"><Button variant="outline" onClick={() => setSelected(user)}>管理积分</Button></td>
+                  <td><span className="admin-resource-label">{uiText("administration:availablePoints")}</span>{points(user.available)}</td>
+                  <td><span className="admin-resource-label">{uiText("administration:reserved")}</span>{points(user.reserved)}</td>
+                  <td><span className="admin-resource-label">{uiText("administration:returnableGiftPoints")}</span>{points(user.grant_available)}</td>
+                  <td className="admin-resource-actions"><Button variant="outline" onClick={() => setSelected(user)}>{uiText("administration:manageCredits")}</Button></td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
-        ) : <Empty>没有找到匹配的账号。</Empty>)}
+        ) : <Empty>{uiText("administration:noMatchingAccountFound")}</Empty>)}
         {users.data && (offset > 0 || users.data.length === pageSize) && (
           <div className="billing-pagination">
-            <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - pageSize)}>上一页</Button>
-            <Button variant="outline" disabled={users.data.length < pageSize} onClick={() => setOffset(offset + pageSize)}>下一页</Button>
+            <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - pageSize)}>{uiText("common:previous")}</Button>
+            <Button variant="outline" disabled={users.data.length < pageSize} onClick={() => setOffset(offset + pageSize)}>{uiText("common:next")}</Button>
           </div>
         )}
       </section>
-      <Modal open={!!selected} onClose={() => setSelected(undefined)} title="管理个人积分" width={580}>
+      <Modal open={!!selected} onClose={() => setSelected(undefined)} title={uiText("administration:managePersonalPoints")} width={580}>
         {selected && <AccountCredits account={selected} />}
       </Modal>
     </div>
@@ -90,6 +93,7 @@ export function AdminCredits() {
 }
 
 function WelcomeCredits({ initial }: { initial: string }) {
+  const { t: uiText } = useI18n();
   const [value, setValue] = useState(initial);
   const [baseline, setBaseline] = useState(initial);
   const [saved, setSaved] = useState(false);
@@ -108,15 +112,14 @@ function WelcomeCredits({ initial }: { initial: string }) {
   return (
     <section className="admin-panel p-5">
       <form className="admin-detail" onSubmit={(e) => { e.preventDefault(); if (canSave) save.mutate(value); }}>
-        <h2 className="font-medium">新用户试用积分</h2>
-        <Notice>新账号注册时自动领取一次。填 0 暂停发放，已有用户可在下方单独发放。</Notice>
-        <label className="admin-field">每个新账号发放的积分
-          <Input className="max-w-48" disabled={save.isPending} type="number" min={0} step="0.01" value={value} required onChange={(e) => { setValue(e.target.value); setSaved(false); }} />
+        <h2 className="font-medium">{uiText("administration:welcomePoints")}</h2>
+        <Notice>{uiText("administration:newAccountRegistrationWillAutomaticallyReceiveOneCopyFill")}</Notice>
+        <label className="admin-field">{uiText("administration:pointsAwardedToEachNewAccount")}<Input className="max-w-48" disabled={save.isPending} type="number" min={0} step="0.01" value={value} required onChange={(e) => { setValue(e.target.value); setSaved(false); }} />
         </label>
         {save.error && <ErrorNotice error={save.error} />}
         <div className="admin-inline-actions">
-          {saved && <span role="status">试用积分已保存</span>}
-          <Button disabled={!canSave}>{save.isPending ? "保存中…" : "保存试用积分"}</Button>
+          {saved && <span role="status">{uiText("administration:trialCreditsSaved")}</span>}
+          <Button disabled={!canSave}>{save.isPending ? uiText("common:saving") : uiText("administration:saveTrialCredits")}</Button>
         </div>
       </form>
     </section>
@@ -124,6 +127,7 @@ function WelcomeCredits({ initial }: { initial: string }) {
 }
 
 function AccountCredits({ account }: { account: Balance }) {
+  const { t: uiText } = useI18n();
   const [operation, setOperation] = useState<Operation>(account.is_active ? "grant" : "revoke");
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
@@ -149,7 +153,7 @@ function AccountCredits({ account }: { account: Balance }) {
         qc.invalidateQueries({ queryKey: ["admin", "credits", "list"] }),
         qc.invalidateQueries({ queryKey: ["billing", account.user_id, "wallet"] }),
       ]);
-      setSaved(`${actions[adjustment.operation]} ${points(adjustment.units)}，当前可用 ${points(updated.available)}`);
+      setSaved(uiText("administration:valueValue2CurrentlyAvailableWithValue3", { value: actions[adjustment.operation], value2: points(adjustment.units), value3: points(updated.available) }));
       setValue(""); setReason(""); setRequestKey(crypto.randomUUID());
     },
   });
@@ -160,10 +164,10 @@ function AccountCredits({ account }: { account: Balance }) {
   return (
     <div className="admin-detail">
       <p>{balance.display_name || balance.username} · {balance.email || balance.username}</p>
-      <Notice>可用 {points(balance.available)} 积分，可收回 {points(balance.grant_available)} 赠送积分。</Notice>
+      <Notice>{uiText("administration:available")}{points(balance.available)}{uiText("administration:creditsRecoverable")}{points(balance.grant_available)}{uiText("administration:giftPoints")}</Notice>
       <form className="admin-detail" onSubmit={(e) => { e.preventDefault(); if (canSave) save.mutate(); }}>
         <fieldset className="flex gap-4">
-          <legend className="sr-only">操作方式</legend>
+          <legend className="sr-only">{uiText("administration:operationMethod")}</legend>
           {(["grant", "revoke"] as const).map((kind) => (
             <label key={kind} className="flex items-center gap-2">
               <input type="radio" name="credit-operation" checked={kind === operation}
@@ -172,19 +176,19 @@ function AccountCredits({ account }: { account: Balance }) {
             </label>
           ))}
         </fieldset>
-        {operation === "revoke" && <Notice>可收回范围是仍然可用的赠送积分。</Notice>}
-        <label className="admin-field">积分数量 <Input required type="number" min="0.01" step="0.01" value={value} disabled={save.isPending}
+        {operation === "revoke" && <Notice>{uiText("administration:theRecoverableRangeIsTheFreeCreditsThatAre")}</Notice>}
+        <label className="admin-field">{uiText("administration:numberOfCredits")}<Input required type="number" min="0.01" step="0.01" value={value} disabled={save.isPending}
           onChange={(e) => { setValue(e.target.value); setSaved(""); }} /></label>
-        <label className="admin-field">原因 <Input required maxLength={500} value={reason} disabled={save.isPending}
+        <label className="admin-field">{uiText("administration:reasonCreditbalances")}<Input required maxLength={500} value={reason} disabled={save.isPending}
           onChange={(e) => { setReason(e.target.value); setSaved(""); }} /></label>
         {save.error && <ErrorNotice error={save.error} />}
         {saved && <p role="status">{saved}</p>}
-        <div className="admin-inline-actions"><Button disabled={!canSave}>{save.isPending ? "处理中…" : actions[operation]}</Button></div>
+        <div className="admin-inline-actions"><Button disabled={!canSave}>{save.isPending ? uiText("administration:processing") : actions[operation]}</Button></div>
       </form>
-      <h3 className="admin-section-title">最近调整</h3>
+      <h3 className="admin-section-title">{uiText("administration:recentAdjustments")}</h3>
       {detail.error && <ErrorNotice error={detail.error} retry={() => void detail.refetch()} />}
       {detail.isPending && <Loading />}
-      {detail.data?.adjustments.length === 0 && <Empty>还没有积分调整记录。</Empty>}
+      {detail.data?.adjustments.length === 0 && <Empty>{uiText("administration:noScoreAdjustmentRecordsYet")}</Empty>}
       {detail.data?.adjustments.map((row) => (
         <div key={row.id} className="border-t py-2 text-sm [overflow-wrap:anywhere]">
           <strong>{actions[row.operation]} {points(row.units)}</strong> · {date(row.created_at)}

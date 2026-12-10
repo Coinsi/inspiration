@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, Locked, NotFound
+from app.core.localization import msg
 from app.kernel.graph import GraphService, active_asset_shot_refs
 from app.kernel.versioning import VersioningService
 from app.models.asset import Asset, AssetReferenceImage
@@ -47,7 +48,7 @@ def _get(
     else:
         a = db.get(Asset, asset_id)
     if a is None or a.project_id != project_id or (not with_deleted and a.deleted_at is not None):
-        raise NotFound("资产不存在")
+        raise NotFound(msg('asset.theAssetDoesNotExist'))
     return a
 
 
@@ -81,9 +82,9 @@ def update(db: Session, ctx: ProjectContext, asset_id: uuid.UUID, data: schemas.
     a = _get(db, ctx.project.id, asset_id)
     db.refresh(a, with_for_update=True)
     if a.status == VersionStatus.locked:
-        raise Locked("资产已锁定,不可修改")
+        raise Locked(msg('asset.assetIsLockedAndCannotBeModified'))
     if data.expected_version_id and data.expected_version_id != a.current_version_id:
-        raise Conflict("资产已更新，请重新查看影响范围再保存")
+        raise Conflict(msg('asset.theAssetsHaveBeenUpdatedPleaseRecheckTheAffected'))
     previous = (a.name, a.summary, a.meta)
     if data.name is not None:
         a.name = data.name
@@ -163,7 +164,7 @@ def get(db: Session, project_id: uuid.UUID, asset_id: uuid.UUID) -> Asset:
 def soft_delete(db: Session, ctx: ProjectContext, asset_id: uuid.UUID) -> None:
     a = _get(db, ctx.project.id, asset_id, for_update=True)
     if a.status == VersionStatus.locked:
-        raise Locked("资产已锁定，无法移入回收站")
+        raise Locked(msg('asset.assetIsLockedAndCannotBeMovedToThe'))
     a.deleted_at = func.now()
     audit.record(db, action="asset.delete", user_id=ctx.user.id, project_id=ctx.project.id,
                  target_type=ENTITY, target_id=a.id)
@@ -240,7 +241,7 @@ def set_portrait(
 ) -> None:
     asset = _get(db, ctx.project.id, asset_id, for_update=True)
     if asset.status == VersionStatus.locked:
-        raise Locked("资产已锁定，不可更换封面")
+        raise Locked(msg('asset.assetLockedCannotChangeTheCover'))
     blob_hash = None
     if source:
         if source.source == "reference":
@@ -261,7 +262,7 @@ def set_portrait(
             )
         blob_hash = db.scalar(query)
         if not blob_hash:
-            raise NotFound("未找到属于当前资产的图片")
+            raise NotFound(msg('asset.noImagesFoundForTheCurrentAsset'))
     if asset.portrait_blob_hash == blob_hash:
         return
     asset.portrait_blob_hash = blob_hash
@@ -305,7 +306,7 @@ def list_versions(db: Session, project_id: uuid.UUID, asset_id: uuid.UUID) -> li
 def rollback(db: Session, ctx: ProjectContext, asset_id: uuid.UUID, version_id: uuid.UUID) -> Version:
     a = _get(db, ctx.project.id, asset_id)
     if a.status == VersionStatus.locked:
-        raise Locked("资产已锁定,不可回滚")
+        raise Locked(msg('asset.assetLockedCannotBeRolledBack'))
     vs = VersioningService(db)
     from app.modules.shot.inputs import pinned
     content = pinned(db, ctx.project.id, a.id, version_id).content

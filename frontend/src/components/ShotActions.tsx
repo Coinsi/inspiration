@@ -1,3 +1,4 @@
+import { formatList, message as uiText } from "@/lib/localization";
 import {
   useMutation,
   useQueryClient,
@@ -24,6 +25,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 
 export function useCanEditShots(projectId: string) {
+  useI18n();
   const { me } = useAuth();
   return !!me?.memberships.some(
     (m) =>
@@ -50,17 +52,17 @@ export function ShotDestinations({
   shotId: string;
   showProduction?: boolean;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   return (
     <div className="storyboard-shot-links">
       {showProduction && <Link to={shotLink(projectId, shotId, "gen")}>
-        {zh ? "制作画面" : "Produce"}
+        {uiText("production:produce")}
       </Link>}
       <Link to={shotLink(projectId, shotId, "refs")}>
-        {zh ? "参考素材" : "References"}
+        {uiText("production:references")}
       </Link>
       <Link to={shotLink(projectId, shotId, "review")}>
-        {zh ? "审阅镜头" : "Review shot"}
+        {uiText("production:reviewShot")}
       </Link>
     </div>
   );
@@ -79,27 +81,27 @@ export function ShotActions({
   onRename: () => void;
   onRemove: () => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   return (
     <ActionMenu
-      label={`${zh ? "更多镜头操作" : "More shot actions"} · ${shotName(shot, zh)}`}
+      label={`${uiText("production:moreShotActions")} · ${shotName(shot, locale)}`}
     >
       <ActionMenuItem asChild>
         <Link to={shotLink(projectId, shot.id, "overview")}>
           <Clapperboard />
-          {zh ? "查看镜头" : "View shot"}
+          {uiText("production:viewShot")}
         </Link>
       </ActionMenuItem>
       <ActionMenuItem asChild>
         <Link to={shotLink(projectId, shot.id, "refs")}>
           <Images />
-          {zh ? "参考素材" : "References"}
+          {uiText("production:references")}
         </Link>
       </ActionMenuItem>
       <ActionMenuItem asChild>
         <Link to={shotLink(projectId, shot.id, "review")}>
           <ClipboardCheck />
-          {zh ? "审阅镜头" : "Review shot"}
+          {uiText("production:reviewShot")}
         </Link>
       </ActionMenuItem>
       {canEdit && (
@@ -107,11 +109,11 @@ export function ShotActions({
           <ActionMenuSeparator />
           <ActionMenuItem onSelect={onRename}>
             <Pencil />
-            {zh ? "重命名" : "Rename"}
+            {uiText("production:rename")}
           </ActionMenuItem>
           <ActionMenuItem danger onSelect={onRemove}>
             <Trash2 />
-            {zh ? "移除镜头" : "Remove shot"}
+            {uiText("production:removeShot")}
           </ActionMenuItem>
         </>
       )}
@@ -147,7 +149,7 @@ export function useRemoveShots(
   projectId: string,
   onRemoved?: (sceneId: string) => void,
 ) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -161,9 +163,7 @@ export function useRemoveShots(
       await refreshShotLists(qc, projectId, sceneId);
       onRemoved?.(sceneId);
       toast.push(
-        zh
-          ? `已移除 ${changed} 个镜头，可在本场「已移除镜头」中恢复`
-          : `${changed} shots removed. Restore them from Removed shots in this scene.`,
+        uiText("production:changedShotsRemovedRestoreThemFromRemovedShotsInThis", { changed }),
         "success",
       );
     },
@@ -171,29 +171,24 @@ export function useRemoveShots(
   });
   async function remove(shots: Shot[], sceneName: string) {
     if (!shots.length || removal.isPending) return;
-    const names = shots
-      .slice(0, 3)
-      .map((s) => shotName(s, zh))
-      .join(zh ? "、" : ", ");
+    const names = formatList(shots.slice(0, 3).map((s) => shotName(s, locale)), locale);
     const count = shots.length;
     const ok = await confirm({
-      title: zh ? `移除 ${count} 个镜头？` : `Remove ${count} shot(s)?`,
+      title: uiText("production:confirmRemoveShots", { count }),
       message: (
         <>
           <p>
-            {zh
-              ? `将从「${sceneName}」移除「${names}」${count > 3 ? "等镜头" : ""}。`
-              : `Remove ${names}${count > 3 ? " and others" : ""} from ${sceneName}.`}
+            {count > 3
+              ? uiText("production:removeNamedAndOtherShots", { sceneName, names, count: count - 3 })
+              : uiText("production:removeNamedShots", { sceneName, names })}
           </p>
           <p className="mt-2">
-            {zh
-              ? "已生成画面、素材引用和审阅记录都会保留。可在本场「已移除镜头」中恢复。"
-              : "Outputs, references and reviews are kept. Restore these shots from Removed shots in this scene."}
+            {uiText("production:outputsReferencesAndReviewsAreKeptRestoreTheseShotsFrom")}
           </p>
         </>
       ),
       danger: true,
-      confirmText: zh ? `移除 ${count} 个镜头` : `Remove ${count} shot(s)`,
+      confirmText: uiText("production:removeShots", { count }),
     });
     if (ok)
       removal.mutate({

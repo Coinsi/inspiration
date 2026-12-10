@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.core.localization import display
+
 
 class UploadIn(BaseModel):
     folder_id: uuid.UUID | None = None
@@ -64,7 +66,7 @@ class SearchBBox(BaseModel):
     @model_validator(mode="after")
     def validate_extent(self):
         if self.x + self.w > 1 or self.y + self.h > 1:
-            raise ValueError("参考区域不能超出图片边界")
+            raise ValueError(display('library.theReferenceAreaMustNotExceedTheImageBoundary'))
         return self
 
 
@@ -87,16 +89,16 @@ class MediaSearchIn(BaseModel):
             self.image and self.engine == "wise" and self.mode == "semantic"
             and self.target in ("face", "object") and not self.query.strip() and not self.audio
         ):
-            raise ValueError("参考区域仅用于人物或物体检索的参考图片")
+            raise ValueError(display('library.theReferenceAreaIsUsedOnlyAsAReference'))
         if self.engine == "wise" and self.mode == "semantic" and self.target == "face":
             if not self.image or self.query.strip():
-                raise ValueError("人物检索需要提供人脸参考图")
+                raise ValueError(display('library.faceReferenceImagesAreRequiredForCharacterRetrieval'))
         if self.audio and (self.image or self.query.strip()):
-            raise ValueError("参考音频须单独使用，不能同时提交文字或图片")
+            raise ValueError(display('library.theReferenceAudioMustBeUsedSeparatelyNeitherText'))
         if self.audio and (
             self.engine != "wise" or self.target != "audio" or self.mode != "semantic"
         ):
-            raise ValueError("参考音频仅用于 WISE 声音检索")
+            raise ValueError(display('library.theReferenceAudioIsOnlyUsedForWiseSound'))
         return self
 
 
@@ -138,7 +140,7 @@ class MaterialProfileIn(BaseModel):
         for value in values:
             value = value.strip()
             if not value or len(value) > 40:
-                raise ValueError("标签须为1至40个字符")
+                raise ValueError(display('library.theTagMustBe1To40CharactersLong'))
             if value not in result:
                 result.append(value)
         return result

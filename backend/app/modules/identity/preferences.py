@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.identity import Project
 
 
@@ -29,7 +30,7 @@ def save(db, ctx, data):
         .execution_options(populate_existing=True)
     )
     if read(project).revision != data.revision:
-        raise Conflict("创作偏好已被其他人修改，请先重新载入，再合并你的修改")
+        raise Conflict(msg('identity.yourCreativePreferencesHaveBeenModifiedByOthersPleaseReload'))
     result = data.model_copy(update={"revision": data.revision + 1})
     project.settings = {**(project.settings or {}), "creative_preferences": result.model_dump()}
     from app.core import audit

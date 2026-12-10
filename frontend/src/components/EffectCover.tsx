@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useRef, useState } from "react";
 import { ImagePlus, ImageOff, Maximize2, Upload, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -13,6 +15,7 @@ export function EffectCover({ src, name, layout = "tile", zoomable = false }: {
   layout?: CoverLayout;
   zoomable?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const [failed, setFailed] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [proportions, setProportions] = useState<{ src: string; ratio: number }>();
@@ -22,12 +25,12 @@ export function EffectCover({ src, name, layout = "tile", zoomable = false }: {
       <div className={className}>
         <div className="effect-cover-empty">
           {src ? <ImageOff size={28} /> : <ImagePlus size={28} />}
-          <span>{src ? "效果图暂时无法显示" : "尚未添加效果图"}</span>
+          <span>{src ? uiText("interface:theRenderImageCannotBeDisplayedForTheTime") : uiText("interface:noRenderingsAddedYet")}</span>
         </div>
       </div>
     );
   }
-  const alt = `${name}的效果图`;
+  const alt = uiText("interface:theScreenshotShowsTheEffectsOfName", { name });
   const ratio = proportions?.src === src ? proportions.ratio : 1;
   const picture = (
     <img
@@ -44,7 +47,7 @@ export function EffectCover({ src, name, layout = "tile", zoomable = false }: {
   return (
     <div className={className} data-wide={ratio >= 1.5 || undefined} data-narrow={ratio < .5 || undefined}>
       {zoomable ? (
-        <button type="button" className="effect-cover-zoom" aria-label={`放大查看${alt}`} onClick={() => setExpanded(true)}>
+        <button type="button" className="effect-cover-zoom" aria-label={uiText("interface:zoomInToViewAlt", { alt })} onClick={() => setExpanded(true)}>
           {picture}
           <span aria-hidden="true"><Maximize2 size={15} /></span>
         </button>
@@ -60,6 +63,7 @@ export function EffectCoverEditor({ value, onChange, onBusyChange, previewLayout
   onBusyChange?: (busy: boolean) => void;
   previewLayout?: "original" | "detail";
 }) {
+  const { t: uiText } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [processing, setProcessing] = useState(false);
@@ -67,7 +71,7 @@ export function EffectCoverEditor({ value, onChange, onBusyChange, previewLayout
     if (!file) return;
     setError("");
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
-      setError("请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。"); return;
+      setError(uiText("interface:selectJpgPngOrWebpImagesWithin10Mb")); return;
     }
     setProcessing(true); onBusyChange?.(true);
     const url = URL.createObjectURL(file);
@@ -81,23 +85,23 @@ export function EffectCoverEditor({ value, onChange, onBusyChange, previewLayout
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       let data = canvas.toDataURL("image/jpeg", 0.82);
       if (data.length > 700000) data = canvas.toDataURL("image/jpeg", 0.55);
-      if (data.length > 700000) throw new Error("图片细节过多，请换用尺寸较小的图片。");
+      if (data.length > 700000) throw new Error(uiText("interface:dueToTheExcessiveDetailsInTheImagePlease"));
       onChange(data);
-    } catch (e) { setError(e instanceof Error ? e.message : "图片读取失败，请重新选择。"); }
+    } catch (e) { setError(e instanceof Error ? e.message : uiText("interface:imageReadingFailedPleaseSelectAgain")); }
     finally { URL.revokeObjectURL(url); setProcessing(false); onBusyChange?.(false); }
   }
   return <div className="effect-cover-editor">
-    <div className="text-sm font-medium">效果封面</div>
+    <div className="text-sm font-medium">{uiText("interface:effectCover")}</div>
     <p className="text-xs text-muted-foreground">
-      {previewLayout === "original" ? "上传效果图或示例截图，预览会保留图片原比例。" : "上传实际产出或示例截图，让浏览者直观看到使用效果。建议使用横图。"}
+      {previewLayout === "original" ? uiText("interface:uploadARenderImageOrSampleScreenshotThePreviewWill") : uiText("interface:uploadActualOutputOrSampleScreenshotsToAllowViewers")}
     </p>
-    {value && <EffectCover src={value} name="封面预览" layout={previewLayout} />}
+    {value && <EffectCover src={value} name={uiText("core:coverPreview")} layout={previewLayout} />}
     <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={processing} onClick={() => input.current?.click()}><Upload size={14} />{processing ? "正在处理图片…" : value ? "更换图片" : "上传效果图"}</Button>
-      {value && <Button type="button" variant="ghost" size="sm" disabled={processing} onClick={() => onChange("")}><X size={14} />移除封面</Button>}
+      <Button type="button" variant="outline" size="sm" disabled={processing} onClick={() => input.current?.click()}><Upload size={14} />{processing ? uiText("interface:processingTheImage") : value ? uiText("interface:replaceTheImage") : uiText("interface:uploadTheRenderings")}</Button>
+      {value && <Button type="button" variant="ghost" size="sm" disabled={processing} onClick={() => onChange("")}><X size={14} />{uiText("interface:removeCover")}</Button>}
     </div>
     <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void select(e.target.files?.[0]); e.target.value = ""; }} />
-    <Input aria-label="效果图地址" type="url" placeholder="或粘贴 https:// 图片地址" disabled={processing} value={value.startsWith("data:") ? "" : value} onChange={(e) => { setError(""); onChange(e.target.value); }} />
+    <Input aria-label={uiText("interface:renderingUrl")} type="url" placeholder={uiText("interface:orPasteTheImageUrlHttpsImageUrl")} disabled={processing} value={value.startsWith("data:") ? "" : value} onChange={(e) => { setError(""); onChange(e.target.value); }} />
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
   </div>;
 }

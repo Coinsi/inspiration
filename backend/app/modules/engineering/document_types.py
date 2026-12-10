@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.timeline.schemas import TimelineDocumentIn
 
 
@@ -50,7 +51,7 @@ def describe():
 def adapter(kind, version):
     found = _TYPES.get((kind, version))
     if not found:
-        raise CapabilityUnsupported("没有注册此文档类型或版本的执行适配器")
+        raise CapabilityUnsupported(msg('engineering.theExecutionAdapterForThisDocumentTypeOrVersion'))
     return found
 
 
@@ -67,11 +68,11 @@ def validate_stored(kind, version, inputs, payload):
     if available(kind, version):
         return adapter(kind, version).validate(inputs, payload)
     if kind in {"resource", "work.manifest", "sequence.timeline"}:
-        raise CapabilityUnsupported("核心工程格式版本尚不支持")
+        raise CapabilityUnsupported(msg('engineering.theCoreProjectFormatVersionIsNotYetSupported'))
     from app.modules.engineering.native import Input
 
     if not isinstance(payload, dict) or not isinstance(inputs, dict):
-        raise Conflict("扩展文档必须使用对象内容和固定输入")
+        raise Conflict(msg('engineering.theExtendedDocumentMustUseTheObjectContentAnd'))
     for link in inputs.values():
         Input.model_validate(link)
 
@@ -100,14 +101,14 @@ def register_migration(kind, source, target, transform):
 
 def migrate(kind, source, target, inputs, payload):
     if target <= source:
-        raise CapabilityUnsupported("格式迁移必须指向更新版本；恢复内容请使用历史修订")
+        raise CapabilityUnsupported(msg('engineering.theFormatConversionMustPointToAnUpdatedVersion'))
     adapter(kind, source).validate(inputs, payload)
     inputs, payload = copy.deepcopy(inputs), copy.deepcopy(payload)
     steps = []
     for version in range(source, target):
         transform = _MIGRATIONS.get((kind, version, version + 1))
         if not transform:
-            raise CapabilityUnsupported("缺少经过注册的格式迁移步骤")
+            raise CapabilityUnsupported(msg('engineering.missingRegisteredFormatMigrationSteps'))
         inputs, payload = transform(inputs, payload)
         adapter(kind, version + 1).validate(inputs, payload)
         steps.append({"from": version, "to": version + 1})
@@ -122,30 +123,30 @@ def resource(inputs, payload):
         "blob_hash",
         "media_type",
     }:
-        raise Conflict("资源文档字段或依赖不合法")
+        raise Conflict(msg('engineering.resourceDocumentFieldsOrDependenciesAreInvalid'))
     if payload["source_kind"] not in {"generation", "library"} or payload["media_type"] not in {
         "image",
         "video",
         "audio",
     }:
-        raise CapabilityUnsupported("不支持该媒体资源类型")
+        raise CapabilityUnsupported(msg('engineering.thisMediaResourceTypeIsNotSupported'))
     if not payload["blob_hash"]:
-        raise Conflict("资源必须固定到文件内容")
+        raise Conflict(msg('engineering.theResourcesMustBeFixedToTheFileContent'))
 
 
 def sequence(inputs, payload):
     if set(payload) != {"editor", "render_snapshot", "aspect_ratio"}:
-        raise Conflict("剪辑文档包含未支持的字段")
+        raise Conflict(msg('engineering.theEditingDocumentContainsUnsupportedFields'))
     if payload["aspect_ratio"] not in {"16:9", "9:16", "1:1"}:
-        raise CapabilityUnsupported("不支持该画幅")
+        raise CapabilityUnsupported(msg('engineering.thisFormatIsNotSupported'))
     if set(payload["editor"]) != {"items", "audio", "subtitles", "visuals"}:
-        raise CapabilityUnsupported("旧剪辑适配器不能解释该编辑文档")
+        raise CapabilityUnsupported(msg('engineering.theOldEditingAdapterCannotInterpretThisEditingDocument'))
     TimelineDocumentIn.model_validate({**payload["editor"], "revision": 0})
     for link in inputs.values():
         if set(link) != {"target", "media_type"} or set(link["target"]) != {"id", "revision"}:
-            raise Conflict("必须使用固定文档修订引用")
+            raise Conflict(msg('engineering.itIsNecessaryToUseAFixedDocumentRevision'))
         if type(link["target"]["revision"]) is not int or link["target"]["revision"] < 1:
-            raise Conflict("文档输入不能引用 latest 或无效修订")
+            raise Conflict(msg('engineering.documentInputCannotReferenceLatestOrInvalidRevisions'))
 
 
 register(DocumentType("resource", 1, resource, False))
@@ -154,26 +155,26 @@ register(DocumentType("sequence.timeline", 1, sequence, True, output_streams=("p
 
 def manifest(inputs, payload):
     if set(payload) != {"format", "outputs"} or payload["format"] != 1:
-        raise CapabilityUnsupported("不支持该工程清单格式")
+        raise CapabilityUnsupported(msg('engineering.thisProjectListFormatIsNotSupported'))
     for link in inputs.values():
         if set(link) != {"target", "accepts"} or not isinstance(link["accepts"], str):
-            raise CapabilityUnsupported("工程清单包含未支持的输入类型")
+            raise CapabilityUnsupported(msg('engineering.theProjectListContainsUnsupportedInputTypes'))
         if (
             set(link["target"]) != {"id", "revision"}
             or type(link["target"]["revision"]) is not int
             or link["target"]["revision"] < 1
         ):
-            raise Conflict("工程清单必须引用固定文档修订")
+            raise Conflict(msg('engineering.theProjectListMustReferenceFixedDocumentRevisions'))
     for output in payload["outputs"].values():
         if output.get("input") not in inputs or inputs[output["input"]]["accepts"] == "resource":
-            raise Conflict("作品输出没有对应的剪辑根")
+            raise Conflict(msg('engineering.theOutputOfTheWorkHasNoCorrespondingEditing'))
         kind = inputs[output["input"]]["accepts"]
         expected = list(adapter(kind, CURRENT[kind]).output_streams) if kind in CURRENT else None
         streams = output.get("streams")
         if not isinstance(streams, list) or any(s not in {"picture", "sound"} for s in streams):
-            raise CapabilityUnsupported("输出流声明不合法")
+            raise CapabilityUnsupported(msg('engineering.invalidOutputStreamDeclaration'))
         if expected is not None and streams != expected:
-            raise CapabilityUnsupported("输出流与文档类型不匹配")
+            raise CapabilityUnsupported(msg('engineering.theOutputStreamDoesNotMatchTheDocumentType'))
 
 
 register(DocumentType("work.manifest", 1, manifest, False))

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { ShotMedia } from "@/components/ShotMedia";
@@ -65,32 +67,33 @@ type Run = {
   created_at: string;
 };
 const status: Record<string, string> = {
-  queued: "准备继续",
-  thinking: "正在思考",
-  running: "正在使用工具",
-  waiting_review: "等待审阅",
-  waiting_job: "等待生成",
-  paused: "已暂停",
-  canceled: "已取消",
-  failed: "执行遇到问题",
-  succeeded: "已结束",
+  get queued() { return uiText("tasks:readyToContinue"); },
+  get thinking() { return uiText("tasks:thinking"); },
+  get running() { return uiText("tasks:usingTheTool"); },
+  get waiting_review() { return uiText("tasks:awaitingReview"); },
+  get waiting_job() { return uiText("tasks:waitingForGeneration"); },
+  get paused() { return uiText("tasks:paused"); },
+  get canceled() { return uiText("tasks:cancelled"); },
+  get failed() { return uiText("tasks:theRunEncounteredAProblem"); },
+  get succeeded() { return uiText("tasks:finished"); },
 };
 const names: Record<string, string> = {
-  "skill.load": "加载创作技能",
-  "skill.read_file": "读取技能参考文件",
-  "project.overview": "了解项目",
-  "object.read": "读取创作对象",
-  "object.propose_edit": "提出修改",
-  "library.search": "查找素材片段",
-  "canvas.read": "查看画布",
-  "job.read": "查看任务结果",
-  "generation.request": "准备生成",
+  get "skill.load"() { return uiText("tasks:loadingCreativeSkills"); },
+  get "skill.read_file"() { return uiText("tasks:readingSkillReferenceFile"); },
+  get "project.overview"() { return uiText("tasks:understandTheProject"); },
+  get "object.read"() { return uiText("tasks:readingTheCreationObject"); },
+  get "object.propose_edit"() { return uiText("tasks:proposeModifications"); },
+  get "library.search"() { return uiText("tasks:findMaterialClips"); },
+  get "canvas.read"() { return uiText("tasks:viewTheCanvas"); },
+  get "job.read"() { return uiText("tasks:viewTaskResults"); },
+  get "generation.request"() { return uiText("tasks:readyToGenerate"); },
 };
 const active = ["queued", "thinking", "running", "waiting_job"];
 const input =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary";
 
 export default function Agent() {
+  useI18n();
   const { projectId } = useParams();
   const location = useLocation();
   if (typeof location.state?.creativeGoal === "string") {
@@ -123,6 +126,7 @@ export function AgentWorkspace({
   embedded?: boolean;
   taskOnly?: boolean;
 }) {
+  const displayLanguage = useI18n().lang;
   const location = useLocation();
   const incomingGoal =
     initialGoal ??
@@ -186,9 +190,9 @@ export function AgentWorkspace({
     asset: assetChoices(assets.data ?? []),
     shot: shotChoices(shots.data ?? []),
     script: (scripts.data ?? []).map((s) => ({
-      value: s.id, label: s.title, selectedLabel: s.title, description: "剧本",
+      value: s.id, label: s.title, selectedLabel: s.title, description: uiText("scripts.title"),
     })),
-  }), [assets.data, shots.data, scripts.data]);
+  }), [assets.data, shots.data, scripts.data, displayLanguage]);
   function objectName(t: Target) {
     const type = t.target_type;
     if (type === "asset" || type === "shot" || type === "script") {
@@ -233,9 +237,7 @@ export function AgentWorkspace({
   }
   const startButton = <Button disabled={busy || !goal.trim() || (engine === "cloud_llm" && !!model.value &&
     !model.models.some(option => option.provider_name === model.value))} onClick={() => void perform(start)}>
-    {busy ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
-    开始创作
-  </Button>;
+    {busy ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}{uiText("tasks:startCreating")}</Button>;
   const run = detail.data;
   const emptyHistory = !embedded && !selected && list.isSuccess && offset === 0;
   const showHistoryList = !embedded && !emptyHistory && (!list.isError || !!list.data || offset > 0);
@@ -244,27 +246,21 @@ export function AgentWorkspace({
       {!embedded && (
         <header className="page-heading">
           <div>
-            <h1>助理任务记录</h1>
-            {!emptyHistory && <p>查看以往执行过程和待审阅修改。新的讨论从工作台开始。</p>}
+            <h1>{uiText("nav.agent")}</h1>
+            {!emptyHistory && <p>{uiText("tasks:viewPreviousExecutionProcessesAndModificationsToBeReviewed")}</p>}
           </div>
           {!emptyHistory && <Link
             className="inline-flex items-center gap-2 text-sm text-primary"
             to={`${root}/workbench?view=chat`}
           >
-            <Plus size={16} />
-            返回创作对话
-          </Link>}
+            <Plus size={16} />{uiText("tasks:returnToTheCreativeConversation")}</Link>}
         </header>
       )}
       {embedded && !taskOnly && (
-        <p className="text-sm text-muted-foreground">
-          在这里选定允许修改的对象，开始后会直接显示执行与审阅结果。
-          <Link
+        <p className="text-sm text-muted-foreground">{uiText("tasks:selectTheObjectsThatAllowModificationHereAfterStarting")}<Link
             className="ml-2 text-primary"
             to={`${base}${embeddedRun ? `?run=${embeddedRun}` : ""}`}
-          >
-            查看完整任务记录 →
-          </Link>
+          >{uiText("tasks:viewCompleteTaskRecords")}</Link>
           {!creating && (
             <Button
               className="ml-2"
@@ -274,9 +270,7 @@ export function AgentWorkspace({
                 setCreating(true);
                 requestKey.current = null;
               }}
-            >
-              新的创作任务
-            </Button>
+            >{uiText("tasks:newCreationTask")}</Button>
           )}
         </p>
       )}
@@ -285,23 +279,18 @@ export function AgentWorkspace({
           <span>{error || list.error?.message}</span>
           {list.error && (
             <Button variant="outline" size="sm" disabled={list.isFetching} onClick={() => void list.refetch()}>
-              <RefreshCw size={14} />重试加载记录
-            </Button>
+              <RefreshCw size={14} />{uiText("tasks:retryLoadingRecord")}</Button>
           )}
         </div>
       )}
       <div className={showHistoryList ? "grid min-w-0 gap-5 xl:grid-cols-[240px_minmax(0,1fr)]" : "min-w-0"}>
         {showHistoryList && (
           <aside className="min-w-0 rounded-xl border border-border bg-card p-3 xl:max-h-[calc(100dvh-225px)] xl:overflow-auto">
-            <h2 className="px-2 py-2 text-xs text-muted-foreground">
-              任务记录
-            </h2>
+            <h2 className="px-2 py-2 text-xs text-muted-foreground">{uiText("tasks:taskRecord")}</h2>
             {list.isLoading ? (
-              <p className="p-3 text-sm">载入中…</p>
+              <p className="p-3 text-sm">{uiText("tasks:loadingAgent")}</p>
             ) : !list.data?.length ? (
-              <p className="p-3 text-sm text-muted-foreground">
-                这一页没有任务记录。
-              </p>
+              <p className="p-3 text-sm text-muted-foreground">{uiText("tasks:thisPageHasNoTaskRecords")}</p>
             ) : (
               <div className="flex gap-2 overflow-x-auto xl:block xl:space-y-2">
                 {list.data?.map((r) => (
@@ -319,7 +308,7 @@ export function AgentWorkspace({
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span>{status[r.status]}</span>
-                      <span>{r.turns} 轮</span>
+                      <span>{uiText("tasks:turnsRounds", { turns: r.turns })}</span>
                     </div>
                   </button>
                 ))}
@@ -331,17 +320,13 @@ export function AgentWorkspace({
                 size="sm"
                 disabled={!offset}
                 onClick={() => setOffset((x) => Math.max(0, x - 30))}
-              >
-                较新
-              </Button>
+              >{uiText("tasks:newer")}</Button>
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={list.data?.length !== 30}
                 onClick={() => setOffset((x) => x + 30)}
-              >
-                较早
-              </Button>
+              >{uiText("tasks:earlier")}</Button>
             </div>
           </aside>
         )}
@@ -349,10 +334,9 @@ export function AgentWorkspace({
           {emptyHistory ? (
             <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card p-6 text-center">
               <Bot size={28} className="text-muted-foreground" aria-hidden="true" />
-              <h2 className="text-lg font-semibold">还没有助理任务记录</h2>
-              <p className="text-sm text-muted-foreground">在创作对话中启动任务后，可以在这里查看执行步骤和审阅结果。</p>
-              <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline" to={`${root}/workbench?view=chat`}>
-                前往创作对话 <ChevronRight size={15} aria-hidden="true" />
+              <h2 className="text-lg font-semibold">{uiText("tasks:noAssistantTaskRecordsYet")}</h2>
+              <p className="text-sm text-muted-foreground">{uiText("tasks:afterLaunchingTheTaskInTheDialogueCreationYou")}</p>
+              <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline" to={`${root}/workbench?view=chat`}>{uiText("tasks:goToCreateConversation")}<ChevronRight size={15} aria-hidden="true" />
               </Link>
             </div>
           ) : !selected && !showComposer && !list.isLoading ? null : showComposer ? (
@@ -362,16 +346,14 @@ export function AgentWorkspace({
                   <Wand2 size={24} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold">这次想完成什么？</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    例如：检查海边这组镜头的描述，让光线和人物动作保持连贯。
-                  </p>
+                  <h2 className="text-lg font-semibold">{uiText("tasks:whatDoYouWantToAchieveThisTime")}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">{uiText("tasks:exampleCheckTheDescriptionOfThisGroupOfShots")}</p>
                 </div>
               </div>
               <label className="block space-y-2 text-sm">
-                <span>创作目标</span>
+                <span>{uiText("tasks:creativeGoal")}</span>
                 <textarea
-                  aria-label="创作目标"
+                  aria-label={uiText("tasks:creativeGoal")}
                   className={`${input} min-h-32 resize-y`}
                   value={goal}
                   maxLength={8000}
@@ -379,29 +361,25 @@ export function AgentWorkspace({
                     setGoal(e.target.value);
                     requestKey.current = null;
                   }}
-                  placeholder="描述需要完成的内容、风格与约束…"
+                  placeholder={uiText("tasks:describeTheContentStyleAndConstraintsToBeCompleted")}
                 />
               </label>
               <div className="rounded-xl border border-border p-4 space-y-3">
                 <div className="flex items-center gap-2 text-sm font-medium">
-                  <ShieldCheck size={16} />
-                  允许提出修改的对象
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  未选择对象时只分析项目。所有修改和生成仍会等待你审阅。
-                </p>
+                  <ShieldCheck size={16} />{uiText("tasks:allowProposingModificationsToTheObject")}</div>
+                <p className="text-xs text-muted-foreground">{uiText("tasks:whenNoObjectIsSelectedOnlyTheProjectIs")}</p>
                 <div className="flex flex-wrap gap-2">
                   <StudioSelect
-                    aria-label="对象类型"
+                    aria-label={uiText("tasks:objectType")}
                     className={`${input} !w-auto`}
                     value={scopeType}
                     onValueChange={(selectedValue) => {
                       setScopeType(selectedValue as SelectableTarget);
                     }}
                   >
-                    <option value="shot">镜头</option>
-                    <option value="asset">角色与资产</option>
-                    <option value="script">剧本</option>
+                    <option value="shot">{uiText("tasks:shot")}</option>
+                    <option value="asset">{uiText("tasks:assets")}</option>
+                    <option value="script">{uiText("scripts.title")}</option>
                   </StudioSelect>
                   <ObjectPicker
                     key={scopeType}
@@ -468,15 +446,13 @@ export function AgentWorkspace({
                   />
                 </div>
                 {(assets.error || shots.error || scripts.error) && (
-                  <p role="alert" className="text-xs text-danger">
-                    部分对象加载失败，可在选择窗口中重试。
-                  </p>
+                  <p role="alert" className="text-xs text-danger">{uiText("tasks:someObjectsFailedToLoadPleaseTryAgainIn")}</p>
                 )}
                 <div className="flex flex-wrap gap-2">
                   {scope.map((t) => (
                     <button
                       key={t.target_id}
-                      title="点击移出范围"
+                      title={uiText("tasks:clickToExitTheRange")}
                       onClick={() => {
                         setScope((s) =>
                           s.filter((a) => a.target_id !== t.target_id),
@@ -485,17 +461,15 @@ export function AgentWorkspace({
                       }}
                       className="rounded-full bg-primary/10 px-3 py-1 text-xs text-primary"
                     >
-                      {objectName(t) || "项目对象"} ×
+                      {objectName(t) || uiText("tasks:projectObject")} ×
                     </button>
                   ))}
                 </div>
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-sm">
-                  <span>本次可用技能（最多3项）</span>
-                  <Link className="text-primary text-xs" to={`${root}/skills`}>
-                    管理技能
-                  </Link>
+                  <span>{uiText("tasks:availableSkillsUpTo3Items")}</span>
+                  <Link className="text-primary text-xs" to={`${root}/skills`}>{uiText("tasks:managementSkills")}</Link>
                 </div>
                 <SkillPicker
                   projectId={projectId!}
@@ -509,14 +483,12 @@ export function AgentWorkspace({
                 />
               </div>
               <details className="text-sm">
-                <summary className="cursor-pointer text-muted-foreground">
-                  高级运行选项
-                </summary>
+                <summary className="cursor-pointer text-muted-foreground">{uiText("tasks:advancedRunOptions")}</summary>
                 <div className="flex flex-wrap gap-3 mt-3">
                   <label className="text-xs space-y-2 flex-1">
-                    <span>运行方式</span>
+                    <span>{uiText("tasks:operationMethod")}</span>
                     <StudioSelect
-                      aria-label="运行方式"
+                      aria-label={uiText("tasks:operationMethod")}
                       className={input}
                       value={engine}
                       onValueChange={(selectedValue) => {
@@ -524,14 +496,14 @@ export function AgentWorkspace({
                         requestKey.current = null;
                       }}
                     >
-                      <option value="cloud_llm">项目文本模型</option>
-                      <option value="mock">离线机制测试</option>
+                      <option value="cloud_llm">{uiText("tasks:projectTextModel")}</option>
+                      <option value="mock">{uiText("tasks:offlineMechanismTest")}</option>
                     </StudioSelect>
                   </label>
                   <label className="text-xs space-y-2 w-32">
-                    <span>最多执行轮数</span>
+                    <span>{uiText("tasks:maximumNumberOfIterations")}</span>
                     <Input unstyled
-                      aria-label="最多执行轮数"
+                      aria-label={uiText("tasks:maximumNumberOfIterations")}
                       className={input}
                       type="number"
                       min={1}
@@ -551,10 +523,8 @@ export function AgentWorkspace({
                 </div>
               </details>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-muted-foreground">
-                  使用已配置的模型，最多 {maxTurns} 轮；可随时暂停。
-                </p>
-                {engine === "cloud_llm" ? <GenerationModelSelect {...model} disabled={busy} label="选择助理文字模型"
+                <p className="text-xs text-muted-foreground">{uiText("tasks:useTheConfiguredModelForUpToMaxturnsTurns", { maxTurns })}</p>
+                {engine === "cloud_llm" ? <GenerationModelSelect {...model} disabled={busy} label={uiText("tasks:chooseTheAssistantTextModel")}
                   onChange={name => { model.onChange(name); requestKey.current = null; }}>
                   {startButton}
                 </GenerationModelSelect> : startButton}
@@ -564,11 +534,10 @@ export function AgentWorkspace({
             <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
               <span>{detail.error.message}</span>
               <Button variant="outline" size="sm" disabled={detail.isFetching} onClick={() => void detail.refetch()}>
-                <RefreshCw size={14} />重试加载任务
-              </Button>
+                <RefreshCw size={14} />{uiText("tasks:retryTheLoadingTask")}</Button>
             </div>
           ) : !run ? (
-            <p className="p-8 text-muted-foreground">正在载入创作过程…</p>
+            <p className="p-8 text-muted-foreground">{uiText("tasks:loadingCreativeProcess")}</p>
           ) : (
             <div className="mx-auto max-w-4xl space-y-5">
               <div className="rounded-2xl border border-border bg-card p-5">
@@ -586,13 +555,11 @@ export function AgentWorkspace({
                         )}{" "}
                         {status[run.status]}
                       </span>
-                      <span>
-                        {run.turns} / {run.max_turns} 轮
-                      </span>
+                      <span>{uiText("tasks:turnsMaxTurnsRounds", { turns: run.turns, max_turns: run.max_turns })}</span>
                       <span>
                         {run.engine === "mock"
-                          ? "离线机制测试"
-                          : "项目文本模型"}
+                          ? uiText("tasks:offlineMechanismTest")
+                          : uiText("tasks:projectTextModel")}
                       </span>
                     </div>
                   </div>
@@ -609,9 +576,7 @@ export function AgentWorkspace({
                             });
                           })
                         }
-                      >
-                        暂停
-                      </Button>
+                      >{uiText("tasks:pause")}</Button>
                     )}
                     {run.engine !== "external" &&
                       ["paused", "failed"].includes(run.status) && (
@@ -622,11 +587,11 @@ export function AgentWorkspace({
                             void perform(async () => {
                               if (
                                 !(await confirm({
-                                  title: "继续创作",
+                                  title: uiText("tasks:continueCreating"),
                                   message:
                                     run.turns >= run.max_turns
-                                      ? "本次追加 6 轮执行，可能产生新的模型费用。"
-                                      : "继续会再次调用模型；此前中断的请求可能已经计费。",
+                                      ? uiText("tasks:thisAdditional6RoundsOfExecutionMayIncurNew")
+                                      : uiText("tasks:continuingWillTriggerTheModelAgainRequestsThatWere"),
                                 }))
                               )
                                 return;
@@ -638,9 +603,7 @@ export function AgentWorkspace({
                             })
                           }
                         >
-                          <Play size={14} />
-                          继续
-                        </Button>
+                          <Play size={14} />{uiText("tasks:continue")}</Button>
                       )}
                     {!["succeeded", "canceled", "failed"].includes(
                       run.status,
@@ -657,9 +620,7 @@ export function AgentWorkspace({
                           })
                         }
                       >
-                        <Square size={13} />
-                        取消
-                      </Button>
+                        <Square size={13} />{uiText("common.cancel")}</Button>
                     )}
                   </div>
                 </div>
@@ -689,18 +650,14 @@ export function AgentWorkspace({
               {run.result && (
                 <div className="rounded-2xl border border-success/30 bg-success/5 p-5">
                   <h3 className="mb-3 flex items-center gap-2 font-medium">
-                    <CheckCircle2 size={18} className="text-success" />
-                    本次结果
-                  </h3>
+                    <CheckCircle2 size={18} className="text-success" />{uiText("tasks:runResult")}</h3>
                   <p className="whitespace-pre-wrap break-words text-sm leading-7">
                     {run.result}
                   </p>
                 </div>
               )}
               {!run.steps?.length && active.includes(run.status) && (
-                <div className="p-10 text-center text-sm text-muted-foreground">
-                  正在读取目标和可用工具，执行过程将在这里逐步出现。
-                </div>
+                <div className="p-10 text-center text-sm text-muted-foreground">{uiText("tasks:theTargetAndAvailableToolsAreBeingReadAndThe")}</div>
               )}
             </div>
           )}
@@ -710,7 +667,7 @@ export function AgentWorkspace({
   );
 }
 function content(value: unknown): string {
-  if (value == null) return "（空）";
+  if (value == null) return uiText("tasks:empty");
   if (typeof value === "string") return value;
   if (Array.isArray(value))
     return value
@@ -722,7 +679,7 @@ function content(value: unknown): string {
     return Object.entries(value as Record<string, unknown>)
       .map(
         ([k, v]) =>
-          `${({ title: "标题", description: "描述", name: "名称", summary: "简介", blocks: "正文", fields: "内容", content: "内容" } as Record<string, string>)[k] || k}\n${content(v)}`,
+          `${({ title: uiText("common:title"), description: uiText("tasks:description"), name: uiText("prompts.namePh"), summary: uiText("detail.summary"), blocks: uiText("tasks:mainText"), fields: uiText("tasks:content"), content: uiText("tasks:content") } as Record<string, string>)[k] || k}\n${content(v)}`,
       )
       .join("\n\n");
   return String(value);
@@ -742,6 +699,7 @@ function StepCard({
   busy: boolean;
   decide: (action: string, note: string) => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [note, setNote] = useState("");
   const review =
     step.status === "review" &&
@@ -758,18 +716,18 @@ function StepCard({
         <h3 className="text-sm font-medium">{names[step.tool] || step.tool}</h3>
         <span className="ml-auto text-xs text-muted-foreground">
           {step.decision === "approve"
-            ? "已批准"
+            ? uiText("tasks:approved")
             : step.decision === "reject"
-              ? "已拒绝"
+              ? uiText("tasks:rejected")
               : step.status === "succeeded"
-                ? "已完成"
+                ? uiText("tasks:completed")
                 : step.status === "failed"
-                  ? "未完成"
+                  ? uiText("tasks:unfinished")
                   : step.status === "review"
-                    ? "请审阅"
+                    ? uiText("tasks:pleaseReview")
                     : step.status === "waiting"
-                      ? "生成中"
-                      : "准备执行"}
+                      ? uiText("status.generating")
+                      : uiText("tasks:prepareToExecute")}
         </span>
       </div>
       <p className="mt-3 whitespace-pre-wrap text-sm leading-6">
@@ -783,17 +741,17 @@ function StepCard({
       {step.tool === "object.propose_edit" && !!step.result?.before && (
         <>
           <p className="mt-3 text-sm font-medium">
-            {String(step.result.summary || "修改提议")}
+            {String(step.result.summary || uiText("assist.proposal"))}
           </p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <div className="min-w-0 rounded-lg bg-elevated p-3">
-              <h4 className="mb-2 text-xs text-muted-foreground">修改前</h4>
+              <h4 className="mb-2 text-xs text-muted-foreground">{uiText("tasks:beforeChanges")}</h4>
               <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm leading-6">
                 {content(step.result.before)}
               </p>
             </div>
             <div className="min-w-0 rounded-lg border border-primary/20 bg-primary/5 p-3">
-              <h4 className="mb-2 text-xs text-primary">修改后</h4>
+              <h4 className="mb-2 text-xs text-primary">{uiText("tasks:afterChanges")}</h4>
               <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm leading-6">
                 {content(step.result.after)}
               </p>
@@ -804,27 +762,23 @@ function StepCard({
       {step.tool === "generation.request" &&
         step.result?.estimated_points != null && (
           <div className="mt-3 rounded-lg bg-primary/5 p-3 text-sm">
-            <p>
-              供应商：{String(step.result.provider)} ·{" "}
-              {String(step.result.count)} 个候选 · 预计{" "}
-              {String(step.result.estimated_points)} 点
-            </p>
+            <p>{uiText("tasks:supplier")}{String(step.result.provider)} ·{" "}
+              {String(step.result.count)}{uiText("tasks:candidatesEstimated")}{" "}
+              {String(step.result.estimated_points)}{uiText("tasks:point")}</p>
             <p className="mt-2 whitespace-pre-wrap">
               {String(step.result.prompt)}
             </p>
-            <p className="mt-2 text-xs text-muted-foreground">
-              取消结果接收不一定能撤销已经发送到供应商的收费请求。
-            </p>
+            <p className="mt-2 text-xs text-muted-foreground">{uiText("tasks:cancelingTheResultDoesNotMeanThatTheFee")}</p>
           </div>
         )}
       {review && (
         <div className="mt-4 space-y-3 border-t border-border pt-4">
           <input
-            aria-label={`审阅备注 ${index + 1}`}
+            aria-label={uiText("tasks:reviewNotesValue", { value: index + 1 })}
             className={input}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="给助理的补充说明（可选）"
+            placeholder={uiText("tasks:optionalAdditionalNoteForTheAssistant")}
           />
           <div className="flex flex-wrap gap-2">
             <Button
@@ -833,16 +787,14 @@ function StepCard({
             >
               <ShieldCheck size={16} />
               {step.tool === "generation.request"
-                ? "确认生成并继续"
-                : "应用修改并继续"}
+                ? uiText("tasks:confirmGenerationAndProceed")
+                : uiText("tasks:applyTheModificationAndProceed")}
             </Button>
             <Button
               variant="outline"
               disabled={busy}
               onClick={() => void decide("reject", note)}
-            >
-              拒绝并继续
-            </Button>
+            >{uiText("tasks:rejectAndProceed")}</Button>
           </div>
         </div>
       )}
@@ -850,14 +802,12 @@ function StepCard({
         <Link
           to={`${root}/tasks?job=${step.job_id}`}
           className="mt-3 inline-flex items-center text-sm text-primary"
-        >
-          查看生成任务与候选
-          <ChevronRight size={14} />
+        >{uiText("tasks:viewGeneratedTasksAndCandidates")}<ChevronRight size={14} />
         </Link>
       )}
       {step.result && !review && (
         <details className="mt-3 text-xs text-muted-foreground">
-          <summary className="cursor-pointer">查看工具返回记录</summary>
+          <summary className="cursor-pointer">{uiText("tasks:viewToolReturnRecords")}</summary>
           <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-elevated p-3">
             {JSON.stringify(
               step.applied || step.execution || step.result,

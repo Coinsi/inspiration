@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.localization import display
+
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -29,7 +31,7 @@ class Span(Strict):
             self.end.numerator * self.start.denominator
             <= self.start.numerator * self.end.denominator
         ):
-            raise ValueError("时间范围必须为非空的左闭右开区间")
+            raise ValueError(display('engineering.theTimeRangeMustBeANonEmptyLeft'))
         return self
 
 
@@ -111,14 +113,14 @@ class CompositionDocument(Strict):
     @model_validator(mode="after")
     def timing(self):
         if not self.duration.numerator or not self.frame_rate.numerator:
-            raise ValueError("时长与帧率必须大于零")
+            raise ValueError(display('engineering.durationAndFrameRateMustBeGreaterThanZero'))
         for layer in self.layers:
             end = layer.active.end
             if (
                 end.numerator * self.duration.denominator
                 > self.duration.numerator * end.denominator
             ):
-                raise ValueError("图层超出合成时长")
+                raise ValueError(display('engineering.theLayerExceedsTheCompositionDuration'))
         return self
 
 

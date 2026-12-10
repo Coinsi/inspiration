@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
@@ -32,7 +33,7 @@ export function TimelineVisuals({
   onChange: (c: TimelineContent) => void;
   disabled: boolean;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const [addError, setAddError] = useState("");
   const [shot, setShot] = useState("__timeline");
   const [generation, setGeneration] = useState("");
@@ -59,7 +60,7 @@ export function TimelineVisuals({
     return (
       clip?.note ||
       shots.find((s) => s.id === clip?.shot_id)?.title ||
-      "叠加画面"
+      uiText("editing:visualLayers")
     );
   };
   const sources = useQuery({
@@ -109,9 +110,7 @@ export function TimelineVisuals({
     }
     if (track > 3 || length < 100) {
       setAddError(
-        zh
-          ? "轨道没有足够空位，请缩短已有叠加画面或延长主时间线。"
-          : "No free track space; shorten a layer or extend the timeline.",
+        uiText("editing:noFreeTrackSpaceShortenALayerOrExtendThe"),
       );
       return;
     }
@@ -123,7 +122,7 @@ export function TimelineVisuals({
         (shot === "__timeline"
           ? sourceName(generation)
           : shots.find((s) => s.id === shot)?.title) ||
-        (zh ? "叠加画面" : "Overlay"),
+        (uiText("editing:overlay")),
       track,
       start_ms: start,
       duration_ms: length,
@@ -176,20 +175,18 @@ export function TimelineVisuals({
       <header>
         <div>
           <Layers size={18} />
-          <h3>{zh ? "叠加画面" : "Visual layers"}</h3>
+          <h3>{uiText("editing:visualLayersTimelinevisuals")}</h3>
           <span>{visuals.length}/12</span>
         </div>
         <p>
-          {zh
-            ? "三条叠加轨道，轨道 3 位于最上方。视频原声请通过声音轨道单独添加。"
-            : "Three overlay tracks; track 3 is on top. Add video sound separately on audio tracks."}
+          {uiText("editing:threeOverlayTracksTrack3IsOnTopAddVideo")}
         </p>
       </header>
       <div className="timeline-visual-add">
         <SelectField
-          label={zh ? "叠加素材镜头" : "Overlay shot"}
-          placeholder={zh ? "选择素材所在镜头" : "Choose a source shot"}
-          searchPlaceholder={zh ? "搜索镜头或场景" : "Search shots or scenes"}
+          label={uiText("editing:overlayShot")}
+          placeholder={uiText("editing:chooseASourceShot")}
+          searchPlaceholder={uiText("editing:searchShotsOrScenes")}
           searchable
           value={shot}
           onChange={(selectedValue) => {
@@ -197,24 +194,20 @@ export function TimelineVisuals({
             setGeneration("");
           }}
           options={[
-            ...(shot ? [{ value: "", label: zh ? "取消选择" : "Clear selection" }] : []),
-            { value: "__timeline", label: zh ? "本次剪辑的素材" : "Materials in this edit" },
-            ...shotChoices(shots, zh),
+            ...(shot ? [{ value: "", label: uiText("editing:clearSelectionTimelinevisuals") }] : []),
+            { value: "__timeline", label: uiText("editing:materialsInThisEdit") },
+            ...shotChoices(shots, locale),
           ]}
         />
         <StudioSelect
-          aria-label={zh ? "叠加素材版本" : "Overlay version"}
+          aria-label={uiText("editing:overlayVersion")}
           value={generation}
           onValueChange={(selectedValue) => setGeneration(selectedValue)}
         >
           <option value="">
             {sources.isFetching
-              ? zh
-                ? "读取素材…"
-                : "Loading…"
-              : zh
-                ? "选择图片或视频版本"
-                : "Choose image or video"}
+              ? uiText("editing:loadingTimelinestudio")
+              : uiText("editing:chooseImageOrVideo")}
           </option>
           {sources.data
             ?.filter(
@@ -225,16 +218,12 @@ export function TimelineVisuals({
             .map((g, i) => (
               <option key={g.id} value={g.id}>
                 {g.output_type === "image"
-                  ? zh
-                    ? "图片"
-                    : "Image"
-                  : zh
-                    ? "视频"
-                    : "Video"}{" "}
+                  ? uiText("common:image")
+                  : uiText("gen.video")}{" "}
                 {i + 1} ·{" "}
                 {shot === "__timeline"
                   ? sourceName(g.id)
-                  : g.input_refs?.original_prompt?.slice(0, 30) || "候选画面"}
+                  : g.input_refs?.original_prompt?.slice(0, 30) || uiText("editing:candidateScenes")}
               </option>
             ))}
         </StudioSelect>
@@ -249,7 +238,7 @@ export function TimelineVisuals({
           onClick={add}
         >
           <Plus size={14} />
-          {zh ? "添加叠加画面" : "Add overlay"}
+          {uiText("editing:addOverlay")}
         </Button>
       </div>
       {addError && (
@@ -275,16 +264,14 @@ export function TimelineVisuals({
                 <small>
                   {(v.start_ms / 1000).toFixed(1)}–
                   {((v.start_ms + v.duration_ms) / 1000).toFixed(1)} s
-                  {v.hidden ? (zh ? " · 隐藏" : " · Hidden") : ""}
+                  {v.hidden ? (uiText("editing:hidden")) : ""}
                 </small>
               </div>
             </button>
           ))}
           {!visuals.length && (
             <p>
-              {zh
-                ? "先添加主画面，再从镜头素材中选择一段叠加画面。可制作画中画、分屏或图片贴片。"
-                : "Add a base clip, then choose a visual layer for picture-in-picture or split screens."}
+              {uiText("editing:addABaseClipThenChooseAVisualLayerFor")}
             </p>
           )}
         </div>
@@ -292,18 +279,18 @@ export function TimelineVisuals({
           <div className="timeline-visual-inspector">
             <div className="timeline-visual-fields">
               <label>
-                {zh ? "画面名称" : "Layer name"}
+                {uiText("editing:layerName")}
                 <input
-                  aria-label={zh ? "画面名称" : "Layer name"}
+                  aria-label={uiText("editing:layerName")}
                   maxLength={255}
                   value={current.name}
                   onChange={(e) => patch({ name: e.target.value })}
                 />
               </label>
               <label>
-                {zh ? "叠加轨道" : "Overlay track"}
+                {uiText("editing:overlayTrackTimelinevisuals")}
                 <StudioSelect
-                  aria-label={zh ? "叠加轨道" : "Overlay track"}
+                  aria-label={uiText("editing:overlayTrackTimelinevisuals")}
                   value={current.track}
                   onValueChange={(selectedValue) =>
                     patch({ track: Number(selectedValue) })
@@ -312,51 +299,51 @@ export function TimelineVisuals({
                   {[1, 2, 3].map((n) => (
                     <option key={n} value={n}>
                       {n}
-                      {n === 3 ? (zh ? " · 最上方" : " · Top") : ""}
+                      {n === 3 ? (uiText("editing:top")) : ""}
                     </option>
                   ))}
                 </StudioSelect>
               </label>
               {number(
-                zh ? "出现时间（秒）" : "Start (s)",
+                uiText("editing:startSTimelinevisuals"),
                 "start_ms",
                 1000,
                 0,
                 total / 1000,
               )}
               {number(
-                zh ? "显示时长（秒）" : "Duration (s)",
+                uiText("editing:durationS"),
                 "duration_ms",
                 1000,
                 0.1,
                 total / 1000,
               )}
               {number(
-                zh ? "源视频起点（秒）" : "Source in (s)",
+                uiText("editing:sourceInSTimelinevisuals"),
                 "in_point_ms",
                 1000,
                 0,
                 1800,
               )}
               <label>
-                {zh ? "画面适配" : "Fit"}
+                {uiText("editing:fit")}
                 <StudioSelect
-                  aria-label={zh ? "画面适配" : "Fit"}
+                  aria-label={uiText("editing:fit")}
                   value={current.fit}
                   onValueChange={(selectedValue) =>
                     patch({ fit: selectedValue as VisualClip["fit"] })
                   }
                 >
-                  <option value="contain">{zh ? "完整显示" : "Contain"}</option>
-                  <option value="cover">{zh ? "填满裁切" : "Cover"}</option>
+                  <option value="contain">{uiText("editing:contain")}</option>
+                  <option value="cover">{uiText("editing:cover")}</option>
                 </StudioSelect>
               </label>
-              {number(zh ? "横向位置（%）" : "Left (%)", "x", 0.01, 0, 100)}
-              {number(zh ? "纵向位置（%）" : "Top (%)", "y", 0.01, 0, 100)}
-              {number(zh ? "宽度（%）" : "Width (%)", "width", 0.01, 5, 100)}
-              {number(zh ? "高度（%）" : "Height (%)", "height", 0.01, 5, 100)}
+              {number(uiText("editing:left"), "x", 0.01, 0, 100)}
+              {number(uiText("editing:topTimelinevisuals"), "y", 0.01, 0, 100)}
+              {number(uiText("editing:width"), "width", 0.01, 5, 100)}
+              {number(uiText("editing:height"), "height", 0.01, 5, 100)}
               {number(
-                zh ? "不透明度（%）" : "Opacity (%)",
+                uiText("editing:opacity"),
                 "opacity",
                 0.01,
                 0,
@@ -371,7 +358,7 @@ export function TimelineVisuals({
                   patch({ x: 0.6, y: 0.6, width: 0.35, height: 0.35 })
                 }
               >
-                {zh ? "右下画中画" : "Corner inset"}
+                {uiText("editing:cornerInset")}
               </Button>
               <Button
                 size="sm"
@@ -380,7 +367,7 @@ export function TimelineVisuals({
                   patch({ x: 0, y: 0, width: 0.5, height: 1, fit: "cover" })
                 }
               >
-                {zh ? "左半屏" : "Left half"}
+                {uiText("editing:leftHalf")}
               </Button>
               <Button
                 size="sm"
@@ -389,14 +376,14 @@ export function TimelineVisuals({
                   patch({ x: 0.5, y: 0, width: 0.5, height: 1, fit: "cover" })
                 }
               >
-                {zh ? "右半屏" : "Right half"}
+                {uiText("editing:rightHalf")}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => patch({ x: 0, y: 0, width: 1, height: 1 })}
               >
-                {zh ? "全画幅" : "Full frame"}
+                {uiText("editing:fullFrame")}
               </Button>
               <label className="flex items-center gap-2 text-xs">
                 <input
@@ -404,7 +391,7 @@ export function TimelineVisuals({
                   checked={current.hidden}
                   onChange={(e) => patch({ hidden: e.target.checked })}
                 />
-                {zh ? "隐藏画面" : "Hide layer"}
+                {uiText("editing:hideLayer")}
               </label>
               <Button
                 size="sm"
@@ -414,7 +401,7 @@ export function TimelineVisuals({
                 }
               >
                 <Trash2 size={14} />
-                {zh ? "移除画面" : "Remove layer"}
+                {uiText("editing:removeLayer")}
               </Button>
             </div>
           </div>
@@ -422,9 +409,7 @@ export function TimelineVisuals({
       </div>
       {visualIssue(visuals, total) && (
         <p role="alert" className="text-danger">
-          {zh
-            ? "请检查叠加时间和画框范围。同轨道的片段不能重叠，可切换到其他轨道。"
-            : "Check time and frame bounds. Overlapping segments must use different tracks."}
+          {uiText("editing:checkTimeAndFrameBoundsOverlappingSegmentsMustUseDifferent")}
         </p>
       )}
     </fieldset>
@@ -442,7 +427,7 @@ function FrameMedia({
   time: number;
   fit: "contain" | "cover";
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const q = useQuery({
@@ -463,7 +448,7 @@ function FrameMedia({
   if (!q.data?.output_blob_hash || failed)
     return (
       <span className="timeline-composition-missing">
-        {q.isLoading ? "…" : zh ? "素材不可用" : "Media unavailable"}
+        {q.isLoading ? "…" : uiText("editing:mediaUnavailableTimelinevisuals")}
       </span>
     );
   const src = blobUrl(projectId, q.data.output_blob_hash),
@@ -501,8 +486,8 @@ export function TimelineCompositionPreview({
   onTime: (t: number) => void;
   selected: string;
 }) {
-  const zh = useI18n().lang === "zh",
-    root = useRef<HTMLDivElement>(null);
+  const { t: uiText } = useI18n();
+  const root = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 640, height: 360 });
   useEffect(() => {
     const observer = new ResizeObserver(([e]) =>
@@ -579,7 +564,7 @@ export function TimelineCompositionPreview({
       <label className="timeline-composition-scrub">
         <span>{(now / 1000).toFixed(1)}s</span>
         <input
-          aria-label={zh ? "合成预览位置" : "Composition time"}
+          aria-label={uiText("editing:compositionTime")}
           type="range"
           min={0}
           max={Math.max(0, total - 1)}

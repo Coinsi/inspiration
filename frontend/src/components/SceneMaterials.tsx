@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,7 +48,7 @@ export function SceneMaterials({
   canEdit: boolean;
 }) {
   const { lang, t } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const [expanded, setExpanded] = useState(!!scope.size);
   const [editing, setEditing] = useState<ElementUse | null>(null);
   const base = "/projects/" + projectId;
@@ -64,25 +65,23 @@ export function SceneMaterials({
     enabled: !!sceneId,
   });
   const rows = (scenes.data || []).filter((s) => !s.removed_from_script);
-  const labels = zh
-    ? ["小说", "章节", "剧本", "场次"]
-    : ["Novel", "Chapter", "Script", "Scene"];
+  const labels = [uiText("wb.novel"), uiText("library:chapter"), uiText("library:script"), uiText("se.bt.scene_heading")];
   function option(s: SceneListItem, field: Field): Option | null {
     if (field === "scene_id")
       return {
         value: s.id,
-        label: sceneLabel(s, zh),
+        label: sceneLabel(s, locale),
       };
     const id = s[field];
     if (!id) return null;
     if (field === "chapter_id")
       return {
         value: id,
-        label: s.chapter_title || (s.chapter_ordinal != null ? (zh ? `第 ${s.chapter_ordinal} 章` : `Chapter ${s.chapter_ordinal}`) : (zh ? "未命名章节" : "Untitled chapter")),
+        label: s.chapter_title || (s.chapter_ordinal != null ? (uiText("library:chapterChapterOrdinal", { chapter_ordinal: s.chapter_ordinal })) : (uiText("library:untitledChapter"))),
       };
     return {
       value: id,
-      label: field === "novel_id" ? s.novel_title || (zh ? "未命名小说" : "Untitled novel") : s.script_title || (zh ? "未命名剧本" : "Untitled script"),
+      label: field === "novel_id" ? s.novel_title || (uiText("nar.untitled")) : s.script_title || (uiText("scripts.untitled")),
     };
   }
   function choices(index: number) {
@@ -121,12 +120,12 @@ export function SceneMaterials({
             className={cn("shrink-0 transition-transform duration-150", expanded && "rotate-90")}
             aria-hidden="true"
           />
-          {zh ? "按故事筛选" : "Filter by story"}
-          {active ? " · " + sceneLabel(active, zh) : ""}
+          {uiText("library:filterByStory")}
+          {active ? " · " + sceneLabel(active, locale) : ""}
         </Button>
         {!!scope.size && (
           <Button size="sm" variant="ghost" onClick={() => choose(0, "")}>
-            {zh ? "清除故事筛选" : "Clear story filters"}
+            {uiText("library:clearStoryFilters")}
           </Button>
         )}
       </div>
@@ -140,7 +139,7 @@ export function SceneMaterials({
               value={scope.get(field) || ""}
               onChange={(v) => choose(index, v)}
               options={[
-                { value: "", label: (zh ? "全部" : "All ") + labels[index] },
+                { value: "", label: (uiText("common:all")) + labels[index] },
                 ...choices(index),
               ]}
             />
@@ -151,7 +150,7 @@ export function SceneMaterials({
               size="sm"
               onClick={() => void scenes.refetch()}
             >
-              {zh ? "重新读取场次" : "Retry scenes"}
+              {uiText("library:retryScenes")}
             </Button>
           )}
         </div>
@@ -159,7 +158,7 @@ export function SceneMaterials({
       {sceneId && (
         <div className="space-y-2 border-t py-2">
           <h2 className="text-sm font-semibold">
-            {zh ? "本场出场素材" : "Materials in this scene"}
+            {uiText("library:assetsAppearingInThisScene")}
           </h2>
           {roster.isError ? (
             <Button
@@ -167,18 +166,16 @@ export function SceneMaterials({
               size="sm"
               onClick={() => void roster.refetch()}
             >
-              {zh ? "重新读取本场素材" : "Retry materials"}
+              {uiText("library:retryMaterials")}
             </Button>
           ) : roster.isPending ? (
             <p className="text-sm text-muted-foreground">
-              {zh ? "正在读取本场素材…" : "Loading scene materials…"}
+              {uiText("library:loadingSceneAssets")}
             </p>
           ) : (
             !roster.data?.length && (
               <p className="text-sm text-muted-foreground">
-                {zh
-                  ? "这场戏还没有提取到出场素材。"
-                  : "No materials have been identified for this scene yet."}
+                {uiText("library:noMaterialsHaveBeenIdentifiedForThisSceneYet")}
               </p>
             )
           )}
@@ -193,7 +190,7 @@ export function SceneMaterials({
                 {e.name}
                 <span className="text-xs text-muted-foreground">
                   {t("asset." + e.kind)}
-                  {!e.asset_id && (zh ? " · 待关联" : " · Unlinked")}
+                  {!e.asset_id && (uiText("library:unlinked"))}
                 </span>
               </Button>
             ))}
@@ -228,8 +225,8 @@ export function SceneLook({ memberId, memberName, ...props }: SceneLookProps & {
   memberName: string;
 }) {
   const { projectId, sceneId, appearance, onClose } = props;
-  const { t, lang } = useI18n();
-  const zh = lang === "zh";
+  const { t } = useI18n();
+
   const [opener] = useState(() => document.activeElement);
   const roster = useQuery({
     queryKey: ["scene-elements", projectId, sceneId],
@@ -246,14 +243,14 @@ export function SceneLook({ memberId, memberName, ...props }: SceneLookProps & {
           }}
           className="fixed left-1/2 top-1/2 z-[101] max-h-[90dvh] w-11/12 max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card p-5 shadow-xl">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <Dialog.Title className="font-semibold">{appearance ? memberName + (zh ? "的本场形象" : " · Scene appearance") : memberName}</Dialog.Title>
-            <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label={zh ? "关闭" : "Close"}><X size={16} /></Button></Dialog.Close>
+            <Dialog.Title className="font-semibold">{appearance ? memberName + (uiText("library:sAppearanceInThisScene")) : memberName}</Dialog.Title>
+            <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label={uiText("shots.close")}><X size={16} /></Button></Dialog.Close>
           </div>
           {appearance && <p className="mb-4 text-sm text-muted-foreground">{appearance.sceneLabel}</p>}
           {member ? <SceneLookEditor key={member.id} {...props} member={member} />
             : roster.isPending ? <p role="status">{t("common.loading")}</p>
-            : roster.isError ? <div role="alert">{t("common.loadFailed")} <Button size="sm" variant="outline" onClick={() => void roster.refetch()}>{zh ? "重试" : "Retry"}</Button></div>
-            : <p>{zh ? "本场关联已更改，请重新查看场次。" : "This scene’s cast has changed."}</p>}
+            : roster.isError ? <div role="alert">{t("common.loadFailed")} <Button size="sm" variant="outline" onClick={() => void roster.refetch()}>{uiText("common:retry")}</Button></div>
+            : <p>{uiText("library:thisScenesCastHasChanged")}</p>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -261,7 +258,7 @@ export function SceneLook({ memberId, memberName, ...props }: SceneLookProps & {
 }
 
 function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onClose }: SceneLookProps & { member: ElementUse }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const cache = useQueryClient();
   const location = useLocation();
   const toast = useToast();
@@ -319,7 +316,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
       ]) {
         void cache.invalidateQueries({ queryKey: [key] });
       }
-      toast.push(zh ? "已保存本场设置" : "Scene settings saved", "success");
+      toast.push(uiText("library:sceneSettingsSaved"), "success");
       onClose();
     },
     onError: (error) => {
@@ -335,14 +332,14 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
         </blockquote>}
         {canEdit && !appearance && (
           <label className="block space-y-1 text-sm">
-            <span>{zh ? "关联的项目素材" : "Linked project asset"}</span>
+            <span>{uiText("library:linkedProjectAsset")}</span>
             <SelectField
-              label={zh ? "关联的项目素材" : "Linked project asset"}
+              label={uiText("library:linkedProjectAsset")}
               searchable
               value={assetId}
               options={[
-                { value: "", label: zh ? "尚未关联" : "Unlinked" },
-                ...assetChoices(assets.data ?? [], zh),
+                { value: "", label: uiText("library:unlinkedScenematerials") },
+                ...assetChoices(assets.data ?? [], locale),
               ]}
               onChange={(v) => {
                 setAssetId(v);
@@ -362,7 +359,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
               { scene_id: sceneId },
             )}
           >
-            {zh ? "查看素材与参考图" : "Open asset and reference images"}
+            {uiText("library:openAssetAndReferenceImages")}
           </Link>
         )}
         {!member.asset_id && canEdit && !assetId && (
@@ -372,11 +369,11 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
             disabled={save.isPending}
             onClick={() => save.mutate(true)}
           >
-            {zh ? "用本场描述建立或关联素材" : "Create or link from this scene"}
+            {uiText("library:createOrLinkAssetsUsingTheSceneDescription")}
           </Button>
         )}
         <label className="block space-y-1 text-sm">
-          <span>{zh ? "本场画面描述" : "Appearance in this scene"}</span>
+          <span>{uiText("library:appearanceInThisScene")}</span>
           <Textarea
             rows={3}
             readOnly={!canEdit}
@@ -391,7 +388,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
         </label>
         {assetId && (
           <div className="space-y-1 text-sm">
-            <p>{zh ? "本场参考图" : "Scene reference image"}</p>
+            <p>{uiText("library:sceneReferenceImage")}</p>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant={reference ? "outline" : "default"}
@@ -400,7 +397,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
                 disabled={!canEdit}
                 onClick={() => setReference("")}
               >
-                {zh ? "沿用素材默认" : "Use asset default"}
+                {uiText("library:useAssetDefault")}
               </Button>
               {hashes.map((hash, i) => (
                 <button
@@ -408,7 +405,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
                   type="button"
                   disabled={!canEdit}
                   aria-pressed={reference === hash}
-                  aria-label={(zh ? "参考图 " : "Reference ") + (i + 1)}
+                  aria-label={(uiText("library:reference")) + (i + 1)}
                   onClick={() => setReference(hash)}
                   className="overflow-hidden rounded border p-0.5 aria-pressed:ring-2 aria-pressed:ring-primary"
                 >
@@ -429,7 +426,7 @@ function SceneLookEditor({ projectId, sceneId, member, canEdit, appearance, onCl
               disabled={save.isPending}
               onClick={() => save.mutate(false)}
             >
-              {zh ? "保存本场设置" : "Save scene settings"}
+              {uiText("library:saveSceneSettings")}
             </Button>
           </div>
         )}

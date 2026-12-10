@@ -3,6 +3,7 @@
 import copy
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.attachments import service as attachments
 from app.modules.generation.references import Reference, resolve
@@ -23,13 +24,13 @@ def bind_inputs(db, ctx, conversation, message, data):
         key = (ref.source_type, ref.source_id)
         if key in seen:
             if seen[key] != ref.role:
-                raise Conflict("同一素材不能同时作为不同参考角色，请保留一个用途")
+                raise Conflict(msg('conversation.theSameMaterialCannotServeAsDifferentReferenceRoles'))
             continue
         seen[key] = ref.role
         references.append(ref)
     limit = GENERATION_REFERENCE_LIMIT if data.media else CHAT_ATTACHMENT_LIMIT
     if len(references) > limit:
-        raise Conflict(f"本次最多添加 {limit} 项参考内容")
+        raise Conflict(msg('conversation.thisTimeYouCanAddUpToLimitReference', limit=limit))
     attachment_ids = [r.attachment_id for r in references if r.attachment_id]
     bound = attachments.bind(db, ctx, attachment_ids, conversation.id, message.id, limit=limit)
     by_id = {str(a["id"]): a for a in bound}

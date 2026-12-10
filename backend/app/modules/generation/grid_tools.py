@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob
 from app.models.storage import Blob
 from app.modules.generation import jobs
@@ -18,14 +19,14 @@ def crop_grid(raw, rows, columns, cells):
         with Image.open(io.BytesIO(raw)) as source:
             if source.width * source.height > 40_000_000 or max(source.size) > 8192:
                 raise CapabilityUnsupported(
-                    "图片拆分支持最长边 8192 像素、总计 4000 万像素以内的图片"
+                    msg('generation.theImageSplittingSupportsImagesWithAMaximumSide')
                 )
             if getattr(source, "n_frames", 1) > 1:
-                raise CapabilityUnsupported("请先把动态图转换成静态图片")
+                raise CapabilityUnsupported(msg('generation.pleaseConvertTheAnimatedImageIntoAStaticPicture'))
             image = ImageOps.exif_transpose(source).convert("RGBA")
         width, height = image.size
         if width < columns or height < rows:
-            raise CapabilityUnsupported("图片尺寸不足以拆分成所选行列")
+            raise CapabilityUnsupported(msg('generation.theImageSizeIsNotLargeEnoughToBe'))
         outputs = []
         for index in cells:
             row, column = divmod(index, columns)
@@ -41,13 +42,13 @@ def crop_grid(raw, rows, columns, cells):
             outputs.append((index, box, out.getvalue()))
         return outputs
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise CapabilityUnsupported("无法读取这张图片，请重新导入有效的静态图片") from exc
+        raise CapabilityUnsupported(msg('generation.unableToLoadTheImagePleaseReImportA')) from exc
 
 
 def split(db, ctx, gen_id, data):
     source = jobs.source(db, ctx.project.id, gen_id, True)
     if source.target_type not in ("asset", "shot"):
-        raise CapabilityUnsupported("请选择资产或镜头中的图片")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectAnImageFromTheAssetsOrShots'))
     jobs.validate_target(db, ctx.project.id, source.target_type, source.target_id)
     cells = sorted(data.cells)
     if (
@@ -55,7 +56,7 @@ def split(db, ctx, gen_id, data):
         or len(cells) != len(set(cells))
         or any(cell >= data.rows * data.columns for cell in cells)
     ):
-        raise CapabilityUnsupported("请设置至少两格，并选择有效且不重复的格子")
+        raise CapabilityUnsupported(msg('generation.pleaseSetAtLeastTwoGridsAndSelectValid'))
     # Serialize requests on this immutable source so concurrent retries cannot duplicate versions.
     db.scalar(select(Generation).where(Generation.id == gen_id).with_for_update())
     options = {"rows": data.rows, "columns": data.columns, "cells": cells}
@@ -69,14 +70,14 @@ def split(db, ctx, gen_id, data):
     )
     if previous:
         if previous.params != options:
-            raise Conflict("这次拆分请求的设置已改变，请重新开始拆分")
+            raise Conflict(msg('generation.thisSplitRequestSettingHasBeenChangedPleaseStart'))
         return sorted(
             db.scalars(select(Generation).where(Generation.job_id == previous.id)),
             key=lambda g: g.input_refs["cell_index"],
         )
     blob = db.get(Blob, source.output_blob_hash)
     if not blob:
-        raise NotFound("原图文件不存在")
+        raise NotFound(msg('generation.theOriginalImageFileDoesNotExist'))
     outputs = crop_grid(cas.read_bytes(blob), data.rows, data.columns, cells)
     snapshot = {
         "operation": "grid_split",

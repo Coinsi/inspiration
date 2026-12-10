@@ -8,6 +8,7 @@ from sqlalchemy import delete, select, update
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
+from app.core.localization import msg
 from app.models.media_index import MediaAnnotation
 from app.models.transcription import TranscriptionRun
 from app.modules.library import service as library
@@ -15,7 +16,7 @@ from app.modules.library import service as library
 
 def inference(path, payload=None):
     if not settings.transcriber_url:
-        raise ProviderError("尚未配置语音识别服务")
+        raise ProviderError(msg('transcription.speechRecognitionServiceIsNotConfiguredYet'))
     headers = {"Content-Type": "application/json"}
     if settings.transcriber_token:
         headers["Authorization"] = "Bearer " + settings.transcriber_token
@@ -28,7 +29,7 @@ def inference(path, payload=None):
         with urllib.request.urlopen(req, timeout=120 if payload else 5) as response:
             return json.loads(response.read(1_000_000))
     except Exception as exc:
-        raise ProviderError("语音识别服务暂不可用，请检查服务后重试") from exc
+        raise ProviderError(msg('transcription.theSpeechRecognitionServiceIsCurrentlyUnavailablePleaseCheck')) from exc
 
 
 def get(db, ctx, id, lock=False):
@@ -38,7 +39,7 @@ def get(db, ctx, id, lock=False):
         )
     )
     if not r:
-        raise NotFound("转写任务不存在")
+        raise NotFound(msg('transcription.transcriptionTaskNotFound'))
     library.version(db, ctx.project.id, r.version_id, lock=lock)
     if lock:
         db.refresh(r, with_for_update=True)
@@ -75,7 +76,7 @@ DEFERRED_MODEL_KEY = "__pending_health_check__"
 def resolve_model_key():
     key = inference("/health").get("model_key")
     if not isinstance(key, str) or not key or len(key) > 255 or key == DEFERRED_MODEL_KEY:
-        raise ProviderError("语音识别服务协议不兼容")
+        raise ProviderError(msg('transcription.speechRecognitionServiceAgreementIsNotCompatible'))
     return key
 
 
@@ -88,10 +89,10 @@ def execution_snapshot(db, version):
     from app.models.storage import Blob
 
     if settings.harness_transcription_cost_mode != "self_hosted" or not settings.transcriber_url:
-        raise CapabilityUnsupported("转写服务执行策略未确认为自托管")
+        raise CapabilityUnsupported(msg('transcription.theExecutionStrategyOfTheTranscriptionServiceIsNot'))
     blob = db.get(Blob, version.original_hash)
     if not blob or blob.size_bytes > 256 * 1024 * 1024 or not 0 < version.duration_ms <= 1_800_000:
-        raise CapabilityUnsupported("转写固定输入超过执行上限")
+        raise CapabilityUnsupported(msg('transcription.fixedInputExceedsExecutionLimit'))
     return {
         "version": 1,
         "source_blob_hash": blob.hash,
@@ -141,9 +142,9 @@ def validate_execution_snapshot(db, run):
 def start(db, ctx, data, *, defer_health=False):
     _, v = library.version(db, ctx.project.id, data.version_id, lock=True)
     if v.media_type == "image" or not v.duration_ms:
-        raise Conflict("请选择包含音轨的音视频素材")
+        raise Conflict(msg('transcription.pleaseSelectAudioAndVideoMaterialsThatIncludeAudio'))
     if v.status != "ready":
-        raise Conflict("视频预览完成后才能转写")
+        raise Conflict(msg('transcription.finishProcessingTheVideoPreviewBeforeTranscribingIt'))
     r = db.scalar(
         select(TranscriptionRun).where(
             TranscriptionRun.version_id == v.id,
@@ -195,12 +196,12 @@ def start(db, ctx, data, *, defer_health=False):
 def save(db, ctx, id, data):
     r = get(db, ctx, id, True)
     if r.status != "ready":
-        raise Conflict("转写完成后才能修改字幕")
+        raise Conflict(msg('transcription.subtitlesCanOnlyBeModifiedAfterTheTranscriptionIs'))
     if r.revision != data.revision:
-        raise Conflict("字幕草稿已有新版本，请重新载入")
+        raise Conflict(msg('transcription.theSubtitlesDraftHasBeenUpdatedPleaseReloadThe'))
     _, v = library.version(db, ctx.project.id, r.version_id)
     if any(c.end_ms > v.duration_ms for c in data.cues):
-        raise CapabilityUnsupported("字幕超出原片时长")
+        raise CapabilityUnsupported(msg('transcription.theSubtitlesExceedTheOriginalDurationOfTheVideo'))
     r.cues = sorted(
         [c.model_dump(mode="json") for c in data.cues],
         key=lambda c: (c["start_ms"], c["end_ms"], c["id"]),
@@ -220,7 +221,7 @@ def save(db, ctx, id, data):
 def publish(db, ctx, id, revision):
     r = get(db, ctx, id, True)
     if r.status != "ready" or r.revision != revision:
-        raise Conflict("请先保存最新字幕，再发布到检索")
+        raise Conflict(msg('transcription.saveTheLatestCaptionsBeforePublishingThemForSearch'))
     if r.published_revision == revision:
         return {"published": len(r.cues), "revision": revision}
     # One reviewed ASR publication per source version; handwritten/SRT entries survive.

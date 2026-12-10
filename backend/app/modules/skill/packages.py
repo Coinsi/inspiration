@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 import yaml
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 
 
 def safe_path(value):
@@ -36,12 +37,12 @@ def _text(data):
             raise ValueError()
         return value
     except (UnicodeError, ValueError):
-        raise CapabilityUnsupported("SKILL.md 必须是 UTF-8 文本") from None
+        raise CapabilityUnsupported(msg('skill.skillMdMustBeUtf8Text')) from None
 
 
 def parse_package(payload, filename, directory=""):
     if len(payload) > 32_000_000:
-        raise CapabilityUnsupported("压缩包超过32MB")
+        raise CapabilityUnsupported(msg('skill.theCompressedPackageExceeds32Mb'))
     files = {}
     if filename.lower().endswith((".md", ".markdown", ".txt")):
         files["SKILL.md"] = payload
@@ -86,7 +87,7 @@ def parse_package(payload, filename, directory=""):
             raise CapabilityUnsupported(str(e)) from e
     entry = _text(files.pop("SKILL.md"))
     if not entry.strip() or len(entry) > 20000:
-        raise CapabilityUnsupported("入口说明须为1至20000字")
+        raise CapabilityUnsupported(msg('skill.theIntroductionMustBeBetween1And20000'))
     metadata = {}
     body = entry
     if entry.startswith("---\n") or entry.startswith("---\r\n"):
@@ -100,7 +101,7 @@ def parse_package(payload, filename, directory=""):
                     raise ValueError()
                 body = parts[2]
             except (yaml.YAMLError, ValueError):
-                raise CapabilityUnsupported("SKILL.md 元信息格式无效") from None
+                raise CapabilityUnsupported(msg('skill.invalidSkillMdMetaInfoFormat')) from None
     title = re.search(r"^# +(.+)", body, re.M)
     name = str(metadata.get("name") or (title[1] if title else PurePosixPath(filename).stem))[:120]
     description = str(
@@ -122,7 +123,7 @@ def parse_package(payload, filename, directory=""):
         or len(required_tools) > 16
         or any(not isinstance(tool, str) or tool not in CATALOG for tool in required_tools)
     ):
-        raise CapabilityUnsupported("技能包声明的工具依赖无效，请核对 inspiration_required_tools")
+        raise CapabilityUnsupported(msg('skill.theToolsDependencyStatedInTheSkillPackageIs'))
     attachments = []
     for path, data in files.items():
         try:
@@ -155,15 +156,15 @@ def github_package(url, ref="", directory=""):
         or parsed.query
         or parsed.fragment
     ):
-        raise CapabilityUnsupported("请输入公开的 https://github.com 仓库或目录地址")
+        raise CapabilityUnsupported(msg('skill.pleaseEnterThePublicHttpsGithubComRepositoryOr'))
     parts = parsed.path.strip("/").split("/")
     if len(parts) < 2 or not all(re.fullmatch(r"[A-Za-z0-9_.-]+", p) for p in parts[:2]):
-        raise CapabilityUnsupported("GitHub 仓库地址无效")
+        raise CapabilityUnsupported(msg('skill.invalidGithubRepositoryAddress'))
     owner, repo = parts[:2]
     repo = repo.removesuffix(".git")
     if len(parts) > 2:
         if len(parts) < 4 or parts[2] != "tree":
-            raise CapabilityUnsupported("请使用仓库根地址或tree目录地址")
+            raise CapabilityUnsupported(msg('skill.useTheRepositoryRootUrlOrATreeDirectory'))
         ref = ref or parts[3]
         directory = directory or "/".join(parts[4:])
     if directory:
@@ -208,7 +209,7 @@ def github_package(url, ref="", directory=""):
         payload = fetch(f"https://codeload.github.com/{owner}/{repo}/zip/{commit}", 32_000_000)
     except Exception as e:
         raise CapabilityUnsupported(
-            "GitHub 读取失败，请核对公开仓库、分支、目录与网络后重试"
+            msg('skill.githubReadFailurePleaseCheckThePublicRepositoryBranch')
         ) from e
     doc = parse_package(payload, repo + ".zip", directory)
     doc["source"] = f"GitHub：{owner}/{repo}"

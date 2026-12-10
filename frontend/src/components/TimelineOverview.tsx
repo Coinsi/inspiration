@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import {
   useEffect,
   useRef,
@@ -17,7 +18,7 @@ import {
 import type { Shot } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-const trackNames: Record<TrackKind, string> = { items: "画面", audio: "声音", visuals: "叠加画面", subtitles: "字幕" };
+const trackNames: Record<TrackKind, string> = { get items() { return uiText("editing:visuals"); }, get audio() { return uiText("editing:sound"); }, get visuals() { return uiText("editing:visualLayers"); }, get subtitles() { return uiText("editing:captions"); } };
 
 type Gesture = {
   kind: TrackKind;
@@ -64,8 +65,8 @@ export function TimelineOverview({
   time: number;
   onTime: (t: number) => void;
 }) {
-  const zh = useI18n().lang === "zh",
-    [zoom, setZoom] = useState(1),
+  const { t: uiText } = useI18n();
+  const [zoom, setZoom] = useState(1),
     [draft, setDraft] = useState<TimelineContent | null>(null),
     [error, setError] = useState("");
   const [showEmptyLayers, setShowEmptyLayers] = useState(false);
@@ -281,8 +282,8 @@ export function TimelineOverview({
           className={`timeline-trim-handle is-${mode}`}
           disabled={disabled}
           data-drag-mode={mode}
-          aria-label={`${trackNames[kind]} ${index + 1} · ${mode === "start" ? "裁切起点" : "裁切终点"}`}
-          title="拖动修剪，方向键逐帧调整"
+          aria-label={`${trackNames[kind]} ${index + 1} · ${mode === "start" ? uiText("editing:cuttingPoint") : uiText("editing:cutEndPoint")}`}
+          title={uiText("editing:dragAndTrimUseTheDirectionKeysToAdjust")}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
             if (!["ArrowLeft", "ArrowRight"].includes(e.key) || disabled)
@@ -315,23 +316,21 @@ export function TimelineOverview({
   return (
     <section
       className="timeline-overview"
-      aria-label={zh ? "时间线概览" : "Timeline overview"}
+      aria-label={uiText("editing:timelineOverview")}
     >
       <header>
         <div>
           <Film size={16} />
-          <strong>{zh ? "时间线" : "Timeline"}</strong>
-          <span>
-            {content.items.length} 个片段 ·{" "}
-            {(timelineDuration(displayed.items) / 1000).toFixed(1)}s
+          <strong>{uiText("cuts.timeline")}</strong>
+          <span>{uiText("editing:lengthSegments", { length: content.items.length })}{(timelineDuration(displayed.items) / 1000).toFixed(1)}s
           </span>
         </div>
         <div>
-          <button aria-label="吸附剪点" title="吸附剪点和声音边缘（按住 Shift 临时关闭）" aria-pressed={magnet} onClick={() => setMagnet(!magnet)}><Magnet/></button>
-          <button aria-label="选取时间范围" title="拖动时间尺选区，也可以按住 Shift 拖动" aria-pressed={rangeTool} onClick={() => setRangeTool(!rangeTool)}><ScanLine/></button>
-          <button aria-label="显示叠加轨" title="显示空叠加轨" aria-expanded={showEmptyLayers} onClick={() => setShowEmptyLayers(!showEmptyLayers)}><Layers/></button>
+          <button aria-label={uiText("editing:snapToEditPoints")} title={uiText("editing:snapToCutPointsAndSoundEdgesTemporaryClose")} aria-pressed={magnet} onClick={() => setMagnet(!magnet)}><Magnet/></button>
+          <button aria-label={uiText("editing:selectATimeRange")} title={uiText("editing:dragTheTimeScaleSelectionOrHoldShiftAnd")} aria-pressed={rangeTool} onClick={() => setRangeTool(!rangeTool)}><ScanLine/></button>
+          <button aria-label={uiText("editing:displaySuperimposedTracks")} title={uiText("editing:showEmptyOverlayTracks")} aria-expanded={showEmptyLayers} onClick={() => setShowEmptyLayers(!showEmptyLayers)}><Layers/></button>
           <button
-            aria-label="缩小时间线"
+            aria-label={uiText("editing:shrinkTheTimeline")}
             disabled={zoom === 1}
             onClick={() => setZoom(zoom / 2)}
           >
@@ -339,7 +338,7 @@ export function TimelineOverview({
           </button>
           <span>{zoom}×</span>
           <button
-            aria-label="放大时间线"
+            aria-label={uiText("editing:zoomOutTheTimeline")}
             disabled={zoom === 4}
             onClick={() => setZoom(zoom * 2)}
           >
@@ -353,9 +352,9 @@ export function TimelineOverview({
           style={{ width: `${zoom * 100}%`, "--tick-width": `${tick / span * 100}%` } as React.CSSProperties}
         >
           <div className="timeline-ruler">
-            <span className="timeline-track-label">秒</span>
+            <span className="timeline-track-label">{uiText("sb.sec")}</span>
             <div className="timeline-seek-ruler" ref={ruler} role="slider" tabIndex={0}
-              aria-label="时间尺" aria-valuemin={0} aria-valuemax={fullLength} aria-valuenow={Math.round(time)} aria-valuetext={timecode(time)}
+              aria-label={uiText("editing:timeScale")} aria-valuemin={0} aria-valuemax={fullLength} aria-valuenow={Math.round(time)} aria-valuetext={timecode(time)}
               onPointerDown={e => {
                 if (e.button !== 0 || scrub.current) return;
                 e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId);
@@ -386,15 +385,13 @@ export function TimelineOverview({
           </div>
           <div className="timeline-overview-row">
             <span className="timeline-track-label">
-              <Film />
-              画面
-            </span>
+              <Film />{uiText("editing:visuals")}</span>
             <div className="timeline-overview-lane">
               {clips.map(({ clip, index, start }) =>
                 block(
                   "items",
                   index,
-                  `选择片段 ${index + 1}`,
+                  uiText("editing:selectSegmentValue", { value: index + 1 }),
                   start,
                   clip.duration_ms,
                   "timeline-picture-block",
@@ -405,19 +402,17 @@ export function TimelineOverview({
                       {index + 1} ·{" "}
                       {shots.find((s) => s.id === clip.shot_id)?.title ||
                         clip.note ||
-                        "素材片段"}
+                        uiText("editing:materialClip")}
                     </span>
                     <small>
                       {(clip.duration_ms / 1000).toFixed(1)}s
-                      {clip.transition ? " · 转场" : ""}
+                      {clip.transition ? uiText("editing:transition") : ""}
                     </small>
                   </>,
                 ),
               )}
               {!clips.length && (
-                <span className="timeline-lane-empty">
-                  添加素材后在这里排列画面
-                </span>
+                <span className="timeline-lane-empty">{uiText("editing:addMaterialsAndArrangeTheScreensHere")}</span>
               )}
             </div>
           </div>
@@ -433,9 +428,7 @@ export function TimelineOverview({
                   className="timeline-track-label"
                   onClick={() => onVisualSelect("")}
                 >
-                  <Film />
-                  叠加 {track}
-                </button>
+                  <Film />{uiText("editing:overlayTrack", { track })}</button>
                 <div
                   className="timeline-overview-lane timeline-visual-lane"
                   data-visual-track={track}
@@ -447,7 +440,7 @@ export function TimelineOverview({
                       ? block(
                           "visuals",
                           index,
-                          `叠加画面 ${v.name}`,
+                          uiText("editing:overlayImageName", { name: v.name }),
                           v.start_ms,
                           v.duration_ms,
                           `timeline-visual-block ${v.hidden ? "is-muted" : ""}`,
@@ -460,9 +453,7 @@ export function TimelineOverview({
                     <button
                       className="timeline-lane-empty"
                       onClick={() => onVisualSelect("")}
-                    >
-                      + 添加叠加画面
-                    </button>
+                    >{uiText("editing:addOverlayImages")}</button>
                   )}
                 </div>
               </div>
@@ -472,9 +463,7 @@ export function TimelineOverview({
               className="timeline-track-label"
               onClick={() => onTracks("audio")}
             >
-              <Music2 />
-              声音
-            </button>
+              <Music2 />{uiText("editing:sound")}</button>
             <div
               className="timeline-overview-lane timeline-audio-lane"
               style={{ height: `max(44px, calc(${displayed.audio.length} * var(--timeline-lane-step, 30px) + 4px))` }}
@@ -483,7 +472,7 @@ export function TimelineOverview({
                 block(
                   "audio",
                   i,
-                  `声音片段 ${i + 1}`,
+                  uiText("editing:soundClipValue", { value: i + 1 }),
                   a.start_ms,
                   a.duration_ms,
                   `timeline-audio-block ${a.muted ? "is-muted" : ""}`,
@@ -496,9 +485,7 @@ export function TimelineOverview({
                 <button
                   className="timeline-lane-empty"
                   onClick={() => onTracks("audio")}
-                >
-                  + 添加配乐、对白或音效
-                </button>
+                >{uiText("editing:addMusicDialogueOrSoundEffects")}</button>
               )}
             </div>
           </div>
@@ -507,9 +494,7 @@ export function TimelineOverview({
               className="timeline-track-label"
               onClick={() => onTracks("subtitles")}
             >
-              <Captions />
-              字幕
-            </button>
+              <Captions />{uiText("editing:captions")}</button>
             <div className="timeline-overview-lane timeline-caption-lane">
               {displayed.subtitles
                 .slice(0, 500)
@@ -517,7 +502,7 @@ export function TimelineOverview({
                   block(
                     "subtitles",
                     i,
-                    `字幕片段 ${i + 1}`,
+                    uiText("editing:subtitleSegmentValue", { value: i + 1 }),
                     c.start_ms,
                     c.end_ms - c.start_ms,
                     "timeline-caption-block",
@@ -529,20 +514,16 @@ export function TimelineOverview({
                 <button
                   className="timeline-lane-empty"
                   onClick={() => onTracks("subtitles")}
-                >
-                  + 添加或导入字幕
-                </button>
+                >{uiText("editing:addOrImportSubtitles")}</button>
               )}
             </div>
           </div>
         </div>
       </div>
-      {range && <div className="cut-range-info">选区 {timecode(range[0])} – {timecode(range[1])}<button onClick={() => onRange(null)}>清除选区</button></div>}
-      {content.subtitles.length > 500 && <p>显示前 500 条字幕，其余可在字幕属性中查看。</p>}
+      {range && <div className="cut-range-info">{uiText("editing:electoralDistrict")}{timecode(range[0])} – {timecode(range[1])}<button onClick={() => onRange(null)}>{uiText("editing:clearTheSelection")}</button></div>}
+      {content.subtitles.length > 500 && <p>{uiText("editing:displayTheFirst500SubtitlesTheRestCanBeViewed")}</p>}
       {error && (
-        <p role="alert" className="text-danger">
-          {error}，本次拖动未保存。
-        </p>
+        <p role="alert" className="text-danger">{uiText("editing:errorThisDragAndDropOperationWasNotSaved", { error })}</p>
       )}
     </section>
   );

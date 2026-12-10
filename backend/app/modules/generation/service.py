@@ -17,6 +17,7 @@ from app.core import audit
 from app.core.crypto import decrypt, encrypt
 from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, NotFound
+from app.core.localization import msg
 from app.models.enums import JobStatus, QuotaScope
 from app.models.generation import Generation, GenerationJob, ProviderConfig, Quota
 from app.models.identity import Membership, Project
@@ -33,9 +34,9 @@ def configure_provider(
     from app.core.errors import Conflict
 
     if data.provider_name.startswith("platform_"):
-        raise Conflict("平台模型由平台管理员管理")
+        raise Conflict(msg('generation.thePlatformModelIsManagedByThePlatformAdministrator'))
     if any(k in data.config for k in ("channel_id", "protocol", "modality")):
-        raise Conflict("渠道模型请通过模型管理保存")
+        raise Conflict(msg('generation.pleaseSaveTheChannelModelThroughModelManagement'))
     pc = db.scalar(
         select(ProviderConfig).where(
             ProviderConfig.project_id == ctx.project.id,
@@ -43,7 +44,7 @@ def configure_provider(
         )
     )
     if pc is not None and pc.config.get("channel_id"):
-        raise Conflict("该配置已迁移，请在渠道模型管理中编辑")
+        raise Conflict(msg('generation.theConfigurationHasBeenMigratedPleaseEditItIn'))
     if pc is None:
         pc = ProviderConfig(project_id=ctx.project.id, provider_name=data.provider_name)
         db.add(pc)
@@ -121,14 +122,14 @@ def set_quota(db: Session, ctx: ProjectContext, data: schemas.QuotaIn) -> Quota:
     if data.scope not in ("project", "user") or (data.scope == "user") != (
         data.user_id is not None
     ):
-        raise CapabilityUnsupported("请选择整个项目或一位项目成员")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectTheEntireProjectOrAProjectMember'))
     if data.user_id and not db.scalar(
         select(Membership.id).where(
             Membership.project_id == ctx.project.id,
             Membership.user_id == data.user_id,
         )
     ):
-        raise NotFound("项目成员不存在")
+        raise NotFound(msg('generation.projectMembersDoNotExist'))
     # Serialize creation in the project; existing rows also lock against platform edits.
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     q = db.scalar(
@@ -281,12 +282,12 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
 
         r = resolved(db, pc)
         if missing_connection_settings(r):
-            raise CapabilityUnsupported("模型连接缺少地址或密钥，请先在模型服务中重新连接")
+            raise CapabilityUnsupported(msg('generation.modelConnectionLacksAnAddressOrKeyPleaseReconnect'))
         if not r.enabled or pc.kind != "generation":
-            raise CapabilityUnsupported("该生成供应商已停用")
+            raise CapabilityUnsupported(msg('generation.thisServiceProviderHasBeenDeactivated'))
         config = (snapshot or {}).get("model_profile") or r.config
         if config.get("channel_id") != pc.config.get("channel_id"):
-            raise CapabilityUnsupported("模型渠道已改变，请重新提交创作")
+            raise CapabilityUnsupported(msg('generation.theModelChannelHasChangedPleaseSubmitYourCreation'))
         adapter_name = config.get("protocol", name)
         kwargs = {
             "endpoint": r.endpoint,
@@ -333,7 +334,7 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
                 provider.estimate_cost = configured_estimate
         return provider
     except KeyError as exc:
-        raise CapabilityUnsupported("该生成供应商尚未接入") from exc
+        raise CapabilityUnsupported(msg('generation.theGeneratedSupplierHasNotYetBeenConnected')) from exc
 
 
 def _final_prompt(
@@ -393,10 +394,10 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
     for r in refs:
         blob = db.get(Blob, r.blob_hash)
         if blob is None:
-            raise NotFound("参考素材源文件不存在")
+            raise NotFound(msg('generation.theReferenceAssetSSourceFileIsMissing'))
         if r.kind == "video":
             if blob.mime not in {"video/mp4", "video/webm", "video/quicktime"}:
-                raise CapabilityUnsupported("参考视频必须为 MP4、WebM 或 MOV")
+                raise CapabilityUnsupported(msg('generation.theReferenceVideoMustBeInMp4WebmOr'))
             # Videos are streamed through scoped URLs, never loaded into base64/RAM.
             out.append(
                 r.model_copy(
@@ -410,11 +411,11 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
             )
             continue
         if not blob.mime.startswith("image/"):
-            raise CapabilityUnsupported("参考图片文件类型不匹配")
+            raise CapabilityUnsupported(msg('generation.theReferenceImageHasTheWrongFileType'))
         from app.adapters.generation.reference_transport import MAX_IMAGE_BYTES
 
         if blob.size_bytes > MAX_IMAGE_BYTES:
-            raise CapabilityUnsupported("参考图片超过 50 MB，请先缩小图片")
+            raise CapabilityUnsupported(msg('generation.theReferenceImageIsLargerThan50MbPlease'))
         b64 = base64.b64encode(cas.read_bytes(blob)).decode()
         out.append(
             ReferenceImage(
@@ -447,19 +448,19 @@ def _validated_input(
     params = caps.parameters_for_references(data.provider_params, references)
     data = data.model_copy(update={"provider_params": params})
     if data.request_type.value not in caps.modalities:
-        raise CapabilityUnsupported("供应商不支持该媒体类型")
+        raise CapabilityUnsupported(msg('generation.theSupplierDoesNotSupportThisMediaType'))
     if caps.strict_parameters:
         for name, value in data.provider_params.items():
             allowed = caps.param_schema.get(name, {}).get("enum", [])
             if value not in allowed:
-                raise CapabilityUnsupported(f"模型未声明支持该参数或选项：{name}")
+                raise CapabilityUnsupported(msg('generation.theModelDoesNotDeclareSupportForThisParameterOr', name=name))
     if data.request_type.value == "video":
         for name in ("duration", "aspect_ratio", "resolution"):
             if name not in data.provider_params:
                 continue
             allowed = caps.param_schema.get(name, {}).get("enum", [])
             if data.provider_params[name] not in allowed:
-                raise CapabilityUnsupported(f"供应商不支持该参数：{name}")
+                raise CapabilityUnsupported(msg('generation.theSupplierDoesNotSupportThisParameterName', name=name))
     return data
 
 
@@ -476,9 +477,9 @@ def _explicit_references(db, project_id, data, caps):
             continue
         # Explicit source images travel as ordinary references, not as masks or frames.
         if feature not in caps.features and not (role == "ref" and "reference" in caps.features):
-            raise CapabilityUnsupported(f"供应商未声明支持 {feature}")
+            raise CapabilityUnsupported(msg('generation.supplierDoesNotIndicateSupportForFeature', feature=feature))
         if role != "ref" and data.request_type.value != "video":
-            raise CapabilityUnsupported("首尾帧仅用于视频生成")
+            raise CapabilityUnsupported(msg('generation.theFirstAndLastFramesAreOnlyUsedForVideo'))
         g = source(db, project_id, gen_id, True)
         refs.append(ReferenceImage(blob_hash=g.output_blob_hash, role=role))
     return refs
@@ -527,7 +528,7 @@ def _production_inputs(db, project_id, target_type, target_id, data):
     if not data.has_source_scope:
         return inputs, prompt, None
     if target_type != "asset":
-        raise CapabilityUnsupported("仅生成素材时需要指定来源范围，镜头会沿用所属场次")
+        raise CapabilityUnsupported(msg('generation.specifyingTheSourceRangeIsRequiredWhenGeneratingMaterials'))
     from app.models.asset import Asset
     from app.modules.generation.prompt_context import scoped_asset
 
@@ -647,10 +648,10 @@ def submit(
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if mask and ("inpaint" not in caps.features or not gen_in.source_generation_id):
-        raise CapabilityUnsupported("供应商未声明支持局部重绘，或未指定原图")
+        raise CapabilityUnsupported(msg('generation.theSupplierDidNotIndicateSupportForPartialRedrawing'))
     if gen_in.request_type.value not in caps.modalities:
         raise CapabilityUnsupported(
-            f"供应商 {gen_in.provider} 不支持 {gen_in.request_type.value}",
+            msg('generation.supplierProviderDoesNotSupportValue', provider=gen_in.provider, value=gen_in.request_type.value),
             {"modalities": list(caps.modalities)},
         )
     inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)
@@ -824,7 +825,7 @@ def list_generations(
 def get_job(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> GenerationJob:
     j = db.get(GenerationJob, job_id)
     if j is None or j.project_id != project_id:
-        raise NotFound("任务不存在")
+        raise NotFound(msg('generation.taskNotFound'))
     return j
 
 
@@ -841,7 +842,7 @@ def patch_generation(
 ) -> Generation:
     g = db.get(Generation, gen_id)
     if g is None or g.project_id != project_id:
-        raise NotFound("生成记录不存在")
+        raise NotFound(msg('generation.recordDoesNotExist'))
     if data.rating is not None:
         g.rating = data.rating
     if data.is_favorite is not None:

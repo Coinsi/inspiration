@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -11,20 +13,21 @@ import type { BlogList } from "./BlogShared";
 import "./portal.css";
 
 const featureLinks = {
-  story: { label: "剧本与故事", icon: FileText, route: "scripts" },
-  canvas: { label: "自由画布", icon: Plus, route: "canvas" },
-  library: { label: "角色与素材", icon: Images, route: "assets" },
-  edit: { label: "剪辑成片", icon: Clapperboard, route: "cuts" },
+  story: { get label() { return uiText("website:scriptAndStory"); }, icon: FileText, route: "scripts" },
+  canvas: { get label() { return uiText("nav.canvas"); }, icon: Plus, route: "canvas" },
+  library: { get label() { return uiText("website:charactersAndMaterials"); }, icon: Images, route: "assets" },
+  edit: { get label() { return uiText("cuts.title"); }, icon: Clapperboard, route: "cuts" },
 };
 
 export const defaultBanners: SiteBanner[] = [
-  { id: "canvas", title: "让想法，在画布上相遇", description: "整理故事、角色与镜头，开启你的创作。", media_id: null, href: "/projects", enabled: true },
-  { id: "journal", title: "每一个故事，都有新的开始", description: "创作指南、产品更新与灵感笔记。", media_id: null, href: "/blog", enabled: true },
-  { id: "studio", title: "从第一幕，到最后一个镜头", description: "在同一个工作台里，让故事逐渐成形。", media_id: null, href: "/projects", enabled: true },
-  { id: "ideas", title: "把灵感，留给下一部作品", description: "从素材到故事，发现新的创作可能。", media_id: null, href: "/projects", enabled: true },
+  { id: "canvas", get title() { return uiText("website:letIdeasMeetOnTheCanvas"); }, get description() { return uiText("website:organizeYourStoryCharactersAndShotsAndStartYour"); }, media_id: null, href: "/projects", enabled: true },
+  { id: "journal", get title() { return uiText("website:everyStoryStartsAnew"); }, get description() { return uiText("website:creationGuideProductUpdatesAndInspirationNotes"); }, media_id: null, href: "/blog", enabled: true },
+  { id: "studio", get title() { return uiText("website:fromTheFirstSceneToTheLastShot"); }, get description() { return uiText("website:inTheSameWorkspaceLetTheStoryTakeShape"); }, media_id: null, href: "/projects", enabled: true },
+  { id: "ideas", get title() { return uiText("website:inspirationForTheNextMasterpiece"); }, get description() { return uiText("website:fromMaterialsToStoriesDiscoverNewCreativePossibilities"); }, media_id: null, href: "/projects", enabled: true },
 ];
 
 function useReducedMotion() {
+  useI18n();
   const [reduced, setReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -42,6 +45,7 @@ function safeHref(value: string) {
 }
 
 function BannerLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+  useI18n();
   const url = new URL(href, window.location.origin);
   // Editors can also link to media, downloads, or server endpoints on this origin.
   const publicPage = /^\/(?:blog(?:\/[^/.]+)?|projects|login|register|billing|download)?\/?$/.test(url.pathname);
@@ -54,6 +58,7 @@ function BannerLink({ href, className, children }: { href: string; className?: s
 export function PortalHome({ content: c, mediaTypes, preview = false, authenticated = false }: {
   content: SiteContent; mediaTypes: Record<string, string>; preview?: boolean; authenticated?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const reduced = useReducedMotion();
   const [paused, setPaused] = useState(false);
   const [heroPaused, setHeroPaused] = useState(() =>
@@ -122,24 +127,24 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
     if ((e.target as HTMLElement).closest("a")) e.preventDefault();
   } : undefined}>
     <PublicHeader brand={c.brand} active="home" projectUrl={destination()}
-      accountUrl={authenticated ? "/projects" : "/login"} accountLabel={authenticated ? "进入工作台" : "注册 / 登录"} mainId="portal-main" />
+      accountUrl={authenticated ? "/projects" : "/login"} accountLabel={authenticated ? uiText("website:enterYourStudio") : uiText("website:registerLogin")} mainId="portal-main" />
     <main id="portal-main" tabIndex={-1}>
       <section className="portal-hero">
         <div className="portal-hero-frame" ref={hero}>
-          <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt="首页主视觉" background playing={!reduced && !heroPaused && visible && heroInView} /></div>
+          <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt={uiText("website:homePageMainVisual")} background playing={!reduced && !heroPaused && visible && heroInView} /></div>
           <div className="portal-hero-copy">
             {c.announcement && <p className="portal-announcement">{c.announcement}</p>}
             <h1>{c.title}</h1>
             <p className="portal-hero-subtitle">{c.subtitle}</p>
-            <Link className="portal-launch-main" to={destination("canvas")}>新建画布 <ArrowRight size={17} /></Link>
+            <Link className="portal-launch-main" to={destination("canvas")}>{uiText("website:createNewCanvas")}<ArrowRight size={17} /></Link>
           </div>
-          {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? "播放背景视频" : "暂停背景视频"} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
+          {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? uiText("website:playBackgroundVideo") : uiText("website:pauseBackgroundVideo")} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
         </div>
-        <nav className="portal-launch" aria-label="快速创作">
-          {[{ name: "3D 预演台", route: "director", icon: Box }, { name: "创作剧本", route: "scripts", icon: FileText }, { name: "设计角色", route: "bible", icon: Users }, { name: "拆分分镜", route: "storyboard", icon: Clapperboard }].map(({ name, route, icon: Icon }) => <Link className="portal-launch-small" key={route} to={destination(route)}><Icon size={21} strokeWidth={1.55} /><span>{name}</span><ArrowRight className="portal-launch-arrow" size={16} /></Link>)}
+        <nav className="portal-launch" aria-label={uiText("website:quickCreation")}>
+          {[{ name: uiText("website:label3DPropsStage"), route: "director", icon: Box }, { name: uiText("website:writeAScript"), route: "scripts", icon: FileText }, { name: uiText("website:designACharacter"), route: "bible", icon: Users }, { name: uiText("website:splitTheStoryboard"), route: "storyboard", icon: Clapperboard }].map(({ name, route, icon: Icon }) => <Link className="portal-launch-small" key={route} to={destination(route)}><Icon size={21} strokeWidth={1.55} /><span>{name}</span><ArrowRight className="portal-launch-arrow" size={16} /></Link>)}
         </nav>
       </section>
-      {!!banners.length && <section className="portal-promos portal-width" role="region" aria-roledescription="轮播图" aria-label="活动推荐"
+      {!!banners.length && <section className="portal-promos portal-width" role="region" aria-roledescription={uiText("website:carousel")} aria-label={uiText("website:activityRecommendations")}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
         <div className="portal-banner-track" ref={track} onScroll={() => {
           const rail = track.current; if (!rail) return;
@@ -157,15 +162,15 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
             return <article key={b.id} className="portal-banner" aria-label={`${i + 1} / ${banners.length} ${b.title}`}>
               {href && !videoBanner ? <BannerLink href={href}>{body}</BannerLink> : <>
                 {body}
-                {href && <BannerLink className="portal-video-link" href={href}>了解更多 <ArrowRight size={14} /></BannerLink>}
+                {href && <BannerLink className="portal-video-link" href={href}>{uiText("website:learnMore")}<ArrowRight size={14} /></BannerLink>}
               </>}
             </article>;
           })}
         </div>
-        {pages > 1 && <div className="portal-carousel-controls"><button aria-label="上一组活动" onClick={() => go(active - 1)}><ArrowLeft size={16} /></button><div className="portal-dots">{banners.slice(0, pages).map((b, i) => <button key={b.id} aria-label={`查看第${i + 1}组活动`} aria-pressed={active === i} onClick={() => go(i)} />)}</div><button aria-label="下一组活动" onClick={() => go(active + 1)}><ArrowRight size={16} /></button>{!reduced && (c.banner_autoplay ?? true) && <button aria-label={paused ? "播放轮播" : "暂停轮播"} onClick={() => setPaused(v => !v)}>{paused ? <Play size={15} /> : <Pause size={15} />}</button>}</div>}
+        {pages > 1 && <div className="portal-carousel-controls"><button aria-label={uiText("website:previousActivity")} onClick={() => go(active - 1)}><ArrowLeft size={16} /></button><div className="portal-dots">{banners.slice(0, pages).map((b, i) => <button key={b.id} aria-label={uiText("website:viewActivity", { value: i + 1 })} aria-pressed={active === i} onClick={() => go(i)} />)}</div><button aria-label={uiText("website:nextGroupOfActivities")} onClick={() => go(active + 1)}><ArrowRight size={16} /></button>{!reduced && (c.banner_autoplay ?? true) && <button aria-label={paused ? uiText("website:playLoop") : uiText("website:pauseSlideshow")} onClick={() => setPaused(v => !v)}>{paused ? <Play size={15} /> : <Pause size={15} />}</button>}</div>}
       </section>}
       {c.sections.some(s => s.key === "features" && s.enabled) && <section className="portal-capabilities portal-width">
-        <div className="portal-section-heading"><h2>{c.features_title}</h2><Link to={destination()}>进入创作 <ArrowRight size={16} /></Link></div>
+        <div className="portal-section-heading"><h2>{c.features_title}</h2><Link to={destination()}>{uiText("website:enterCreateMode")}<ArrowRight size={16} /></Link></div>
         <div className="portal-feature-grid">{c.features.map(f => {
           const { icon: FeatureIcon, label, route } = featureLinks[f.key];
           const href = destination(route);
@@ -180,8 +185,8 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
           </article>;
         })}</div>
       </section>}
-      <section className="portal-journal portal-width"><div className="portal-section-heading"><h2>创作手记</h2>{!!articles.data?.items.length && <Link to="/blog">全部博客 <ArrowRight size={16} /></Link>}</div>
-        {articles.data?.items.length ? <div className="portal-blog-grid">{articles.data.items.map(a => <Link key={a.slug} to={`/blog/${a.slug}`}><span>{a.category}</span><h3>{a.title}</h3><p>{a.excerpt}</p><span>阅读全文 <ArrowRight size={15} /></span></Link>)}</div> : <p className="portal-journal-empty">{articles.error ? "文章暂时未能加载。" : "创作指南、产品更新与灵感笔记。"}<Link to="/blog">前往博客 <ArrowRight size={15} /></Link></p>}
+      <section className="portal-journal portal-width"><div className="portal-section-heading"><h2>{uiText("website:noteToTheCreator")}</h2>{!!articles.data?.items.length && <Link to="/blog">{uiText("website:allBlogs")}<ArrowRight size={16} /></Link>}</div>
+        {articles.data?.items.length ? <div className="portal-blog-grid">{articles.data.items.map(a => <Link key={a.slug} to={`/blog/${a.slug}`}><span>{a.category}</span><h3>{a.title}</h3><p>{a.excerpt}</p><span>{uiText("website:readTheFullText")}<ArrowRight size={15} /></span></Link>)}</div> : <p className="portal-journal-empty">{articles.error ? uiText("website:theArticleIsCurrentlyNotAvailable") : uiText("website:creationGuideProductUpdatesAndInspirationNotes")}<Link to="/blog">{uiText("website:goToBlog")}<ArrowRight size={15} /></Link></p>}
       </section>
     </main>
     <PublicFooter brand={c.brand} footer={c.footer} />

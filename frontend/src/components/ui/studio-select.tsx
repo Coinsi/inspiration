@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { Children, isValidElement, type ReactNode } from "react";
 import { SelectField } from "./select-field";
 
@@ -57,6 +58,7 @@ export function StudioSelect({
   title?: string;
   "aria-label"?: string;
 }) {
+  useI18n();
   return (
     <SelectField
       label={label ?? title}

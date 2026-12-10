@@ -8,9 +8,12 @@ from sqlalchemy import func, select
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import Project
 from app.modules.conversation import execution, inputs
+from app.modules.conversation.reply_copy import localize_reply
+from app.modules.conversation.media_progress import localized_progress
 
 ACTIVE = {"queued", "running", "needs_review", "paused"}
 
@@ -25,7 +28,7 @@ def get(db, ctx, conversation_id, lock=False):
         q = q.with_for_update().execution_options(populate_existing=True)
     conversation = db.scalar(q)
     if not conversation:
-        raise NotFound("对话不存在或不属于当前账号")
+        raise NotFound(msg('conversation.theConversationDoesNotExistOrDoesNotBelongTo'))
     return conversation
 
 
@@ -41,14 +44,29 @@ def summary(c):
 
 
 def message_out(m):
+    context = dict(m.context or {})
+    system_spans = context.pop("system_copy", None)
+    if context.get("media_progress"):
+        context["media_progress"] = localized_progress(context["media_progress"])
+    # Older assistant receipts stored the generated status as Chinese prose.
+    # Recognize the complete legacy templates only when the receipt contains media evidence.
+    if m.role == "assistant" and "system_media_reply" not in context and (context.get("media_progress") or context.get("outputs")):
+        text = m.content or ""
+        kinds = ("图片", "视频")
+        queued = {f"收到，我来按这些要求生成{k}。" for k in kinds}
+        complete = {f"{prefix}已生成{k}{ending}" for k in kinds
+                    for prefix in ("", "模拟测试：")
+                    for ending in ("，可以预览、继续讨论或作为下一次创作的参考。", "候选，可以预览或继续修改。")}
+        context["system_media_reply"] = text in queued or text in complete
+        context["simulated"] = text in complete and text.startswith("模拟测试：")
     kind = "generation" if m.execution_kind == "generation" else "agent"
     return {
         "id": m.id,
         "ordinal": m.ordinal,
         "role": m.role,
-        "content": m.content,
+        "content": localize_reply(m.content, system_spans) if m.role == "assistant" else m.content,
         "status": m.status,
-        "context": m.context,
+        "context": context,
         "progress": m.progress,
         "error": m.error,
         "created_at": m.created_at,
@@ -99,7 +117,7 @@ def update(db, ctx, conversation_id, data):
             )
             .limit(1)
         ):
-            raise Conflict("请先结束当前任务，再更换作品归属")
+            raise Conflict(msg('conversation.pleaseEndTheCurrentTaskFirstThenChangeThe'))
         if data.work_id:
             from app.modules.conversation.works import get as get_work
 
@@ -214,10 +232,10 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None):
             != v
             for k, v in expected.items()
         ):
-            raise Conflict("消息已发送，请使用新的请求提交不同内容或配置")
+            raise Conflict(msg('conversation.messageHasBeenSentPleaseSubmitDifferentContentOr'))
         return detail(db, ctx, c.id)
     if c.archived_at:
-        raise Conflict("请先恢复这段对话再继续发送")
+        raise Conflict(msg('conversation.restoreThisConversationBeforeSendingMoreMessages'))
     if db.scalar(
         query.where(
             ConversationMessage.role == "assistant",
@@ -225,7 +243,7 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None):
             ConversationMessage.execution_kind != "production",
         ).limit(1)
     ):
-        raise Conflict("这段对话还有未结束的任务，请先审阅、继续或停止任务")
+        raise Conflict(msg('conversation.thisConversationHasAnUnfinishedTaskPleaseReviewContinue'))
     # Bound loading as well as model context, even after thousands of turns.
     rows = list(
         reversed(list(db.scalars(query.order_by(ConversationMessage.ordinal.desc()).limit(100))))
@@ -318,7 +336,7 @@ def retry_input(db, ctx, conversation_id, message_id, *, allow_resume=False, all
         )
     )
     if not reply:
-        raise NotFound("消息不存在")
+        raise NotFound(msg('conversation.theMessageDoesNotExist'))
     restore_completed = (
         allow_completed
         and not allow_resume
@@ -327,21 +345,21 @@ def retry_input(db, ctx, conversation_id, message_id, *, allow_resume=False, all
         and bool((reply.context or {}).get("outputs"))
     )
     if reply.execution_kind == "production" and not restore_completed:
-        raise Conflict("请在制作进度中重试失败步骤或提出修改意见，避免重复提交付费任务")
+        raise Conflict(msg('conversation.pleaseRetryTheFailedStepsOrProvideModificationsDuring'))
     if not restore_completed and reply.status not in {"failed", "cancelled"}:
-        raise Conflict("只有失败或已停止的任务可以重试")
+        raise Conflict(msg('conversation.onlyFailedOrStoppedTasksCanBeRetried'))
     if reply.execution_kind == "generation" and not restore_completed:
         from app.models.generation import GenerationJob
         from app.modules.generation.model_routing import retry_allowed
 
         job = db.get(GenerationJob, reply.execution_id)
         if not job or job.project_id != ctx.project.id or not retry_allowed(job):
-            raise Conflict("上游提交状态不确定，已停止重发；请先核对上游任务记录")
+            raise Conflict(msg('conversation.uploadStatusIsUncertainResendingHasBeenStoppedPlease'))
         if not allow_resume and (
             (job.routing_state or {}).get("resume")
             or (job.routing_state or {}).get("phase") in {"accepted", "generated"}
         ):
-            raise Conflict("上游已接收此任务，请使用重试继续接收原结果，不能按新参数重新提交")
+            raise Conflict(msg('conversation.theTaskHasBeenReceivedFromUpstreamPleaseUse'))
     source = db.scalar(
         select(ConversationMessage).where(
             ConversationMessage.conversation_id == c.id,
@@ -350,10 +368,10 @@ def retry_input(db, ctx, conversation_id, message_id, *, allow_resume=False, all
         )
     )
     if not source:
-        raise NotFound("原始创作要求不存在")
+        raise NotFound(msg('conversation.originalCreativeRequirementsDoNotExist'))
     context = source.context or {}
     if restore_completed and not context.get("media"):
-        raise Conflict("这条消息没有可恢复的原始生成要求，请直接提出修改意见")
+        raise Conflict(msg('conversation.thisMessageDoesNotHaveAnyRecoverableOriginalGeneration'))
     return {
         "content": source.content,
         "mode": context.get("mode", "standard"),
@@ -404,7 +422,7 @@ def control(db, ctx, conversation_id, message_id, data):
         )
     )
     if not m or not m.execution_id:
-        raise NotFound("执行任务不存在")
+        raise NotFound(msg('conversation.runNotFound'))
     latest = db.scalar(
         select(func.max(ConversationMessage.ordinal)).where(
             ConversationMessage.conversation_id == c.id
@@ -413,7 +431,7 @@ def control(db, ctx, conversation_id, message_id, data):
     if data.action == "resume" and (
         c.archived_at or (m.execution_kind != "production" and m.ordinal != latest)
     ):
-        raise Conflict("只能在未归档的对话中继续最后一条任务，旧任务请重新描述需求")
+        raise Conflict(msg('conversation.youCanOnlyContinueTheLastTaskInUnarchived'))
     if m.execution_kind == "production":
         from app.modules.conversation.production import control as production_control
 

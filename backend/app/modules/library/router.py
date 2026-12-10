@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
+from app.core.localization import msg
 from app.modules.library import indexing, schemas, service
 
 router = APIRouter(prefix="/projects/{project_id}/library", tags=["media-library"])
@@ -110,7 +111,7 @@ def material_profile(
     try:
         data = schemas.MaterialProfileIn.model_validate_json(metadata)
     except ValidationError as exc:
-        raise CapabilityUnsupported("请检查名称、说明和标签的长度与格式") from exc
+        raise CapabilityUnsupported(msg('library.checkTheLengthAndFormatOfTheNameDescription')) from exc
     return materials.update_profile(db, ctx, source, item_id, data, file)
 
 

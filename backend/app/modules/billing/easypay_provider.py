@@ -28,6 +28,8 @@ from .providers import (
     RefundEvidence,
 )
 
+from app.core.localization import msg
+
 _REQUIRED_CONFIG = {"api_base", "pid", "pkey", "payment_type", "payment_mode"}
 _OPTIONAL_CONFIG = {"channel_id", "refund_success_code"}
 _NOTIFY_KEYS = {
@@ -47,7 +49,7 @@ _MAX_MINOR = 10_000_000_000
 
 
 def _error() -> ProviderError:
-    return ProviderError("易支付返回结果无法确认，请保留原订单并稍后核对")
+    return ProviderError(msg('billing.theResultReturnedByYipayCannotBeConfirmedPleaseKeep'))
 
 
 def validate_easypay_config(config: dict[str, str]) -> None:
@@ -58,7 +60,7 @@ def validate_easypay_config(config: dict[str, str]) -> None:
         or any(not isinstance(value, str) or len(value) > 4096 for value in config.values())
         or any(not config[key].strip() for key in _REQUIRED_CONFIG)
     ):
-        raise ProviderError("易支付配置字段不完整或格式无效")
+        raise ProviderError(msg('billing.theConfigurationFieldsForYipayAreIncompleteOrIn'))
     if (
         not re.fullmatch(r"[0-9]{1,32}", config["pid"])
         or not re.fullmatch(r"[\x21-\x7e]{1,256}", config["pkey"])
@@ -67,7 +69,7 @@ def validate_easypay_config(config: dict[str, str]) -> None:
         or config.get("refund_success_code", "1") not in ("", "0", "1")
         or (config.get("channel_id") and not re.fullmatch(r"[0-9]{1,32}", config["channel_id"]))
     ):
-        raise ProviderError("易支付商户、支付方式或退款成功码配置无效")
+        raise ProviderError(msg('billing.invalidConfigurationForPaymentMerchantsPaymentMethodsOrRefund'))
     normalize_api_base(config["api_base"])
 
 
@@ -170,7 +172,7 @@ def _https_url(value: str) -> str:
             raise ValueError
         return value
     except (ValueError, TypeError):
-        raise ProviderError("易支付返回了不受支持的支付地址") from None
+        raise ProviderError(msg('billing.thePaymentMethodReturnedByYipayIsNotSupported')) from None
 
 
 def _field(data: dict, key: str) -> object:
@@ -206,7 +208,7 @@ class EasyPayProvider:
         reference = _uuid_hex(order.order_id)
         _minor_units(order.amount_minor)
         if order.currency != "cny":
-            raise ProviderError("易支付仅支持人民币")
+            raise ProviderError(msg('billing.yiPayOnlySupportsRenminbi'))
         return reference
 
     def _public_ref(self, value: object, *, qr: bool) -> str | None:
@@ -232,7 +234,7 @@ class EasyPayProvider:
         if qr and size > MAX_CHECKOUT_QR_BYTES:
             raise _error()
         if self._config["pkey"] in unquote(unquote(value)):
-            raise ProviderError("易支付返回地址包含敏感配置，已拒绝展示")
+            raise ProviderError(msg('billing.theReturnAddressOfYipayContainsSensitiveConfigurationsAnd'))
         try:
             parsed = urlsplit(value)
             scheme = parsed.scheme.lower()
@@ -250,7 +252,7 @@ class EasyPayProvider:
             or (not scheme and re.fullmatch(r"[A-Za-z0-9_-]{1,2048}", value))
         ):
             return value
-        raise ProviderError("易支付返回了不受支持的支付地址")
+        raise ProviderError(msg('billing.thePaymentMethodReturnedByYipayIsNotSupported'))
 
     def _usable_entry(self, value: object, *, qr: bool) -> str | None:
         # A malformed optional field must not hide another valid entry.
@@ -264,10 +266,10 @@ class EasyPayProvider:
         _https_url(order.webhook_url)
         _https_url(order.success_url)
         if order.expires_at.tzinfo is None or order.expires_at <= datetime.now(UTC):
-            raise ProviderError("支付订单已过期")
+            raise ProviderError(msg('billing.paymentOrderHasExpired'))
         title = order.title.strip()[:128]
         if not title or any(ord(char) < 32 for char in title):
-            raise ProviderError("易支付订单标题无效")
+            raise ProviderError(msg('billing.invalidPaymentOrderTitle'))
         params = {
             "pid": self._config["pid"],
             "type": self._config["payment_type"],
@@ -287,7 +289,7 @@ class EasyPayProvider:
                     raise ValueError
                 params["clientip"] = str(ipaddress.ip_address(order.client_ip))
             except ValueError:
-                raise ProviderError("易支付扫码下单需要有效的客户端 IP") from None
+                raise ProviderError(msg('billing.easyPayScanningOrderRequiresAValidClientIp')) from None
         params["sign"] = _sign(params, self._config["pkey"])
         params["sign_type"] = "MD5"
         if self._config["payment_mode"] == "popup":
@@ -390,7 +392,7 @@ class EasyPayProvider:
             content_type
             and content_type.split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded"
         ):
-            raise ProviderError("易支付通知格式无效")
+            raise ProviderError(msg('billing.invalidPaymentNotificationFormat'))
         try:
             if len(raw) > _MAX_BODY:
                 raise ValueError
@@ -425,7 +427,7 @@ class EasyPayProvider:
             ):
                 raise ValueError
         except (ValueError, TypeError, UnicodeError):
-            raise ProviderError("易支付通知验证失败") from None
+            raise ProviderError(msg('billing.paymentNotificationVerificationFailedEasypayprovider')) from None
         reference = params.get("out_trade_no", "")
         if not re.fullmatch(r"[0-9a-f]{32}", reference):
             raise _error()
@@ -439,7 +441,7 @@ class EasyPayProvider:
             or evidence.amount_minor != amount
             or evidence.payment_id != payment_id
         ):
-            raise ProviderError("易支付通知尚未通过网关查单确认")
+            raise ProviderError(msg('billing.paymentNotificationHasNotBeenConfirmedThroughGatewayVerification'))
         return evidence
 
     @staticmethod
@@ -518,4 +520,4 @@ class EasyPayProvider:
         self._validate_order(order)
         _trade_id(payment_id)
         _uuid_hex(refund_id)
-        raise ProviderError("请在易支付商户后台核对退款结果")
+        raise ProviderError(msg('billing.pleaseCheckTheRefundResultInTheYipayMerchantBackend'))

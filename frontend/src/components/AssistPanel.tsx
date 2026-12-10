@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
@@ -54,6 +56,7 @@ type Props = {
 };
 
 export function WritingAssistantDock(props: Props) {
+  const { t: uiText } = useI18n();
   const [docked, setDocked] = usePersistentState(
     "writing.assistant.docked",
     matchMedia("(min-width: 1180px)").matches,
@@ -71,7 +74,7 @@ export function WritingAssistantDock(props: Props) {
     return (
       <Modal
         open
-        title="写作助手"
+        title={uiText("writing:writingAssistant")}
         onClose={() => props.onCollapse?.()}
         bodyClassName="assist-mobile-body"
       >
@@ -94,7 +97,7 @@ export function WritingAssistantDock(props: Props) {
     );
   return (
     <aside
-      aria-label="写作助手"
+      aria-label={uiText("writing:writingAssistant")}
       className={cn("writing-dock", docked ? "is-docked" : "is-floating")}
     >
       <AssistPanel
@@ -107,6 +110,7 @@ export function WritingAssistantDock(props: Props) {
 }
 
 export default function AssistPanel(props: Props) {
+  useI18n();
   return (
     <PanelSession
       key={props.projectId + props.targetType + props.targetId}
@@ -126,6 +130,7 @@ function PanelSession({
   docked,
   className,
 }: Props) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const textModel = useTextModelSelection(projectId, targetId);
   const qc = useQueryClient();
@@ -247,7 +252,7 @@ function PanelSession({
         onApplied?.(),
       ]);
       toast.push(
-        action === "undo" ? "已撤销这次修改" : "已写入正文",
+        action === "undo" ? uiText("writing:thisModificationHasBeenRevoked") : uiText("writing:addedToTheBodyText"),
         "success",
       );
     },
@@ -295,47 +300,47 @@ function PanelSession({
   const pendingText = send.isPending
     ? send.variables?.content
     : task?.payload.content;
-  const shortcuts = scope?.selected
+  const shortcuts: [label: string, instruction: string, action?: "summary" | "brainstorm"][] = scope?.selected
     ? [
-        ["润色选段", "润色所选文字，保留事实、视角和语气。"],
-        ["精简表达", "精简所选文字，保留细节和原意。"],
+        [uiText("writing:polishSelectedText"), uiText("writing:polishTheSelectedTextWhilePreservingTheFactsPoint")],
+        [uiText("writing:simplifiedExpression"), uiText("writing:simplifyTheSelectedTextWhilePreservingDetailsAndThe")],
       ]
     : isChapter
       ? initial
         ? [
-            [scope?.chapterOrdinal === 1 ? "写第一章" : "写本章开头", ""],
-            ["构思开场", "根据本章已有线索，给我两个不同的开场构想。"],
+            [scope?.chapterOrdinal === 1 ? uiText("writing:writeChapterOne") : uiText("writing:writingTheBeginningOfThisChapter"), ""],
+            [uiText("writing:draftAnOpening"), uiText("writing:basedOnTheCluesFromThisChapterProposeTwo"), "brainstorm"],
           ]
         : [
             [
-              "从这里续写",
-              "承接前文，从光标处续写一段，保持人物与叙事视角一致。",
+              uiText("writing:letSContinueFromHere"),
+              uiText("writing:continueFromTheCursorUsingThePrecedingTextKeep"),
             ],
-            ["总结本章", "总结本章的情节转折和人物变化。"],
+            [uiText("writing:summaryOfThisChapter"), uiText("writing:summarizeThePlotTwistsAndCharacterChangesInThisChapter"), "summary"],
           ]
       : targetType === "script"
         ? [
-            ["打磨对白", "打磨当前范围内的对白，保留人物各自的语气和动作。"],
-            ["整理格式", "整理当前范围的剧本段落格式，保留原意。"],
-            ["总结大纲", "按场次总结全剧的情节大纲。"],
+            [uiText("writing:polishingTheDialogue"), uiText("writing:polishTheDialogueWithinTheCurrentRangePreservingThe")],
+            [uiText("writing:cleanUpFormatting"), uiText("writing:organizingTheScriptParagraphsInTheCurrentRangeMaintaining")],
+            [uiText("writing:summaryOutline"), uiText("writing:summarizeThePlotOfTheEntireDramaByScene"), "summary"],
           ]
-        : [["完善设定", "完善当前设定的描述，保留已确定的事实。"]];
+        : [[uiText("writing:improveSettings"), uiText("writing:refineTheCurrentDescriptionAndPreserveTheEstablishedFacts")]];
   const [askingIdea, setAskingIdea] = useState(false);
   const sendInput = () => {
     const text = input.trim();
     if (text)
       submit(
-        askingIdea ? "根据以下构想写本章开头：" + text : text,
+        askingIdea ? uiText("writing:writeTheOpeningOfThisChapterUsingTheFollowing") + text : text,
         false,
         false,
         text,
       );
   };
-  const pick = (label: string, instruction: string) => {
+  const pick = (instruction: string, action?: "summary" | "brainstorm") => {
     if (!instruction) {
       if (input.trim())
         submit(
-          "根据以下构想写本章开头：" + input.trim(),
+          uiText("writing:writeTheOpeningOfThisChapterUsingTheFollowing") + input.trim(),
           false,
           false,
           input.trim(),
@@ -346,18 +351,17 @@ function PanelSession({
       }
       return;
     }
-    const summary = label.startsWith("总结");
-    submit(instruction, summary, summary || label === "构思开场");
+    submit(instruction, action === "summary", action === "summary" || action === "brainstorm");
   };
   return (
     <section
       className={cn("assist-panel", className)}
-      aria-label={scope ? "写作对话" : "创作对话"}
+      aria-label={scope ? uiText("writing:writingDialogue") : uiText("writing:conversation")}
     >
       <header className="assist-top">
         <PencilLine size={16} />
-        <strong>{scope ? "写作助手" : "创作助手"}</strong>
-        <ActionMenu label="对话记录" trigger={<History size={16} />}>
+        <strong>{scope ? uiText("writing:writingAssistant") : uiText("writing:creativeAssistant")}</strong>
+        <ActionMenu label={uiText("writing:conversationHistory")} trigger={<History size={16} />}>
           <ActionMenuItem
             disabled={busy}
             onSelect={() => {
@@ -366,8 +370,7 @@ function PanelSession({
               inputRef.current?.focus();
             }}
           >
-            <MessageSquarePlus /> 新对话
-          </ActionMenuItem>
+            <MessageSquarePlus />{uiText("writing:newConversation")}</ActionMenuItem>
           {!!chats.data?.length && <ActionMenuSeparator />}
           {chats.data?.map((c) => (
             <ActionMenuItem
@@ -378,7 +381,7 @@ function PanelSession({
               }}
             >
               <span className="max-w-56 truncate">
-                {c.title || c.messages?.[0]?.content || "写作对话"}
+                {c.title || c.messages?.[0]?.content || uiText("writing:writingDialogue")}
               </span>
               {c.id === chatId && <Check />}
             </ActionMenuItem>
@@ -389,8 +392,8 @@ function PanelSession({
             variant="ghost"
             size="icon"
             className="assist-layout-toggle"
-            aria-label={docked ? "还原浮窗" : "展开到右侧"}
-            title={docked ? "还原浮窗" : "展开到右侧"}
+            aria-label={docked ? uiText("writing:restoreFloatingWindow") : uiText("writing:expandOnTheRight")}
+            title={docked ? uiText("writing:restoreFloatingWindow") : uiText("writing:expandOnTheRight")}
             onClick={onLayout}
           >
             {docked ? (
@@ -398,15 +401,15 @@ function PanelSession({
             ) : (
               <PanelRightOpen size={16} />
             )}
-            {docked ? "浮动" : "停靠"}
+            {docked ? uiText("writing:floating") : uiText("writing:stop")}
           </Button>
         )}
         {onCollapse && (
           <Button
             variant="ghost"
             size="icon"
-            aria-label="收起助手"
-            title="收起助手"
+            aria-label={uiText("writing:hideTheAssistant")}
+            title={uiText("writing:hideTheAssistant")}
             onClick={onCollapse}
           >
             <X size={16} />
@@ -415,17 +418,15 @@ function PanelSession({
       </header>
       {scope && (
         <div className="assist-scope">
-          <span>作用范围</span>
+          <span>{uiText("writing:scope")}</span>
           <strong title={scope.selected || scope.label}>{scope.label}</strong>
           {scope.revealSelection && (
             <Button
               size="sm"
               variant="ghost"
               onClick={scope.revealSelection}
-              title="回到正文中选中的文字"
-            >
-              定位选段
-            </Button>
+              title={uiText("writing:returnToTheSelectedText")}
+            >{uiText("writing:goToSelection")}</Button>
           )}
           {chapterId && (
             <Button
@@ -433,9 +434,7 @@ function PanelSession({
               size="sm"
               variant="ghost"
             >
-              <BookOpen size={14} />
-              原文
-            </Button>
+              <BookOpen size={14} />{uiText("writing:originalText")}</Button>
           )}
         </div>
       )}
@@ -445,12 +444,12 @@ function PanelSession({
             <PencilLine size={22} />
             <h3>
               {initial
-                ? "这一章，从什么开始？"
+                ? uiText("writing:thisChapterWhereDoesItStart")
                 : scope?.selected
-                  ? "想怎么改这段文字？"
+                  ? uiText("writing:howDoYouWantToModifyThisText")
                   : scope
-                    ? "一起打磨这篇稿子"
-                    : "一起完善这份设定"}
+                    ? uiText("writing:letSPolishThisScriptTogether")
+                    : uiText("writing:letSImproveThisSettingTogether")}
             </h3>
           </div>
         )}
@@ -481,9 +480,7 @@ function PanelSession({
                       inputRef.current?.focus();
                     }
                   }}
-                >
-                  重新编辑
-                </Button>
+                >{uiText("writing:reeditting")}</Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -493,14 +490,12 @@ function PanelSession({
                       onError: (e) => toast.push(e.message, "error"),
                     })
                   }
-                >
-                  重试
-                </Button>
+                >{uiText("common:retry")}</Button>
               </div>
             ) : (
               <span role="status">
                 <Loader2 size={14} className="animate-spin" />
-                {task?.status === "queued" ? "等待处理…" : "正在准备建议…"}
+                {task?.status === "queued" ? uiText("writing:waitingForProcessing") : uiText("writing:preparingSuggestions")}
               </span>
             )}
           </div>
@@ -513,9 +508,7 @@ function PanelSession({
               size="sm"
               disabled={unavailable}
               onClick={() => send.variables && send.mutate(send.variables)}
-            >
-              重试发送
-            </Button>
+            >{uiText("writing:trySendingAgain")}</Button>
           </div>
         )}
         {(chats.isError || chat.isError || tool.query.isError) && (
@@ -528,21 +521,19 @@ function PanelSession({
                 void tool.query.refetch();
               }
             }}
-          >
-            重新读取会话
-          </Button>
+          >{uiText("writing:letSContinueTheSession")}</Button>
         )}
       </div>
       <div className="assist-footer">
         {!busy && (
           <div className="assist-shortcuts">
-            {shortcuts.map(([label, instruction]) => (
+            {shortcuts.map(([label, instruction, action]) => (
               <Button
                 size="sm"
                 variant="outline"
                 key={label}
                 disabled={unavailable}
-                onClick={() => pick(label, instruction)}
+                onClick={() => pick(instruction, action)}
               >
                 {label}
               </Button>
@@ -551,21 +542,21 @@ function PanelSession({
         )}
         {scope?.blockReason && <small role="status">{scope.blockReason}</small>}
         {scope?.dirty && !scope.blockReason && (
-          <small>发送时保存当前草稿</small>
+          <small>{uiText("writing:saveTheCurrentDraftWhenSending")}</small>
         )}
         <div className="assist-compose">
           <Textarea
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            aria-label="写作要求"
+            aria-label={uiText("writing:writingRequirements")}
             rows={2}
             placeholder={
               initial || askingIdea
-                ? "写下人物、处境，或一句开篇构想…"
+                ? uiText("writing:writeDownCharactersSituationsOrAOpeningConcept")
                 : scope?.selected
-                  ? "告诉我这段想怎么改…"
-                  : "输入写作要求…"
+                  ? uiText("writing:pleaseTellMeHowToModifyThis")
+                  : uiText("writing:inputWritingRequirements")
             }
             onKeyDown={(e) => {
               if (
@@ -589,8 +580,8 @@ function PanelSession({
             <GenerationModelSelect {...textModel} disabled={busy}>
               <Button
                 size="icon"
-                aria-label="发送"
-                title="发送"
+                aria-label={uiText("assist.send")}
+                title={uiText("assist.send")}
                 disabled={!input.trim() || busy || unavailable}
                 onClick={sendInput}
               >
@@ -603,15 +594,15 @@ function PanelSession({
       {showSource && (
         <Modal
           open
-          title={source.data?.title || "小说原文"}
+          title={source.data?.title || uiText("writing:originalNovelText")}
           onClose={() => setShowSource(false)}
         >
           {source.isError ? (
-            <Button onClick={() => void source.refetch()}>重新读取原文</Button>
+            <Button onClick={() => void source.refetch()}>{uiText("writing:reReadTheOriginalText")}</Button>
           ) : (
             <p className="whitespace-pre-wrap leading-8">
               {source.data?.content ||
-                (source.isPending ? "正在读取…" : "本章暂无正文")}
+                (source.isPending ? uiText("writing:loading") : uiText("writing:thisChapterCurrentlyHasNoText"))}
             </p>
           )}
         </Modal>
@@ -629,6 +620,7 @@ function Message({
   busy: boolean;
   onAction: (action: "apply" | "undo") => void;
 }) {
+  const { t: uiText } = useI18n();
   if (m.role === "user") return <div className="assist-user">{m.content}</div>;
   const p = m.proposal;
   const changes: NonNullable<
@@ -636,17 +628,17 @@ function Message({
   > = p?.changes?.length
     ? p.changes
     : (p?.ops ?? []).map((op) => ({
-        label: p?.summary || "建议稿",
+        label: p?.summary || uiText("writing:proposedDraft"),
         before: "",
         after: String(op.text ?? op.value ?? ""),
         kind: String(op.op),
       }));
   const verb =
     changes.length === 1 && changes[0].kind === "insert"
-      ? "插入到光标处"
+      ? uiText("writing:insertAtTheCursorPosition")
       : changes.length === 1 && changes[0].kind === "replace"
-        ? "替换选段"
-        : "采用修改";
+        ? uiText("writing:replaceSelectedText")
+        : uiText("writing:adoptModification");
   return (
     <article className="assist-answer">
       {m.content && <p>{m.content}</p>}
@@ -654,7 +646,7 @@ function Message({
         <section className="assist-proposal">
           <header>
             <Sparkles size={15} />
-            <strong>{p?.summary || "修改建议"}</strong>
+            <strong>{p?.summary || uiText("writing:suggestedModifications")}</strong>
           </header>
           {m.scope_label && <small>{m.scope_label}</small>}
           <div className="assist-comparisons">
@@ -663,11 +655,11 @@ function Message({
                 {changes.length > 1 && <strong>{c.label}</strong>}
                 {c.before && (
                   <div>
-                    <small>原文</small>
+                    <small>{uiText("writing:originalText")}</small>
                     <p>{c.before}</p>
                     {(c.prefix || c.suffix) && (
                       <details className="assist-context">
-                        <summary>查看前后文</summary>
+                        <summary>{uiText("writing:reviewTheContext")}</summary>
                         <p>
                           {c.prefix}
                           <mark>{c.before}</mark>
@@ -679,7 +671,7 @@ function Message({
                 )}
                 {c.after && (
                   <div>
-                    <small>建议稿</small>
+                    <small>{uiText("writing:proposedDraft")}</small>
                     <p>{c.after}</p>
                   </div>
                 )}
@@ -688,12 +680,11 @@ function Message({
           </div>
           <footer>
             {p?.undone_at ? (
-              <small>已撤销</small>
+              <small>{uiText("writing:canceled")}</small>
             ) : p?.applied_at ? (
               <>
                 <span>
-                  <Check size={14} /> 已采用
-                </span>
+                  <Check size={14} />{uiText("writing:adopted")}</span>
                 {p.can_undo && (
                   <Button
                     disabled={busy}
@@ -701,9 +692,7 @@ function Message({
                     size="sm"
                     onClick={() => onAction("undo")}
                   >
-                    <Undo2 size={14} />
-                    撤销
-                  </Button>
+                    <Undo2 size={14} />{uiText("writing:undo")}</Button>
                 )}
               </>
             ) : (
@@ -721,9 +710,7 @@ function Message({
       {!!m.sources?.length && (
         <details className="assist-sources">
           <summary>
-            <BookOpen size={14} />
-            本次参考 · {m.sources.length}
-            <ChevronDown size={13} />
+            <BookOpen size={14} />{uiText("writing:thisReferenceIncludesLength", { length: m.sources.length })}<ChevronDown size={13} />
           </summary>
           {m.sources.map((s, i) => (
             <div key={i}>

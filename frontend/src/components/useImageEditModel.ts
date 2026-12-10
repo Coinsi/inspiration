@@ -1,3 +1,5 @@
+import { currentLanguage } from "@/lib/localization";
+
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ProviderConfig } from "@/lib/api";
@@ -6,7 +8,7 @@ import { useI18n } from "@/lib/i18n";
 
 // Check the selected adapter's live capabilities, including routed and personal models.
 export function useImageEditModel(projectId: string, initial: string, feature: "inpaint" | "img2img") {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const [choice, select] = useState<string>();
   const directory = useQuery({
     queryKey: ["providers", projectId],
@@ -17,7 +19,7 @@ export function useImageEditModel(projectId: string, initial: string, feature: "
   const value = choice ?? (initial !== defaultProvider && models.some(m => m.provider_name === initial) ? initial : "");
   const provider = value || defaultProvider || "";
   const caps = useQuery({
-    queryKey: ["capabilities", projectId, provider],
+    queryKey: ["capabilities", projectId, provider, currentLanguage()],
     queryFn: () => api.get<{ features: string[]; modalities: string[]; max_reference_images?: number }>(`/projects/${projectId}/providers/${provider}/capabilities`),
     enabled: !!provider,
   });
@@ -25,10 +27,10 @@ export function useImageEditModel(projectId: string, initial: string, feature: "
     && caps.data.features.includes(feature) && caps.data.max_reference_images !== 0;
   const error = directory.error || caps.error;
   const unavailable = feature === "inpaint"
-    ? (zh ? "当前模型不支持蒙版编辑，请切换图片模型。" : "Choose an image model that supports masked editing.")
-    : (zh ? "当前模型不支持角色参考图编辑，请切换图片模型。" : "Choose an image model that supports reference editing.");
+    ? (uiText("models:chooseAnImageModelThatSupportsMaskedEditing"))
+    : (uiText("models:chooseAnImageModelThatSupportsReferenceEditing"));
   const message = error?.message || (!directory.isPending && !provider
-    ? (zh ? "请选择可用的图片模型，或在模型服务中设置默认模型。" : "Select an image model or configure a default in Model services.")
+    ? (uiText("models:selectAnImageModelOrConfigureADefaultInModel"))
     : caps.data && !supported ? unavailable : "");
   return { models, defaultProvider, value, select, provider, supported, message };
 }

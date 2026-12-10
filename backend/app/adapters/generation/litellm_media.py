@@ -17,6 +17,7 @@ from app.adapters.contracts import (
 from app.adapters.generation.reference_transport import image_file
 from app.adapters.model_sdk import connection, failure, sdk, single_submission_client
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import msg
 
 # Only API-key providers compatible with our channel credential contract are exposed.
 # SDK-supported IAM/service-account providers need a separate credential contract.
@@ -43,7 +44,7 @@ class LiteLLMMediaProvider(GenerationProvider):
         from litellm.utils import ProviderConfigManager
 
         if self.provider not in SDK_PROVIDERS.get(self.modality, ()):
-            raise CapabilityUnsupported("当前接入方式不支持所选供应商和模型用途")
+            raise CapabilityUnsupported(msg('adapters.theCurrentIntegrationMethodDoesNotSupportTheSelectedSupplier'))
         factory = (
             ProviderConfigManager.get_provider_video_config
             if self.modality == "video"
@@ -53,7 +54,7 @@ class LiteLLMMediaProvider(GenerationProvider):
         )
         adapter = factory(model=self.model, provider=library.LlmProviders(self.provider))
         if adapter is None:
-            raise CapabilityUnsupported("已安装的 SDK 不支持该模型的此项能力")
+            raise CapabilityUnsupported(msg('adapters.theInstalledSdkDoesNotSupportThisFeatureOf'))
         return adapter
 
     def capabilities(self):
@@ -80,20 +81,20 @@ class LiteLLMMediaProvider(GenerationProvider):
 
     def validate_request(self, req):
         if req.request_type != self.modality:
-            raise CapabilityUnsupported("模型用途与请求不一致")
+            raise CapabilityUnsupported(msg('adapters.thePurposeOfTheModelDoesNotMatchThe'))
         if req.count < 1 or (self.modality == "video" and req.count != 1):
-            raise CapabilityUnsupported("视频任务每次只能生成一个结果")
+            raise CapabilityUnsupported(msg('adapters.eachVideoTaskCanGenerateOnlyOneResult'))
         error = reference_error(req.references, self.capabilities())
         if error:
             raise CapabilityUnsupported(error)
         if req.mask and (not req.references or not self.config.get("mask_editing")):
-            raise CapabilityUnsupported("此模型未开启蒙版编辑，或没有参考图")
+            raise CapabilityUnsupported(msg('adapters.thisModelDoesNotHaveMaskEditingEnabledOr'))
         if req.negative or req.seed is not None:
-            raise CapabilityUnsupported("此 SDK 接入尚未开放负向提示词和随机种子")
+            raise CapabilityUnsupported(msg('adapters.thisSdkIntegrationHasNotYetOpenedUpNegative'))
         values = {**req.params, **req.provider_params}
         allowed = {"duration", "size"} if self.modality == "video" else {"size", "quality"}
         if set(values) - allowed:
-            raise CapabilityUnsupported("请求包含未开放的 SDK 参数")
+            raise CapabilityUnsupported(msg('adapters.theRequestContainsUnopenedSdkParameters'))
         adapter = self._adapter(edit=bool(req.references))
         supported = set(adapter.get_supported_openai_params(self.model))
         requested = {"seconds" if key == "duration" else key for key in values}
@@ -102,7 +103,7 @@ class LiteLLMMediaProvider(GenerationProvider):
         if req.references and self.modality == "video":
             requested.add("input_reference")
         if requested - supported:
-            raise CapabilityUnsupported("已安装的 SDK 不支持本次选择的参数或参考素材")
+            raise CapabilityUnsupported(msg('adapters.theSelectedParameterOrReferenceMaterialIsNotSupported'))
 
     def estimate_cost(self, req):
         self.validate_request(req)
@@ -124,7 +125,7 @@ class LiteLLMMediaProvider(GenerationProvider):
                     params["input_reference"] = images[0]
                 result = sdk().video_generation(**params)
                 if not result.id:
-                    raise ProviderError("视频服务未返回任务标识，提交结果待核实")
+                    raise ProviderError(msg('adapters.theVideoServiceDidNotReturnTheTaskIdentifier'))
                 # SDK IDs include provider/model needed to resume after process restart.
                 return JobHandle(external_job_id=result.id)
             params["n"] = req.count
@@ -163,7 +164,7 @@ class LiteLLMMediaProvider(GenerationProvider):
                 elif item.get("url"):
                     outputs.append(Output(url=item["url"]))
             if not outputs:
-                raise ProviderError("图片服务没有返回可用结果")
+                raise ProviderError(msg('adapters.theImageServiceReturnedNoUsableResult'))
             return GenerationResult(
                 status="succeeded", outputs=outputs, cost_raw=handle.raw.get("usage")
             )
@@ -181,10 +182,10 @@ class LiteLLMMediaProvider(GenerationProvider):
                     "供应商确认视频生成失败，请查看渠道任务记录"
                 )
             if result.status != "completed":
-                raise ProviderError("视频服务返回未知状态，保留任务标识以便恢复")
+                raise ProviderError(msg('adapters.theVideoServiceReturnedAnUnknownStatusPleaseRetain'))
             content = sdk().video_content(video_id=handle.external_job_id, **params)
             if not isinstance(content, bytes) or not content or len(content) > 256 * 1024 * 1024:
-                raise ProviderError("视频结果为空或超过 256 MB 接收限制")
+                raise ProviderError(msg('adapters.videoResultIsEmptyOrExceeds256MbLimit'))
             return GenerationResult(
                 status="succeeded", outputs=[Output(data=content, type="video")]
             )

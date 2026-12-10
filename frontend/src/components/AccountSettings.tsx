@@ -1,4 +1,5 @@
-import { StudioSelect } from "@/components/ui/studio-select";
+import { message as uiText } from "@/lib/localization";
+import { LanguageSelect } from "./ui/language-select";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
@@ -35,6 +36,7 @@ export function AccountSettings(props: {
   onSelect: (v: string) => void;
   onClose: () => void;
 }) {
+  useI18n();
   if (
     !["profile", "security", "preferences", "models"].includes(
       props.panel || "",
@@ -54,9 +56,9 @@ function SettingsContent({
   onClose: () => void;
 }) {
   const { me, refresh } = useAuth(),
-    { lang, setLang } = useI18n(),
+    { lang } = useI18n(),
     { theme, toggle } = useTheme();
-  const zh = lang === "zh",
+  const locale = lang,
     confirm = useConfirm();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -108,9 +110,9 @@ function SettingsContent({
   async function connectGoogle() {
     if (busy) return;
     if (dirty && !(await confirm({
-      title: zh ? "离开并绑定 Google？" : "Leave to connect Google?",
-      message: zh ? "未保存的个人设置将丢失。" : "Your unsaved account changes will be lost.",
-      confirmText: zh ? "继续绑定" : "Continue",
+      title: uiText("account:leaveToConnectGoogle"),
+      message: uiText("account:yourUnsavedAccountChangesWillBeLost"),
+      confirmText: uiText("account:continue"),
     }))) return;
     setBusy(true);
     setGoogleBusy(true);
@@ -119,7 +121,7 @@ function SettingsContent({
     try {
       await startGoogleAuth(location.pathname + location.search + location.hash, "link");
     } catch (reason) {
-      setError(googleAuthError(reason, zh));
+      setError(googleAuthError(reason, locale));
       setBusy(false);
       setGoogleBusy(false);
     }
@@ -129,11 +131,9 @@ function SettingsContent({
     if (
       dirty &&
       !(await confirm({
-        title: zh ? "放弃未保存的修改？" : "Discard unsaved changes?",
-        message: zh
-          ? "你的个人设置还没有保存。"
-          : "Your account changes have not been saved.",
-        confirmText: zh ? "放弃修改" : "Discard",
+        title: uiText("account:discardUnsavedChanges"),
+        message: uiText("account:yourAccountChangesHaveNotBeenSaved"),
+        confirmText: uiText("account:discard"),
       }))
     )
       return;
@@ -155,14 +155,14 @@ function SettingsContent({
   const tabs = [
     {
       key: "models",
-      label: zh ? "模型服务" : "Model services",
+      label: uiText("account:modelServices"),
       icon: KeyRound,
     },
-    { key: "profile", label: zh ? "个人资料" : "Profile", icon: UserRound },
-    { key: "security", label: zh ? "账户安全" : "Security", icon: LockKeyhole },
+    { key: "profile", label: uiText("account:profile"), icon: UserRound },
+    { key: "security", label: uiText("account:security"), icon: LockKeyhole },
     {
       key: "preferences",
-      label: zh ? "外观与语言" : "Appearance",
+      label: uiText("account:appearance"),
       icon: Languages,
     },
   ];
@@ -170,13 +170,13 @@ function SettingsContent({
     <Modal
       open
       onClose={() => void close()}
-      title={zh ? "个人设置" : "Personal settings"}
+      title={uiText("account:personalSettings")}
       width={880}
     >
       <div className="account-settings">
         <nav
           className="account-settings-nav"
-          aria-label={zh ? "个人设置分类" : "Settings sections"}
+          aria-label={uiText("account:settingsSections")}
         >
           <div className="account-settings-person">
             <Avatar
@@ -208,7 +208,7 @@ function SettingsContent({
         </nav>
         <section className="account-settings-content">
           {panel === "models" && (
-            <Suspense fallback={<p role="status">{zh ? "正在读取模型服务…" : "Loading model services…"}</p>}>
+            <Suspense fallback={<p role="status">{uiText("account:loadingModelServices")}</p>}>
               <PersonalModelServices />
             </Suspense>
           )}
@@ -225,11 +225,9 @@ function SettingsContent({
           )}
           {panel === "profile" && (
             <>
-              <h2>{zh ? "让大家认识你" : "Make yourself at home"}</h2>
+              <h2>{uiText("account:makeYourselfAtHome")}</h2>
               <p className="account-description">
-                {zh
-                  ? "头像和昵称会展示在你参与的项目中。"
-                  : "Your avatar and name appear in your projects."}
+                {uiText("account:yourAvatarAndNameAppearInYourProjects")}
               </p>
               <div className="account-avatar-row">
                 <Avatar
@@ -242,9 +240,9 @@ function SettingsContent({
                     className={`account-upload ${busy ? "opacity-50" : ""}`}
                   >
                     <Camera size={16} />
-                    {zh ? "更换头像" : "Change avatar"}
+                    {uiText("account:changeAvatar")}
                     <input
-                      aria-label={zh ? "上传头像" : "Upload avatar"}
+                      aria-label={uiText("account:uploadAvatar")}
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
                       disabled={busy}
@@ -255,9 +253,7 @@ function SettingsContent({
                         if (!file) return;
                         if (file.size > 5 * 1024 * 1024) {
                           setError(
-                            zh
-                              ? "头像大小不能超过5 MB"
-                              : "Maximum avatar size is 5 MB",
+                            uiText("account:maximumAvatarSizeIs5Mb"),
                           );
                           return;
                         }
@@ -268,16 +264,14 @@ function SettingsContent({
                             await apiUpload("/me/avatar", body);
                             await refresh();
                           },
-                          zh ? "头像已更新" : "Avatar updated",
+                          uiText("account:avatarUpdated"),
                         );
                       }}
                     />
                   </label>
                   <p className="account-hint">
                     JPG / PNG / WebP ·{" "}
-                    {zh
-                      ? "最大5 MB，居中裁剪为正方形"
-                      : "Up to 5 MB, cropped to square"}
+                    {uiText("account:upTo5MbCroppedToSquare")}
                   </p>
                   {me?.user.avatar_data && (
                     <button
@@ -289,11 +283,11 @@ function SettingsContent({
                             await api.del("/me/avatar");
                             await refresh();
                           },
-                          zh ? "已移除头像" : "Avatar removed",
+                          uiText("account:avatarRemoved"),
                         )
                       }
                     >
-                      {zh ? "移除头像" : "Remove avatar"}
+                      {uiText("account:removeAvatar")}
                     </button>
                   )}
                 </div>
@@ -326,13 +320,13 @@ function SettingsContent({
                         queryClient.invalidateQueries({ queryKey: ["members"] }),
                       ]);
                     },
-                    zh ? "个人资料已保存" : "Profile saved",
+                    uiText("account:profileSaved"),
                   );
                 }}
                 className="account-form"
               >
                 <label>
-                  {zh ? "昵称" : "Display name"}
+                  {uiText("account:displayName")}
                   <input
                     required
                     maxLength={128}
@@ -342,7 +336,7 @@ function SettingsContent({
                   />
                 </label>
                 <label>
-                  {zh ? "个人简介" : "About you"}
+                  {uiText("account:aboutYou")}
                   <textarea
                     rows={3}
                     maxLength={500}
@@ -350,15 +344,13 @@ function SettingsContent({
                     disabled={busy}
                     onChange={(e) => setBio(e.target.value)}
                     placeholder={
-                      zh
-                        ? "你的创作方向、擅长的领域…"
-                        : "What do you love creating?"
+                      uiText("account:whatDoYouLoveCreating")
                     }
                   />
                 </label>
                 <div>
                   <label>
-                    {zh ? "用户名" : "Username"}
+                    {uiText("account:username")}
                     <input
                       ref={usernameInput}
                       aria-invalid={invalidField === "username" || undefined}
@@ -369,25 +361,22 @@ function SettingsContent({
                       value={username}
                       disabled={busy}
                       onChange={(e) => { setUsername(e.target.value); setInvalidField(null); }}
-                      placeholder={zh ? "例如 story_writer" : "e.g. story_writer"}
+                      placeholder={uiText("account:eGStoryWriter")}
                       aria-describedby={invalidField === "username" ? "account-username-error account-username-hint" : "account-username-hint"}
                     />
                   </label>
                   {invalidField === "username" && (
                     <p className="account-field-error" id="account-username-error" role="alert">
-                      {zh ? "请填写 3–64 个字符的用户名，可用英文字母、数字、下划线、点和连字符。"
-                        : "Use 3–64 letters, digits, underscores, dots or hyphens for the username."}
+                      {uiText("account:use364LettersDigitsUnderscoresDotsOrHyphensForThe")}
                     </p>
                   )}
                   <p className="account-hint" id="account-username-hint">
-                    {zh
-                      ? "别人可以用用户名把你添加到项目。登录时请使用注册邮箱。"
-                      : "Others can add you to projects with your username. Use your registered email to sign in."}
+                    {uiText("account:othersCanAddYouToProjectsWithYourUsernameUse")}
                   </p>
                 </div>
                 <div className="account-readonly">
                   <div>
-                    <span>{zh ? "注册邮箱" : "Account email"}</span>
+                    <span>{uiText("account:accountEmail")}</span>
                     <strong>{me?.user.email}</strong>
                   </div>
                 </div>
@@ -397,12 +386,8 @@ function SettingsContent({
                     disabled={busy || !name.trim() || !profileDirty}
                   >
                     {busy
-                      ? zh
-                        ? "保存中…"
-                        : "Saving…"
-                      : zh
-                        ? "保存修改"
-                        : "Save changes"}
+                      ? uiText("common:saving")
+                      : uiText("account:saveChanges")}
                   </Button>
                 </div>
               </form>
@@ -410,14 +395,12 @@ function SettingsContent({
           )}
           {panel === "security" && (
             <>
-              <h2>{zh ? "账户安全" : "Account security"}</h2>
+              <h2>{uiText("account:accountSecurity")}</h2>
               <p className="account-description">
-                {zh
-                  ? "管理登录密码与已绑定的登录方式。"
-                  : "Manage your password and connected sign-in methods."}
+                {uiText("account:manageYourPasswordAndConnectedSignInMethods")}
               </p>
               {security.isLoading ? (
-                <p>{zh ? "正在加载…" : "Loading…"}</p>
+                <p>{uiText("account:loading")}</p>
               ) : security.error ? (
                 <p role="alert">{security.error.message}</p>
               ) : (
@@ -425,12 +408,8 @@ function SettingsContent({
                   {security.data?.has_password === false && (
                     <p className="account-message">
                       {security.data.identities.some((identity) => identity.provider === "google")
-                        ? zh
-                          ? "此账户使用 Google 登录，没有设置登录密码。请继续使用 Google 登录。"
-                          : "This account uses Google and has no password. Continue signing in with Google."
-                        : zh
-                          ? "此账户使用第三方登录，没有设置登录密码。请继续使用已绑定的登录方式。"
-                          : "This account has no password. Continue using the connected sign-in method below."}
+                        ? uiText("account:thisAccountUsesGoogleAndHasNoPasswordContinueSigning")
+                        : uiText("account:thisAccountHasNoPasswordContinueUsingTheConnectedSign")}
                     </p>
                   )}
                   {security.data?.has_password && (
@@ -440,7 +419,7 @@ function SettingsContent({
                         e.preventDefault();
                         setError("");
                         setNotice("");
-                        if (newPasswordLengthError(password, zh)) {
+                        if (newPasswordLengthError(password, locale)) {
                           setInvalidField("password");
                           passwordInput.current?.focus();
                           return;
@@ -464,14 +443,12 @@ function SettingsContent({
                             setRepeat("");
                             await refresh();
                           },
-                          zh
-                            ? "密码已更新，其他设备需要重新登录"
-                            : "Password updated. Other sessions have been signed out.",
+                          uiText("account:passwordUpdatedOtherSessionsHaveBeenSignedOut"),
                         );
                       }}
                     >
                       <label>
-                        {zh ? "当前密码" : "Current password"}
+                        {uiText("account:currentPassword")}
                         <input
                           type="password"
                           autoComplete="current-password"
@@ -482,7 +459,7 @@ function SettingsContent({
                         />
                       </label>
                       <label>
-                        {zh ? "新密码" : "New password"}
+                        {uiText("account:newPassword")}
                         <input
                           type="password"
                           autoComplete="new-password"
@@ -498,11 +475,11 @@ function SettingsContent({
                       </label>
                       {invalidField === "password" && (
                         <p className="account-field-error" id="account-password-error" role="alert">
-                          {newPasswordLengthError(password, zh)}
+                          {newPasswordLengthError(password, locale)}
                         </p>
                       )}
                       <label>
-                        {zh ? "确认新密码" : "Confirm new password"}
+                        {uiText("account:confirmNewPassword")}
                         <input
                           type="password"
                           autoComplete="new-password"
@@ -517,54 +494,50 @@ function SettingsContent({
                       </label>
                       {invalidField === "repeat" && (
                         <p className="account-field-error" id="account-repeat-error" role="alert">
-                          {zh ? "两次输入的新密码不一致" : "Passwords do not match"}
+                          {uiText("account:passwordsDoNotMatch")}
                         </p>
                       )}
                       <p className="account-hint">
-                        {zh
-                          ? "至少 8 个字符，最多 72 字节。修改后，其他设备的登录会失效。"
-                          : "At least 8 characters, up to 72 bytes. Other devices will be signed out."}
+                        {uiText("account:atLeast8CharactersUpTo72BytesOtherDevices")}
                       </p>
                       <div className="account-footer">
                         <Button
                           type="submit"
                           disabled={busy || !current || !password || !repeat}
                         >
-                          {zh ? "更新密码" : "Update password"}
+                          {uiText("account:updatePassword")}
                         </Button>
                       </div>
                     </form>
                   )}
                   <div className="account-connections">
-                    <h3>{zh ? "第三方登录" : "Connected accounts"}</h3>
+                    <h3>{uiText("account:connectedAccounts")}</h3>
                     {security.data?.identities.length ? (
                       security.data.identities.map((i) => (
                         <p key={i.id}>
-                          {i.provider === "google" ? "Google" : i.provider} · {zh ? "已绑定" : "Connected"}
+                          {i.provider === "google" ? "Google" : i.provider} · {uiText("account:connected")}
                         </p>
                       ))
                     ) : (
                       <p className="account-description">
-                        {zh
-                          ? "尚未绑定第三方账号。"
-                          : "No connected accounts yet."}
+                        {uiText("account:noConnectedAccountsYet")}
                       </p>
                     )}
                     {providers.data?.providers.some((provider) => provider.id === "google") && !security.data?.identities.some((identity) => identity.provider === "google") && (
                       <div className="mt-4">
                         <GoogleAuthButton loading={googleBusy} disabled={busy} onClick={() => void connectGoogle()}>
-                          {zh ? "绑定 Google" : "Connect Google"}
+                          {uiText("account:connectGoogle")}
                         </GoogleAuthButton>
                         <p className="account-hint">
-                          {zh ? "绑定后，可以使用 Google 登录此账户。" : "After connecting, you can use Google to sign in to this account."}
+                          {uiText("account:afterConnectingYouCanUseGoogleToSignInTo")}
                         </p>
                       </div>
                     )}
                     {providers.isError && (
                       <p className="account-hint">
-                        {zh ? "暂时无法加载可绑定的账号。" : "Available sign-in methods could not be loaded. "}
+                        {uiText("account:availableSignInMethodsCouldNotBeLoaded")}
                         <button type="button" className="ml-1 underline" disabled={busy || providers.isFetching} onClick={() => void providers.refetch()}>
-                          {zh ? "重试" : "Retry"}
+                          {uiText("common:retry")}
                         </button>
                       </p>
                     )}
@@ -575,13 +548,11 @@ function SettingsContent({
           )}
           {panel === "preferences" && (
             <>
-              <h2>{zh ? "外观与语言" : "Appearance and language"}</h2>
+              <h2>{uiText("account:appearanceAndLanguage")}</h2>
               <p className="account-description">
-                {zh
-                  ? "自动保存到当前浏览器，在不同项目间共用。"
-                  : "Saved in this browser and shared across projects."}
+                {uiText("account:savedInThisBrowserAndSharedAcrossProjects")}
               </p>
-              <h3>{zh ? "界面主题" : "Theme"}</h3>
+              <h3>{uiText("account:theme")}</h3>
               <div className="account-theme-options">
                 {(["dark", "light"] as const).map((value) => (
                   <button
@@ -594,28 +565,16 @@ function SettingsContent({
                     {value === "dark" ? <Moon size={22} /> : <Sun size={22} />}
                     <span>
                       {value === "dark"
-                        ? zh
-                          ? "深色"
-                          : "Dark"
-                        : zh
-                          ? "浅色"
-                          : "Light"}
+                        ? uiText("account:dark")
+                        : uiText("account:light")}
                     </span>
                     {theme === value && <Check size={16} />}
                   </button>
                 ))}
               </div>
               <label className="account-language">
-                {zh ? "界面语言" : "Language"}
-                <StudioSelect
-                  value={lang}
-                  onValueChange={(selectedValue) =>
-                    setLang(selectedValue as "zh" | "en")
-                  }
-                >
-                  <option value="zh">简体中文</option>
-                  <option value="en">English</option>
-                </StudioSelect>
+                {uiText("account:language")}
+                <LanguageSelect />
               </label>
             </>
           )}

@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
 // 通用图片查看器:点开看大图(灯箱)+ 下载。ZoomableImage 可直接替换 <img>。
@@ -52,7 +53,7 @@ export function Lightbox({
   referrerPolicy?: ReferrerPolicy;
   onClose: () => void;
 }) {
-  const { t: tr, lang } = useI18n();
+  const { t: tr } = useI18n();
   const [downloading, setDownloading] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -125,7 +126,7 @@ export function Lightbox({
       />
       {downloadFailed && !failed && (
         <p role="status" className="absolute bottom-4 rounded-lg bg-black/75 px-3 py-2 text-sm text-white">
-          {lang === "zh" ? "下载失败，可以长按或右键保存图片。" : "Download failed. Touch and hold or right-click the image to save it."}
+          {uiText("assets:downloadFailedTouchAndHoldOrRightClickTheImage")}
         </p>
       )}
       {failed && <button type="button"
@@ -135,7 +136,7 @@ export function Lightbox({
           setFailed(false);
           setAttempt(value => value + 1);
         }}>
-        {lang === "zh" ? "原图加载失败，点击重试" : "Original unavailable. Retry"}
+        {uiText("assets:originalUnavailableRetry")}
       </button>}
     </div>,
     document.body,
@@ -155,6 +156,7 @@ export function ZoomableImage({
   filename: string;
   className?: string;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   if (failed === src)
@@ -168,13 +170,11 @@ export function ZoomableImage({
       >
         <div className="text-center p-4">
           <ImageOff size={24} className="mx-auto mb-2" />
-          <span className="text-xs">画面暂不可用</span>
+          <span className="text-xs">{uiText("assets:previewUnavailable")}</span>
           <button
             className="block mx-auto text-xs mt-2 underline"
             onClick={() => setFailed(null)}
-          >
-            重新加载
-          </button>
+          >{uiText("common:retryClipdetails")}</button>
         </div>
       </div>
     );

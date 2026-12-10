@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, LayoutGrid, List, type LucideIcon } from "lucide-react";
 import { Button } from "./ui/button";
@@ -20,20 +21,20 @@ export function DocumentToolbar({ label, value, onSearch, sort, onSort, layout, 
   onLayout: (value: DocumentLayout) => void;
   count: string;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   return (
     <div className="writing-library-toolbar">
       <SearchField className="w-full sm:w-72" label={label} placeholder={label}
         maxLength={255} value={value} onValueChange={onSearch} />
-      <StudioSelect aria-label={zh ? "排序方式" : "Sort by"} value={sort}
+      <StudioSelect aria-label={uiText("interface:sortBy")} value={sort}
         onValueChange={v => onSort(v === "name" ? "name" : "updated")}>
-        <option value="updated">{zh ? "最近修改" : "Recently edited"}</option>
-        <option value="name">{zh ? "按名称" : "Name"}</option>
+        <option value="updated">{uiText("interface:recentlyEdited")}</option>
+        <option value="name">{uiText("interface:name")}</option>
       </StudioSelect>
-      <div role="group" aria-label={zh ? "显示方式" : "Layout"} className="flex rounded-lg border p-0.5">
+      <div role="group" aria-label={uiText("interface:layout")} className="flex rounded-lg border p-0.5">
         {(["grid", "list"] as const).map(mode => (
           <Button key={mode} size="sm" variant={layout === mode ? "outline" : "ghost"}
-            aria-label={mode === "grid" ? (zh ? "网格视图" : "Grid view") : (zh ? "列表视图" : "List view")}
+            aria-label={mode === "grid" ? (uiText("interface:gridView")) : (uiText("interface:listView"))}
             aria-pressed={layout === mode} onClick={() => onLayout(mode)}>
             {mode === "grid" ? <LayoutGrid size={16} /> : <List size={16} />}
           </Button>
@@ -85,7 +86,7 @@ export function ProjectDocumentCards({ items, icon: Icon, action, layout }: {
             </div>
             {!compact && item.excerpt && <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">{item.excerpt}</p>}
             <div className={compact ? "ml-auto flex shrink-0 items-center gap-4 text-xs text-muted-foreground" : "mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground"}>
-              {item.updated && <time className={compact ? "hidden sm:block" : undefined} dateTime={item.updated}>{lang === "zh" ? "更新于 " : "Updated "}{dates.format(new Date(item.updated))}</time>}
+              {item.updated && <time className={compact ? "hidden sm:block" : undefined} dateTime={item.updated}>{uiText("interface:updated")}{dates.format(new Date(item.updated))}</time>}
               <span className="ml-auto inline-flex items-center gap-1 group-hover:text-foreground"><span className={compact ? "sr-only sm:not-sr-only" : undefined}>{action}</span><ArrowUpRight size={15} aria-hidden /></span>
             </div>
           </Link>

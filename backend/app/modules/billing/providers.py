@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 from app.core.errors import ProviderError
+from app.core.localization import display, msg
 
 # QR paths are UTF-8 payloads; keep the limit below the encoder's byte capacity.
 MAX_CHECKOUT_QR_BYTES = 2048
@@ -101,67 +102,67 @@ def provider_catalog() -> list[dict]:
             "kind": "stripe",
             "name": "Stripe Checkout",
             "fields": [
-                field("secret_key", "Secret API key", True),
-                field("webhook_secret", "Webhook signing secret", True),
+                field("secret_key", display('billing.secretKey'), True),
+                field("webhook_secret", display('billing.webhookSecret'), True),
             ],
         },
         {
             "kind": "alipay",
-            "name": "支付宝电脑网站支付",
+            "name": display('billing.alipayComputerWebsitePayment'),
             "fields": [
-                field("app_id", "应用 ID"),
-                field("seller_id", "收款商户 UID"),
-                field("app_private_key", "应用私钥 PEM", True),
-                field("alipay_public_key", "支付宝公钥 PEM"),
+                field("app_id", display('billing.appId')),
+                field("seller_id", display('billing.paymentMerchantUid')),
+                field("app_private_key", display('billing.applicationPrivateKeyPem'), True),
+                field("alipay_public_key", display('billing.alipayPublicKeyPem')),
             ],
         },
         {
             "kind": "wechatpay",
-            "name": "微信支付 Native",
+            "name": display('billing.wechatPayNative'),
             "fields": [
-                field("app_id", "App ID"),
-                field("mch_id", "商户号"),
-                field("merchant_serial", "商户 API 证书序列号"),
-                field("merchant_private_key", "商户 API 私钥 PEM", True),
-                field("api_v3_key", "API v3 密钥", True),
-                field("platform_public_key_id", "微信支付公钥 ID"),
-                field("platform_public_key", "微信支付公钥 PEM"),
+                field("app_id", display('billing.appIdProviders')),
+                field("mch_id", display('billing.merchantNumber')),
+                field("merchant_serial", display('billing.merchantApiCertificateSerialNumber')),
+                field("merchant_private_key", display('billing.merchantApiPrivateKeyPem'), True),
+                field("api_v3_key", display('billing.apiV3Key'), True),
+                field("platform_public_key_id", display('billing.wechatPayPublicKeyId')),
+                field("platform_public_key", display('billing.wechatPayPublicKeyPem')),
             ],
         },
         {
             "kind": "easypay",
-            "name": "易支付",
+            "name": display('billing.easyPay'),
             "fields": [
-                field("api_base", "网关 HTTPS 地址"),
-                field("pid", "商户 ID（PID）"),
-                field("pkey", "商户密钥（KEY）", True),
+                field("api_base", display('billing.gatewayHttpsAddress')),
+                field("pid", display('billing.merchantIdPid')),
+                field("pkey", display('billing.merchantKeyKey'), True),
                 field(
                     "payment_type",
-                    "支付方式",
+                    display('billing.paymentMethod'),
                     default="alipay",
                     options=[
-                        {"value": "alipay", "label": "支付宝"},
-                        {"value": "wxpay", "label": "微信支付"},
+                        {"value": "alipay", "label": display('billing.alipay')},
+                        {"value": "wxpay", "label": display('billing.wechatPay')},
                     ],
                 ),
                 field(
                     "payment_mode",
-                    "付款入口",
+                    display('billing.checkoutMethod'),
                     default="qrcode",
                     options=[
-                        {"value": "qrcode", "label": "接口下单（二维码 / 跳转）"},
-                        {"value": "popup", "label": "跳转易支付收银台"},
+                        {"value": "qrcode", "label": display('billing.orderInterfaceQrCodeRedirect')},
+                        {"value": "popup", "label": display('billing.jumpToPaymentCounter')},
                     ],
                 ),
-                field("channel_id", "指定通道 ID", required=False),
+                field("channel_id", display('billing.specifyChannelId'), required=False),
                 field(
                     "refund_success_code",
-                    "退款成功返回码",
+                    display('billing.successfulRefundReturnCode'),
                     required=False,
                     default="1",
                     options=[
-                        {"value": "1", "label": "1（易支付默认）"},
-                        {"value": "0", "label": "0（按服务商文档）"},
+                        {"value": "1", "label": display('billing.label1DefaultForYizhip')},
+                        {"value": "0", "label": display('billing.label0AccordingToServiceProviderSDocumentation')},
                     ],
                 ),
             ],
@@ -172,16 +173,16 @@ def provider_catalog() -> list[dict]:
 def validate_provider_config(kind: str, config: dict[str, str]) -> None:
     catalog = next((item for item in provider_catalog() if item["kind"] == kind), None)
     if catalog is None:
-        raise ProviderError("不支持此支付渠道")
+        raise ProviderError(msg('billing.thisPaymentMethodIsNotSupported'))
     keys = {field["key"] for field in catalog["fields"]}
     required = {field["key"] for field in catalog["fields"] if field["required"]}
     if not isinstance(config, dict) or not required <= set(config) <= keys:
-        raise ProviderError("支付渠道配置字段不完整或包含未知字段")
+        raise ProviderError(msg('billing.paymentChannelConfigurationFieldsAreIncompleteOrContainUnknown'))
     if any(
         not isinstance(value, str) or not value.strip() or len(value) > 16384
         for value in config.values()
     ):
-        raise ProviderError("支付渠道配置格式无效")
+        raise ProviderError(msg('billing.invalidPaymentChannelConfigurationFormat'))
     if kind == "stripe":
         from .stripe_provider import validate_stripe_config
 

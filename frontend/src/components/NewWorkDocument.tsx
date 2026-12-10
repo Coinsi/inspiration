@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -12,6 +14,7 @@ export function NewWorkDocument({
   projectId: string;
   workId: string;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState("image.document");
@@ -20,7 +23,7 @@ export function NewWorkDocument({
   const path = `/projects/${projectId}/works/${workId}/engineering`;
   const create = useMutation({
     mutationFn: async () => {
-      if (!name.trim()) throw new Error("请填写文档名称");
+      if (!name.trim()) throw new Error(uiText("works:pleaseFillInTheDocumentName"));
       const head = await api.get<{ revision: number }>(path);
       const canvas = {
         width: 1280,
@@ -65,9 +68,7 @@ export function NewWorkDocument({
   });
   return (
     <div className="space-y-3">
-      <Button variant="outline" onClick={() => setOpen(!open)}>
-        新建工程文档
-      </Button>
+      <Button variant="outline" onClick={() => setOpen(!open)}>{uiText("works:createNewProjectDocument")}</Button>
       {open && (
         <form
           className="flex flex-wrap items-end gap-3 rounded-xl border p-4"
@@ -77,33 +78,31 @@ export function NewWorkDocument({
           }}
         >
           <label className="space-y-1 text-sm">
-            <span>文档名称</span>
+            <span>{uiText("works:documentName")}</span>
             <input
-              aria-label="文档名称"
+              aria-label={uiText("works:documentName")}
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={255}
               className="block rounded-lg border bg-transparent px-3 py-2"
-              placeholder="例如：片头合成"
+              placeholder={uiText("works:forExampleOpeningSequenceComposite")}
               required
             />
           </label>
           <SelectField
-            label="文档类型"
+            label={uiText("works:documentType")}
             value={kind}
             onChange={setKind}
             options={[
-              { value: "image.document", label: "图像画布" },
-              { value: "audio.document", label: "音频工程" },
-              { value: "composition.document", label: "动态合成" },
+              { value: "image.document", label: uiText("works:imageCanvas") },
+              { value: "audio.document", label: uiText("works:audioEngineering") },
+              { value: "composition.document", label: uiText("works:dynamicComposition") },
             ]}
           />
           <Button type="submit" disabled={create.isPending || !name.trim()}>
-            {create.isPending ? "正在创建…" : "创建文档候选"}
+            {create.isPending ? uiText("works:creating") : uiText("works:createDocumentCandidates")}
           </Button>
-          <p className="w-full text-xs text-muted-foreground">
-            新建空白可编辑结构，采用后成为作品输出；不会调用模型或生成媒体。
-          </p>
+          <p className="w-full text-xs text-muted-foreground">{uiText("works:createABlankEditableStructureWhichWillLaterBeUsed")}</p>
         </form>
       )}
       {create.error && (

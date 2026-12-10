@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { EffectCover } from "./EffectCover";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -8,11 +10,11 @@ import { useToast } from "@/components/ui/toast";
 import { SearchField } from "@/components/ui/search-field";
 
 export const PROMPT_CATEGORIES: Record<string, string> = {
-  quality: "画质",
-  camera: "镜头",
-  lighting: "光线",
-  style: "风格",
-  custom: "其他",
+  get quality() { return uiText("library:imageQuality"); },
+  get camera() { return uiText("library:shot"); },
+  get lighting() { return uiText("library:lighting"); },
+  get style() { return uiText("asset.style"); },
+  get custom() { return uiText("library:other"); },
 };
 type Entry = {
   id: string;
@@ -42,6 +44,7 @@ export function PromptLibrary({
   onDeleteFragment?: (fragment: Fragment) => void;
   deleting?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const [query, setQuery] = useState(""),
     [category, setCategory] = useState(""),
     [selectedId, setSelectedId] = useState<string | null>(null);
@@ -93,7 +96,7 @@ export function PromptLibrary({
         .includes(query.trim().toLowerCase()),
   );
   const categories: Record<string, string> = {
-    template: "完整提示词",
+    template: uiText("library:completePrompt"),
     ...PROMPT_CATEGORIES,
   };
   const DetailHeading = listHeader ? "h1" : "h3";
@@ -101,9 +104,7 @@ export function PromptLibrary({
     return (
       <div className="prompt-library space-y-5">
         <Button ref={backButton} variant="ghost" onClick={() => setSelectedId(null)}>
-          <ArrowLeft size={15} />
-          返回提示词列表
-        </Button>
+          <ArrowLeft size={15} />{uiText("library:returnToPromptList")}</Button>
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="break-words text-xs text-muted-foreground mb-2">
@@ -113,9 +114,7 @@ export function PromptLibrary({
           </div>
           <div className="flex flex-wrap gap-2">
             {onInsert && (
-              <Button disabled={!selected.text.trim()} onClick={() => onInsert(selected.text)}>
-                追加到创作指令
-              </Button>
+              <Button disabled={!selected.text.trim()} onClick={() => onInsert(selected.text)}>{uiText("library:addToCreationInstructions")}</Button>
             )}
             <Button
               variant="outline"
@@ -123,27 +122,23 @@ export function PromptLibrary({
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(selected.text);
-                  toast.push("提示词已复制", "success");
+                  toast.push(uiText("library:promptHasBeenCopied"), "success");
                 } catch {
-                  toast.push("复制失败，请选中文字后复制", "error");
+                  toast.push(uiText("library:copyFailedPleaseSelectTheTextBeforeCopying"), "error");
                 }
               }}
             >
-              <Copy size={14} />
-              复制内容
-            </Button>
+              <Copy size={14} />{uiText("library:copyContent")}</Button>
             {selected.fragment && onEditFragment && (
-              <Button variant="ghost" disabled={deleting} onClick={() => onEditFragment(selected.fragment!)}>
-                编辑片段
-              </Button>
+              <Button variant="ghost" disabled={deleting} onClick={() => onEditFragment(selected.fragment!)}>{uiText("library:editClip")}</Button>
             )}
             {selected.fragment && onDeleteFragment && (
               <Button variant="ghost" disabled={deleting} onClick={() => onDeleteFragment(selected.fragment!)}>
-                {deleting ? "正在删除…" : "删除片段"}
+                {deleting ? uiText("library:deleting") : uiText("library:deleteSegment")}
               </Button>
             )}
             {selected.prompt && onEdit && (
-              <Button variant="ghost" onClick={() => onEdit(selected.prompt!)}>编辑提示词</Button>
+              <Button variant="ghost" onClick={() => onEdit(selected.prompt!)}>{uiText("library:editTipWords")}</Button>
             )}
           </div>
         </header>
@@ -152,12 +147,10 @@ export function PromptLibrary({
             <EffectCover src={selected.cover_image} name={selected.name} layout="original" zoomable />
           )}
           <div className="prompt-detail-text">
-            <p className="whitespace-pre-wrap break-words">{selected.text || "尚未填写内容"}</p>
+            <p className="whitespace-pre-wrap break-words">{selected.text || uiText("library:noContentYet")}</p>
             {!!selected.negative && (
               <details className="mt-5 text-sm">
-                <summary className="cursor-pointer text-muted-foreground">
-                  反向提示词（单独保存，不追加到正向指令）
-                </summary>
+                <summary className="cursor-pointer text-muted-foreground">{uiText("library:reversePromptSaveSeparatelyNotAddedToTheForward")}</summary>
                 <p className="mt-3 whitespace-pre-wrap break-words">{selected.negative}</p>
               </details>
             )}
@@ -169,13 +162,13 @@ export function PromptLibrary({
     <div className="prompt-library space-y-5">
       {listHeader}
       <SearchField
-        label="搜索提示词"
-        placeholder="搜索名称、内容或编号…"
+        label={uiText("library:searchHintWords")}
+        placeholder={uiText("library:searchByNameContentOrNumber")}
         value={query}
         onValueChange={setQuery}
       />
-      <div className="flex flex-wrap gap-2" aria-label="提示词分类">
-        {Object.entries({ "": "全部", ...categories }).map(([key, label]) => (
+      <div className="flex flex-wrap gap-2" aria-label={uiText("library:hintWordClassification")}>
+        {Object.entries({ "": uiText("bible.all"), ...categories }).map(([key, label]) => (
           <button
             key={key}
             aria-pressed={category === key}
@@ -187,23 +180,17 @@ export function PromptLibrary({
         ))}
       </div>
       {(prompts.isError || fragments.isError) && (
-        <div role="alert" className="rounded-lg border p-4 text-sm">
-          部分提示词未能读取，已有内容仍可查看。
-          <Button
+        <div role="alert" className="rounded-lg border p-4 text-sm">{uiText("library:somePromptsCouldNotBeReadButTheExisting")}<Button
             variant="ghost"
             onClick={() => {
               void prompts.refetch();
               void fragments.refetch();
             }}
-          >
-            重试
-          </Button>
+          >{uiText("common:retry")}</Button>
         </div>
       )}
       {prompts.isPending || fragments.isPending ? (
-        <p role="status" className="py-12 text-center text-muted-foreground">
-          正在读取提示词…
-        </p>
+        <p role="status" className="py-12 text-center text-muted-foreground">{uiText("shot.computing")}</p>
       ) : (
         <>
           <div className="prompt-gallery">
@@ -211,7 +198,7 @@ export function PromptLibrary({
               <button
                 key={e.id}
                 ref={lastViewedId.current === e.id ? lastViewedCard : undefined}
-                aria-label={`查看提示词 ${e.name}`}
+                aria-label={uiText("library:viewPromptsName", { name: e.name })}
                 onClick={() => {
                   lastViewedId.current = e.id;
                   setSelectedId(e.id);
@@ -226,7 +213,7 @@ export function PromptLibrary({
                   </p>
                   <h3 className="mt-1.5 text-base font-semibold line-clamp-2 break-words">{e.name}</h3>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground line-clamp-3 break-words">
-                    {e.text || "尚未填写内容"}
+                    {e.text || uiText("library:noContentYet")}
                   </p>
                 </div>
               </button>
@@ -237,13 +224,13 @@ export function PromptLibrary({
               <Type size={28} className="mx-auto mb-4 text-muted-foreground" />
               <p>
                 {query || category
-                  ? "没有匹配的提示词"
-                  : "把常用的画面描述留在这里"}
+                  ? uiText("library:noMatchingPromptsFound")
+                  : uiText("library:saveFrequentlyUsedVisualDescriptionsHere")}
               </p>
               <p className="text-sm text-muted-foreground mt-2">
                 {query || category
-                  ? "换个关键词或分类再试试。"
-                  : "保存镜头、光线和风格描述，创作时随时取用。"}
+                  ? uiText("library:tryAnotherKeywordOrCategory")
+                  : uiText("library:saveDescriptionsOfShotsLightingAndStyleSoYou")}
               </p>
             </div>
           )}

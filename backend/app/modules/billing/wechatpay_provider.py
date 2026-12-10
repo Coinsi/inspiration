@@ -32,6 +32,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
 
+from app.core.localization import msg
+
 _ORIGIN = "https://api.mch.weixin.qq.com"
 _SIGNATURE_TYPE = "WECHATPAY2-SHA256-RSA2048"
 _MAX_BODY = 1024 * 1024
@@ -40,7 +42,7 @@ _MAX_MINOR = 2_147_483_647
 
 
 def _error() -> ProviderError:
-    return ProviderError("微信支付返回结果无法确认，请保留原订单并稍后查询")
+    return ProviderError(msg('billing.wechatPayReturnResultIsUnconfirmedPleaseKeepThe'))
 
 
 def _keys(config: dict[str, str]) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
@@ -55,7 +57,7 @@ def _keys(config: dict[str, str]) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
             raise ValueError
         return private, public
     except (ValueError, TypeError, KeyError, UnsupportedAlgorithm):
-        raise ProviderError("微信支付需要有效的 RSA 2048 商户私钥和微信支付公钥") from None
+        raise ProviderError(msg('billing.wechatPayRequiresAValidRsa2048MerchantPrivateKey')) from None
 
 
 def validate_wechatpay_config(config: dict[str, str]) -> None:
@@ -70,7 +72,7 @@ def validate_wechatpay_config(config: dict[str, str]) -> None:
         not isinstance(config.get(key), str) or not re.fullmatch(pattern, config[key])
         for key, pattern in patterns.items()
     ):
-        raise ProviderError("微信支付商户、公钥 ID 或 API v3 配置格式无效")
+        raise ProviderError(msg('billing.invalidConfigurationFormatForWechatPayMerchantPublicKey'))
     _keys(config)
 
 
@@ -78,7 +80,7 @@ def _uuid_hex(value: str) -> str:
     try:
         return UUID(value).hex
     except (ValueError, TypeError, AttributeError):
-        raise ProviderError("支付订单编号格式无效") from None
+        raise ProviderError(msg('billing.invalidPaymentOrderNumberFormat')) from None
 
 
 def _minor(value: object) -> int:
@@ -134,7 +136,7 @@ class WeChatPayProvider:
             message = timestamp.encode() + b"\n" + nonce.encode() + b"\n" + raw + b"\n"
             self._public.verify(signature, message, padding.PKCS1v15(), hashes.SHA256())
         except (KeyError, ValueError, TypeError, UnicodeError, InvalidSignature):
-            raise ProviderError("微信支付签名验证失败") from None
+            raise ProviderError(msg('billing.wechatPaySignatureVerificationFailed')) from None
 
     def _request(
         self, method: str, path: str, body: dict | None = None, *, allow_empty: bool = False
@@ -192,7 +194,7 @@ class WeChatPayProvider:
         out_trade_no = _uuid_hex(order.order_id)
         _minor(order.amount_minor)
         if order.currency != "cny":
-            raise ProviderError("微信支付 Native 仅支持人民币 CNY")
+            raise ProviderError(msg('billing.wechatPayNativeOnlySupportsRenminbiCny'))
         return out_trade_no
 
     def create_checkout(self, order: CheckoutRequest) -> Checkout:
@@ -212,13 +214,13 @@ class WeChatPayProvider:
         except (ValueError, TypeError):
             valid_callback = False
         if not valid_callback:
-            raise ProviderError("微信支付回调必须使用有效的 HTTPS 地址")
+            raise ProviderError(msg('billing.theWechatPayCallbackMustUseAValidHttps'))
         if (
             order.expires_at.tzinfo is None
             or order.expires_at <= datetime.now(UTC)
             or not order.title.strip()
         ):
-            raise ProviderError("微信支付订单有效期或商品描述无效")
+            raise ProviderError(msg('billing.wechatPayOrderValidityOrProductDescriptionIsInvalid'))
         data = self._request(
             "POST",
             "/v3/pay/transactions/native",
@@ -344,7 +346,7 @@ class WeChatPayProvider:
                 resource.get("associated_data", "").encode(),
             )
         except (KeyError, ValueError, TypeError, AttributeError, InvalidTag):
-            raise ProviderError("微信支付通知解密失败") from None
+            raise ProviderError(msg('billing.wechatPayNotificationDecryptionFailed')) from None
         evidence = self._payment(_object(plaintext))
         if evidence.state != "paid":
             raise _error()

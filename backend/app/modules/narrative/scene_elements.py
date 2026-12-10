@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.adapters.contracts import EntityDraft
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.narrative import Chapter, Scene, SceneElement
 from app.modules.asset.story_sources import (
@@ -137,7 +138,7 @@ def extract_for_script(db, script, strategy, text):
         locked_scenes(db, script)
         db.expire(script, ["screenplay"])
         if script.content_revision != revision:
-            raise Conflict("剧本已修改，请按照现稿重新提取")
+            raise Conflict(msg('narrative.theScriptHasBeenRevisedPleaseExtractItAgain'))
         scenes = list(script.screenplay)
         lines = {s.id: visible_lines(s) for s in scenes}
         matched = defaultdict(list)
@@ -207,7 +208,7 @@ def prepare(db, scene, strategy):
         with db.begin_nested():
             db.refresh(scene, with_for_update=True)
             if scene.script_position is None or expected != fingerprint(scene.script_blocks):
-                raise Conflict("本场剧本已修改，请使用最新版本拆镜")
+                raise Conflict(msg('narrative.thisSceneHasBeenRevisedPleaseUseTheLatest'))
             if scene.elements_revision != expected:
                 sync(db, scene, drafts)
     return roster(db, scene.id)
@@ -220,16 +221,16 @@ def update_look(db, ctx, scene_id, element_id, data):
         .with_for_update()
     )
     if not scene:
-        raise NotFound("找不到这场戏")
+        raise NotFound(msg('narrative.canTFindThisScene'))
     row = db.get(SceneElement, element_id)
     if not row or row.scene_id != scene.id or not row.active:
-        raise NotFound("找不到这项场次素材")
+        raise NotFound(msg('narrative.unableToFindThisSessionMaterial'))
     if data.expected_asset_id is not None and data.expected_asset_id != row.asset_id:
-        raise Conflict("本场关联的素材已更改，请重新打开本场形象")
+        raise Conflict(msg('narrative.thisSceneSMaterialsHaveBeenChangedPleaseReopen'))
     from app.models.enums import VersionStatus
 
     if scene.status == VersionStatus.locked:
-        raise Conflict("这场戏已锁定")
+        raise Conflict(msg('narrative.thisShotHasBeenLockedSceneelements'))
     previous = row.asset_id
     if "asset_id" in data.model_fields_set:
         asset = db.get(Asset, data.asset_id) if data.asset_id else None
@@ -239,7 +240,7 @@ def update_look(db, ctx, scene_id, element_id, data):
             or asset.deleted_at
             or asset.type != row.kind
         ):
-            raise Conflict("请选择项目中同类型的素材")
+            raise Conflict(msg('narrative.selectMaterialsOfTheSameTypeInTheProject'))
         if row.asset_id != data.asset_id:
             row.reference_hash = None
         row.asset_id = data.asset_id
@@ -262,7 +263,7 @@ def update_look(db, ctx, scene_id, element_id, data):
                 )
             )
         ):
-            raise Conflict("请选择这项素材中的参考图")
+            raise Conflict(msg('narrative.pleaseSelectAReferenceImageFromThisMaterial'))
         row.reference_hash = value
     if data.direction is not None:
         row.direction = data.direction.strip()
@@ -281,9 +282,9 @@ def adopt(db, ctx, scene_id, element_id, direction=None):
     scene = _scene(db, ctx.project.id, scene_id, lock=True)
     member = db.get(SceneElement, element_id)
     if not member or member.scene_id != scene.id or not member.active:
-        raise NotFound("找不到这项场次素材")
+        raise NotFound(msg('narrative.unableToFindThisSessionMaterial'))
     if scene.status == "locked":
-        raise Conflict("这场戏已锁定")
+        raise Conflict(msg('narrative.thisShotHasBeenLockedSceneelements'))
     if direction is not None:
         member.direction = direction.strip()
     asset = db.get(Asset, member.asset_id) if member.asset_id else None

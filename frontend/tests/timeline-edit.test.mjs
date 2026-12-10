@@ -1,19 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
-const source = readFileSync(
-  new URL("../src/lib/timeline-edit.ts", import.meta.url),
-  "utf8",
-);
-const js = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.ESNext,
-    target: ts.ScriptTarget.ES2022,
-  },
-}).outputText;
+import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
+
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL("../src/lib/timeline-edit.ts", import.meta.url))],
+  bundle: true, format: "esm", write: false,
+});
 const { duplicateClip, splitClip, edit, undo, redo, withInstanceIds, editableContent } = await import(
-  "data:text/javascript;base64," + Buffer.from(js).toString("base64")
+  "data:text/javascript;base64," + Buffer.from(outputFiles[0].text).toString("base64")
 );
 const clip = {
   id: "stable-clip",

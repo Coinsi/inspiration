@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.localization import display
 from app.modules.generation.schemas import GenerateIn
 
 
@@ -16,7 +17,7 @@ class Position(BaseModel):
     @classmethod
     def finite(cls, v):
         if not math.isfinite(v):
-            raise ValueError("坐标必须是有限数值")
+            raise ValueError(display('canvas.theCoordinatesMustBeFiniteValues'))
         return v
 
 
@@ -28,7 +29,7 @@ class CanvasGenerate(GenerateIn):
     @classmethod
     def bounded_params(cls, v):
         if len(json.dumps(v, allow_nan=False)) > 32000:
-            raise ValueError("生成参数过大")
+            raise ValueError(display('canvas.theGenerationParametersAreTooLarge'))
         return v
 
 
@@ -78,9 +79,9 @@ class Document(BaseModel):
             isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x)
             for x in v.values()
         ):
-            raise ValueError("视口无效")
+            raise ValueError(display('canvas.theViewportIsInvalid'))
         if abs(v["x"]) > 1000000 or abs(v["y"]) > 1000000 or not 0.05 <= v["zoom"] <= 4:
-            raise ValueError("视口超出范围")
+            raise ValueError(display('canvas.viewportOutOfRange'))
         return v
 
 

@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, NotFound
+from app.core.localization import msg
 from app.models.asset import AssetReferenceImage
 from app.models.material import GeneratedMaterialState
 from app.models.storage import Blob
@@ -26,7 +27,7 @@ def _declared_inputs(pc):
     try:
         return InputCapabilities.model_validate(declaration)
     except ValidationError:
-        raise CapabilityUnsupported("文字模型的输入能力声明无效，请检查模型服务设置") from None
+        raise CapabilityUnsupported(msg('generation.theInputCapabilityDeclarationOfTheTextModelIsInvalid')) from None
 
 
 def validate_explicit(pc, references):
@@ -41,13 +42,13 @@ def image_url(db, blob_hash):
     """Only callers that have resolved a project-owned reference may read a blob."""
     blob = db.get(Blob, blob_hash)
     if not blob or not blob.mime.startswith("image/"):
-        raise CapabilityUnsupported("参考图片不可用")
+        raise CapabilityUnsupported(msg('generation.theReferenceImageIsUnavailable'))
     if blob.size_bytes > 20 * 1024 * 1024:
-        raise CapabilityUnsupported("提示词参考图每张最多 20 MB，请先缩小图片")
+        raise CapabilityUnsupported(msg('generation.theImageForEachPromptIsUpTo20'))
     try:
         with Image.open(io.BytesIO(cas.read_bytes(blob))) as original:
             if original.width * original.height > 40_000_000:
-                raise CapabilityUnsupported("提示词参考图最多 4000 万像素")
+                raise CapabilityUnsupported(msg('generation.hintWordReferenceImageWithAMaximumResolutionOf'))
             original.thumbnail((1024, 1024))
             image = ImageOps.exif_transpose(original).convert("RGBA")
             rgb = Image.new("RGB", image.size, "white")
@@ -57,7 +58,7 @@ def image_url(db, blob_hash):
     except CapabilityUnsupported:
         raise
     except Exception as exc:
-        raise CapabilityUnsupported("无法读取参考图，请检查素材存储") from exc
+        raise CapabilityUnsupported(msg('generation.unableToReadTheReferenceImagePleaseCheckThe')) from exc
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
@@ -75,7 +76,7 @@ def _shot_sources(db, shot, notes):
                 or selected.target_id != shot.id
                 or (state and state.deleted_at)
             ):
-                raise NotFound("镜头选定画面已不可用")
+                raise NotFound(msg('generation.theSelectedShotIsNoLongerAvailable'))
             if selected.output_type == "image":
                 yield _source(
                     "generation",

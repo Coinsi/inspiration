@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, FileText, Image, Sparkles } from "lucide-react";
@@ -13,6 +15,7 @@ import { navigateTabs } from "@/lib/tab-navigation";
 
 export type ConversationTarget = { target_type: string; target_id: string };
 export function useConversationObjects(projectId: string, enabled: boolean) {
+  const { t: uiText } = useI18n();
   const context = useShotContext(projectId, enabled);
   const query = useQuery({
     queryKey: ["conversation-object-catalog", projectId],
@@ -29,9 +32,9 @@ export function useConversationObjects(projectId: string, enabled: boolean) {
     ...(context.data?.scripts || []).map((s) => ({
       id: s.id,
       type: "script",
-      name: s.title || "未命名剧本",
-      source: "剧本",
-      description: `${s.scene_count ?? 0} 场戏 · ${s.block_count ?? 0} 段正文`,
+      name: s.title || uiText("scripts.untitled"),
+      source: uiText("scripts.title"),
+      description: uiText("workbench:scenesValueParagraphsValue2", { value: s.scene_count ?? 0, value2: s.block_count ?? 0 }),
       scriptId: s.id,
       shot: undefined as Shot | undefined,
       image: null as string | null,
@@ -41,15 +44,15 @@ export function useConversationObjects(projectId: string, enabled: boolean) {
       return {
         id: s.id,
         type: "shot",
-        name: s.title || `镜头 ${s.ordinal}`,
+        name: s.title || uiText("workbench:shotOrdinal", { ordinal: s.ordinal }),
         source: [
-          c?.script.title || s.novel_title || "其他来源",
-          c?.scene.title || s.scene_title || "未命名场景",
+          c?.script.title || s.novel_title || uiText("workbench:otherSource"),
+          c?.scene.title || s.scene_title || uiText("workbench:untitledScene"),
           s.chapter_title,
         ]
           .filter(Boolean)
           .join(" / "),
-        description: s.description || "尚未填写画面描述",
+        description: s.description || uiText("workbench:noVisualDescriptionYet"),
         scriptId:
           c?.script.id || (s.novel_id ? `story:${s.novel_id}` : "unlinked"),
         shot: s,
@@ -62,12 +65,12 @@ export function useConversationObjects(projectId: string, enabled: boolean) {
       name: a.name,
       source:
         (
-          { character: "角色", scene: "场景", prop: "道具" } as Record<
+          { character: uiText("se.bt.character"), scene: uiText("asset.location"), prop: uiText("asset.prop") } as Record<
             string,
             string
           >
-        )[a.type] || "角色与设定",
-      description: a.summary || "尚未填写设定描述",
+        )[a.type] || uiText("workbench:charactersAndSettings"),
+      description: a.summary || uiText("workbench:noDescriptionForThisSettingYet"),
       scriptId: "",
       shot: undefined as Shot | undefined,
       image: a.representative_blob_hash,
@@ -82,7 +85,7 @@ export function useConversationObjects(projectId: string, enabled: boolean) {
           .filter((s) => s.novel_id && !context.data?.scenes[s.scene_id])
           .map((s) => [
             s.novel_id!,
-            { id: `story:${s.novel_id}`, title: s.novel_title || "未命名故事" },
+            { id: `story:${s.novel_id}`, title: s.novel_title || uiText("workbench:unnamedStory") },
           ]),
       ).values(),
     ],
@@ -109,6 +112,7 @@ export function ConversationObjectDialog({
   onChange: (value: ConversationTarget[]) => void;
   onClose: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [selection, setSelection] = useState(value);
   const [kind, setKind] = useState("script");
   const [query, setQuery] = useState("");
@@ -125,24 +129,22 @@ export function ConversationObjectDialog({
   return (
     <Modal
       open
-      title="这次想一起修改什么？"
+      title={uiText("workbench:whatWouldYouLikeToModifyTogetherThisTime")}
       width={920}
       onClose={onClose}
       bodyClassName="conversation-picker"
     >
-      <p className="conversation-picker-intro">
-        按内容找到剧本、镜头或设定，加入这轮对话。修改会先交给你审阅；只聊想法时无需选择。
-      </p>
+      <p className="conversation-picker-intro">{uiText("workbench:findTheScriptShotsOrSettingsByContentAndAdd")}</p>
       <div
         className="conversation-picker-tabs"
         role="tablist"
-        aria-label="内容类型"
+        aria-label={uiText("workbench:contentType")}
         onKeyDown={navigateTabs}
       >
         {[
-          ["script", "剧本"],
-          ["shot", "镜头"],
-          ["asset", "角色与设定"],
+          ["script", uiText("scripts.title")],
+          ["shot", uiText("workbench:shot")],
+          ["asset", uiText("workbench:charactersAndSettings")],
         ].map(([id, label]) => (
           <button
             key={id}
@@ -162,8 +164,8 @@ export function ConversationObjectDialog({
       </div>
       <div className="conversation-picker-search">
         <SearchField
-          label="搜索创作内容"
-          placeholder="搜索名称、画面描述、人物或场景"
+          label={uiText("workbench:searchForCreativeContent")}
+          placeholder={uiText("workbench:searchForNamesDescriptionsCharactersOrScenes")}
           value={query}
           onValueChange={(v) => {
             setQuery(v);
@@ -172,33 +174,32 @@ export function ConversationObjectDialog({
         />
         {kind === "shot" && (
           <SelectField
-            label="剧本或故事来源"
+            label={uiText("workbench:sourceOfTheScriptOrStory")}
             value={script}
             onChange={(v) => {
               setScript(v);
               setLimit(24);
             }}
             options={[
-              { value: "", label: "全部剧本与来源" },
+              { value: "", label: uiText("workbench:allScriptAndSources") },
               ...catalog.scripts.map((s) => ({
                 value: s.id,
-                label: `剧本 · ${s.title}`,
+                label: uiText("workbench:scriptTitle", { title: s.title }),
               })),
               ...catalog.stories.map((s) => ({
                 value: s.id,
-                label: `故事 · ${s.title}`,
+                label: uiText("workbench:storyTitle", { title: s.title }),
               })),
-              { value: "unlinked", label: "其他来源" },
+              { value: "unlinked", label: uiText("workbench:otherSource") },
             ]}
           />
         )}
       </div>
       <div className="conversation-picker-results">
         {catalog.loading ? (
-          <p role="status">正在读取创作内容…</p>
+          <p role="status">{uiText("workbench:readingCreativeContent")}</p>
         ) : catalog.error ? (
-          <p role="alert">
-            内容读取失败。<button onClick={catalog.retry}>重新加载</button>
+          <p role="alert">{uiText("workbench:contentReadingFailed")}<button onClick={catalog.retry}>{uiText("common:retryClipdetails")}</button>
           </p>
         ) : matches.length ? (
           matches.slice(0, limit).map((i) => {
@@ -254,34 +255,28 @@ export function ConversationObjectDialog({
         ) : (
           <p className="conversation-picker-empty">
             {query || script
-              ? "没有找到匹配内容，试试其他关键词或来源。"
-              : "这里还没有内容，可以先回到对话讨论创作方向。"}
+              ? uiText("workbench:noMatchingContentFoundTryOtherKeywordsOrSources")
+              : uiText("workbench:thereIsNoContentHereYetYouCanReturnTo")}
           </p>
         )}
         {matches.length > limit && (
-          <Button variant="ghost" onClick={() => setLimit(limit + 24)}>
-            查看更多（{limit} / {matches.length}）
-          </Button>
+          <Button variant="ghost" onClick={() => setLimit(limit + 24)}>{uiText("workbench:viewMoreLimitLength", { limit, length: matches.length })}</Button>
         )}
       </div>
       <footer className="conversation-picker-footer">
-        <span>
-          已选 {selection.length} / 12 项
-          {selection.length > 0 && (
-            <button onClick={() => setSelection([])}>清空</button>
+        <span>{uiText("workbench:selectedLengthOf12", { length: selection.length })}{selection.length > 0 && (
+            <button onClick={() => setSelection([])}>{uiText("workbench:clear")}</button>
           )}
         </span>
         <div>
-          <Button variant="ghost" onClick={onClose}>
-            取消
-          </Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("common.cancel")}</Button>
           <Button
             onClick={() => {
               onChange(selection);
               onClose();
             }}
           >
-            {mediaMode && selection.length > 0 ? "引用并切换到对话" : "确认选择"}
+            {mediaMode && selection.length > 0 ? uiText("workbench:quoteAndSwitchToDialogue") : uiText("workbench:confirmTheSelection")}
           </Button>
         </div>
       </footer>
@@ -300,6 +295,7 @@ export function ConversationSkillDialog({
   onChange: (value: SkillUse[]) => void;
   onClose: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [selection, setSelection] = useState(value);
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
@@ -313,18 +309,16 @@ export function ConversationSkillDialog({
   return (
     <Modal
       open
-      title="为这次创作添加技能"
+      title={uiText("workbench:addSkillsForThisCreation")}
       width={720}
       onClose={onClose}
       bodyClassName="conversation-picker"
     >
-      <p className="conversation-picker-intro">
-        选用已有的创作方法，帮助助理处理分镜、人物或叙事。不添加也可以直接开始对话。
-      </p>
+      <p className="conversation-picker-intro">{uiText("workbench:usingExistingCreativeMethodsToAssistTheAssistantIn")}</p>
       <div className="conversation-picker-search">
         <SearchField
-          label="搜索技能"
-          placeholder="搜索技能名称或用途"
+          label={uiText("workbench:searchSkills")}
+          placeholder={uiText("workbench:searchBySkillNameOrPurpose")}
           value={query}
           onValueChange={(v) => {
             setQuery(v);
@@ -333,11 +327,9 @@ export function ConversationSkillDialog({
         />
       </div>
       <div className="conversation-picker-results">
-        {list.isPending && <p role="status">正在读取技能…</p>}
+        {list.isPending && <p role="status">{uiText("workbench:readingSkills")}</p>}
         {list.isError && (
-          <p role="alert">
-            技能读取失败。
-            <button onClick={() => list.refetch()}>重新加载</button>
+          <p role="alert">{uiText("workbench:skillReadingFailed")}<button onClick={() => list.refetch()}>{uiText("common:retryClipdetails")}</button>
           </p>
         )}
         {list.data?.items.map((s) => {
@@ -366,7 +358,7 @@ export function ConversationSkillDialog({
               </span>
               <span className="conversation-object-copy">
                 <strong>{s.name}</strong>
-                <span>{s.description || "暂无使用说明"}</span>
+                <span>{s.description || uiText("workbench:noInstructionsYet")}</span>
               </span>
               <span className="conversation-choice-check">
                 {checked && <Check size={14} />}
@@ -377,8 +369,8 @@ export function ConversationSkillDialog({
         {list.data?.total === 0 && (
           <p className="conversation-picker-empty">
             {query
-              ? "没有找到匹配技能。"
-              : "还没有创作技能。你可以在「创作工具」中安装或创建，之后再来选用。"}
+              ? uiText("workbench:noMatchingSkillsFound")
+              : uiText("workbench:noCreativeSkillsYetInstallOrCreateASkill")}
           </p>
         )}
         {!!list.data && list.data.total > 24 && (
@@ -387,33 +379,25 @@ export function ConversationSkillDialog({
               variant="ghost"
               disabled={!offset}
               onClick={() => setOffset(offset - 24)}
-            >
-              上一页
-            </Button>
+            >{uiText("common:previous")}</Button>
             <Button
               variant="ghost"
               disabled={offset + 24 >= list.data.total}
               onClick={() => setOffset(offset + 24)}
-            >
-              下一页
-            </Button>
+            >{uiText("common:next")}</Button>
           </div>
         )}
       </div>
       <footer className="conversation-picker-footer">
-        <span>已选 {selection.length} / 3 项</span>
+        <span>{uiText("workbench:selectedLength3Items", { length: selection.length })}</span>
         <div>
-          <Button variant="ghost" onClick={onClose}>
-            取消
-          </Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("common.cancel")}</Button>
           <Button
             onClick={() => {
               onChange(selection);
               onClose();
             }}
-          >
-            确认选择
-          </Button>
+          >{uiText("workbench:confirmTheSelection")}</Button>
         </div>
       </footer>
     </Modal>

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
+from app.core.localization import msg
 from app.models.billing import (
     BillingOrder,
     BillingPack,
@@ -109,7 +110,7 @@ def public_checkout_origin(value: str) -> str:
         is_local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
         _ = parsed.port
     except ValueError as exc:
-        raise CapabilityUnsupported("请输入有效的收款站点地址") from exc
+        raise CapabilityUnsupported(msg('billing.pleaseEnterAValidPaymentSiteAddress')) from exc
     if (
         not parsed.hostname
         or (
@@ -127,18 +128,18 @@ def public_checkout_origin(value: str) -> str:
         or parsed.fragment
         or any(c.isspace() or c in "\\%" for c in value)
     ):
-        raise CapabilityUnsupported("收款站点必须填写完整的 HTTPS 域名，且不含路径")
+        raise CapabilityUnsupported(msg('billing.thePaymentSiteMustIncludeACompleteHttpsDomainName'))
     return value
 
 
 def _fernet() -> Fernet:
     key = settings.credentials_fernet_key
     if not key:
-        raise CapabilityUnsupported("请先配置服务器的凭证加密密钥")
+        raise CapabilityUnsupported(msg('billing.pleaseConfigureTheEncryptedKeyForTheServerCredentials'))
     try:
         return Fernet(key.encode())
     except ValueError as exc:
-        raise CapabilityUnsupported("服务器的凭证加密密钥无效") from exc
+        raise CapabilityUnsupported(msg('billing.theServerSCredentialEncryptionKeyIsInvalid')) from exc
 
 
 def encrypt_config(values: dict[str, str]) -> bytes:
@@ -149,7 +150,7 @@ def provider_for(provider: BillingProvider):
     try:
         credentials = json.loads(_fernet().decrypt(provider.config_enc))
     except (ValueError, InvalidToken) as exc:
-        raise ProviderError("支付渠道凭证不可用") from exc
+        raise ProviderError(msg('billing.paymentChannelVoucherIsNotAvailable')) from exc
     return get_provider(provider.kind, credentials)
 
 
@@ -163,7 +164,7 @@ def find_order(
         query = query.with_for_update().execution_options(populate_existing=True)
     result = db.scalar(query)
     if result is None:
-        raise NotFound("支付订单不存在")
+        raise NotFound(msg('billing.thePaymentOrderDoesNotExist'))
     return result
 
 
@@ -196,7 +197,7 @@ def create_order(
     expected_amount_minor: int | None = None,
 ) -> BillingOrder:
     if (pack_id is None) == (plan_id is None):
-        raise CapabilityUnsupported("请选择一个积分包或会员套餐")
+        raise CapabilityUnsupported(msg('billing.selectACreditPackOrMembershipPlan'))
     # Serialize order creation and the pending-order limit per account.
     db.scalar(select(User.id).where(User.id == user_id).with_for_update())
     existing = db.scalar(
@@ -210,7 +211,7 @@ def create_order(
             plan_id,
             provider_id,
         ):
-            raise Conflict("重复请求与原订单内容不一致")
+            raise Conflict(msg('billing.duplicateRequestsContainInconsistentContentWithTheOriginalOrder'))
         db.commit()
         return ensure_checkout(db, existing.id)
 
@@ -220,9 +221,9 @@ def create_order(
     )
     provider = db.get(BillingProvider, provider_id)
     if not preferences.enabled:
-        raise CapabilityUnsupported("当前未开放购买")
+        raise CapabilityUnsupported(msg('billing.currentlyNotAvailableForPurchase'))
     if not product or not product.active or not provider or not provider.active:
-        raise CapabilityUnsupported("此商品或支付渠道已下架")
+        raise CapabilityUnsupported(msg('billing.thisProductOrPaymentChannelHasBeenRemoved'))
     quote = settlement_quote(product, provider.currency, preferences.subscription_usd_to_cny_rate)
     if quote is None:
         if (
@@ -232,7 +233,7 @@ def create_order(
             and provider.currency == "cny"
         ):
             raise PaymentQuoteChanged("人民币结算报价已失效，请刷新套餐并重新确认支付方式")
-        raise CapabilityUnsupported("此支付渠道不支持该商品的币种")
+        raise CapabilityUnsupported(msg('billing.thisPaymentChannelDoesNotSupportTheCurrencyOf'))
     if quote.conversion_rate is not None and expected_amount_minor != quote.amount_minor:
         raise PaymentQuoteChanged("支付金额已更新，请刷新套餐并重新确认人民币实付金额")
     provider_for(provider)
@@ -247,7 +248,7 @@ def create_order(
         )
     )
     if pending >= MAX_ACTIVE_ORDERS:
-        raise Conflict("待支付订单过多，请先完成已有订单")
+        raise Conflict(msg('billing.thereAreTooManyOrdersToBePaidPlease'))
     order = BillingOrder(
         user_id=user_id,
         pack_id=pack_id,
@@ -306,7 +307,7 @@ def ensure_checkout(db: Session, order_id: uuid.UUID) -> BillingOrder:
         return find_order(db, order_id)
     order = find_order(db, order_id, lock=True)
     if order.provider_order_id and order.provider_order_id != result.provider_order_id:
-        raise Conflict("支付渠道返回了不同的订单编号")
+        raise Conflict(msg('billing.thePaymentChannelReturnedADifferentOrderNumber'))
     if order.status == "pending":
         order.provider_order_id = result.provider_order_id
         order.checkout_url = result.checkout_url
@@ -319,15 +320,15 @@ def confirm_payment(db: Session, provider_id: uuid.UUID, evidence: PaymentEviden
     try:
         order_id = uuid.UUID(evidence.order_id)
     except (ValueError, TypeError) as exc:
-        raise CapabilityUnsupported("支付通知中的订单编号无效") from exc
+        raise CapabilityUnsupported(msg('billing.theOrderNumberInThePaymentNotificationIsInvalid')) from exc
     order = find_order(db, order_id, lock=True)
     if order.provider_id != provider_id:
-        raise Conflict("支付渠道与原订单不一致")
+        raise Conflict(msg('billing.thePaymentChannelDoesNotMatchTheOriginalOrder'))
     if order.provider_order_id and evidence.provider_order_id not in (
         None,
         order.provider_order_id,
     ):
-        raise Conflict("支付平台订单编号与原订单不一致")
+        raise Conflict(msg('billing.thePaymentPlatformOrderNumberDoesNotMatchTheOriginal'))
     if evidence.state == "expired" and order.status == "pending":
         order.status = "expired"
         db.flush()
@@ -338,9 +339,9 @@ def confirm_payment(db: Session, provider_id: uuid.UUID, evidence: PaymentEviden
         or evidence.currency != order.currency
         or not evidence.payment_id
     ):
-        raise Conflict("支付金额、币种或交易编号与订单不一致")
+        raise Conflict(msg('billing.thePaymentAmountCurrencyOrTransactionNumberDoesNotMatch'))
     if order.payment_id and order.payment_id != evidence.payment_id:
-        raise Conflict("支付交易编号与原记录不一致")
+        raise Conflict(msg('billing.thePaymentTransactionNumberDoesNotMatchTheOriginalRecord'))
     if order.status != "completed":
         if order.paid_at is None:
             audit.record(
@@ -444,7 +445,7 @@ def check_order(db: Session, order_id: uuid.UUID, *, worker: bool = False) -> Bi
     adapter = provider_for(provider)
     evidence = adapter.query_order(request, provider_reference)
     if evidence.order_id != str(order_id):
-        raise Conflict("查询返回了不匹配的支付订单")
+        raise Conflict(msg('billing.theQueryReturnedADifferentPaymentOrder'))
     return process_confirmation(db, provider_id, evidence)
 
 
@@ -471,14 +472,14 @@ def cancel_order(db: Session, order_id: uuid.UUID, user_id: uuid.UUID) -> Billin
         db.flush()
         return order
     if not order.provider_order_id:
-        raise Conflict("正在确认支付渠道状态，请稍后查询订单")
+        raise Conflict(msg('billing.confirmingThePaymentChannelStatusPleaseCheckTheOrderLater'))
     adapter = provider_for(provider)
     request = checkout_request(order)
     reference = order.provider_order_id
     db.commit()
     evidence = adapter.close_order(request, reference)
     if evidence.order_id != str(order_id) or evidence.provider_order_id != reference:
-        raise Conflict("支付平台返回了不匹配的订单")
+        raise Conflict(msg('billing.thePaymentPlatformReturnedAnOrderThatDoesNot'))
     if evidence.state == "paid":
         return process_confirmation(db, provider_id, evidence)
     order = find_order(db, order_id, user_id=user_id, lock=True)

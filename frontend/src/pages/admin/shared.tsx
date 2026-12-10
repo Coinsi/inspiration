@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { useEffect, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -5,22 +7,22 @@ import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 
 export const kinds: Record<string, string> = {
-  generation: "媒体生成 / 渲染",
-  production: "Agent 制作",
-  upload: "素材上传",
-  attachment: "对话附件",
-  index: "素材索引",
-  processing: "媒体处理",
-  transcription: "音视频转写",
-  archive: "工程导入 / 导出",
+  get generation() { return uiText("administration:mediaGenerationRendering"); },
+  get production() { return uiText("administration:agentProduction"); },
+  get upload() { return uiText("administration:upload"); },
+  get attachment() { return uiText("administration:chatAttachment"); },
+  get index() { return uiText("administration:materialIndex"); },
+  get processing() { return uiText("administration:mediaProcessing"); },
+  get transcription() { return uiText("administration:audioAndVideoTranscription"); },
+  get archive() { return uiText("administration:projectImportExport"); },
 };
 export const roles: Record<string, string> = {
-  user: "普通用户",
-  admin: "平台管理员",
-  super: "超级管理员",
+  get user() { return uiText("administration:standardUsers"); },
+  get admin() { return uiText("administration:platformAdministrator"); },
+  get super() { return uiText("administration:superAdministrator"); },
 };
 export const date = (v?: string | null) =>
-  v ? new Date(v).toLocaleString("zh-CN", { hour12: false }) : "暂无记录";
+  v ? new Date(v).toLocaleString(formatLocale(), { hour12: false }) : uiText("administration:noRecordsYet");
 export const bytes = (n: number) =>
   n >= 1024 ** 3
     ? `${(n / 1024 ** 3).toFixed(1)} GB`
@@ -28,8 +30,8 @@ export const bytes = (n: number) =>
       ? `${(n / 1024 ** 2).toFixed(1)} MB`
       : `${(n / 1024).toFixed(1)} KB`;
 export const amount = (v: number | string) =>
-  Number(v).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-export const short = (s?: string | null) => (s ? s.slice(0, 8) : "未记录");
+  Number(v).toLocaleString(formatLocale(), { maximumFractionDigits: 2 });
+export const short = (s?: string | null) => (s ? s.slice(0, 8) : uiText("administration:notRecorded"));
 export function Heading({
   title,
   description,
@@ -39,6 +41,7 @@ export function Heading({
   description: string;
   children?: ReactNode;
 }) {
+  useI18n();
   return (
     <header className="admin-heading">
       <div>
@@ -50,6 +53,7 @@ export function Heading({
   );
 }
 export function Notice({ children }: { children: ReactNode }) {
+  useI18n();
   return <p className="admin-note">{children}</p>;
 }
 export function ErrorNotice({
@@ -59,21 +63,21 @@ export function ErrorNotice({
   error: unknown;
   retry?: () => void;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <div role="alert" className="admin-error">
-      <span>{error instanceof Error ? error.message : "加载失败，请重试"}</span>
+      <span>{error instanceof Error ? error.message : uiText("administration:loadingFailedPleaseTryAgain")}</span>
       {retry && (
         <Button variant="outline" onClick={retry}>
-          <RefreshCw size={15} />
-          重试
-        </Button>
+          <RefreshCw size={15} />{uiText("common:retry")}</Button>
       )}
     </div>
   );
 }
 export function Loading() {
+  const { t: uiText } = useI18n();
   return (
-    <div className="admin-skeleton" role="status" aria-label="正在加载管理信息">
+    <div className="admin-skeleton" role="status" aria-label={uiText("administration:loadingManagementInformation")}>
       <i />
       <i />
       <i />
@@ -81,46 +85,48 @@ export function Loading() {
   );
 }
 export function Empty({
-  children = "没有符合条件的记录",
+  children = uiText("administration:noRecordsMatchingTheCriteriaFound"),
   resetTo,
 }: {
   children?: ReactNode;
   resetTo?: string;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <div className="admin-empty">
       {children}
-      {resetTo && <Link className="admin-empty-reset" to={resetTo}>清除筛选</Link>}
+      {resetTo && <Link className="admin-empty-reset" to={resetTo}>{uiText("shots.clearFilter")}</Link>}
     </div>
   );
 }
 export function Badge({ value }: { value: string }) {
+  const { t: uiText } = useI18n();
   const labels: Record<string, string> = {
-    active: "正常",
-    disabled: "已禁用",
-    pending: "等待执行",
-    queued: "排队中",
-    running: "进行中",
-    submitted: "已提交",
-    processing: "处理中",
-    uploading: "上传中",
-    probing: "解析中",
-    waiting: "等待服务",
-    failed: "失败",
-    needs_attention: "需要处理",
-    needs_review: "等待确认",
-    needs_plan_approval: "等待方案确认",
-    succeeded: "完成",
-    completed: "完成",
-    ready: "就绪",
-    canceled: "已取消",
-    cancelled: "已取消",
-    paused: "已暂停",
-    ok: "正常",
-    unavailable: "不可用",
-    not_configured: "未配置",
-    uncertain: "受理状态不明",
-    submission_unknown: "受理状态不明",
+    active: uiText("administration:normal"),
+    disabled: uiText("administration:disabledShared"),
+    pending: uiText("administration:queued"),
+    queued: uiText("administration:inQueue"),
+    running: uiText("administration:inProgress"),
+    submitted: uiText("administration:submitted"),
+    processing: uiText("administration:processing2"),
+    uploading: uiText("administration:uploading"),
+    probing: uiText("administration:parsing"),
+    waiting: uiText("administration:waitingForService"),
+    failed: uiText("administration:failed"),
+    needs_attention: uiText("administration:needsAttention"),
+    needs_review: uiText("administration:awaitingConfirmation"),
+    needs_plan_approval: uiText("administration:waitForThePlanToBeConfirmed"),
+    succeeded: uiText("common:done"),
+    completed: uiText("common:done"),
+    ready: uiText("administration:ready"),
+    canceled: uiText("administration:cancelled"),
+    cancelled: uiText("administration:cancelled"),
+    paused: uiText("administration:paused"),
+    ok: uiText("administration:normal"),
+    unavailable: uiText("administration:notAvailable"),
+    not_configured: uiText("administration:unconfigured"),
+    uncertain: uiText("administration:unclearAcceptanceStatus"),
+    submission_unknown: uiText("administration:unclearAcceptanceStatus"),
   };
   const tone = ["failed", "unavailable"].includes(value)
     ? "danger"
@@ -142,6 +148,7 @@ export function SearchBox({
   placeholder: string;
   onSearch: (v: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [text, setText] = useState(initial);
   useEffect(() => setText(initial), [initial]);
   return (
@@ -159,13 +166,12 @@ export function SearchBox({
         onClear={() => { if (initial) onSearch(""); }}
         placeholder={placeholder}
       />
-      <Button variant="outline" type="submit">
-        搜索
-      </Button>
+      <Button variant="outline" type="submit">{uiText("common:search")}</Button>
     </form>
   );
 }
 export function useFilters() {
+  useI18n();
   const [params, setParams] = useSearchParams();
   const parsed = Number(params.get("offset") || 0);
   const offset = Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
@@ -188,27 +194,22 @@ export function Pager({
   offset: number;
   onPage: (n: number) => void;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <footer className="admin-pager">
-      <span>
-        共 {total} 条
-        {offset < total && ` · ${offset + 1}–${Math.min(offset + 25, total)}`}
+      <span>{uiText("administration:total", { total })}{offset < total && ` · ${offset + 1}–${Math.min(offset + 25, total)}`}
       </span>
       <div>
         <Button
           variant="outline"
           disabled={offset === 0}
           onClick={() => onPage(Math.max(0, Math.min(offset - 25, Math.floor((total - 1) / 25) * 25)))}
-        >
-          上一页
-        </Button>
+        >{uiText("common:previous")}</Button>
         <Button
           variant="outline"
           disabled={offset + 25 >= total}
           onClick={() => onPage(offset + 25)}
-        >
-          下一页
-        </Button>
+        >{uiText("common:next")}</Button>
       </div>
     </footer>
   );
@@ -218,6 +219,7 @@ export function Stats({
 }: {
   items: { label: string; value: ReactNode; note?: string }[];
 }) {
+  useI18n();
   return (
     <div className="admin-stats">
       {items.map((i) => (

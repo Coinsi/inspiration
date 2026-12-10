@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.enums import ProductionStatus, ReviewStatus
 from app.models.generation import Generation
 from app.models.review import Annotation, Review, Revision
@@ -55,7 +56,7 @@ def create_review(db: Session, ctx: ProjectContext, data: schemas.ReviewIn) -> R
             "expected_selected_generation_id" in data.model_fields_set
             and data.expected_selected_generation_id != shot.selected_generation_id
         ):
-            raise Conflict("已采用的画面发生变化，请刷新后重新发起审阅")
+            raise Conflict(msg('review.theSelectedFrameHasChangedPleaseRefreshThePage'))
         generation_id = generation_id or shot.selected_generation_id
         if generation_id and generation_id != shot.selected_generation_id:
             generation = db.get(Generation, generation_id)
@@ -65,7 +66,7 @@ def create_review(db: Session, ctx: ProjectContext, data: schemas.ReviewIn) -> R
                 or generation.target_type != "shot"
                 or generation.target_id != shot.id
             ):
-                raise NotFound("找不到这个镜头的画面版本")
+                raise NotFound(msg('review.unableToFindTheFootageVersionForThisShot'))
         if (
             generation_id == shot.selected_generation_id
             and shot.production_status != ProductionStatus.in_cut
@@ -101,7 +102,7 @@ def create_review(db: Session, ctx: ProjectContext, data: schemas.ReviewIn) -> R
 def _get_review(db: Session, project_id: uuid.UUID, review_id: uuid.UUID) -> Review:
     r = db.get(Review, review_id)
     if r is None or r.project_id != project_id:
-        raise NotFound("评审不存在")
+        raise NotFound(msg('review.theReviewDoesnTExist'))
     return r
 
 
@@ -160,7 +161,7 @@ def decide(
     )
     db.refresh(r, with_for_update=True)
     if r.status != ReviewStatus.pending:
-        raise Conflict("该评审已结办")
+        raise Conflict(msg('review.thisReviewHasBeenClosed'))
     r.decision = data.note
     r.resolved_at = func.now()
     r.reviewer_id = ctx.user.id

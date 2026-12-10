@@ -1,12 +1,15 @@
+import { useI18n } from "@/lib/i18n";
+import { type Lang } from "@/lib/localization";
 import * as Tabs from "@radix-ui/react-tabs";
 import { CircleAlert, LoaderCircle, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import type { ConversationTabsState } from "./useConversationTabs";
 
-export function ConversationTabStrip({ tabs, activity, zh }: {
-  tabs: ConversationTabsState; activity: ReadonlyMap<string, "busy" | "error">; zh: boolean;
+export function ConversationTabStrip({ tabs, activity, locale }: {
+  tabs: ConversationTabsState; activity: ReadonlyMap<string, "busy" | "error">; locale: Lang;
 }) {
+  const { t: uiText } = useI18n();
   const list = useRef<HTMLDivElement>(null);
   const { current, open, focusRequest, stripScroll } = tabs;
   useLayoutEffect(() => {
@@ -42,14 +45,14 @@ export function ConversationTabStrip({ tabs, activity, zh }: {
 
   const untitled = open.filter(tab => tab.draft && !tab.title);
   return <>
-    <Tabs.List ref={list} aria-label={zh ? "已打开的对话" : "Open conversations"} className="conversation-tab-list"
+    <Tabs.List ref={list} aria-label={uiText("workbench:openConversations", { lng: locale })} className="conversation-tab-list"
       onScroll={event => { stripScroll.current = event.currentTarget.scrollLeft; }}>
       {open.map(tab => {
         const number = untitled.length > 1 ? " " + (untitled.indexOf(tab) + 1) : "";
-        const title = tab.title || (tab.draft ? (zh ? "新对话" : "New chat") + number : zh ? "对话" : "Conversation");
-        const closeLabel = zh ? "关闭页签 · " + title : "Close tab · " + title;
+        const title = tab.title || (tab.draft ? (uiText("workbench:newChat", { lng: locale })) + number : uiText("workbench:chat", { lng: locale }));
+        const closeLabel = uiText("workbench:closeTab", { lng: locale }) + title;
         const status = activity.get(tab.id);
-        const statusLabel = status === "error" ? (zh ? "操作失败" : "Action failed") : (zh ? "正在处理" : "In progress");
+        const statusLabel = status === "error" ? (uiText("workbench:actionFailed", { lng: locale })) : (uiText("workbench:inProgress", { lng: locale }));
         return <div key={tab.id} role="presentation" className="conversation-tab-item" data-active={tab.id === current.id}
           onAuxClick={event => { if (event.button === 1) { event.preventDefault(); tabs.close(tab.id); } }}>
           <Tabs.Trigger asChild value={tab.id}>
@@ -69,7 +72,7 @@ export function ConversationTabStrip({ tabs, activity, zh }: {
       })}
     </Tabs.List>
     <Button type="button" variant="ghost" size="icon" className="conversation-tab-add"
-      aria-label={zh ? "新建对话页签" : "New chat tab"} title={zh ? "新建对话页签" : "New chat tab"}
+      aria-label={uiText("workbench:newChatTab", { lng: locale })} title={uiText("workbench:newChatTab", { lng: locale })}
       onClick={tabs.create}><Plus size={17} /></Button>
   </>;
 }

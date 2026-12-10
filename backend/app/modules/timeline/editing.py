@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.storage import Blob
 from app.models.timeline import AudioTrack, Timeline, TimelineItem, TimelineRevision
 from app.modules.timeline import schemas, service
@@ -28,7 +29,7 @@ def lock(db, project_id, timeline_id):
         .execution_options(populate_existing=True)
     )
     if not t:
-        raise NotFound("时间线不存在")
+        raise NotFound(msg('timeline.theTimelineDoesNotExist'))
     return t
 
 
@@ -102,13 +103,13 @@ def prepare_document(db, ctx, timeline_id, data):
                 used.add(str(item.id))
         ids = [item.id for item in getattr(data, field)]
         if len(ids) != len(set(ids)):
-            raise CapabilityUnsupported("同一轨道中的使用标识不能重复")
+            raise CapabilityUnsupported(msg('timeline.theUsageMarkersWithinTheSameTrackCannotBe'))
         model = {"items": TimelineItem, "audio": AudioTrack}.get(field)
         if model:
             for item in getattr(data, field):
                 existing = db.get(model, item.id)
                 if existing and existing.timeline_id != timeline_id:
-                    raise Conflict("片段或音轨不属于该时间线")
+                    raise Conflict(msg('timeline.theClipOrAudioTrackDoesNotBelongToThis'))
                 if field == "items" and existing:
                     # Clients predating picture gaps can still edit the other tracks.
                     for gap in ("gap_before_ms", "gap_after_ms"):
@@ -121,7 +122,7 @@ def prepare_document(db, ctx, timeline_id, data):
     except ValueError as exc:
         raise CapabilityUnsupported(str(exc)) from exc
     if total > 1_800_000:
-        raise CapabilityUnsupported("时间线最长30分钟")
+        raise CapabilityUnsupported(msg('timeline.theTimelineIsUpTo30MinutesLong'))
     # Older clients updating other tracks must not silently erase visual layers.
     visuals = (
         data.visuals
@@ -137,22 +138,22 @@ def prepare_document(db, ctx, timeline_id, data):
         or "\ufffd" in c["text"]
         for c in cues
     ):
-        raise CapabilityUnsupported("字幕须在时间线内，文字非空，持续至少0.1秒")
+        raise CapabilityUnsupported(msg('timeline.theSubtitlesMustBeWithinTheTimelineContainNo'))
     if sum(len(c["text"]) for c in cues) > 1_000_000:
-        raise CapabilityUnsupported("字幕内容过大")
+        raise CapabilityUnsupported(msg('timeline.theSubtitlesAreTooLong'))
     tracks = []
     for a in data.audio:
         g = jobs.source(db, ctx.project.id, a.generation_id)
         jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
         if g.output_type != "audio":
-            raise CapabilityUnsupported("音轨请选择音频素材")
+            raise CapabilityUnsupported(msg('timeline.forAudioTracksPleaseSelectTheAudioMaterial'))
         blob = db.get(Blob, g.output_blob_hash)
         if not blob or not blob.duration_ms:
-            raise CapabilityUnsupported("音频缺少时长信息，请重新上传或提取")
+            raise CapabilityUnsupported(msg('timeline.theAudioLacksDurationInformationPleaseReUploadOrExtract'))
         if a.in_point_ms + a.duration_ms > blob.duration_ms or a.start_ms + a.duration_ms > total:
-            raise CapabilityUnsupported("音轨范围超出源音频或时间线时长")
+            raise CapabilityUnsupported(msg('timeline.theAudioTrackDurationExceedsTheSourceAudioOr'))
         if a.fade_in_ms + a.fade_out_ms > a.duration_ms:
-            raise CapabilityUnsupported("淡入与淡出总时长不能超过音频片段")
+            raise CapabilityUnsupported(msg('timeline.theTotalDurationOfFadeInAndFadeOutCannot'))
         tracks.append((a, blob))
     data.visuals = visuals
     return data, cues, tracks, resolved_visuals
@@ -161,7 +162,7 @@ def prepare_document(db, ctx, timeline_id, data):
 def save_document(db, ctx, timeline_id, data, label="保存剪辑"):
     t = lock(db, ctx.project.id, timeline_id)
     if data.revision != t.revision:
-        raise Conflict("时间线已在其他页面修改。请保留当前草稿，重新载入后再编辑。")
+        raise Conflict(msg('timeline.theTimelineHasBeenModifiedOnAnotherPagePlease'))
     data, cues, tracks, _ = prepare_document(db, ctx, timeline_id, data)
     visuals = data.visuals
     remember(db, t, ctx.user.id, "初始状态")
@@ -172,7 +173,7 @@ def save_document(db, ctx, timeline_id, data, label="保存剪辑"):
     for ordinal, (a, blob) in enumerate(tracks):
         other = db.get(AudioTrack, a.id)
         if other and other.timeline_id != t.id:
-            raise Conflict("音轨不属于该时间线")
+            raise Conflict(msg('timeline.theAudioTracksAreNotPartOfThisTimeline'))
         track = existing_audio.pop(a.id, None)
         if track is None:
             track = AudioTrack(id=a.id, timeline_id=t.id)
@@ -236,7 +237,7 @@ def restore(db, ctx, timeline_id, target_revision, current_revision):
         )
     )
     if not row:
-        raise NotFound("历史版本不存在")
+        raise NotFound(msg('timeline.historicalVersionsDoNotExist'))
     # Snapshots created before picture gaps always represented contiguous clips.
     items = [{"gap_before_ms": 0, "gap_after_ms": 0, **clip} for clip in row.snapshot["items"]]
     data = schemas.TimelineDocumentIn.model_validate(
@@ -273,11 +274,11 @@ def resolve_visuals(db, ctx, visuals, total):
     from app.modules.generation import jobs
 
     if len({v.id for v in visuals}) != len(visuals):
-        raise CapabilityUnsupported("叠加画面标识不能重复")
+        raise CapabilityUnsupported(msg('timeline.theOverlayMarkersCannotBeRepeated'))
     result = []
     for v in visuals:
         if v.start_ms + v.duration_ms > total:
-            raise CapabilityUnsupported("叠加画面不能超出时间线时长")
+            raise CapabilityUnsupported(msg('timeline.theOverlayShouldNotExceedTheDurationOfThe'))
         if any(
             other.id != v.id
             and other.track == v.track
@@ -285,14 +286,14 @@ def resolve_visuals(db, ctx, visuals, total):
             < min(v.start_ms + v.duration_ms, other.start_ms + other.duration_ms)
             for other in visuals
         ):
-            raise CapabilityUnsupported("同一画面轨道不能重叠，请改用其他轨道")
+            raise CapabilityUnsupported(msg('timeline.theSameSceneTrackCannotOverlapPleaseUseAnother'))
         g = jobs.source(db, ctx.project.id, v.generation_id)
         jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
         if g.output_type not in ("image", "video"):
-            raise CapabilityUnsupported("叠加画面请选择图片或视频")
+            raise CapabilityUnsupported(msg('timeline.pleaseSelectAnImageOrVideoToOverlayThe'))
         blob = db.get(Blob, g.output_blob_hash)
         if not blob:
-            raise CapabilityUnsupported("叠加素材不存在")
+            raise CapabilityUnsupported(msg('timeline.theMaterialIsNotAvailable'))
         if g.output_type == "video":
             if not blob.duration_ms:
                 # Legacy uploads and rendered films may predate duration metadata.
@@ -300,7 +301,7 @@ def resolve_visuals(db, ctx, visuals, total):
 
                 blob.duration_ms = metadata(db, ctx, g.id)["duration_ms"]
             if v.in_point_ms + v.duration_ms > blob.duration_ms:
-                raise CapabilityUnsupported("叠加片段超出源视频时长")
+                raise CapabilityUnsupported(msg('timeline.theOverlayClipExceedsTheDurationOfTheSourceVideo'))
         result.append(
             {
                 **v.model_dump(mode="json"),

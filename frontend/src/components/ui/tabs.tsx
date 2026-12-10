@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { navigateTabs } from "@/lib/tab-navigation";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,7 @@ export function Tabs({
   onChange: (k: string) => void;
   label?: string;
 }) {
+  useI18n();
   return (
     <div onKeyDown={navigateTabs} role="tablist" aria-label={label} className="flex max-w-full gap-1 overflow-x-auto border-b border-border">
       {tabs.map((t) => (

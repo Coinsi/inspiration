@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from app.core.localization import display
 from app.modules.skill.schemas import SkillUse
 
 
@@ -69,7 +70,7 @@ class PostMessageIn(BaseModel):
     @model_validator(mode="after")
     def check_model_engine(self):
         if self.model_provider and self.engine not in (None, "cloud_llm"):
-            raise ValueError("指定文字模型时需使用云模型引擎")
+            raise ValueError(display('assist.whenSpecifyingTheTextModelYouNeedToUse'))
         return self
 
 

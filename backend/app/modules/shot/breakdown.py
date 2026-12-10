@@ -6,6 +6,7 @@ from collections import Counter
 from sqlalchemy import select
 
 from app.core.errors import ProviderError
+from app.core.localization import msg
 from app.models.narrative import Chapter
 from app.models.shot import Shot, ShotAssetRef
 from app.modules.asset.story_sources import AssetNames, scope_for
@@ -82,7 +83,7 @@ def suggest(db, strategy, project_id, text, chapter_id=None, *, scene=None):
     drafts = strategy.suggest_storyboard_shots(context)
     if strategy.name == "cloud_llm":
         if any(not shot.still_prompt.strip() or not shot.motion_prompt.strip() for shot in drafts):
-            raise ProviderError("模型返回的分镜缺少画面或动作描述，请重试此项")
+            raise ProviderError(msg('shot.theSubMicReturnedByTheModelLacksDescriptions'))
         evidence = "".join((text + "\n" + excerpt).split())
         for draft in drafts:
             for subject in draft.subjects:

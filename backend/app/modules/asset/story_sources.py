@@ -9,6 +9,7 @@ from collections import defaultdict
 from sqlalchemy import func, select
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.asset import Asset, AssetStorySource
 from app.models.evidence import StoryIdentity
 from app.models.identity import AuditLog, Project
@@ -304,7 +305,7 @@ def resolve(
 ):
     name = name.strip()
     if not name or len(name) > 255:
-        raise Conflict("请填写不超过 255 字的资产名称")
+        raise Conflict(msg('asset.pleaseEnterAAssetNameThatDoesNotExceed255'))
     db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     key = "" if source_type == "setting" else f"{kind.value}/{normalized(name)}"
     generic = ambiguous_character(kind, name)
@@ -328,7 +329,7 @@ def resolve(
     if linked_asset and not linked_asset.deleted_at:
         asset = linked_asset
         if chosen and chosen != asset.id:
-            raise Conflict("此来源已关联其他资产")
+            raise Conflict(msg('asset.thisSourceIsAssociatedWithOtherAssets'))
         return asset
     names = AssetNames(db, ctx.project.id, scope)
     matches = names.find(kind, name)
@@ -369,12 +370,12 @@ def resolve(
     if chosen:
         asset = service.get(db, ctx.project.id, chosen)
         if asset.type != kind:
-            raise Conflict("所选资产类型与来源不符")
+            raise Conflict(msg('asset.theSelectedAssetTypeDoesNotMatchTheSource'))
     elif len(matches) == 1 and not separate and not generic and not link:
         asset = matches[0]
     elif (matches or other or possible or link) and not separate:
         raise Conflict(
-            f"请确认「{name}」是否对应已有资产",
+            msg('asset.pleaseConfirmWhetherNameCorrespondsToAnExistingAsset', name=name),
             {
                 "name": name,
                 "kind": kind.value,

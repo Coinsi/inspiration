@@ -1,4 +1,8 @@
+from app.core.localization import display
+
 import uuid
+
+from app.core.localization import DEFAULT, LANGUAGES
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -40,12 +44,12 @@ class Banner(Strict):
         if not value:
             return value
         if any(ord(c) < 32 for c in value) or "\\" in value:
-            raise ValueError("链接不能包含控制字符或反斜线")
+            raise ValueError(display('website.theLinkCannotContainControlCharactersOrBackslashes'))
         if value.startswith("/") and not value.startswith("//"):
             return value
         url = urlsplit(value)
         if url.scheme != "https" or not url.hostname or url.username or url.password:
-            raise ValueError("请填写站内路径或完整 HTTPS 链接")
+            raise ValueError(display('website.pleaseFillInTheInternalWebsitePathOrThe'))
         return value
 
 
@@ -78,7 +82,7 @@ def initial_banners():
     ]
 
 
-class Content(Strict):
+class SiteEdition(Strict):
     banners: list[Banner] = Field(default_factory=initial_banners, max_length=12)
     banner_autoplay: bool = True
     banner_interval: int = Field(default=6, ge=3, le=30)
@@ -104,10 +108,22 @@ class Content(Strict):
     @model_validator(mode="after")
     def unique_sections(self):
         if len({b.id for b in self.banners}) != len(self.banners):
-            raise ValueError("轮播图标识不能重复")
+            raise ValueError(display('website.theCarouselImageIdentifierCannotBeRepeated'))
         if len({s.key for s in self.sections}) != 4 or len({f.key for f in self.features}) != 4:
-            raise ValueError("板块与功能不能重复")
+            raise ValueError(display('website.theSectionsAndFunctionsCannotBeRepeated'))
         return self
+
+
+def validate_editions(value):
+    if any(locale == DEFAULT or locale not in LANGUAGES for locale in value):
+        raise ValueError("Unsupported content language")
+    return value
+
+
+class Content(SiteEdition):
+    translations: dict[str, SiteEdition] = Field(default_factory=dict)
+
+    _languages = field_validator("translations")(validate_editions)
 
 
 class Save(Strict):

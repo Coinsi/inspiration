@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +23,7 @@ export function LocalBookReader({
   place: MutableRefObject<ReadingPlace | null>;
   signal: AbortSignal;
 }) {
+  const { t: uiText } = useI18n();
   const restored = useRef(place.current);
   const restoredIndex = restored.current
     ? restored.current.ordinal - 1
@@ -111,7 +114,7 @@ export function LocalBookReader({
       .catch(() => {
         if (live) {
           setPages([]);
-          setError("此页无法在本机读取，可以继续翻页。");
+          setError(uiText("writing:thisPageCannotBeReadLocallyPleaseContinueTo"));
         }
       });
     return () => {
@@ -149,7 +152,7 @@ export function LocalBookReader({
     else go(index + step, step > 0 ? 0 : -1);
   };
   return (
-    <section className="flex min-h-0 flex-col gap-3" aria-label="书稿正文">
+    <section className="flex min-h-0 flex-col gap-3" aria-label={uiText("writing:scriptText")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <form
           className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -158,20 +161,16 @@ export function LocalBookReader({
             go(Number(range) - 1);
           }}
         >
-          <label className="flex items-center gap-1">
-            目录项
-            <Input
-              aria-label="跳至目录项"
+          <label className="flex items-center gap-1">{uiText("writing:directoryEntries")}<Input
+              aria-label={uiText("writing:jumpToTableOfContents")}
               className="h-8 w-16 text-center"
               inputMode="numeric"
               value={range}
               onChange={(e) => setRange(e.target.value)}
             />
           </label>
-          <span>/ {length.toLocaleString()}</span>
-          <Button type="submit" variant="ghost" size="sm">
-            跳转
-          </Button>
+          <span>/ {length.toLocaleString(formatLocale())}</span>
+          <Button type="submit" variant="ghost" size="sm">{uiText("writing:jump")}</Button>
         </form>
         <div className="flex gap-1">
           <Button
@@ -179,17 +178,13 @@ export function LocalBookReader({
             size="sm"
             disabled={index === 0 && part <= 0}
             onClick={() => navigate(-1)}
-          >
-            上一页
-          </Button>
+          >{uiText("common:previous")}</Button>
           <Button
             variant="outline"
             size="sm"
             disabled={index + 1 >= length && part + 1 >= pages.length}
             onClick={() => navigate(1)}
-          >
-            下一页
-          </Button>
+          >{uiText("common:next")}</Button>
         </div>
       </div>
       <div
@@ -202,7 +197,7 @@ export function LocalBookReader({
         {content ? (
           <article className="mx-auto max-w-prose py-2">
             <h2 className="mb-3 text-lg font-semibold">
-              {content.title || "正文"}
+              {content.title || uiText("writing:mainText")}
             </h2>
             <p className="story-prose whitespace-pre-wrap break-words">
               {content.content.slice(0, limit)}
@@ -219,15 +214,13 @@ export function LocalBookReader({
                     )
                       setMaxBytes((current) => current + 128 * 1024);
                   }}
-                >
-                  继续阅读本章
-                </Button>
+                >{uiText("writing:continueReadingThisChapter")}</Button>
               </div>
             )}
           </article>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {error || "此目录项暂无文字"}
+            {error || uiText("writing:thisDirectoryItemHasNoTextAvailable")}
           </p>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import {
   StoryAssetMatch,
   assetMatch,
@@ -54,6 +55,7 @@ const CATEGORY_ICONS: Record<string, typeof BookMarked> = {
   power_system: Zap, faction: Flag, glossary: BookOpen, timeline: History,
 };
 export default function StoryBible() {
+  useI18n();
   const { projectId } = useParams();
   return <StoryBibleWorkspace key={projectId} />;
 }
@@ -165,7 +167,7 @@ function StoryBibleWorkspace() {
     },
     onSuccess: () => {
       setMatching(null);
-      toast.push("已关联到资产库", "success");
+      toast.push(uiText("writing:associateWithAssetLibrary"), "success");
       void qc.invalidateQueries({ queryKey: ["assets", projectId] });
     },
     onError: (e, { id }) => {
@@ -197,8 +199,8 @@ function StoryBibleWorkspace() {
     (s) =>
       (!category || s.category === category) &&
       `${s.name} ${s.content}`
-        .toLocaleLowerCase()
-        .includes(q.trim().toLocaleLowerCase()) &&
+        .toLocaleLowerCase(formatLocale())
+        .includes(q.trim().toLocaleLowerCase(formatLocale())) &&
       !filterInvalid &&
       (!range ||
         s.source_chapters.some(
@@ -222,9 +224,7 @@ function StoryBibleWorkspace() {
           <h1>{tr("bible.title")}</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link className="story-text-link" to={`${base}/narrative`}>
-            回到章节
-          </Link>
+          <Link className="story-text-link" to={`${base}/narrative`}>{uiText("writing:returnToChapter")}</Link>
           {canEdit && (
             <>
               <Button
@@ -232,9 +232,7 @@ function StoryBibleWorkspace() {
                 aria-expanded={extractOpen}
                 onClick={() => setExtractOpen(!extractOpen)}
               >
-                <Sparkles size={15} />
-                从小说提取
-              </Button>
+                <Sparkles size={15} />{uiText("writing:extractingFromTheNovel")}</Button>
               <Button onClick={() => setEditor("new")}>
                 <Plus size={16} />
                 {tr("bible.add")}
@@ -246,8 +244,8 @@ function StoryBibleWorkspace() {
       <div className={`story-bible-tools${filtersOpen ? " filters-open" : ""}`}>
         <SearchField
           className="min-w-[180px] flex-1"
-          label="搜索设定"
-          placeholder="搜索设定名称或内容"
+          label={uiText("writing:searchSettings")}
+          placeholder={uiText("writing:searchForSettingNamesOrContent")}
           value={q}
           onValueChange={(value) => setQ(value)}
         />
@@ -258,11 +256,11 @@ function StoryBibleWorkspace() {
           onClick={() => setFiltersOpen((open) => !open)}
         >
           <SlidersHorizontal size={16} />
-          {novelId || chFilter ? "已筛选" : "筛选"}
+          {novelId || chFilter ? uiText("writing:active") : uiText("shots.filter")}
         </button>
         <div className="story-source-filters" id="story-source-filters">
         <StudioSelect
-          aria-label="设定来源小说"
+          aria-label={uiText("writing:sourceNovelForTheseSettings")}
           value={novelId ?? ""}
           disabled={startExtract.isPending || cancelExtract.isPending}
           onValueChange={(selectedValue) => {
@@ -270,7 +268,7 @@ function StoryBibleWorkspace() {
             clearFilters();
           }}
         >
-          <option value="">全部小说与项目设定</option>
+          <option value="">{uiText("writing:allNovelsAndProjectSettings")}</option>
           {novels.data?.map((n) => (
             <option key={n.id} value={n.id}>
               {n.title}
@@ -278,61 +276,49 @@ function StoryBibleWorkspace() {
           ))}
         </StudioSelect>
         <input
-          aria-label="按来源章节筛选"
+          aria-label={uiText("writing:filterBySourceChapter")}
           aria-invalid={filterInvalid}
-          placeholder="来源章节，如 5 或 5-8"
+          placeholder={uiText("writing:sourceChaptersSuchAs5Or58")}
           value={chFilter}
           onChange={(e) => setChFilter(e.target.value)}
         />
         </div>
         {(q || chFilter || category) && (
-          <Button size="sm" variant="ghost" onClick={clearFilters}>
-            清除筛选
-          </Button>
+          <Button size="sm" variant="ghost" onClick={clearFilters}>{uiText("shots.clearFilter")}</Button>
         )}
       </div>
       {novels.error && (
         <ReadError error={novels.error} retry={() => void novels.refetch()} />
       )}
       {filterInvalid && (
-        <p role="alert" className="story-validation">
-          请输入正整数章节号，或从小到大的范围，例如 5-8。
-        </p>
+        <p role="alert" className="story-validation">{uiText("writing:pleaseEnterAPositiveIntegerChapterNumberOrARange")}</p>
       )}
       {canEdit && extractOpen && (
-        <section aria-label="小说设定提取" className="story-extract-panel">
+        <section aria-label={uiText("writing:extractSettingsFromANovel")} className="story-extract-panel">
           <div>
-            <h2>从章节整理设定</h2>
-            <p>
-              先选择一本小说，再设置提取范围；留空表示全书。结果会更新该小说已有的同名设定。
-            </p>
+            <h2>{uiText("writing:settingsOrganizedByChapter")}</h2>
+            <p>{uiText("writing:firstSelectANovelThenSetTheExtractionRange")}</p>
           </div>
           <div className="story-extract-controls">
-            <label>
-              起始章
-              <Input unstyled
+            <label>{uiText("writing:startingChapter")}<Input unstyled
                 type="number"
                 min={1}
                 value={fromCh}
                 disabled={running || startExtract.isPending}
                 onChange={(e) => setFromCh(e.target.value)}
-                placeholder="首章"
+                placeholder={uiText("writing:chapter1")}
               />
             </label>
-            <label>
-              结束章
-              <Input unstyled
+            <label>{uiText("writing:endingChapter")}<Input unstyled
                 type="number"
                 min={1}
                 value={toCh}
                 disabled={running || startExtract.isPending}
                 onChange={(e) => setToCh(e.target.value)}
-                placeholder="末章"
+                placeholder={uiText("writing:epilogue")}
               />
             </label>
-            <label>
-              并行章节
-              <StudioSelect
+            <label>{uiText("writing:parallelChapters")}<StudioSelect
                 value={concurrency}
                 disabled={running || startExtract.isPending}
                 onValueChange={(selectedValue) =>
@@ -360,15 +346,11 @@ function StoryBibleWorkspace() {
               >
                 {startExtract.isPending && (
                   <Loader2 size={14} className="animate-spin" />
-                )}
-                开始提取
-              </Button>
+                )}{uiText("writing:startingExtraction")}</Button>
             </GenerationModelSelect>
           </div>
           {invalidRange && (
-            <p role="alert" className="story-validation">
-              章节范围需为正整数，结束章不能早于起始章。
-            </p>
+            <p role="alert" className="story-validation">{uiText("writing:theChapterRangeMustBeAPositiveIntegerTheEnding")}</p>
           )}
         </section>
       )}
@@ -386,18 +368,14 @@ function StoryBibleWorkspace() {
                 variant="outline"
                 disabled={retryExtract.isPending}
                 onClick={() => retryExtract.mutate()}
-              >
-                仅重试未完成章节
-              </Button>
+              >{uiText("writing:pleaseRetryTheUnfinishedChapters")}</Button>
             )}
           {!!Object.keys(job.chapter_progress?.failed || {}).length && (
             <details>
-              <summary>查看失败章节</summary>
+              <summary>{uiText("writing:viewFailedChapters")}</summary>
               {Object.entries(job.chapter_progress!.failed!).map(
                 ([n, reason]) => (
-                  <p key={n}>
-                    第 {n} 章 · {reason}
-                  </p>
+                  <p key={n}>{uiText("writing:chapterNReason", { n, reason })}</p>
                 ),
               )}
             </details>
@@ -406,19 +384,17 @@ function StoryBibleWorkspace() {
           <span>
             {running
               ? job.chapter_progress?.stop_requested
-                ? "正在保存本批结果后停止"
-                : "正在提取"
+                ? uiText("writing:savingThisBatchOfResultsWillNowStop")
+                : uiText("writing:extracting")
               : job.status === "done" || job.status === "succeeded"
-                ? "提取完成"
+                ? uiText("writing:extractionComplete")
                 : job.status === "partial"
-                  ? "部分章节已完成"
+                  ? uiText("writing:someChaptersHaveBeenCompleted")
                   : job.status === "failed"
-                    ? "提取失败"
+                    ? uiText("writing:translationFailed")
                     : job.status === "cancelled"
-                      ? "已取消提取"
-                      : job.status}{" "}
-            · {job.done_chapters} / {job.total_chapters} 章
-          </span>
+                      ? uiText("writing:extractionCanceled")
+                      : job.status}{uiText("writing:doneChaptersTotalChaptersChapters", { done_chapters: job.done_chapters, total_chapters: job.total_chapters })}</span>
           {job.error && <span className="text-danger">{job.error}</span>}
           {running && canEdit && (
             <Button
@@ -428,15 +404,13 @@ function StoryBibleWorkspace() {
                 cancelExtract.isPending || job.chapter_progress?.stop_requested
               }
               onClick={() => cancelExtract.mutate()}
-            >
-              停止提取
-            </Button>
+            >{uiText("writing:stopExtracting")}</Button>
           )}
         </div>
       )}
       <div className="story-bible-layout">
-        <nav className="story-categories" aria-label="设定分类">
-          <p className="story-category-label">设定分类</p>
+        <nav className="story-categories" aria-label={uiText("writing:settingCategory")}>
+          <p className="story-category-label">{uiText("writing:settingCategory")}</p>
           {["", ...categories].map((c) => {
             const Icon = CATEGORY_ICONS[c] ?? (c ? BookMarked : Layers3);
             return (
@@ -457,17 +431,15 @@ function StoryBibleWorkspace() {
             </button>
           ); })}
         </nav>
-        <section className="story-setting-list" aria-label="设定列表">
+        <section className="story-setting-list" aria-label={uiText("writing:listOfSettings")}>
           <div className="story-results-heading">
-            <h2>{category ? catLabel(category) : "故事中的一切"}</h2>
+            <h2>{category ? catLabel(category) : uiText("writing:everythingInTheStory")}</h2>
             <span>
-              {settings && !catalog.isError ? `${shown.length} 条设定` : ""}
+              {settings && !catalog.isError ? uiText("writing:lengthSettingsAvailable", { length: shown.length }) : ""}
             </span>
           </div>
           {catalog.isPending ? (
-            <p role="status" className="story-state">
-              正在读取设定…
-            </p>
+            <p role="status" className="story-state">{uiText("writing:readingSettings")}</p>
           ) : catalog.error ? (
             <ReadError
               error={catalog.error}
@@ -478,27 +450,23 @@ function StoryBibleWorkspace() {
               <BookMarked size={34} strokeWidth={1} />
               <h3>
                 {q || category || chFilter
-                  ? "没有匹配的设定"
-                  : "为故事建立第一条设定"}
+                  ? uiText("writing:noMatchingSettingsFound")
+                  : uiText("writing:establishTheFirstSettingForTheStory")}
               </h3>
               <p>
                 {q || category || chFilter
-                  ? "调整分类或搜索条件，查看其他内容。"
-                  : "可以手动写下世界观、角色与地点，也可以从小说章节提取。"}
+                  ? uiText("writing:adjustTheCategoryOrSearchCriteriaToViewOther")
+                  : uiText("writing:youCanManuallyWriteDownTheWorldCharactersAnd")}
               </p>
               {q || category || chFilter ? (
-                <Button size="sm" variant="outline" onClick={clearFilters}>
-                  清除筛选
-                </Button>
+                <Button size="sm" variant="outline" onClick={clearFilters}>{uiText("shots.clearFilter")}</Button>
               ) : (
                 canEdit && (
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => setEditor("new")}
-                  >
-                    新建设定
-                  </Button>
+                  >{uiText("writing:newConstructionAndStabilization")}</Button>
                 )
               )}
             </div>
@@ -511,8 +479,8 @@ function StoryBibleWorkspace() {
                     <span>
                       {s.novel_id
                         ? (novels.data?.find((n) => n.id === s.novel_id)
-                            ?.title ?? "小说设定")
-                        : "项目设定"}
+                            ?.title ?? uiText("writing:novelSettings"))
+                        : uiText("writing:projectSettings")}
                     </span>
                   </div>
                   <h3>{s.name}</h3>
@@ -537,7 +505,7 @@ function StoryBibleWorkspace() {
                         )
                       }
                     >
-                      {expanded.includes(s.id) ? "收起正文" : "阅读全文"}
+                      {expanded.includes(s.id) ? uiText("writing:collapseBodyText") : uiText("writing:readTheFullText")}
                     </button>
                   )}
                   {expanded.includes(s.id) &&
@@ -550,9 +518,7 @@ function StoryBibleWorkspace() {
                           <blockquote
                             key={n}
                             className="my-2 border-l-2 pl-3 text-sm"
-                          >
-                            第 {n} 章原文 · {note.quote}
-                          </blockquote>
+                          >{uiText("writing:chapterNQuote", { n, quote: note.quote })}</blockquote>
                         )
                       );
                     })}
@@ -564,14 +530,13 @@ function StoryBibleWorkspace() {
                   )}
                   <footer>
                     <span>
-                      {new Date(s.updated_at).toLocaleDateString()} 更新
-                    </span>
+                      {new Date(s.updated_at).toLocaleDateString(formatLocale())}{uiText("writing:update")}</span>
                     <div>
                       {canAsset && TO_ASSET_CATEGORIES.has(s.category) && (
                         <button
                           disabled={toAsset.isPending}
-                          title="关联已有资产"
-                          aria-label={`为${s.name}选择已有资产`}
+                          title={uiText("writing:associateExistingAssets")}
+                          aria-label={uiText("writing:chooseExistingAssetsForName", { name: s.name })}
                           onClick={() =>
                             setMatching({
                               id: s.id,
@@ -591,7 +556,7 @@ function StoryBibleWorkspace() {
                         <button
                           disabled={toAsset.isPending}
                           title={tr("bible.toAsset")}
-                          aria-label={`转为资产：${s.name}`}
+                          aria-label={uiText("writing:turningIntoAssetName", { name: s.name })}
                           onClick={() => toAsset.mutate({ id: s.id })}
                         >
                           <ImagePlus size={15} />
@@ -600,22 +565,19 @@ function StoryBibleWorkspace() {
                       {canEdit && (
                         <>
                           <button
-                            aria-label={`编辑设定：${s.name}`}
+                            aria-label={uiText("writing:editSettingsName", { name: s.name })}
                             onClick={() => setEditor(s)}
                           >
                             <Pencil size={15} />
                           </button>
                           <button
                             disabled={del.isPending}
-                            aria-label={`删除设定：${s.name}`}
+                            aria-label={uiText("writing:deleteSettingsName", { name: s.name })}
                             onClick={async () => {
                               if (
                                 await confirm({
                                   title: tr("common.delete"),
-                                  message: tr("bible.deleteConfirm").replace(
-                                    "{name}",
-                                    s.name,
-                                  ),
+                                  message: tr("bible.deleteConfirm", { name: s.name }),
                                   confirmText: tr("common.delete"),
                                   danger: true,
                                 })
@@ -656,7 +618,7 @@ function StoryBibleWorkspace() {
           onSaved={() => {
             invalidate();
             clearFilters();
-            toast.push("设定已保存", "success");
+            toast.push(uiText("writing:settingsSaved"), "success");
           }}
         />
       )}
@@ -665,12 +627,11 @@ function StoryBibleWorkspace() {
 }
 
 function ReadError({ error, retry }: { error: Error; retry: () => void }) {
+  const { t: uiText } = useI18n();
   return (
     <div className="story-state" role="alert">
       <p>{error.message}</p>
-      <Button size="sm" variant="outline" onClick={retry}>
-        重新读取
-      </Button>
+      <Button size="sm" variant="outline" onClick={retry}>{uiText("writing:refresh")}</Button>
     </div>
   );
 }
@@ -691,6 +652,7 @@ function SettingEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(setting?.name ?? ""),
     [content, setContent] = useState(setting?.content ?? ""),
     [category, setCategory] = useState(setting?.category ?? "world");
@@ -717,10 +679,10 @@ function SettingEditor({
     if (
       !dirty ||
       (await confirm({
-        title: "放弃未保存的设定？",
-        message: "当前修改尚未保存。返回编辑可以继续保留这些文字。",
-        confirmText: "放弃修改",
-        cancelText: "返回编辑",
+        title: uiText("writing:abandonUnsavedSettings"),
+        message: uiText("writing:theChangesAreNotYetSavedYouCanReturn"),
+        confirmText: uiText("writing:discard"),
+        cancelText: uiText("writing:returnToEdit"),
       }))
     )
       onClose();
@@ -754,7 +716,7 @@ function SettingEditor({
   return (
     <Modal
       open
-      title={setting ? "编辑设定" : "新建设定"}
+      title={setting ? uiText("writing:editingSettings") : uiText("writing:newConstructionAndStabilization")}
       onClose={() => void close()}
       width={800}
     >
@@ -767,14 +729,12 @@ function SettingEditor({
       >
         <p className="text-xs text-muted-foreground">
           {setting
-            ? "整理细节，让后续剧本创作有据可依。"
+            ? uiText("writing:organizingDetailsToProvideABasisForSubsequentScriptwriting")
             : novelId
-              ? "保存到当前选择的小说。"
-              : "保存为项目设定，不绑定某本小说。"}
+              ? uiText("writing:saveTheCurrentlySelectedNovel")
+              : uiText("writing:savedAsProjectSettingsNotLinkedToAnySpecific")}
         </p>
-        <label>
-          设定名称
-          <Input
+        <label>{uiText("writing:settingName")}<Input
             autoFocus
             required
             maxLength={255}
@@ -783,10 +743,8 @@ function SettingEditor({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <label>
-          分类
-          <StudioSelect
-            aria-label="分类"
+        <label>{uiText("writing:category")}<StudioSelect
+            aria-label={uiText("writing:category")}
             value={category}
             disabled={busy}
             onValueChange={(selectedValue) => setCategory(selectedValue)}
@@ -798,25 +756,21 @@ function SettingEditor({
             ))}
           </StudioSelect>
         </label>
-        <label>
-          设定正文
-          <textarea
-            aria-label="设定正文"
+        <label>{uiText("writing:setMainText")}<textarea
+            aria-label={uiText("writing:setMainText")}
             rows={12}
             value={content}
             disabled={busy}
-            placeholder="描述背景、性格、关系或创作中需要遵守的细节…"
+            placeholder={uiText("writing:describeTheBackgroundPersonalityRelationshipsOrDetailsThatNeed")}
             onChange={(e) => setContent(e.target.value)}
           />
         </label>
         <div className="story-form-status">
-          <span>{content.replace(/\s/g, "").length.toLocaleString()} 字</span>
-          <span>{dirty ? "未保存修改" : ""}</span>
+          <span>{content.replace(/\s/g, "").length.toLocaleString(formatLocale())}{uiText("writing:characters2")}</span>
+          <span>{dirty ? uiText("writing:noChangesSaved") : ""}</span>
         </div>
         {error && (
-          <p role="alert" className="story-validation">
-            {error}。输入已保留，可以重试。
-          </p>
+          <p role="alert" className="story-validation">{uiText("writing:errorYourInputHasBeenKeptTryAgain", { error })}</p>
         )}
         <div className="flex justify-end gap-2">
           <Button
@@ -824,11 +778,9 @@ function SettingEditor({
             variant="ghost"
             disabled={busy}
             onClick={() => void close()}
-          >
-            取消
-          </Button>
+          >{uiText("common.cancel")}</Button>
           <Button type="submit" disabled={busy || !name.trim()}>
-            {busy ? "保存中…" : "保存设定"}
+            {busy ? uiText("common:saving") : uiText("writing:saveSettings")}
           </Button>
         </div>
       </form>

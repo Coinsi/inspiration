@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.core.crypto import decrypt
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import display, label_ref, msg, render_labels
 from app.models.generation import CreativeModel, ModelChannel, ProviderConfig
 from app.modules.generation import channels, model_catalog
 from app.modules.generation.minimax_models import H3_PROTOCOL, H3_RATIOS, H3_VIDEO_MODELS
@@ -18,12 +19,12 @@ from app.modules.generation.model_scope import lock_model_scope
 
 PRESETS = {
     "ark": {
-        "name": "火山方舟",
-        "description": "Seedream 图片与 Seedance 视频，一份密钥统一连接。",
+        "name": label_ref('generation.ark'),
+        "description": label_ref('generation.seedreamImagesAreConnectedToSeedanceVideosThroughA'),
         "endpoint": "https://ark.cn-beijing.volces.com/api/v3",
         "key_url": "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
         "note": (
-            "使用火山方舟 API Key，并在方舟开通所选模型。即梦网站账号和火山 AK/SK 不能替代此密钥。"
+            label_ref('generation.useTheVolcanoArkApiKeyAndActivateThe')
         ),
         "models": {
             "seedream-4.5": {
@@ -50,11 +51,11 @@ PRESETS = {
         },
     },
     "minimax": {
-        "name": "MiniMax 海螺",
-        "description": "文字或一张参考图，生成海螺视频。",
+        "name": label_ref('generation.minimaxConch'),
+        "description": label_ref('generation.hailuoVideo'),
         "endpoint": "https://api.minimax.cn/v1",
         "key_url": "https://platform.minimax.cn/user-center/basic-information/interface-key",
-        "note": "使用 MiniMax 开放平台 API Key，并确认账户已开通所选视频模型。",
+        "note": label_ref('generation.useTheMinimaxOpenPlatformApiKeyAndEnsure'),
         "models": {
             "hailuo-2.3": {
                 "name": "Hailuo 2.3",
@@ -126,10 +127,10 @@ PRESETS["ark"]["models"].update(
 # Lifecycle data checked with GetFoundationModelVersion on 2026-09-28.
 # Activation state alone does not mean a concrete model version is still serving.
 PRESETS["ark"]["models"]["seedream-4.5"].update(
-    recommended=False, lifecycle_note="已进入退役阶段，建议选择较新图片模型"
+    recommended=False, lifecycle_note=label_ref('generation.itHasEnteredTheRetirementPhaseItIsRecommended')
 )
 PRESETS["ark"]["models"]["seedance-1.5-pro"].update(
-    recommended=False, lifecycle_note="已到官方下线日期（2026-09-21），请选择 Seedance 2.0"
+    recommended=False, lifecycle_note=label_ref('generation.theOfficialWebsiteHasBeenTakenOfflineByThe')
 )
 PRESETS["ark"]["models"]["seedream-4.0"]["recommended"] = False
 PRESETS["ark"]["models"] = dict(
@@ -154,7 +155,7 @@ class ConnectIn(BaseModel):
 
 def catalog():
     return [
-        {"id": key, **p, "models": [{"id": k, **v} for k, v in p["models"].items()]}
+        render_labels({"id": key, **p, "models": [{"id": k, **v} for k, v in p["models"].items()]})
         for key, p in PRESETS.items()
     ]
 
@@ -180,7 +181,7 @@ def suggestions():
     choices["bailian-media"] = []
     for model, first_frame in video_specs.WAN_VIDEO_INPUTS.items():
         facts = video_specs.documented("bailian-media", model)
-        label = "首帧图生视频" if first_frame else "文生视频"
+        label = display('generation.firstFrameVideoGeneration') if first_frame else display('generation.textToVideo')
         choices["bailian-media"].append(dict(
             id=model, model=model, name=f"{model} · {label}", modality="video",
             protocol="bailian_video", parameters=facts["parameters"],
@@ -227,7 +228,7 @@ def suggestions():
             "protocol": "muse_video",
             "max_video_seconds": 12,
             "parameters": {"duration": [4, 8, 12], "size": ["1280x720", "720x1280"]},
-            "lifecycle_note": "预填的时长和尺寸是兼容渠道示例，可按实际接口修改。",
+            "lifecycle_note": display('generation.thePreFilledDurationAndSizeAreForCompatibility'),
         }
     ]
     return choices
@@ -240,10 +241,10 @@ def connect(db, ctx, data):
         or len(set(data.models)) != len(data.models)
         or any(k not in preset["models"] for k in data.models)
     ):
-        raise CapabilityUnsupported("请选择服务列表中支持的模型")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectAModelSupportedInTheServiceList'))
     token = data.token.get_secret_value().strip()
     if not token:
-        raise CapabilityUnsupported("请填写服务密钥")
+        raise CapabilityUnsupported(msg('generation.pleaseFillInTheServiceKey'))
     channel_data = channels.ChannelIn(
         name=data.name or preset["name"],
         token=token,
@@ -258,7 +259,7 @@ def connect(db, ctx, data):
         or ch.endpoint != channel_data.endpoint
         or decrypt(ch.credentials_encrypted) != token
     ):
-        raise Conflict("此保存请求已使用，请关闭窗口后重新连接服务")
+        raise Conflict(msg('generation.thisSaveRequestHasBeenUsedPleaseCloseTheWindow'))
     if not ch:
         # Reopening the wizard with the same service key adds models, not duplicate channels.
         ch = next(
@@ -277,7 +278,7 @@ def connect(db, ctx, data):
         )
     ch = ch or channels.save_channel(db, ctx, channel_data)
     if not ch.enabled:
-        raise Conflict("此服务已停用，请先在供应商渠道中启用")
+        raise Conflict(msg('generation.thisServiceHasBeenDiscontinuedPleaseEnableItThrough'))
     result = []
     for key in data.models:
         spec = preset["models"][key]
@@ -295,7 +296,7 @@ def connect(db, ctx, data):
             None,
         )
         if profile and not profile.enabled:
-            raise Conflict(f"{spec['name']} 已停用，请先在渠道中启用")
+            raise Conflict(msg('generation.valueHasBeenDisabledPleaseEnableItInThe', value=spec['name']))
         if not profile:
             profile = channels.save_model(
                 db,
@@ -317,7 +318,7 @@ def connect(db, ctx, data):
         )
         if bound:
             if not bound.enabled:
-                raise Conflict(f"{bound.name} 已停用，请先在创作模型中启用")
+                raise Conflict(msg('generation.nameHasBeenDisabledPleaseEnableItInTheCreation', name=bound.name))
             result.append(model_catalog.public(db, bound))
             continue
         ident = uuid.uuid5(
@@ -326,9 +327,9 @@ def connect(db, ctx, data):
         existing = db.get(CreativeModel, ident)
         if existing:
             if not existing.enabled:
-                raise Conflict(f"{existing.name} 已停用，请先在创作模型中启用")
+                raise Conflict(msg('generation.nameHasBeenDisabledPleaseEnableItInTheCreation', name=existing.name))
             if len(existing.definition.get("routes", [])) >= 30:
-                raise CapabilityUnsupported("此模型已有 30 条线路，请先整理现有线路")
+                raise CapabilityUnsupported(msg('generation.thisModelAlreadyHas30LinesPleaseOrganizeTheExisting'))
             definition = {
                 **existing.definition,
                 "routes": [
@@ -362,5 +363,5 @@ def connect(db, ctx, data):
     return {
         "channel_id": ch.id,
         "models": result,
-        "message": "配置已保存，模型已加入创作列表；尚未进行实际生成验证。",
+        "message": display('generation.configurationSavedModelAddedToTheCreationListNo'),
     }

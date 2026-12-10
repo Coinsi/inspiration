@@ -3,6 +3,8 @@
 Reference media use short-lived public URLs, minted only at submission time.
 """
 
+from app.core.localization import display, msg
+
 from app.adapters.contracts import Capabilities, JobHandle, generation_registry, reference_error
 from app.adapters.generation.openai_video import OpenAIVideoProvider
 from app.core.errors import CapabilityUnsupported, ProviderError
@@ -21,11 +23,10 @@ class VideoV1Provider(OpenAIVideoProvider):
         videos = min(int(self.config.get("max_reference_videos", 0)), 10)
         reason = None
         if not refs and not videos:
-            reason = "此模型尚未启用参考图或视频，请确认渠道能力并配置参考素材上限。"
+            reason = display('generation.thisModelHasNotYetEnabledReferenceImagesOr')
         elif not public_base():
             reason = (
-                "此供应商仅接受公网 HTTPS 参考素材链接，不支持直接上传文件。"
-                "平台需配置参考素材公网入口或通过已部署的 HTTPS 站点提交；素材可以继续保存在本地。"
+                display('generation.thisSupplierOnlyAcceptsPublicHttpsReferenceMaterialLinks')
             )
             refs = 0
             videos = 0
@@ -44,23 +45,23 @@ class VideoV1Provider(OpenAIVideoProvider):
 
     def validate_request(self, req):
         if req.request_type != "video" or req.count != 1:
-            raise CapabilityUnsupported("Video v1 每次生成一个视频，请将数量设为 1")
+            raise CapabilityUnsupported(msg('adapters.videoV1GeneratesOneVideoPerRequestSet'))
         if req.mask:
-            raise CapabilityUnsupported("Video v1 不支持蒙版输入")
+            raise CapabilityUnsupported(msg('adapters.theVideoV1DoesNotSupportMaskInput'))
         if req.references:
             caps = self.capabilities()
             if problem := reference_error(req.references, caps):
                 raise CapabilityUnsupported(problem)
             if any(r.role not in ("ref", "reference") for r in req.references):
-                raise CapabilityUnsupported("此接入使用普通参考图，不支持首帧或尾帧角色")
+                raise CapabilityUnsupported(msg('adapters.thisAccessUsesAGeneralReferenceImageAndDoes'))
         values = req.provider_params
         if set(values) - {"duration", "resolution", "aspect_ratio"}:
-            raise CapabilityUnsupported("Video v1 支持时长、分辨率和画面比例参数")
+            raise CapabilityUnsupported(msg('adapters.videoV1SupportsParametersForDurationResolutionAndAspect'))
         if "duration" not in values:
-            raise CapabilityUnsupported("请明确选择视频时长，避免使用上游默认时长产生额外费用")
+            raise CapabilityUnsupported(msg('adapters.pleaseSpecifyTheVideoDurationAvoidUsingTheDefault'))
         for key, value in values.items():
             if value not in self.config.get("param_schema", {}).get(key, {}).get("enum", []):
-                raise CapabilityUnsupported(f"当前模型未声明支持该参数值：{key}")
+                raise CapabilityUnsupported(msg('adapters.theCurrentModelDoesNotDeclareSupportForThisParameter', value=key))
 
     def estimate_cost(self, req):
         self.validate_request(req)
@@ -91,12 +92,12 @@ class VideoV1Provider(OpenAIVideoProvider):
                 )
                 for r in req.references
             ):
-                raise CapabilityUnsupported("参考图必须为已读取的 PNG、JPEG 或 WebP 图片")
+                raise CapabilityUnsupported(msg('adapters.theReferenceImageMustBeAReadOnlyPng'))
             if any(
                 r.kind == "video" and r.mime not in {"video/mp4", "video/webm", "video/quicktime"}
                 for r in req.references
             ):
-                raise CapabilityUnsupported("参考视频必须为已校验的 MP4、WebM 或 MOV")
+                raise CapabilityUnsupported(msg('adapters.theReferenceVideoMustBeAVerifiedMp4Webm'))
             fields["operation"] = (
                 "video_to_video"
                 if any(r.kind == "video" for r in req.references)
@@ -108,5 +109,5 @@ class VideoV1Provider(OpenAIVideoProvider):
             ]
         result = self._request("POST", "/videos", json=fields)
         if not isinstance(result.get("id"), str) or not result["id"]:
-            raise ProviderError("视频服务未返回任务编号；请检查上游记录后再决定是否重试")
+            raise ProviderError(msg('adapters.theTaskNumberWasNotReturnedByTheVideo'))
         return JobHandle(external_job_id=result["id"])

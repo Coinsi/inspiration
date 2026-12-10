@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, RotateCcw, Maximize, Minimize, ChevronLeft, ChevronRight } from "lucide-react";
@@ -27,6 +29,7 @@ function PlaybackMedia({
   audioContext,
   status,
 }: MediaProps) {
+  const { t: uiText } = useI18n();
   const ref = useRef<HTMLMediaElement | null>(null),
     imageRef = useRef<HTMLImageElement | null>(null),
     gainRef = useRef<GainNode | null>(null),
@@ -54,7 +57,7 @@ function PlaybackMedia({
     if (latest.current.playing && latest.current.time / 1000 < end)
       void el.play().catch((error: DOMException) => {
         if (latest.current.playing && error.name !== "AbortError")
-          status(mediaKey, false, "浏览器未能播放素材，请重新打开预览");
+          status(mediaKey, false, uiText("editing:theBrowserCannotPlayTheMaterialPleaseReopenThe"));
       });
     else el.pause();
   };
@@ -67,7 +70,7 @@ function PlaybackMedia({
   }, [mediaKey, generationId, status]);
   useEffect(() => {
     if (q.error || !generationId || (q.data && !q.data.output_blob_hash))
-      status(mediaKey, false, "部分素材读取失败，请检查来源后重新打开预览");
+      status(mediaKey, false, uiText("editing:someMaterialsFailedToBeReadPleaseCheckThe"));
   }, [q.error, q.data, generationId, mediaKey, status]);
   useEffect(() => {
     const el = ref.current;
@@ -81,7 +84,7 @@ function PlaybackMedia({
       sourceRef.current.connect(gainRef.current!);
       gainRef.current!.connect(audioContext.destination);
     } catch {
-      status(mediaKey, false, "声音输出初始化失败，请重新打开预览");
+      status(mediaKey, false, uiText("editing:soundOutputInitializationFailedPleaseReopenThePreview"));
     }
     const source = sourceRef.current,
       node = gainRef.current;
@@ -106,13 +109,13 @@ function PlaybackMedia({
   }, [q.data?.output_blob_hash, mediaKey, generationId, status]);
 
   if (!q.data?.output_blob_hash)
-    return <span className="timeline-composition-missing">正在读取素材…</span>;
+    return <span className="timeline-composition-missing">{uiText("editing:readingMaterials")}</span>;
   const hash = q.data.output_blob_hash;
   const rendition = q.data.output_type === "video" ? "playback" :
     q.data.output_type === "image" && originalImage !== hash ? "display" : undefined;
   const src = blobUrl(projectId, hash, rendition),
     failed = () =>
-      status(mediaKey, false, "素材无法解码，请检查来源后重新打开预览");
+      status(mediaKey, false, uiText("editing:theMaterialCannotBeDecodedPleaseCheckTheSource"));
   if (q.data.output_type === "image")
     return (
       <img
@@ -185,6 +188,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
   subtitleMode = "burn",
   disabled = false,
 }, ref) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const shell = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -304,7 +308,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
       if (!force && now >= total - 1) onTime(0);
       setPlaying(true);
     } catch {
-      setError("声音输出不可用，请检查浏览器播放权限");
+      setError(uiText("editing:soundOutputIsUnavailablePleaseCheckTheBrowserPlaybackPermissions"));
     }
   }
   const seek = (value: number) => {
@@ -436,21 +440,21 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
 
       >
         <button
-          aria-label={playing ? "暂停时间线" : "播放时间线"}
+          aria-label={playing ? uiText("editing:pauseTheTimeline") : uiText("editing:playbackTimeline")}
           disabled={!total || !!error || disabled}
           onClick={() => void play()}
         >
           {playing ? <Pause size={16} /> : <Play size={16} />}
         </button>
-        <button aria-label="回到开头" onClick={() => seek(0)}>
+        <button aria-label={uiText("editing:backToTheBeginning")} onClick={() => seek(0)}>
           <RotateCcw size={14} />
         </button>
-        <button aria-label="上一帧" onClick={() => seek(Math.round(now - frameMs))}><ChevronLeft size={15}/></button>
-        <button aria-label="下一帧" onClick={() => seek(Math.round(now + frameMs))}><ChevronRight size={15}/></button>
+        <button aria-label={uiText("editing:previousFrame")} onClick={() => seek(Math.round(now - frameMs))}><ChevronLeft size={15}/></button>
+        <button aria-label={uiText("editing:nextFrame")} onClick={() => seek(Math.round(now + frameMs))}><ChevronRight size={15}/></button>
         <label className="timeline-composition-scrub">
           <span>{timecode(now)}</span>
           <input
-            aria-label="合成预览位置"
+            aria-label={uiText("editing:compositionTime")}
             aria-valuetext={`${timecode(now)} / ${timecode(total)}`}
             type="range"
             min={0}
@@ -462,13 +466,13 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
           <span>{timecode(total)}</span>
         </label>
         <button
-          aria-label={fullscreen ? "退出全屏预览" : "全屏预览"}
+          aria-label={fullscreen ? uiText("editing:exitFullScreenPreview") : uiText("editing:fullScreenPreview")}
           onClick={() => {
             const action = fullscreen
               ? document.exitFullscreen()
               : shell.current?.requestFullscreen();
             void action?.catch(() =>
-              setError("无法进入全屏，请使用浏览器支持的预览方式"),
+              setError(uiText("editing:unableToEnterFullScreenPleaseUseAPreview")),
             );
           }}
         >
@@ -476,9 +480,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
         </button>
       </div>
       {!allReady && !error && total > 0 && (
-        <p role="status" className="timeline-preview-notice">
-          正在载入当前画面与声音…
-        </p>
+        <p role="status" className="timeline-preview-notice">{uiText("editing:loadingCurrentSceneAndSound")}</p>
       )}
       {error && (
         <p role="alert" className="text-danger text-xs p-2">
@@ -494,9 +496,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
               });
               setAttempt((n) => n + 1);
             }}
-          >
-            重新加载预览
-          </button>
+          >{uiText("editing:reloadPreview")}</button>
         </p>
       )}
     </div>

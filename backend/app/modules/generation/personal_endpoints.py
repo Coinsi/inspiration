@@ -5,6 +5,7 @@ import socket
 from urllib.parse import urlsplit
 
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import msg
 from app.modules.generation.provider_templates import listing
 
 
@@ -22,7 +23,7 @@ def validate_endpoint(db, endpoint, row=None, *, resolve=False):
     try:
         port = url.port or 443
     except ValueError:
-        raise CapabilityUnsupported("服务地址的端口无效") from None
+        raise CapabilityUnsupported(msg('generation.invalidPortForTheServiceAddress')) from None
     try:
         addresses = [ipaddress.ip_address(host)]
     except ValueError:
@@ -34,6 +35,6 @@ def validate_endpoint(db, endpoint, row=None, *, resolve=False):
             records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
             addresses = [ipaddress.ip_address(record[4][0]) for record in records]
         except (OSError, ValueError):
-            raise ProviderError("无法解析服务地址，请核对供应商域名") from None
+            raise ProviderError(msg('generation.unableToParseTheServiceAddressPleaseVerifyThe')) from None
     if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
         raise CapabilityUnsupported(unavailable)

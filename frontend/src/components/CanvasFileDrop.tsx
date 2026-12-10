@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import { apiUpload, type Generation } from "@/lib/api";
 import { Modal } from "./ui/modal";
@@ -14,11 +16,12 @@ export function CanvasFileDrop({
   onDone: (items: { generation: Generation; label: string }[]) => void;
   onClose: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const keys = useRef(files.map(() => crypto.randomUUID()));
   const results = useRef<(Generation | undefined)[]>([]);
   const working = useRef(false),
     started = useRef(false);
-  const [states, setStates] = useState(files.map(() => "等待导入")),
+  const [states, setStates] = useState(files.map(() => uiText("canvas:waitingToImport"))),
     [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function process() {
@@ -33,14 +36,14 @@ export function CanvasFileDrop({
       const file = files[i];
       try {
         if (!file.size || file.size > 100 * 1024 * 1024)
-          throw new Error("单文件最大 100 MB，大视频请用素材库");
+          throw new Error(uiText("canvas:singleFileLimit100MbForLargeVideosPlease"));
         if (
           !["image/png", "image/jpeg", "image/webp", "video/mp4"].includes(
             file.type,
           )
         )
-          throw new Error("支持 PNG、JPG、WebP、MP4");
-        update("正在导入…");
+          throw new Error(uiText("canvas:supportsPngJpgWebpMp4Formats"));
+        update(uiText("canvas:importing"));
         const form = new FormData();
         form.append("file", file);
         form.append("request_key", keys.current[i]);
@@ -48,7 +51,7 @@ export function CanvasFileDrop({
           path + "/import",
           form,
         );
-        update("已保存");
+        update(uiText("toast.saved"));
       } catch (e) {
         update((e as Error).message);
       }
@@ -65,7 +68,7 @@ export function CanvasFileDrop({
               {
                 generation: results.current[i]!,
                 label:
-                  f.name.replace(/\.[^.]+$/, "").slice(0, 120) || "粘贴图片",
+                  f.name.replace(/\.[^.]+$/, "").slice(0, 120) || uiText("canvas:pasteTheImage"),
               },
             ]
           : [],
@@ -86,15 +89,13 @@ export function CanvasFileDrop({
   return (
     <Modal
       open
-      title="导入到画布"
+      title={uiText("canvas:importToCanvas")}
       width={620}
       onClose={() => {
         if (!working.current) onClose();
       }}
     >
-      <p className="text-sm text-muted-foreground mb-4">
-        文件会保存为项目素材，自动放在画布落点；不会替换现有作品。
-      </p>
+      <p className="text-sm text-muted-foreground mb-4">{uiText("canvas:theFileWillBeSavedAsProjectAssetsAndAutomatically")}</p>
       <div className="space-y-3">
         {files.map((f, i) => (
           <div key={i} className="flex justify-between gap-4 text-sm">
@@ -112,12 +113,8 @@ export function CanvasFileDrop({
       )}
       {!busy && (
         <div className="flex justify-end gap-2 mt-5">
-          <Button variant="outline" onClick={() => void process()}>
-            重试未完成文件
-          </Button>
-          <Button onClick={finish} disabled={!results.current.some(Boolean)}>
-            放入已完成素材
-          </Button>
+          <Button variant="outline" onClick={() => void process()}>{uiText("canvas:retryTheUnfinishedFile")}</Button>
+          <Button onClick={finish} disabled={!results.current.some(Boolean)}>{uiText("canvas:addedCompletedMaterials")}</Button>
         </div>
       )}
     </Modal>

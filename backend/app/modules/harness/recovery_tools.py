@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from sqlalchemy import select
 
 from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.generation import Generation, GenerationJob, ModelChannel, ProviderConfig
 from app.models.harness import ProductionRun, ProductionTask
@@ -87,12 +88,12 @@ def _config_digest(db, job):
     """Original revisions establish identity; encrypted credential bytes are only hashed."""
     snapshot, route = job.input_snapshot or {}, _route(job)
     if not route:
-        raise Conflict("原模型线路已无法确定")
+        raise Conflict(msg('harness.theOriginalModelPathCanNoLongerBeDetermined'))
     if job.provider.startswith(personal.PREFIX):
         row, key = personal.resolve(db, job.provider, job.created_by, snapshot)
         config = personal.profile(row.models[key])
         if config != snapshot.get("model_profile"):
-            raise Conflict("个人模型参数已改变，不能恢复原任务")
+            raise Conflict(msg('harness.thePersonalModelParametersHaveChangedAndTheOriginalTask'))
         identity = {
             "id": str(row.id),
             "revision": row.revision,
@@ -116,7 +117,7 @@ def _config_digest(db, job):
         )
         profile, channel, reason = model_catalog.route_profile(db, model.project_id, route)
         if reason or not model.enabled:
-            raise Conflict("原模型或服务已停用，不能恢复原任务")
+            raise Conflict(msg('harness.theOriginalModelOrServiceHasBeenDiscontinuedAnd'))
         # Keep the checked connection stable until the provider wrapper has built
         # its adapter and records the accepted handle in the same transaction.
         if profile and channel:
@@ -143,7 +144,7 @@ def _config_digest(db, job):
             or hashlib.sha256(channel.endpoint.encode()).hexdigest() != route.get("endpoint_hash")
             or profile.config != route.get("model_profile")
         ):
-            raise Conflict("原模型或服务配置已改变，不能向变更后的线路恢复任务")
+            raise Conflict(msg('harness.theOriginalModelOrServiceConfigurationHasChangedTasks'))
         identity = {
             "model_id": str(model.id),
             "revision": model.revision,
@@ -184,10 +185,10 @@ def _owned(db, ctx, run, task, job):
         or origin.get("run_id") != str(run.id)
         or not _related(db, run, task, origin.get("task_id"))
     ):
-        raise Forbidden("不能恢复其他用户、制作任务或无明确依赖的生成记录")
+        raise Forbidden(msg('harness.unableToRestoreRecordsOfOtherUsersProductionTasks'))
     reservation = run.context.get("budget_reservations", {}).get(origin.get("request_key"), {})
     if reservation.get("job_id") != str(job.id):
-        raise Conflict("原任务没有可核对的生成预算预留，不会新建或追加生成")
+        raise Conflict(msg('harness.theOriginalTaskDoesNotHaveAValidGeneration'))
     jobs.validate_target(db, ctx.project.id, job.target_type, job.target_id)
 
 
@@ -195,7 +196,7 @@ def _no_outputs(db, job):
     if job.actual_cost is not None or db.scalar(
         select(Generation.id).where(Generation.job_id == job.id).limit(1)
     ):
-        raise Conflict("原任务已有成果或扣费记录，请查看已有结果，不能重新接收")
+        raise Conflict(msg('harness.theOriginalTaskHasAlreadyAchievedResultsOrIncurred'))
 
 
 def validate_resume_guard(db, job):
@@ -212,12 +213,12 @@ def validate_resume_guard(db, job):
         or resume.get("external_job_id") != job.external_job_id
         or resume.get("provider_name") != (_route(job) or {}).get("provider_name")
     ):
-        raise Conflict("恢复快照或句柄已改变；已阻止重新提交生成")
+        raise Conflict(msg('harness.restoringTheSnapshotOrHandleHasChangedReSubmission'))
     try:
         run = db.get(ProductionRun, uuid.UUID(frozen["run_id"]), populate_existing=True)
         task = db.get(ProductionTask, uuid.UUID(frozen["task_id"]), populate_existing=True)
     except (ValueError, KeyError):
-        raise Conflict("恢复任务归属无效") from None
+        raise Conflict(msg('harness.theTaskAttributionIsInvalid')) from None
     if (
         not run
         or not task
@@ -225,7 +226,7 @@ def validate_resume_guard(db, job):
         or run.status in {"canceled", "succeeded"}
         or task.status in {"canceled", "superseded", "succeeded"}
     ):
-        raise Conflict("原制作步骤已结束或被替代，不能继续接收")
+        raise Conflict(msg('harness.theOriginalProductionStepsHaveBeenCompletedOrReplaced'))
     ctx = revalidate_context(
         db,
         SimpleNamespace(
@@ -236,7 +237,7 @@ def validate_resume_guard(db, job):
     _owned(db, ctx, run, task, job)
     _no_outputs(db, job)
     if _config_digest(db, job) != frozen.get("config_digest"):
-        raise Conflict("排队期间原服务配置发生变化，已停止接收且不会重新生成")
+        raise Conflict(msg('harness.theOriginalServiceConfigurationHasChangedDuringTheQueueing'))
 
 
 def resume_receipt(db, ctx, context, args):
@@ -250,7 +251,7 @@ def resume_receipt(db, ctx, context, args):
         .execution_options(populate_existing=True)
     )
     if not job:
-        raise NotFound("原生成任务不存在")
+        raise NotFound(msg('harness.theOriginalGenerationTaskDoesNotExist'))
     _owned(db, ctx, run, task, job)
     state = copy.deepcopy(job.routing_state or {})
     saved = state.get(MARKER, {})
@@ -261,13 +262,13 @@ def resume_receipt(db, ctx, context, args):
     _no_outputs(db, job)
     keys = saved.get("request_keys", [])
     if len(keys) >= min(5, run.policy.get("max_retries", 2)):
-        raise Conflict("重新接收已达到上限，请核对原服务和存储状态")
+        raise Conflict(msg('harness.receptionLimitReachedPleaseCheckTheStatusOfThe'))
     digest = _config_digest(db, job)
     if saved and (
         saved["frozen"]["config_digest"] != digest
         or saved["frozen"]["snapshot_hash"] != _digest(job.input_snapshot)
     ):
-        raise Conflict("恢复快照已改变，不能继续接收")
+        raise Conflict(msg('harness.theRestoreSnapshotHasChangedAndItCannotContinue'))
     state[MARKER] = {
         "version": 1,
         "request_keys": [*keys, str(request_key)],

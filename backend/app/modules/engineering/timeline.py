@@ -3,6 +3,7 @@
 import uuid
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.modules.generation.jobs import document_render_snapshot
 from app.modules.timeline import editing
 from app.modules.timeline.schemas import TimelineDocumentIn
@@ -11,7 +12,7 @@ from app.modules.timeline.schemas import TimelineDocumentIn
 def capture(db, ctx, candidate, command):
     timeline = editing.lock(db, ctx.project.id, command.timeline_id)
     if timeline.revision != command.timeline_revision:
-        raise Conflict("时间线已更新，请重新载入后捕获")
+        raise Conflict(msg('engineering.theTimelineHasBeenUpdatedPleaseReloadToCapture'))
     document, frozen = document_render_snapshot(
         db,
         ctx,

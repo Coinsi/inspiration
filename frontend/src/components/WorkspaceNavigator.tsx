@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { useState } from "react";
 import { ChevronRight, CornerDownLeft, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
@@ -14,19 +15,19 @@ export function WorkspaceNavigator({
   onClose: () => void;
   onNavigate: () => void;
 }) {
-  const { t, lang } = useI18n();
-  const zh = lang === "zh";
+  const { t } = useI18n();
+
   const location = useLocation();
   const [search, setSearch] = useState("");
   const ref = useDialogFocus(true, onClose);
   const label = (item: (typeof WORKSPACE_DESTINATIONS)[number]) =>
-    item.to === "assets/trash" ? (zh ? "回收站" : "Trash") : t(item.label);
-  const query = search.trim().toLocaleLowerCase();
+    item.to === "assets/trash" ? (uiText("trash.title")) : t(item.label);
+  const query = search.trim().toLocaleLowerCase(formatLocale());
   const terms = query.split(/\s+/);
   const labelMatch = (item: (typeof WORKSPACE_DESTINATIONS)[number]) =>
-    Number(label(item).toLocaleLowerCase().includes(query));
+    Number(label(item).toLocaleLowerCase(formatLocale()).includes(query));
   const matches = WORKSPACE_DESTINATIONS.filter((item) => {
-    const haystack = (label(item) + " " + item.keywords).toLocaleLowerCase();
+    const haystack = (label(item) + " " + item.keywords).toLocaleLowerCase(formatLocale());
     return terms.every(term => haystack.includes(term));
   }).sort((a, b) => labelMatch(b) - labelMatch(a));
   const groups = query
@@ -47,16 +48,16 @@ export function WorkspaceNavigator({
         }}
         className="studio-modal-panel navigator-panel flex min-h-0 w-full max-w-xl flex-col overflow-hidden border bg-card">
         <header className="navigator-heading">
-          <h2 id="navigator-title">{zh ? "快速导航" : "Quick navigation"}</h2>
-          <button type="button" onClick={onClose} aria-label={zh ? "关闭快速导航" : "Close quick navigation"}
+          <h2 id="navigator-title">{uiText("works:quickNavigation")}</h2>
+          <button type="button" onClick={onClose} aria-label={uiText("works:closeQuickNavigation")}
             className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated">
             <X size={17} aria-hidden />
           </button>
         </header>
         <div className="navigator-query">
-          <SearchField autoFocus data-autofocus label={zh ? "查找功能" : "Find a tool"}
+          <SearchField autoFocus data-autofocus label={uiText("works:findATool")}
             value={search} onValueChange={setSearch}
-            placeholder={zh ? "搜索当前项目的功能…" : "Search tools in this project…"}
+            placeholder={uiText("works:searchToolsInThisProject")}
             onKeyDown={(e) => {
               if (!matches.length) return;
               if (e.key === "Enter") { e.preventDefault(); results()[0]?.click(); }
@@ -87,22 +88,22 @@ export function WorkspaceNavigator({
                 onClick={() => { onNavigate(); onClose(); }} className="navigator-result">
                 <item.icon size={17} aria-hidden />
                 <span>{label(item)}</span>
-                {current && <small>{zh ? "当前页" : "Current"}</small>}
+                {current && <small>{uiText("works:current")}</small>}
                 <ChevronRight size={14} aria-hidden />
               </Link>;
             })}
           </div>)}
           {!matches.length && <p role="status" className="p-8 text-center text-sm text-muted-foreground">
-            {zh ? "没有匹配的功能，换个关键词试试。" : "No matching tools. Try another keyword."}
+            {uiText("works:noMatchingToolsTryAnotherKeyword")}
           </p>}
         </div>
         {query && matches.length > 0 && <span role="status" className="sr-only">
-          {zh ? `找到 ${matches.length} 项功能` : `${matches.length} matching tools`}
+          {uiText("works:lengthMatchingTools", { length: matches.length })}
         </span>}
         <footer className="navigator-keys hidden md:flex">
-          <span><kbd>↑</kbd><kbd>↓</kbd> {zh ? "选择" : "Select"}</span>
-          <span><kbd><CornerDownLeft size={12} /></kbd> {zh ? "打开" : "Open"}</span>
-          <span><kbd>Esc</kbd> {search ? (zh ? "清空" : "Clear") : (zh ? "关闭" : "Close")}</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> {uiText("common:selectRemovedshotsdialog")}</span>
+          <span><kbd><CornerDownLeft size={12} /></kbd> {uiText("works:open")}</span>
+          <span><kbd>Esc</kbd> {search ? (uiText("works:clear")) : (uiText("shots.close"))}</span>
         </footer>
       </div>
     </div>

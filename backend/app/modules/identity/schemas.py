@@ -5,6 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.localization import display
 from app.models.enums import Role
 
 
@@ -22,7 +23,7 @@ class LoginIn(BaseModel):
     @model_validator(mode="after")
     def one_identifier(self):
         if (self.email is None) == (self.username is None):
-            raise ValueError("请填写邮箱")
+            raise ValueError(display('identity.pleaseFillInTheEmailAddress'))
         return self
 
 
@@ -66,14 +67,14 @@ class RegisterIn(BaseModel):
         import re
 
         if value is not None and not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
-            raise ValueError("用户名仅支持英文字母、数字、下划线、短横线和点")
+            raise ValueError(display('identity.usernameCanOnlyContainEnglishLettersNumbersUnderscoresHyphens'))
         return value
 
     @field_validator("password")
     @classmethod
     def password_bytes(cls, value):
         if len(value.encode("utf-8")) > 72:
-            raise ValueError("密码不能超过72字节")
+            raise ValueError(display('identity.thePasswordCannotExceed72Bytes'))
         return value
 
 
@@ -123,7 +124,7 @@ class MemberLookupIn(MemberIdentifierIn):
     @model_validator(mode="after")
     def one_target(self):
         if (self.username is None) == (self.email is None):
-            raise ValueError("请填写邮箱或用户名之一")
+            raise ValueError(display('identity.pleaseFillInOneOfTheEmailOrUsername'))
         return self
 
 
@@ -143,9 +144,9 @@ class MemberIn(MemberIdentifierIn):
     @model_validator(mode="after")
     def one_target(self):
         if sum(value is not None for value in (self.user_id, self.username, self.email)) != 1:
-            raise ValueError("请填写用户 ID、邮箱或用户名之一")
+            raise ValueError(display('identity.enterAUserIdEmailAddressOrUsername'))
         if self.expected_user_id is not None and self.user_id is not None:
-            raise ValueError("用户确认信息只能与邮箱或用户名一起提交")
+            raise ValueError(display('identity.userConfirmationInformationCanOnlyBeSubmittedAlongWith'))
         return self
 
 

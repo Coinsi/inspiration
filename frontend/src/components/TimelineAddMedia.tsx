@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LibraryUpload } from "./LibraryUpload";
@@ -36,7 +37,7 @@ export function TimelineAddMedia({
   mediaType?: "all" | "audio";
   audioFull?: boolean;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const qc = useQueryClient();
   const [selected, setSelected] = useState<TimelineSource | null>(null);
   const [filter, setFilter] = useState<MediaType | "all">(mediaType);
@@ -101,7 +102,7 @@ export function TimelineAddMedia({
   return (
     <Modal
       open
-      title={zh ? "添加素材" : "Add media"}
+      title={uiText("editing:addMedia")}
       width={720}
       onClose={() => {
         if (!add.isPending) onClose();
@@ -113,7 +114,7 @@ export function TimelineAddMedia({
             <div
               className="cut-library-types"
               role="group"
-              aria-label={zh ? "素材类型" : "Media type"}
+              aria-label={uiText("editing:mediaType")}
             >
               {(["all", "video", "image", "audio"] as const).map((type) => (
                 <button
@@ -139,15 +140,13 @@ export function TimelineAddMedia({
                   }}
                 >
                   {type === "all"
-                    ? zh
-                      ? "全部"
-                      : "All"
-                    : mediaTypeName(type, zh)}
+                    ? uiText("bible.all")
+                    : mediaTypeName(type, locale)}
                 </button>
               ))}
             </div>
           ) : (
-            <strong>{zh ? "声音素材" : "Audio"}</strong>
+            <strong>{uiText("editing:audio")}</strong>
           )}
           <Button
             variant="outline"
@@ -155,7 +154,7 @@ export function TimelineAddMedia({
             onClick={() => setUploading(true)}
           >
             <Upload size={15} />
-            {zh ? "本地上传" : "Upload file"}
+            {uiText("editing:uploadFile")}
           </Button>
         </div>
         <TimelineSourcePicker
@@ -173,46 +172,38 @@ export function TimelineAddMedia({
           !uploaded.isError &&
           uploaded.data?.status !== "failed" && (
             <p role="status" className="text-sm text-muted-foreground">
-              {zh
-                ? "正在处理刚上传的素材，就绪后可直接加入剪辑。"
-                : "Preparing your upload. Add it as soon as it is ready."}
+              {uiText("editing:preparingYourUploadAddItAsSoonAsItIs")}
             </p>
           )}
         {justUploaded && uploaded.isError && (
           <p role="alert">
-            {zh ? "未能读取上传状态。" : "Could not read upload status."}
+            {uiText("editing:couldNotReadUploadStatus")}
             <Button
               variant="ghost"
               size="sm"
               onClick={() => void uploaded.refetch()}
             >
-              {zh ? "重试" : "Retry"}
+              {uiText("common:retry")}
             </Button>
           </p>
         )}
         {uploaded.data?.status === "failed" && (
           <p role="alert" className="text-sm text-danger">
             {uploaded.data.error ||
-              (zh
-                ? "素材处理失败，请检查文件后重新上传。"
-                : "Media processing failed. Check the file and try again.")}
+              (uiText("editing:mediaProcessingFailedCheckTheFileAndTryAgain"))}
           </p>
         )}
         {isAudio && remainingMs <= 0 && (
           <p role="status">
-            {zh
-              ? "请先添加画面，再加入配乐或对白。"
-              : "Add picture clips before adding sound."}
+            {uiText("editing:addPictureClipsBeforeAddingSound")}
           </p>
         )}
         {isAudio && audioFull && (
-          <p role="status">最多可添加 24 段声音，请先移除不需要的音轨。</p>
+          <p role="status">{uiText("editing:youCanAddUpTo24SoundTracksPlease")}</p>
         )}
         {!isAudio && pictureFull && (
           <p role="status">
-            {zh
-              ? "画面已达到 100 段或 30 分钟上限，请先缩短剪辑；仍可添加音频。"
-              : "Picture limit reached (100 clips or 30 minutes). Audio can still be added."}
+            {uiText("editing:pictureLimitReached100ClipsOr30MinutesAudioCan")}
           </p>
         )}
         {add.error && (
@@ -226,12 +217,12 @@ export function TimelineAddMedia({
               className="mr-auto truncate text-sm text-muted-foreground"
               title={selected.title}
             >
-              {zh ? "已选 · " : "Selected · "}
+              {uiText("editing:selected")}
               {selected.title}
             </span>
           )}
           <Button variant="ghost" disabled={add.isPending} onClick={onClose}>
-            {zh ? "取消" : "Cancel"}
+            {uiText("common.cancel")}
           </Button>
           <Button
             disabled={
@@ -243,12 +234,8 @@ export function TimelineAddMedia({
             onClick={() => selected && add.mutate(selected)}
           >
             {add.isPending
-              ? zh
-                ? "添加中…"
-                : "Adding…"
-              : zh
-                ? "加入剪辑"
-                : "Add to edit"}
+              ? uiText("editing:adding")
+              : uiText("editing:addToEdit")}
           </Button>
         </div>
       </div>

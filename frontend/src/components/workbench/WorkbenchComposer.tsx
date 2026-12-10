@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { SelectField } from "@/components/ui/select-field";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,10 +68,11 @@ const mock: ProviderConfig = {
   endpoint: null,
   config: {},
   capabilities: {},
-  display_name: "离线测试",
+  get display_name() { return uiText("workbench:offlineTest"); },
 };
 
 export function WorkbenchComposer({ projectId }: { projectId: string }) {
+  const { t: uiText } = useI18n();
   const { me } = useAuth(),
     qc = useQueryClient(),
     base = `/projects/${projectId}`;
@@ -124,17 +127,17 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (!importId || (!imported.data && !imported.error)) return;
     if (imported.error)
-      setImportMessage(`素材读取失败：${imported.error.message}`);
+      setImportMessage(uiText("workbench:materialReadingFailedMessage", { message: imported.error.message }));
     else if (imported.data) {
       const item = imported.data;
       if (importAsReference) {
         if (!item.reference_available)
           setImportMessage(
-            "这项素材当前不能作为参考，可查看来源任务或复用提示词。",
+            uiText("workbench:thisMaterialCannotBeUsedAsAReferenceAt"),
           );
         else if (refs.length >= referenceItemLimit(mode) && !refs.some((r) => r.id === item.id))
           setImportMessage(
-            `最多添加 ${referenceItemLimit(mode)} 项参考素材，请先移除一项后再选择。`,
+            uiText("workbench:youCanAddUpToValueReferenceAssetsRemove", { value: referenceItemLimit(mode) }),
           );
         else {
           setRefs((current) =>
@@ -154,14 +157,14 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           );
           setMode(item.output_type);
           setImportMessage(
-            "已添加素材库内容作为参考，可以继续描述你想创作的画面。",
+            uiText("workbench:addedContentFromTheMaterialLibraryForReferenceYou"),
           );
         }
       } else {
         setClearedPrompt(prompt);
         setPrompt(item.prompt);
         setMode(item.output_type);
-        setImportMessage("已填入素材提示词，请选择当前可用的模型后创作。");
+        setImportMessage(uiText("workbench:theAssetPromptIsReadySelectAnAvailableModel"));
       }
     }
     const next = new URLSearchParams(searchParams);
@@ -206,7 +209,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
   const provider = choices[mode] || defaultModel?.provider_name || "";
   const current = options.find((p) => p.provider_name === provider);
   const caps = useQuery({
-    queryKey: ["capabilities", projectId, provider],
+    queryKey: ["capabilities", projectId, provider, currentLanguage()],
     queryFn: () => api.get<MediaCapabilities>(`${base}/providers/${provider}/capabilities`),
     enabled: mode !== "text" && !!provider && !!current?.enabled,
   });
@@ -254,7 +257,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
         fingerprint,
         points: result.points,
         note:
-          result.detail.message || "内部积分仅供参考，实际费用以上游账单为准。",
+          result.detail.message || uiText("workbench:internalCreditsAreForReferenceOnlyTheActualCosts"),
       });
     },
   });
@@ -386,8 +389,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
         <span className="composer-task-title">{c.title}</span>
         <span className="composer-task-state">
           {c.jobs[0]?.cost_raw?.warnings?.length
-            ? "参数有提示"
-            : JOB_LABEL[c.jobs[0]?.status] || "等待任务"}
+            ? uiText("workbench:parametersAreIndicated")
+            : JOB_LABEL[c.jobs[0]?.status] || uiText("workbench:waitingForTheTask")}
         </span>
       </summary>
       <div className="composer-task-detail">
@@ -398,9 +401,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           disabled={busy}
           onClick={() => reuseCreation(c)}
         >
-          <Undo2 size={13} />
-          复用提示词与模型
-        </Button>
+          <Undo2 size={13} />{uiText("workbench:reusablePhrasesAndModels")}</Button>
       </div>
     </details>
   );
@@ -426,7 +427,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
         >
           <span>{importMessage}</span>
           <button
-            aria-label="关闭素材提示"
+            aria-label={uiText("workbench:closeMaterialPrompt")}
             onClick={() => setImportMessage("")}
           >
             <X size={16} />
@@ -440,9 +441,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           if (ready && !busy) submit.mutate();
         }}
       >
-        <label className="sr-only" htmlFor="workbench-prompt">
-          创作想法
-        </label>
+        <label className="sr-only" htmlFor="workbench-prompt">{uiText("workbench:creativeIdea")}</label>
         <textarea
           ref={promptRef}
           id="workbench-prompt"
@@ -455,10 +454,10 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           }}
           placeholder={
             mode === "text"
-              ? "描述你的故事或需求，让创作助理一起完善…"
+              ? uiText("workbench:pleaseDescribeYourStoryOrRequirementsSoThatThe")
               : mode === "video"
-                ? "描述镜头、动作和氛围，让画面动起来…"
-                : "描述你脑海中的画面，也可以添加参考图片…"
+                ? uiText("workbench:describeTheShotActionAndMoodToBringTheScene")
+                : uiText("workbench:describeTheSceneInYourMindAndYouCan")
           }
         />
         {mode !== "text" && (
@@ -466,10 +465,10 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             {refs.map((r) => (
               <div key={r.id} className="composer-reference">
                 <ReferencePreview projectId={projectId} item={r} />
-                {r.kind === "video" && <span>参考视频</span>}
+                {r.kind === "video" && <span>{uiText("workbench:referenceVideo")}</span>}
                 <button
                   type="button"
-                  aria-label={`移除参考 ${r.title}`}
+                  aria-label={uiText("workbench:removeReferenceTitle", { title: r.title })}
                   disabled={busy}
                   onClick={() =>
                     setRefs((list) => list.filter((v) => v.id !== r.id))
@@ -479,14 +478,14 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                 </button>
                 {mode === "video" && r.kind !== "video" && (
                   <SelectField
-                    label={`参考角色 ${r.title}`}
+                    label={uiText("workbench:referenceCharacterTitle", { title: r.title })}
                     className="composer-reference-role"
                     value={r.role || "reference"}
                     disabled={busy}
                     options={[
-                      { value: "reference", label: "参考图" },
-                      { value: "first_frame", label: "首帧" },
-                      { value: "last_frame", label: "尾帧" },
+                      { value: "reference", label: uiText("detail.ref") },
+                      { value: "first_frame", label: uiText("workbench:firstFrame") },
+                      { value: "last_frame", label: uiText("workbench:lastFrame") },
                     ]}
                     onChange={(value) =>
                       setRefs((list) =>
@@ -507,15 +506,13 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
               disabled={busy}
               onClick={() => setReferences(true)}
             >
-              <Plus size={15} />
-              参考内容
-            </button>
+              <Plus size={15} />{uiText("workbench:referenceContent")}</button>
           </div>
         )}
         <div className="creative-composer-tools">
           <div className="composer-toolbar-options">
             <SelectField
-              label="创作类型"
+              label={uiText("workbench:creationTypes")}
               className="composer-control composer-mode-select"
               value={mode}
               disabled={busy}
@@ -523,14 +520,14 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
               options={[
                 {
                   value: "image",
-                  label: "图片",
-                  description: "用文字与参考图创作画面",
+                  label: uiText("common:image"),
+                  description: uiText("workbench:createVisualsFromTextAndReferenceImages"),
                   icon: <Image size={18} />,
                 },
                 {
                   value: "video",
-                  label: "视频",
-                  description: "生成动态镜头与视频片段",
+                  label: uiText("gen.video"),
+                  description: uiText("workbench:dynamicShotsAndVideoClips"),
                   icon: <Film size={18} />,
                 },
               ]}
@@ -572,8 +569,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
               disabled={busy || (!prompt && clearedPrompt === null)}
               title={
                 clearedPrompt !== null && !prompt
-                  ? "恢复刚清空的提示词"
-                  : "清空提示词，保留参考内容"
+                  ? uiText("workbench:restoringTheEmptiedPromptWords")
+                  : uiText("workbench:clearThePromptTextKeepingTheReferenceContent")
               }
               onClick={() => {
                 if (clearedPrompt !== null && !prompt) {
@@ -590,7 +587,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
               ) : (
                 <Trash2 size={18} />
               )}
-              <span>{clearedPrompt !== null && !prompt ? "撤销" : "清空"}</span>
+              <span>{clearedPrompt !== null && !prompt ? uiText("workbench:undo") : uiText("workbench:clear")}</span>
             </button>
           </div>
           <div className="composer-toolbar-submit">
@@ -606,20 +603,20 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
               >
                 <Coins size={18} />
                 {quoteMutation.isPending
-                  ? "预估中…"
+                  ? uiText("workbench:estimatedToBe")
                   : quote?.fingerprint === fingerprint
-                    ? `预估 ${quote.points} 积分`
-                    : "预估积分"}
+                    ? uiText("workbench:estimatedPointsPoints", { points: quote.points })
+                    : uiText("workbench:estimatedCredits")}
               </button>
             )}
             <button
               className="creative-send"
               type="submit"
               disabled={!ready || busy}
-              aria-label={busy ? "正在提交创作" : "开始创作"}
+              aria-label={busy ? uiText("workbench:submittingTheCreation") : uiText("workbench:startCreating2")}
             >
               <ArrowUp size={18} />
-              <span>{busy ? "提交中…" : "开始创作"}</span>
+              <span>{busy ? uiText("workbench:submittingWorkbenchcomposer") : uiText("workbench:startCreating2")}</span>
             </button>
           </div>
         </div>
@@ -627,9 +624,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           <p role="alert" className="composer-error">
             {error || refProblem}
             {caps.error && (
-              <button type="button" onClick={() => void caps.refetch()}>
-                重新读取模型能力
-              </button>
+              <button type="button" onClick={() => void caps.refetch()}>{uiText("workbench:reReadModelCapability")}</button>
             )}
           </p>
         )}
@@ -637,11 +632,11 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
       {(mode === "text" || provider === "mock") && (
         <p className="composer-context-note">
           {mode === "text"
-            ? "文字模式使用创作助理；涉及项目修改时仍需审阅。"
-            : "离线测试仅产出占位素材。"}
+            ? uiText("workbench:textModeUsesTheCreativeAssistantChangesToThe")
+            : uiText("workbench:offlineTestingOnlyGeneratesPlaceholderMaterials")}
         </p>
       )}
-      <nav className="composer-starters" aria-label="开始创作">
+      <nav className="composer-starters" aria-label={uiText("workbench:startCreating2")}>
         <button
           type="button"
           disabled={busy}
@@ -654,8 +649,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             <Clapperboard size={21} />
           </span>
           <span>
-            <strong>生成第一个镜头</strong>
-            <small>描述画面、镜头运动与光线</small>
+            <strong>{uiText("workbench:generateTheFirstShot")}</strong>
+            <small>{uiText("workbench:describeTheSceneCameraMovementAndLighting")}</small>
           </span>
         </button>
         <button
@@ -670,8 +665,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             <Image size={21} />
           </span>
           <span>
-            <strong>从参考图开始</strong>
-            <small>选取项目图片，延续画面风格</small>
+            <strong>{uiText("workbench:startingFromTheReferenceImage")}</strong>
+            <small>{uiText("workbench:selectTheProjectImageToContinueWithTheVisual")}</small>
           </span>
         </button>
         <button
@@ -686,8 +681,8 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             <BookOpen size={21} />
           </span>
           <span>
-            <strong>续写故事</strong>
-            <small>和创作助理讨论剧情与对白</small>
+            <strong>{uiText("workbench:continueTheStory")}</strong>
+            <small>{uiText("workbench:discussPlotAndDialogueWithTheCreativeAssistant")}</small>
           </span>
         </button>
         <Link to={`${base}/skills`}>
@@ -695,19 +690,17 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
             <Sparkles size={21} />
           </span>
           <span>
-            <strong>探索创作技能</strong>
-            <small>挑选适合项目的专业创作能力</small>
+            <strong>{uiText("workbench:exploreCreativeSkills")}</strong>
+            <small>{uiText("workbench:selectingProfessionalCreativeCapabilitiesSuitableForTheProject")}</small>
           </span>
         </Link>
       </nav>
       {agentId && (
-        <section className="composer-text-result" aria-label="文字创作结果">
+        <section className="composer-text-result" aria-label={uiText("workbench:writingResult")}>
           <header>
             <MessageSquare size={16} />
-            <strong>文字创作</strong>
-            <button type="button" onClick={() => setAgentOpen(true)}>
-              查看助理详情
-            </button>
+            <strong>{uiText("workbench:textCreation")}</strong>
+            <button type="button" onClick={() => setAgentOpen(true)}>{uiText("workbench:viewAssistantDetails")}</button>
           </header>
           <p>{agent.data?.goal}</p>
           {agent.error ? (
@@ -719,42 +712,40 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           ) : (
             <p role="status">
               {agent.data?.status === "waiting_review"
-                ? "助理有待审阅的建议，请打开详情处理。"
+                ? uiText("workbench:assistantIsAwaitingReviewOfSuggestionsPleaseOpenThe")
                 : agent.data?.status === "paused"
-                  ? "创作已暂停，可在助理详情中继续。"
+                  ? uiText("workbench:creationPausedResumeFromTheAssistantDetails")
                   : agent.data?.status === "canceled"
-                    ? "本次创作已取消。"
+                    ? uiText("workbench:theCreationHasBeenCanceled")
                     : agent.data?.status === "failed"
-                      ? "本次创作未完成，请查看助理详情。"
+                      ? uiText("workbench:thisCreationIsNotCompletePleaseCheckTheAssistant")
                       : agent.data?.status === "succeeded"
-                        ? "本次创作已完成，可查看助理详情。"
-                        : "助理正在处理，可继续其他创作…"}
+                        ? uiText("workbench:thisCreationIsCompleteYouCanViewAssistantDetails")
+                        : uiText("workbench:assistantIsWorkingOnItContinueWithOtherCreations")}
             </p>
           )}
         </section>
       )}
       {creations.data?.length || creations.error || offset > 0 ? (
-        <section className="composer-results" aria-label="最近创作">
+        <section className="composer-results" aria-label={uiText("workbench:recentWork")}>
           <header>
-            <h2>最近创作</h2>
+            <h2>{uiText("workbench:recentWork")}</h2>
             <div className="flex gap-4">
               <Link
                 to={`${base}/materials?return=${encodeURIComponent(`${base}/workbench?${searchParams.toString()}`)}`}
-              >
-                全部素材 →
-              </Link>
-              <Link to={`${base}/tasks`}>全部任务 →</Link>
+              >{uiText("workbench:allMaterials")}</Link>
+              <Link to={`${base}/tasks`}>{uiText("workbench:allTasks")}</Link>
             </div>
           </header>
           {creations.error && (
             <p role="alert">
               {creations.error.message}
-              <Button onClick={() => void creations.refetch()}>重试</Button>
+              <Button onClick={() => void creations.refetch()}>{uiText("common:retry")}</Button>
             </p>
           )}
           {activeRecords.length > 0 && (
-            <div className="composer-active-records" aria-label="正在生成">
-              <h3>正在生成 · {activeRecords.length}</h3>
+            <div className="composer-active-records" aria-label={uiText("workbench:generating")}>
+              <h3>{uiText("workbench:generatingLength", { length: activeRecords.length })}</h3>
               {activeRecords.map((c) => (
                 <div key={c.id}>
                   <p>{c.title}</p>
@@ -774,13 +765,11 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                     <article key={g.id} className="composer-result-card">
                       <Link
                         className="composer-result-cover"
-                        aria-label={`预览${g.output_type === "video" ? "视频" : "图片"}：${c.title}`}
+                        aria-label={uiText("workbench:previewValueTitle", { value: g.output_type === "video" ? uiText("gen.video") : uiText("common:image"), title: c.title })}
                         to={`${base}/materials?generation=${g.id}&return=${encodeURIComponent(`${base}/workbench?${searchParams.toString()}`)}`}
                       >
                         {g.provider === "mock" ? (
-                          <span className="composer-test-cover">
-                            离线测试占位
-                          </span>
+                          <span className="composer-test-cover">{uiText("workbench:offlineTestingPlaceholder")}</span>
                         ) : (
                           <MediaImage
                             src={blobUrl(projectId, g.output_blob_hash!, "thumbnail")}
@@ -790,18 +779,13 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                         <span className="composer-cover-type">
                           {g.output_type === "video" ? (
                             <>
-                              <Play size={12} fill="currentColor" />
-                              视频
-                            </>
+                              <Play size={12} fill="currentColor" />{uiText("gen.video")}</>
                           ) : (
                             <>
-                              <Image size={12} />
-                              图片
-                            </>
+                              <Image size={12} />{uiText("common:image")}</>
                           )}
                         </span>
-                        <span className="composer-cover-open">
-                          查看素材 <ChevronRight size={14} />
+                        <span className="composer-cover-open">{uiText("workbench:viewMaterials")}<ChevronRight size={14} />
                         </span>
                       </Link>
                       <div className="composer-result-caption">
@@ -817,12 +801,10 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                           <button
                             type="button"
                             disabled={busy}
-                            aria-label={`复用提示词与模型：${c.title}`}
+                            aria-label={uiText("workbench:reusablePromptsAndModelsTitle", { title: c.title })}
                             onClick={() => reuseCreation(c)}
                           >
-                            <Undo2 size={13} />
-                            复用
-                          </button>
+                            <Undo2 size={13} />{uiText("workbench:reuseWorkbenchcomposer")}</button>
                         </div>
                       </div>
                     </article>
@@ -833,21 +815,17 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           {!resultCreations.length &&
             !activeRecords.length &&
             !creations.error && (
-              <p className="composer-results-empty">
-                这页还没有生成的作品。你可以查看任务记录，调整后继续创作。
-              </p>
+              <p className="composer-results-empty">{uiText("workbench:thisPageContainsContentThatHasNotYetBeen")}</p>
             )}
           {pastRecords.length > 0 && (
             <details className="composer-past-records">
               <summary>
                 <ChevronRight size={14} />
-                <span>生成记录</span>
+                <span>{uiText("workbench:generateRecords")}</span>
                 <span className="composer-record-count">
                   {pastRecords.length}
                 </span>
-                <span className="composer-record-hint">
-                  查看未完成的任务与提示
-                </span>
+                <span className="composer-record-hint">{uiText("workbench:viewUnfinishedTasksAndTips")}</span>
               </summary>
               <div>{pastRecords.map(taskRecord)}</div>
             </details>
@@ -858,16 +836,12 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                 variant="outline"
                 disabled={!offset}
                 onClick={() => setOffset((n) => Math.max(0, n - 12))}
-              >
-                上一页
-              </Button>
+              >{uiText("common:previous")}</Button>
               <Button
                 variant="outline"
                 disabled={creations.data?.length !== 12}
                 onClick={() => setOffset((n) => n + 12)}
-              >
-                下一页
-              </Button>
+              >{uiText("common:next")}</Button>
             </div>
           )}
         </section>
@@ -878,7 +852,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
       <Modal
         open={references}
         onClose={() => setReferences(false)}
-        title="选择参考内容"
+        title={uiText("workbench:selectReferenceContent")}
       >
         <ComposerReferences
           maxSelected={referenceItemLimit(mode)}
@@ -901,10 +875,10 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
         <Modal
           open
           onClose={() => setAgentOpen(false)}
-          title="创作助理"
+          title={uiText("workbench:creativeAssistant")}
           width={1100}
         >
-          <Suspense fallback={<p>正在读取创作记录…</p>}>
+          <Suspense fallback={<p>{uiText("workbench:loadingCreativeActivity")}</p>}>
             <Agent projectId={projectId} initialRunId={agentId} embedded />
           </Suspense>
         </Modal>

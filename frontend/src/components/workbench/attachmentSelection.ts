@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { validateAttachmentFile } from "./attachmentUpload";
 import { referencePickState, type ReferenceSelection } from "./referenceProblem";
 import type { ReferenceRole } from "./referenceInput";
@@ -19,7 +20,7 @@ export function preflightAttachmentFiles(files: FileList | File[], selection: Re
       accepted.push({ file, kind, role: state.role });
       references.push({ kind, role: state.role });
     } catch (error) {
-      errors.push(`${file.name}：${error instanceof Error ? error.message : "无法读取此文件。"}`);
+      errors.push(`${file.name}：${error instanceof Error ? error.message : uiText("workbench:unableToReadThisFile")}`);
     }
   }
   return { accepted, errors };

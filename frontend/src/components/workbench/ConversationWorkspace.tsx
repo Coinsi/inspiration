@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { ConversationTabStrip } from "./ConversationTabStrip";
@@ -103,7 +104,7 @@ import "./conversation-layout.css";
 const TaskInspector = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
 );
-const modeLabels: Record<CreationMode, string> = { text: "对话", image: "图片", video: "视频" };
+const modeLabels: Record<CreationMode, string> = { get text() { return uiText("workbench:chat"); }, get image() { return uiText("common:image"); }, get video() { return uiText("gen.video"); } };
 type CutSelection = { timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
 type Target = { target_type: string; target_id: string };
 type Message = {
@@ -118,6 +119,8 @@ type Message = {
   created_at: string;
   context: {
     cut_selection?: { timeline: string; revision: number; start_ms: number; end_ms: number };
+    simulated?: boolean;
+    system_media_reply?: boolean;
     media_progress?: MediaProgress | null;
     generation_brief?: { prompt: string; summary: string; references: { kind: string; id: string }[] } | null;
     ui_blocks?: UIBlock[];
@@ -161,16 +164,17 @@ type ComposerSnapshot = {
 type Detail = Conversation & { messages: Message[]; has_older: boolean };
 const active = new Set(["queued", "running", "needs_review", "paused"]);
 const statuses: Record<string, string> = {
-  queued: "正在准备",
-  running: "正在处理",
-  needs_review: "等待你审阅",
-  paused: "已暂停",
-  completed: "已完成",
-  failed: "执行失败",
-  cancelled: "已停止",
+  get queued() { return uiText("workbench:preparingNow"); },
+  get running() { return uiText("workbench:processing"); },
+  get needs_review() { return uiText("workbench:awaitingYourReview"); },
+  get paused() { return uiText("workbench:paused"); },
+  get completed() { return uiText("workbench:completed"); },
+  get failed() { return uiText("workbench:executionFailed"); },
+  get cancelled() { return uiText("workbench:stopped"); },
 };
 
 export function ConversationWorkspace({ projectId, visible = true }: { projectId: string; visible?: boolean }) {
+  useI18n();
   const { me, loading } = useAuth();
   if (loading) return null;
   const scope = `conversation.${me?.user.id}.${projectId}`;
@@ -180,6 +184,7 @@ export function ConversationWorkspace({ projectId, visible = true }: { projectId
 type TabActivity = "busy" | "error";
 
 function OpenConversations({ projectId, scope, visible }: { projectId: string; scope: string; visible: boolean }) {
+  useI18n();
   const tabs = useConversationTabs(scope, visible);
   const [working, setWorking] = useState<{ tab: ConversationTab; status: TabActivity }[]>([]);
   const keepWorking = useCallback((tab: ConversationTab, status: TabActivity | null) => {
@@ -203,7 +208,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   keepWorking: (tab: ConversationTab, status: TabActivity | null) => void;
 }) {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const navigationHost = useContext(ConversationNavigationHost);
   const location = useLocation();
   const navigate = useNavigate();
@@ -376,7 +381,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     enabled: visible,
   });
   const detail = useQuery({
-    queryKey: ["conversation", projectId, selected],
+    queryKey: ["conversation", projectId, selected, lang],
     queryFn: () => api.get<Detail>(`${base}/${selected}`),
     enabled: isOpen && !!selected,
     refetchInterval: (q) =>
@@ -460,7 +465,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       const previous: string[] = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
       if (messages.some(m => previous.includes(m.id) && m.status === "completed" &&
         m.context.production?.is_current !== false &&
-        (!!m.context.outputs?.length || m.context.production?.status === "succeeded"))) setCompletionNotice("结果已准备好");
+        (!!m.context.outputs?.length || m.context.production?.status === "succeeded"))) setCompletionNotice(uiText("workbench:theResultsAreReady"));
       sessionStorage.setItem(storageKey, JSON.stringify(messages.filter(m => ["queued", "running"].includes(m.status)).map(m => m.id)));
     } catch { /* Completion hints are optional; saved results remain in the conversation. */ }
   }, [detail.data, scopeKey]);
@@ -683,7 +688,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       if (tab.legacy) {
         try { localStorage.removeItem(scope + ".newId"); } catch { /* Storage is optional. */ }
       }
-      qc.setQueryData(["conversation", projectId, id], data);
+      qc.setQueryData(["conversation", projectId, id, lang], data);
       followLatest.current = true;
       setAtBottom(true);
       setArchived(false);
@@ -712,7 +717,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
         delete next[message.id];
         return next;
       });
-      qc.setQueryData(["conversation", projectId, selected], data);
+      qc.setQueryData(["conversation", projectId, selected, lang], data);
       followLatest.current = true;
       setAtBottom(true);
       await refresh();
@@ -721,7 +726,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const editRetry = useMutation({
     mutationFn: async (message: Message) => {
       if (attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state)))
-        throw new Error("附件仍在上传，完成后可载入原要求；当前草稿会保留。");
+        throw new Error(uiText("workbench:theAttachmentIsStillBeingUploadedItWillBe"));
       const original = await api.get<RetryInput>(
         `${base}/${selected}/messages/${message.id}/retry-input`,
       );
@@ -746,7 +751,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       return { original, refs, restored };
     },
     onSuccess: ({ original, refs, restored }) => {
-      rememberComposer("已载入原要求和素材。");
+      rememberComposer(uiText("workbench:theOriginalRequirementsAndMaterialsHaveBeenLoaded"));
       setDraft(original.content);
       setTargets(original.scope);
       setSkills(original.skills);
@@ -776,7 +781,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     onSuccess: (_, { action }) => {
       if (action === "cancel") {
         setComposerUndo(null);
-        setComposerNotice("后续步骤已停止。已提交的生成仍可能计费。");
+        setComposerNotice(uiText("workbench:nextStepsHaveBeenStoppedTheSubmittedGenerationMay"));
       }
       void refresh();
     },
@@ -873,7 +878,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     let alive = true;
     void api.get<ConversationAttachment>(`${root}/attachments/${incomingAttachment}`).then(item => {
       if (!alive) return;
-      if (item.status !== "ready") { attachments.setError("该附件尚未准备好，请稍后重试。"); return; }
+      if (item.status !== "ready") { attachments.setError(uiText("workbench:thisAttachmentIsNotReadyYetPleaseTryAgain")); return; }
       attachments.addSaved(item, media.refs.length);
       const next = addressTab(new URLSearchParams(params), tab); next.delete("attachment"); next.set("view", "chat"); setParams(next, { replace: true, preventScrollReset: true });
     }).catch(error => { if (alive) attachments.setError(error.message); });
@@ -894,10 +899,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       if (!item.reference_available) return;
       const exists = media.refs.some(ref => ref.id === item.id && ref.source_type !== "media_version");
       if (!exists && media.refs.length + attachments.items.length >= itemLimit) {
-        setComposerNotice("参考内容已满，请移除一项再添加。");
+        setComposerNotice(uiText("workbench:referenceContentIsFullRemoveOneItemBeforeAdding"));
         return;
       }
-      rememberComposer("已添加这份参考，现有输入已保留。");
+      rememberComposer(uiText("workbench:addedThisReferenceTheExistingInputHasBeenPreserved"));
       media.setRefs([...media.refs, ...(exists ? [] : [{
           id: item.id,
           source_type: "generation" as const,
@@ -909,7 +914,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       }])]);
       setMode(item.output_type);
     } else {
-      rememberComposer("已载入提示词，可撤销恢复原草稿。");
+      rememberComposer(uiText("workbench:theScriptHasBeenLoadedYouCanRevertTo"));
       setDraft(item.prompt);
       setMode(item.output_type);
     }
@@ -937,25 +942,26 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     setDraft(previous.draft); setMode(previous.mode); setProvider(previous.provider); setTargets(previous.targets); setSkills(previous.skills);
     media.setRefs(previous.references); attachments.restoreDrafts(previous.attachments);
     if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters, previous.mediaChoice);
-    setComposerUndo(null); setComposerNotice("已恢复原来的输入。"); focusComposer();
+    setComposerUndo(null); setComposerNotice(uiText("workbench:theOriginalInputHasBeenRestored")); focusComposer();
   };
   const useOutput = (output: MediaOutput, nextMode: CreationMode, selection?: MediaReferenceSelection) => {
+  const { t: uiText } = useI18n();
     const exists = media.refs.some(ref => ref.id === output.id && ref.source_type !== "media_version");
-    if (!exists && media.refs.length + attachments.items.length >= itemLimit) { setComposerNotice("参考内容已满，请移除一项再添加。"); return; }
-    rememberComposer("已添加这份参考，现有内容已保留。");
+    if (!exists && media.refs.length + attachments.items.length >= itemLimit) { setComposerNotice(uiText("workbench:referenceContentIsFullRemoveOneItemBeforeAdding")); return; }
+    rememberComposer(uiText("workbench:addedThisReferenceTheExistingContentHasBeenPreserved"));
     const range = selection?.startSeconds !== undefined && selection?.endSeconds !== undefined
-      ? ` ${selection.startSeconds.toFixed(2)}–${selection.endSeconds.toFixed(2)} 秒` : "";
-    const title = `${output.type === "video" ? "视频" : "图片"}${selection ? ` · 方案 ${selection.index + 1}` : ""}${range}`;
+      ? uiText("workbench:valueValue2Seconds", { value: selection.startSeconds.toFixed(2), value2: selection.endSeconds.toFixed(2) }) : "";
+    const title = `${output.type === "video" ? uiText("gen.video") : uiText("common:image")}${selection ? uiText("workbench:schemeValue", { value: selection.index + 1 }) : ""}${range}`;
     media.setRefs(current => exists ? current : [...current, { id: output.id, source_type: "generation", title, blob_hash: output.blob_hash, kind: output.type, thumbnail_hash: output.thumbnail_hash, role: "reference" }]);
-    if (range) setDraft(current => `${current}${current.trim() ? "\n\n" : ""}针对${title}：`);
+    if (range) setDraft(current => uiText("workbench:currentValueAboutTitle", { current, value: current.trim() ? "\n\n" : "", title }));
     setMode(nextMode); focusComposer();
   };
   const reuseAttachment = (item: MessageAttachmentItem) => {
     if (!item.id) return;
     const exists = "filename" in item ? attachments.items.some(value => value.attachment?.id === item.id) : media.refs.some(value => value.id === item.id && value.source_type === item.source_type);
-    if (exists) { setComposerNotice("这份内容已在输入框中。"); focusComposer(); return; }
-    if (media.refs.length + attachments.items.length >= itemLimit) { setComposerNotice("参考内容已满，请移除一项再添加。"); focusComposer(); return; }
-    rememberComposer("已再次引用，现有输入已保留。");
+    if (exists) { setComposerNotice(uiText("workbench:thisContentIsAlreadyInTheInputField")); focusComposer(); return; }
+    if (media.refs.length + attachments.items.length >= itemLimit) { setComposerNotice(uiText("workbench:referenceContentIsFullRemoveOneItemBeforeAdding")); focusComposer(); return; }
+    rememberComposer(uiText("workbench:repeatedlyCitedTheExistingInputHasBeenPreserved"));
     if ("filename" in item) attachments.addSaved(item, media.refs.length);
     else media.setRefs(current => [...current, { ...item, role: "reference" }]);
     setMode("text"); focusComposer();
@@ -975,7 +981,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const messageById = new Map(messages.map(message => [message.id, message]));
   const composerContentCount = attachments.items.length + media.refs.length + skills.length
     + (mode === "text" ? targets.length + (cutSelection ? 1 : 0) : 0);
-  const composerSummary = draft.trim().replace(/\s+/g, " ") || (zh ? "继续编写消息或提示词" : "Continue writing your message or prompt");
+  const composerSummary = draft.trim().replace(/\s+/g, " ") || (uiText("workbench:continueWritingYourMessageOrPrompt"));
 
   if (!visible) return null;
   return (
@@ -992,45 +998,42 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     <ThreadPrimitive.Root asChild>
     <section
       className={`conversation-workspace integrated-history ${!messages.length && !submission ? "is-empty" : ""}`}
-      aria-label="创作对话"
+      aria-label={uiText("workbench:conversation")}
     >
       {navigationHost && createPortal(
         <div className="shell-conversation-list">
           <button onClick={openDraft}>
-            <Plus size={15} />新建对话
-          </button>
-          {recent.isPending && <p role="status">正在读取对话…</p>}
-          {recent.isError && <button onClick={() => recent.refetch()}>对话加载失败，重试</button>}
+            <Plus size={15} />{uiText("workbench:createANewConversation")}</button>
+          {recent.isPending && <p role="status">{uiText("workbench:readingDialogue")}</p>}
+          {recent.isError && <button onClick={() => recent.refetch()}>{uiText("workbench:dialogueLoadingFailedTryAgain")}</button>}
           {recent.data?.slice(0, 3).map(c => (
             <button key={c.id} title={c.title} aria-current={selected === c.id ? "page" : undefined} onClick={() => select({ id: c.id, title: c.title, draft: false })}>
               <span>{c.title}</span>
             </button>
           ))}
-          <button onClick={() => setSidebarOpen(true)}>全部对话</button>
+          <button onClick={() => setSidebarOpen(true)}>{uiText("workbench:allConversations")}</button>
         </div>, navigationHost
       )}
-      <Modal open={sidebarOpen} onClose={() => setSidebarOpen(false)} title="全部对话" width={640}>
+      <Modal open={sidebarOpen} onClose={() => setSidebarOpen(false)} title={uiText("workbench:allConversations")} width={640}>
       <div
         id="conversation-sidebar"
         className="conversation-history-panel"
-        aria-label="我的对话"
+        aria-label={uiText("workbench:myConversation")}
       >
         <Button
           variant="outline"
           onClick={openDraft}
         >
-          <Plus size={16} />
-          新的对话
-        </Button>
-        {tabs.closedDrafts.length > 0 && !archived && <section aria-label={zh ? "未发送的草稿" : "Unsent drafts"}>
-          <p className="mb-1 text-xs text-muted-foreground">{zh ? "未发送的草稿" : "Unsent drafts"}</p>
+          <Plus size={16} />{uiText("workbench:newConversation")}</Button>
+        {tabs.closedDrafts.length > 0 && !archived && <section aria-label={uiText("workbench:unsentDrafts")}>
+          <p className="mb-1 text-xs text-muted-foreground">{uiText("workbench:unsentDrafts")}</p>
           {tabs.closedDrafts.filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase())).map(item =>
             <Button key={item.id} type="button" variant="ghost" size="sm" className="max-w-full justify-start"
-              onClick={() => select(item)}><span className="truncate">{item.title || (zh ? "新对话" : "New chat")}</span></Button>)}
+              onClick={() => select(item)}><span className="truncate">{item.title || (uiText("workbench:newChat"))}</span></Button>)}
         </section>}
         <SearchField
-          label="搜索对话"
-          placeholder="搜索对话"
+          label={uiText("workbench:searchDialog")}
+          placeholder={uiText("workbench:searchDialog")}
           value={query}
           onValueChange={(value) => {
             setQuery(value);
@@ -1038,7 +1041,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           }}
         />
         <div className="conversation-list-tools">
-          <span>我的对话</span>
+          <span>{uiText("workbench:myConversation")}</span>
           <button
             aria-pressed={archived}
             onClick={() => {
@@ -1047,18 +1050,17 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             }}
           >
             <Archive size={14} />
-            {archived ? "返回对话" : "已归档"}
+            {archived ? uiText("workbench:backToConversations") : uiText("workbench:archived")}
           </button>
         </div>
         <nav
           className="conversation-list"
-          aria-label={archived ? "已归档对话" : "对话列表"}
+          aria-label={archived ? uiText("workbench:archivedConversations") : uiText("workbench:dialogueList")}
         >
-          {list.isPending && <p role="status">正在读取对话…</p>}
+          {list.isPending && <p role="status">{uiText("workbench:readingDialogue")}</p>}
           {list.isError && (
-            <p role="alert">
-              暂时无法连接对话服务，草稿会保留。{" "}
-              <button onClick={() => list.refetch()}>重试</button>
+            <p role="alert">{uiText("workbench:currentlyUnableToConnectToTheDialogueServiceSo")}{" "}
+              <button onClick={() => list.refetch()}>{uiText("common:retry")}</button>
             </p>
           )}
           {list.data?.map((c) => (
@@ -1078,30 +1080,24 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           {list.data?.length === 0 && (
             <p>
               {archived
-                ? "没有归档的对话"
-                : "从一个想法开始，讨论会保存在这里。"}
+                ? uiText("workbench:unarchivedConversations")
+                : uiText("workbench:startingWithAnIdeaTheDiscussionIsKeptHere")}
             </p>
           )}
         </nav>
         {(offset > 0 || list.data?.length === 30) && (
           <div className="conversation-list-tools">
-            <button disabled={!offset} onClick={() => setOffset(offset - 30)}>
-              较新
-            </button>
+            <button disabled={!offset} onClick={() => setOffset(offset - 30)}>{uiText("workbench:newer")}</button>
             <button
               disabled={list.data?.length !== 30}
               onClick={() => setOffset(offset + 30)}
-            >
-              较早
-            </button>
+            >{uiText("workbench:earlier")}</button>
           </div>
         )}
         <Link
           to={`${root}/materials?return=${encodeURIComponent(returnLink())}`}
           className="conversation-history"
-        >
-          浏览素材库 ↗
-        </Link>
+        >{uiText("workbench:browseTheMaterialLibrary")}</Link>
       </div>
       </Modal>
       <TabsPrimitive.Root asChild value={tab.id} onValueChange={id => {
@@ -1113,20 +1109,20 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           <div className="conversation-heading-title">
             <button
               className="conversation-sidebar-toggle"
-              aria-label={zh ? "全部对话" : "All conversations"}
+              aria-label={uiText("workbench:allConversations")}
               aria-controls="conversation-sidebar"
               aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
             >
               <PanelLeft size={18} />
             </button>
-            <ConversationTabStrip tabs={tabs} activity={activity} zh={zh} />
+            <ConversationTabStrip tabs={tabs} activity={activity} locale={locale} />
           </div>
           <div className="conversation-header-tools">
-            {detail.data?.archived && <span className="conversation-archive-label">{zh ? "已归档" : "Archived"}</span>}
+            {detail.data?.archived && <span className="conversation-archive-label">{uiText("workbench:archived")}</span>}
             <button
               className="conversation-work-trigger"
-              aria-label={workName || (zh ? "关联作品" : "Link work")}
+              aria-label={workName || (uiText("workbench:linkWork"))}
               onClick={() => setWorkOpen(true)}
               disabled={
                 busy ||
@@ -1134,10 +1130,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 update.isPending ||
                 (!!selected && !detail.isSuccess)
               }
-              title={workName || (zh ? "可选：将讨论关联到一份作品" : "Link this conversation to a work")}
+              title={workName || (uiText("workbench:linkThisConversationToAWork"))}
             >
               <FolderOpen size={15} />
-              <span>{workName || (workId ? (zh ? "已关联作品" : "Linked work") : (zh ? "关联作品" : "Link work"))}</span>
+              <span>{workName || (workId ? (uiText("workbench:linkedWork")) : (uiText("workbench:linkWork")))}</span>
               <ChevronDown size={13} />
             </button>
           </div>
@@ -1145,7 +1141,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
         <Modal
           open={workOpen}
           onClose={() => setWorkOpen(false)}
-          title="这段对话属于哪份作品？"
+          title={uiText("workbench:whichWorkDoesThisDialogueBelongTo")}
           width={560}
         >
           <WorkPicker
@@ -1168,7 +1164,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           ref={messageList}
           className="conversation-messages"
           role="log"
-          aria-label="对话内容"
+          aria-label={uiText("workbench:dialogueContent")}
           aria-live="polite"
           onScroll={(e) => {
             const el = e.currentTarget;
@@ -1188,11 +1184,11 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             // Opening details expresses a reading intent; keep its heading in place.
             if (opening) followLatest.current = false;
           }}>
-          {selected && detail.isPending && <p role="status">正在打开对话…</p>}
+          {selected && detail.isPending && <p role="status">{uiText("workbench:openingTheConversation")}</p>}
           {detail.isError && (
             <p role="alert">
               {detail.error.message}{" "}
-              <button onClick={() => detail.refetch()}>重新加载</button>
+              <button onClick={() => detail.refetch()}>{uiText("common:retryClipdetails")}</button>
             </p>
           )}
           {(older.length
@@ -1202,14 +1198,12 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               className="conversation-older"
               onClick={() => loadOlder.mutate()}
               disabled={loadOlder.isPending}
-            >
-              加载更早的消息
-            </button>
+            >{uiText("workbench:earlierMessagesLoaded")}</button>
           )}
           {!messages.length && !submission &&
             (!selected || (detail.isSuccess && !detail.isPending)) && (
               <div className="conversation-empty">
-                <h3>{zh ? beginnings[mode].title : beginnings[mode].englishTitle}</h3>
+                <h3>{beginnings[mode].title}</h3>
               </div>
             )}
           <ThreadPrimitive.Messages>{({ message }) => {
@@ -1224,7 +1218,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             const jobId = mediaStage?.job_id || (m.execution_kind === "generation" ? m.task_id : undefined);
             const taskId = jobId || (!production ? m.task_id : undefined);
             const taskHref = taskId ? `${root}/tasks?kind=${jobId ? "generation" : "agent"}&task=${taskId}&return=${encodeURIComponent(returnLink(m))}` : undefined;
-            const detailsLabel = jobId || m.context.media || brief || mediaStage ? "生成详情" : "任务详情";
+            const detailsLabel = jobId || m.context.media || brief || mediaStage ? uiText("workbench:generateDetails") : uiText("workbench:taskDetails");
             const canInspect = currentRun || !!brief || !!taskHref || !!m.progress.length;
             const canRestore = !!m.context.media && m.status === "completed" && !!m.context.outputs?.length;
             const hasControls = !production && active.has(m.status);
@@ -1234,10 +1228,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               {!!m.progress.length && !currentRun && <ul className="space-y-1">
                 {m.progress.map(step => <li key={step.id}>{step.message || step.tool}</li>)}
               </ul>}
-              {taskHref && <Link className="inline-flex items-center gap-1 underline" to={taskHref}>{jobId ? "查看生成任务" : "查看任务记录"}</Link>}
+              {taskHref && <Link className="inline-flex items-center gap-1 underline" to={taskHref}>{jobId ? uiText("workbench:viewGeneratedTask") : uiText("workbench:viewTaskRecords")}</Link>}
             </>;
-            const standardReply = (mediaWaiting && /^收到，我来按这些要求生成(图片|视频)。$/.test(m.content))
-              || (!!m.context.outputs?.length && /^(模拟测试：)?已生成(图片|视频)(，可以预览、继续讨论或作为下一次创作的参考。|候选，可以预览或继续修改。)$/.test(m.content));
+            const standardReply = m.context.system_media_reply === true;
             return <MessagePrimitive.Root asChild><article
               key={m.id}
               id={`conversation-message-${m.id}`}
@@ -1251,19 +1244,19 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     <Sparkles size={14} />
                   </span>
                 )}
-                {m.role === "user" ? "你" : "创作助理"}
-                {m.role === "assistant" && <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleTimeString(zh ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" })}</time>}
-                {m.role === "assistant" && (canInspect || canRestore || hasControls) && <ActionMenu label="消息操作">
-                  {canRestore && <ActionMenuItem disabled={busy || blocked || !!detail.data?.archived} onSelect={() => editRetry.mutate(m)}><RotateCcw />调整后再生成</ActionMenuItem>}
+                {m.role === "user" ? uiText("workbench:you") : uiText("workbench:creativeAssistant")}
+                {m.role === "assistant" && <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleTimeString(formatLocale(), { hour: "2-digit", minute: "2-digit" })}</time>}
+                {m.role === "assistant" && (canInspect || canRestore || hasControls) && <ActionMenu label={uiText("workbench:messageOperation")}>
+                  {canRestore && <ActionMenuItem disabled={busy || blocked || !!detail.data?.archived} onSelect={() => editRetry.mutate(m)}><RotateCcw />{uiText("workbench:afterAdjustmentGenerateAgain")}</ActionMenuItem>}
                   {canInspect && <ActionMenuItem onSelect={() => {
                     if (taskHref && !jobId && !currentRun && !brief && !m.progress.length) navigate(taskHref);
                     else setDetailsId(m.id);
                   }}><History />{detailsLabel}</ActionMenuItem>}
                   {hasControls && m.execution_kind !== "generation" && m.id === latest?.id && ["queued", "running"].includes(m.status) &&
-                    <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "pause" })}>暂停</ActionMenuItem>}
-                  {hasControls && <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "cancel" })}><Square />停止任务</ActionMenuItem>}
+                    <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "pause" })}>{uiText("workbench:pause")}</ActionMenuItem>}
+                  {hasControls && <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "cancel" })}><Square />{uiText("workbench:stopTheTask")}</ActionMenuItem>}
                 </ActionMenu>}
-                {m.context.mode === "test" && <span>离线机制测试</span>}
+                {m.context.mode === "test" && <span>{uiText("workbench:offlineMechanismTest")}</span>}
               </div>
               {m.role === "user" ? (
                 <>
@@ -1275,7 +1268,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   />
                   {(m.content || m.context.cut_selection) && (
                     <div className="conversation-user-content">
-                      {m.context.cut_selection && <small>{m.context.cut_selection.timeline} · {(m.context.cut_selection.start_ms / 1000).toFixed(2)}–{(m.context.cut_selection.end_ms / 1000).toFixed(2)} 秒 · v{m.context.cut_selection.revision}</small>}
+                      {m.context.cut_selection && <small>{m.context.cut_selection.timeline} · {(m.context.cut_selection.start_ms / 1000).toFixed(2)}–{(m.context.cut_selection.end_ms / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: m.context.cut_selection.revision })}</small>}
                       {m.content && <ConversationText content={m.content} user />}
                     </div>
                   )}
@@ -1287,7 +1280,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   disabled={busy || blocked || !!detail.data?.archived}
                   onReply={text => {
                     const next = draft.trim() ? `${draft}\n\n${text}` : text;
-                    if (Array.from(next.trim()).length > 8000) throw new Error("输入框内容较长，请整理后再加入这份选择。");
+                    if (Array.from(next.trim()).length > 8000) throw new Error(uiText("workbench:theContentOfTheInputFieldIsQuiteLong"));
                     setMode("text"); setDraft(next); focusComposer();
                   }}
                 >
@@ -1296,7 +1289,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     projectId={projectId}
                     outputs={m.context.outputs}
                     returnTo={returnLink(m)}
-                    simulated={m.content.startsWith("模拟测试：")}
+                    simulated={m.context.simulated === true}
                     disabled={busy || !!detail.data?.archived}
                     reuse={useOutput}
                     onReference={(output, selection) => useOutput(output, "text", selection)}
@@ -1313,12 +1306,13 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                       onReply={() => { setMode("text"); focusComposer(); }} />
                   ) : !production && !mediaWaiting ? <ConversationTaskState
                     status={m.status}
+                    isGeneration={m.execution_kind === "generation"}
                     kind={
                       m.execution_kind === "generation"
                         ? m.context.media?.request_type === "video"
-                          ? "视频"
-                          : "图片"
-                        : "创作"
+                          ? uiText("gen.video")
+                          : uiText("common:image")
+                        : uiText("nav.create")
                     }
                     createdAt={m.created_at}
                     progress={m.progress[m.progress.length - 1]?.message}
@@ -1331,15 +1325,15 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     edit={() => editRetry.mutate(m)}
                   /> : null}
                   {!currentRun && detailsOpen && <Modal open title={detailsLabel} onClose={() => setDetailsId(null)}>{detailsContent}</Modal>}
-                  {!production && m.status === "needs_review" && m.task_id && <Button variant="outline" size="sm" onClick={() => setInspect(m.task_id!)}>审阅修改</Button>}
+                  {!production && m.status === "needs_review" && m.task_id && <Button variant="outline" size="sm" onClick={() => setInspect(m.task_id!)}>{uiText("workbench:reviewChanges")}</Button>}
                   {!production && m.status === "paused" && m.id === latest?.id && !detail.data?.archived &&
-                    <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ message: m, action: "resume" })}>继续执行</Button>}
+                    <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ message: m, action: "resume" })}>{uiText("workbench:resume")}</Button>}
                 </>
               )}
             </article></MessagePrimitive.Root>;
           }}</ThreadPrimitive.Messages>
           {submission && <>
-            <article className="conversation-message conversation-message-user" aria-label="正在发送的消息">
+            <article className="conversation-message conversation-message-user" aria-label={uiText("workbench:sendingMessage")}>
               <MessageAttachments projectId={projectId} attachments={submission.attachments} references={submission.references} />
               {submission.content && (
                 <div className="conversation-user-content">
@@ -1347,13 +1341,13 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 </div>
               )}
             </article>
-            <div className="conversation-submitting" role="status"><Loader2 size={15} className="conversation-spinner" />正在发送{submission.mode === "text" ? "" : submission.mode === "image" ? "图片创作要求" : "视频创作要求"}…</div>
+            <div className="conversation-submitting" role="status"><Loader2 size={15} className="conversation-spinner" />{uiText("workbench:sending")}{submission.mode === "text" ? "" : submission.mode === "image" ? uiText("workbench:imageInstructions") : uiText("workbench:videoInstructions")}…</div>
           </>}
           </div>
           </TabsPrimitive.Content>
         </div>
-        {(completionNotice || !atBottom) && messages.length > 0 && <button type="button" className="conversation-jump" onClick={scrollToLatest}><ArrowDown size={14} />{completionNotice || "回到最新消息"}</button>}
-        {(detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">正在重新连接进度，已有内容会保留。<button type="button" onClick={() => void refresh()}>重新连接</button></p>}
+        {(completionNotice || !atBottom) && messages.length > 0 && <button type="button" className="conversation-jump" onClick={scrollToLatest}><ArrowDown size={14} />{completionNotice || uiText("workbench:backToLatestNews")}</button>}
+        {(detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">{uiText("workbench:reconnectingInProgressExistingContentWillBeRetained")}<button type="button" onClick={() => void refresh()}>{uiText("workbench:reconnect")}</button></p>}
         {error && (
           <p className="conversation-error px-5" role="alert">
             {error.message}
@@ -1369,16 +1363,16 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               ref={expandComposerButton}
               type="button"
               className="conversation-composer-toggle"
-              aria-label={zh ? "展开输入框" : "Expand composer"}
+              aria-label={uiText("workbench:expandComposer")}
               aria-expanded={false}
               aria-controls={composerBodyId}
               onClick={focusComposer}
             >
-              <span className="conversation-composer-mode">{zh ? modeLabels[mode] : { text: "Chat", image: "Image", video: "Video" }[mode]}</span>
+              <span className="conversation-composer-mode">{modeLabels[mode]}</span>
               <span className="conversation-composer-summary">{composerSummary}</span>
               {composerContentCount > 0 && <span className="conversation-composer-count"><Paperclip size={13} aria-hidden="true" />{composerContentCount}</span>}
               <span className="conversation-composer-toggle-label">
-                {zh ? "展开输入框" : "Expand"}
+                {uiText("workbench:expand")}
                 <ChevronUp size={15} aria-hidden="true" />
               </span>
             </button>
@@ -1386,7 +1380,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           <div id={composerBodyId} className="conversation-compose-body" hidden={composerCollapsed}>
           <ComposerAttachmentTray projectId={projectId} uploads={attachments} references={media.refs} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />
           {((mode === "text" && targets.length > 0) || skills.length > 0) && (
-            <div className="conversation-attachments" aria-label="本轮已选内容">
+            <div className="conversation-attachments" aria-label={uiText("workbench:theContentSelectedForThisRoundIsAsFollows")}>
               {(mode === "text" ? targets : []).map((t) => {
                 const item = objects.items.find(
                   (i) => i.type === t.target_type && i.id === t.target_id,
@@ -1399,14 +1393,14 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     title={
                       item
                         ? `${item.source} · ${item.name}`
-                        : "正在读取内容名称"
+                        : uiText("workbench:readingContentName")
                     }
                   >
                     <ReferenceIcon size={16} aria-hidden="true" />
-                    <span>{item?.name || "已选内容"}</span>
+                    <span>{item?.name || uiText("workbench:selectedContent")}</span>
                     <button
                       disabled={busy}
-                      aria-label={`移除内容 ${item?.name || "已选内容"}`}
+                      aria-label={uiText("workbench:removeContentValue", { value: item?.name || uiText("workbench:selectedContent") })}
                       onClick={() =>
                         setTargets(
                           targets.filter(
@@ -1427,10 +1421,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               {skills.map((s) => (
                 <span key={s.id} className="conversation-attachment">
                   <Sparkles size={13} />
-                  <span>{s.name || "创作技能"}</span>
+                  <span>{s.name || uiText("workbench:creativeSkills")}</span>
                   <button
                     disabled={busy}
-                    aria-label={`移除技能 ${s.name || "创作技能"}`}
+                    aria-label={uiText("workbench:removeSkillValue", { value: s.name || uiText("workbench:creativeSkills") })}
                     onClick={() =>
                       setSkills(skills.filter((x) => x.id !== s.id))
                     }
@@ -1442,26 +1436,26 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             </div>
           )}
           {cutSelection && mode === "text" && <span className="conversation-attachment">
-            <Clapperboard size={16} aria-hidden="true" /><span>{cutSelection.name} · {(cutSelection.start / 1000).toFixed(2)}–{(cutSelection.end / 1000).toFixed(2)} 秒 · v{cutSelection.revision}</span>
-            <button aria-label="移除剪辑选区" disabled={busy} onClick={() => setCutSelection(null)}><X size={12}/></button></span>}
-          {composerNotice && <div className="conversation-composer-notice" role="status"><span>{composerNotice}</span>{composerUndo && <button type="button" onClick={undoComposer}><Undo2 size={13} />撤销</button>}<button type="button" aria-label="关闭提示" onClick={() => { setComposerNotice(""); setComposerUndo(null); }}><X size={13} /></button></div>}
+            <Clapperboard size={16} aria-hidden="true" /><span>{cutSelection.name} · {(cutSelection.start / 1000).toFixed(2)}–{(cutSelection.end / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: cutSelection.revision })}</span>
+            <button aria-label={uiText("workbench:removeEditingSelection")} disabled={busy} onClick={() => setCutSelection(null)}><X size={12}/></button></span>}
+          {composerNotice && <div className="conversation-composer-notice" role="status"><span>{composerNotice}</span>{composerUndo && <button type="button" onClick={undoComposer}><Undo2 size={13} />{uiText("workbench:undo")}</button>}<button type="button" aria-label={uiText("workbench:closePrompt")} onClick={() => { setComposerNotice(""); setComposerUndo(null); }}><X size={13} /></button></div>}
           <ComposerPrimitive.Input
             ref={input}
             minRows={2}
             maxRows={6}
             cancelOnEscape={false}
             autoFocus={false}
-            aria-label={zh ? "对话消息" : "Chat message"}
+            aria-label={uiText("workbench:chatMessage")}
             placeholder={
               detail.data?.archived
-                ? (zh ? "恢复对话后可继续" : "Restore this conversation to continue")
+                ? (uiText("workbench:restoreThisConversationToContinue"))
                 : blocked
-                  ? (zh ? "可以先写下想法，当前任务结束后继续发送…" : "Draft your next message while the current task finishes…")
+                  ? (uiText("workbench:draftYourNextMessageWhileTheCurrentTaskFinishes"))
                   : mode === "image"
-                    ? (zh ? "描述想生成的画面，也可以引用上面的图片继续修改…" : "Describe the image, or add a reference to refine it…")
+                    ? (uiText("workbench:describeTheImageOrAddAReferenceToRefineIt"))
                     : mode === "video"
-                      ? (zh ? "描述镜头、动作和氛围，直接生成一段视频…" : "Describe the shot, movement and mood of your video…")
-                      : awaitingReply ? (zh ? "回复上面的问题，或告诉我想调整的地方…" : "Reply to the question or describe what you want to change…") : ongoing ? (zh ? "继续补充要求，或讨论下一步…" : "Add more details, or discuss the next step…") : (zh ? "聊聊想法，或一起完善故事和镜头…" : "Share an idea, develop a story, or explore a shot…")
+                      ? (uiText("workbench:describeTheShotMovementAndMoodOfYourVideo"))
+                      : awaitingReply ? (uiText("workbench:replyToTheQuestionOrDescribeWhatYouWantTo")) : ongoing ? (uiText("workbench:addMoreDetailsOrDiscussTheNextStep")) : (uiText("workbench:shareAnIdeaDevelopAStoryOrExploreAShot"))
             }
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -1480,16 +1474,16 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           <div className="conversation-compose-tools">
             <div className="conversation-model-controls">
               <SelectField
-                label={zh ? "本轮创作方式" : "Creation mode"}
+                label={uiText("workbench:creationMode")}
                 className="composer-control composer-mode-select"
                 menuWidth={152}
                 value={mode}
                 disabled={busy}
                 onChange={(value) => setMode(value as CreationMode)}
                 options={[
-                  { value: "text", label: zh ? modeLabels.text : "Chat", icon: <Type size={17} aria-hidden="true" /> },
-                  { value: "image", label: zh ? modeLabels.image : "Image", icon: <Image size={17} aria-hidden="true" /> },
-                  { value: "video", label: zh ? modeLabels.video : "Video", icon: <Video size={17} aria-hidden="true" /> },
+                  { value: "text", label: modeLabels.text, icon: <Type size={17} aria-hidden="true" /> },
+                  { value: "image", label: modeLabels.image, icon: <Image size={17} aria-hidden="true" /> },
+                  { value: "video", label: modeLabels.video, icon: <Video size={17} aria-hidden="true" /> },
                 ]}
               />
               <ComposerModelPicker
@@ -1513,7 +1507,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               id="conversation-extra-controls"
               ref={extraControls}
               role="group"
-              aria-label={zh ? "创作参数与技能" : "Creative settings and skills"}
+              aria-label={uiText("workbench:creativeSettingsAndSkills")}
               tabIndex={moreOpen ? -1 : undefined}
             >
               {mode !== "text" && (
@@ -1534,24 +1528,24 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   setSkillOpen(true);
                   setMoreOpen(false);
                 }}
-                title="选用已有的创作方法"
+                title={uiText("workbench:chooseAnExistingCreativeApproach")}
               >
                 <Sparkles size={17} />
-                <span>技能</span>
+                <span>{uiText("workbench:skills")}</span>
               </button>
             </div>
             <div className="conversation-compose-actions">
               <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => setContextOpen(true)} />
-              <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label="创作设置" aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
+              <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label={uiText("workbench:creationSettings")} aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
               {latest?.execution_kind === "production" && ["queued", "running"].includes(latest.context.production?.status || "") &&
-                <button type="button" className="conversation-tool" aria-label="停止后续步骤" title="停止后续步骤；已提交的生成仍可能完成" disabled={control.isPending}
+                <button type="button" className="conversation-tool" aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
                   onClick={() => control.mutate({message: latest, action: "cancel"})}><Square size={17} /></button>}
               <div className="conversation-submit-controls">
                 <button
                   type="button"
                   className="conversation-tool conversation-tool-plain"
-                  title={zh ? "收起输入框" : "Collapse composer"}
-                  aria-label={zh ? "收起输入框" : "Collapse composer"}
+                  title={uiText("workbench:collapseComposer")}
+                  aria-label={uiText("workbench:collapseComposer")}
                   aria-expanded={true}
                   aria-controls={composerBodyId}
                   onClick={() => {
@@ -1566,7 +1560,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   <button
                     type="button"
                     className="conversation-send"
-                    aria-label={zh ? "发送附件" : "Send attachments"}
+                    aria-label={uiText("workbench:sendAttachments")}
                     disabled={!ready}
                     onClick={() => void send.mutateAsync("").catch(() => undefined)}
                   >
@@ -1576,7 +1570,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   <ComposerPrimitive.Send
                     className="conversation-send"
                     type="button"
-                    aria-label={zh ? "发送消息" : "Send message"}
+                    aria-label={uiText("workbench:sendMessage")}
                     disabled={!ready}
                   >
                     {send.isPending ? <Loader2 size={19} className="conversation-spinner" /> : <ArrowUp size={19} />}
@@ -1588,32 +1582,29 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           {showLength && (
             <p id={lengthHintId} className={`conversation-draft-length ${overLimit ? "text-danger" : "text-muted-foreground"}`}>
               {overLimit
-                ? zh ? `最多 ${draftLimit} 字，请减少 ${draftLength - draftLimit} 字后发送。` : `Remove ${draftLength - draftLimit} characters to send (limit ${draftLimit}).`
-                : zh ? `${draftLength} / ${draftLimit} 字` : `${draftLength} / ${draftLimit} characters`}
+                ? uiText("workbench:removeValueCharactersToSendLimitDraftlimit", { draftLimit, value: draftLength - draftLimit })
+                : uiText("workbench:draftlengthDraftlimitCharacters", { draftLength, draftLimit })}
             </p>
           )}
-          {ongoing && !send.isPending && <p className="conversation-compose-context">生成期间可继续对话。</p>}
+          {ongoing && !send.isPending && <p className="conversation-compose-context">{uiText("workbench:youCanContinueTheConversationDuringGeneration")}</p>}
           {attachments.error && <p className="conversation-attachment-notice" role="alert">{attachments.error}</p>}
           {attachmentProblem && <p className="conversation-attachment-notice" role="alert">{attachmentProblem}</p>}
-          {attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">附件就绪后可发送。</p>}
+          {attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">{uiText("workbench:theAttachmentIsReadyForSending")}</p>}
           {providers.isError && (
-            <p className="conversation-model-notice" role="alert">
-              暂时无法读取模型列表。<button type="button" onClick={() => void providers.refetch()}>重新读取模型列表</button>
+            <p className="conversation-model-notice" role="alert">{uiText("workbench:currentlyItIsNotPossibleToReadTheModel")}<button type="button" onClick={() => void providers.refetch()}>{uiText("workbench:repopulateTheModelList")}</button>
             </p>
           )}
           {providers.isSuccess && !displayedModels.length && (
-            <p className="conversation-model-notice" role="status">
-              暂无可用的{modeLabels[mode]}模型。<Link to={`${root}/settings?section=channels`}>配置模型</Link>
+            <p className="conversation-model-notice" role="status">{uiText("workbench:noAvailableOptions")}{modeLabels[mode]}{uiText("workbench:model")}<Link to={`${root}/settings?section=channels`}>{uiText("workbench:configurationModel")}</Link>
             </p>
           )}
           {providers.isSuccess && (mode === "text" ? !!provider && !selectedProvider && models.length > 0 : media.needsModelSelection) && (
-            <p className="conversation-model-notice" role="status">
-              上次使用的{modeLabels[mode]}模型已不可用。<button type="button" disabled={busy} onClick={() => setModelPickerOpen(true)}>重新选择模型</button>
+            <p className="conversation-model-notice" role="status">{uiText("workbench:lastTimeUsed")}{modeLabels[mode]}{uiText("workbench:theModelIsNoLongerAvailable")}<button type="button" disabled={busy} onClick={() => setModelPickerOpen(true)}>{uiText("workbench:reSelectTheModel")}</button>
             </p>
           )}
           {providers.isSuccess && media.retryCapabilities && (
             <p className="conversation-model-notice" role="alert">
-              {media.capabilitiesError} <button type="button" onClick={media.retryCapabilities}>重新读取模型能力</button>
+              {media.capabilitiesError} <button type="button" onClick={media.retryCapabilities}>{uiText("workbench:reReadModelCapability")}</button>
             </p>
           )}
           {imported.error && (
@@ -1624,29 +1615,25 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           {imported.data &&
             params.has("reference") &&
             !imported.data.reference_available && (
-              <p className="conversation-note">
-                这项素材不能作为图片参考，请在素材库中选择图片。
-              </p>
+              <p className="conversation-note">{uiText("workbench:thisMaterialCannotBeUsedAsAReferenceImagePlease")}</p>
             )}
           {blocked && (
             <p className="conversation-note">
-              {statuses[latest!.status]}
-              ：处理完当前任务后可继续发送，也可以新开一段对话。
-            </p>
+              {statuses[latest!.status]}{uiText("workbench:afterCompletingTheCurrentTaskYouCanContinueSendingOr")}</p>
           )}
           </div>
         </div></ComposerPrimitive.Root>
         {!messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
-          <div className="conversation-starters" role="group" aria-label={zh ? `${modeLabels[mode]}灵感` : "Creative prompts"}>
-            <p className="conversation-starters-instruction">{zh ? "选择一个起点，填入提示词" : "Choose a starting point to fill the prompt"}</p>
-            {beginnings[mode].starters.map(({ label, prompt, englishLabel, englishPrompt, frame }) => (
+          <div className="conversation-starters" role="group" aria-label={uiText("workbench:valueIdeas", { value: modeLabels[mode] })}>
+            <p className="conversation-starters-instruction">{uiText("workbench:chooseAStartingPointToFillThePrompt")}</p>
+            {beginnings[mode].starters.map(({ label, prompt, frame }) => (
               <button type="button" key={label} disabled={busy} onClick={() => {
-                setDraft(zh ? prompt : englishPrompt);
+                setDraft(prompt);
                 focusComposer();
               }}>
                 <span className="conversation-still" aria-hidden="true"
                   style={{ backgroundImage: `url("${new URL(`./stills/${frame}.webp`, import.meta.url).href}")` }} />
-                <span className="conversation-still-caption">{zh ? label : englishLabel}<TextCursorInput size={14} aria-hidden="true" /></span>
+                <span className="conversation-still-caption">{label}<TextCursorInput size={14} aria-hidden="true" /></span>
               </button>
             ))}
           </div>
@@ -1681,10 +1668,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           setInspect(null);
           void refresh();
         }}
-        title="这条消息的执行过程"
+        title={uiText("workbench:theExecutionProcessOfThisMessage")}
         width={1050}
       >
-        <Suspense fallback={<p>正在读取执行过程…</p>}>
+        <Suspense fallback={<p>{uiText("workbench:readingExecutionProcess")}</p>}>
           {inspect && (
             <TaskInspector
               key={inspect}

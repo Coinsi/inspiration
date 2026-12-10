@@ -1,10 +1,11 @@
+import { message as uiText } from "./localization";
 import { api } from "@/lib/api";
 import type { MembershipPlan } from "@/lib/billing";
 
 function samplePlans(): MembershipPlan[] {
   const tiers = [
-    { key: "creator", name: "创作会员", amount: 2000, credits: 60_000, description: "适合日常出图和视频创作。" },
-    { key: "plus", name: "进阶会员", amount: 4000, credits: 150_000, description: "适合持续制作和更多生成任务。" },
+    { key: "creator", name: uiText("billing:createMember"), amount: 2000, credits: 60_000, description: uiText("billing:suitableForDailyDrawingAndVideoCreation") },
+    { key: "plus", name: uiText("billing:advancedMember"), amount: 4000, credits: 150_000, description: uiText("billing:suitableForContinuousProductionAndMoreGenerativeTasks") },
   ];
   return [1, 12].flatMap((months) =>
     tiers.map((tier, index) => ({
@@ -34,7 +35,7 @@ export async function loadPlanPreview(
   const plans = await api.get<MembershipPlan[]>("/admin/billing/plans", {
     signal,
   });
-  if (!Array.isArray(plans)) throw new Error("会员套餐响应格式有误，请重试");
+  if (!Array.isArray(plans)) throw new Error(uiText("billing:theMembershipPackageResponseFormatIsIncorrectPleaseTry"));
   return plans.length
     ? { plans, sample: false }
     : { plans: samplePlans(), sample: true };

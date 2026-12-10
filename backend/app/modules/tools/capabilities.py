@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import display, msg, render_labels
 from app.core.permissions import PERMISSIONS, can
 from app.modules.tools.contracts import ToolContext
 
@@ -137,28 +138,28 @@ def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -
 
     tool = registry.CATALOG.get(name)
     if not tool:
-        raise CapabilityUnsupported("未登记的工具，不能执行")
+        raise CapabilityUnsupported(msg('tools.unregisteredToolsCannotBeUsed'))
     policy = _POLICIES.get(name)
     reason = None
     if policy is None:
-        reason = "工具尚未声明副作用和恢复契约"
+        reason = display('tools.theToolHasNotDeclaredAnySideEffectsOr')
     elif policy.effect == "adopt":
-        reason = "正式采用需要独立的用户审阅入口"
+        reason = display('tools.forOfficialUseAnIndependentUserReviewPortalIs')
     elif ctx is not None and any(not can(ctx.role, p) for p in policy.permissions):
-        reason = "当前角色无权使用此工具"
+        reason = display('tools.roleDenied')
     elif context is not None:
         if policy.scope == "work" and not context.work_id:
-            reason = "请先关联作品"
+            reason = display('tools.linkWork')
         elif policy.scope == "target" and not context.scope:
-            reason = "请先授权具体的创作对象"
+            reason = display('tools.pleaseAuthorizeTheSpecificCreativeObjectFirst')
         elif policy.scope == "selected_skill" and not context.skill_snapshot:
-            reason = "没有为此任务选择技能"
+            reason = display('tools.noSkillSelected')
         elif policy.scope == "conversation" and not context.input_context.get("conversation_id"):
-            reason = "此工具需要创作对话上下文"
+            reason = display('tools.thisToolRequiresCreatingADialogueContext')
     return ToolCapability(
         name=name,
         version=tool.version,
-        description=tool.description,
+        description=render_labels(tool.description),
         group=tool.group,
         input_schema=tool.schema.model_json_schema(),
         output_schema=policy.output_schema if policy else {"type": "object"},

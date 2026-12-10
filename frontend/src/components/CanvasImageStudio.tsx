@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import { apiUpload, blobUrl, type Generation } from "@/lib/api";
 import { Modal } from "./ui/modal";
@@ -18,6 +20,7 @@ export function CanvasImageStudio({
   onClose: () => void;
   onDone: (g: Generation, label: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const canvas = useRef<HTMLCanvasElement>(null),
     background = useRef<HTMLImageElement | null>(null),
     active = useRef<Mark | null>(null);
@@ -38,7 +41,7 @@ export function CanvasImageStudio({
     [busy, setBusy] = useState(false);
   const pending = useRef(false),
     request = useRef({ digest: "", key: "" }),
-    [name, setName] = useState(source ? "画面编辑" : "构图草图");
+    [name, setName] = useState(source ? uiText("canvas:imageEditing") : uiText("canvas:compositionSketch"));
   useEffect(() => {
     if (!source?.output_blob_hash) return;
     let canceled = false;
@@ -49,7 +52,7 @@ export function CanvasImageStudio({
         image.width * image.height > 40_000_000 ||
         Math.max(image.width, image.height) > 8192
       ) {
-        setError("编辑支持最长边8192像素、4000万像素以内的图片");
+        setError(uiText("canvas:editSupportsImagesWithAMaximumSideLengthOf"));
         return;
       }
       background.current = image;
@@ -57,7 +60,7 @@ export function CanvasImageStudio({
       setReady(true);
     };
     image.onerror = () => {
-      if (!canceled) setError("原图读取失败，请关闭后重试");
+      if (!canceled) setError(uiText("canvas:imageReadingFailedPleaseCloseItAndTryAgain"));
     };
     image.src = blobUrl(projectId, source.output_blob_hash);
     return () => {
@@ -192,7 +195,7 @@ export function CanvasImageStudio({
         );
       const blob = await new Promise<Blob>((resolve, reject) =>
         output.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error("图片保存失败"))),
+          (b) => (b ? resolve(b) : reject(new Error(uiText("canvas:imageSavingFailed")))),
           "image/png",
         ),
       );
@@ -206,11 +209,11 @@ export function CanvasImageStudio({
       if (request.current.digest !== digest)
         request.current = { digest, key: crypto.randomUUID() };
       const form = new FormData();
-      form.append("file", blob, (name.trim() || "画布作品") + ".png");
+      form.append("file", blob, (name.trim() || uiText("canvas:canvasWork")) + ".png");
       form.append("request_key", request.current.key);
       if (source) form.append("source_generation_id", source.id);
       const g = await apiUpload<Generation>(path + "/import", form);
-      onDone(g, name.trim() || "画布作品");
+      onDone(g, name.trim() || uiText("canvas:canvasWork"));
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -222,7 +225,7 @@ export function CanvasImageStudio({
   return (
     <Modal
       open
-      title={source ? "画面编辑与标注" : "自由绘图"}
+      title={source ? uiText("canvas:imageEditingAndAnnotation") : uiText("canvas:freeDrawing")}
       width={1180}
       onClose={() => {
         if (!pending.current) onClose();
@@ -230,12 +233,12 @@ export function CanvasImageStudio({
     >
       <div className="canvas-paint-tools">
         {Object.entries({
-          brush: "画笔",
-          line: "直线",
-          arrow: "箭头",
-          rectangle: "矩形",
-          ellipse: "椭圆",
-          crop: "裁切",
+          brush: uiText("canvas:brush"),
+          line: uiText("canvas:straightLine"),
+          arrow: uiText("canvas:arrow"),
+          rectangle: uiText("canvas:rectangle"),
+          ellipse: uiText("canvas:ellipse"),
+          crop: uiText("canvas:cutting"),
         }).map(([value, label]) => (
           <Button
             key={value}
@@ -248,16 +251,15 @@ export function CanvasImageStudio({
           </Button>
         ))}
         <input
-          aria-label="画笔颜色"
+          aria-label={uiText("canvas:brushColor")}
           type="color"
           value={color}
           disabled={busy}
           onChange={(e) => setColor(e.target.value)}
         />
-        <label>
-          粗细{" "}
+        <label>{uiText("canvas:thickness")}{" "}
           <input
-            aria-label="画笔粗细"
+            aria-label={uiText("canvas:brushThickness")}
             type="range"
             min="1"
             max="40"
@@ -273,9 +275,7 @@ export function CanvasImageStudio({
             setRedo((r) => [marks[marks.length - 1], ...r]);
             setMarks((m) => m.slice(0, -1));
           }}
-        >
-          撤销笔画
-        </Button>
+        >{uiText("canvas:undoStroke")}</Button>
         <Button
           size="sm"
           disabled={busy || !redo.length}
@@ -283,13 +283,9 @@ export function CanvasImageStudio({
             setMarks((m) => [...m, redo[0]]);
             setRedo((r) => r.slice(1));
           }}
-        >
-          重做笔画
-        </Button>
+        >{uiText("canvas:redoStroke")}</Button>
         {crop && (
-          <Button size="sm" disabled={busy} onClick={() => setCrop(null)}>
-            取消裁切
-          </Button>
+          <Button size="sm" disabled={busy} onClick={() => setCrop(null)}>{uiText("canvas:cancelCropping")}</Button>
         )}
       </div>
       <div className="canvas-paint-stage">
@@ -304,7 +300,7 @@ export function CanvasImageStudio({
             ref={canvas}
             width={size.width}
             height={size.height}
-            aria-label="绘图画面"
+            aria-label={uiText("canvas:drawingScreen")}
             style={{
               width: "100%",
               display: "block",
@@ -314,7 +310,7 @@ export function CanvasImageStudio({
             onPointerDown={(e) => {
               if (!ready || busy) return;
               if (marks.length >= 200) {
-                setError("最多200笔，请先撤销部分笔画或保存");
+                setError(uiText("canvas:upTo200StrokesPleaseCancelSomeStrokesFirst"));
                 return;
               }
               e.preventDefault();
@@ -360,10 +356,10 @@ export function CanvasImageStudio({
           )}
         </div>
       </div>
-      {!ready && !error && <p role="status">正在读取原图…</p>}
+      {!ready && !error && <p role="status">{uiText("canvas:readingTheOriginalImage")}</p>}
       <div className="canvas-paint-footer">
         <input
-          aria-label="绘图作品名称"
+          aria-label={uiText("canvas:drawingWorkName")}
           value={name}
           maxLength={110}
           disabled={busy}
@@ -372,11 +368,9 @@ export function CanvasImageStudio({
         <span>
           {crop
             ? `${Math.round(crop.width)} × ${Math.round(crop.height)}`
-            : `${size.width} × ${size.height}`}{" "}
-          · 保存独立PNG，原图不变
-        </span>
+            : `${size.width} × ${size.height}`}{" "}{uiText("canvas:saveAsSeparatePngFilesDoNotChangeThe")}</span>
         <Button disabled={!ready || busy} onClick={() => void save()}>
-          {busy ? "正在保存…" : "保存并放入画布"}
+          {busy ? uiText("canvas:saving") : uiText("canvas:saveAndPlaceInTheCanvas")}
         </Button>
       </div>
       {error && (

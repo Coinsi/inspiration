@@ -4,30 +4,16 @@ import re
 import uuid
 
 from app.core.errors import Conflict
+from app.core.localization import command_intent, msg
 from app.modules.harness import guidance, schemas, service
 
 
 def respond(db, ctx, run, key, content, expected_revision):
     if run.revision != expected_revision:
-        raise Conflict("制作进展已更新，请查看最新消息后再发送；你的输入已保留")
-    phrase = re.sub(r"[\s，。！？,.!?]", "", content).lower()
-    yes = phrase in {
-        "可以",
-        "好的",
-        "好",
-        "确认",
-        "同意",
-        "开始吧",
-        "继续吧",
-        "按这个来",
-        "可以开始",
-        "yes",
-        "ok",
-        "确认方案",
-        "采用",
-        "采用这次修改",
-    }
-    no = phrase in {"不同意", "不采用", "不要修改", "拒绝", "no"}
+        raise Conflict(msg('conversation.productionProgressHasBeenUpdatedPleaseCheckTheLatest'))
+    intent = command_intent(content)
+    yes = intent == "confirm"
+    no = intent == "reject"
     rows = [t for t in service.tasks(db, run) if t.status != "superseded"]
     pending = [
         t
@@ -51,13 +37,13 @@ def respond(db, ctx, run, key, content, expected_revision):
         )
 
     # These commands are explicit and do not depend on interpreting "yes".
-    if phrase in {"暂停", "暂停一下"} and run.status not in {"paused", "succeeded", "canceled"}:
+    if intent == "pause" and run.status not in {"paused", "succeeded", "canceled"}:
         control("pause")
         return None
-    if phrase in {"停止", "停止任务", "取消任务"} and run.status not in {"succeeded", "canceled"}:
+    if intent == "cancel" and run.status not in {"succeeded", "canceled"}:
         control("cancel")
         return None
-    if phrase in {"继续", "恢复执行", "继续执行"} and run.status == "paused":
+    if intent == "resume" and run.status == "paused":
         control("resume")
         return None
     if (

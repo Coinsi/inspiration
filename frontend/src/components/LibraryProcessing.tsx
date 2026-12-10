@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -57,6 +58,7 @@ type ProcessingRun = {
 const activeStates = ["queued", "processing", "waiting"];
 
 export function useLibraryProviders(projectId: string) {
+  useI18n();
   return useQuery({
     queryKey: ["library-processing-providers", projectId],
     queryFn: () =>
@@ -70,82 +72,31 @@ export function useLibraryProviders(projectId: string) {
 
 export function optionalModelReason(
   reason: string | null | undefined,
-  zh: boolean,
+  locale: Lang,
 ) {
-  const labels: Record<string, [string, string]> = {
-    capability_disabled: ["尚未启用", "Not enabled"],
-    service_unavailable: ["暂时无法核对模型状态", "Model status unavailable"],
-    service_not_configured: [
-      "尚未连接处理服务",
-      "Processing service is not connected",
-    ],
-    model_manifest_missing: [
-      "尚未准备本地模型清单",
-      "Local model manifest is missing",
-    ],
-    model_manifest_invalid: [
-      "模型清单或固定版本不符",
-      "Model manifest or pinned version mismatch",
-    ],
-    model_file_missing: ["模型文件尚未准备完整", "Model files are incomplete"],
-    model_hash_mismatch: ["模型文件校验不一致", "Model file checksum mismatch"],
-    model_layout_mismatch: [
-      "模型缓存布局需要核对",
-      "Model cache layout needs review",
-    ],
-    model_revision_mismatch: [
-      "模型缓存版本不符",
-      "Model cache revision mismatch",
-    ],
-    dependency_manifest_invalid: [
-      "模型依赖清单不完整",
-      "Model dependency manifest is incomplete",
-    ],
-    dependency_missing: [
-      "模型运行依赖尚未安装",
-      "Model dependencies are missing",
-    ],
-    dependency_mismatch: [
-      "模型运行依赖版本不符",
-      "Model dependency version mismatch",
-    ],
-    offline_mode_required: [
-      "需要配置离线运行",
-      "Offline execution is required",
-    ],
-    license_use_unspecified: [
-      "尚未记录使用用途与许可核对",
-      "Usage and license review are not recorded",
-    ],
-    license_record_missing: [
-      "缺少对应用途的许可依据",
-      "A license reference for this use is missing",
-    ],
-    license_scope_mismatch: [
-      "许可记录与使用用途不符",
-      "License record does not match the intended use",
-    ],
-    model_validation_required: [
-      "尚未完成真实模型验收",
-      "Real inference validation is still required",
-    ],
-    model_device_unspecified: [
-      "物体模型尚未指定运行设备",
-      "Object model execution device is not specified",
-    ],
-    model_device_unavailable: [
-      "物体模型的运行设备当前不可用",
-      "Object model execution device is unavailable",
-    ],
-    model_fingerprint_mismatch: [
-      "模型配置已变化，需要重新验收或重建索引",
-      "Model configuration changed; validate again or rebuild the index",
-    ],
+  const labels: Record<string, string> = {
+    capability_disabled: uiText("library:notEnabled", { lng: locale }),
+    service_unavailable: uiText("library:modelStatusUnavailable", { lng: locale }),
+    service_not_configured: uiText("library:processingServiceIsNotConnected", { lng: locale }),
+    model_manifest_missing: uiText("library:localModelManifestIsMissing", { lng: locale }),
+    model_manifest_invalid: uiText("library:modelManifestOrPinnedVersionMismatch", { lng: locale }),
+    model_file_missing: uiText("library:modelFilesAreIncomplete", { lng: locale }),
+    model_hash_mismatch: uiText("library:modelFileChecksumMismatch", { lng: locale }),
+    model_layout_mismatch: uiText("library:modelCacheLayoutNeedsReview", { lng: locale }),
+    model_revision_mismatch: uiText("library:modelCacheRevisionMismatch", { lng: locale }),
+    dependency_manifest_invalid: uiText("library:modelDependencyManifestIsIncomplete", { lng: locale }),
+    dependency_missing: uiText("library:modelDependenciesAreMissing", { lng: locale }),
+    dependency_mismatch: uiText("library:modelDependencyVersionMismatch", { lng: locale }),
+    offline_mode_required: uiText("library:offlineExecutionIsRequired", { lng: locale }),
+    license_use_unspecified: uiText("library:usageAndLicenseReviewAreNotRecorded", { lng: locale }),
+    license_record_missing: uiText("library:aLicenseReferenceForThisUseIsMissing", { lng: locale }),
+    license_scope_mismatch: uiText("library:licenseRecordDoesNotMatchTheIntendedUse", { lng: locale }),
+    model_validation_required: uiText("library:realInferenceValidationIsStillRequired", { lng: locale }),
+    model_device_unspecified: uiText("library:objectModelExecutionDeviceIsNotSpecified", { lng: locale }),
+    model_device_unavailable: uiText("library:objectModelExecutionDeviceIsUnavailable", { lng: locale }),
+    model_fingerprint_mismatch: uiText("library:modelConfigurationChangedValidateAgainOrRebuildTheIndex", { lng: locale }),
   };
-  return (labels[reason || ""] || [
-    "尚未完成模型验收",
-    "Model validation is incomplete",
-  ])[zh ? 0 : 1];
+  return (labels[reason || ""] || uiText("library:modelValidationIsIncomplete", { lng: locale }));
 }
 
 export function OptionalModelsStatus({
@@ -153,95 +104,84 @@ export function OptionalModelsStatus({
 }: {
   provider: LibraryProviders["providers"][number] | undefined;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   if (!provider) return null;
   return (
     <details className="text-xs text-muted-foreground">
       <summary className="cursor-pointer py-2">
-        {zh ? "人脸与物体检索（可选）" : "Face & object search (optional)"}
+        {uiText("library:faceObjectSearchOptional")}
       </summary>
       <div className="space-y-2 rounded-lg border p-3">
         {(["face", "object"] as const).map((cap) => (
           <p key={cap}>
-            {capabilityName(cap, zh)} ·{" "}
+            {capabilityName(cap, locale)} ·{" "}
             {provider.optional_models?.[cap]?.ready === true
-              ? zh
-                ? "已就绪"
-                : "Ready"
+              ? uiText("library:ready")
               : optionalModelReason(
                   provider.optional_models?.[cap]?.reason,
-                  zh,
+                  locale,
                 )}
           </p>
         ))}
         <p className="leading-5">
-          {zh
-            ? "需要另行准备模型并完成真实验收。人脸模型的许可需按用途核对，连接服务或填写密钥不会自动启用。"
-            : "Models need separate preparation and real inference validation. Review face-model licensing for your use; connecting a service does not enable them."}
+          {uiText("library:modelsNeedSeparatePreparationAndRealInferenceValidationReviewFace")}
         </p>
       </div>
     </details>
   );
 }
 
-function capabilityName(capability: string, zh: boolean) {
-  const names: Record<string, [string, string]> = {
-    visual: ["画面检索", "Visual search"],
-    audio: ["声音检索", "Sound search"],
-    preview: ["预览与转码", "Preview & transcode"],
-    speech: ["字幕转写", "Transcription"],
-    face: ["人脸检索", "Face search"],
-    object: ["物体检索", "Object search"],
+function capabilityName(capability: string, locale: Lang) {
+  const names: Record<string, string> = {
+    visual: uiText("library:visualSearch", { lng: locale }),
+    audio: uiText("library:soundSearch", { lng: locale }),
+    preview: uiText("library:previewTranscode", { lng: locale }),
+    speech: uiText("library:transcription", { lng: locale }),
+    face: uiText("library:faceSearch", { lng: locale }),
+    object: uiText("library:objectSearch", { lng: locale }),
   };
-  return names[capability]?.[zh ? 0 : 1] || capability;
+  return names[capability] || capability;
 }
 
-function phaseName(run: ProcessingRun, zh: boolean) {
+function phaseName(run: ProcessingRun, locale: Lang) {
   if (run.operation === "delete" && run.status === "ready")
-    return zh ? "清理完成" : "Cleanup complete";
+    return uiText("library:cleanupComplete", { lng: locale });
   if (run.progress.phase === "canceling" && activeStates.includes(run.status))
     return run.provider === "mediacms"
-      ? zh
-        ? "等待当前处理步骤结束后清理"
-        : "Waiting for the current step, then cleaning up"
-      : zh
-        ? "清理检索索引"
-        : "Cleaning up search index";
+      ? uiText("library:waitingForTheCurrentStepThenCleaningUp", { lng: locale })
+      : uiText("library:cleaningUpSearchIndex", { lng: locale });
   if (run.cancel_requested && activeStates.includes(run.status))
     return run.provider === "mediacms"
-      ? zh
-        ? "等待当前处理步骤结束后清理"
-        : "Waiting for the current step, then cleaning up"
-      : zh
-        ? "正在停止"
-        : "Stopping";
-  const labels: Record<string, [string, string]> = {
-    queued: ["等待处理", "Queued"],
-    waiting: ["等待处理服务", "Waiting for service"],
-    reconciling: ["核对远端任务", "Checking remote task"],
-    processing: ["正在处理", "Processing"],
-    preparing: ["准备素材", "Preparing media"],
-    uploading: ["传送分析素材", "Transferring media"],
-    extracting: ["分析素材内容", "Analyzing media"],
-    extracting_features: ["分析素材内容", "Analyzing media"],
-    indexing: ["建立检索索引", "Building search index"],
-    building_index: ["建立检索索引", "Building search index"],
-    publishing: ["核验并发布索引", "Verifying search index"],
-    transcoding: ["制作播放预览", "Preparing previews"],
-    transcribing: ["识别字幕", "Transcribing"],
-    interrupted: ["等待恢复", "Waiting to resume"],
-    recovering: ["恢复处理任务", "Recovering task"],
-    ready: ["处理完成", "Completed"],
-    failed: ["处理失败", "Failed"],
-    canceled: ["已停止", "Stopped"],
+      ? uiText("library:waitingForTheCurrentStepThenCleaningUp", { lng: locale })
+      : uiText("library:stopping", { lng: locale });
+  const labels: Record<string, string> = {
+    queued: uiText("library:queued", { lng: locale }),
+    waiting: uiText("library:waitingForService", { lng: locale }),
+    reconciling: uiText("library:checkingRemoteTask", { lng: locale }),
+    processing: uiText("library:processing", { lng: locale }),
+    preparing: uiText("library:preparingMedia", { lng: locale }),
+    uploading: uiText("library:transferringMedia", { lng: locale }),
+    extracting: uiText("library:analyzingMedia", { lng: locale }),
+    extracting_features: uiText("library:analyzingMedia", { lng: locale }),
+    indexing: uiText("library:buildingSearchIndex", { lng: locale }),
+    building_index: uiText("library:buildingSearchIndex", { lng: locale }),
+    publishing: uiText("library:verifyingSearchIndex", { lng: locale }),
+    transcoding: uiText("library:preparingPreviews", { lng: locale }),
+    transcribing: uiText("library:transcribing", { lng: locale }),
+    interrupted: uiText("library:waitingToResume", { lng: locale }),
+    recovering: uiText("library:recoveringTask", { lng: locale }),
+    ready: uiText("library:completed", { lng: locale }),
+    failed: uiText("library:failed", { lng: locale }),
+    canceled: uiText("library:stopped", { lng: locale }),
   };
   const phase = activeStates.includes(run.status)
     ? run.progress?.phase || run.status
     : run.status;
-  return labels[phase]?.[zh ? 0 : 1] || (zh ? "正在处理" : "Processing");
+  return labels[phase] || (uiText("library:processing", { lng: locale }));
 }
 
 function useProcessingAction(projectId: string) {
+  useI18n();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ path, body }: { path: string; body?: unknown }) =>
@@ -267,7 +207,7 @@ function ProcessingRunRow({
   run: ProcessingRun;
   compact?: boolean;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const action = useProcessingAction(projectId);
   const active = activeStates.includes(run.status);
   const Icon = active
@@ -294,32 +234,28 @@ function ProcessingRunRow({
               <Link
                 to={`/projects/${projectId}/library?media=${run.media_id}&version=${run.version_id}`}
               >
-                {run.media_name || (zh ? "查看素材" : "View media")}
+                {run.media_name || (uiText("library:viewMedia"))}
                 {run.version_ordinal ? ` · v${run.version_ordinal}` : ""}
               </Link>
             ) : (
-              <span>{zh ? "素材处理任务" : "Media processing task"}</span>
+              <span>{uiText("library:mediaProcessingTask")}</span>
             ))}
           <span>{run.provider === "wise" ? "WISE" : "MediaCMS"}</span>
           {run.operation === "delete" && (
             <span>
-              {zh
-                ? "清理检索与临时文件"
-                : "Clean search index & temporary files"}
+              {uiText("library:cleanSearchIndexTemporaryFiles")}
             </span>
           )}
           <span className={`library-processing-status is-${run.status}`}>
-            {phaseName(run, zh)}
+            {phaseName(run, locale)}
           </span>
         </div>
         <div className="library-processing-capabilities">
           {run.capabilities.map((cap) => (
             <span key={cap}>
-              {capabilityName(cap, zh)}
+              {capabilityName(cap, locale)}
               {run.capability_status?.[cap]?.state === "unavailable"
-                ? zh
-                  ? " · 无可用内容"
-                  : " · No indexable content"
+                ? uiText("library:noIndexableContent")
                 : ""}
             </span>
           ))}
@@ -339,7 +275,7 @@ function ProcessingRunRow({
         <Link
           to={`/projects/${projectId}/tasks?kind=processing&task=${run.id}`}
         >
-          {zh ? "任务与结果 ↗" : "Task & results ↗"}
+          {uiText("library:taskResults")}
         </Link>
         {active && run.operation !== "delete" && (
           <Button
@@ -348,9 +284,7 @@ function ProcessingRunRow({
             disabled={action.isPending || run.cancel_requested}
             title={
               run.provider === "mediacms"
-                ? zh
-                  ? "当前编码或转写步骤结束后清理临时文件"
-                  : "Clean up temporary files after the current encoding or transcription step"
+                ? uiText("library:cleanUpTemporaryFilesAfterTheCurrentEncodingOrTranscription")
                 : undefined
             }
             onClick={() =>
@@ -360,15 +294,9 @@ function ProcessingRunRow({
             <Square size={13} />
             {run.cancel_requested
               ? run.provider === "mediacms"
-                ? zh
-                  ? "等待清理"
-                  : "Awaiting cleanup"
-                : zh
-                  ? "停止中"
-                  : "Stopping"
-              : zh
-                ? "停止"
-                : "Stop"}
+                ? uiText("library:awaitingCleanup")
+                : uiText("library:stoppingLibraryprocessing")
+              : uiText("library:stop")}
           </Button>
         )}
         {run.status === "failed" && (
@@ -381,7 +309,7 @@ function ProcessingRunRow({
             }
           >
             <RotateCcw size={13} />
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         )}
       </div>
@@ -390,7 +318,7 @@ function ProcessingRunRow({
 }
 
 export function LibraryProcessing({ projectId }: { projectId: string }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const providers = useLibraryProviders(projectId);
   const [offset, setOffset] = useState(0);
   const runs = useQuery({
@@ -405,35 +333,29 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
     <section className="library-processing">
       <div className="library-processing-intro">
         <div>
-          <h2>{zh ? "让素材准备好被找到" : "Make your media discoverable"}</h2>
+          <h2>{uiText("library:makeYourMediaDiscoverable")}</h2>
           <p>
-            {zh
-              ? "查看预览、字幕与内容检索的处理进度，检查结果或重试失败的任务。"
-              : "Follow previews, captions and search preparation, review results or retry failed tasks."}
+            {uiText("library:followPreviewsCaptionsAndSearchPreparationReviewResultsOrRetry")}
           </p>
         </div>
         <span className="library-processing-auto">
           {providers.data?.enabled && providers.data.automatic
-            ? zh
-              ? "新素材自动处理"
-              : "Automatic processing"
-            : zh
-              ? "按需处理"
-              : "Process on demand"}
+            ? uiText("library:automaticProcessing")
+            : uiText("library:processOnDemand")}
         </span>
       </div>
       {providers.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {zh ? "正在读取服务配置…" : "Loading service configuration…"}
+          {uiText("library:loadingServiceConfiguration")}
         </p>
       ) : providers.isError ? (
         <p role="alert" className="text-sm text-danger">
-          {zh ? "处理服务配置暂不可用" : "Service configuration unavailable"}{" "}
+          {uiText("library:serviceConfigurationUnavailable")}{" "}
           <button
             className="studio-link"
             onClick={() => void providers.refetch()}
           >
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </button>
         </p>
       ) : (
@@ -453,52 +375,30 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
                   <h3>
                     {provider.id === "wise"
                       ? provider.capabilities.includes("audio")
-                        ? zh
-                          ? "画面与声音"
-                          : "Visuals & sound"
-                        : zh
-                          ? "画面检索"
-                          : "Visual search"
+                        ? uiText("library:visualsSound")
+                        : uiText("library:visualSearch")
                       : provider.capabilities.includes("speech")
-                        ? zh
-                          ? "预览与字幕"
-                          : "Previews & captions"
-                        : zh
-                          ? "播放预览"
-                          : "Playback previews"}
+                        ? uiText("library:previewsCaptions")
+                        : uiText("library:playbackPreviews")}
                     <span>{provider.name}</span>
                   </h3>
                   <p>
                     {provider.id === "wise"
                       ? provider.capabilities.includes("audio")
-                        ? zh
-                          ? "用描述或参考图找到画面，用文字或参考音频寻找声音。"
-                          : "Find visuals by description or image, and sounds by description or reference audio."
-                        : zh
-                          ? "用描述或参考图找到画面。声音索引尚未启用。"
-                          : "Find visuals by description or image. Sound indexing is not enabled."
+                        ? uiText("library:findVisualsByDescriptionOrImageAndSoundsByDescription")
+                        : uiText("library:findVisualsByDescriptionOrImageSoundIndexingIsNot")
                       : provider.capabilities.includes("speech")
-                        ? zh
-                          ? "制作可播放的预览，并识别音轨中的台词。"
-                          : "Prepare playable previews and transcribe spoken dialogue."
-                        : zh
-                          ? "制作可播放的轻量预览。字幕转写尚未启用。"
-                          : "Prepare lightweight playable previews. Transcription is not enabled."}
+                        ? uiText("library:preparePlayablePreviewsAndTranscribeSpokenDialogue")
+                        : uiText("library:prepareLightweightPlayablePreviewsTranscriptionIsNotEnabled")}
                   </p>
                   <span
                     className={`library-processing-service-status ${configured ? "is-configured" : ""}`}
                   >
                     {configured
-                      ? zh
-                        ? "已配置 · 以实际任务结果为准"
-                        : "Configured · Verified by task results"
+                      ? uiText("library:configuredVerifiedByTaskResults")
                       : providers.data.enabled
-                        ? zh
-                          ? "等待连接服务"
-                          : "Service not connected"
-                        : zh
-                          ? "尚未启用"
-                          : "Not enabled"}
+                        ? uiText("library:serviceNotConnected")
+                        : uiText("library:notEnabled")}
                   </span>
                 </div>
               </article>
@@ -507,22 +407,20 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
         </div>
       )}
       <div className="library-processing-queue-heading">
-        <h3>{zh ? "处理记录" : "Processing history"}</h3>
+        <h3>{uiText("library:processingHistory")}</h3>
         <span>
-          {zh
-            ? "在素材卡片的“处理与检索”中提交任务"
-            : "Start tasks from “Processing & search” on a media card"}
+          {uiText("library:startTasksFromProcessingSearchOnAMediaCard")}
         </span>
       </div>
       {runs.isPending ? (
         <div role="status" className="studio-empty">
-          {zh ? "加载处理记录…" : "Loading tasks…"}
+          {uiText("library:loadingTasks")}
         </div>
       ) : runs.isError ? (
         <div role="alert" className="studio-empty">
           <p>{runs.error.message}</p>
           <Button variant="outline" onClick={() => void runs.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </div>
       ) : runs.data.items.length ? (
@@ -534,11 +432,9 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
       ) : (
         <div className="studio-empty min-h-52 rounded-xl border border-dashed">
           <ScanSearch size={30} />
-          <p>{zh ? "还没有处理任务" : "No processing tasks yet"}</p>
+          <p>{uiText("library:noProcessingTasksYet")}</p>
           <span>
-            {zh
-              ? "导入素材后，选择需要的画面、声音或字幕能力开始处理。"
-              : "Import media, then choose visual, sound or caption processing."}
+            {uiText("library:importMediaThenChooseVisualSoundOrCaptionProcessing")}
           </span>
         </div>
       )}
@@ -550,10 +446,10 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
             disabled={!offset || runs.isFetching}
             onClick={() => setOffset(Math.max(0, offset - 20))}
           >
-            {zh ? "上一页" : "Previous"}
+            {uiText("common:previous")}
           </Button>
           <span className="text-xs text-muted-foreground">
-            {zh ? "第" : "Page"} {offset / 20 + 1} {zh ? "页" : ""}
+            {uiText("library:pageValue", { value: offset / 20 + 1 })}
           </span>
           <Button
             variant="outline"
@@ -561,7 +457,7 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
             disabled={!runs.data?.has_more || runs.isFetching}
             onClick={() => setOffset(offset + 20)}
           >
-            {zh ? "下一页" : "Next"}
+            {uiText("common:next")}
           </Button>
         </div>
       )}
@@ -580,7 +476,7 @@ export function LibraryProcessingControl({
   mediaType?: MediaType;
   hasAudio?: boolean | null;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const noAudioTrack = mediaType === "video" && hasAudio === false;
   const needsAudio = (cap: Capability) => cap === "audio" || cap === "speech";
   const choicesFor = (id: ProviderId): Capability[] =>
@@ -642,7 +538,7 @@ export function LibraryProcessingControl({
         onClick={() => setExpanded(!expanded)}
       >
         <ScanSearch size={15} />
-        <span>{zh ? "处理与检索" : "Processing & search"}</span>
+        <span>{uiText("library:processingSearch")}</span>
         <ChevronDown size={14} className={expanded ? "rotate-180" : ""} />
       </button>
       {expanded && (
@@ -650,7 +546,7 @@ export function LibraryProcessingControl({
           <div
             className="library-processing-provider-picker"
             role="group"
-            aria-label={zh ? "处理类型" : "Processing type"}
+            aria-label={uiText("library:processingType")}
           >
             {(["wise", "mediacms"] as const)
               .filter((id) => choicesFor(id).length)
@@ -671,12 +567,8 @@ export function LibraryProcessingControl({
                   }}
                 >
                   {id === "wise"
-                    ? zh
-                      ? "内容检索"
-                      : "Content search"
-                    : zh
-                      ? "预览与字幕"
-                      : "Previews & captions"}
+                    ? uiText("library:contentSearch")
+                    : uiText("library:previewsCaptions")}
                 </button>
               ))}
           </div>
@@ -704,16 +596,16 @@ export function LibraryProcessingControl({
                     )
                   }
                 />
-                {capabilityName(cap, zh)}
+                {capabilityName(cap, locale)}
                 {noAudioTrack && needsAudio(cap) ? (
                   <span className="text-muted-foreground">
-                    {zh ? " · 无音轨" : " · No audio track"}
+                    {uiText("library:noAudioTrack")}
                   </span>
                 ) : (
                   selectedProvider &&
                   !availableCapabilities.includes(cap) && (
                     <span className="text-muted-foreground">
-                      {zh ? " · 尚未启用" : " · Not enabled"}
+                      {uiText("library:notEnabledLibraryprocessing")}
                     </span>
                   )
                 )}
@@ -726,16 +618,10 @@ export function LibraryProcessingControl({
           {!configured && (
             <p className="text-xs text-muted-foreground">
               {providers.isError
-                ? zh
-                  ? "服务配置加载失败，请稍后重试。"
-                  : "Unable to load service configuration."
+                ? uiText("library:unableToLoadServiceConfiguration")
                 : providers.isPending
-                  ? zh
-                    ? "正在检查服务配置…"
-                    : "Checking configuration…"
-                  : zh
-                    ? "此处理服务尚未启用或连接，请由管理员完成配置。"
-                    : "An administrator needs to enable and connect this service."}
+                  ? uiText("library:checkingConfiguration")
+                  : uiText("library:anAdministratorNeedsToEnableAndConnectThisService")}
             </p>
           )}
           <Button
@@ -762,12 +648,8 @@ export function LibraryProcessingControl({
               <ScanSearch size={14} />
             )}
             {active
-              ? zh
-                ? "任务进行中"
-                : "Task in progress"
-              : zh
-                ? "开始处理"
-                : "Start processing"}
+              ? uiText("library:taskInProgress")
+              : uiText("library:startProcessing")}
           </Button>
           {action.error && (
             <p role="alert" className="text-xs text-danger">
@@ -781,7 +663,7 @@ export function LibraryProcessingControl({
                 className="studio-link"
                 onClick={() => void runs.refetch()}
               >
-                {zh ? "重试" : "Retry"}
+                {uiText("common:retry")}
               </button>
             </p>
           )}

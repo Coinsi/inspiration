@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { ArrowLeft } from "lucide-react";
 import { DocumentToolbar, ProjectDocumentCards, type DocumentLayout, type DocumentSort } from "@/components/ProjectDocumentCards";
@@ -47,7 +49,7 @@ import {
   History,
   AlignLeft,
 } from "lucide-react";
-import {
+import { fetchApi,
   api,
   getToken,
   blobUrl,
@@ -101,10 +103,12 @@ const field =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
 export default function Canvas() {
+  useI18n();
   const { projectId } = useParams();
   return <CanvasList key={projectId} projectId={projectId!} />;
 }
 function CanvasList({ projectId }: { projectId: string }) {
+  const { t: uiText } = useI18n();
   const [params, setParams] = useSearchParams(),
     qc = useQueryClient();
   const [error, setError] = useState("");
@@ -129,7 +133,7 @@ function CanvasList({ projectId }: { projectId: string }) {
     setError("");
     try {
       const c = await api.post<CanvasDoc>(base, {
-        name: `创作画布 ${new Date().toLocaleDateString()}`,
+        name: uiText("canvas:createCanvasValue", { value: new Date().toLocaleDateString(formatLocale()) }),
       });
       setOffset(0);
       setFilter("");
@@ -144,31 +148,31 @@ function CanvasList({ projectId }: { projectId: string }) {
   if (!selected) return (
     <section className="writing-library">
       <header className="writing-library-header">
-        <h1>自由画布</h1>
-        <Button disabled={busy} onClick={() => void create()}><Plus size={16} />新建画布</Button>
+        <h1>{uiText("nav.canvas")}</h1>
+        <Button disabled={busy} onClick={() => void create()}><Plus size={16} />{uiText("canvas:newCanvas")}</Button>
       </header>
-      <DocumentToolbar layout={layout} onLayout={setLayout} label="搜索画布" value={filter} sort={sort}
+      <DocumentToolbar layout={layout} onLayout={setLayout} label={uiText("canvas:searchCanvas")} value={filter} sort={sort}
         onSearch={value => { setFilter(value); setOffset(0); }}
         onSort={value => { setSort(value); setOffset(0); }}
         count={!list.isSuccess ? "" : page.length && (offset || list.data.length > 50)
-          ? `当前显示 ${offset + 1}–${offset + page.length} 张` : `${page.length} 张画布`} />
+          ? uiText("canvas:currentlyDisplayingValueValue2Images", { value: offset + 1, value2: offset + page.length }) : uiText("canvas:lengthCanvas", { length: page.length })} />
       {error && <p role="alert" className="text-danger">{error}</p>}
-      {list.isError ? <div role="alert">画布加载失败 <Button variant="ghost" onClick={() => void list.refetch()}>重试</Button></div>
-        : list.isPending ? <p role="status">正在读取画布…</p>
-        : page.length ? <ProjectDocumentCards layout={layout} icon={Workflow} action="打开画布" items={page.map(c => ({
+      {list.isError ? <div role="alert">{uiText("canvas:canvasLoadingFailed")}<Button variant="ghost" onClick={() => void list.refetch()}>{uiText("common:retry")}</Button></div>
+        : list.isPending ? <p role="status">{uiText("canvas:readingTheCanvas")}</p>
+        : page.length ? <ProjectDocumentCards layout={layout} icon={Workflow} action={uiText("canvas:openTheCanvas")} items={page.map(c => ({
           id: c.id, name: c.name, to: `?canvas=${encodeURIComponent(c.id)}`, updated: c.updated_at,
-          excerpt: c.excerpt, summary: c.node_count == null ? `版本 ${c.revision}`
-            : c.node_count ? `${c.node_count} 个节点 · ${c.edge_count ?? 0} 条连线` : "空白画布",
+          excerpt: c.excerpt, summary: c.node_count == null ? uiText("canvas:versionRevisionCanvasinspector", { revision: c.revision })
+            : c.node_count ? uiText("canvas:nodeCountNodesValueConnections", { node_count: c.node_count, value: c.edge_count ?? 0 }) : uiText("canvas:blankCanvas"),
         }))} />
         : <div className="writing-empty"><Workflow size={32} strokeWidth={1.5} />
-            <h2>{query ? "没有找到匹配的画布" : "还没有画布"}</h2>
-            {query && <Button variant="outline" onClick={() => { setFilter(""); setOffset(0); }}>清除搜索</Button>}
+            <h2>{query ? uiText("canvas:noMatchingCanvasFound") : uiText("canvas:noCanvasesYet")}</h2>
+            {query && <Button variant="outline" onClick={() => { setFilter(""); setOffset(0); }}>{uiText("canvas:clearSearch")}</Button>}
           </div>}
       {(offset > 0 || (list.data?.length ?? 0) > 50) && (
-        <nav aria-label="画布分页" className="flex items-center justify-end gap-3">
-          <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>上一页</Button>
-          <span>第 {offset / 50 + 1} 页</span>
-          <Button variant="outline" disabled={(list.data?.length ?? 0) <= 50} onClick={() => setOffset(offset + 50)}>下一页</Button>
+        <nav aria-label={uiText("canvas:canvasPagination")} className="flex items-center justify-end gap-3">
+          <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>{uiText("common:previous")}</Button>
+          <span>{uiText("canvas:pageValue", { value: offset / 50 + 1 })}</span>
+          <Button variant="outline" disabled={(list.data?.length ?? 0) <= 50} onClick={() => setOffset(offset + 50)}>{uiText("common:next")}</Button>
         </nav>
       )}
     </section>
@@ -176,21 +180,19 @@ function CanvasList({ projectId }: { projectId: string }) {
   return (
     <div className="canvas-page">
       <header className="canvas-page-header">
-        <Button size="sm" variant="ghost" onClick={() => setParams({})}><ArrowLeft size={16} />画布列表</Button>
+        <Button size="sm" variant="ghost" onClick={() => setParams({})}><ArrowLeft size={16} />{uiText("canvas:canvasList")}</Button>
         <div className="flex flex-wrap gap-2">
           <StudioSelect
-            aria-label="选择画布"
+            aria-label={uiText("canvas:selectCanvas")}
             className={`${field} !w-auto max-w-52`}
             value={selected ?? ""}
             onValueChange={(selectedValue) =>
               setParams({ canvas: selectedValue })
             }
           >
-            <option value="" disabled>
-              选择画布
-            </option>
+            <option value="" disabled>{uiText("canvas:selectCanvas")}</option>
             {selected && !page.some((c) => c.id === selected) && (
-              <option value={selected}>当前画布</option>
+              <option value={selected}>{uiText("canvas:currentCanvas")}</option>
             )}
             {page.map((c) => (
               <option key={c.id} value={c.id}>
@@ -203,9 +205,7 @@ function CanvasList({ projectId }: { projectId: string }) {
             disabled={busy}
             onClick={() => void create()}
           >
-            <Plus size={16} />
-            新建画布
-          </Button>
+            <Plus size={16} />{uiText("canvas:newCanvas")}</Button>
         </div>
       </header>
       {(error || list.error) && (
@@ -227,6 +227,7 @@ function CanvasMenu({ label, trigger, open, onOpenChange, className, children }:
   className: string;
   children: ReactNode;
 }) {
+  useI18n();
   return (
     <DropdownMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
@@ -260,6 +261,7 @@ function Editor({
   projectId: string;
   canvasId: string;
 }) {
+  const { t: uiText } = useI18n();
   const { theme } = useTheme();
   const [viewParams] = useSearchParams();
   const readOnly = viewParams.get("view") === "readonly";
@@ -432,7 +434,7 @@ function Editor({
         );
       else localStorage.removeItem(draftKey);
     } catch {
-      setError("浏览器草稿空间不足，请及时保存到项目");
+      setError(uiText("canvas:browserSDraftSpaceIsInsufficientPleaseSaveIt"));
     }
   }, [serial, revision, loaded, localDraft]);
   useEffect(() => {
@@ -598,16 +600,16 @@ function Editor({
     originId?: string,
     dropPosition?: { x: number; y: number },
   ) {
-    if (busy) throw new Error("请等待当前操作完成");
+    if (busy) throw new Error(uiText("canvas:waitForTheCurrentOperationToFinish"));
     if (graph.nodes.length + items.length > 500)
-      throw new Error("画布最多容纳500个节点，请先整理节点");
+      throw new Error(uiText("canvas:theCanvasCanAccommodateUpTo500NodesPleaseOrganize"));
     if (
       items.some(
         ({ generation: g }) =>
           g.target_type !== "asset" && g.target_type !== "shot",
       )
     )
-      throw new Error("请选择资产或镜头素材");
+      throw new Error(uiText("canvas:pleaseSelectTheAssetOrShotMaterial"));
     const rect = document
       .querySelector(".canvas-surface")!
       .getBoundingClientRect();
@@ -673,7 +675,7 @@ function Editor({
     const origin = graph.nodes.find((n) => n.id === id);
     if (!origin || busy) return;
     if (graph.nodes.length >= 500 || graph.edges.length >= 1500) {
-      setError("画布容量不足，请先整理节点与连线");
+      setError(uiText("canvas:canvasCapacityIsInsufficientPleaseOrganizeTheNodesAnd"));
       return;
     }
     const originPosition = absolutePosition(origin, graph.nodes);
@@ -690,7 +692,7 @@ function Editor({
     const node = createNode("generate", pos.x, pos.y);
     node.data = {
       ...node.data,
-      label: (origin.data.label + " · 新创作").slice(0, 120),
+      label: (origin.data.label + uiText("canvas:newCreation")).slice(0, 120),
       target_type: origin.data.target_type,
       target_id: origin.data.target_id,
     };
@@ -786,7 +788,7 @@ function Editor({
   }
   function add(kind: Kind, requestType: "image" | "video" | "audio" = "image") {
     if (graph.nodes.length >= 500) {
-      setError("画布最多容纳500个节点，请先整理已有内容。");
+      setError(uiText("canvas:theCanvasCanAccommodateUpTo500NodesPleaseOrganizeCanvas"));
       return;
     }
     const rect = document
@@ -799,9 +801,9 @@ function Editor({
     const node = createNode(kind, p.x, p.y, requestType);
     if (kind === "generate")
       node.data.label = {
-        image: "新的画面",
-        video: "新的动态镜头",
-        audio: "新的声音",
+        image: uiText("canvas:newScene"),
+        video: uiText("canvas:newDynamicShot"),
+        audio: uiText("canvas:theNewSound"),
       }[requestType];
     commit({
       ...graph,
@@ -846,7 +848,7 @@ function Editor({
   }
   function groupSelected() {
     if (graph.nodes.length >= 500) {
-      setError("画布最多容纳500个节点");
+      setError(uiText("canvas:theCanvasCanAccommodateUpTo500Nodes"));
       return;
     }
     const nodes = graph.nodes.filter(
@@ -965,7 +967,7 @@ function Editor({
   function receiveFiles(files: File[], position = centerPosition()) {
     if (busy || !files.length) return;
     if (files.length > 20 || graph.nodes.length + files.length > 500) {
-      setError("每次最多导入20个文件，且画布不能超过500个节点");
+      setError(uiText("canvas:youCanImportAMaximumOf20FilesAt"));
       return;
     }
     setIncomingFiles({ files, position });
@@ -976,7 +978,7 @@ function Editor({
       await navigator.clipboard.writeText(
         JSON.stringify(copySelection(graph, projectId)),
       );
-      setNotice("已复制，可在同一项目的另一张画布粘贴");
+      setNotice(uiText("canvas:copiedYouCanPasteItIntoAnotherCanvasIn"));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -997,31 +999,31 @@ function Editor({
   async function exportBundle() {
     await perform(async () => {
       if (dirty && !readOnly) await persist();
-      const response = await fetch(`/api/v1${path}/export`, {
+      const response = await fetchApi(`/api/v1${path}/export`, {
         headers: { Authorization: `Bearer ${getToken()}` },
       });
       if (!response.ok)
-        throw new Error((await response.json()).error?.message || "导出失败");
+        throw new Error((await response.json()).error?.message || uiText("canvas:exportFailed"));
       const url = URL.createObjectURL(await response.blob()),
         link = document.createElement("a");
       link.href = url;
-      link.download = (name || "画布") + ".zip";
+      link.download = (name || uiText("canvas:canvas")) + ".zip";
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setNotice("已导出只读作品包，解压后打开 index.html 即可离线查看与分享");
+      setNotice(uiText("canvas:readOnlyProjectPackageExportedExtractItAndOpen"));
     }, true);
   }
   async function shareLink() {
     try {
       if (dirty) {
-        setError("请先保存，再复制分享链接");
+        setError(uiText("canvas:saveBeforeCopyingTheShareLink"));
         return;
       }
       await navigator.clipboard.writeText(
         `${location.origin}${location.pathname}?canvas=${canvasId}&view=readonly`,
       );
       setNotice(
-        "已复制只读链接，仅有项目访问权限的成员可打开；对外分享请导出作品包",
+        uiText("canvas:theReadOnlyLinkHasBeenCopiedOnlyMembers"),
       );
     } catch (e) {
       setError((e as Error).message);
@@ -1051,7 +1053,7 @@ function Editor({
     if (!handle || !["text", "image", "prompt", "reference"].includes(handle))
       return;
     if (graph.nodes.length >= 500 || graph.edges.length >= 1500) {
-      setError("画布容量不足，请先整理节点与连线");
+      setError(uiText("canvas:canvasCapacityIsInsufficientPleaseOrganizeTheNodesAnd"));
       return;
     }
     const rect = surface.getBoundingClientRect();
@@ -1076,7 +1078,7 @@ function Editor({
       return;
     }
     if (graph.nodes.length >= 500 || graph.edges.length >= 1500) {
-      setError("画布容量不足，请先整理节点与连线");
+      setError(uiText("canvas:canvasCapacityIsInsufficientPleaseOrganizeTheNodesAnd"));
       setEdgeDrop(null);
       return;
     }
@@ -1103,10 +1105,10 @@ function Editor({
       target_type: origin.data.target_type,
       target_id: origin.data.target_id,
       label: {
-        text: "创意文字",
-        image: "新的画面",
-        video: "新的动态镜头",
-        audio: "新的声音",
+        text: uiText("canvas:creativeText"),
+        image: uiText("canvas:newScene"),
+        video: uiText("canvas:newDynamicShot"),
+        audio: uiText("canvas:theNewSound"),
       }[kind],
     };
     if (kind !== "text") {
@@ -1169,7 +1171,7 @@ function Editor({
         edge.targetHandle,
       )
     ) {
-      setError("这两个节点无法连接，请重新选择");
+      setError(uiText("canvas:theseTwoNodesCannotBeConnectedPleaseSelectThemAgain"));
       setEdgeDrop(null);
       return;
     }
@@ -1191,7 +1193,7 @@ function Editor({
         c.targetHandle ?? "prompt",
       )
     ) {
-      setError("连线不兼容或会形成循环：文字连接文字输入，图片连接图片输入");
+      setError(uiText("canvas:incompatibleConnectionsOrLoopsMayOccurTextConnectsTo"));
       return;
     }
     commit({
@@ -1204,23 +1206,19 @@ function Editor({
     return (
       <div role="alert">
         {doc.error.message}
-        <Button onClick={() => void doc.refetch()}>重新加载</Button>
+        <Button onClick={() => void doc.refetch()}>{uiText("common:retryClipdetails")}</Button>
       </div>
     );
   if (!loaded)
     return (
-      <div className="py-20 text-center text-muted-foreground">
-        正在载入画布…
-      </div>
+      <div className="py-20 text-center text-muted-foreground">{uiText("canvas:loadingTheCanvas")}</div>
     );
   return (
     <>
       {localDraft && !readOnly && (
         <div className="rounded-lg bg-primary/10 p-3 text-sm flex flex-wrap items-center gap-3">
-          <span>
-            发现上次未保存的草稿
-            {localDraft.revision !== revision
-              ? "，服务器版本已变化；恢复后请核对内容再保存"
+          <span>{uiText("canvas:foundADraftThatWasnTSavedLastTime")}{localDraft.revision !== revision
+              ? uiText("canvas:theServerVersionHasChangedPleaseVerifyTheContent")
               : ""}
             。
           </span>
@@ -1231,31 +1229,24 @@ function Editor({
               setName(localDraft.name);
               setLocalDraft(null);
             }}
-          >
-            恢复草稿
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setLocalDraft(null)}>
-            使用服务器版本
-          </Button>
+          >{uiText("canvas:restoreDraft")}</Button>
+          <Button variant="ghost" size="sm" onClick={() => setLocalDraft(null)}>{uiText("canvas:serverVersion")}</Button>
         </div>
       )}
       <div className="canvas-document-bar">
         <input
           className={`${field} !w-52`}
-          aria-label="画布名称"
+          aria-label={uiText("canvas:canvasName")}
           maxLength={120}
           value={name}
           disabled={busy}
           onChange={(e) => setName(e.target.value)}
         />
         <span className="canvas-save-status text-xs text-muted-foreground mr-auto">
-          {dirty ? "有未保存的修改 · 浏览器草稿" : "已保存"} · 版本 {revision}
-          <span className="ml-3 text-faint">
-            {graph.nodes.length} 节点 · {graph.edges.length} 连线
-          </span>
+          {dirty ? uiText("canvas:unsavedChangesBrowserDraft") : uiText("toast.saved")}{uiText("canvas:versionRevisionCanvas", { revision })}<span className="ml-3 text-faint">{uiText("canvas:lengthNodesLength2Connections", { length: graph.nodes.length, length2: graph.edges.length })}</span>
         </span>
         {readOnly ? (
-          <span className="canvas-readonly-badge">只读浏览</span>
+          <span className="canvas-readonly-badge">{uiText("canvas:readOnlyBrowsing")}</span>
         ) : (
           <>
             <label className="canvas-reuse-toggle">
@@ -1267,16 +1258,14 @@ function Editor({
                   setReuse(e.target.checked);
                   runKey.current = null;
                 }}
-              />
-              复用未变化的结果
-            </label>
+              />{uiText("canvas:reusedUnchangedResults")}</label>
           </>
         )}
         <Button
           variant="ghost"
           size="icon"
-          aria-label="查看运行记录"
-          title="运行记录"
+          aria-label={uiText("canvas:viewRunningRecords")}
+          title={uiText("canvas:runRecord")}
           onClick={() => {
             setPanel("runs");
             setInspectorOpen(true);
@@ -1287,8 +1276,8 @@ function Editor({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="查看保存历史"
-          title="保存历史"
+          aria-label={uiText("canvas:viewSavedHistory")}
+          title={uiText("canvas:savedHistory")}
           onClick={() => {
             setPanel("history");
             setInspectorOpen(true);
@@ -1299,7 +1288,7 @@ function Editor({
         <Button
           size="icon"
           variant="ghost"
-          aria-label={inspectorOpen ? "收起属性面板" : "展开属性面板"}
+          aria-label={inspectorOpen ? uiText("canvas:hidePropertyPanel") : uiText("canvas:expandPropertyPanel")}
           aria-expanded={inspectorOpen}
           onClick={() => setInspectorOpen((v) => !v)}
         >
@@ -1314,7 +1303,7 @@ function Editor({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="撤销"
+              aria-label={uiText("canvas:undo")}
               disabled={!past.length || busy}
               onClick={undo}
             >
@@ -1323,7 +1312,7 @@ function Editor({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="重做"
+              aria-label={uiText("canvas:replay")}
               disabled={!future.length || busy}
               onClick={redo}
             >
@@ -1338,9 +1327,7 @@ function Editor({
                 })
               }
             >
-              <Save size={15} />
-              保存
-            </Button>
+              <Save size={15} />{uiText("detail.save")}</Button>
             <Button
               disabled={
                 busy ||
@@ -1349,9 +1336,7 @@ function Editor({
               }
               onClick={() => void perform(() => startRun())}
             >
-              <Play size={15} />
-              运行画布
-            </Button>
+              <Play size={15} />{uiText("canvas:runningTheCanvas")}</Button>
           </>
         )}
       </div>
@@ -1391,7 +1376,7 @@ function Editor({
                 let alias =
                   bindings.find((m) => m.node_id === n.id)?.alias ||
                   n.data.label.replace(/[【】@]/g, "").slice(0, 100) ||
-                  "参考";
+                  uiText("canvas:reference");
                 let suffix = 2;
                 const baseAlias = alias;
                 while (
@@ -1427,7 +1412,7 @@ function Editor({
               (!validConnection(graph, source.id, id, from, to) ||
                 graph.edges.length >= 1500)
             ) {
-              setError("此引用会形成循环或超过连线容量");
+              setError(uiText("canvas:thisReferenceMayCreateALoopOrExceedThe"));
               return;
             }
             const mentions = [
@@ -1437,7 +1422,7 @@ function Editor({
               { node_id: source.id, alias: option.alias },
             ];
             if (mentions.length > 50) {
-              setError("每个节点最多50个智能引用");
+              setError(uiText("canvas:eachNodeCanHaveAMaximumOf50IntelligentReferences"));
               return;
             }
             const adopted = qc
@@ -1491,7 +1476,7 @@ function Editor({
                 id: e.id,
                 label:
                   graph.nodes.find((n) => n.id === e.source)?.data.label ||
-                  "参考",
+                  uiText("canvas:reference"),
                 image: e.targetHandle === "reference",
               })),
           disconnect: (id) =>
@@ -1507,7 +1492,7 @@ function Editor({
             setSplitSource({
               nodeId: id,
               generation,
-              label: graph.nodes.find((n) => n.id === id)?.data.label || "图片",
+              label: graph.nodes.find((n) => n.id === id)?.data.label || uiText("common:image"),
             }),
         }}
       >
@@ -1597,8 +1582,8 @@ function Editor({
           >
             <div className="canvas-addbar">
               <CanvasMenu
-                label="添加内容"
-                trigger={<><Plus size={19} /><span>添加</span></>}
+                label={uiText("canvas:addContent")}
+                trigger={<><Plus size={19} /><span>{uiText("common:add")}</span></>}
                 className="canvas-add-menu"
                 open={addOpen}
                 onOpenChange={(next) => {
@@ -1608,8 +1593,7 @@ function Editor({
               >
                 <ActionMenuItem disabled={busy} onSelect={() => add("text")}>
                   <FileText size={18} />
-                  <span>
-                    创意文字<small>故事、提示词与镜头笔记</small>
+                  <span>{uiText("canvas:creativeText")}<small>{uiText("canvas:storyCueWordsAndShotNotes")}</small>
                   </span>
                 </ActionMenuItem>
                 <ActionMenuItem
@@ -1620,20 +1604,17 @@ function Editor({
                   }}
                 >
                   <Images size={18} />
-                  <span>
-                    引用素材<small>图片、视频与声音版本</small>
+                  <span>{uiText("canvas:quotedMaterials")}<small>{uiText("canvas:imageVideoAndAudioVersions")}</small>
                   </span>
                 </ActionMenuItem>
                 <ActionMenuItem disabled={busy} onSelect={() => add("asset")}>
                   <Boxes size={18} />
-                  <span>
-                    角色与资产<small>引用设定与代表版本</small>
+                  <span>{uiText("canvas:assets")}<small>{uiText("canvas:referenceSettingsAndRepresentativeVersion")}</small>
                   </span>
                 </ActionMenuItem>
                 <ActionMenuItem disabled={busy} onSelect={() => add("shot")}>
                   <Film size={18} />
-                  <span>
-                    镜头引用<small>关联镜头说明与已有作品</small>
+                  <span>{uiText("canvas:shotReferences")}<small>{uiText("canvas:relatedShotDescriptionAndExistingWorks")}</small>
                   </span>
                 </ActionMenuItem>
                 {(["image", "video", "audio"] as const).map((type) => (
@@ -1652,12 +1633,12 @@ function Editor({
                     <span>
                       {
                         {
-                          image: "图片创作",
-                          video: "视频创作",
-                          audio: "声音创作",
+                          image: uiText("canvas:imageCreation"),
+                          video: uiText("canvas:videoCreation"),
+                          audio: uiText("canvas:soundCreation"),
                         }[type]
                       }
-                      <small>连接参考，准备新一轮生成</small>
+                      <small>{uiText("canvas:connectForReferencePrepareForTheNextRoundOf")}</small>
                     </span>
                   </ActionMenuItem>
                 ))}
@@ -1667,12 +1648,10 @@ function Editor({
                 disabled={busy}
                 onClick={() => setMaterialOpen(true)}
               >
-                <Images size={17} />
-                项目素材
-              </Button>
+                <Images size={17} />{uiText("canvas:projectMaterials")}</Button>
               <CanvasMenu
-                label="画布工具"
-                trigger="画布工具"
+                label={uiText("canvas:canvasTools")}
+                trigger={uiText("canvas:canvasTools")}
                 className="canvas-tools-menu"
                 open={toolsOpen}
                 onOpenChange={(next) => {
@@ -1685,45 +1664,30 @@ function Editor({
                   onSelect={() =>
                     document.getElementById("canvas-direct-file")?.click()
                   }
-                >
-                  导入本地文件
-                </ActionMenuItem>
+                >{uiText("canvas:importLocalFiles")}</ActionMenuItem>
                 <ActionMenuItem
                   disabled={busy}
                   onSelect={() => {
                     setLibraryOpen(true);
                     setToolsOpen(false);
                   }}
-                >
-                  从项目素材库选取
-                </ActionMenuItem>
+                >{uiText("canvas:selectFromTheProjectMaterialLibrary")}</ActionMenuItem>
                 <ActionMenuItem
                   disabled={busy}
                   onSelect={() => {
                     setImageStudio({});
                     setToolsOpen(false);
                   }}
-                >
-                  自由绘图
-                </ActionMenuItem>
-                <ActionMenuItem disabled={busy} onSelect={() => void copyNodes()}>
-                  复制选中节点
-                </ActionMenuItem>
-                <ActionMenuItem disabled={busy} onSelect={() => void pasteNodes()}>
-                  粘贴节点
-                </ActionMenuItem>
+                >{uiText("canvas:freeDrawing")}</ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => void copyNodes()}>{uiText("canvas:copySelectedNode")}</ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => void pasteNodes()}>{uiText("canvas:pasteNode")}</ActionMenuItem>
                 <ActionMenuItem disabled={busy} onSelect={() => setSnap(!snap)}>
-                  {snap ? "关闭" : "开启"}网格吸附
-                </ActionMenuItem>
+                  {snap ? uiText("shots.close") : uiText("canvas:enable")}{uiText("canvas:gridSnapping")}</ActionMenuItem>
                 <ActionMenuItem
                   disabled={working}
                   onSelect={() => void exportBundle()}
-                >
-                  导出离线作品包
-                </ActionMenuItem>
-                <ActionMenuItem onSelect={() => void shareLink()}>
-                  复制项目只读链接
-                </ActionMenuItem>
+                >{uiText("canvas:exportOfflineWorkPackage")}</ActionMenuItem>
+                <ActionMenuItem onSelect={() => void shareLink()}>{uiText("canvas:copyProjectReadOnlyLink")}</ActionMenuItem>
               </CanvasMenu>
               <input
                 id="canvas-direct-file"
@@ -1739,11 +1703,9 @@ function Editor({
             </div>
             {graph.nodes.filter((n) => n.selected).length > 1 && (
               <div className="canvas-selection-actions">
-                <span>
-                  已选 {graph.nodes.filter((n) => n.selected).length} 项
-                </span>
+                <span>{uiText("canvas:selectedLengthItems", { length: graph.nodes.filter((n) => n.selected).length })}</span>
                 <StudioSelect
-                  aria-label="对齐与分布"
+                  aria-label={uiText("canvas:alignmentAndDistribution")}
                   value=""
                   disabled={busy}
                   onValueChange={(selectedValue) =>
@@ -1755,18 +1717,16 @@ function Editor({
                     )
                   }
                 >
-                  <option value="" disabled>
-                    对齐与分布
-                  </option>
+                  <option value="" disabled>{uiText("canvas:alignmentAndDistribution")}</option>
                   {Object.entries({
-                    left: "左对齐",
-                    right: "右对齐",
-                    top: "顶端对齐",
-                    bottom: "底端对齐",
-                    center: "水平居中",
-                    middle: "垂直居中",
-                    horizontal: "水平等距",
-                    vertical: "垂直等距",
+                    left: uiText("canvas:leftAligned"),
+                    right: uiText("canvas:rightAligned"),
+                    top: uiText("canvas:topAligned"),
+                    bottom: uiText("canvas:bottomAligned"),
+                    center: uiText("canvas:centerHorizontally"),
+                    middle: uiText("canvas:verticallyCenter"),
+                    horizontal: uiText("canvas:horizontalEqualSpacing"),
+                    vertical: uiText("canvas:verticalEqualSpacing"),
                   }).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
@@ -1779,25 +1739,19 @@ function Editor({
                   onClick={alignSelected}
                   disabled={busy}
                 >
-                  <AlignLeft size={14} />
-                  左对齐
-                </Button>
+                  <AlignLeft size={14} />{uiText("canvas:leftAligned")}</Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={groupSelected}
                   disabled={busy}
-                >
-                  创建分组
-                </Button>
+                >{uiText("canvas:createGroups")}</Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={duplicate}
                   disabled={busy}
-                >
-                  复制
-                </Button>
+                >{uiText("common:duplicate")}</Button>
               </div>
             )}
             {edgeDrop && (
@@ -1805,7 +1759,7 @@ function Editor({
                 ref={edgeMenu}
                 className="canvas-edge-menu nodrag nopan nowheel"
                 role="dialog"
-                aria-label="拖线新增节点"
+                aria-label={uiText("canvas:newNodesAddedByDragLine")}
                 style={{ left: edgeDrop.left, top: edgeDrop.top }}
                 onKeyDown={(event) => {
                   if (
@@ -1835,13 +1789,13 @@ function Editor({
               >
                 <strong>
                   {edgeDrop.direction === "source"
-                    ? "接着创作"
-                    : "添加上游内容"}
+                    ? uiText("canvas:nextCreate")
+                    : uiText("canvas:addingUpstreamContent")}
                 </strong>
                 <p>
                   {["image", "reference"].includes(edgeDrop.handle)
-                    ? "自动连接图片参考"
-                    : "自动连接文字输入"}
+                    ? uiText("canvas:automaticImageLinkingReference")
+                    : uiText("canvas:automaticallyConnectTextInput")}
                 </p>
                 {(edgeDrop.direction === "target"
                   ? edgeDrop.handle === "prompt"
@@ -1867,16 +1821,16 @@ function Editor({
                     )}
                     {
                       {
-                        text: "创意文字",
-                        image: "图片创作",
-                        video: "视频创作",
-                        audio: "声音创作",
+                        text: uiText("canvas:creativeText"),
+                        image: uiText("canvas:imageCreation"),
+                        video: uiText("canvas:videoCreation"),
+                        audio: uiText("canvas:soundCreation"),
                       }[kind]
                     }
                     <Plus size={14} />
                   </button>
                 ))}
-                <small>Esc 取消 · 新节点与连线可一起撤销</small>
+                <small>{uiText("canvas:cancelNewNodesAndConnectionsCanBeRevokedTogether")}</small>
               </div>
             )}
             <ReactFlow<CanvasNode>
@@ -1923,7 +1877,7 @@ function Editor({
                     c.targetHandle ?? "prompt",
                   )
                 ) {
-                  setError("这条连线不兼容或会形成循环");
+                  setError(uiText("canvas:thisConnectionIsIncompatibleOrMayLeadToLoops"));
                   return;
                 }
                 commit({
@@ -2016,20 +1970,16 @@ function Editor({
                 <div className="canvas-empty-mark">
                   <Plus size={28} />
                 </div>
-                <h2>让想法在这里展开</h2>
-                <p>一段文字、一张参考图，或一个新的镜头。</p>
+                <h2>{uiText("canvas:letSLetOurIdeasUnfoldHere")}</h2>
+                <p>{uiText("canvas:aPieceOfTextAReferenceImageOrANew")}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button variant="outline" onClick={() => add("text")}>
-                    <FileText size={15} />
-                    写下想法
-                  </Button>
+                    <FileText size={15} />{uiText("canvas:writeDownYourIdeas")}</Button>
                   <Button
                     variant="outline"
                     onClick={() => setMaterialOpen(true)}
                   >
-                    <Images size={15} />
-                    放入素材
-                  </Button>
+                    <Images size={15} />{uiText("canvas:addMaterials")}</Button>
                 </div>
               </div>
             )}
@@ -2037,7 +1987,7 @@ function Editor({
               <Button
                 size="icon"
                 variant={hand ? "ghost" : "default"}
-                aria-label="区域选择"
+                aria-label={uiText("canvas:regionSelection")}
                 aria-pressed={!hand}
                 onClick={() => setHand(false)}
               >
@@ -2046,7 +1996,7 @@ function Editor({
               <Button
                 size="icon"
                 variant={hand ? "default" : "ghost"}
-                aria-label="抓手平移"
+                aria-label={uiText("canvas:gripperTranslation")}
                 aria-pressed={hand}
                 onClick={() => setHand(true)}
               >
@@ -2056,8 +2006,8 @@ function Editor({
               <Button
                 size="icon"
                 variant="ghost"
-                aria-label="复制选中节点"
-                title="复制选中节点（Ctrl / ⌘ D）"
+                aria-label={uiText("canvas:copySelectedNode")}
+                title={uiText("canvas:copySelectedNodeCtrlD")}
                 disabled={busy || !graph.nodes.some((n) => n.selected)}
                 onClick={duplicate}
               >
@@ -2067,8 +2017,8 @@ function Editor({
                 size="icon"
                 variant="ghost"
                 disabled={busy}
-                title="整理布局"
-                aria-label="整理布局"
+                title={uiText("canvas:layoutArrangement")}
+                aria-label={uiText("canvas:layoutArrangement")}
                 onClick={layout}
               >
                 <LayoutGrid size={16} />
@@ -2082,8 +2032,8 @@ function Editor({
                     (n) => n.selected && !n.parentId && n.data.kind !== "group",
                   ).length < 2
                 }
-                title="选中节点分组"
-                aria-label="选中节点分组"
+                title={uiText("canvas:selectedNodeGroup")}
+                aria-label={uiText("canvas:selectedNodeGroup")}
                 onClick={groupSelected}
               >
                 <Group size={16} />
@@ -2096,7 +2046,7 @@ function Editor({
                   (!graph.nodes.some((n) => n.selected) &&
                     !graph.edges.some((e) => e.selected))
                 }
-                aria-label="删除选中项"
+                aria-label={uiText("canvas:deleteSelectedItems")}
                 onClick={removeSelected}
               >
                 <Trash2 size={16} />
@@ -2154,15 +2104,13 @@ function Editor({
       {notice && (
         <div className="canvas-notice" role="status">
           {notice}
-          <button onClick={() => setNotice("")} aria-label="关闭提示">
+          <button onClick={() => setNotice("")} aria-label={uiText("canvas:closePrompt")}>
             ×
           </button>
         </div>
       )}
       {readOnly && (
-        <div className="canvas-notice" role="status">
-          只读浏览 · 修改请打开项目中的原画布
-        </div>
+        <div className="canvas-notice" role="status">{uiText("canvas:readOnlyBrowsingForModificationPleaseOpenTheOriginal")}</div>
       )}
       {libraryOpen && (
         <CanvasLibraryPanel
@@ -2214,7 +2162,7 @@ function Editor({
             placeMedia(
               items.map((generation, i) => ({
                 generation,
-                label: `${splitSource.label.slice(0, 100)} · 分格 ${String((generation.input_refs?.cell_index ?? i) + 1).padStart(2, "0")}`,
+                label: uiText("canvas:valueDividedIntoValue2Sections", { value: splitSource.label.slice(0, 100), value2: String((generation.input_refs?.cell_index ?? i) + 1).padStart(2, "0") }),
               })),
               columns,
               splitSource.nodeId,
@@ -2252,8 +2200,8 @@ function Editor({
         />
       )}
       <p className="canvas-keyboard-hint">
-        <span className="canvas-desktop-hint">拖线到空白处新增节点 · Shift 多选 · 空格拖动画布 · Ctrl / ⌘ D 复制 · Ctrl / ⌘ Z 撤销</span>
-        <span className="canvas-touch-hint">单指平移 · 双指缩放 · 双击节点编辑 · 切换箭头框选</span>
+        <span className="canvas-desktop-hint">{uiText("canvas:dragToBlankToAddNodesShiftMultiSelection")}</span>
+        <span className="canvas-touch-hint">{uiText("canvas:singleFingerForPanningDoubleFingerForZoomingDouble")}</span>
       </p>
     </>
   );

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.asset import Asset
 from app.models.enums import AssetType, ProductionStatus
 from app.models.generation import Generation
@@ -37,7 +38,7 @@ def _get(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID, *, lock=False) 
     )
     s = db.scalar(query.with_for_update() if lock else query)
     if s is None:
-        raise NotFound("镜头不存在")
+        raise NotFound(msg('shot.theShotDoesNotExist'))
     return s
 
 
@@ -47,7 +48,7 @@ def _scene(db: Session, project_id: uuid.UUID, scene_id: uuid.UUID, *, lock=Fals
     )
     scene = db.scalar(query.with_for_update() if lock else query)
     if scene is None:
-        raise NotFound("场景不存在")
+        raise NotFound(msg('shot.theSceneDoesNotExist'))
     return scene
 
 
@@ -256,13 +257,13 @@ def breakdown_scene(
                             db, strategy, ctx.project.id, instruction, scene.adapted_from_chapter_id, scene=scene
                         )
                         if len(drafts) != 1 or not drafts[0].still_prompt.strip():
-                            raise Conflict("模型未返回该镜头的定格画面，请重试此镜")
+                            raise Conflict(msg('shot.theModelDidNotReturnAFrameImageFor'))
                         draft = drafts[0]
                     db.refresh(shot, with_for_update=True)
                     if shot.deleted_at:
                         continue
                     if original_text != (shot.title, shot.description):
-                        raise Conflict("镜头内容已更新，可以按最新内容补全分镜")
+                        raise Conflict(msg('shot.theSceneContentHasBeenUpdatedYouCanComplete'))
                     breakdown.save_draft(db, shot, draft, names)
                     shot.storyboard = {
                         k: v for k, v in shot.storyboard.items() if k != "breakdown_error"
@@ -283,7 +284,7 @@ def breakdown_scene(
             db, strategy, ctx.project.id, text, scene.adapted_from_chapter_id, scene=scene
         )
         if not drafts:
-            raise Conflict("模型没有返回可用的镜头，请重试")
+            raise Conflict(msg('shot.theModelDidNotReturnAnyAvailableShotsPleaseTry'))
         breakdown.create_drafts(db, ctx, scene, drafts)
     db.flush()
     audit.record(db, action="shot.breakdown", user_id=ctx.user.id, project_id=ctx.project.id,
@@ -299,7 +300,7 @@ def _selected_shots(db: Session, scene: Scene, shot_ids: list[uuid.UUID]) -> lis
         ).order_by(Shot.ordinal, Shot.created_at, Shot.id).with_for_update()
     ))
     if len(shots) != len(ids):
-        raise NotFound("所选镜头不在本场景中，请刷新")
+        raise NotFound(msg('shot.theSelectedShotIsNotWithinThisScenePleaseRefresh'))
     return shots
 
 
@@ -357,7 +358,7 @@ def delete_shot(db: Session, ctx: ProjectContext, shot_id: uuid.UUID) -> None:
         select(Shot.scene_id).where(Shot.id == shot_id, Shot.project_id == ctx.project.id)
     )
     if scene_id is None:
-        raise NotFound("镜头不存在")
+        raise NotFound(msg('shot.theShotDoesNotExist'))
     remove_shots(db, ctx, scene_id, [shot_id])
 
 
@@ -367,7 +368,7 @@ def reorder_shots(db: Session, ctx: ProjectContext, scene_id: uuid.UUID, shot_id
     shots = list_shots(db, ctx.project.id, scene_id)
     by_id = {s.id: s for s in shots}
     if not set(shot_ids) <= by_id.keys():
-        raise NotFound("所选镜头不在当前分镜中，请刷新")
+        raise NotFound(msg('shot.theSelectedShotIsNotWithinTheCurrentStoryboardPlease'))
     ordered = dict.fromkeys([*shot_ids, *by_id])
     for ordinal, sid in enumerate(ordered, 1):
         by_id[sid].ordinal = ordinal
@@ -387,7 +388,7 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
     }
     requested = {(r.asset_id, r.role) for r in refs}
     if len(requested) != len(refs):
-        raise Conflict("同一项资产已在镜头中")
+        raise Conflict(msg('shot.theSameAssetIsUsedInMultipleShots'))
     board = s.storyboard or {}
     pending = list(board.get("unresolved_subjects") or [])
     resolved_usage = {}
@@ -396,18 +397,18 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
         key = (r.asset_id, r.role)
         asset = db.get(Asset, r.asset_id)
         if not asset or asset.project_id != ctx.project.id:
-            raise NotFound("参考的资产不存在")
+            raise NotFound(msg('shot.theReferencedAssetDoesNotExist'))
         if asset.deleted_at:
             prior = previous.get(key)
             if prior is None:
-                raise NotFound("参考的资产已移入回收站")
+                raise NotFound(msg('shot.referenceAssetsHaveBeenMovedToTheRecycleBin'))
             original = schemas.AssetUsage.model_validate(prior.usage or {})
             if (
                 r.resolves_subject or r.ref_mode != prior.ref_mode
                 or r.pinned_version_id != prior.pinned_version_id
                 or (r.usage is not None and r.usage != original)
             ):
-                raise Conflict("请先恢复资产，再修改这条引用")
+                raise Conflict(msg('shot.restoreTheAssetBeforeEditingThisReference'))
             retained.add(key)
             continue
         if r.resolves_subject:
@@ -420,7 +421,7 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
                 None,
             )
             if subject is None:
-                raise Conflict("待确认的镜头主体已变化，请刷新")
+                raise Conflict(msg('shot.theMainSubjectOfTheShotHasChangedPleaseRefresh'))
             pending.remove(subject)
             resolved_usage[(r.asset_id, r.role)] = {
                 k: subject.get(k) for k in ("look", "evidence", "aspects") if subject.get(k)
@@ -472,7 +473,7 @@ def reconcile_references(db, ctx, scene_id):
 
     scene = _scene(db, ctx.project.id, scene_id, lock=True)
     if scene.status == "locked":
-        raise Conflict("这场戏已锁定")
+        raise Conflict(msg('shot.thisShotHasBeenLocked'))
     names = AssetNames(db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id))
     shots = db.scalars(select(Shot).where(
         Shot.scene_id == scene.id, Shot.deleted_at.is_(None),
@@ -511,7 +512,7 @@ def transition(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, to: Product
     cur = s.production_status if isinstance(s.production_status, ProductionStatus) else ProductionStatus(s.production_status)
     if to not in TRANSITIONS.get(cur, set()):
         raise Conflict(
-            f"非法状态流转:{cur.value} → {to.value}",
+            msg('shot.illegalStateTransitionValueValue2', value=cur.value, value2=to.value),
             {"from": cur.value, "allowed": [x.value for x in TRANSITIONS.get(cur, set())]},
         )
     s.production_status = to

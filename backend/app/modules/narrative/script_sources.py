@@ -6,6 +6,7 @@ import json
 from sqlalchemy import select
 
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.narrative import Scene, Script
 from app.models.shot import Shot, ShotScriptSource
 
@@ -205,7 +206,7 @@ def confirm(db, ctx, script_id, shot_id, expected, *, require_changes=False):
         .with_for_update()
     )
     if not script:
-        raise NotFound("剧本不存在")
+        raise NotFound(msg('narrative.theScriptDoesNotExist'))
     shot = db.scalar(
         select(Shot)
         .join(Scene, Scene.id == Shot.scene_id)
@@ -218,7 +219,7 @@ def confirm(db, ctx, script_id, shot_id, expected, *, require_changes=False):
         .with_for_update(of=Shot)
     )
     if not shot:
-        raise NotFound("镜头不存在")
+        raise NotFound(msg('narrative.theShotDoesNotExist'))
     rows = db.scalars(
         select(ShotScriptSource)
         .join(Scene, Scene.id == ShotScriptSource.scene_id)
@@ -229,7 +230,7 @@ def confirm(db, ctx, script_id, shot_id, expected, *, require_changes=False):
         )
     ).all()
     if (require_changes and not rows) or (rows and revision(rows) != expected):
-        raise Conflict("剧本又有修改，请查看最新差异后确认")
+        raise Conflict(msg('narrative.thereHaveBeenChangesToTheScriptPleaseReviewThe'))
     for row in rows:
         row.accepted_text = row.current_text
     db.flush()
@@ -260,13 +261,13 @@ def propose_prompts(db, ctx, script_id, shot_id, expected, strategy_name):
 
     changes = affected(db, ctx.project.id, script_id, shot_id)
     if not changes or changes[0]["revision"] != expected:
-        raise Conflict("剧本已更新，请重新查看差异")
+        raise Conflict(msg('narrative.theScriptHasBeenUpdatedPleaseReviewTheChanges'))
     shot = db.get(Shot, shot_id)
     scene = db.get(Scene, shot.scene_id)
     if scene.script_position is None:
-        raise Conflict("这场戏已移出剧本，可保留现有镜头")
+        raise Conflict(msg('narrative.thisShotHasBeenRemovedFromTheScriptBut'))
     if not any(c["after"] for c in changes[0]["changes"]):
-        raise Conflict("这段来源已移除，请在镜头详情核对是否保留")
+        raise Conflict(msg('narrative.thisSourceHasBeenRemovedCheckTheShotDetails'))
     shot_revision = _shot_revision(shot)
     board = shot.storyboard or {}
     revised = "\n".join(c["after"] for c in changes[0]["changes"] if c["after"])
@@ -284,10 +285,10 @@ def propose_prompts(db, ctx, script_id, shot_id, expected, strategy_name):
             db, strategy, ctx.project.id, text, scene.adapted_from_chapter_id, scene=scene
         )
         if len(drafts) != 1:
-            raise ProviderError("未取得单个镜头的有效提示词，请重试")
+            raise ProviderError(msg('narrative.noValidHintForIndividualShotsObtainedPleaseTry'))
         still, motion = drafts[0].still_prompt.strip(), drafts[0].motion_prompt.strip()
     if not still or not motion or max(len(still), len(motion)) > 12000:
-        raise ProviderError("模型返回的提示词无效，请重试")
+        raise ProviderError(msg('narrative.thePromptReturnedByTheModelIsInvalidPleaseTry'))
     return {
         "revision": expected,
         "shot_revision": shot_revision,
@@ -303,11 +304,11 @@ def adopt_prompts(db, ctx, script_id, shot_id, proposal):
     confirm(db, ctx, script_id, shot_id, proposal.revision, require_changes=True)
     shot = db.get(Shot, shot_id)
     if shot.status == "locked":
-        raise Locked("该镜头已锁定")
+        raise Locked(msg('narrative.thisShotHasBeenLocked'))
     if _shot_revision(shot) != proposal.shot_revision:
-        raise Conflict("镜头已被编辑，请重新核对后采用")
+        raise Conflict(msg('narrative.theShotHasBeenEditedPleaseCheckAgainBefore'))
     still, motion = proposal.still_prompt.strip(), proposal.motion_prompt.strip()
     if not still or not motion:
-        raise Conflict("画面和动态提示词需要有内容")
+        raise Conflict(msg('narrative.theContentOfTheScreenAndDynamicHintsIs'))
     shot.storyboard = {**(shot.storyboard or {}), "still_prompt": still, "motion_prompt": motion}
     db.flush()

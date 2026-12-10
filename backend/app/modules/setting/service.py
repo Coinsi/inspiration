@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import AppError, Conflict, NotFound
+from app.core.localization import msg
 from app.models.enums import AssetType
 from app.models.narrative import Chapter, Novel
 from app.models.setting import Setting, SettingExtraction
@@ -48,7 +49,7 @@ def list_settings(
 def _get(db: Session, project_id: uuid.UUID, setting_id: uuid.UUID) -> Setting:
     s = db.get(Setting, setting_id)
     if s is None or s.project_id != project_id:
-        raise NotFound("设定不存在")
+        raise NotFound(msg('setting.theSettingDoesNotExist'))
     return s
 
 
@@ -58,7 +59,7 @@ def create_setting(db: Session, ctx: ProjectContext, data: schemas.SettingIn) ->
     if data.novel_id:
         get_novel(db, ctx.project.id, data.novel_id)
     if not data.name.strip():
-        raise Conflict("设定名称不能为空")
+        raise Conflict(msg('setting.settingNameCannotBeEmpty'))
     s = Setting(
         project_id=ctx.project.id,
         novel_id=data.novel_id,
@@ -80,7 +81,7 @@ def update_setting(
         s.category = data.category
     if data.name is not None:
         if not data.name.strip():
-            raise Conflict("设定名称不能为空")
+            raise Conflict(msg('setting.settingNameCannotBeEmpty'))
         s.name = data.name.strip()
     if data.content is not None:
         s.content = data.content
@@ -100,7 +101,7 @@ def to_asset(db: Session, ctx: ProjectContext, setting_id: uuid.UUID, asset_id=N
     s = _get(db, ctx.project.id, setting_id)
     asset_type = _CATEGORY_TO_ASSET.get(s.category)
     if asset_type is None:
-        raise Conflict(f"该分类({s.category})不支持转为资产(支持:{','.join(_CATEGORY_TO_ASSET)})")
+        raise Conflict(msg('setting.categoryCategoryCannotBeConvertedToAnAssetSupported', category=s.category, value=','.join(_CATEGORY_TO_ASSET)))
     from app.modules.asset.story_sources import resolve
 
     a = resolve(
@@ -283,7 +284,7 @@ def start_extraction(
 ) -> SettingExtraction:
     novel = db.get(Novel, novel_id)
     if novel is None or novel.project_id != ctx.project.id or novel.deleted_at is not None:
-        raise NotFound("小说不存在")
+        raise NotFound(msg('setting.novelNotFound'))
     from app.modules.generation.channels import validate_text_override
 
     validate_text_override(db, ctx, model_provider)
@@ -297,13 +298,13 @@ def start_extraction(
     revisions = _chapter_revisions(db, novel_id, from_chapter, to_chapter)
     chapters = [int(n) for n in revisions]
     if not chapters:
-        raise Conflict("所选范围内没有章节")
+        raise Conflict(msg('setting.theSelectedRangeDoesNotContainChapters'))
     if running:
         _recover_interrupted(db, running)
     if running and running.status == "running":
         if (running.chapter_progress or {}).get("requested") == chapters and running.chapter_progress.get("model_provider") == model_provider:
             return running
-        raise Conflict("该小说已有提取任务在进行中")
+        raise Conflict(msg('setting.theNovelIsCurrentlyUndergoingExtractionTasks'))
     previous = latest_extraction(db, ctx.project.id, novel_id)
     done = _completed_chapters(db, novel_id, revisions, model_provider)
     if (
@@ -558,7 +559,7 @@ def retry_extraction(db, ctx, job_id):
     if job.status in {"running", "succeeded"}:
         return job
     if not (job.chapter_progress or {}).get("requested"):
-        raise Conflict("旧任务没有逐章记录，请选择章节范围重新提取")
+        raise Conflict(msg('setting.theOldTasksWereNotRecordedChapterByChapter'))
     active = db.scalar(
         select(SettingExtraction.id).where(
             SettingExtraction.novel_id == job.novel_id,
@@ -567,14 +568,14 @@ def retry_extraction(db, ctx, job_id):
         )
     )
     if active:
-        raise Conflict("该小说已有提取任务在进行中")
+        raise Conflict(msg('setting.theNovelIsCurrentlyUndergoingExtractionTasks'))
     from app.modules.generation.channels import validate_text_override
 
     validate_text_override(db, ctx, job.chapter_progress.get("model_provider"))
     requested = job.chapter_progress["requested"]
     current = _chapter_revisions(db, job.novel_id, min(requested), max(requested))
     if job.chapter_progress.get("revisions") != current:
-        raise Conflict("章节内容已变化，请按当前章节重新提取")
+        raise Conflict(msg('setting.theContentOfThisChapterHasChangedPleaseExtract'))
     done = _completed_chapters(db, job.novel_id, current, job.chapter_progress.get("model_provider"))
     failed = {
         n: reason
@@ -601,7 +602,7 @@ def retry_extraction(db, ctx, job_id):
 def get_extraction(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> SettingExtraction:
     j = db.get(SettingExtraction, job_id)
     if j is None or j.project_id != project_id:
-        raise NotFound("任务不存在")
+        raise NotFound(msg('setting.taskNotFound'))
     return _recover_interrupted(db, j)
 
 

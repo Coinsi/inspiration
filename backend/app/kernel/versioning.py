@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.enums import VersionStatus
 from app.models.versioning import Version
 
@@ -65,7 +66,7 @@ class VersioningService:
     def get(self, version_id: uuid.UUID) -> Version:
         v = self.db.get(Version, version_id)
         if v is None:
-            raise NotFound("版本不存在")
+            raise NotFound(msg('kernel.versionNotFound'))
         return v
 
     def diff(self, from_id: uuid.UUID, to_id: uuid.UUID) -> dict:
@@ -99,5 +100,5 @@ class VersioningService:
         """取某版本内容(用于回滚:调用方写回 Live 行)。"""
         v = self.get(version_id)
         if v.entity_id is None:
-            raise Conflict("版本数据异常")
+            raise Conflict(msg('kernel.versionDataIsAbnormal'))
         return v.content or {}

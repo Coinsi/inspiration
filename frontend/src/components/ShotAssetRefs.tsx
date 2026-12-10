@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
@@ -146,43 +147,39 @@ export default function ShotAssetRefs({
   return (
     <div>
       {!!refs.data?.length && (
-        <h3 className="mb-2 text-sm font-semibold">
-          已引用 · {refs.data.length}
-        </h3>
+        <h3 className="mb-2 text-sm font-semibold">{uiText("production:referencedLength", { length: refs.data.length })}</h3>
       )}
       <div
         className="reference-selected empty:hidden"
-        aria-label="已选角色与场景"
+        aria-label={uiText("production:selectedCharactersAndScenes")}
       >
         {refs.data?.map((ref) => {
           const name =
             byId.get(ref.asset_id)?.selectedLabel ||
             ref.asset_name ||
-            (assets.isLoading ? "读取参考…" : "不可用的参考素材");
+            (assets.isLoading ? uiText("production:readTheReference") : uiText("production:unavailableReferenceMaterials"));
           const shared = refs.data?.some(
             (r) => r.asset_id === ref.asset_id && r.id !== ref.id,
           );
           const roleKey = `asset.${ref.role}`;
           const roleLabel = tr(roleKey);
           const label = shared
-            ? `${name} · ${roleLabel === roleKey ? `用途 ${ref.ordinal + 1}` : roleLabel}`
+            ? `${name} · ${roleLabel === roleKey ? uiText("production:purposeValue", { value: ref.ordinal + 1 }) : roleLabel}`
             : name;
           return (
             <span key={ref.id} className="reference-chip">
               <span>
                 {label}
                 {ref.asset_removed && (
-                  <small className="ml-1 text-muted-foreground">
-                    已移入回收站
-                  </small>
+                  <small className="ml-1 text-muted-foreground">{uiText("production:inTrash")}</small>
                 )}
               </span>
               {canEdit && (
                 <button
                   type="button"
                   disabled={disabled}
-                  aria-label={`移除引用 ${label}`}
-                  title={`移除引用 ${label}`}
+                  aria-label={uiText("production:removeReferenceLabel", { label })}
+                  title={uiText("production:removeReferenceLabel", { label })}
                   onClick={() =>
                     save.mutate(
                       (refs.data ?? []).filter((r) => r.id !== ref.id),
@@ -197,10 +194,8 @@ export default function ShotAssetRefs({
         })}
       </div>
       {pending.length > 0 && (
-        <section aria-label="镜内描述" className="mb-4">
-          <h3 className="mb-1 text-sm font-semibold">
-            镜内描述 · {pending.length}
-          </h3>
+        <section aria-label={uiText("production:describedWithinTheMirror")} className="mb-4">
+          <h3 className="mb-1 text-sm font-semibold">{uiText("production:descriptionInsideTheMirrorLength", { length: pending.length })}</h3>
           <ul className="divide-y">
             {pending.map((subject, index) => {
               const kind = tr(`asset.${subject.type}`);
@@ -223,15 +218,13 @@ export default function ShotAssetRefs({
                   </div>
                   {canEdit &&
                     (assets.isSuccess && options.length === 0 ? (
-                      <span className="shrink-0 text-sm text-muted-foreground">
-                        项目中暂无可选的{kind}
-                      </span>
+                      <span className="shrink-0 text-sm text-muted-foreground">{uiText("production:inThisProjectThereAreNoAvailableKindS", { kind })}</span>
                     ) : (
                       <SelectField
                         className="justify-self-start"
-                        label={`为${subject.name}选择${kind}`}
-                        placeholder={`关联${kind}（可选）`}
-                        searchPlaceholder={`搜索${kind}名称或描述`}
+                        label={uiText("production:selectKindForName", { name: subject.name, kind })}
+                        placeholder={uiText("production:associatedKindOptional", { kind })}
+                        searchPlaceholder={uiText("production:searchForTheNameOrDescriptionOfTheKind", { kind })}
                         value=""
                         searchable
                         menuWidth={320}
@@ -248,7 +241,7 @@ export default function ShotAssetRefs({
       )}
       {!!refs.data?.length && (
         <details className="mb-3 rounded-lg border p-3 text-sm">
-          <summary>镜头里用到了哪些设定</summary>
+          <summary>{uiText("production:whatSettingsAreUsedInTheShots")}</summary>
           {refs.data.map((ref) => {
             const choice = byId.get(ref.asset_id);
             if (!choice) return null;
@@ -298,17 +291,17 @@ export default function ShotAssetRefs({
                   ))}
                 </div>
                 {!usage.aspects.length && (
-                  <small>当前跟随此资产的全部视觉设定</small>
+                  <small>{uiText("production:allVisualSettingsFollowedByThisAsset")}</small>
                 )}
                 {(looks.length > 0 || usage.look) && (
                   <StudioSelect
-                    aria-label="镜头造型"
+                    aria-label={uiText("production:shotLook")}
                     value={usage.look}
                     onValueChange={(look) =>
                       change({ usage: { ...usage, look } })
                     }
                   >
-                    <option value="">通用造型</option>
+                    <option value="">{uiText("production:universalProps")}</option>
                     {[...new Set([...looks, usage.look].filter(Boolean))].map(
                       (n) => (
                         <option key={n} value={n}>
@@ -331,9 +324,7 @@ export default function ShotAssetRefs({
                           : null,
                       })
                     }
-                  />{" "}
-                  锁定当前版本
-                </label>
+                  />{" "}{uiText("production:lockInTheCurrentVersion")}</label>
                 {usage.evidence && (
                   <p className="text-muted-foreground">{usage.evidence}</p>
                 )}
@@ -342,21 +333,21 @@ export default function ShotAssetRefs({
           })}
         </details>
       )}
-      <h3 className="mt-4 text-sm font-semibold">项目素材</h3>
+      <h3 className="mt-4 text-sm font-semibold">{uiText("production:projectMaterials")}</h3>
       <div className="reference-tools">
         <SearchField
           className="flex-1"
-          label="搜索参考资产"
-          placeholder="搜索名称、描述或标签…"
+          label={uiText("production:searchForReferenceAssets")}
+          placeholder={uiText("production:searchByNameDescriptionOrTags")}
           value={query}
           onValueChange={(value) => setQuery(value)}
         />
         <StudioSelect
-          aria-label="参考资产分类"
+          aria-label={uiText("production:referenceAssetClassification")}
           value={type}
           onValueChange={(selectedValue) => setType(selectedValue)}
         >
-          <option value="">全部类型</option>
+          <option value="">{uiText("production:allTypes")}</option>
           {["character", "location", "prop", "costume", "vehicle", "style"].map(
             (t) => (
               <option key={t} value={t}>
@@ -377,13 +368,11 @@ export default function ShotAssetRefs({
               void shot.refetch();
               save.reset();
             }}
-          >
-            重新读取
-          </Button>
+          >{uiText("production:refresh")}</Button>
         </p>
       )}
       {assets.isPending || refs.isPending ? (
-        <p role="status">正在读取素材…</p>
+        <p role="status">{uiText("production:readingMaterials")}</p>
       ) : (
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {filtered.map(({ asset: a, label, selectedLabel, description }) => {
@@ -400,7 +389,7 @@ export default function ShotAssetRefs({
                 variant="outline"
                 key={a.id}
                 className="h-auto min-w-0 justify-start gap-3 rounded-lg px-3 py-2.5 text-left aria-pressed:bg-elevated aria-pressed:disabled:opacity-100"
-                aria-label={`参考素材 ${selectedLabel}`}
+                aria-label={uiText("production:referenceMaterialSelectedlabel", { selectedLabel })}
                 aria-pressed={!!selected}
                 disabled={disabled || !!selected}
                 onClick={() => addAsset(a)}
@@ -435,9 +424,7 @@ export default function ShotAssetRefs({
                 </span>
                 {selected ? (
                   <span className="flex shrink-0 items-center gap-1 text-xs">
-                    <Check size={14} />
-                    已引用
-                  </span>
+                    <Check size={14} />{uiText("production:referenced")}</span>
                 ) : (
                   canEdit && (
                     <Plus
@@ -455,15 +442,15 @@ export default function ShotAssetRefs({
       {!assets.isPending && !assets.isError && !filtered.length && (
         <p className="p-8 text-center text-sm text-muted-foreground">
           {query || type
-            ? "没有匹配的素材，试试其他关键词。"
-            : "项目还没有角色或场景，可先到资产库创建。"}
+            ? uiText("production:noMatchingMaterialFoundTryOtherKeywords")
+            : uiText("production:theProjectCurrentlyHasNoCharactersOrScenesYou")}
         </p>
       )}
       <p
         role="status"
         className="mt-3 text-xs text-muted-foreground empty:hidden"
       >
-        {save.isPending ? "正在保存参考…" : save.isSuccess ? "已保存引用" : ""}
+        {save.isPending ? uiText("production:savingReference") : save.isSuccess ? uiText("production:referenceSaved") : ""}
       </p>
     </div>
   );

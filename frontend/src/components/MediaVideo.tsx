@@ -1,3 +1,4 @@
+
 import {
   Film,
   Loader2,
@@ -34,6 +35,7 @@ export function MediaVideo({
   onDimensions?: (width: number, height: number) => void;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
+  useI18n();
   return presentation === "studio" ? (
     <VideoContent
       key={src}
@@ -51,13 +53,13 @@ function NativeVideo({ src, label, poster, onMetadata }: {
   src: string; label: string; poster?: string;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const [failed, setFailed] = useState(false);
   if (failed)
     return (
       <div className="flex h-full min-h-28 flex-col items-center justify-center gap-2 bg-elevated p-3 text-xs text-muted-foreground">
         <Film size={20} />
-        <span>{zh ? "视频暂不可用" : "Video unavailable"}</span>
+        <span>{uiText("library:videoUnavailable")}</span>
       </div>
     );
   return (
@@ -90,7 +92,7 @@ function VideoContent({
   onDimensions?: (width: number, height: number) => void;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const video = useRef<HTMLVideoElement>(null),
     root = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false),
@@ -114,7 +116,7 @@ function VideoContent({
     } catch {
       setWaiting(false);
       setMessage(
-        zh ? "暂时无法播放，请再试一次" : "Unable to play. Please retry.",
+        uiText("library:unableToPlayPleaseRetry"),
       );
     }
   }
@@ -132,9 +134,7 @@ function VideoContent({
       }
     } catch {
       setMessage(
-        zh
-          ? "当前窗口不支持全屏播放"
-          : "Fullscreen is unavailable in this window",
+        uiText("library:fullscreenIsUnavailableInThisWindow"),
       );
     }
   }
@@ -144,7 +144,7 @@ function VideoContent({
         {failed ? (
           <div className="media-preview-empty" role="status">
             <Film size={26} />
-            <span>{zh ? "视频暂不可用" : "Video unavailable"}</span>
+            <span>{uiText("library:videoUnavailable")}</span>
             <button
               type="button"
               onClick={() => {
@@ -157,7 +157,7 @@ function VideoContent({
               }}
             >
               <RotateCcw size={14} />
-              {zh ? "重新加载" : "Retry"}
+              {uiText("common:retryClipdetails")}
             </button>
           </div>
         ) : (
@@ -198,12 +198,8 @@ function VideoContent({
               className={`media-play-surface ${playing ? "is-playing" : ""}`}
               aria-label={
                 playing
-                  ? zh
-                    ? "暂停视频"
-                    : "Pause video"
-                  : zh
-                    ? "播放视频"
-                    : "Play video"
+                  ? uiText("library:pauseVideo")
+                  : uiText("library:playVideo")
               }
               onClick={() => void toggle()}
             >
@@ -228,7 +224,7 @@ function VideoContent({
           <button
             type="button"
             aria-label={
-              playing ? (zh ? "暂停" : "Pause") : zh ? "播放" : "Play"
+              playing ? (uiText("library:pauseMediavideo")) : uiText("library:play")
             }
             onClick={() => void toggle()}
           >
@@ -240,7 +236,7 @@ function VideoContent({
           </button>
           <span className="media-time">{time(position)}</span>
           <input
-            aria-label={zh ? "播放进度" : "Playback progress"}
+            aria-label={uiText("library:playbackProgress")}
             type="range"
             min={0}
             max={Number.isFinite(duration) ? duration : 0}
@@ -259,7 +255,7 @@ function VideoContent({
           <button
             type="button"
             aria-label={
-              muted ? (zh ? "开启声音" : "Unmute") : zh ? "静音" : "Mute"
+              muted ? (uiText("library:unmute")) : uiText("library:mute")
             }
             aria-pressed={muted}
             onClick={() => setMuted((v) => !v)}
@@ -268,7 +264,7 @@ function VideoContent({
           </button>
           <button
             type="button"
-            aria-label={zh ? "全屏播放" : "Fullscreen"}
+            aria-label={uiText("library:fullscreen")}
             onClick={() => void fullscreen()}
           >
             <Maximize2 size={16} />

@@ -1,6 +1,8 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, blobUrl, getToken } from "@/lib/api";
+import { fetchApi, api, blobUrl, getToken } from "@/lib/api";
 import { Button } from "./ui/button";
 import { SelectField } from "./ui/select-field";
 import { MediaAudio } from "./MediaAudio";
@@ -13,6 +15,7 @@ export function WorkPackage({
   projectId: string;
   workId: string;
 }) {
+  const { t: uiText } = useI18n();
   const path = `/projects/${projectId}/works/${workId}/engineering`;
   const picker = useRef<HTMLInputElement>(null);
   const resumeId = useRef<string | null>(null);
@@ -66,7 +69,7 @@ export function WorkPackage({
       api.post(`${path}/archive-jobs?request_key=${crypto.randomUUID()}`, {}),
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: [path, "archive-jobs"] });
-      setMessage("正在后台准备归档，离开页面后仍会继续。完成后可在这里下载。");
+      setMessage(uiText("works:theArchivingIsBeingPreparedInTheBackgroundIt"));
     },
   });
   const manageArchive = useMutation({
@@ -88,7 +91,7 @@ export function WorkPackage({
             suggestedName: `work-${workId}.inspiration.zip`,
           })
         : null;
-      const response = await fetch(
+      const response = await fetchApi(
         `/api/v1${path}/archive-jobs/${id}/download`,
         {
           headers: { Authorization: `Bearer ${getToken() || ""}` },
@@ -96,7 +99,7 @@ export function WorkPackage({
       );
       if (!response.ok) {
         const error = await response.json().catch(() => null);
-        throw new Error(error?.error?.message || "工程归档导出失败");
+        throw new Error(error?.error?.message || uiText("works:projectArchivingExportFailed"));
       }
       if (handle && response.body) {
         await response.body.pipeTo(await handle.createWritable());
@@ -105,7 +108,7 @@ export function WorkPackage({
         if (!size || size > 512 * 1024 * 1024) {
           await response.body?.cancel();
           throw new Error(
-            "大工程请使用支持直接保存文件的 Chrome 或 Edge 浏览器导出",
+            uiText("works:forLargeProjectsUseAChromeOrEdgeBrowser"),
           );
         }
         const url = URL.createObjectURL(await response.blob());
@@ -118,7 +121,7 @@ export function WorkPackage({
     },
     onSuccess: () =>
       setMessage(
-        "完整工程归档已保存，包含固定版本和所需媒体，可导入其他项目的空作品。",
+        uiText("works:theCompleteProjectArchiveHasBeenSavedIncludingThe"),
       ),
   });
   const download = useMutation({
@@ -133,7 +136,7 @@ export function WorkPackage({
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMessage(
-        "已导出已采用版本的工程结构。媒体文件不包含在此包中，请保留原素材。",
+        uiText("works:theProjectStructureHasBeenExportedForTheAdopted"),
       );
     },
   });
@@ -158,7 +161,7 @@ export function WorkPackage({
             found.filename !== file.name
           )
             throw new Error(
-              "请重新选择这次上传的原工程包，文件名称和大小必须一致",
+              uiText("works:pleaseSelectADifferentOriginalProjectPackageForUpload"),
             );
           task = found;
         } else {
@@ -169,7 +172,7 @@ export function WorkPackage({
         }
         void cache.invalidateQueries({ queryKey: [path, "archive-jobs"] });
         const send = async (offset: number, end: number) => {
-          const response = await fetch(
+          const response = await fetchApi(
             `/api/v1${path}/archive-uploads/${task.id}?offset=${offset}`,
             {
               method: "PUT",
@@ -183,7 +186,7 @@ export function WorkPackage({
           if (!response.ok) {
             const detail = await response.json().catch(() => null);
             throw new Error(
-              detail?.error?.message || "上传中断，可重新选择原文件继续上传",
+              detail?.error?.message || uiText("works:uploadInterruptedYouCanReselectTheOriginalFileToContinue"),
             );
           }
           return response.json() as Promise<Receipt>;
@@ -197,19 +200,19 @@ export function WorkPackage({
             Math.min(file.size, task.uploaded_bytes + chunk),
           );
           setMessage(
-            `上传工程包 ${Math.floor((task.uploaded_bytes / file.size) * 100)}%`,
+            uiText("works:uploadTheProjectPackageValue", { value: Math.floor((task.uploaded_bytes / file.size) * 100) }),
           );
         }
         return api.post(`${path}/archive-uploads/${task.id}/complete`, {});
       }
       if (file.size > 16 * 1024 * 1024)
-        throw new Error("工程描述文件不能超过 16 MB");
+        throw new Error(uiText("works:theEngineeringDescriptionFileCannotExceed16Mb"));
       let content: unknown;
       try {
         content = JSON.parse(await file.text());
       } catch {
         throw new Error(
-          "无法读取工程文件，请选择导出的 .inspiration.json 文件",
+          uiText("works:unableToReadTheProjectFilePleaseSelectTheExported"),
         );
       }
       const head = await api.get<{ revision: number }>(path);
@@ -222,7 +225,7 @@ export function WorkPackage({
     onSuccess: () => {
       void cache.invalidateQueries();
       setMessage(
-        "恢复请求已提交，工程包将在后台校验。完成后请到「候选预览」检查内容并采用。",
+        uiText("works:theRestoreRequestHasBeenSubmittedTheProjectPackageWill"),
       );
     },
   });
@@ -230,10 +233,8 @@ export function WorkPackage({
     <div className="space-y-3 rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-medium">保存与恢复工程</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            完整归档包含编辑结构与原始媒体，可恢复到其他项目的空作品。轻量引用包不含媒体，需要保留原项目素材。
-          </p>
+          <h3 className="text-sm font-medium">{uiText("works:saveAndRestoreProject")}</h3>
+          <p className="mt-1 text-xs text-muted-foreground">{uiText("works:theCompleteArchiveIncludesBothTheEditingStructureAnd")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -243,7 +244,7 @@ export function WorkPackage({
             }
             onClick={() => archive.mutate()}
           >
-            {archive.isPending ? "正在打包与保存…" : "导出完整归档"}
+            {archive.isPending ? uiText("works:packingAndSaving") : uiText("works:exportCompleteArchive")}
           </Button>
           <Button
             variant="outline"
@@ -252,7 +253,7 @@ export function WorkPackage({
             }
             onClick={() => download.mutate()}
           >
-            {download.isPending ? "正在导出…" : "导出工程引用包"}
+            {download.isPending ? uiText("works:submitting") : uiText("works:exportProjectReferencePackage")}
           </Button>
           <Button
             variant="outline"
@@ -264,7 +265,7 @@ export function WorkPackage({
               picker.current?.click();
             }}
           >
-            {upload.isPending ? "正在校验与恢复…" : "从工程包恢复"}
+            {upload.isPending ? uiText("works:checkingAndRestoring") : uiText("works:restoringFromTheProjectPackage")}
           </Button>
         </div>
       </div>
@@ -273,7 +274,7 @@ export function WorkPackage({
         type="file"
         accept=".json,.zip"
         className="hidden"
-        aria-label="选择工程包"
+        aria-label={uiText("works:selectProjectPackage")}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -281,7 +282,7 @@ export function WorkPackage({
         }}
       />
       {!!jobs.data?.length && (
-        <div className="space-y-2 border-t pt-3" aria-label="工程归档任务">
+        <div className="space-y-2 border-t pt-3" aria-label={uiText("works:projectArchiveTask")}>
           {jobs.data.map((job) => (
             <div
               key={job.id}
@@ -289,26 +290,26 @@ export function WorkPackage({
             >
               <span>
                 {job.operation === "import"
-                  ? `导入 ${job.filename || "工程包"}`
-                  : `版本 ${job.revision}`}{" "}
+                  ? uiText("works:importValue", { value: job.filename || uiText("works:projectPackage") })
+                  : uiText("works:versionRevision", { revision: job.revision })}{" "}
                 ·{" "}
                 {(
                   {
-                    pending: "等待处理",
-                    uploading: upload.isPending ? "正在上传" : "等待继续上传",
-                    running: "正在准备",
+                    pending: uiText("works:queued"),
+                    uploading: upload.isPending ? uiText("works:uploading") : uiText("works:pleaseWaitForTheContinuedUpload"),
+                    running: uiText("works:preparingNow"),
                     succeeded:
-                      job.operation === "import" ? "已恢复为候选" : "可下载",
-                    failed: "失败",
-                    canceled: "已取消",
-                    expired: "暂存已过期",
-                    purging: "正在释放暂存空间",
+                      job.operation === "import" ? uiText("works:restoredToCandidate") : uiText("works:downloadable"),
+                    failed: uiText("works:failed"),
+                    canceled: uiText("works:cancelled"),
+                    expired: uiText("works:temporarySaveExpired"),
+                    purging: uiText("works:releasingTemporaryStorageSpace"),
                   } as Record<string, string>
                 )[job.status] || job.status}
               </span>
               {job.status === "running" && job.progress.total_bytes ? (
                 <span className="text-muted-foreground">
-                  {job.progress.phase === "packing" ? "打包" : "准备素材"}{" "}
+                  {job.progress.phase === "packing" ? uiText("works:packaging") : uiText("works:preparingMedia")}{" "}
                   {Math.min(
                     100,
                     Math.floor(
@@ -321,22 +322,18 @@ export function WorkPackage({
                 </span>
               ) : null}
               {job.error && <span className="text-danger">{job.error}</span>}
-              <span className="text-xs text-muted-foreground">暂存保留 {job.retention_days} 天</span>
+              <span className="text-xs text-muted-foreground">{uiText("works:preserveForRetentionDaysDays", { retention_days: job.retention_days })}</span>
               {job.operation === "export" &&
                 job.status === "succeeded" &&
                 !job.available && (
-                  <span className="text-muted-foreground">
-                    归档文件不可用，请重新准备
-                  </span>
+                  <span className="text-muted-foreground">{uiText("works:theArchiveFileIsUnavailablePleasePrepareItAgain")}</span>
                 )}
               {job.status === "succeeded" && job.available && (
                 <Button
                   variant="outline"
                   disabled={saveArchive.isPending}
                   onClick={() => saveArchive.mutate(job.id)}
-                >
-                  下载归档
-                </Button>
+                >{uiText("works:downloadArchive")}</Button>
               )}
               {(["failed", "canceled", "expired"].includes(job.status) ||
                 (job.operation === "export" &&
@@ -348,9 +345,7 @@ export function WorkPackage({
                   onClick={() =>
                     manageArchive.mutate({ id: job.id, action: "retry" })
                   }
-                >
-                  重试
-                </Button>
+                >{uiText("common:retry")}</Button>
               )}
               {job.status === "uploading" && (
                 <Button
@@ -360,9 +355,7 @@ export function WorkPackage({
                     resumeId.current = job.id;
                     picker.current?.click();
                   }}
-                >
-                  选择原文件续传
-                </Button>
+                >{uiText("works:selectOriginalFileForResending")}</Button>
               )}
               {["uploading", "pending", "running"].includes(job.status) && (
                 <Button
@@ -371,9 +364,7 @@ export function WorkPackage({
                   onClick={() =>
                     manageArchive.mutate({ id: job.id, action: "cancel" })
                   }
-                >
-                  取消
-                </Button>
+                >{uiText("common.cancel")}</Button>
               )}
             </div>
           ))}
@@ -427,7 +418,7 @@ type TimeSpan = {
   end: { numerator: number; denominator: number };
 };
 function timeLabel(time: TimeSpan["start"]) {
-  return (time.numerator / time.denominator).toLocaleString("zh-CN", {
+  return (time.numerator / time.denominator).toLocaleString(formatLocale(), {
     maximumFractionDigits: 6,
   });
 }
@@ -441,6 +432,7 @@ export function DocumentChangeReview({
   workId: string;
   changeId: string;
 }) {
+  const { t: uiText } = useI18n();
   const path = `/projects/${projectId}/works/${workId}/engineering`;
   const cache = useQueryClient();
   const [report, setReport] = useState<{
@@ -548,8 +540,8 @@ export function DocumentChangeReview({
         return doc ? [{ value: id, label: doc.title }] : [];
       });
       const usages = (impact.instance_input_changes || []).map((item) => ({
-        label: `${docs.documents.find((d) => d.id === item.document_id)?.title || "工程文档"} / ${item.instance_name || "使用位置"}`,
-        slot: item.slot === "mask" ? "蒙版" : "素材引用",
+        label: `${docs.documents.find((d) => d.id === item.document_id)?.title || uiText("works:engineeringDocumentation")} / ${item.instance_name || uiText("works:usingPosition")}`,
+        slot: item.slot === "mask" ? uiText("works:masking") : uiText("works:materialCitation"),
         before: item.before?.revision ?? null,
         after: item.after?.revision ?? null,
       }));
@@ -564,7 +556,7 @@ export function DocumentChangeReview({
             label:
               docs.documents.find(
                 (d) => d.source_timeline_id === item.timeline_id,
-              )?.title || `剪辑 ${index + 1}`,
+              )?.title || uiText("works:editingValue", { value: index + 1 }),
           })),
         );
       }
@@ -581,7 +573,7 @@ export function DocumentChangeReview({
             item.path
               .map(
                 (step) =>
-                  `${step.name}${step.slot === "mask" ? "（蒙版）" : ""}`,
+                  `${step.name}${step.slot === "mask" ? uiText("works:maskingWorkpackage") : ""}`,
               )
               .join(" → "),
           ),
@@ -591,7 +583,7 @@ export function DocumentChangeReview({
           ...item,
           title:
             docs.documents.find((d) => d.id === item.output)?.title ||
-            "工程输出",
+            uiText("works:projectOutput"),
         })),
       };
     },
@@ -639,20 +631,16 @@ export function DocumentChangeReview({
   });
   return (
     <div className="space-y-3 rounded-xl border p-5">
-      <h3 className="font-medium">工程内容修改</h3>
-      <p className="text-sm text-muted-foreground">
-        此候选保存编辑文档或导入内容，不代表已完成画面渲染。先检查影响，再决定是否采用。
-      </p>
+      <h3 className="font-medium">{uiText("works:projectContentModification")}</h3>
+      <p className="text-sm text-muted-foreground">{uiText("works:thisCandidateIndicatesTheSavedEditingDocumentOrImported")}</p>
       <Button
         variant="outline"
         onClick={() => inspect.mutate()}
         disabled={inspect.isPending}
-      >
-        检查修改影响
-      </Button>
+      >{uiText("works:checkForModificationsAffectingTheImpact")}</Button>
       {report && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span>涉及 {report.affected} 个输出；已采用历史保持不变。</span>
+          <span>{uiText("works:involvingAffectedOutputsHistoricalSettingsHaveBeenMaintained", { affected: report.affected })}</span>
           {report.status !== "accepted" && (
             <Button
               disabled={
@@ -662,44 +650,36 @@ export function DocumentChangeReview({
                 )
               }
               onClick={() => adopt.mutate()}
-            >
-              确认采用工程内容
-            </Button>
+            >{uiText("works:confirmTheUseOfEngineeringContent")}</Button>
           )}
-          {report.status === "accepted" && <span>此候选已采用</span>}
+          {report.status === "accepted" && <span>{uiText("works:thisCandidateHasBeenAdopted")}</span>}
         </div>
       )}
       {!!report?.temporal.length && (
-        <details className="rounded-xl border p-4" aria-label="时间范围影响">
-          <summary className="cursor-pointer font-medium">
-            可能受影响的时间范围
-          </summary>
-          <p className="my-2 text-sm text-muted-foreground">
-            范围为保守估计，请结合预览复核。
-          </p>
+        <details className="rounded-xl border p-4" aria-label={uiText("works:theTimeRangeHasAnImpact")}>
+          <summary className="cursor-pointer font-medium">{uiText("works:timeRangeThatMayBeAffected")}</summary>
+          <p className="my-2 text-sm text-muted-foreground">{uiText("works:theRangeIsAConservativeEstimatePleaseReviewInConjunction")}</p>
           <div className="max-h-64 space-y-4 overflow-auto">
             {report.temporal.map((item) => (
               <div key={item.output} className="space-y-1 text-sm">
                 <p className="font-medium">{item.title}</p>
                 {(["before", "after"] as const).map((side) => (
                   <p key={side}>
-                    {side === "before" ? "原版" : "候选版"}：
+                    {side === "before" ? uiText("works:originalVersion") : uiText("works:candidateVersion")}：
                     {item[side].status === "unknown_or_untimed"
-                      ? "此类型尚不能定位时间范围"
+                      ? uiText("works:thisTypeCannotDetermineTheTimeRange")
                       : item[side].intervals.length
                         ? item[side].intervals
                             .map(
                               (span) =>
-                                `${timeLabel(span.start)}–${timeLabel(span.end)} 秒`,
+                                uiText("works:valueValue2Seconds", { value: timeLabel(span.start), value2: timeLabel(span.end) }),
                             )
                             .join("；")
-                        : "未发现时间内容变化"}
+                        : uiText("works:noChangesInTimeContentFound")}
                   </p>
                 ))}
                 {item.truncated && (
-                  <p className="text-muted-foreground">
-                    嵌套范围较大，已按整段扩大估计。
-                  </p>
+                  <p className="text-muted-foreground">{uiText("works:theNestedRangeIsQuiteLargeAnEstimateHas")}</p>
                 )}
               </div>
             ))}
@@ -709,9 +689,9 @@ export function DocumentChangeReview({
       {!!report?.syncReviews.length && (
         <section
           className="space-y-3 rounded-xl border p-4"
-          aria-label="同步变化复核"
+          aria-label={uiText("works:reviewSyncedChanges")}
         >
-          <p className="font-medium">这些同步关系需要复核</p>
+          <p className="font-medium">{uiText("works:theseSynchronizationRelationshipsNeedToBeReviewed")}</p>
           {report.syncReviews.map((item) => (
             <label key={item.key} className="flex items-start gap-3 text-sm">
               <input
@@ -729,8 +709,7 @@ export function DocumentChangeReview({
               <span>
                 {item.document_title} · {item.name}
                 <span className="mt-1 block text-muted-foreground">
-                  {item.reasons.join("；")}。确认保留此变化并采用。
-                </span>
+                  {item.reasons.join("；")}{uiText("works:confirmToRetainThisChangeAndAdoptIt")}</span>
               </span>
             </label>
           ))}
@@ -739,13 +718,13 @@ export function DocumentChangeReview({
       {!!report?.usages.length && (
         <ul
           className="space-y-1 text-sm text-muted-foreground"
-          aria-label="使用位置变化"
+          aria-label={uiText("works:usingPositionChanges")}
         >
           {report.usages.map((usage, index) => (
             <li key={index}>
               {usage.label} · {usage.slot}：
-              {usage.before === null ? "未引用" : `修订 ${usage.before}`} →{" "}
-              {usage.after === null ? "已移除" : `修订 ${usage.after}`}
+              {usage.before === null ? uiText("works:unreferenced") : uiText("works:reviseBefore", { before: usage.before })} →{" "}
+              {usage.after === null ? uiText("works:removed") : uiText("works:reviseAfter", { after: usage.after })}
             </li>
           ))}
         </ul>
@@ -753,30 +732,25 @@ export function DocumentChangeReview({
       {!!report?.dependencyPaths.length && (
         <div
           className="space-y-1 text-sm text-muted-foreground"
-          aria-label="嵌套修改位置"
+          aria-label={uiText("works:nestedModificationPosition")}
         >
-          <p>嵌套使用位置</p>
+          <p>{uiText("works:nestedUsageLocations")}</p>
           {report.dependencyPaths.map((path, index) => (
             <p key={index}>{path}</p>
           ))}
         </div>
       )}
       {report?.pathsTruncated && (
-        <p className="text-sm text-muted-foreground">
-          依赖路径较多，此处仅展示部分，请分批检查修改范围。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiText("works:manyDependenciesAreInvolvedOnlySomeAreShownHere")}</p>
       )}
       {!!report?.ambiguous && (
-        <p className="text-sm text-muted-foreground">
-          {report.ambiguous}{" "}
-          份文档同时使用多个修订，请结合固定输出检查；暂不推断实例之间的替换关系。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiText("works:ambiguousDocumentsUseMultipleRevisionsCheckTheFixedOutputs", { ambiguous: report.ambiguous })}</p>
       )}
       {report?.status === "proposed" && !!report.outputs.length && (
         <div className="space-y-3">
           <div className="flex flex-wrap gap-3">
             <SelectField
-              label="预览输出"
+              label={uiText("works:previewOutput")}
               value={output || report.outputs[0].value}
               options={report.outputs}
               onChange={(value) => {
@@ -793,13 +767,9 @@ export function DocumentChangeReview({
                 )
               }
               onClick={() => preview.mutate()}
-            >
-              生成工程预览
-            </Button>
+            >{uiText("works:generateProjectPreview")}</Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            按输出类型生成预览；未支持的效果或超出执行范围的内容会在预检时提示。
-          </p>
+          <p className="text-xs text-muted-foreground">{uiText("works:previewIsGeneratedBasedOnTheOutputTypeEffects")}</p>
         </div>
       )}
       {watch && selectedPreview && (
@@ -810,14 +780,14 @@ export function DocumentChangeReview({
             <img
               className="max-h-96 max-w-full rounded-xl border object-contain"
               src={blobUrl(projectId, selectedPreview.blob_hash, "display")}
-              alt="固定工程修订的图像预览"
+              alt={uiText("works:fixedProjectRevisionImagePreview")}
             />
           ) : selectedPreview.status === "succeeded" &&
             selectedPreview.blob_hash &&
             selectedPreview.output_type === "audio" ? (
             <MediaAudio
               src={blobUrl(projectId, selectedPreview.blob_hash)}
-              label="固定工程修订的音频预览"
+              label={uiText("works:fixedProjectRevisionAudioPreview")}
             />
           ) : selectedPreview.status === "succeeded" &&
             selectedPreview.blob_hash &&
@@ -825,7 +795,7 @@ export function DocumentChangeReview({
             <MediaVideo
               src={blobUrl(projectId, selectedPreview.blob_hash, "playback")}
               poster={blobUrl(projectId, selectedPreview.blob_hash, "thumbnail")}
-              label="固定工程修订的合成预览"
+              label={uiText("works:fixedProjectRevisionCompositePreview")}
             />
           ) : (
             <p>
@@ -833,8 +803,8 @@ export function DocumentChangeReview({
                 (["pending", "running", "submitted"].includes(
                   selectedPreview.status,
                 )
-                  ? "正在制作工程预览…"
-                  : "预览尚未完成，可重试")}
+                  ? uiText("works:creatingProjectPreview")
+                  : uiText("works:previewIsNotCompletedYetYouCanTryAgain"))}
             </p>
           )}
         </div>

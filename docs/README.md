@@ -32,6 +32,7 @@
 - [后端开发](../backend/README.md) · [前端开发](../frontend/README.md)
 - [技术架构](architecture/README.md) · [术语](00-术语表.md) · [数据模型](03-详细设计-数据模型.md) · [接口设计](04-详细设计-接口契约.md)
 - [视频索引服务](../services/media-indexer/README.md) · [转写服务](../services/transcriber/README.md) · [MCP 网关](../services/mcp-gateway/README.md)
+- 界面翻译、接口文案、桌面菜单和新增语种的步骤见[多语言维护指南](localization.md)。
 - [整体改造计划](15-平台整体改造与交付计划.md) · [截图维护](screenshots/README.md)
 
 ## 历史设计与验收

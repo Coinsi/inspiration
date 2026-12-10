@@ -5,6 +5,7 @@ import os
 from sqlalchemy import select
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.engineering import EngineeringArchiveJob
 from app.modules.engineering import archive_capacity, archive_jobs, archives, service
@@ -16,7 +17,7 @@ def create(db, ctx, work_id, key, filename, size):
     require(ctx.role, "engineering.edit")
     work = service.work(db, ctx, work_id, lock=True)
     if not 0 < size <= archives.MAX_BYTES + 32 * 1024**2:
-        raise Conflict("工程包大小超过限制")
+        raise Conflict(msg('engineering.projectPackageSizeExceedsTheLimit'))
     prior = db.scalar(
         select(EngineeringArchiveJob).where(
             EngineeringArchiveJob.work_id == work_id,
@@ -30,10 +31,10 @@ def create(db, ctx, work_id, key, filename, size):
             or prior.expected_bytes != size
             or prior.filename != filename
         ):
-            raise Conflict("请求标识已用于其他上传")
+            raise Conflict(msg('engineering.requestIdentifierHasBeenUsedForOtherUploads'))
         return archive_jobs.output(prior)
     if work.engineering_revision:
-        raise Conflict("请将完整归档导入空作品")
+        raise Conflict(msg('engineering.importTheCompleteArchiveIntoAnEmptyWork'))
     row = EngineeringArchiveJob(
         work_id=work_id,
         created_by=ctx.user.id,
@@ -56,33 +57,33 @@ def owned(db, ctx, work_id, job_id):
     require(ctx.role, "engineering.edit")
     row = archive_jobs.get(db, ctx, work_id, job_id, lock=True)
     if row.operation != "import" or row.created_by != ctx.user.id:
-        raise Conflict("无权修改此上传任务")
+        raise Conflict(msg('engineering.noPermissionToModifyThisUploadTask'))
     return row
 
 
 def append(db, ctx, work_id, job_id, offset, data):
     row = owned(db, ctx, work_id, job_id)
     if row.status != "uploading":
-        raise Conflict("上传会话不在接收状态")
+        raise Conflict(msg('engineering.theUploadSessionIsNotInTheReceivingState'))
     if not data or len(data) > CHUNK_BYTES or offset < 0 or offset + len(data) > row.expected_bytes:
-        raise Conflict("上传分片大小或位置不合法")
+        raise Conflict(msg('engineering.invalidUploadSegmentSizeOrPosition'))
     folder = archive_jobs.directory(job_id)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "upload.zip"
     if offset < row.uploaded_bytes:
         if offset + len(data) > row.uploaded_bytes or not path.exists():
-            raise Conflict("分片与已确认位置不一致")
+            raise Conflict(msg('engineering.theSegmentationDoesNotMatchTheConfirmedLocations'))
         with path.open("rb") as stream:
             stream.seek(offset)
             if stream.read(len(data)) != data:
-                raise Conflict("重复分片内容不一致，请重新选择原文件")
+                raise Conflict(msg('engineering.theRepeatedShardContentIsInconsistentPleaseSelectThe'))
         return archive_jobs.output(row)
     if offset != row.uploaded_bytes:
-        raise Conflict("分片顺序不一致，请刷新上传进度")
+        raise Conflict(msg('engineering.theOrderOfSegmentsIsInconsistentPleaseRefreshThe'))
     with path.open("r+b" if path.exists() else "w+b") as target:
         target.seek(0, 2)
         if target.tell() < row.uploaded_bytes:
-            raise Conflict("已确认的暂存文件缺失，请重新创建上传")
+            raise Conflict(msg('engineering.confirmedTemporaryFilesAreMissingPleaseCreateAndUpload'))
         # A process may die after fsync but before committing the receipt.
         target.truncate(row.uploaded_bytes)
         target.seek(row.uploaded_bytes)
@@ -110,7 +111,7 @@ def finish(db, ctx, work_id, job_id):
         or not path.is_file()
         or path.stat().st_size != row.expected_bytes
     ):
-        raise Conflict("工程包尚未完整上传")
+        raise Conflict(msg('engineering.theProjectPackageHasNotBeenUploadedCompletely'))
     row.status = "pending"
     db.flush()
     return archive_jobs.output(row)

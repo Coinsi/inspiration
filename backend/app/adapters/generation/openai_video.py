@@ -15,6 +15,7 @@ from app.adapters.contracts import (
     generation_registry,
 )
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import msg
 
 
 @generation_registry.register("openai_video")
@@ -41,14 +42,14 @@ class OpenAIVideoProvider(GenerationProvider):
 
     def estimate_cost(self, req):
         if req.request_type != "video" or req.count != 1:
-            raise CapabilityUnsupported("Videos 协议每次创建一个视频，请将数量设为1")
+            raise CapabilityUnsupported(msg('adapters.forTheVideosProtocolCreateOneVideoEachTime'))
         return CostEstimate(
             points=0, detail={"pricing": "unknown", "message": "未配置计价，实际费用以上游账单为准"}
         )
 
     def _request(self, method, path, **kwargs):
         if not self.endpoint or not self.token:
-            raise ProviderError("请先配置渠道地址和密钥")
+            raise ProviderError(msg('adapters.setTheChannelAddressAndKeyFirst'))
         try:
             with httpx.Client(timeout=120, follow_redirects=False) as client:
                 response = client.request(
@@ -68,12 +69,12 @@ class OpenAIVideoProvider(GenerationProvider):
 
                     raise SubmissionRejected.for_status(
                         f"视频服务拒绝提交（HTTP {response.status_code}），未创建任务{suffix}", response.status_code)
-                raise ProviderError(f"视频服务请求失败（HTTP {response.status_code}）{suffix}")
+                raise ProviderError(msg('adapters.videoServiceRequestFailedHttpStatusCodeSuffix', status_code=response.status_code, suffix=suffix))
             return response.json()
         except ProviderError:
             raise
         except Exception as exc:
-            raise ProviderError("视频服务连接或返回格式异常") from exc
+            raise ProviderError(msg('adapters.theFormatOfTheVideoServiceConnectionOrResponse')) from exc
 
     def _error_message(self, data):
         """Keep actionable vendor errors without persisting credentials or signed URLs."""
@@ -93,7 +94,7 @@ class OpenAIVideoProvider(GenerationProvider):
         self.estimate_cost(req)
         values = dict(req.provider_params)
         if set(values) - {"duration", "size"}:
-            raise CapabilityUnsupported("Videos 协议仅支持时长与画面尺寸参数")
+            raise CapabilityUnsupported(msg('adapters.videosProtocolOnlySupportsParametersForDurationAndScreen'))
         fields = {"model": self.config["model"], "prompt": req.prompt}
         if "duration" in values:
             fields["seconds"] = str(values["duration"])
@@ -102,20 +103,20 @@ class OpenAIVideoProvider(GenerationProvider):
         files = [(k, (None, v)) for k, v in fields.items()]
         if req.references:
             if len(req.references) != 1 or not self.config.get("max_reference_images"):
-                raise CapabilityUnsupported("当前模型只支持已声明的一张参考图")
+                raise CapabilityUnsupported(msg('adapters.theCurrentModelOnlySupportsOneDeclaredReferenceImage'))
             from app.adapters.generation.reference_transport import image_file
 
             files.append(("input_reference", image_file(req.references[0])))
         result = self._request("POST", "/videos", files=files)
         if not isinstance(result.get("id"), str) or not result["id"]:
-            raise ProviderError("视频服务未返回任务编号；请检查上游记录后再决定是否重试")
+            raise ProviderError(msg('adapters.theTaskNumberWasNotReturnedByTheVideo'))
         return JobHandle(external_job_id=result["id"])
 
     def poll(self, handle):
         path = "/videos/" + quote(handle.external_job_id, safe="")
         data = self._request("GET", path)
         if data.get("id") and data["id"] != handle.external_job_id:
-            raise ProviderError("视频服务返回了其他任务的回执，请核对原任务")
+            raise ProviderError(msg('adapters.theVideoServiceHasReturnedReceiptsForOtherTasks'))
         status = data.get("status")
         if status in ("queued", "pending", "in_progress", "running", "processing"):
             return GenerationResult(status="running")
@@ -130,7 +131,7 @@ class OpenAIVideoProvider(GenerationProvider):
             # Unknown state is a protocol/query problem, not proof of a failed generation.
             # Raising preserves the accepted handle so retry only polls this same task.
             raise ProviderError(
-                "视频服务返回了无法识别的任务状态；请核对上游记录，可继续查询原任务"
+                msg('adapters.theVideoServiceReturnedAnUnrecognizableTaskStatusPleaseVerify')
             )
         return self._download(path)
 
@@ -146,13 +147,13 @@ class OpenAIVideoProvider(GenerationProvider):
                 ) as response:
                     if not response.is_success:
                         raise ProviderError(
-                            f"视频已完成，但下载失败（HTTP {response.status_code}）"
+                            msg('adapters.videoHasBeenCompletedButDownloadFailedHttpStatus', status_code=response.status_code)
                         )
                     raw = bytearray()
                     for chunk in response.iter_bytes():
                         raw.extend(chunk)
                         if len(raw) > 256 * 1024 * 1024:
-                            raise ProviderError("视频超过当前单次接收上限256MB")
+                            raise ProviderError(msg('adapters.theVideoExceedsTheCurrentSingleReceptionLimitOf256'))
             return GenerationResult(
                 status="succeeded",
                 outputs=[
@@ -162,6 +163,6 @@ class OpenAIVideoProvider(GenerationProvider):
         except ProviderError:
             raise
         except Exception as exc:
-            raise ProviderError("视频已完成，但下载中断，请检查上游任务") from exc
+            raise ProviderError(msg('adapters.videoCompletedButDownloadInterruptedPleaseCheckTheUpstream')) from exc
 
     # No standard upstream cancellation contract. Local cancellation does not promise a refund.

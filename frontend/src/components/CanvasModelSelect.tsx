@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import type { ReactNode } from "react";
 import type { ProviderConfig } from "@/lib/api";
 import type { NodeData } from "@/lib/canvas";
@@ -11,11 +13,12 @@ export function CanvasModelSelect({ providers, generate, update, disabled, child
   disabled: boolean;
   children?: ReactNode;
 }) {
+  const { t: uiText } = useI18n();
   const { request_type: modality, provider } = generate;
   const models = generationModels(providers, modality, modality !== "audio" || provider === "mock", provider);
   const defaultProvider = defaultCreationProvider(providers, modality);
   return <GenerationModelSelect
-    label="创作模型"
+    label={uiText("canvas:createModel")}
     className={children ? "canvas-node-submit" : undefined}
     models={models}
     value={provider}

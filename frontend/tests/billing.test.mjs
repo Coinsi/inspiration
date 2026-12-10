@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
 
-const source = await readFile(
-  new URL("../src/lib/billing.ts", import.meta.url),
-  "utf8",
-);
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ES2022,
-  },
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL("../src/lib/billing.ts", import.meta.url))],
+  bundle: true, format: "esm", write: false,
 });
 const {
   parseMinor,
@@ -29,7 +23,7 @@ const {
   membershipLabel,
   billingPaymentQuote,
 } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
+  `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`
 );
 
 test("membership conversion uses the server quote without changing direct prices or points packs", () => {
@@ -125,7 +119,7 @@ test("provider defaults retain numeric zero and only apply to the selected provi
 
 test("points and payment minor units remain distinct and reject silent rounding", () => {
   assert.equal(points(1200), "12");
-  assert.equal(points(1255, false), "12.55");
+  assert.equal(points(1255, "en"), "12.55");
   assert.equal(parseMinor("12.34"), 1234);
   assert.equal(parseMinor("0.01"), 1);
   for (const value of [
@@ -141,8 +135,8 @@ test("points and payment minor units remain distinct and reject silent rounding"
   assert.equal(currencyDecimals("JPY"), 0);
   assert.equal(parseMinor("1200", 0), 1200);
   assert.equal(parseMinor("12.1", 0), null);
-  assert.match(money(1200, "jpy", false), /1,200/);
-  assert.match(money(1200, "usd", false), /12\.00/);
+  assert.match(money(1200, "jpy", "en"), /1,200/);
+  assert.match(money(1200, "usd", "en"), /12\.00/);
 });
 
 test("checkout surfaces reject unsafe protocols and non-PNG image payloads", () => {
@@ -173,7 +167,7 @@ test("checkout surfaces reject unsafe protocols and non-PNG image payloads", () 
 test("paid status never claims points have arrived", () => {
   assert.match(orderLabel("paid"), /处理中/);
   assert.equal(orderLabel("completed"), "积分已到账");
-  assert.notEqual(orderLabel("paid", false), orderLabel("completed", false));
+  assert.notEqual(orderLabel("paid", "en"), orderLabel("completed", "en"));
 });
 
 test("membership activation, scheduling and expiration never claim permanent points were credited", () => {
@@ -182,7 +176,7 @@ test("membership activation, scheduling and expiration never claim permanent poi
     "1 个月",
   );
   assert.equal(
-    membershipDuration({ duration: 2, duration_unit: "week" }, false),
+    membershipDuration({ duration: 2, duration_unit: "week" }, "en"),
     "2 weeks",
   );
   assert.equal(paymentOrderLabel({ status: "completed" }), "积分已到账");
@@ -203,7 +197,7 @@ test("membership activation, scheduling and expiration never claim permanent poi
       membership: { status },
     };
     assert.doesNotMatch(paymentOrderLabel(order), /积分已到账/);
-    assert.doesNotMatch(paymentOrderLabel(order, false), /Points credited/);
+    assert.doesNotMatch(paymentOrderLabel(order, "en"), /Points credited/);
     if (status !== "active")
       assert.equal(paymentOrderLabel(order), membershipLabel(status));
   }

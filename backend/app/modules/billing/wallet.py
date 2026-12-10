@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, QuotaExceeded
+from app.core.localization import msg
 from app.models.billing import (
     BillingSettings,
     CreditAccount,
@@ -34,10 +35,10 @@ def exact_points_to_units(points: str, *, maximum: int, allow_zero: bool = False
         or len(points) > 32
         or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", points.strip())
     ):
-        raise CapabilityUnsupported("积分须为普通十进制字符串，最多保留两位小数")
+        raise CapabilityUnsupported(msg('billing.theScoreMustBeANormalDecimalStringWith'))
     units = int(Decimal(points.strip()) * UNITS_PER_POINT)
     if not (0 if allow_zero else 1) <= units <= maximum:
-        raise CapabilityUnsupported("积分数量超出允许范围")
+        raise CapabilityUnsupported(msg('billing.theNumberOfCreditsExceedsTheAllowedLimit'))
     return units
 
 
@@ -61,9 +62,9 @@ def points_to_units(points) -> int:
         value = Decimal(str(points))
         units = (value * UNITS_PER_POINT).quantize(Decimal(1))
     except (InvalidOperation, ValueError, TypeError) as exc:
-        raise CapabilityUnsupported("模型积分报价无效") from exc
+        raise CapabilityUnsupported(msg('billing.theModelCreditPriceIsInvalid')) from exc
     if not units.is_finite() or units < 0 or units > 10**12:
-        raise CapabilityUnsupported("模型积分报价无效")
+        raise CapabilityUnsupported(msg('billing.theModelCreditPriceIsInvalid'))
     return int(units)
 
 
@@ -118,22 +119,22 @@ def change(
             grant_available,
             grant_reserved,
         ):
-            raise Conflict("积分流水与原操作不一致")
+            raise Conflict(msg('billing.thePointsListedDoNotMatchTheActualOperations'))
         return
     if account.available + available < 0:
-        raise QuotaExceeded("可用积分不足")
+        raise QuotaExceeded(msg('billing.creditsPointsAreInsufficient'))
     if account.reserved + reserved < 0:
-        raise Conflict("冻结积分与原操作不一致")
+        raise Conflict(msg('billing.theFrozenCreditsDoNotMatchTheOriginalOperation'))
     new_grant_available = account.grant_available + grant_available
     new_grant_reserved = account.grant_reserved + grant_reserved
     if new_grant_available < 0 or new_grant_reserved < 0:
-        raise Conflict("赠送积分与原操作不一致")
+        raise Conflict(msg('billing.theBonusCreditsDoNotMatchTheOriginalOperation'))
     # Refunds pass no grant deltas. They can freeze only purchased/legacy
     # credit, never exchange a user's remaining gifts for a cash refund.
     if new_grant_available > account.available + available:
-        raise QuotaExceeded("可用的非赠送积分不足，不能占用赠送积分")
+        raise QuotaExceeded(msg('billing.availableNonGiftCreditsAreInsufficientAndCannotUse'))
     if new_grant_reserved > account.reserved + reserved:
-        raise Conflict("冻结积分来源与原操作不一致")
+        raise Conflict(msg('billing.theSourceOfTheFrozenCreditsDoesNotMatch'))
     account.available += available
     account.reserved += reserved
     account.grant_available = new_grant_available
@@ -163,7 +164,7 @@ def adjust(
 ) -> CreditAdjustment:
     user = db.get(User, user_id)
     if user is None:
-        raise NotFound("用户不存在")
+        raise NotFound(msg('billing.userDoesNotExist'))
     account = lock_account(db, user_id)
     existing = db.scalar(
         select(CreditAdjustment).where(
@@ -178,16 +179,16 @@ def adjust(
             units,
             reason,
         ):
-            raise Conflict("重复请求与原积分调整内容不一致")
+            raise Conflict(msg('billing.duplicateRequestsHaveInconsistentContentWithTheOriginalIntegration'))
         return existing
     if operation not in {"grant", "revoke"} or not 0 < units <= MAX_ADJUSTMENT_UNITS:
-        raise CapabilityUnsupported("积分调整无效")
+        raise CapabilityUnsupported(msg('billing.theAdjustmentOfCreditsHasNoEffect'))
     if not reason.strip() or len(reason) > 500:
-        raise CapabilityUnsupported("请填写积分调整原因")
+        raise CapabilityUnsupported(msg('billing.pleaseFillInTheReasonForTheScoreAdjustment'))
     if operation == "grant" and not user.is_active:
-        raise Conflict("已停用用户不能接收赠送积分")
+        raise Conflict(msg('billing.disabledUsersCannotReceiveBonusCredits'))
     if operation == "revoke" and units > account.grant_available:
-        raise Conflict("只能收回尚未使用且未被任务预留的赠送积分")
+        raise Conflict(msg('billing.onlyUnusedBonusPointsThatHaveNotBeenReserved'))
     with db.begin_nested():
         adjustment = CreditAdjustment(
             user_id=user_id,
@@ -272,9 +273,9 @@ def reserve_generation(db: Session, user_id: uuid.UUID, job_id: uuid.UUID, units
     existing = db.get(CreditReservation, job_id, populate_existing=True)
     if existing:
         if (existing.user_id, existing.units) != (user_id, units):
-            raise Conflict("任务积分预留与原记录不一致")
+            raise Conflict(msg('billing.theTaskPointsReservedDoNotMatchTheOriginal'))
         if existing.status == "released":
-            raise Conflict("这笔任务预留已退回，请新建任务")
+            raise Conflict(msg('billing.thisTaskHasBeenReservedAndReturnedPleaseCreate'))
         return
     # A caller may catch an insufficient-funds error while recording a failed
     # job. Roll back both sources together even when its outer transaction lives.
@@ -284,7 +285,7 @@ def reserve_generation(db: Session, user_id: uuid.UUID, job_id: uuid.UUID, units
         if permanent > account.available:
             available = units - permanent + account.available
             raise QuotaExceeded(
-                "可用积分不足",
+                msg('billing.creditsPointsAreInsufficient'),
                 detail={
                     "reason": "insufficient_personal_credits",
                     "required_units": units,
@@ -316,12 +317,12 @@ def reserve_generation(db: Session, user_id: uuid.UUID, job_id: uuid.UUID, units
 def _membership_units(db: Session, reservation: CreditReservation) -> int:
     allocated = memberships.allocations(db, reservation.job_id)
     if any(term.user_id != reservation.user_id for term, _ in allocated):
-        raise Conflict("任务会员额度与原记录不一致")
+        raise Conflict(msg('billing.theTaskMemberQuotaDoesNotMatchTheOriginalRecord'))
     units = sum(allocation.units for _, allocation in allocated)
     if not 0 <= units <= reservation.units:
-        raise Conflict("任务会员额度与原记录不一致")
+        raise Conflict(msg('billing.theTaskMemberQuotaDoesNotMatchTheOriginalRecord'))
     if not 0 <= reservation.grant_units <= reservation.units - units:
-        raise Conflict("任务赠送积分与原记录不一致")
+        raise Conflict(msg('billing.theBonusCreditsDoNotMatchTheOriginalRecords'))
     return units
 
 
@@ -330,13 +331,13 @@ def settle_generation(db: Session, job_id: uuid.UUID, units: int) -> None:
     if reservation is None:
         return
     if units < 0:
-        raise Conflict("任务结算积分无效")
+        raise Conflict(msg('billing.taskCompletionPointsAreInvalid'))
     if reservation.status == "settled":
         if reservation.settled_units != units:
-            raise Conflict("任务已按不同积分数结算")
+            raise Conflict(msg('billing.tasksHaveBeenSettledBasedOnDifferentPoints'))
         return
     if reservation.status != "reserved":
-        raise Conflict("任务积分预留已退回，无法结算")
+        raise Conflict(msg('billing.taskPointsHaveBeenReturnedAndCannotBeSettled'))
     with db.begin_nested():
         membership_reserved = _membership_units(db, reservation)
         membership_used = min(units, membership_reserved)

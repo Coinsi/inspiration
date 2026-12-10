@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.kernel.versioning import VersioningService
 from app.models.enums import CutKind, VersionStatus
 from app.models.generation import Generation
@@ -73,7 +74,7 @@ def list_timelines(db: Session, project_id: uuid.UUID):
 def _get_timeline(db: Session, project_id: uuid.UUID, timeline_id: uuid.UUID) -> Timeline:
     t = db.get(Timeline, timeline_id)
     if t is None or t.project_id != project_id or t.deleted_at is not None:
-        raise NotFound("时间线不存在")
+        raise NotFound(msg('timeline.theTimelineDoesNotExist'))
     return t
 
 
@@ -105,19 +106,19 @@ def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, ite
         if it.generation_id:
             g = source(db, ctx.project.id, it.generation_id)
             if g.output_type not in ("image", "video"):
-                raise CapabilityUnsupported("画面片段仅支持图片或视频")
+                raise CapabilityUnsupported(msg('timeline.theVideoClipOnlySupportsImagesOrVideos'))
             if it.shot_id and (g.target_type != "shot" or g.target_id != it.shot_id):
-                raise CapabilityUnsupported("素材不属于该镜头")
+                raise CapabilityUnsupported(msg('timeline.theMaterialDoesNotBelongToThisShot'))
         if it.out_point_ms and it.out_point_ms <= it.in_point_ms:
-            raise CapabilityUnsupported("出点必须晚于入点")
+            raise CapabilityUnsupported(msg('timeline.theOutputPointMustBeLaterThanTheInputPoint'))
     existing = {it.id: it for it in list_items(db, ctx.project.id, t.id)}
     ids = [it.id for it in items if it.id]
     if len(ids) != len(set(ids)):
-        raise CapabilityUnsupported("片段标识不能重复")
+        raise CapabilityUnsupported(msg('timeline.theSegmentIdentifierCannotBeRepeated'))
     for item_id in ids:
         other = db.get(TimelineItem, item_id)
         if other and other.timeline_id != t.id:
-            raise Conflict("片段不属于该时间线")
+            raise Conflict(msg('timeline.theClipDoesNotBelongToThisTimeline'))
     created = []
     for i, it in enumerate(items):
         ti = existing.pop(it.id, None) if it.id else None
@@ -175,7 +176,7 @@ def create_cut(db: Session, ctx: ProjectContext, data: schemas.CutIn) -> Cut:
 def _get_cut(db: Session, project_id: uuid.UUID, cut_id: uuid.UUID) -> Cut:
     c = db.get(Cut, cut_id)
     if c is None or c.project_id != project_id:
-        raise NotFound("成片不存在")
+        raise NotFound(msg('timeline.thereIsNoFinishedFilm'))
     return c
 
 
@@ -184,13 +185,13 @@ def finalize_cut(db: Session, ctx: ProjectContext, cut_id: uuid.UUID) -> Baselin
     cut = _get_cut(db, ctx.project.id, cut_id)
     db.refresh(cut, with_for_update=True)
     if cut.status == VersionStatus.locked:
-        raise Conflict("该成片已经定剪")
+        raise Conflict(msg('timeline.thisFilmHasBeenFinalized'))
     from app.modules.timeline import editing
 
     editing.lock(db, ctx.project.id, cut.timeline_id)
     items = list_items(db, ctx.project.id, cut.timeline_id)
     if not items:
-        raise CapabilityUnsupported("时间线为空，不能定剪")
+        raise CapabilityUnsupported(msg('timeline.theTimelineIsEmptyAndCannotBeDetermined'))
     baseline = Baseline(
         project_id=ctx.project.id,
         name=f"{cut.name}-{cut.kind.value if isinstance(cut.kind, CutKind) else cut.kind}",
@@ -310,7 +311,7 @@ def compare_baselines(db: Session, project_id: uuid.UUID, a_id: uuid.UUID, b_id:
     for bid in (a_id, b_id):
         baseline = db.get(Baseline, bid)
         if baseline is None or baseline.project_id != project_id:
-            raise NotFound("基线不存在")
+            raise NotFound(msg('timeline.theBaselineDoesNotExist'))
 
     def items_map(bid: uuid.UUID) -> dict[str, uuid.UUID]:
         rows = db.scalars(select(BaselineItem).where(BaselineItem.baseline_id == bid))

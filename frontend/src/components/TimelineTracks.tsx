@@ -1,3 +1,4 @@
+import { formatLocale } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -45,6 +46,7 @@ function Seconds({
   max?: number;
   disabled: boolean;
 }) {
+  useI18n();
   return (
     <label className="min-w-0 text-xs text-muted-foreground">
       {label}
@@ -108,7 +110,7 @@ export function TimelineTracks({
   onBusy?: (busy: boolean) => void;
   onAddLibraryAudio: () => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const [localTab, setLocalTab] = useState<"audio" | "subtitles">("audio");
   const tab = activeTab ?? localTab;
   const setTab = (next: "audio" | "subtitles") => {
@@ -170,7 +172,7 @@ export function TimelineTracks({
     mutationFn: async (file: File) => {
       if (file.size > 100 * 1024 * 1024)
         throw new Error(
-          zh ? "音频须在100 MB以内" : "Audio must be under 100 MB",
+          uiText("editing:audioMustBeUnder100Mb"),
         );
       const form = new FormData();
       form.append("file", file);
@@ -187,7 +189,7 @@ export function TimelineTracks({
     mutationFn: async (file: File) => {
       if (file.size > 1_000_000)
         throw new Error(
-          zh ? "字幕文件须在1 MB以内" : "Subtitles must be under 1 MB",
+          uiText("editing:subtitlesMustBeUnder1Mb"),
         );
       const text = new TextDecoder(encoding, { fatal: true }).decode(
         await file.arrayBuffer(),
@@ -198,7 +200,7 @@ export function TimelineTracks({
     },
     onSuccess: (result) => {
       if (content.subtitles.length + result.items.length > 10000) {
-        setFileError(zh ? "最多10000条字幕" : "Maximum 10,000 cues");
+        setFileError(uiText("editing:maximum10000Cues"));
         return;
       }
       onChange({
@@ -250,13 +252,13 @@ export function TimelineTracks({
   return (
     <section
       className="overflow-hidden rounded-xl border bg-panel"
-      aria-label={zh ? "音轨与字幕" : "Audio and captions"}
+      aria-label={uiText("editing:audioAndCaptions")}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <div
           className="flex gap-1"
           role="tablist"
-          aria-label={zh ? "轨道类型" : "Track type"}
+          aria-label={uiText("editing:trackType")}
         >
           <Button
             role="tab"
@@ -266,7 +268,7 @@ export function TimelineTracks({
             onClick={() => setTab("audio")}
           >
             <Music2 className="h-4 w-4" />
-            {zh ? "声音" : "Audio"}{" "}
+            {uiText("editing:audioTimelinetracks")}{" "}
             <span className="text-muted-foreground">
               {content.audio.length}
             </span>
@@ -279,7 +281,7 @@ export function TimelineTracks({
             onClick={() => setTab("subtitles")}
           >
             <Captions className="h-4 w-4" />
-            {zh ? "字幕" : "Captions"}{" "}
+            {uiText("editing:captions")}{" "}
             <span className="text-muted-foreground">
               {content.subtitles.length}
             </span>
@@ -290,37 +292,31 @@ export function TimelineTracks({
         </span>
       </div>
       <div className={`space-y-4 p-4 ${focused ? "cut-focused-properties" : ""}`} role="tabpanel">
-        {focused && <div className="cut-property-context"><strong>{tab === "audio" ? content.audio[focusIndex].name : `字幕 ${focusIndex + 1}`}</strong>
-          <button onClick={onDeselect}>{tab === "audio" ? "全部音轨" : "全部字幕"}</button></div>}
+        {focused && <div className="cut-property-context"><strong>{tab === "audio" ? content.audio[focusIndex].name : uiText("editing:subtitleValue", { value: focusIndex + 1 })}</strong>
+          <button onClick={onDeselect}>{tab === "audio" ? uiText("editing:allAudioTracks") : uiText("editing:allSubtitles")}</button></div>}
         {tab === "audio" ? (
           <>
             <p className="text-xs leading-5 text-muted-foreground">
-              {zh
-                ? "将配乐、对白和音效放到时间线上，可叠加播放。上传的原音频会保留在项目中，移除音轨不删除素材。"
-                : "Place music, dialogue and effects on the timeline. Removing a track keeps the original in the project."}
+              {uiText("editing:placeMusicDialogueAndEffectsOnTheTimelineRemovingA")}
             </p>
             <Button
               variant="outline"
               disabled={busy || content.audio.length >= 24}
               onClick={onAddLibraryAudio}
-            >
-              从素材库添加音频
-            </Button>
+            >{uiText("editing:addAudioFromMaterialLibrary")}</Button>
             {durationMs < 100 && (
-              <p role="status" className="text-xs text-muted-foreground">
-                请先添加图片或视频，再加入声音轨。
-              </p>
+              <p role="status" className="text-xs text-muted-foreground">{uiText("editing:addAnImageOrVideoBeforeAddingAnAudio")}</p>
             )}
             <div className="flex flex-wrap items-center gap-2">
               <StudioSelect
-                aria-label={zh ? "音频素材" : "Audio source"}
+                aria-label={uiText("editing:audioSource")}
                 className={`${input} flex-1 basis-48`}
                 value={sourceId}
                 onValueChange={(selectedValue) => setSourceId(selectedValue)}
                 disabled={busy}
               >
                 <option value="">
-                  {zh ? "选择已生成或上传的音频…" : "Choose project audio…"}
+                  {uiText("editing:chooseProjectAudio")}
                 </option>
                 {allSources.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -339,19 +335,15 @@ export function TimelineTracks({
                 onClick={() => source && appendAudio(source)}
               >
                 <Plus className="h-4 w-4" />
-                {zh ? "添加音轨" : "Add audio"}
+                {uiText("editing:addAudio")}
               </Button>
               <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
                 <Upload className="h-4 w-4" />
                 {upload.isPending
-                  ? zh
-                    ? "读取音频…"
-                    : "Reading…"
-                  : zh
-                    ? "上传并加入音轨"
-                    : "Upload audio"}
+                  ? uiText("editing:reading")
+                  : uiText("editing:uploadAudio")}
                 <input
-                  aria-label={zh ? "上传音频文件" : "Upload audio file"}
+                  aria-label={uiText("editing:uploadAudioFile")}
                   type="file"
                   accept=".wav,.mp3,.m4a,.ogg,.flac"
                   className="absolute inset-0 w-full cursor-pointer opacity-0"
@@ -374,7 +366,7 @@ export function TimelineTracks({
                   disabled={!sourcePage}
                   onClick={() => setSourcePage((p) => p - 1)}
                 >
-                  {zh ? "上一页素材" : "Previous sources"}
+                  {uiText("editing:previousSources")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -382,7 +374,7 @@ export function TimelineTracks({
                   disabled={!sources.data?.has_more}
                   onClick={() => setSourcePage((p) => p + 1)}
                 >
-                  {zh ? "下一页素材" : "Next sources"}
+                  {uiText("editing:nextSources")}
                 </Button>
               </div>
             )}
@@ -390,7 +382,7 @@ export function TimelineTracks({
               <div role="alert" className="text-sm text-danger">
                 {(sources.error as Error).message}
                 <Button variant="ghost" onClick={() => void sources.refetch()}>
-                  {zh ? "重试" : "Retry"}
+                  {uiText("common:retry")}
                 </Button>
               </div>
             )}
@@ -399,16 +391,14 @@ export function TimelineTracks({
             )}
             {!content.audio.length && (
               <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-                {zh
-                  ? "给画面加一点声音。从项目音频选择，或上传一段配乐。"
-                  : "Choose or upload audio to add sound to your film."}
+                {uiText("editing:chooseOrUploadAudioToAddSoundToYourFilm")}
               </div>
             )}
             {content.audio.map((a, i) => (!focused || focusIndex === i) && (
               <article
                 key={a.id ?? i}
                 className="space-y-3 rounded-lg border p-3"
-                aria-label={`${zh ? "音轨" : "Audio clip"} ${i + 1}`}
+                aria-label={`${uiText("editing:audioClip")} ${i + 1}`}
               >
                 <div className="flex items-center gap-2">
                   <span className="rounded bg-accent/10 p-1.5 text-accent">
@@ -416,7 +406,7 @@ export function TimelineTracks({
                   </span>
                   <input
                     className={`${input} flex-1`}
-                    aria-label={zh ? "音轨名称" : "Audio name"}
+                    aria-label={uiText("editing:audioName")}
                     value={a.name}
                     maxLength={255}
                     disabled={busy}
@@ -426,7 +416,7 @@ export function TimelineTracks({
                     size="sm"
                     variant="ghost"
                     aria-label={
-                      zh ? `移除音轨 ${i + 1}` : `Remove audio ${i + 1}`
+                      uiText("editing:removeAudioValue", { value: i + 1 })
                     }
                     disabled={busy}
                     onClick={() =>
@@ -453,43 +443,43 @@ export function TimelineTracks({
                 </div>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
                   <Seconds
-                    label={zh ? "时间线位置 (s)" : "Timeline start (s)"}
+                    label={uiText("editing:timelineStartS")}
                     value={a.start_ms}
                     onChange={(n) => changeAudio(i, { start_ms: n })}
                     max={durationMs}
                     disabled={busy}
                   />
                   <Seconds
-                    label={zh ? "源音频入点 (s)" : "Source in (s)"}
+                    label={uiText("editing:sourceInS")}
                     value={a.in_point_ms}
                     onChange={(n) => changeAudio(i, { in_point_ms: n })}
                     disabled={busy}
                   />
                   <Seconds
-                    label={zh ? "音轨时长 (s)" : "Audio duration (s)"}
+                    label={uiText("editing:audioDurationS")}
                     value={a.duration_ms}
                     onChange={(n) => changeAudio(i, { duration_ms: n })}
                     max={durationMs}
                     disabled={busy}
                   />
                   <Seconds
-                    label={zh ? "淡入 (s)" : "Fade in (s)"}
+                    label={uiText("editing:fadeInS")}
                     value={a.fade_in_ms}
                     onChange={(n) => changeAudio(i, { fade_in_ms: n })}
                     max={60000}
                     disabled={busy}
                   />
                   <Seconds
-                    label={zh ? "淡出 (s)" : "Fade out (s)"}
+                    label={uiText("editing:fadeOutS")}
                     value={a.fade_out_ms}
                     onChange={(n) => changeAudio(i, { fade_out_ms: n })}
                     max={60000}
                     disabled={busy}
                   />
                   <label className="text-xs text-muted-foreground">
-                    {zh ? "音量 (dB)" : "Gain (dB)"}
+                    {uiText("editing:gainDb")}
                     <Input unstyled
-                      aria-label={zh ? "音量 (dB)" : "Gain (dB)"}
+                      aria-label={uiText("editing:gainDb")}
                       type="number"
                       min={-60}
                       max={12}
@@ -505,7 +495,7 @@ export function TimelineTracks({
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                   <StudioSelect
-                    aria-label={zh ? "声音用途" : "Audio kind"}
+                    aria-label={uiText("editing:audioKind")}
                     className="h-8 rounded border bg-bg px-2 text-xs"
                     value={a.kind}
                     disabled={busy}
@@ -515,9 +505,9 @@ export function TimelineTracks({
                       })
                     }
                   >
-                    <option value="music">{zh ? "配乐" : "Music"}</option>
-                    <option value="dialogue">{zh ? "对白" : "Dialogue"}</option>
-                    <option value="effect">{zh ? "音效" : "Effect"}</option>
+                    <option value="music">{uiText("editing:music")}</option>
+                    <option value="dialogue">{uiText("se.bt.dialogue")}</option>
+                    <option value="effect">{uiText("editing:effect")}</option>
                   </StudioSelect>
                   <label className="flex items-center gap-2 text-xs">
                     <input
@@ -528,7 +518,7 @@ export function TimelineTracks({
                         changeAudio(i, { muted: e.target.checked })
                       }
                     />
-                    {zh ? "静音此轨" : "Mute this clip"}
+                    {uiText("editing:muteThisClip")}
                   </label>
                 </div>
               </article>
@@ -539,9 +529,7 @@ export function TimelineTracks({
             <div className="space-y-3 rounded-lg border border-border bg-bg p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="max-w-xl text-xs leading-5 text-muted-foreground">
-                  {zh
-                    ? "使用素材库已核对发布的字幕，按当前剪辑入点和转场自动换算时间。仅匹配直接从原片制作的视频片段。"
-                    : "Map reviewed library captions to this cut, including trims and transitions. Supports clips created directly from library originals."}
+                  {uiText("editing:mapReviewedLibraryCaptionsToThisCutIncludingTrimsAnd")}
                 </div>
                 <Button
                   size="sm"
@@ -550,12 +538,8 @@ export function TimelineTracks({
                   onClick={() => mapCaptions.mutate(structuredClone(content))}
                 >
                   {mapCaptions.isPending
-                    ? zh
-                      ? "匹配中…"
-                      : "Matching…"
-                    : zh
-                      ? "匹配原片字幕"
-                      : "Match source captions"}
+                    ? uiText("editing:matching")
+                    : uiText("editing:matchSourceCaptions")}
                 </Button>
               </div>
               {mapCaptions.error && (
@@ -566,9 +550,7 @@ export function TimelineTracks({
               {captionPreview && (
                 <div className="space-y-2 border-t pt-3">
                   <p role="status" className="text-xs">
-                    {zh
-                      ? `匹配 ${captionPreview.items.length} 条字幕，覆盖 ${captionPreview.matched_clips} 个画面片段。${captionPreview.skipped_clips.length ? `第 ${captionPreview.skipped_clips.join("、")} 段未匹配。` : ""}`
-                      : `${captionPreview.items.length} captions across ${captionPreview.matched_clips} clips. ${captionPreview.skipped_clips.length} clips unmatched.`}
+                    {uiText("editing:lengthCaptionsAcrossMatchedClipsClipsValueClipsUnmatched", { length: captionPreview.items.length, matched_clips: captionPreview.matched_clips, value: captionPreview.skipped_clips.length ? uiText("editing:theValueThSegmentDidNotMatch", { value: captionPreview.skipped_clips.join("、") }) : "" })}
                   </p>
                   {captionPreview.items.slice(0, 3).map((cue, i) => (
                     <p
@@ -592,18 +574,12 @@ export function TimelineTracks({
                       setCuePage(0);
                     }}
                   >
-                    {zh
-                      ? "用匹配结果替换字幕草稿"
-                      : "Replace caption draft with matches"}
+                    {uiText("editing:replaceCaptionDraftWithMatches")}
                   </Button>
                   <p className="text-xs text-muted-foreground">
                     {captionPreview.fingerprint !== JSON.stringify(content)
-                      ? zh
-                        ? "剪辑或字幕已变化，请重新匹配。"
-                        : "The cut or captions changed. Match again."
-                      : zh
-                        ? "替换可撤销，保存剪辑后才写入。转场处的重叠字幕请预览核对。"
-                        : "Undo is available; changes persist only when saving the cut. Review overlapping transition captions."}
+                      ? uiText("editing:theCutOrCaptionsChangedMatchAgain")
+                      : uiText("editing:undoIsAvailableChangesPersistOnlyWhenSavingTheCut")}
                   </p>
                 </div>
               )}
@@ -612,15 +588,11 @@ export function TimelineTracks({
               <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
                 <Upload className="h-4 w-4" />
                 {parse.isPending
-                  ? zh
-                    ? "读取字幕…"
-                    : "Reading…"
-                  : zh
-                    ? "追加 SRT"
-                    : "Append SRT"}
+                  ? uiText("editing:readingTimelinetracks")
+                  : uiText("editing:appendSrt")}
                 <input
                   aria-label={
-                    zh ? "导入时间线字幕" : "Import timeline subtitles"
+                    uiText("editing:importTimelineSubtitles")
                   }
                   type="file"
                   accept=".srt"
@@ -635,7 +607,7 @@ export function TimelineTracks({
                 />
               </label>
               <StudioSelect
-                aria-label={zh ? "字幕文件编码" : "Subtitle encoding"}
+                aria-label={uiText("editing:subtitleEncoding")}
                 className="h-9 rounded-md border bg-bg px-2 text-xs"
                 value={encoding}
                 onValueChange={(selectedValue) => setEncoding(selectedValue)}
@@ -671,7 +643,7 @@ export function TimelineTracks({
                 }}
               >
                 <Plus className="h-4 w-4" />
-                {zh ? "添加字幕" : "Add caption"}
+                {uiText("editing:addCaption")}
               </Button>
               <Button
                 size="sm"
@@ -688,19 +660,15 @@ export function TimelineTracks({
                 onClick={() => downloadSrt(content.subtitles)}
               >
                 <Download className="h-4 w-4" />
-                {zh ? "导出 SRT 草稿" : "Export SRT draft"}
+                {uiText("editing:exportSrtDraft")}
               </Button>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              {zh
-                ? "字幕按时间线时间定位。导入会追加，可撤销；与画面、声音一起保存。重叠字幕会同时显示，请根据成片检查排版。"
-                : "Captions use timeline time. Imports append and can be undone. Overlapping captions appear together."}
+              {uiText("editing:captionsUseTimelineTimeImportsAppendAndCanBeUndone")}
             </p>
             {!content.subtitles.length && (
               <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-                {zh
-                  ? "导入已有台词，或为这段画面添加一句字幕。"
-                  : "Import your dialogue or add a caption."}
+                {uiText("editing:importYourDialogueOrAddACaption")}
               </div>
             )}
             {content.subtitles
@@ -711,18 +679,18 @@ export function TimelineTracks({
                   <article
                     key={i}
                     className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[9rem_minmax(0,1fr)_2rem]"
-                    aria-label={`${zh ? "字幕" : "Caption"} ${i + 1}`}
+                    aria-label={`${uiText("editing:captions")} ${i + 1}`}
                   >
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-1">
                       <Seconds
-                        label={zh ? "开始 (s)" : "Start (s)"}
+                        label={uiText("editing:startS")}
                         value={c.start_ms}
                         onChange={(n) => changeCue(i, { start_ms: n })}
                         max={durationMs}
                         disabled={busy}
                       />
                       <Seconds
-                        label={zh ? "结束 (s)" : "End (s)"}
+                        label={uiText("editing:endS")}
                         value={c.end_ms}
                         onChange={(n) => changeCue(i, { end_ms: n })}
                         max={durationMs}
@@ -730,19 +698,19 @@ export function TimelineTracks({
                       />
                     </div>
                     <textarea
-                      aria-label={`${zh ? "字幕文字" : "Caption text"} ${i + 1}`}
+                      aria-label={`${uiText("editing:captionText")} ${i + 1}`}
                       className="min-h-24 w-full resize-y rounded-md border bg-bg p-3 text-sm leading-6"
                       maxLength={4000}
                       value={c.text}
                       disabled={busy}
-                      placeholder={zh ? "输入字幕…" : "Caption…"}
+                      placeholder={uiText("editing:caption")}
                       onChange={(e) => changeCue(i, { text: e.target.value })}
                     />
                     <Button
                       size="sm"
                       variant="ghost"
                       aria-label={
-                        zh ? `删除字幕 ${i + 1}` : `Delete caption ${i + 1}`
+                        uiText("editing:deleteCaptionValue", { value: i + 1 })
                       }
                       disabled={busy}
                       onClick={() =>
@@ -766,7 +734,7 @@ export function TimelineTracks({
                   disabled={!page}
                   onClick={() => setCuePage(page - 1)}
                 >
-                  {zh ? "上一页" : "Previous"}
+                  {uiText("common:previous")}
                 </Button>
                 <span>
                   {page + 1} / {Math.ceil(content.subtitles.length / 50)}
@@ -776,7 +744,7 @@ export function TimelineTracks({
                   disabled={(page + 1) * 50 >= content.subtitles.length}
                   onClick={() => setCuePage(page + 1)}
                 >
-                  {zh ? "下一页" : "Next"}
+                  {uiText("common:next")}
                 </Button>
               </div>
             )}
@@ -811,7 +779,7 @@ export function TimelineSavedHistory({
   onRestore: (doc: TimelineDocument) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const confirm = useConfirm();
@@ -867,7 +835,7 @@ export function TimelineSavedHistory({
           onClick={() => setOpen((v) => !v)}
         >
           <HistoryIcon className="h-4 w-4" />
-          {zh ? "保存历史" : "Saved history"}
+          {uiText("editing:savedHistory")}
           <span className="text-muted-foreground">v{revision}</span>
         </Button>
         <Button
@@ -878,33 +846,27 @@ export function TimelineSavedHistory({
             if (
               !dirty ||
               (await confirm({
-                title: zh ? "重新载入时间线" : "Reload timeline",
-                message: zh
-                  ? "未保存的草稿会丢失。请先导出需要保留的字幕或记录调整。"
-                  : "Unsaved changes will be lost.",
+                title: uiText("editing:reloadTimeline"),
+                message: uiText("editing:unsavedChangesWillBeLostTimelinetracks"),
               }))
             )
               reload.mutate();
           }}
         >
-          {zh ? "重新载入" : "Reload"}
+          {uiText("editing:reload")}
         </Button>
       </div>
       {open && (
         <div className="mt-3 space-y-2">
           <p className="text-xs text-muted-foreground">
-            {zh
-              ? "每次保存保留完整画面、音轨与字幕。恢复会生成新版本，不删除后续历史。"
-              : "Each save preserves clips, audio and captions. Restoring creates a new revision."}
+            {uiText("editing:eachSavePreservesClipsAudioAndCaptionsRestoringCreatesA")}
           </p>
           {history.isLoading && (
-            <p className="text-sm">{zh ? "读取历史…" : "Loading history…"}</p>
+            <p className="text-sm">{uiText("editing:loadingHistory")}</p>
           )}
           {history.data?.items.length === 0 && (
             <p className="py-3 text-sm text-muted-foreground">
-              {zh
-                ? "保存后将在这里记录版本。"
-                : "Your saved revisions will appear here."}
+              {uiText("editing:yourSavedRevisionsWillAppearHere")}
             </p>
           )}
           {history.data?.items.map((r) => (
@@ -917,11 +879,11 @@ export function TimelineSavedHistory({
                   v{r.revision} · {r.label}
                 </p>
                 <p className="mt-1 text-muted-foreground">
-                  {new Date(r.created_at).toLocaleString()} · {r.clips}{" "}
-                  {zh ? "画面" : "clips"} / {r.audio} {zh ? "音轨" : "audio"} /{" "}
-                  {r.subtitles} {zh ? "字幕" : "captions"}
+                  {new Date(r.created_at).toLocaleString(formatLocale())} · {r.clips}{" "}
+                  {uiText("editing:clipsTimelinetracks")} / {r.audio} {uiText("editing:audioTimelinetracks2")} /{" "}
+                  {r.subtitles} {uiText("editing:captions")}
                   {" · "}
-                  {r.visuals || 0} {zh ? "叠加画面" : "visual layers"}
+                  {r.visuals || 0} {uiText("editing:visualLayers")}
                 </p>
               </div>
               <Button
@@ -936,22 +898,16 @@ export function TimelineSavedHistory({
                 onClick={async () => {
                   if (
                     await confirm({
-                      title: zh
-                        ? `恢复到版本 ${r.revision}`
-                        : `Restore revision ${r.revision}`,
+                      title: uiText("editing:restoreRevisionRevision", { revision: r.revision }),
                       message: dirty
-                        ? zh
-                          ? "当前未保存草稿会被替换。已保存历史仍会保留。"
-                          : "Unsaved changes will be replaced. Saved history is preserved."
-                        : zh
-                          ? "将按此版本的画面、音轨和字幕创建新的保存记录。"
-                          : "Create a new revision using this snapshot.",
+                        ? uiText("editing:unsavedChangesWillBeReplacedSavedHistoryIsPreserved")
+                        : uiText("editing:createANewRevisionUsingThisSnapshot"),
                     })
                   )
                     restore.mutate(r.revision);
                 }}
               >
-                {zh ? "恢复" : "Restore"}
+                {uiText("nar.restore")}
               </Button>
             </div>
           ))}
@@ -963,7 +919,7 @@ export function TimelineSavedHistory({
                 disabled={!page}
                 onClick={() => setPage((p) => p - 1)}
               >
-                {zh ? "较新记录" : "Newer"}
+                {uiText("editing:newer")}
               </Button>
               <Button
                 size="sm"
@@ -971,7 +927,7 @@ export function TimelineSavedHistory({
                 disabled={!history.data?.has_more}
                 onClick={() => setPage((p) => p + 1)}
               >
-                {zh ? "较早记录" : "Older"}
+                {uiText("editing:older")}
               </Button>
             </div>
           )}

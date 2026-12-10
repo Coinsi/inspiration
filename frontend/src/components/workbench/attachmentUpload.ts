@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { api, apiUpload } from "@/lib/api";
 import { digest, fileFingerprint, fileMediaType, type MediaType } from "@/lib/library";
 import { GENERATION_REFERENCE_LIMIT, type ReferenceRole } from "./referenceInput";
@@ -39,9 +40,9 @@ export const attachmentAccept = ".png,.jpg,.jpeg,.webp,.mp4,.mov,.mkv,.webm,.wav
 
 export function validateAttachmentFile(file: File): MediaType {
   const kind = fileMediaType(file.name);
-  if (!kind || !file.size) throw new Error("请选择有效的图片、视频或音频文件。");
-  if (kind === "image" && file.size > 64 * 1024 ** 2) throw new Error("图片不能超过 64 MB。");
-  if (file.size > 10 * 1024 ** 3) throw new Error("单个附件不能超过 10 GB。");
+  if (!kind || !file.size) throw new Error(uiText("workbench:pleaseSelectAValidImageVideoOrAudioFile"));
+  if (kind === "image" && file.size > 64 * 1024 ** 2) throw new Error(uiText("workbench:theImageFileCannotExceed64Mb"));
+  if (file.size > 10 * 1024 ** 3) throw new Error(uiText("workbench:individualAttachmentsCannotExceed10Gb"));
   return kind;
 }
 
@@ -76,7 +77,7 @@ export async function uploadConversationAttachment(
   if (draft.attachment) {
     current = await api.get<ConversationAttachment>(`${base}/${draft.attachment.id}/manifest`);
     if (current.size_bytes !== file.size || current.fingerprint !== fingerprint)
-      throw new Error("所选文件与原附件不同，请选择原文件继续上传。");
+      throw new Error(uiText("workbench:theSelectedFileDiffersFromTheOriginalAttachmentPlease"));
   } else {
     current = await api.post<ConversationAttachment>(`${base}/uploads`, {
       request_key: draft.client_id, filename: file.name, size_bytes: file.size, fingerprint,
@@ -92,15 +93,15 @@ export async function uploadConversationAttachment(
     update(current);
     return current;
   }
-  if (current.status !== "uploading") throw new Error(current.error || "该附件无法续传，请移除后重新添加。");
+  if (current.status !== "uploading") throw new Error(current.error || uiText("workbench:thisAttachmentCannotBeContinuedPleaseRemoveItAnd"));
   // Verify the complete committed prefix, not merely the first/last fingerprint.
   const count = Math.ceil(current.uploaded_bytes / current.chunk_size);
   if ((current.chunk_hashes?.length || 0) !== count)
-    throw new Error("续传校验信息不完整，请移除后重新添加。");
+    throw new Error(uiText("workbench:theUploadVerificationInformationIsIncompletePleaseRemoveItAnd"));
   for (let i = 0; i < count; i++) {
     if (cancelled()) return current;
     if (await digest(file.slice(i * current.chunk_size, Math.min((i + 1) * current.chunk_size, current.uploaded_bytes))) !== current.chunk_hashes![i])
-      throw new Error("已上传部分与所选文件不同，已停止续传。");
+      throw new Error(uiText("workbench:someOfTheUploadedFilesDifferFromTheSelected"));
   }
   while (current.uploaded_bytes < file.size) {
     if (cancelled()) return current;

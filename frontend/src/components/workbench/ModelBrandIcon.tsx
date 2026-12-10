@@ -96,9 +96,9 @@ export function ModelBrandIcon({
       />
     );
   const initials =
-    brand === "开发测试"
+    brand === "development"
       ? "T"
-      : brand === "选择模型"
+      : !brand
         ? "AI"
         : brand.toLowerCase() === "heygen"
           ? "H"

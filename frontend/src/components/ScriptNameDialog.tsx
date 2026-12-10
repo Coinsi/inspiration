@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Script } from "@/lib/api";
@@ -18,6 +20,7 @@ export function ScriptNameDialog({
   onClose: () => void;
   onCreated?: (script: Script) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(script?.title ?? "");
   const submitting = useRef(false);
   const composing = useRef(false);
@@ -38,7 +41,7 @@ export function ScriptNameDialog({
           (old: Record<string, unknown> | undefined) =>
             old ? { ...old, title: result.title } : old,
         );
-        toast.push("剧本已重命名", "success");
+        toast.push(uiText("writing:theScriptHasBeenRenamed"), "success");
       }
       onClose();
       if (!script) onCreated?.(result);
@@ -52,7 +55,7 @@ export function ScriptNameDialog({
   return (
     <Modal
       open
-      title={script ? "重命名剧本" : "新建剧本"}
+      title={script ? uiText("writing:renameTheScript") : uiText("scripts.new")}
       width={460}
       onClose={() => {
         if (!submitting.current) onClose();
@@ -72,16 +75,14 @@ export function ScriptNameDialog({
         }}
       >
         <div className="space-y-2">
-          <label htmlFor="script-name" className="block text-sm font-medium">
-            剧本名称
-          </label>
+          <label htmlFor="script-name" className="block text-sm font-medium">{uiText("writing:titleOfTheScript")}</label>
           <Input
             id="script-name"
             autoFocus
             data-autofocus
             value={name}
             maxLength={255}
-            placeholder="例如：雨夜来信"
+            placeholder={uiText("writing:aLetterFromARainyNight")}
             disabled={save.isPending}
             onChange={(e) => setName(e.target.value)}
             onCompositionStart={() => {
@@ -100,8 +101,8 @@ export function ScriptNameDialog({
           />
           <p className="text-xs text-muted-foreground">
             {script
-              ? "修改名称不会影响正文、场次或镜头。"
-              : "先给故事起个名字，之后也可以随时修改。"}
+              ? uiText("writing:changingTheNameWillNotAffectTheTextSession")
+              : uiText("writing:firstGiveTheStoryANameYouCanChange")}
           </p>
         </div>
         {save.error && (
@@ -115,11 +116,9 @@ export function ScriptNameDialog({
             variant="ghost"
             disabled={save.isPending}
             onClick={onClose}
-          >
-            取消
-          </Button>
+          >{uiText("common.cancel")}</Button>
           <Button type="submit" disabled={!valid || save.isPending}>
-            {save.isPending ? "保存中…" : script ? "保存名称" : "创建剧本"}
+            {save.isPending ? uiText("common:saving") : script ? uiText("writing:saveName") : uiText("writing:creatingAScript")}
           </Button>
         </div>
       </form>

@@ -8,6 +8,7 @@ from pathlib import Path
 from app.adapters.generation import video_specs
 from app.adapters.generation.ark_models import ARK_MULTIMODAL, official_video_model
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
+from app.core.localization import display
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.modules.generation import minimax_models
 
@@ -370,7 +371,7 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
         from app.modules.media.generation_reference import public_base
 
         if not public_base():
-            result["video_delivery_issue"] = "当前站点须配置公网 HTTPS 素材地址才能传递参考视频。"
+            result["video_delivery_issue"] = display('generation.theCurrentSiteMustHaveAPublicHttpsMaterial')
     result["documentation_url"] = docs.get("url")
     if template == "minimax" and model in minimax_models.MEDIA_NOTES:
         result["usage_note"] = minimax_models.MEDIA_NOTES[model]
@@ -395,15 +396,15 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
         elif template in ("hunyuan", "happywan") and protocol == template + "_video" and docs:
             result.update(inherits_output_parameters=True, aspect_ratio_from_first_frame=True)
             result["usage_note"] = (
-                "图片决定画面比例，仅支持一张 JPEG 或 PNG 首帧。"
+                display('generation.theImageDeterminesTheAspectRatioOnlyOneJpeg')
                 if template == "hunyuan"
-                else "首尾帧与普通参考分开使用。可单用尾帧。参考视频总长最多 45 秒。"
+                else display('generation.theBeginningAndEndFramesAreUsedSeparatelyFrom')
             )
         elif protocol == "muse_video":
             if model == "muse-video" and result["model_images"] is None:
                 result["suggested_images"] = min(1, result["limit_images"])
             result["usage_note"] = (
-                "时长与尺寸按渠道填写。单图使用 input_reference，多图需渠道支持重复的 image 字段。"
+                display('generation.durationAndSizeShouldBeFilledInAccordingTo')
             )
         elif model in minimax_models.H3_VIDEO_MODELS:
             profile = minimax_models.video_profile(

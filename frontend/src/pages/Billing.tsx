@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale, currentLanguage, type Lang } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
@@ -29,27 +30,27 @@ import {
 } from "@/lib/billing";
 import "./billing.css";
 
-const entryNames: Record<string, [string, string]> = {
-  purchase: ["购买积分", "Points purchase"],
-  recharge: ["积分到账", "Points credited"],
-  credit: ["积分到账", "Points credited"],
-  reserve: ["预留积分", "Points reserved"],
-  release: ["释放预留", "Reservation released"],
-  consume: ["使用积分", "Points used"],
-  capture: ["使用积分", "Points used"],
-  refund: ["退款扣回", "Refund adjustment"],
-  refund_reserve: ["退款积分预留", "Points held for refund"],
-  refund_settle: ["退款积分结算", "Refund points settled"],
-  refund_release: ["退款预留释放", "Refund hold released"],
-  adjustment: ["积分调整", "Points adjustment"],
-  welcome_grant: ["新用户试用积分", "Welcome points"],
-  admin_grant: ["管理员发放积分", "Points granted by administrator"],
-  admin_revoke: ["管理员收回赠送积分", "Gift points reclaimed by administrator"],
+const entryNames: Record<string, string> = {
+  get purchase() { return uiText("billing:pointsPurchase"); },
+  get recharge() { return uiText("billing:pointsCreditedBilling"); },
+  get credit() { return uiText("billing:pointsCreditedBilling"); },
+  get reserve() { return uiText("billing:pointsReserved"); },
+  get release() { return uiText("billing:reservationReleased"); },
+  get consume() { return uiText("billing:pointsUsed"); },
+  get capture() { return uiText("billing:pointsUsed"); },
+  get refund() { return uiText("billing:refundAdjustment"); },
+  get refund_reserve() { return uiText("billing:pointsHeldForRefund"); },
+  get refund_settle() { return uiText("billing:refundPointsSettled"); },
+  get refund_release() { return uiText("billing:refundHoldReleased"); },
+  get adjustment() { return uiText("billing:pointsAdjustment"); },
+  get welcome_grant() { return uiText("billing:welcomePoints"); },
+  get admin_grant() { return uiText("billing:pointsGrantedByAdministrator"); },
+  get admin_revoke() { return uiText("billing:giftPointsReclaimedByAdministrator"); },
 };
 
 export default function Billing() {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const { me } = useAuth();
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -217,17 +218,13 @@ export default function Billing() {
     if (updated.isError) {
       setQuoteNeedsRefresh(true);
       setError(
-        zh
-          ? "付款金额暂时无法更新，请刷新付款金额后再试。"
-          : "The payment amount could not be updated. Refresh it before trying again.",
+        uiText("billing:thePaymentAmountCouldNotBeUpdatedRefreshItBefore"),
       );
       return;
     }
     setQuoteNeedsRefresh(false);
     setError(
-      zh
-        ? "付款金额或支付方式已变化，请重新核对后再创建订单。"
-        : "The payment amount or method has changed. Review it before creating the order again.",
+      uiText("billing:thePaymentAmountOrMethodHasChangedReviewItBefore"),
     );
   }
 
@@ -285,9 +282,7 @@ export default function Billing() {
       setError(
         e instanceof Error
           ? e.message
-          : zh
-            ? "创建订单失败，请重试"
-            : "Could not create the order. Try again.",
+          : uiText("billing:couldNotCreateTheOrderTryAgain"),
       );
     } finally {
       inflight.current = false;
@@ -310,9 +305,7 @@ export default function Billing() {
       setError(
         e instanceof Error
           ? e.message
-          : zh
-            ? "查询失败，请重试"
-            : "Could not check payment. Try again.",
+          : uiText("billing:couldNotCheckPaymentTryAgain"),
       );
     } finally {
       setChecking(false);
@@ -334,9 +327,7 @@ export default function Billing() {
       setRefundError(
         e instanceof Error
           ? e.message
-          : zh
-            ? "申请失败，请重试"
-            : "Could not request a refund. Try again.",
+          : uiText("billing:couldNotRequestARefundTryAgain"),
       );
     } finally {
       setRefundBusy(false);
@@ -353,17 +344,13 @@ export default function Billing() {
     )
       return;
     const cancellationMessage = selectedOrder.cancel_mode === "local"
-      ? zh
-        ? "停止在本站继续付款，已有支付链接可能仍有效，请勿继续支付；已扣款请查询付款状态。"
-        : "Stop paying for this order on this site. Existing payment links may still work; do not use them. If you have been charged, check the payment status."
-      : zh
-        ? "将向支付渠道确认关闭订单。如已付款，会先核对付款状态。"
-        : "The payment provider will confirm cancellation. If paid, its payment status will be checked first.";
+      ? uiText("billing:stopPayingForThisOrderOnThisSiteExistingPayment")
+      : uiText("billing:thePaymentProviderWillConfirmCancellationIfPaidItsPayment");
     if (
       !(await confirm({
-        title: zh ? "取消这笔付款订单？" : "Cancel this payment order?",
+        title: uiText("billing:cancelThisPaymentOrder"),
         message: cancellationMessage,
-        confirmText: zh ? "确认取消订单" : "Confirm cancellation",
+        confirmText: uiText("billing:confirmCancellation"),
       }))
     )
       return;
@@ -380,9 +367,7 @@ export default function Billing() {
       setError(
         e instanceof Error
           ? e.message
-          : zh
-            ? "暂时无法确认取消，请查询付款结果。"
-            : "Cancellation could not be confirmed. Check payment status.",
+          : uiText("billing:cancellationCouldNotBeConfirmedCheckPaymentStatus"),
       );
     } finally {
       setChecking(false);
@@ -394,7 +379,7 @@ export default function Billing() {
       <div
         className="billing-methods"
         role="group"
-        aria-label={zh ? "选择支付方式" : "Choose a payment method"}
+        aria-label={uiText("billing:chooseAPaymentMethod")}
       >
         {providers.map((item) => {
           const quote = billingPaymentQuote(product, item, kind === "membership");
@@ -416,7 +401,7 @@ export default function Billing() {
               {quote && kind === "membership" && (
                 <span id={priceId} className="billing-method-price">
                   {quote.currency.toUpperCase()}{" "}
-                  {money(quote.amount_minor, quote.currency, zh)}
+                  {money(quote.amount_minor, quote.currency, locale)}
                 </span>
               )}
             </button>
@@ -424,25 +409,23 @@ export default function Billing() {
         })}
         {!providers.length && (
           <p className="billing-muted">
-            {zh
-              ? "该币种暂无可用支付方式，请选择其他套餐。"
-              : "No payment method is available for this currency. Choose another plan."}
+            {uiText("billing:noPaymentMethodIsAvailableForThisCurrencyChooseAnother")}
           </p>
         )}
       </div>
       <div className="billing-purchase-total">
         <div>
-          <span>{zh ? "需支付" : "Total"}</span>
+          <span>{uiText("billing:total")}</span>
           <strong>
             {paymentQuote
-              ? money(paymentQuote.amount_minor, paymentQuote.currency, zh)
+              ? money(paymentQuote.amount_minor, paymentQuote.currency, locale)
               : "—"}
           </strong>
           {paymentQuote?.converted && product && (
             <small className="billing-muted">
-              {zh ? "套餐标价 " : "Plan list price "}
-              {money(product.amount_minor, product.currency, zh)}
-              {zh ? "，以人民币支付" : "; paid in CNY"}
+              {uiText("billing:planListPriceBilling")}
+              {money(product.amount_minor, product.currency, locale)}
+              {uiText("billing:paidInCny")}
             </small>
           )}
         </div>
@@ -460,12 +443,8 @@ export default function Billing() {
           onClick={() => void createOrder()}
         >
           {busy
-            ? zh
-              ? "正在创建…"
-              : "Creating…"
-            : zh
-              ? "创建付款订单"
-              : "Create payment order"}
+            ? uiText("billing:creating")
+            : uiText("billing:createPaymentOrder")}
           <ArrowRight size={16} />
         </Button>
       </div>
@@ -475,7 +454,7 @@ export default function Billing() {
           disabled={busy || catalog.isFetching}
           onClick={() => void refreshPaymentQuote()}
         >
-          {zh ? "刷新付款金额" : "Refresh payment amount"}
+          {uiText("billing:refreshPaymentAmount")}
         </Button>
       )}
     </div>
@@ -486,7 +465,7 @@ export default function Billing() {
       <header className="billing-topbar">
         <Link to="/projects">
           <ArrowLeft size={17} />
-          {zh ? "创作空间" : "Workspace"}
+          {uiText("billing:workspace")}
         </Link>
         <AccountMenu />
       </header>
@@ -500,56 +479,40 @@ export default function Billing() {
           <div>
             <h1>
               {section === "purchase"
-                ? zh
-                  ? "选择你的创作套餐"
-                  : "Choose your creative plan"
+                ? uiText("billing:chooseYourCreativePlan")
                 : section === "memberships"
-                  ? zh
-                    ? "我的会员"
-                    : "My memberships"
-                  : zh
-                    ? "订单记录"
-                    : "Order history"}
+                  ? uiText("billing:myMemberships")
+                  : uiText("billing:orderHistory")}
             </h1>
             <p>
               {section === "purchase"
-                ? zh
-                  ? "按需选择，每期单独付款。"
-                  : "Choose what you need. Pay for each term separately."
+                ? uiText("billing:chooseWhatYouNeedPayForEachTermSeparately")
                 : section === "memberships"
-                  ? zh
-                    ? "查看会员有效期、期内额度与永久积分。"
-                    : "View membership terms, allowances, and permanent points."
-                  : zh
-                    ? "查看付款结果、退款进度和积分变动。"
-                    : "Track payments, refunds, and points activity."}
+                  ? uiText("billing:viewMembershipTermsAllowancesAndPermanentPoints")
+                  : uiText("billing:trackPaymentsRefundsAndPointsActivity")}
             </p>
           </div>
           <Button variant="outline" onClick={() => void refresh()}>
             <RefreshCw size={15} />
-            {zh ? "刷新" : "Refresh"}
+            {uiText("common:refresh")}
           </Button>
         </header>
         {preview ? (
           <div className="billing-notice billing-preview-notice" role="status">
-            <strong>{zh ? "后台预览" : "Admin preview"}</strong>
+            <strong>{uiText("billing:adminPreview")}</strong>
             <p>
               {planPreview.data?.sample
-                ? zh
-                  ? "当前展示示例套餐，仅供预览，不可购买。"
-                  : "Sample plans for preview only. Purchases are unavailable."
-                : zh
-                  ? "查看套餐展示效果，不会创建付款订单。"
-                  : "Preview plan presentation without creating payment orders."}
+                ? uiText("billing:samplePlansForPreviewOnlyPurchasesAreUnavailable")
+                : uiText("billing:previewPlanPresentationWithoutCreatingPaymentOrders")}
             </p>
             <Link to="/admin/billing">
-              {zh ? "返回支付管理" : "Back to payment management"}
+              {uiText("billing:backToPaymentManagement")}
             </Link>
           </div>
         ) : (
           <nav
             className="billing-section-nav"
-            aria-label={zh ? "账单分区" : "Billing sections"}
+            aria-label={uiText("billing:billingSections")}
           >
             {(["purchase", "memberships", "orders"] as const).map((value) => (
               <Link
@@ -562,16 +525,10 @@ export default function Billing() {
                 }}
               >
                 {value === "purchase"
-                  ? zh
-                    ? "购买套餐"
-                    : "Buy plans"
+                  ? uiText("billing:buyPlans")
                   : value === "memberships"
-                    ? zh
-                      ? "我的会员"
-                      : "My memberships"
-                    : zh
-                      ? "订单记录"
-                      : "Order history"}
+                    ? uiText("billing:myMemberships")
+                    : uiText("billing:orderHistory")}
               </Link>
             ))}
           </nav>
@@ -579,18 +536,16 @@ export default function Billing() {
         {preview && !previewAllowed && (
           <BillingError
             error={
-              zh
-                ? "套餐预览仅供超级管理员使用。"
-                : "Plan preview is available to super administrators only."
+              uiText("billing:planPreviewIsAvailableToSuperAdministratorsOnly")
             }
-            zh={zh}
+            locale={locale}
           />
         )}
         {preview && planPreview.error && (
           <BillingError
             error={planPreview.error}
             retry={() => void planPreview.refetch()}
-            zh={zh}
+            locale={locale}
           />
         )}
         {!preview && section === "memberships" && (
@@ -598,33 +553,29 @@ export default function Billing() {
             <section
               className="billing-wallet"
               aria-busy={wallet.isLoading}
-              aria-label={zh ? "个人积分" : "Your points"}
+              aria-label={uiText("billing:yourPoints")}
             >
               <div>
                 <span>
                   <Coins size={18} />
-                  {zh ? "可用积分" : "Available points"}
+                  {uiText("billing:availablePoints")}
                 </span>
                 <strong>
-                  {wallet.data ? points(wallet.data.available, zh) : "—"}
+                  {wallet.data ? points(wallet.data.available, locale) : "—"}
                 </strong>
                 {wallet.data?.grant_available != null && (
                   <small>
-                    {zh
-                      ? `其中赠送积分 ${points(wallet.data.grant_available, zh)}`
-                      : `${points(wallet.data.grant_available, zh)} gift points included`}
+                    {uiText("billing:valueGiftPointsIncluded", { value: points(wallet.data.grant_available, locale) })}
                   </small>
                 )}
               </div>
               <div>
-                <span>{zh ? "预留积分" : "Reserved points"}</span>
+                <span>{uiText("billing:reservedPoints")}</span>
                 <strong>
-                  {wallet.data ? points(wallet.data.reserved, zh) : "—"}
+                  {wallet.data ? points(wallet.data.reserved, locale) : "—"}
                 </strong>
                 <small>
-                  {zh
-                    ? "待结算任务或退款暂时占用"
-                    : "Held for pending tasks or refunds"}
+                  {uiText("billing:heldForPendingTasksOrRefunds")}
                 </small>
               </div>
             </section>
@@ -632,14 +583,14 @@ export default function Billing() {
               <BillingError
                 error={wallet.error}
                 retry={() => void wallet.refetch()}
-                zh={zh}
+                locale={locale}
               />
             )}
 
             <ProjectUsage
               projectId={projectId}
               userId={me?.user.id}
-              zh={zh}
+              locale={locale}
               onSelect={(value) => {
                 const next = new URLSearchParams(params);
                 if (value) next.set("project", value);
@@ -650,35 +601,33 @@ export default function Billing() {
 
             <section
               className="billing-section"
-              aria-label={zh ? "我的会员" : "My memberships"}
+              aria-label={uiText("billing:myMemberships")}
             >
               <div className="billing-section-heading">
-                <h2>{zh ? "会员权益" : "Membership benefits"}</h2>
+                <h2>{uiText("billing:membershipBenefits")}</h2>
               </div>
               <p className="billing-muted billing-membership-note">
-                {zh
-                  ? "会员额度在有效期内使用。续购同一套餐时，下一期从当前到期日开始。每期单独付款。"
-                  : "Membership points apply only during their term and remain separate from permanent points. Renewing the same plan extends its term; different plans are independent. No automatic billing."}
+                {uiText("billing:membershipPointsApplyOnlyDuringTheirTermAndRemainSeparate")}
               </p>
               {memberships.isLoading && (
                 <p className="billing-empty" role="status">
-                  {zh ? "正在加载会员…" : "Loading memberships…"}
+                  {uiText("billing:loadingMemberships")}
                 </p>
               )}
               {memberships.error && (
                 <BillingError
                   error={memberships.error}
                   retry={() => void memberships.refetch()}
-                  zh={zh}
+                  locale={locale}
                 />
               )}
               {memberships.data?.length === 0 && (
                 <p className="billing-empty">
-                  {zh ? "还没有会员套餐" : "No memberships yet"}
+                  {uiText("billing:noMembershipsYet")}
                 </p>
               )}
               {memberships.data && (
-                <BillingMemberships terms={memberships.data} zh={zh} />
+                <BillingMemberships terms={memberships.data} locale={locale} />
               )}
               {memberships.data &&
                 (membershipOffset > 0 || memberships.data.length >= 100) && (
@@ -692,12 +641,10 @@ export default function Billing() {
                         setMembershipOffset(Math.max(0, membershipOffset - 100))
                       }
                     >
-                      {zh ? "上一页" : "Previous"}
+                      {uiText("common:previous")}
                     </Button>
                     <span>
-                      {zh
-                        ? `第 ${Math.floor(membershipOffset / 100) + 1} 页`
-                        : `Page ${Math.floor(membershipOffset / 100) + 1}`}
+                      {uiText("billing:pageValue", { value: Math.floor(membershipOffset / 100) + 1 })}
                     </span>
                     <Button
                       variant="outline"
@@ -708,7 +655,7 @@ export default function Billing() {
                         setMembershipOffset(membershipOffset + 100)
                       }
                     >
-                      {zh ? "下一页" : "Next"}
+                      {uiText("common:next")}
                     </Button>
                   </div>
                 )}
@@ -721,19 +668,17 @@ export default function Billing() {
               <BillingError
                 error={!preview && catalog.error}
                 retry={() => void catalog.refetch()}
-                zh={zh}
+                locale={locale}
               />
             )}
             {(preview ? planPreview.isLoading : catalog.isLoading) && (
               <p className="billing-empty" role="status">
-                {zh ? "正在加载套餐…" : "Loading plans…"}
+                {uiText("billing:loadingPlans")}
               </p>
             )}
             {!preview && catalog.data && !catalog.data.enabled && (
               <p className="billing-notice">
-                {zh
-                  ? "暂未开放购买。你的积分和历史订单仍可查看。"
-                  : "Purchases are currently unavailable. Your points and order history remain accessible."}
+                {uiText("billing:purchasesAreCurrentlyUnavailableYourPointsAndOrderHistoryRemain")}
               </p>
             )}
             {(preview
@@ -743,7 +688,7 @@ export default function Billing() {
                 {!preview && (
                   <nav
                     className="billing-tabs"
-                    aria-label={zh ? "购买类型" : "Purchase type"}
+                    aria-label={uiText("billing:purchaseType")}
                   >
                     {(["membership", "credits"] as const).map((value) => (
                       <button
@@ -757,21 +702,15 @@ export default function Billing() {
                         }}
                       >
                         {value === "membership"
-                          ? zh
-                            ? "会员套餐"
-                            : "Memberships"
-                          : zh
-                            ? "积分包"
-                            : "Points packs"}
+                          ? uiText("billing:memberships")
+                          : uiText("billing:pointsPacks")}
                       </button>
                     ))}
                   </nav>
                 )}
                 {kind === "membership" && (
                   <p className="billing-muted billing-membership-note">
-                    {zh
-                      ? "会员积分用于平台图片与视频生成，到期失效。"
-                      : "Use membership points for platform image and video generation before the term ends."}
+                    {uiText("billing:useMembershipPointsForPlatformImageAndVideoGenerationBefore")}
                   </p>
                 )}
                 {(kind === "membership" ? plans.length : packs.length) ? (
@@ -782,7 +721,7 @@ export default function Billing() {
                         preview={preview}
                         selected={planId || undefined}
                         busy={busy}
-                        zh={zh}
+                        locale={locale}
                         onSelect={(id) => {
                           setPlan(id);
                           setProvider("");
@@ -794,7 +733,7 @@ export default function Billing() {
                       <div
                         className="billing-packs"
                         role="group"
-                        aria-label={zh ? "选择积分包" : "Choose a points pack"}
+                        aria-label={uiText("billing:chooseAPointsPack")}
                       >
                         {packs.map((item) => (
                           <button
@@ -813,12 +752,12 @@ export default function Billing() {
                               {pack?.id === item.id && <Check size={17} />}
                             </div>
                             <strong>
-                              {points(item.credits, zh)}{" "}
-                              <small>{zh ? "积分" : "points"}</small>
+                              {points(item.credits, locale)}{" "}
+                              <small>{uiText("billing:credits")}</small>
                             </strong>
                             {item.description && <p>{item.description}</p>}
                             <span className="billing-pack-price">
-                              {money(item.amount_minor, item.currency, zh)}
+                              {money(item.amount_minor, item.currency, locale)}
                             </span>
                           </button>
                         ))}
@@ -829,18 +768,14 @@ export default function Billing() {
                 ) : (
                   <p className="billing-empty">
                     {kind === "membership"
-                      ? zh
-                        ? "暂时没有在售会员套餐"
-                        : "No membership plans are available yet"
-                      : zh
-                        ? "暂时没有在售积分包"
-                        : "No points packs are available yet"}
+                      ? uiText("billing:noMembershipPlansAreAvailableYet")
+                      : uiText("billing:noPointsPacksAreAvailableYet")}
                   </p>
                 )}
               </section>
             )}
             {error && !orderId && !checkoutOpen && (
-              <BillingError error={error} zh={zh} />
+              <BillingError error={error} locale={locale} />
             )}
           </>
         )}
@@ -848,24 +783,24 @@ export default function Billing() {
           <>
             <section className="billing-section">
               <div className="billing-section-heading">
-                <h2>{zh ? "付款订单" : "Payment orders"}</h2>
+                <h2>{uiText("billing:paymentOrders")}</h2>
                 <span>{orders.data?.length ?? "—"}</span>
               </div>
               {orders.error && (
                 <BillingError
                   error={orders.error}
                   retry={() => void orders.refetch()}
-                  zh={zh}
+                  locale={locale}
                 />
               )}
               {orders.isLoading && (
                 <p className="billing-empty" role="status">
-                  {zh ? "正在加载订单…" : "Loading orders…"}
+                  {uiText("billing:loadingOrders")}
                 </p>
               )}
               {orders.data?.length === 0 && (
                 <p className="billing-empty">
-                  {zh ? "还没有付款订单" : "No payment orders yet"}
+                  {uiText("billing:noPaymentOrdersYet")}
                 </p>
               )}
               <div className="billing-orders">
@@ -879,25 +814,21 @@ export default function Billing() {
                       <strong>{item.pack_name}</strong>
                       <small>
                         {item.type === "membership"
-                          ? zh
-                            ? "会员"
-                            : "Membership"
-                          : zh
-                            ? "积分"
-                            : "Points"}{" "}
-                        · {billingDate(item.created_at, zh)} ·{" "}
+                          ? uiText("billing:membership")
+                          : uiText("billing:credits")}{" "}
+                        · {billingDate(item.created_at, locale)} ·{" "}
                         {item.provider_name}
                       </small>
                     </div>
                     <div>
                       <strong>
-                        {money(item.amount_minor, item.currency, zh)}
+                        {money(item.amount_minor, item.currency, locale)}
                       </strong>
                       <span className={`billing-status is-${item.status}`}>
-                        {paymentOrderLabel(item, zh)}
+                        {paymentOrderLabel(item, locale)}
                       </span>
                       {item.refunds.length > 0 && (
-                        <small>{refundLabel(item.refunds[0].status, zh)}</small>
+                        <small>{refundLabel(item.refunds[0].status, locale)}</small>
                       )}
                     </div>
                     <ArrowRight size={16} />
@@ -911,39 +842,37 @@ export default function Billing() {
                     disabled={offset === 0 || orders.isFetching}
                     onClick={() => setOffset(Math.max(0, offset - 50))}
                   >
-                    {zh ? "上一页" : "Previous"}
+                    {uiText("common:previous")}
                   </Button>
                   <span>
-                    {zh
-                      ? `第 ${Math.floor(offset / 50) + 1} 页`
-                      : `Page ${Math.floor(offset / 50) + 1}`}
+                    {uiText("billing:pageValue", { value: Math.floor(offset / 50) + 1 })}
                   </span>
                   <Button
                     variant="outline"
                     disabled={orders.data.length < 50 || orders.isFetching}
                     onClick={() => setOffset(offset + 50)}
                   >
-                    {zh ? "下一页" : "Next"}
+                    {uiText("common:next")}
                   </Button>
                 </div>
               )}
             </section>
             <section className="billing-section">
               <div className="billing-section-heading">
-                <h2>{zh ? "积分记录" : "Points activity"}</h2>
-                <span>{zh ? "最近 50 条" : "Latest 50 entries"}</span>
+                <h2>{uiText("billing:pointsActivity")}</h2>
+                <span>{uiText("billing:latest50Entries")}</span>
               </div>
               {wallet.isLoading && (
                 <p className="billing-empty" role="status">
-                  {zh ? "正在加载积分记录…" : "Loading points activity…"}
+                  {uiText("billing:loadingPointsActivity")}
                 </p>
               )}
               {wallet.error && (
-                <BillingError error={wallet.error} retry={() => void wallet.refetch()} zh={zh} />
+                <BillingError error={wallet.error} retry={() => void wallet.refetch()} locale={locale} />
               )}
               {wallet.data?.entries.length === 0 && (
                 <p className="billing-empty">
-                  {zh ? "还没有积分变动记录" : "No points activity yet"}
+                  {uiText("billing:noPointsActivityYet")}
                 </p>
               )}
               <div className="billing-ledger">
@@ -951,21 +880,21 @@ export default function Billing() {
                   <div key={entry.id}>
                     <div>
                       <strong>
-                        {entryNames[entry.kind]?.[zh ? 0 : 1] ??
-                          (zh ? "积分变动" : "Points update")}
+                        {entryNames[entry.kind] ??
+                          (uiText("billing:pointsUpdate"))}
                       </strong>
-                      <small>{billingDate(entry.created_at, zh)}</small>
+                      <small>{billingDate(entry.created_at, locale)}</small>
                     </div>
                     <div>
                       <strong>
                         {entry.available_delta > 0 ? "+" : ""}
-                        {points(entry.available_delta, zh)}
+                        {points(entry.available_delta, locale)}
                       </strong>
                       {entry.reserved_delta !== 0 && (
                         <small>
-                          {zh ? "预留 " : "Reserved "}
+                          {uiText("billing:reservedBilling")}
                           {entry.reserved_delta > 0 ? "+" : ""}
-                          {points(entry.reserved_delta, zh)}
+                          {points(entry.reserved_delta, locale)}
                         </small>
                       )}
                     </div>
@@ -983,12 +912,8 @@ export default function Billing() {
         }}
         title={
           preview
-            ? zh
-              ? "套餐预览"
-              : "Plan preview"
-            : zh
-              ? "确认付款"
-              : "Confirm payment"
+            ? uiText("billing:planPreview")
+            : uiText("billing:confirmPayment")
         }
         width={560}
       >
@@ -998,25 +923,23 @@ export default function Billing() {
             <dl className="billing-details">
               {plan && (
                 <div>
-                  <dt>{zh ? "购买期限" : "Purchased term"}</dt>
-                  <dd>{membershipPurchaseDuration(plan, zh)}</dd>
+                  <dt>{uiText("billing:purchasedTerm")}</dt>
+                  <dd>{membershipPurchaseDuration(plan, locale)}</dd>
                 </div>
               )}
               <div>
-                <dt>{zh ? "期内积分额度" : "Term allowance"}</dt>
-                <dd>{points(product.credits, zh)}</dd>
+                <dt>{uiText("billing:termAllowanceBillingorderdetail")}</dt>
+                <dd>{points(product.credits, locale)}</dd>
               </div>
               {preview && (
                 <div>
-                  <dt>{zh ? "套餐价格" : "Plan price"}</dt>
-                  <dd>{money(product.amount_minor, product.currency, zh)}</dd>
+                  <dt>{uiText("billing:planPrice")}</dt>
+                  <dd>{money(product.amount_minor, product.currency, locale)}</dd>
                 </div>
               )}
             </dl>
             <p className="billing-muted">
-              {zh
-                ? "一次支付本期费用，积分整期一次发放，到期失效。续购同一套餐时，下一期从当前到期日开始。"
-                : "Pay for the full term once. All term points are granted together and expire at the end of the term. Renewing the same plan starts the next term when the current one ends."}
+              {uiText("billing:payForTheFullTermOnceAllTermPointsAre")}
             </p>
             {preview ? (
               <div className="billing-actions">
@@ -1024,12 +947,12 @@ export default function Billing() {
                   variant="outline"
                   onClick={() => setCheckoutOpen(false)}
                 >
-                  {zh ? "关闭" : "Close"}
+                  {uiText("shots.close")}
                 </Button>
               </div>
             ) : (
               <>
-                {error && <BillingError error={error} zh={zh} />}
+                {error && <BillingError error={error} locale={locale} />}
                 {paymentControls}
               </>
             )}
@@ -1039,24 +962,24 @@ export default function Billing() {
       <Modal
         open={!!orderId && !preview}
         onClose={() => selectOrder(null)}
-        title={zh ? "订单详情" : "Order details"}
+        title={uiText("billing:orderDetails")}
         width={560}
       >
         {order.isLoading && (
-          <p role="status">{zh ? "正在加载订单…" : "Loading order…"}</p>
+          <p role="status">{uiText("billing:loadingOrder")}</p>
         )}
         {order.error && (
           <BillingError
             error={order.error}
             retry={() => void order.refetch()}
-            zh={zh}
+            locale={locale}
           />
         )}
-        {error && <BillingError error={error} zh={zh} />}
+        {error && <BillingError error={error} locale={locale} />}
         {selectedOrder && (
           <BillingOrderDetail
             order={selectedOrder}
-            zh={zh}
+            locale={locale}
             busy={checking}
             onCheck={() => void checkOrder()}
             checkout
@@ -1068,7 +991,7 @@ export default function Billing() {
                   disabled={checking}
                   onClick={() => void cancelOrder()}
                 >
-                  {zh ? "取消订单" : "Cancel order"}
+                  {uiText("billing:cancelOrder")}
                 </Button>
               )}
             {canRefund && (
@@ -1079,7 +1002,7 @@ export default function Billing() {
                   setRefundError("");
                 }}
               >
-                {zh ? "申请退款" : "Request refund"}
+                {uiText("billing:requestRefund")}
               </Button>
             )}
           </BillingOrderDetail>
@@ -1092,18 +1015,14 @@ export default function Billing() {
               void requestRefund();
             }}
           >
-            <h3>{zh ? "申请退款" : "Request refund"}</h3>
+            <h3>{uiText("billing:requestRefund")}</h3>
             <p>
               {selectedOrder.type === "membership"
-                ? zh
-                  ? "仅未使用的会员套餐可申请全额退款。审核通过后将收回该笔订单的会员权益。"
-                  : "Only an unused membership is eligible for a full refund. Its membership benefits will be revoked after approval."
-                : zh
-                  ? "提交后由管理员审核，退款将扣回对应积分。"
-                  : "An administrator will review your request. The corresponding points will be deducted."}
+                ? uiText("billing:onlyAnUnusedMembershipIsEligibleForAFullRefund")
+                : uiText("billing:anAdministratorWillReviewYourRequestTheCorrespondingPointsWill")}
             </p>
             <label>
-              {zh ? "退款原因" : "Reason"}
+              {uiText("billing:reason")}
               <textarea
                 autoFocus
                 required
@@ -1113,7 +1032,7 @@ export default function Billing() {
                 onChange={(e) => setReason(e.target.value)}
               />
             </label>
-            {refundError && <BillingError error={refundError} zh={zh} />}
+            {refundError && <BillingError error={refundError} locale={locale} />}
             <div className="billing-actions">
               <Button
                 type="button"
@@ -1121,16 +1040,12 @@ export default function Billing() {
                 disabled={refundBusy}
                 onClick={() => setRefundOpen(false)}
               >
-                {zh ? "取消" : "Cancel"}
+                {uiText("common.cancel")}
               </Button>
               <Button disabled={refundBusy || !reason.trim()}>
                 {refundBusy
-                  ? zh
-                    ? "提交中…"
-                    : "Submitting…"
-                  : zh
-                    ? "提交退款申请"
-                    : "Submit refund request"}
+                  ? uiText("billing:submitting")
+                  : uiText("billing:submitRefundRequest")}
               </Button>
             </div>
           </form>
@@ -1140,12 +1055,13 @@ export default function Billing() {
   );
 }
 
-function ProjectUsage({ projectId, userId, zh, onSelect }: {
+function ProjectUsage({ projectId, userId, locale, onSelect }: {
   projectId: string;
   userId?: string;
-  zh: boolean;
+  locale: Lang;
   onSelect: (id: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const projects = useQuery({
     queryKey: ["projects", "billing", userId],
     queryFn: ({ signal }) => api.get<Project[]>("/projects", { signal }),
@@ -1160,41 +1076,41 @@ function ProjectUsage({ projectId, userId, zh, onSelect }: {
     }>(`/projects/${encodeURIComponent(projectId)}/quota/overview`, { signal }),
     enabled: !!projectId && !!userId,
   });
-  const format = new Intl.NumberFormat(zh ? "zh-CN" : "en-US", { maximumFractionDigits: 2 });
+  const format = new Intl.NumberFormat(formatLocale(locale), { maximumFractionDigits: 2 });
   return (
-    <section className="billing-section" aria-label={zh ? "项目用量" : "Project usage"}>
+    <section className="billing-section" aria-label={uiText("billing:projectUsage", { lng: locale })}>
       <div className="billing-section-heading flex-wrap gap-3">
-        <h2>{zh ? "项目用量" : "Project usage"}</h2>
-        <StudioSelect aria-label={zh ? "选择项目" : "Select project"} className="max-w-full sm:max-w-72" value={projectId} onValueChange={onSelect}>
-          <option value="">{zh ? "选择项目" : "Select project"}</option>
+        <h2>{uiText("billing:projectUsage", { lng: locale })}</h2>
+        <StudioSelect aria-label={uiText("shell.selectProject", { lng: locale })} className="max-w-full sm:max-w-72" value={projectId} onValueChange={onSelect}>
+          <option value="">{uiText("shell.selectProject", { lng: locale })}</option>
           {projectId && !projects.data?.some((project) => project.id === projectId) && (
-            <option value={projectId}>{overview.data?.project_name ?? (zh ? "当前项目" : "Current project")}</option>
+            <option value={projectId}>{overview.data?.project_name ?? (uiText("shell.currentProject", { lng: locale }))}</option>
           )}
           {projects.data?.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
         </StudioSelect>
       </div>
-      {projects.error && <BillingError error={projects.error} retry={() => void projects.refetch()} zh={zh} />}
-      {overview.error && <BillingError error={overview.error} retry={() => void overview.refetch()} zh={zh} />}
-      {projectId && overview.isLoading && <p role="status">{zh ? "正在读取项目用量…" : "Loading project usage…"}</p>}
+      {projects.error && <BillingError error={projects.error} retry={() => void projects.refetch()} locale={locale} />}
+      {overview.error && <BillingError error={overview.error} retry={() => void overview.refetch()} locale={locale} />}
+      {projectId && overview.isLoading && <p role="status">{uiText("billing:loadingProjectUsage", { lng: locale })}</p>}
       {!projectId && !projects.isPending && !projects.error && <p className="billing-muted">
-        {projects.data?.length ? (zh ? "选择项目，查看项目和你在该项目的用量上限。" : "Select a project to see its limit and yours.")
-          : (zh ? "加入项目后可在这里查看用量。" : "Project usage appears here after you join a project.")}
+        {projects.data?.length ? (uiText("billing:selectAProjectToSeeItsLimitAndYours", { lng: locale }))
+          : (uiText("billing:projectUsageAppearsHereAfterYouJoinAProject", { lng: locale }))}
       </p>}
       {overview.data && (
         <>
           <dl className="billing-details">
             {([
-              [zh ? "项目用量上限" : "Project limit", overview.data.project],
-              [zh ? "我在本项目的用量上限" : "My project limit", overview.data.member],
+              [uiText("billing:projectLimit", { lng: locale }), overview.data.project],
+              [uiText("billing:myProjectLimit", { lng: locale }), overview.data.member],
             ] as const).map(([label, quota]) => (
               <div key={label}>
                 <dt>{label}</dt>
-                <dd>{quota?.blocked ? (zh ? "已暂停" : "Paused") : quota?.limit_cost ? format.format(quota.limit_cost) : (zh ? "不限" : "Unlimited")}</dd>
-                {quota && <small className="billing-muted">{zh ? "已使用 " : "Used "}{format.format(quota.used_cost)}</small>}
+                <dd>{quota?.blocked ? (uiText("billing:paused", { lng: locale })) : quota?.limit_cost ? format.format(quota.limit_cost) : (uiText("billing:unlimited", { lng: locale }))}</dd>
+                {quota && <small className="billing-muted">{uiText("billing:used", { lng: locale })}{format.format(quota.used_cost)}</small>}
               </div>
             ))}
           </dl>
-          <p className="billing-muted">{zh ? "用量上限控制本项目能用多少。平台生成的积分从提交任务的账号扣除。" : "Usage limits apply to this project. Platform generation uses points from the account submitting the task."}</p>
+          <p className="billing-muted">{uiText("billing:usageLimitsApplyToThisProjectPlatformGenerationUsesPoints", { lng: locale })}</p>
         </>
       )}
     </section>
@@ -1204,19 +1120,20 @@ function ProjectUsage({ projectId, userId, zh, onSelect }: {
 export function BillingError({
   error,
   retry,
-  zh = true,
+  locale = currentLanguage(),
 }: {
   error: unknown;
   retry?: () => void;
-  zh?: boolean;
+  locale?: Lang;
 }) {
+  const { t: uiText } = useI18n();
   const text = error instanceof Error ? error.message : String(error);
   return (
     <div role="alert" className="billing-error">
       <span>{text}</span>
       {retry && (
         <Button variant="outline" onClick={retry}>
-          {zh ? "重试" : "Retry"}
+          {uiText("common:retry", { lng: locale })}
         </Button>
       )}
     </div>

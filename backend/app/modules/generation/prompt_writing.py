@@ -1,5 +1,7 @@
 """Writing briefs for the different things that can be previewed and applied in the studio."""
 
+from app.core.localization import msg
+
 from app.core.errors import ProviderError
 
 MODES = {
@@ -83,6 +85,6 @@ def brief(data):
 
 def validate_result(result, data):
     if not result.prompt.strip():
-        raise ProviderError("文本模型返回了空草稿，原内容已保留")
+        raise ProviderError(msg('generation.theTextModelReturnedAnEmptyDraftTheOriginal'))
     if data.target_type == "scene" and len(result.prompt) > 4000:
-        raise ProviderError("本场设定草稿超过 4000 字符，原设定已保留，请重新起草")
+        raise ProviderError(msg('generation.theSceneSettingsDraftExceeds4000CharactersThe'))

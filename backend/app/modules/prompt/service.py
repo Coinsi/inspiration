@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import ProjectContext
 from app.core.errors import NotFound, Conflict
+from app.core.localization import msg
 from app.models.consistency import VisualIdentity
 from app.models.prompt import Prompt, PromptFragment
 from app.modules.prompt import schemas
@@ -27,7 +28,7 @@ def create_prompt(db: Session, ctx: ProjectContext, data: schemas.PromptIn) -> P
 def update_prompt(db: Session, ctx: ProjectContext, prompt_id: uuid.UUID, data: schemas.PromptUpdate) -> Prompt:
     p = db.get(Prompt, prompt_id)
     if p is None or p.project_id != ctx.project.id or p.deleted_at is not None:
-        raise NotFound("提示词不存在")
+        raise NotFound(msg('prompt.promptDoesNotExist'))
     for f in ("name", "positive", "negative", "tags", "cover_image"):
         v = getattr(data, f)
         if v is not None:
@@ -67,19 +68,19 @@ def list_fragments(db: Session, project_id: uuid.UUID, category: str | None = No
 def get_fragment_for_update(db: Session, project_id: uuid.UUID, fragment_id: uuid.UUID) -> PromptFragment:
     fragment = db.scalar(select(PromptFragment).where(PromptFragment.id == fragment_id, PromptFragment.project_id == project_id).with_for_update())
     if fragment is None or fragment.deleted_at is not None:
-        raise NotFound("提示词片段不存在")
+        raise NotFound(msg('prompt.thePromptWordSegmentDoesNotExist'))
     return fragment
 
 
 def update_fragment(db: Session, ctx: ProjectContext, fragment_id: uuid.UUID, data: schemas.FragmentUpdate) -> PromptFragment:
     fragment = get_fragment_for_update(db, ctx.project.id, fragment_id)
     if fragment.updated_at != data.expected_updated_at:
-        raise Conflict("片段已被其他操作更新，请重新读取后再编辑")
+        raise Conflict(msg('prompt.thisSegmentHasBeenUpdatedByOtherOperationsPlease'))
     fragment.name, fragment.text, fragment.category = data.name.strip(), data.text, data.category
     if data.cover_image is not None:
         fragment.cover_image = data.cover_image
     if not fragment.name:
-        raise Conflict("片段名称不能为空")
+        raise Conflict(msg('prompt.theSegmentNameCannotBeEmpty'))
     db.flush()
     return fragment
 
@@ -87,8 +88,8 @@ def update_fragment(db: Session, ctx: ProjectContext, fragment_id: uuid.UUID, da
 def delete_fragment(db: Session, ctx: ProjectContext, fragment_id: uuid.UUID, expected_updated_at: datetime) -> None:
     fragment = get_fragment_for_update(db, ctx.project.id, fragment_id)
     if fragment.updated_at != expected_updated_at:
-        raise Conflict("片段已被其他操作更新，请重新读取后再删除")
+        raise Conflict(msg('prompt.thisSegmentHasBeenUpdatedByOtherOperationsPleaseService'))
     if db.scalar(select(VisualIdentity.id).where(VisualIdentity.prompt_fragment_id == fragment_id).limit(1)):
-        raise Conflict("片段仍被资产的视觉身份引用，请先解除引用再删除")
+        raise Conflict(msg('prompt.theClipIsStillReferencedByTheAssetS'))
     fragment.deleted_at = datetime.now(timezone.utc)
     db.flush()

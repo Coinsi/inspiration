@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.engineering import EngineeringChange, EngineeringCommit, EngineeringResource
 from app.models.generation import Generation
@@ -39,7 +40,7 @@ def work(db, ctx, work_id, lock=False):
         else get_work(db, ctx.project.id, work_id)
     )
     if not row:
-        raise NotFound("作品不存在")
+        raise NotFound(msg('engineering.theWorkDoesNotExist'))
     get_work(db, ctx.project.id, work_id)
     return row
 
@@ -51,7 +52,7 @@ def commit_at(db, work_id, revision):
         )
     )
     if not row:
-        raise NotFound("工程版本不存在")
+        raise NotFound(msg('engineering.theProjectVersionDoesNotExist'))
     return row
 
 
@@ -107,15 +108,15 @@ def pin(db, ctx, work_id, command):
 
         _, src = version(db, ctx.project.id, command.source_id, lock=True)
         if src.status != "ready" or not src.original_hash:
-            raise CapabilityUnsupported("素材尚未准备好")
+            raise CapabilityUnsupported(msg('engineering.theMaterialsAreNotReadyYet'))
         blob_hash, media_type = src.original_hash, src.media_type
     else:
         src = db.get(Generation, command.source_id)
         if not src or src.project_id != ctx.project.id:
-            raise NotFound("生成结果不存在")
+            raise NotFound(msg('engineering.theGeneratedResultDoesNotExist'))
         blob_hash, media_type = src.output_blob_hash, src.output_type
     if not blob_hash or not db.get(Blob, blob_hash):
-        raise CapabilityUnsupported("源文件不可用")
+        raise CapabilityUnsupported(msg('engineering.theSourceFileIsUnavailable'))
     row = db.scalar(
         select(EngineeringResource).where(
             EngineeringResource.work_id == work_id,
@@ -125,7 +126,7 @@ def pin(db, ctx, work_id, command):
     )
     if row:
         if row.blob_hash != blob_hash or row.media_type != media_type:
-            raise Conflict("源版本内容已发生变化，不能覆盖固定引用")
+            raise Conflict(msg('engineering.theSourceVersionContentHasChangedAndCannotBe'))
         return row
     row = EngineeringResource(
         work_id=work_id,
@@ -181,7 +182,7 @@ def validate_sources(db, ctx, work_id, snapshot):
             ),
         )
         if str(row.id) != item["resource_id"] or row.blob_hash != item["blob_hash"]:
-            raise Conflict("工程引用与固定源不一致")
+            raise Conflict(msg('engineering.projectReferenceAndFixedSourcesDoNotMatch'))
         checked.add(key)
 
 
@@ -229,18 +230,18 @@ def propose(db, ctx, work_id, data):
     )
     if prior:
         if prior.fingerprint != fp:
-            raise Conflict("请求标识已用于不同修改")
+            raise Conflict(msg('engineering.theRequestIdentifierHasBeenUsedForDifferentModifications'))
         return change_out(prior)
     if data.base_revision > row.engineering_revision:
-        raise Conflict("工程基线版本尚不存在")
+        raise Conflict(msg('engineering.theProjectBaselineVersionDoesNotExistYet'))
     if any(isinstance(c, schemas.Restore) for c in data.commands) and len(data.commands) != 1:
-        raise CapabilityUnsupported("恢复操作须单独审阅")
+        raise CapabilityUnsupported(msg('engineering.theRestorationOperationRequiresIndividualReview'))
     base = snapshot_at(db, row.id, data.base_revision)
     candidate = copy.deepcopy(base)
     imports = [c for c in data.commands if isinstance(c, schemas.ImportPackage)]
     if imports:
         if len(data.commands) != 1 or row.engineering_revision != 0:
-            raise Conflict("工程包须单独导入尚未采用内容的新作品")
+            raise Conflict(msg('engineering.theProjectPackageMustBeImportedSeparatelyForNew'))
         from app.models.engineering import EngineeringDocument
 
         if db.scalar(
@@ -251,7 +252,7 @@ def propose(db, ctx, work_id, data):
             )
             .limit(1)
         ):
-            raise Conflict("作品已有工作文档，请新建作品后导入")
+            raise Conflict(msg('engineering.theWorkAlreadyHasWorkingDocumentsPleaseImportThemAfter'))
     update = {}
     timeline_updates = []
     editing_commands = [
@@ -260,7 +261,7 @@ def propose(db, ctx, work_id, data):
         if isinstance(c, (schemas.EditTimeline, schemas.RestoreTimeline, schemas.EditDocument))
     ]
     if editing_commands and any(isinstance(c, schemas.CaptureTimeline) for c in data.commands):
-        raise CapabilityUnsupported("剪辑修改不能与重新捕获混用，请保留明确的编辑基线")
+        raise CapabilityUnsupported(msg('engineering.editingModificationsCannotBeCombinedWithRewindingPleaseMaintain'))
     native_commands = []
     for c in data.commands:
         if isinstance(c, schemas.RetargetInstancePath):
@@ -283,11 +284,11 @@ def propose(db, ctx, work_id, data):
             aliases = set()
             for replacement in c.inputs:
                 if replacement.alias in aliases:
-                    raise Conflict("一次变更不能重复替换同一输入")
+                    raise Conflict(msg('engineering.oneChangeCannotReplaceTheSameInputRepeatedly'))
                 aliases.add(replacement.alias)
                 link = inputs.get(replacement.alias)
                 if not link or link.get("target") != replacement.expected.model_dump(mode="json"):
-                    raise Conflict("使用位置的原引用已变化")
+                    raise Conflict(msg('engineering.theOriginalReferenceAtThisPositionHasChanged'))
                 link["target"] = replacement.target.model_dump(mode="json")
             native_commands.append(
                 schemas.PutNativeDocument(
@@ -307,7 +308,7 @@ def propose(db, ctx, work_id, data):
 
             doc, fixed = documents.read_revision(db, row.id, c.document_id, c.document_revision)
             if not document_types.adapter(doc.kind, c.target_schema_version).editable:
-                raise CapabilityUnsupported("该类型需要专用迁移适配器")
+                raise CapabilityUnsupported(msg('engineering.thisTypeRequiresADedicatedMigrationAdapter'))
             inputs, payload, steps = document_types.migrate(
                 doc.kind, fixed.schema_version, c.target_schema_version, fixed.inputs, fixed.payload
             )
@@ -348,14 +349,14 @@ def propose(db, ctx, work_id, data):
 
                 doc, fixed = read_revision(db, row.id, c.document_id, c.document_revision)
                 if doc.kind != "sequence.timeline" or not doc.source_timeline_id:
-                    raise CapabilityUnsupported("该文档尚未接入编辑器")
+                    raise CapabilityUnsupported(msg('engineering.thisDocumentHasNotBeenConnectedToTheEditorYet'))
                 editor = (
                     c.document.model_dump(mode="json")
                     if c.document
                     else copy.deepcopy(fixed.payload["editor"])
                 )
                 if c.document and c.document.revision != c.timeline_revision:
-                    raise Conflict("时间线版本前提不一致")
+                    raise Conflict(msg('engineering.theVersionsOfTheTimelineHaveInconsistentPrerequisites'))
                 editor["revision"] = c.timeline_revision
                 c = schemas.EditTimeline(
                     operation="timeline.edit",
@@ -365,7 +366,7 @@ def propose(db, ctx, work_id, data):
                 )
             update = propose_timeline(db, ctx, row, candidate, c)
             if any(u["timeline_id"] == update["timeline_id"] for u in timeline_updates):
-                raise Conflict("一次工程变更不能重复修改同一条时间线")
+                raise Conflict(msg('engineering.oneEngineeringChangeCannotInvolveRepeatedModificationsToThe'))
             timeline_updates.append(update)
             continue
         if isinstance(c, schemas.CaptureTimeline):
@@ -380,13 +381,13 @@ def propose(db, ctx, work_id, data):
         found = next((i for i in candidate["resources"] if i["usage_id"] == usage), None)
         if isinstance(c, schemas.Remove):
             if not found:
-                raise NotFound("作品中的素材使用不存在")
+                raise NotFound(msg('engineering.theMaterialsUsedInTheWorkDoNotExist'))
             if found.get("timeline_capture"):
-                raise Conflict("时间线快照中的素材不能单独移除，请重新捕获时间线")
+                raise Conflict(msg('engineering.theMaterialsInTheTimelineSnapshotCannotBeRemoved'))
             candidate["resources"].remove(found)
         else:
             if found:
-                raise Conflict("使用标识已存在")
+                raise Conflict(msg('engineering.thisUsageIdAlreadyExists'))
             candidate["resources"].append(
                 {
                     "usage_id": usage,
@@ -396,9 +397,9 @@ def propose(db, ctx, work_id, data):
                 }
             )
     if len(candidate["resources"]) > 1000:
-        raise CapabilityUnsupported("本阶段单个工程最多保存1000个素材使用")
+        raise CapabilityUnsupported(msg('engineering.atThisStageAMaximumOf1000MaterialsCan'))
     if len({i["usage_id"] for i in candidate["resources"]}) != len(candidate["resources"]):
-        raise Conflict("素材使用标识重复")
+        raise Conflict(msg('engineering.materialUsageIdentifiersAreDuplicated'))
     for item in sorted(candidate["resources"], key=lambda i: source_order(db, i)):
         src = pin(
             db,
@@ -412,9 +413,9 @@ def propose(db, ctx, work_id, data):
         if "resource_id" in item and (
             item["resource_id"] != str(src.id) or item["blob_hash"] != src.blob_hash
         ):
-            raise Conflict("工程引用与固定源不一致")
+            raise Conflict(msg('engineering.projectReferenceAndFixedSourcesDoNotMatch'))
         if "blob_hash" in item and item["blob_hash"] != src.blob_hash:
-            raise Conflict("时间线引用与固定源不一致")
+            raise Conflict(msg('engineering.theTimelineReferencesDoNotMatchTheFixedSources'))
         item.update(resource_id=str(src.id), blob_hash=src.blob_hash, media_type=src.media_type)
     from app.modules.engineering import batch
     from app.modules.engineering.documents import closure, store_snapshot
@@ -439,7 +440,7 @@ def propose(db, ctx, work_id, data):
     if any(
         not c.publish_output and str(c.document_id) not in reachable_ids for c in native_commands
     ):
-        raise Conflict("依赖文档必须被作品输出引用，不能创建不可达的隐藏文档")
+        raise Conflict(msg('engineering.theDependentDocumentationMustBeCitedInTheWork'))
     validate_sources(db, ctx, row.id, candidate)
     from app.modules.engineering.native_v2 import review_items
 
@@ -488,18 +489,18 @@ def accept(db, ctx, work_id, change_id, data):
         )
     )
     if not change:
-        raise NotFound("修改候选不存在")
+        raise NotFound(msg('engineering.noModificationCandidatesExist'))
     if change.fingerprint != data.fingerprint:
-        raise Conflict("审阅内容不匹配")
+        raise Conflict(msg('engineering.reviewContentDoesNotMatch'))
     if change.status == "accepted":
         return change_out(change)
     if change.base_revision != row.engineering_revision:
-        raise Conflict("工程已更新，旧候选保留但不能直接采用")
+        raise Conflict(msg('engineering.projectHasBeenUpdatedOldCandidatesAreRetainedBut'))
     from app.modules.engineering.collaboration import conflicts
 
     changed = conflicts(db, ctx, row, change, snapshot_at(db, row.id, row.engineering_revision))
     if changed:
-        raise Conflict("候选的读取或写入前提已变化，请重新检查后再采用", {"conflicts": changed})
+        raise Conflict(msg('engineering.theSelectedReadOrWritePremiseHasChangedPlease'), {"conflicts": changed})
     validate_sources(db, ctx, row.id, change.snapshot)
     from app.modules.engineering.documents import closure
 
@@ -509,7 +510,7 @@ def accept(db, ctx, work_id, change_id, data):
         issues = review_items(closure(db, row.id, change.snapshot["manifest_ref"]))
         required = {item["key"] for item in issues}
         if required - set(data.acknowledged_reviews):
-            raise Conflict("存在需要复核的同步变化，请检查并明确确认后再采用")
+            raise Conflict(msg('engineering.thereAreSynchronizationChangesThatNeedReviewPleaseCheckAnd'))
     committed_snapshot = copy.deepcopy(change.snapshot)
     from app.modules.engineering.review import pin_native_artifacts
 
@@ -550,7 +551,7 @@ def rebase(db, ctx, work_id, change_id, data):
 
     change = review.get_change(db, row.id, change_id)
     if change.fingerprint != data.fingerprint:
-        raise Conflict("审阅内容不匹配")
+        raise Conflict(msg('engineering.reviewContentDoesNotMatch'))
     prior = db.scalar(
         select(EngineeringChange).where(
             EngineeringChange.work_id == row.id,
@@ -560,17 +561,17 @@ def rebase(db, ctx, work_id, change_id, data):
     )
     if prior:
         if prior.rebased_from_id != change.id or prior.base_revision != data.expected_revision:
-            raise Conflict("请求标识已用于不同修改")
+            raise Conflict(msg('engineering.theRequestIdentifierHasBeenUsedForDifferentModifications'))
         return change_out(prior)
     if change.status != "proposed":
-        raise Conflict("只允许整合尚未采用的候选")
+        raise Conflict(msg('engineering.onlyCandidatesThatHaveNotBeenAdoptedAreAllowed'))
     if row.engineering_revision != data.expected_revision:
-        raise Conflict("工程再次更新，请重新检查整合目标")
+        raise Conflict(msg('engineering.theProjectHasBeenUpdatedAgainPleaseRecheckAnd'))
     current = snapshot_at(db, row.id, row.engineering_revision)
     commands = collaboration.replay_commands(db, row, change, current)
     changed = collaboration.conflicts(db, ctx, row, change, current)
     if changed:
-        raise Conflict("候选依赖或修改范围存在冲突，已保留原候选", {"conflicts": changed})
+        raise Conflict(msg('engineering.theCandidateDependenciesOrModificationsConflictWithEachOther'), {"conflicts": changed})
     declared = [
         schemas.ReadPrecondition(kind=read["kind"], id=read["id"], revision=revision)
         for read in change.read_preconditions

@@ -18,6 +18,7 @@ from app.adapters.generation.native_media import NativeMedia
 from app.adapters.generation.openai_video import OpenAIVideoProvider
 from app.adapters.generation.reference_transport import image_file
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import display, msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 
 
@@ -27,7 +28,7 @@ def path_segment(value):
         or not re.fullmatch(r"[\w.-]{1,256}", value, re.ASCII)
         or value in {".", ".."}
     ):
-        raise ProviderError("模型或任务编号格式无效")
+        raise ProviderError(msg('adapters.invalidFormatOfModelOrTaskNumber'))
     return quote(value, safe="")
 
 
@@ -51,12 +52,12 @@ class JsonMedia(NativeMedia):
     @staticmethod
     def handle(task):
         if not isinstance(task, str) or not task or len(task) > 1024:
-            raise ProviderError("供应商未返回有效任务编号，请核对上游记录")
+            raise ProviderError(msg('adapters.supplierHasNotReturnedAValidTaskNumberPlease'))
         return JobHandle(external_job_id=task)
 
     def progress(self, state, url=None):
         if not isinstance(state, str):
-            raise ProviderError("任务状态暂不可用，请继续查询原任务")
+            raise ProviderError(msg('adapters.taskStatusIsCurrentlyUnavailablePleaseContinueSearchingFor'))
         state = state.lower()
         if state in {
             "queued",
@@ -73,7 +74,7 @@ class JsonMedia(NativeMedia):
         }:
             return GenerationResult(status="running")
         if state in {"expired", "timeout", "deleted"}:
-            raise ProviderError("供应商的任务记录已过期、超时或被删除，请核对原任务的结果")
+            raise ProviderError(msg('adapters.theSupplierSTaskRecordHasExpiredTimedOut'))
         if state in {
             "failed",
             "fail",
@@ -84,7 +85,7 @@ class JsonMedia(NativeMedia):
             "content moderated",
         }:
             if url:
-                raise ProviderError("供应商返回的失败状态与结果不一致，请核对原任务")
+                raise ProviderError(msg('adapters.theFailureStatusAndResultsReturnedByTheSupplier'))
             if state in {"canceled", "cancelled"}:
                 return GenerationResult.confirmed_failure(
                     "供应商已取消生成", kind="provider_canceled"
@@ -96,7 +97,7 @@ class JsonMedia(NativeMedia):
             return GenerationResult.confirmed_failure("供应商确认生成失败，请查看供应商任务记录")
         if state in {"completed", "success", "succeeded", "succeed", "done", "ready"}:
             return GenerationResult(status="succeeded", outputs=[self._output(url)])
-        raise ProviderError("供应商返回了未识别的任务状态，可继续查询原任务")
+        raise ProviderError(msg('adapters.supplierReturnedAnUnrecognizedTaskStatusYouCanContinue'))
 
 
 class SyncImage(JsonMedia):
@@ -130,7 +131,7 @@ class MiniMaxImage(SyncImage):
 
     def result_url(self, reply):
         if reply.get("base_resp", {}).get("status_code") != 0:
-            raise ProviderError("MiniMax 未返回图片，请检查模型权限和供应商记录")
+            raise ProviderError(msg('adapters.minimaxReturnedNoImageCheckModelPermissionsAndThe'))
         return first(reply.get("data", {}).get("image_urls"))
 
 
@@ -212,7 +213,7 @@ class WaveSpeedImage(JsonMedia):
     def submission(self, req):
         segments = self.config["model"].split("/")
         if len(segments) < 2:
-            raise CapabilityUnsupported("请从 WaveSpeed 模型页复制含服务商前缀的模型 ID")
+            raise CapabilityUnsupported(msg('adapters.copyTheModelIdContainingTheServiceProviderPrefix'))
         return "/" + "/".join(path_segment(s) for s in segments), {
             "prompt": req.prompt,
             **req.provider_params,
@@ -262,7 +263,7 @@ class ViduVideo(JsonMedia):
         refs = sorted(req.references, key=lambda ref: ref.role == "last_frame")
         body["images"] = [self._image(ref) for ref in refs]
         if len(json.dumps(body, ensure_ascii=False).encode()) > 20_000_000:
-            raise CapabilityUnsupported("参考图编码后的请求超过 Vidu 的 20 MB 上限，请缩小图片")
+            raise CapabilityUnsupported(msg('adapters.theEncodedRequestExceedsViduS20MbLimit'))
         if self.config.get("model") in self.multi_image_models:
             if any(ref.role == "last_frame" for ref in refs):
                 return "/start-end2video", body
@@ -313,7 +314,7 @@ class Kling(JsonMedia):
     def _headers(self):
         access, separator, secret = self.token.partition(":")
         if not separator or not access or not secret:
-            raise CapabilityUnsupported("请填写可灵控制台的 Access Key 和 Secret Key")
+            raise CapabilityUnsupported(msg('adapters.pleaseFillInTheAccessKeyAndSecretKey'))
         now = int(time.time())
         token = jwt.encode(
             {"iss": access, "exp": now + 300, "nbf": now - 5}, secret, algorithm="HS256"
@@ -336,7 +337,7 @@ class Kling(JsonMedia):
     @staticmethod
     def task(reply):
         if reply.get("code") != 0:
-            raise ProviderError("可灵接口未返回任务，请检查账号权限及模型 ID")
+            raise ProviderError(msg('adapters.theLingInterfaceHasNotReturnedATaskPlease'))
         return reply.get("data", {})
 
     def accepted(self, reply, path):
@@ -351,7 +352,7 @@ class Kling(JsonMedia):
             "image2video": "/videos/image2video/",
         }
         if mode not in routes:
-            raise ProviderError("无法识别已保存的可灵任务类型")
+            raise ProviderError(msg('adapters.unableToRecognizeTheSavedQuingTaskType'))
         data = self.task(self._request("GET", routes[mode] + path_segment(task_id)))
         outputs = (data.get("task_result") or {}).get(
             "images" if self.modality == "image" else "videos"
@@ -384,7 +385,7 @@ class BailianVideo(JsonMedia):
     def _validate_references(self, references, caps):
         super()._validate_references(references, caps)
         if video_specs.WAN_VIDEO_INPUTS.get(self.config.get("model")) and not references:
-            raise CapabilityUnsupported("该万相图生视频模型需要一张首帧图片")
+            raise CapabilityUnsupported(msg('adapters.thisVideoGenerationModelRequiresAFirstFrameImage'))
 
     def _headers(self):
         return {**super()._headers(), "X-DashScope-Async": "enable"}
@@ -425,7 +426,7 @@ class HunyuanVideo(JsonMedia):
             if (ref.mime and ref.mime not in ("image/jpeg", "image/png")) or (
                 ref.size_bytes or 0
             ) > 10 * 1024 * 1024:
-                raise CapabilityUnsupported("混元视频的首帧须为 10 MB 以内的 JPEG 或 PNG 图片")
+                raise CapabilityUnsupported(msg('adapters.theFirstFrameOfTheHunyuanVideoMustBeA'))
 
     def submission(self, req):
         body = {**self.body(req), **video_specs.output_parameters(self.config, self.endpoint, req)}
@@ -433,7 +434,7 @@ class HunyuanVideo(JsonMedia):
             ref = req.references[0]
             _, data, mime = image_file(ref)
             if mime not in ("image/jpeg", "image/png") or len(data) > 10 * 1024 * 1024:
-                raise CapabilityUnsupported("混元视频的首帧须为 10 MB 以内的 JPEG 或 PNG 图片")
+                raise CapabilityUnsupported(msg('adapters.theFirstFrameOfTheHunyuanVideoMustBeA'))
             body["image"] = ref.data_url
             body.pop("aspect_ratio", None)
         return "/wand/hunyuan-video/generation", body
@@ -477,7 +478,7 @@ class HappyWanVideo(BailianVideo):
             caps.features.add("video_reference")
             caps.reference_transports["video"] = ["public_url"]
         elif videos:
-            caps.reference_unavailable_reason = "参考视频需要可从公网访问的 HTTPS 素材地址"
+            caps.reference_unavailable_reason = display('generation.pleaseProvideAPubliclyAccessibleHttpsMaterialAddressFor')
         return caps
 
     def _validate_references(self, references, caps):
@@ -485,14 +486,14 @@ class HappyWanVideo(BailianVideo):
             raise CapabilityUnsupported(problem)
         videos = [r for r in references if r.kind == "video"]
         if any(r.mime and r.mime not in ("video/mp4", "video/quicktime") for r in videos):
-            raise CapabilityUnsupported("HappyWan 视频参考支持 MP4 或 MOV 格式")
+            raise CapabilityUnsupported(msg('adapters.happywanVideoReferenceSupportsMp4OrMovFormats'))
         if any((r.size_bytes or 0) > 200 * 1024 * 1024 for r in videos):
-            raise CapabilityUnsupported("HappyWan 的单个参考视频须在 200 MB 以内")
+            raise CapabilityUnsupported(msg('adapters.happywanSIndividualReferenceVideosMustBeWithin200'))
         if (
             any(r.duration_ms is not None and not 2000 <= r.duration_ms <= 45000 for r in videos)
             or sum(r.duration_ms or 0 for r in videos) > 45000
         ):
-            raise CapabilityUnsupported("HappyWan 的单个参考视频须为 2 至 45 秒，总长最多 45 秒")
+            raise CapabilityUnsupported(msg('adapters.happywanSIndividualReferenceVideosShouldBe2To'))
 
     def submission(self, req):
         from app.modules.media.generation_reference import reference_url
@@ -505,7 +506,7 @@ class HappyWanVideo(BailianVideo):
             else:
                 _, data, _ = image_file(ref)
                 if len(data) > 30 * 1024 * 1024:
-                    raise CapabilityUnsupported("HappyWan 的参考图片须在 30 MB 以内")
+                    raise CapabilityUnsupported(msg('adapters.happywanSReferenceImagesMustBeWithin30Mb'))
                 role = ref.role if ref.role in ("first_frame", "last_frame") else "reference_image"
                 media.append({"type": role, "url": ref.data_url})
         if media:
@@ -606,14 +607,14 @@ class BflVideo(JsonMedia):
             or target.path != base.path.rstrip("/") + "/v1/get_result"
             or set(parse_qs(target.query)) != {"id"}
         ):
-            raise ProviderError("BFL 查询地址与配置的服务不匹配")
+            raise ProviderError(msg('adapters.theQueryAddressForBflDoesNotMatchThe'))
         return target
 
     def accepted(self, reply, path):
         url = reply.get("polling_url") or ""
         target = self.polling_origin(url)
         if parse_qs(target.query).get("id") != [reply.get("id")]:
-            raise ProviderError("BFL 未返回对应的任务查询地址")
+            raise ProviderError(msg('adapters.bflDidNotReturnTheCorrespondingTaskQueryAddress'))
         return self.handle(url)
 
     def poll(self, handle):

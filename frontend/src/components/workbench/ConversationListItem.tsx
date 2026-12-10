@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -25,6 +27,7 @@ export function ConversationListItem({
   onSelect: () => void;
   onSaved: (title?: string) => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [editing, setEditing] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -66,7 +69,7 @@ export function ConversationListItem({
           <input
             autoFocus
             data-escape-local
-            aria-label="对话名称"
+            aria-label={uiText("workbench:dialogueName")}
             value={title}
             maxLength={120}
             onFocus={(e) => e.currentTarget.select()}
@@ -86,16 +89,16 @@ export function ConversationListItem({
           <div className="conversation-row-actions">
             <button
               type="submit"
-              aria-label="保存对话名称"
-              title="保存（Enter）"
+              aria-label={uiText("workbench:saveDialogueName")}
+              title={uiText("workbench:saveEnter")}
               disabled={!title.trim() || save.isPending}
             >
               <Check size={14} />
             </button>
             <button
               type="button"
-              aria-label="取消重命名"
-              title="取消（Esc）"
+              aria-label={uiText("workbench:cancelRenaming")}
+              title={uiText("workbench:cancelEsc")}
               disabled={save.isPending}
               onClick={() => {
                 setEditing(false);
@@ -121,8 +124,8 @@ export function ConversationListItem({
           <div className="conversation-row-actions">
             <button
               ref={renameButton}
-              aria-label={`重命名对话：${conversation.title}`}
-              title="重命名"
+              aria-label={uiText("workbench:renamingTheDialogueTitle", { title: conversation.title })}
+              title={uiText("workbench:rename")}
               disabled={disabled || save.isPending}
               onClick={() => {
                 setTitle(conversation.title);
@@ -134,8 +137,8 @@ export function ConversationListItem({
               <Pencil size={14} />
             </button>
             <button
-              aria-label={`${conversation.archived ? "恢复" : "归档"}对话：${conversation.title}`}
-              title={conversation.archived ? "恢复对话" : "归档对话"}
+              aria-label={uiText("workbench:dialogueValueTitle", { value: conversation.archived ? uiText("nar.restore") : uiText("workbench:archive"), title: conversation.title })}
+              title={conversation.archived ? uiText("workbench:restoreConversation") : uiText("workbench:archiveConversations")}
               disabled={disabled || save.isPending}
               onClick={() => save.mutate({ archived: !conversation.archived })}
             >

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
@@ -47,6 +49,7 @@ export function StoryAssetMatch({
   close: () => void;
   base: string;
 }) {
+  const { t: uiText } = useI18n();
   const [text, setText] = useState("");
   const query = text.trim();
   const search = useQuery({
@@ -63,26 +66,24 @@ export function StoryAssetMatch({
   return (
     <Modal
       open
-      title={`「${match.name}」对应哪项资产？`}
+      title={uiText("writing:whichAssetDoesNameCorrespondTo", { name: match.name })}
       onClose={close}
       width={490}
     >
       <div className="space-y-3">
         {!!match.saved_assets && (
-          <p className="text-sm text-muted-foreground">
-            已保存 {match.saved_assets} 项资产。请确认这条来源。
-          </p>
+          <p className="text-sm text-muted-foreground">{uiText("writing:savedAssetsAssetsHaveBeenSavedPleaseConfirmThis", { saved_assets: match.saved_assets })}</p>
         )}
         {match.kind && (
           <Input
             value={text}
-            aria-label="搜索同类资产"
-            placeholder="搜索同类资产名称"
+            aria-label={uiText("writing:searchForSimilarAssets")}
+            placeholder={uiText("writing:searchForSimilarAssetNames")}
             onChange={(e) => setText(e.target.value)}
           />
         )}
         {query && search.isSuccess && !candidates.length && (
-          <p className="text-sm text-muted-foreground">未找到匹配的资产。</p>
+          <p className="text-sm text-muted-foreground">{uiText("writing:noMatchingAssetsFound")}</p>
         )}
         {search.error && <p role="alert">{search.error.message}</p>}
         {assetChoices(candidates).map(({ asset, label }) => (
@@ -99,9 +100,7 @@ export function StoryAssetMatch({
             )}
           </button>
         ))}
-        <Button variant="outline" disabled={busy} onClick={() => choose(null)}>
-          单独建为新资产
-        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => choose(null)}>{uiText("writing:createdAsANewAssetSeparately")}</Button>
       </div>
     </Modal>
   );

@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
+from app.core.localization import display, msg
 from app.core.platform_permissions import super_admin
 from app.models.billing import (
     BillingOrder,
@@ -74,10 +75,10 @@ class SettingsIn(Input):
             or len(value) > 24
             or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,6})?", value.strip())
         ):
-            raise ValueError("汇率须为普通十进制字符串，最多保留6位小数")
+            raise ValueError(display('billing.theExchangeRateMustBeANormalDecimalString'))
         rate = Decimal(value.strip())
         if rate > orders.MAX_CONVERSION_RATE:
-            raise ValueError("汇率不能超过999999.999999")
+            raise ValueError(display('billing.theExchangeRateCannotExceed999999999999'))
         return rate if rate else None
 
 
@@ -196,7 +197,7 @@ def _plan_view(plan: MembershipPlan) -> dict:
 def _plan_values(data: PlanIn, db: Session, current: MembershipPlan | None = None) -> dict:
     days = memberships.duration_days(data.duration, data.duration_unit)
     if data.original_amount_minor is not None and data.original_amount_minor < data.amount_minor:
-        raise CapabilityUnsupported("参考价格不能低于售价")
+        raise CapabilityUnsupported(msg('billing.referencePriceMustNotBeLowerThanTheSelling'))
     values = data.model_dump()
     # Legacy clients send a full plan payload without this newer optional field.
     # Only an explicit null clears a saved comparison link.
@@ -205,18 +206,18 @@ def _plan_values(data: PlanIn, db: Session, current: MembershipPlan | None = Non
     monthly_id = values["monthly_plan_id"]
     if monthly_id is not None:
         if current is not None and monthly_id == current.id:
-            raise CapabilityUnsupported("会员套餐不能关联自身作为月付方案")
+            raise CapabilityUnsupported(msg('billing.theMembershipPackageCannotBeAssociatedWithItselfAs'))
         if days != 360:
-            raise CapabilityUnsupported("仅360天的年付方案可以关联月付方案")
+            raise CapabilityUnsupported(msg('billing.annualSubscriptionPlanForOnly360DaysCanBe'))
         monthly = db.get(MembershipPlan, monthly_id)
         if monthly is None:
-            raise NotFound("关联的月付方案不存在")
+            raise NotFound(msg('billing.theAssociatedMonthlyPaymentPlanDoesNotExist'))
         if memberships.duration_days(monthly.duration, monthly.duration_unit) != 30:
-            raise CapabilityUnsupported("关联的月付方案有效期必须为30天")
+            raise CapabilityUnsupported(msg('billing.theValidityPeriodOfTheAssociatedMonthlyPaymentPlanMust'))
         if monthly.currency != data.currency:
-            raise CapabilityUnsupported("年付与月付方案必须使用相同币种")
+            raise CapabilityUnsupported(msg('billing.theAnnualAndMonthlyPaymentPlansMustUseThe'))
         if data.credits < monthly.credits * 12:
-            raise CapabilityUnsupported("年付额度不能少于月付额度的12倍")
+            raise CapabilityUnsupported(msg('billing.theAnnualPaymentQuotaCannotBeLessThan12'))
     return values
 
 
@@ -375,7 +376,7 @@ def admin_credits(
 def admin_credit(db: DB, _: Super, user_id: uuid.UUID):
     user = db.get(User, user_id)
     if user is None:
-        raise NotFound("用户不存在")
+        raise NotFound(msg('billing.userDoesNotExist'))
     changes = db.scalars(
         select(CreditAdjustment)
         .where(CreditAdjustment.user_id == user_id)
@@ -520,13 +521,13 @@ def _receive_notification(
 ):
     provider = db.get(BillingProvider, provider_id)
     if provider is None:
-        raise NotFound("支付渠道不存在")
+        raise NotFound(msg('billing.paymentChannelDoesNotExist'))
     if is_get and provider.kind != "easypay":
         raise HTTPException(status_code=405, detail="Method Not Allowed", headers={"Allow": "POST"})
     try:
         evidence = orders.provider_for(provider).verify_webhook(raw, headers)
     except ValueError as exc:
-        raise CapabilityUnsupported("支付通知验证失败") from exc
+        raise CapabilityUnsupported(msg('billing.paymentNotificationVerificationFailed')) from exc
     if evidence is not None:
         orders.process_confirmation(db, provider_id, evidence)
     return provider.kind
@@ -537,7 +538,7 @@ async def webhook(provider_id: uuid.UUID, request: Request, db: DB):
     raw = bytearray()
     async for chunk in request.stream():
         if len(raw) + len(chunk) > 1_048_576:
-            raise CapabilityUnsupported("支付通知超过大小限制")
+            raise CapabilityUnsupported(msg('billing.paymentNotificationExceedsSizeLimit'))
         raw.extend(chunk)
     kind = await run_in_threadpool(
         _receive_notification, db, provider_id, bytes(raw), request.headers
@@ -551,7 +552,7 @@ async def webhook(provider_id: uuid.UUID, request: Request, db: DB):
 async def easypay_webhook(provider_id: uuid.UUID, request: Request, db: DB):
     raw = request.scope["query_string"]
     if len(raw) > 16_384:
-        raise CapabilityUnsupported("支付通知超过大小限制")
+        raise CapabilityUnsupported(msg('billing.paymentNotificationExceedsSizeLimit'))
     await run_in_threadpool(
         _receive_notification, db, provider_id, raw, request.headers, is_get=True
     )
@@ -594,8 +595,7 @@ def change_settings(data: SettingsIn, db: DB, user: Super):
         )
         if not compatible:
             raise CapabilityUnsupported(
-                "启用收款前请至少配置一个在售商品和可结算的支付渠道："
-                "币种相同，或已配置美元会员的人民币结算汇率"
+                msg('billing.pleaseConfigureAtLeastOneAvailableProductAndA')
             )
     updates = {**values, "updated_at": func.now()}
     if not rate_provided:
@@ -633,7 +633,7 @@ def create_pack(data: PackIn, db: DB, user: Super):
 def update_pack(pack_id: uuid.UUID, data: PackIn, db: DB, user: Super):
     row = db.get(BillingPack, pack_id)
     if row is None:
-        raise NotFound("积分包不存在")
+        raise NotFound(msg('billing.theCreditsDoNotExist'))
     for key, value in data.model_dump().items():
         setattr(row, key, value)
     _audit(db, user, "billing.pack_updated", row.id)
@@ -665,7 +665,7 @@ def create_plan(data: PlanIn, db: DB, user: Super):
 def update_plan(plan_id: uuid.UUID, data: PlanIn, db: DB, user: Super):
     row = db.get(MembershipPlan, plan_id)
     if row is None:
-        raise NotFound("会员套餐不存在")
+        raise NotFound(msg('billing.theMembershipPackageDoesNotExist'))
     for key, value in _plan_values(data, db, row).items():
         setattr(row, key, value)
     _audit(db, user, "billing.plan_updated", row.id)
@@ -715,22 +715,22 @@ def list_providers(db: DB, _: Super):
 @router.post("/admin/billing/providers")
 def create_provider(data: ProviderIn, db: DB, user: Super):
     if data.id is not None and db.get(BillingProvider, data.id) is not None:
-        raise Conflict("支付渠道编号已被使用")
+        raise Conflict(msg('billing.paymentChannelNumberHasBeenUsed'))
     credentials = {key: secret.get_secret_value().strip() for key, secret in data.config.items()}
     if any(len(value) > 20_000 for value in credentials.values()):
-        raise CapabilityUnsupported("支付渠道参数过长")
+        raise CapabilityUnsupported(msg('billing.paymentChannelParametersAreTooLong'))
     if data.kind in {"wechatpay", "alipay", "easypay"} and data.currency != "cny":
-        raise CapabilityUnsupported("该支付渠道仅支持人民币")
+        raise CapabilityUnsupported(msg('billing.thisPaymentChannelOnlySupportsRenminbiPayments'))
     if (
         data.kind == "stripe"
         and settings.app_env.lower() in {"prod", "production"}
         and not credentials.get("secret_key", "").startswith(("sk_live_", "rk_live_"))
     ):
-        raise CapabilityUnsupported("生产环境的 Stripe 渠道需要正式密钥")
+        raise CapabilityUnsupported(msg('billing.productionEnvironmentStripeChannelRequiresAFormalKey'))
     try:
         validate_provider_config(data.kind, credentials)
     except (ValueError, ProviderError) as exc:
-        raise CapabilityUnsupported("支付渠道参数缺失或格式有误") from exc
+        raise CapabilityUnsupported(msg('billing.paymentChannelParametersAreMissingOrIncorrectInFormat')) from exc
     row = BillingProvider(
         **data.model_dump(exclude={"config"}, exclude_none=True),
         config_enc=orders.encrypt_config(credentials),
@@ -743,7 +743,7 @@ def create_provider(data: ProviderIn, db: DB, user: Super):
             getattr(getattr(exc.orig, "diag", None), "constraint_name", "")
             == "billing_provider_pkey"
         ):
-            raise Conflict("支付渠道编号已被使用") from exc
+            raise Conflict(msg('billing.paymentChannelNumberHasBeenUsed')) from exc
         raise
     _audit(db, user, "billing.provider_created", row.id)
     return _provider_view(row)
@@ -753,7 +753,7 @@ def create_provider(data: ProviderIn, db: DB, user: Super):
 def update_provider(provider_id: uuid.UUID, data: ProviderEdit, db: DB, user: Super):
     row = db.get(BillingProvider, provider_id)
     if row is None:
-        raise NotFound("支付渠道不存在")
+        raise NotFound(msg('billing.paymentChannelDoesNotExist'))
     # Credentials stay attached to this instance for historical orders. A new
     # merchant account gets a separate instance and its own callback URL.
     row.name, row.active, row.allow_refunds = data.name, data.active, data.allow_refunds
@@ -881,22 +881,22 @@ def resolve_points(job_id: uuid.UUID, data: ResolveReservationIn, db: DB, user: 
     job = db.scalar(select(GenerationJob).where(GenerationJob.id == job_id).with_for_update())
     row = db.get(CreditReservation, job_id)
     if not job or not row:
-        raise NotFound("任务积分预留不存在")
+        raise NotFound(msg('billing.taskCreditsDoesNotExist'))
     if row.status != "reserved":
         return _reservation_view(row, job)
     if job.status not in {"failed", "canceled"}:
-        raise Conflict("任务仍在处理，不能人工结算")
+        raise Conflict(msg('billing.taskIsStillBeingProcessedAndCannotBeManually'))
     from app.modules.generation.billing import has_active_receiver
 
     if has_active_receiver(db, job_id):
-        raise Conflict("已有任务正在恢复或已完成，请刷新状态")
+        raise Conflict(msg('billing.currentlySomeTasksAreBeingRestoredOrHaveAlready'))
     if data.action == "release":
         if data.units is not None:
-            raise CapabilityUnsupported("退回预留时无需填写扣费积分")
+            raise CapabilityUnsupported(msg('billing.returningWithAReservationDoesNotRequireFillingIn'))
         credit_wallet.release_generation(db, job_id)
     else:
         if data.units is None or data.units > row.units:
-            raise CapabilityUnsupported("扣费积分必须在预留额度以内")
+            raise CapabilityUnsupported(msg('billing.theDeductedPointsMustBeWithinTheReservedQuota'))
         credit_wallet.settle_generation(db, job_id, data.units)
     action = "billing.generation_hold_resolved"
     audit.record(

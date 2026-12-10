@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
+from app.core.localization import msg, render_labels
 from app.models.skill import CreativeSkill, CreativeSkillVersion
 from app.modules.skill import schemas, service
 
@@ -22,7 +23,7 @@ UPLOAD = File(...)
 
 @router.get("/skills/templates")
 def templates(ctx: ProjectContext = READ):
-    return service.TEMPLATES
+    return render_labels(service.TEMPLATES)
 
 
 @router.get("/skills")
@@ -177,10 +178,10 @@ def copy_skill(data: schemas.CopyIn, ctx: ProjectContext = EDIT, db: Session = D
         )
     )
     if not allowed:
-        raise Forbidden("无权读取来源项目")
+        raise Forbidden(msg('skill.unableToReadSourceItem'))
     origin = service.get(db, data.source_project_id, data.source_skill_id)
     if origin.archived or origin.revision != data.revision:
-        raise Conflict("来源技能已变化，请重新读取")
+        raise Conflict(msg('skill.theSourceSkillHasChangedPleaseReadTheContent'))
     doc = {
         **origin.document,
         "source": "项目复用：" + origin.name,
@@ -212,10 +213,10 @@ def sync_preview(
 
     skill = service.get(db, ctx.project.id, skill_id)
     if skill.revision != data.revision:
-        raise Conflict("技能已变化，请重新读取")
+        raise Conflict(msg('skill.theSkillHasChangedPleaseReadTheContentAgain'))
     meta = skill.document.get("source_metadata", {})
     if meta.get("kind") != "github":
-        raise CapabilityUnsupported("仅GitHub来源可同步")
+        raise CapabilityUnsupported(msg('skill.synchronizeOnlyFromGithubSources'))
     doc = github_package(meta["url"], meta["ref"], meta.get("directory", ""))
     return {
         **schemas.SkillIn(**doc).model_dump(),
@@ -244,7 +245,7 @@ def archive(
 ):
     s = service.get(db, ctx.project.id, skill_id, True)
     if s.revision != data.revision:
-        raise Conflict("技能已变化，请刷新后操作")
+        raise Conflict(msg('skill.theSkillHasChangedPleaseRefreshThePageBefore'))
     s.archived = data.archived
     s.revision += 1
     service.record(db, ctx, s)
@@ -283,7 +284,7 @@ def restore(
         )
     )
     if not v:
-        raise NotFound("技能版本不存在")
+        raise NotFound(msg('skill.theSkillVersionDoesNotExist'))
     return service.save(db, ctx, skill_id, schemas.Save(**v.document, revision=data.revision))
 
 

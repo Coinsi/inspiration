@@ -1,3 +1,4 @@
+
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { FileText, Images, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -20,6 +21,7 @@ export function assetPath(projectId: string, assetId: string, returnTo: string, 
 }
 
 export function useAssetPermissions(projectId: string) {
+  useI18n();
   const role = useAuth().me?.memberships.find((m) => m.project_id === projectId)?.role;
   return {
     canEdit: role === "admin" || role === "director" || role === "artist",
@@ -44,9 +46,9 @@ export function useAssetTrash(projectId: string, onTrashed: () => void) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}/assets`;
-  const moveLabel = zh ? "移入回收站" : "Move to trash";
+  const moveLabel = uiText("assets:moveToTrash");
   const refreshDetails = (ids: string[], refetchType: "active" | "none") => {
     const affected = new Set(ids);
     void qc.invalidateQueries({
@@ -65,7 +67,7 @@ export function useAssetTrash(projectId: string, onTrashed: () => void) {
         .map((a) => a.name);
       if (!eligible.size) {
         toast.push(
-          zh ? "所选项已锁定或已移出列表。" : "These items are locked or no longer listed.",
+          uiText("assets:theseItemsAreLockedOrNoLongerListed"),
           "info",
         );
         invalidateAssetLists(qc, projectId);
@@ -75,41 +77,31 @@ export function useAssetTrash(projectId: string, onTrashed: () => void) {
       const count = eligible.size;
       const skipped = ids.length - count;
       const ok = await confirm({
-        title: zh ? `将 ${count} 项移入回收站？` : `Move ${count} items to trash?`,
+        title: uiText("assets:moveCountItemsToTrash", { count }),
         message: (
           <div className="space-y-2">
             <p className="break-words font-medium text-foreground">
-              {names.join(zh ? "、" : ", ")}
+              {names.join(uiText("assets:label"))}
               {count > names.length && "…"}
             </p>
             {impact.shot_count ? (
               <p>
-                {zh
-                  ? `涉及 ${impact.shot_count} 个引用镜头。`
-                  : `Used in ${impact.shot_count} shots. `}
+                {uiText("assets:usedInShotCountShots", { shot_count: impact.shot_count })}
                 {impact.floating_shots > 0 &&
-                  (zh
-                    ? `${impact.floating_shots} 个镜头使用最新设定，恢复素材或更换参考后才能再次生成。`
-                    : `${impact.floating_shots} shots use floating references. Restore the item or replace the reference before generating again. `)}
+                  (uiText("assets:floatingShotsShotsUseFloatingReferencesRestoreTheItemOr", { floating_shots: impact.floating_shots }))}
                 {impact.pinned_shots > 0 &&
-                  (zh
-                    ? `${impact.pinned_shots} 个镜头使用指定版本，仍可读取该版本。`
-                    : `Pinned versions remain available in ${impact.pinned_shots} shots.`)}
+                  (uiText("assets:pinnedVersionsRemainAvailableInPinnedShotsShots", { pinned_shots: impact.pinned_shots }))}
               </p>
             ) : (
-              <p>{zh ? "当前没有镜头引用所选项。" : "No shots currently reference these items."}</p>
+              <p>{uiText("assets:noShotsCurrentlyReferenceTheseItems")}</p>
             )}
             {skipped > 0 && (
               <p>
-                {zh
-                  ? `另有 ${skipped} 项已锁定或已移出列表，将跳过。`
-                  : `${skipped} locked or unavailable items will be skipped.`}
+                {uiText("assets:skippedLockedOrUnavailableItemsWillBeSkipped", { skipped })}
               </p>
             )}
             <p>
-              {zh
-                ? "可在「素材 → 回收站」恢复。"
-                : "You can restore these items from Materials → Trash."}
+              {uiText("assets:youCanRestoreTheseItemsFromMaterialsTrash")}
             </p>
           </div>
         ),
@@ -131,14 +123,12 @@ export function useAssetTrash(projectId: string, onTrashed: () => void) {
       }
       if (deleted)
         toast.push(
-          zh ? `已将 ${deleted} 项移入回收站` : `Moved ${deleted} items to trash`,
+          uiText("assets:movedDeletedItemsToTrash", { deleted }),
           "success",
         );
       if (skippedAtSave)
         toast.push(
-          zh
-            ? `${skippedAtSave} 项状态已变更，已跳过。`
-            : `Skipped ${skippedAtSave} items whose status changed.`,
+          uiText("assets:skippedSkippedatsaveItemsWhoseStatusChanged", { skippedAtSave }),
           "info",
         );
       return impact.eligible_ids;
@@ -173,27 +163,27 @@ export function AssetActions({
   onTrash: () => void;
   children?: ReactNode;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   return (
-    <ActionMenu label={zh ? `${asset.name}的更多操作` : `More actions for ${asset.name}`}>
+    <ActionMenu label={uiText("assets:moreActionsForName", { name: asset.name })}>
       {children ?? <>
       <ActionMenuItem asChild>
         <Link to={assetPath(projectId, asset.id, returnTo, "info")}>
           <FileText />
-          {canTrash && asset.status !== "locked" ? (zh ? "编辑资料" : "Edit details") : (zh ? "查看资料" : "View details")}
+          {canTrash && asset.status !== "locked" ? (uiText("assets:editDetails")) : (uiText("assets:viewDetails"))}
         </Link>
       </ActionMenuItem>
       <ActionMenuItem asChild>
         <Link to={assetPath(projectId, asset.id, returnTo, "ref")}>
           <Images />
-          {zh ? "查看参考图" : "View reference images"}
+          {uiText("assets:viewReferenceImages")}
         </Link>
       </ActionMenuItem>
       </>}
       <ActionMenuSeparator />
       <ActionMenuItem disabled={!canTrash || asset.status === "locked"} danger onSelect={onTrash}>
         <Trash2 />
-        {zh ? "移入回收站" : "Move to trash"}
+        {uiText("assets:moveToTrash")}
       </ActionMenuItem>
     </ActionMenu>
   );

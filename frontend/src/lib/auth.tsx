@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import {
   createContext,
   useCallback,
@@ -16,7 +18,7 @@ interface AuthState {
   loading: boolean;
   login: (email: string, password: string, signal?: AbortSignal) => Promise<void>;
   completeGoogleLogin: () => Promise<Pick<GoogleAuthResult, "next" | "linked">>;
-  loginWithDesktopGoogle: (next: string, language: "zh" | "en", signal: AbortSignal) => Promise<string>;
+  loginWithDesktopGoogle: (next: string, language: string, signal: AbortSignal) => Promise<string>;
   logout: () => Promise<void>;
   logoutError: string;
   refresh: () => Promise<void>;
@@ -25,6 +27,7 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const { t: uiText } = useI18n();
   const queryClient = useQueryClient();
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return googleCompletion.current;
   }, [acceptSession]);
 
-  const loginWithDesktopGoogle = useCallback(async (next: string, language: "zh" | "en", signal: AbortSignal) => {
+  const loginWithDesktopGoogle = useCallback(async (next: string, language: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const result = await startDesktopGoogleAuth(next, language, signal);
     signal.throwIfAborted();
@@ -126,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!getToken()) setMe(null);
       else
         setLogoutError(
-          "退出未完成，请检查网络后重试 / Sign out failed. Please retry.",
+          uiText("account:exitIsIncompletePleaseCheckTheNetworkAndTry"),
         );
     }
   }
@@ -145,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function useAuth() {
+  useI18n();
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;

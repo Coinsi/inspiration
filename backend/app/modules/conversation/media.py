@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.conversation import ConversationMessage
 from app.models.generation import Generation, GenerationJob
@@ -75,6 +76,8 @@ def publish(db, message, job):
     message.error = job.error[:1000] if job.error else None
     message.context = {
         **message.context,
+        "simulated": job.provider == "mock",
+        "system_media_reply": job.status in {"succeeded", "pending", "running", "submitted"},
         "outputs": [
             {
                 "id": str(g.id),
@@ -89,20 +92,20 @@ def publish(db, message, job):
     message.context["media_progress"] = project(
         job.request_type, job=job, completed_outputs=len(message.context["outputs"])
     )
-    kind = "图片" if job.request_type == "image" else "视频"
-    prefix = "模拟测试：" if job.provider == "mock" else ""
-    message.content = (
-        f"{prefix}已生成{kind}，可以预览、继续讨论或作为下一次创作的参考。"
-        if job.status == "succeeded"
-        else f"收到，我来按这些要求生成{kind}。"
-        if job.status in {"pending", "running", "submitted"}
-        else ""
-    )
+    from app.modules.conversation.reply_copy import assemble, media_reply
+
+    kind = "image" if job.request_type == "image" else "video"
+    parts = []
+    if job.status == "succeeded":
+        parts = media_reply(kind, "ready", job.provider == "mock")
+    elif job.status in {"pending", "running", "submitted"}:
+        parts = media_reply(kind, "queued")
+    message.content, message.context["system_copy"] = assemble(parts)
 
 
 def control(db, ctx, message, data):
     require(ctx.role, "generation.trigger")
     if data.action != "cancel":
-        raise CapabilityUnsupported("生成任务不能暂停；失败后可调整要求，再发送一次")
+        raise CapabilityUnsupported(msg('conversation.theTaskCannotBePausedIfItFailsYou'))
     job = jobs.cancel(db, ctx, message.execution_id)
     publish(db, message, job)

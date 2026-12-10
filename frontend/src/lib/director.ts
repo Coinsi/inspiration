@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 export type Vec = [number, number, number];
 export type StageObject = {
   id: string;
@@ -132,8 +133,8 @@ export function sceneTemplate(
   d: StageDocument,
   kind: "dialogue" | "interior",
 ): StageDocument {
-  const a = person("人物 A", -1.1),
-    b = person("人物 B", 1.1);
+  const a = person(uiText("production:characterA"), -1.1),
+    b = person(uiText("production:characterB"), 1.1);
   a.rotation = 35;
   b.rotation = -35;
   b.color = "#709eae";
@@ -149,13 +150,13 @@ export function sceneTemplate(
             a,
             b,
             {
-              ...person("背景墙"),
+              ...person(uiText("production:backgroundWall")),
               kind: "wall",
               position: [0, 0, -2],
               color: "#9caaa2",
             },
             {
-              ...person("桌子"),
+              ...person(uiText("production:table")),
               kind: "box",
               position: [0, 0.35, 0],
               scale: 0.9,

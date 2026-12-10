@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useRef, useState } from "react";
 import { Film, ImagePlus, RefreshCw, Replace, X } from "lucide-react";
 import { Modal } from "./ui/modal";
@@ -16,12 +18,12 @@ type Props = {
   disabled?: boolean;
 };
 const states = {
-  preparing: "准备中",
-  uploading: "上传中",
-  processing: "处理中",
-  ready: "已就绪",
-  paused: "已暂停",
-  failed: "上传失败",
+  get preparing() { return uiText("models:preparing"); },
+  get uploading() { return uiText("models:uploadingProviderreferencefield"); },
+  get processing() { return uiText("models:processing2"); },
+  get ready() { return uiText("models:ready"); },
+  get paused() { return uiText("models:paused"); },
+  get failed() { return uiText("models:uploadFailed"); },
 };
 
 export function ProviderReferenceField({
@@ -32,6 +34,7 @@ export function ProviderReferenceField({
   framePair = false,
   disabled = false,
 }: Props) {
+  const { t: uiText } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const retryId = useRef("");
   const replaceId = useRef("");
@@ -44,7 +47,7 @@ export function ProviderReferenceField({
     (projectId && preview?.attachment?.blob_hash
       ? blobUrl(projectId, preview.attachment.blob_hash, preview.kind === "video" ? "playback" : undefined)
       : "");
-  const label = videos ? "参考素材（可选）" : "参考图（可选）";
+  const label = videos ? uiText("models:referenceMaterialsOptional") : uiText("models:referenceFigureOptional");
   const disabledInput = disabled || !files || !projectId;
   function add(selected: File[]) {
     if (disabledInput || !files) return;
@@ -61,7 +64,7 @@ export function ProviderReferenceField({
     if (replacing && selected.length) {
       try {
         if (validateAttachmentFile(selected[0]) !== replacing.kind)
-          throw new Error("请选择相同类型的文件进行替换。");
+          throw new Error(uiText("models:chooseAFileOfTheSameTypeToReplace"));
       } catch (error) {
         files.setError((error as Error).message);
         return;
@@ -81,7 +84,7 @@ export function ProviderReferenceField({
         const kind = validateAttachmentFile(file);
         if (kind === "image" && remainingImages > 0) remainingImages--;
         else if (kind === "video" && remainingVideos > 0) remainingVideos--;
-        else throw new Error("文件类型或数量超出了当前模型的参考素材范围。");
+        else throw new Error(uiText("models:theFileTypeOrQuantityExceedsTheReferenceMaterialRange"));
         valid.push(file);
       } catch (error) {
         errors.push((error as Error).message);
@@ -133,7 +136,7 @@ export function ProviderReferenceField({
                 <button
                   type="button"
                   className="provider-reference-preview"
-                  aria-label={"预览 " + item.filename}
+                  aria-label={uiText("common:preview") + item.filename}
                   disabled={!src && !item.attachment?.blob_hash}
                   onClick={() => setPreviewId(item.client_id)}
                 >
@@ -155,8 +158,8 @@ export function ProviderReferenceField({
                   <small>
                     {framePair && items.length === 2
                       ? index === 0
-                        ? "首帧 · "
-                        : "尾帧 · "
+                        ? uiText("models:firstFramePromptevidence")
+                        : uiText("models:lastFramePromptevidence")
                       : ""}
                     {item.error || states[item.state]}
                     {item.state === "uploading" && " " + progress + "%"}
@@ -167,8 +170,8 @@ export function ProviderReferenceField({
                     <button
                       type="button"
                       disabled={disabled}
-                      aria-label={"替换 " + item.filename}
-                      title="替换"
+                      aria-label={uiText("models:replace") + item.filename}
+                      title={uiText("models:replace2")}
                       onClick={() => {
                         retryId.current = "";
                         replaceId.current = item.client_id;
@@ -182,7 +185,7 @@ export function ProviderReferenceField({
                     <button
                       type="button"
                       disabled={disabled}
-                      aria-label={"重试 " + item.filename}
+                      aria-label={uiText("common:retryProviderreferencefield") + item.filename}
                       onClick={() => {
                         if (files && !files.retry(item)) {
                           replaceId.current = "";
@@ -197,7 +200,7 @@ export function ProviderReferenceField({
                   <button
                     type="button"
                     disabled={disabled}
-                    aria-label={"移除 " + item.filename}
+                    aria-label={uiText("models:removeProviderreferencefield") + item.filename}
                     onClick={() => files?.remove(item)}
                   >
                     <X size={16} />
@@ -236,9 +239,9 @@ export function ProviderReferenceField({
             <ImagePlus size={20} strokeWidth={1.5} />
           </span>
           <span>
-            <strong>{videos ? "添加参考素材" : "添加参考图"}</strong>
+            <strong>{videos ? uiText("models:addAReference") : uiText("models:addReferenceImage")}</strong>
             <small>
-              {videos ? "点击选择或拖入文件" : "拖入图片，或点击选择"}
+              {videos ? uiText("models:clickToSelectOrDragTheFileIntoThe") : uiText("models:dragTheImageInOrClickToSelect")}
             </small>
           </span>
         </button>

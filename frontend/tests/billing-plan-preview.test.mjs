@@ -90,7 +90,7 @@ for (const status of [401, 403, 500]) {
 test("network errors, canceled requests and malformed responses never produce examples", async () => {
   const networkError = new TypeError("Offline");
   globalThis.fetch = async () => { throw networkError; };
-  await assert.rejects(loadPlanPreview(), (error) => error === networkError);
+  await assert.rejects(loadPlanPreview(), (error) => error.code === "NETWORK_ERROR" && error.cause === networkError);
   const controller = new AbortController();
   controller.abort();
   globalThis.fetch = async (_url, request) => {

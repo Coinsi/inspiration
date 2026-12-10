@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { SearchField } from "@/components/ui/search-field";
 import { useState, type ReactNode } from "react";
 import { Plus, Check } from "lucide-react";
@@ -13,7 +15,7 @@ export function ObjectPicker({
   error,
   onRetry,
   renderPreview,
-  title = "选择创作对象",
+  title: suppliedTitle,
   closeOnSelect = false,
 }: {
   items: { value: string; label: string; description: string; keywords?: string }[];
@@ -27,6 +29,8 @@ export function ObjectPicker({
   title?: string;
   closeOnSelect?: boolean;
 }) {
+  const { t: uiText } = useI18n();
+  const title = suppliedTitle ?? uiText("interface:chooseTheCreationObject");
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState("");
   const [limit, setLimit] = useState(40);
@@ -42,7 +46,7 @@ export function ObjectPicker({
       >
         <Plus size={14} />
         {title}
-        {selected.length ? ` · 已选 ${selected.length}` : ""}
+        {selected.length ? uiText("interface:selectedLength", { length: selected.length }) : ""}
       </Button>
       <Modal
         open={open}
@@ -53,8 +57,8 @@ export function ObjectPicker({
         <SearchField
           autoFocus
           data-autofocus
-          label="搜索创作对象"
-          placeholder="搜索名称、场景或章节"
+          label={uiText("interface:searchForCreativeSubjects")}
+          placeholder={uiText("interface:searchByNameSceneOrChapter")}
           value={query}
           onValueChange={(value) => {
             setQuery(value);
@@ -64,20 +68,16 @@ export function ObjectPicker({
         />
         <div className="max-h-[50vh] overflow-auto space-y-2">
           {loading ? (
-            <p>正在读取对象…</p>
+            <p>{uiText("interface:readingTheObject")}</p>
           ) : error ? (
-            <p role="alert">
-              对象读取失败。
-              <Button variant="ghost" onClick={onRetry}>
-                重试
-              </Button>
+            <p role="alert">{uiText("interface:objectReadingFailed")}<Button variant="ghost" onClick={onRetry}>{uiText("common:retry")}</Button>
             </p>
           ) : (
             matches.slice(0, limit).map((i) => (
               <button
                 key={i.value}
                 disabled={disabled || selected.includes(i.value)}
-                aria-label={`选择对象 ${i.description} ${i.label}`}
+                aria-label={uiText("interface:selectObjectDescriptionLabel", { description: i.description, label: i.label })}
                 onClick={() => {
                   onSelect(i.value);
                   if (closeOnSelect) setOpen(false);
@@ -106,21 +106,15 @@ export function ObjectPicker({
             ))
           )}
           {!loading && !error && !matches.length && (
-            <p className="text-center py-10 text-muted-foreground">
-              没有匹配的创作对象
-            </p>
+            <p className="text-center py-10 text-muted-foreground">{uiText("interface:noMatchingCreativeItemsFound")}</p>
           )}
           {matches.length > limit && (
-            <Button variant="ghost" onClick={() => setLimit(limit + 40)}>
-              加载更多（{limit}/{matches.length}）
-            </Button>
+            <Button variant="ghost" onClick={() => setLimit(limit + 40)}>{uiText("interface:loadMoreLimitLength", { limit, length: matches.length })}</Button>
           )}
         </div>
         <div className="flex justify-between items-center mt-4">
-          <span className="text-xs text-muted-foreground">
-            已选择 {selected.length} 项
-          </span>
-          <Button onClick={() => setOpen(false)}>完成选择</Button>
+          <span className="text-xs text-muted-foreground">{uiText("interface:lengthItemsSelected", { length: selected.length })}</span>
+          <Button onClick={() => setOpen(false)}>{uiText("interface:completeTheSelection")}</Button>
         </div>
       </Modal>
     </>

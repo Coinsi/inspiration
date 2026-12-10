@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.localization import display
 from app.modules.engineering.native import Span, Strict, Time
 
 
@@ -47,24 +48,24 @@ class TimeMap(Strict):
             start, stop = value(segment.local.start), value(segment.local.end)
             rate, source = value(segment.rate), value(segment.source_start)
             if segment.id in seen or start != end:
-                raise ValueError("时间映射必须按顺序连续覆盖，每段身份唯一")
+                raise ValueError(display('engineering.theTimeMappingMustCoverInSequenceWithEach'))
             seen.add(segment.id)
             if (not rate) != segment.hold:
-                raise ValueError("零速率必须明确停帧，非零速率不能标记停帧")
+                raise ValueError(display('engineering.zeroRateMustExplicitlyStopTheFrameRenderingNon'))
             if segment.join == "continuous" and (prior_source is None or source != prior_source):
-                raise ValueError("连续映射的源边界不一致")
+                raise ValueError(display('engineering.theContinuouslyMappedSourceBoundariesAreInconsistent'))
             source_end = source + (stop - start) * rate
             if min(source, source_end) < low or max(source, source_end) > high:
-                raise ValueError("时间映射超出声明的源域")
+                raise ValueError(display('engineering.theTimeMappingExceedsTheDeclaredSourceDomain'))
             if not rate and source == high:
-                raise ValueError("停帧不能位于源域右开边界")
+                raise ValueError(display('engineering.aFreezeFrameCannotFallOnTheExcludedEnd'))
             if not rate and self.audio_policy not in {"none", "mute"}:
-                raise ValueError("停帧声音必须明确静音")
+                raise ValueError(display('engineering.theStopFrameSoundMustBeCompletelyMuted'))
             if rate < 0 and self.audio_policy not in {"none", "mute", "reverse"}:
-                raise ValueError("负速率声音必须明确倒放或静音")
+                raise ValueError(display('engineering.theNegativeRateSoundMustBePlayedBackwardsOr'))
             end, prior_source = stop, source_end
         if end != value(self.duration) or end <= 0:
-            raise ValueError("时间映射未完整覆盖使用时长")
+            raise ValueError(display('engineering.theTimeMappingDoesNotFullyCoverTheTotal'))
         return self
 
 

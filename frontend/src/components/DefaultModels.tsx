@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { modelConfigRoot, modelConfigQueryKey } from "@/lib/model-config-scope";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,20 +57,20 @@ type Choice = {
 const groups = [
   {
     type: "image",
-    name: "默认图片模型",
-    description: "图片生成、参考图创作与视觉探索",
+    get name() { return uiText("models:defaultImageModel"); },
+    get description() { return uiText("models:generateImagesCreateFromReferencesAndExploreVisualIdeas"); },
     icon: Image,
   },
   {
     type: "video",
-    name: "默认视频模型",
-    description: "文生视频、图生视频与镜头创作",
+    get name() { return uiText("models:defaultVideoModel"); },
+    get description() { return uiText("models:videoGenerationImageToVideoAndShotCreation"); },
     icon: Film,
   },
   {
     type: "text",
-    name: "默认文字模型",
-    description: "剧本、提示词与 AI 辅助创作",
+    get name() { return uiText("models:defaultTextModel"); },
+    get description() { return uiText("models:scriptPromptsAndAiAssistedCreation"); },
     icon: MessageSquare,
   },
 ];
@@ -82,6 +84,7 @@ export function DefaultModels({
   connect: () => void;
   services: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const [notice, setNotice] = useState("");
   const models = useQuery({
@@ -96,7 +99,7 @@ export function DefaultModels({
     enabled: projectId !== "platform",
   });
   const channels = useQuery({
-    queryKey: ["model-channels", projectId],
+    queryKey: ["model-channels", projectId, currentLanguage()],
     queryFn: () =>
       api.get<{ channels: Channel[] }>(
         `${modelConfigRoot(projectId)}/model-channels`,
@@ -118,7 +121,7 @@ export function DefaultModels({
         ),
       );
       setNotice(
-        `已将 ${item.name} 设为默认${groups.find((g) => g.type === item.modality)?.name.slice(2) || "模型"}`,
+        uiText("models:weHaveSetNameAsTheDefaultValue", { name: item.name, value: groups.find((g) => g.type === item.modality)?.name.slice(2) || uiText("common:models") }),
       );
     },
   });
@@ -137,7 +140,7 @@ export function DefaultModels({
         ),
       );
       setNotice(
-        "已取消默认选择，模型仍可使用。后续调用遵循平台或可用模型的回退规则。",
+        uiText("models:theDefaultSelectionHasBeenCanceledButTheModel"),
       );
     },
   });
@@ -158,8 +161,8 @@ export function DefaultModels({
       ready: m.enabled && m.available_routes > 0,
       source: "model" as const,
       unavailableReason: !m.enabled
-        ? "模型已停用"
-        : m.routes.find((r) => r.reason)?.reason || "暂无可用线路",
+        ? uiText("models:theModelHasBeenDeactivated")
+        : m.routes.find((r) => r.reason)?.reason || uiText("models:noAvailableRoutes"),
       service: [...new Set(m.routes.map((r) => r.channel_name))].join(" / "),
     })),
     ...(channels.data?.channels || []).flatMap((c) =>
@@ -178,10 +181,10 @@ export function DefaultModels({
             (m.protocol === "mock" || !!(c.endpoint && c.has_token)),
           source: "profile" as const,
           unavailableReason: !c.enabled
-            ? "服务已停用"
+            ? uiText("models:theServiceIsNoLongerAvailable")
             : !m.enabled
-              ? "模型已停用"
-              : "服务尚未配置地址或密钥",
+              ? uiText("models:theModelHasBeenDeactivated")
+              : uiText("models:theServiceHasNotBeenConfiguredWithAnAddress"),
           service: c.name,
         })),
     ),
@@ -191,12 +194,10 @@ export function DefaultModels({
     <section className="default-models">
       <header className="model-settings-heading">
         <div>
-          <h2>模型选择</h2>
-          <p>为不同创作选择默认模型，也可以在创作时临时切换。</p>
+          <h2>{uiText("models:modelSelection")}</h2>
+          <p>{uiText("models:forDifferentCreationsYouCanChooseTheDefaultModel")}</p>
         </div>
-        <Button variant="outline" onClick={services}>
-          管理服务
-          <ArrowRight size={14} />
+        <Button variant="outline" onClick={services}>{uiText("models:managementServices")}<ArrowRight size={14} />
         </Button>
       </header>
       {(notice || choose.error || clearDefault.error) && (
@@ -216,12 +217,10 @@ export function DefaultModels({
               void models.refetch();
               void channels.refetch();
             }}
-          >
-            重新读取
-          </Button>
+          >{uiText("models:refresh")}</Button>
         </div>
       ) : models.isPending || channels.isPending ? (
-        <p role="status">正在读取模型…</p>
+        <p role="status">{uiText("models:readingTheModel")}</p>
       ) : (
         groups.map((group) => {
           const items = choices.filter((m) => m.modality === group.type);
@@ -250,15 +249,13 @@ export function DefaultModels({
                   <h3>{group.name}</h3>
                   <p>{group.description}</p>
                 </div>
-                <small>{items.filter((m) => m.ready).length} 个已配置</small>
+                <small>{uiText("models:configuredLength", { length: items.filter((m) => m.ready).length })}</small>
                 {items.some((m) => m.selected) && (
                   <Button
                     variant="ghost"
                     disabled={clearDefault.isPending || choose.isPending}
                     onClick={() => clearDefault.mutate(group.type)}
-                  >
-                    取消默认
-                  </Button>
+                  >{uiText("models:cancelDefault")}</Button>
                 )}
               </header>
               {items.length ? (
@@ -328,7 +325,7 @@ export function DefaultModels({
                       </span>
                       <span className="default-model-copy">
                         <strong>{item.name}</strong>
-                        <small>{item.service || "项目模型"}</small>
+                        <small>{item.service || uiText("models:projectModel")}</small>
                         {!item.ready && <em>{item.unavailableReason}</em>}
                       </span>
                       <span className="default-model-check">
@@ -346,11 +343,11 @@ export function DefaultModels({
                 <div className="default-model-empty">
                   <p>
                     {platformDefault
-                      ? `使用平台模型：${platformDefault.display_name || platformDefault.provider_name}`
-                      : `还没有连接${group.name.slice(2, 4)}模型`}
+                      ? uiText("models:platformModelUsedValue", { value: platformDefault.display_name || platformDefault.provider_name })
+                      : uiText("models:noValueModelConnectedYet", { value: group.name.slice(2, 4) })}
                   </p>
                   <button onClick={connect}>
-                    {platformDefault ? "配置项目专用模型" : "添加模型服务"}
+                    {platformDefault ? uiText("models:configurationProjectSpecificModel") : uiText("models:addModelService")}
                     <ArrowRight size={13} />
                   </button>
                 </div>
@@ -361,8 +358,8 @@ export function DefaultModels({
       )}
       <p className="model-settings-footnote">
         {projectId === "platform"
-          ? "全局模型供所有用户使用。项目已有默认配置时优先使用项目配置；已有任务保留原模型。平台承担这些渠道的调用费用。"
-          : "默认选择对当前项目生效，已有任务和画布节点保留原来的模型。模型是否能生成，仍取决于服务权限和余额。"}
+          ? uiText("models:theGlobalModelIsAvailableForAllUsersWhen")
+          : uiText("models:theDefaultSelectionTakesEffectForTheCurrentProject")}
       </p>
     </section>
   );

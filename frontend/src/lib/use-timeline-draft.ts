@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
@@ -37,6 +39,7 @@ export function useTimelineDraft(
   timeline: string,
   initial: TimelineDocument,
 ) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const { me } = useAuth();
   const key = `timeline.draft.${me?.user.id}.${project}.${timeline}`;
@@ -142,7 +145,7 @@ export function useTimelineDraft(
       return persist();
     }
     const current = latest.current;
-    if (current.conflict) throw new Error("时间线已有更新，请先处理版本冲突。");
+    if (current.conflict) throw new Error(uiText("editing:theTimelineHasBeenUpdatedPleaseHandleVersionConflictsFirst"));
     if (current.saved) return current.server.revision;
     const submitted = current.content;
     if (mounted.current) {
@@ -189,7 +192,7 @@ export function useTimelineDraft(
       return doc.revision;
     } catch (cause) {
       if (mounted.current)
-        setError(cause instanceof Error ? cause.message : "保存失败，请重试");
+        setError(cause instanceof Error ? cause.message : uiText("editing:saveFailedPleaseTryAgain"));
       void qc.invalidateQueries({ queryKey });
       throw cause;
     } finally {

@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 import EpubWorker from "./epub-reader.worker?worker&inline";
 
 export type BookPage = {
@@ -70,9 +71,9 @@ async function epub(file: File, signal: AbortSignal): Promise<LocalBook> {
     for (const promise of pending.values()) promise.reject(error);
     pending.clear();
   }
-  const abort = () => stop(new DOMException("已关闭", "AbortError"));
+  const abort = () => stop(new DOMException(uiText("writing:closed"), "AbortError"));
   signal.addEventListener("abort", abort, { once: true });
-  worker.onerror = () => stop(Error("无法打开书稿"));
+  worker.onerror = () => stop(Error(uiText("writing:unableToOpenTheManuscript")));
   worker.onmessage = ({ data }) => {
     const promise = pending.get(data.id);
     if (promise) {
@@ -107,7 +108,7 @@ async function epub(file: File, signal: AbortSignal): Promise<LocalBook> {
       if (index === info.first) info.xml = "";
       const doc = new DOMParser().parseFromString(data, "application/xml");
       if (doc.getElementsByTagName("parsererror").length)
-        throw Error("书页格式异常");
+        throw Error(uiText("writing:bookPageFormatIsAbnormal"));
       const body = doc.getElementsByTagNameNS("*", "body")[0];
       const pages = body ? paragraphs(body, index) : [];
       last = index;
@@ -127,7 +128,7 @@ async function epub(file: File, signal: AbortSignal): Promise<LocalBook> {
           };
       }
     }
-    throw Error("书中没有可读取的正文");
+    throw Error(uiText("writing:theBookContainsNoReadableText"));
   } catch (error) {
     abort();
     throw error;
@@ -285,7 +286,7 @@ async function plain(file: File, signal: AbortSignal): Promise<LocalBook> {
         return book;
       }
     }
-    if (scannedTo === file.size) throw Error("书中没有可读取的正文");
+    if (scannedTo === file.size) throw Error(uiText("writing:theBookContainsNoReadableText"));
     signal.throwIfAborted();
     book.first = Math.max(0, book.length - 1);
     scan(

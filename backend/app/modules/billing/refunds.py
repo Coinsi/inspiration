@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
+from app.core.localization import msg
 from app.models.billing import BillingOrder, BillingProvider, BillingRefund
 from app.modules.billing import memberships, orders, wallet
 from app.modules.billing.providers import RefundEvidence
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 def _pair(db: Session, refund_id: uuid.UUID) -> tuple[BillingOrder, BillingRefund]:
     order_id = db.scalar(select(BillingRefund.order_id).where(BillingRefund.id == refund_id))
     if order_id is None:
-        raise NotFound("退款记录不存在")
+        raise NotFound(msg('billing.refundRecordDoesNotExist'))
     order = orders.find_order(db, order_id, lock=True)
     refund = db.scalars(
         select(BillingRefund)
@@ -62,7 +63,7 @@ def make_request(
         )
         if existing:
             if (existing.amount_minor, existing.reason) != (amount_minor, reason):
-                raise Conflict("重复请求与原退款内容不一致")
+                raise Conflict(msg('billing.duplicateRequestDoesNotMatchTheOriginalRefundContent'))
             return existing
     active = db.scalar(
         select(BillingRefund)
@@ -75,21 +76,21 @@ def make_request(
     if active is not None:
         if not admin:
             return active
-        raise Conflict("这笔订单已有待处理的退款")
+        raise Conflict(msg('billing.thisOrderHasPendingRefunds'))
     provider = db.get(BillingProvider, order.provider_id)
     remaining = order.amount_minor - order.refunded_minor
     if order.status != "completed" or not order.payment_id or remaining <= 0:
-        raise CapabilityUnsupported("这笔订单当前无法退款")
+        raise CapabilityUnsupported(msg('billing.thisOrderCannotBeRefundedAtThisTime'))
     if not provider.allow_refunds:
-        raise CapabilityUnsupported("该渠道已关闭退款")
+        raise CapabilityUnsupported(msg('billing.thisChannelDoesNotAcceptRefunds'))
     requested_amount = remaining if amount_minor is None else amount_minor
     if requested_amount <= 0 or requested_amount > remaining:
-        raise CapabilityUnsupported("退款金额超出订单可退金额")
+        raise CapabilityUnsupported(msg('billing.theRefundAmountExceedsTheRefundableAmountOfThe'))
     if order.plan_id is not None:
         if requested_amount != order.amount_minor:
-            raise CapabilityUnsupported("会员订单仅支持原价全额退款")
+            raise CapabilityUnsupported(msg('billing.memberOrdersSupportFullRefundOfTheOriginalPrice'))
         if not memberships.can_refund(db, order):
-            raise Conflict("会员额度已使用或有任务占用，当前无法退款")
+            raise Conflict(msg('billing.membershipQuotaHasBeenUsedOrThereAreTasks'))
     # Calculate from the cumulative refund to avoid losing or creating
     # credits across multiple partial refunds.
     credits_after = order.credits * (order.refunded_minor + requested_amount) // order.amount_minor
@@ -113,7 +114,7 @@ def reject(db: Session, refund_id: uuid.UUID, actor: uuid.UUID) -> BillingRefund
     if refund.status == "rejected":
         return refund
     if refund.status != "requested":
-        raise Conflict("当前退款不能拒绝")
+        raise Conflict(msg('billing.theCurrentRefundCannotBeDenied'))
     refund.status = "rejected"
     _audit(db, "billing.refund_rejected", order, refund, actor)
     db.flush()
@@ -126,7 +127,7 @@ def approve(db: Session, refund_id: uuid.UUID, actor: uuid.UUID) -> BillingRefun
         return refund
     provider = db.get(BillingProvider, order.provider_id)
     if not provider.allow_refunds or not order.payment_id:
-        raise CapabilityUnsupported("该支付渠道当前不可退款")
+        raise CapabilityUnsupported(msg('billing.thisPaymentChannelIsNotRefundableAtTheMoment'))
     orders.provider_for(provider)
     if order.plan_id is not None:
         wallet.lock_account(db, order.user_id)
@@ -197,7 +198,7 @@ def apply_result(
             )
         )
     ):
-        raise Conflict("支付平台退款金额、币种或编号与原记录不一致")
+        raise Conflict(msg('billing.theRefundAmountCurrencyOrNumberOnThePaymentPlatform'))
     if result.provider_refund_id:
         refund.provider_refund_id = result.provider_refund_id
     if result.state == "pending":
@@ -209,9 +210,9 @@ def apply_result(
             or result.currency is None
             or not (refund.provider_refund_id or confirmed_legacy_response)
         ):
-            raise Conflict("支付平台退款凭证不完整")
+            raise Conflict(msg('billing.paymentPlatformRefundVoucherIsIncomplete'))
     elif result.state != "failed":
-        raise ProviderError("支付平台返回了未知退款状态")
+        raise ProviderError(msg('billing.thePaymentPlatformReturnedARefundStatusThatIsUnknown'))
     _finalize(db, order, refund, result.state)
     _audit(db, f"billing.refund_{result.state}", order, refund)
     return refund
@@ -227,11 +228,11 @@ def resolve_easypay_refund(
     order, refund = _pair(db, refund_id)
     provider = db.get(BillingProvider, order.provider_id)
     if provider.kind != "easypay":
-        raise CapabilityUnsupported("请通过原支付渠道查询退款状态")
+        raise CapabilityUnsupported(msg('billing.pleaseCheckTheRefundStatusThroughTheOriginalPaymentChannel'))
     if refund.status == outcome:
         return refund
     if refund.status != "pending":
-        raise Conflict("仅待核对的易支付退款可以确认结果")
+        raise Conflict(msg('billing.theEasypayRefundThatIsAwaitingVerificationCanConfirm'))
     _finalize(db, order, refund, outcome)
     audit.record(
         db,

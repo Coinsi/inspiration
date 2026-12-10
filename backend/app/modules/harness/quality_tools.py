@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.errors import Conflict, Forbidden
+from app.core.localization import display, msg
 from app.models.engineering import EngineeringChange
 from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
@@ -47,7 +48,7 @@ class QualityRequirements(Strict):
     @model_validator(mode="after")
     def unique(self):
         if len({item.id for item in self.criteria}) != len(self.criteria):
-            raise ValueError("质量要求标识不能重复")
+            raise ValueError(display('harness.qualityRequirementIdentifierMustBeUnique'))
         return self
 
 
@@ -77,25 +78,25 @@ class QualityReport(Strict):
     @model_validator(mode="after")
     def fixed(self):
         if any(ref.kind == "document" or not ref.expected_blob_hash for ref in self.artifacts):
-            raise ValueError("质量检查必须引用固定媒体及文件摘要")
+            raise ValueError(display('harness.qualityCheckMustReferenceFixedMediaAndFileSummaries'))
         if len({item.criterion_id for item in self.findings}) != len(self.findings):
-            raise ValueError("同一质量要求只能提交一项结论")
+            raise ValueError(display('harness.forTheSameQualityRequirementOnlyOneConclusionCan'))
         if bool(self.candidate_id) != bool(self.candidate_fingerprint):
-            raise ValueError("人工审阅关联必须同时固定候选及指纹")
+            raise ValueError(display('harness.theManualReviewAssociatedMustFixBothTheCandidate'))
         for item in self.findings:
             if len(set(item.artifact_indices)) != len(item.artifact_indices) or any(
                 type(index) is not int or not 0 <= index < len(self.artifacts)
                 for index in item.artifact_indices
             ):
-                raise ValueError("质量检查的素材位置无效")
+                raise ValueError(display('harness.theMaterialLocationForQualityCheckIsInvalid'))
         if len(json.dumps(self.model_dump(mode="json"), ensure_ascii=False)) > 12000:
-            raise ValueError("单次质量报告过大，请精简判断说明和重复证据")
+            raise ValueError(display('harness.theSingleQualityReportIsTooExtensivePleaseSimplify'))
         identities = [
             (ref.kind, ref.id, ref.instance_id, ref.start_ms, ref.end_ms, str(ref.region))
             for ref in self.artifacts
         ]
         if len(set(identities)) != len(identities):
-            raise ValueError("质量报告不能重复引用相同产物位置")
+            raise ValueError(display('harness.theQualityReportCannotRepeatedlyReferenceTheSameProduct'))
         return self
 
 
@@ -132,15 +133,15 @@ def _receipt(db, run, consumer, ident, tool, allowed_ids=None):
         or receipt.get("tool") != tool
         or not isinstance(receipt.get("data"), dict)
     ):
-        raise Conflict("质量检查引用的真实收据不存在、已失效或不属于当前制作任务")
+        raise Conflict(msg('harness.theRealReceiptReferencedInTheQualityCheckDoes'))
     cutoff = task.state.get("evidence_invalid_before")
     if cutoff:
         try:
             stale = attempt.created_at < datetime.fromisoformat(cutoff)
         except (ValueError, TypeError):
-            raise Conflict("任务证据边界无效，需要重新检查") from None
+            raise Conflict(msg('harness.theTaskEvidenceBoundaryIsInvalidItNeedsTo')) from None
         if stale:
-            raise Conflict("这份观察或质量报告早于本次调整，不能作为新方向的验收依据")
+            raise Conflict(msg('harness.thisObservationOrQualityReportWasPreparedPriorTo'))
     return receipt["data"]
 
 
@@ -215,7 +216,7 @@ def _human_review(db, run, report):
         or str(change.work_id) != str(run.work_id)
         or change.fingerprint != report.candidate_fingerprint
     ):
-        raise Conflict("人工审阅关联的工程候选不匹配")
+        raise Conflict(msg('harness.theEngineeringCandidatesReviewedManuallyDoNotMatch'))
     for ref in report.artifacts:
         generation = db.get(Generation, ref.id) if ref.kind == "generation" else None
         job = db.get(GenerationJob, generation.job_id) if generation else None
@@ -226,7 +227,7 @@ def _human_review(db, run, report):
             or generation.output_blob_hash != ref.expected_blob_hash
             or job.input_snapshot.get("engineering_change_id") != str(change.id)
         ):
-            raise Conflict("检查产物不是所选工程候选的固定预览，不能借用其他采用决定")
+            raise Conflict(msg('harness.theFixedPreviewDoesNotCheckTheProductAs'))
     return {
         "status": "accepted"
         if change.status == "accepted"
@@ -247,7 +248,7 @@ def _evaluate(db, ctx, run, task, report, report_id):
     criteria = {item.id: item for item in requirements.criteria}
     findings = {item.criterion_id: item for item in report.findings}
     if set(findings) - set(criteria):
-        raise Conflict("质量报告不能添加或替换计划中未固定的验收要求")
+        raise Conflict(msg('harness.theQualityReportCannotAddOrReplaceAcceptanceRequirementsThat'))
     artifacts = [describe_media(db, ctx, ref) for ref in report.artifacts]
     active, _ = effective_facts(run.context.get("facts", []))
     decisions = {fact.id: fact for fact in active if fact.kind == "user_decision"}
@@ -259,14 +260,14 @@ def _evaluate(db, ctx, run, task, report, report_id):
             or exception.criterion_id not in criteria
             or exception.artifact_index >= len(artifacts)
         ):
-            raise Conflict("局部例外必须来自仍有效的用户决定")
+            raise Conflict(msg('harness.localExceptionsMustComeFromStillValidUserDecisions'))
         evidence = fact.evidence.get("quality_exception", {})
         expected_ref = artifacts[exception.artifact_index]["reference"]
         if (
             evidence.get("criterion_id") != exception.criterion_id
             or evidence.get("reference") != expected_ref
         ):
-            raise Conflict("局部例外未明确绑定该质量要求和固定素材，不能自动扩大")
+            raise Conflict(msg('harness.forCertainExceptionsThisQualityRequirementAndFixedMaterials'))
         exceptions[(exception.criterion_id, exception.artifact_index)] = fact.id
     from app.modules.harness.evidence import evidence_tasks
 
@@ -279,7 +280,7 @@ def _evaluate(db, ctx, run, task, report, report_id):
             value = _receipt(db, run, task, ident, "media.inspect", allowed_ids)
             # A valid ID is not visual evidence. Reauthorize fixed bytes and keep actual coverage.
             if not isinstance(value.get("reference"), dict):
-                raise Conflict("观察收据不包含固定的媒体引用")
+                raise Conflict(msg('harness.theObservationReceiptDoesNotContainFixedMediaReferences'))
             fixed = ContextReference.model_validate(value["reference"])
             describe_media(db, ctx, fixed)
             observations[ident] = value
@@ -408,7 +409,7 @@ def check(db, ctx, context, args):
         task = db.get(ProductionTask, uuid.UUID(grant["task_id"]), populate_existing=True)
         report_id = uuid.UUID(grant["request_key"])
     except (ValueError, KeyError, TypeError):
-        raise Forbidden("质量检查需要系统注入的当前任务身份") from None
+        raise Forbidden(msg('harness.qualityInspectionRequiresTheCurrentSystemRoleToBe')) from None
     if (
         not run
         or not task
@@ -417,7 +418,7 @@ def check(db, ctx, context, args):
         or task.run_id != run.id
         or task.status in {"superseded", "canceled", "failed"}
     ):
-        raise Forbidden("质量检查不属于当前可执行任务")
+        raise Forbidden(msg('harness.qualityInspectionIsNotPartOfTheCurrentActionable'))
     value = _evaluate(db, ctx, run, task, args.report, report_id)
     # Preserve the complete bounded recipe for later verification. Summaries do
     # not repeat full source references, technical receipts or model rationale.
@@ -446,7 +447,7 @@ def check(db, ctx, context, args):
             item["issues"] = [issue[:120] for issue in item["issues"]]
         value["details_compacted"] = True
     if len(json.dumps(value, ensure_ascii=False)) > 23000:
-        raise Conflict("质量报告超出可持久化大小，请精简说明和重复证据")
+        raise Conflict(msg('harness.qualityReportExceedsThePersistableSizePleaseSimplifyThe'))
     return value
 
 
@@ -459,10 +460,10 @@ def verify_quality(db, ctx, run, task, report_id, verified_outputs):
     if not requirements.criteria and not requirements.require_human_review:
         return None
     if not report_id:
-        raise Conflict("尚未提交带真实观察证据的质量检查报告")
+        raise Conflict(msg('harness.aQualityInspectionReportWithRealObservationEvidenceHas'))
     stored = _receipt(db, run, task, report_id, "quality.check")
     if stored.get("requirements_hash") != _digest(requirements.model_dump(mode="json")):
-        raise Conflict("质量要求已经变化，需要重新检查")
+        raise Conflict(msg('harness.theQualityRequirementsHaveChangedSoWeNeedTo'))
     report = QualityReport.model_validate(stored["report"])
     outputs = [value.get("reference", value) for value in verified_outputs]
     actual = {
@@ -473,11 +474,11 @@ def verify_quality(db, ctx, run, task, report_id, verified_outputs):
     if not actual or actual != {
         _media_identity(ref.model_dump(mode="json")) for ref in report.artifacts
     }:
-        raise Conflict("质量报告与本次实际交付产物不一致")
+        raise Conflict(msg('harness.theQualityReportDoesNotMatchTheActualDeliveredProduct'))
     result = _evaluate(db, ctx, run, task, report, report_id)
     if not result["ready"]:
         raise Conflict(
-            "交付验收尚未通过：仍有未检查、不满足的要求或未完成的人工审阅", {"quality": result}
+            msg('harness.deliveryAcceptanceHasNotPassedThereAreStillUnchecked'), {"quality": result}
         )
     return result
 

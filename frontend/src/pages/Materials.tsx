@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale, currentLanguage } from "@/lib/localization";
 import { materialCatalog, type Material } from "@/lib/material-catalog";
 import {
   MaterialProfile,
@@ -56,22 +58,24 @@ const Impact = lazy(() =>
   import("./MediaLibrary").then((m) => ({ default: m.ImpactDialog })),
 );
 const sourceNames = {
-  upload: "上传与复用",
-  generated: "AI 生成",
-  asset: "角色与场景",
-  attachment: "对话附件",
+  get upload() { return uiText("library:upload"); },
+  get generated() { return uiText("library:aiGenerated"); },
+  get asset() { return uiText("detail.back"); },
+  get attachment() { return uiText("library:chatAttachment"); },
 };
 const kindNames = {
-  image: "图片",
-  video: "视频",
-  audio: "音频",
-  entity: "角色与场景",
+  get image() { return uiText("common:image"); },
+  get video() { return uiText("gen.video"); },
+  get audio() { return uiText("common:audio"); },
+  get entity() { return uiText("detail.back"); },
 };
 export default function Materials() {
+  useI18n();
   const { projectId } = useParams();
   return <Collection key={projectId} projectId={projectId!} />;
 }
 function Collection({ projectId }: { projectId: string }) {
+  const { t: uiText } = useI18n();
   const [params, setParams] = useSearchParams();
   const root = `/projects/${projectId}`,
     base = `${root}/library`,
@@ -214,7 +218,7 @@ function Collection({ projectId }: { projectId: string }) {
     onSuccess: (_, { item, action }) => {
       refresh();
       if (item.source === "asset") void qc.invalidateQueries({ queryKey: ["asset", item.id] });
-      toast.push(action === "restore" ? `已恢复「${item.name}」` : `已将「${item.name}」移入回收站`, "success");
+      toast.push(action === "restore" ? uiText("library:restoredName", { name: item.name }) : uiText("library:theNameHasBeenMovedToTheRecycleBin", { name: item.name }), "success");
     },
   });
   const closeDetail = () => {
@@ -239,10 +243,10 @@ function Collection({ projectId }: { projectId: string }) {
     }
     if (
       await confirm({
-        title: `移入回收站：${item.name.slice(0, 36)}`,
+        title: uiText("library:moveToTrashValue", { value: item.name.slice(0, 36) }),
         message:
-          "从素材列表移除，原文件与已使用的创作结果保留。可以在回收站恢复。",
-        confirmText: "移入回收站",
+          uiText("library:theOriginalFileAndTheCreatedWorksAreRetained"),
+        confirmText: uiText("library:moveToTrash"),
         danger: true,
       })
     )
@@ -252,23 +256,21 @@ function Collection({ projectId }: { projectId: string }) {
     <div className="studio-page material-workspace unified-materials">
       <header className="materials-heading">
         <div>
-          <h1>{deleted ? "素材回收站" : "素材库"}</h1>
-          {deleted && <p>上传素材、生成结果和角色设定，在这里统一找回。</p>}
+          <h1>{deleted ? uiText("nav.trash") : uiText("nav.materials")}</h1>
+          {deleted && <p>{uiText("library:uploadingMaterialsGeneratingResultsAndSettingUpCharacterSettings")}</p>}
         </div>
         <div className="materials-heading-actions">
           <Link to={returnTo}>
             {fromConversation
-              ? "返回对话"
+              ? uiText("library:backToConversations")
               : returnTo.split("?")[0].endsWith("/tasks")
-                ? "返回任务"
-                : "返回创作"}{" "}
+                ? uiText("library:returnTask")
+                : uiText("library:returnToCreation")}{" "}
             ↗
           </Link>
           {!deleted && canEdit && (
             <Button onClick={() => setUpload({})}>
-              <Plus size={16} />
-              导入素材
-            </Button>
+              <Plus size={16} />{uiText("nav.assetImport")}</Button>
           )}
         </div>
       </header>
@@ -277,8 +279,8 @@ function Collection({ projectId }: { projectId: string }) {
         <MaterialTabs projectId={projectId} />
         {!deleted && (
           <MaterialViewTools view={tab} onChange={changeView}>
-            {canEdit && <ActionMenuItem onSelect={() => setReuse(true)}>从其他项目复用</ActionMenuItem>}
-            <ActionMenuItem asChild><Link to={`${root}/library`}>管理文件与版本</Link></ActionMenuItem>
+            {canEdit && <ActionMenuItem onSelect={() => setReuse(true)}>{uiText("library:reuseFromAnotherProject")}</ActionMenuItem>}
+            <ActionMenuItem asChild><Link to={`${root}/library`}>{uiText("library:manageFilesAndVersions")}</Link></ActionMenuItem>
           </MaterialViewTools>
         )}
       </div>
@@ -294,14 +296,14 @@ function Collection({ projectId }: { projectId: string }) {
         <LibraryProcessing projectId={projectId} />
       ) : (
         <>
-          <div className="materials-toolbar" role="region" aria-label="素材筛选" ref={filters} tabIndex={-1}>
-            <div role="group" aria-label="素材类型" className="materials-kinds">
+          <div className="materials-toolbar" role="region" aria-label={uiText("library:materialFiltering")} ref={filters} tabIndex={-1}>
+            <div role="group" aria-label={uiText("library:mediaType")} className="materials-kinds">
               {[
-                ["", "全部"],
-                ["video", "视频"],
-                ["image", "图片"],
-                ["audio", "音频"],
-                ...(deleted ? [["entity", "角色与场景"]] : []),
+                ["", uiText("bible.all")],
+                ["video", uiText("gen.video")],
+                ["image", uiText("common:image")],
+                ["audio", uiText("common:audio")],
+                ...(deleted ? [["entity", uiText("detail.back")]] : []),
               ].map(([value, label]) => (
                 <button
                   key={value}
@@ -313,29 +315,29 @@ function Collection({ projectId }: { projectId: string }) {
               ))}
             </div>
             <SearchField
-              label="搜索全部素材"
-              placeholder="搜名称、标签或提示词"
+              label={uiText("library:searchAllMaterials")}
+              placeholder={uiText("library:searchByNameTagOrKeyword")}
               value={search}
               onValueChange={setSearch}
               className="ml-auto w-full sm:w-72"
             />
             <SelectField
-              label="素材来源"
+              label={uiText("library:materialSource")}
               value={source}
               onChange={(value) => choose({ source: value })}
               options={[
-                { value: "", label: "全部来源" },
-                { value: "upload", label: "上传与复用" },
-                { value: "generated", label: "AI 生成" },
-                { value: "attachment", label: "对话附件" },
-                ...(deleted ? [{ value: "asset", label: "角色与场景" }] : []),
+                { value: "", label: uiText("library:allSources") },
+                { value: "upload", label: uiText("library:upload") },
+                { value: "generated", label: uiText("library:aiGenerated") },
+                { value: "attachment", label: uiText("library:chatAttachment") },
+                ...(deleted ? [{ value: "asset", label: uiText("detail.back") }] : []),
               ]}
             />
           </div>
           <p className="materials-total" role="status">
-            {list.isError ? "素材数量暂不可用" : list.data
-              ? `${query ? `“${query}” · ` : ""}${list.data.total} 项素材`
-              : "正在读取素材…"}
+            {list.isError ? uiText("library:countUnavailable") : list.data
+              ? uiText("library:valueTotalItemsOfMaterial", { value: query ? `“${query}” · ` : "", total: list.data.total })
+              : uiText("library:readingMaterials")}
           </p>
           {mutation.error && (
             <p role="alert" className="text-sm text-danger">
@@ -345,10 +347,10 @@ function Collection({ projectId }: { projectId: string }) {
           {list.isError ? (
             <div className="materials-empty" role="alert">
               <p>{list.error.message}</p>
-              <Button onClick={() => list.refetch()}>重新加载</Button>
+              <Button onClick={() => list.refetch()}>{uiText("common:retryClipdetails")}</Button>
             </div>
           ) : list.isPending ? (
-            <div className="materials-grid" aria-label="正在加载素材" aria-busy="true">
+            <div className="materials-grid" aria-label={uiText("library:loadingMaterials")} aria-busy="true">
               {Array.from({ length: 8 }, (_, i) => <div className="material-tile material-skeleton" key={i}><div className="material-thumb" /><div className="skeleton-line" /><div className="skeleton-line short" /></div>)}
             </div>
           ) : !list.data.items.length ? (
@@ -356,30 +358,26 @@ function Collection({ projectId }: { projectId: string }) {
               <ImageIcon size={28} />
               <h2>
                 {query || kind || source
-                  ? "没有匹配的素材"
+                  ? uiText("library:noMatchingMedia")
                   : deleted
-                    ? "回收站为空"
-                    : "让素材成为创作的起点"}
+                    ? uiText("nar.trashEmpty")
+                    : uiText("library:letTheMaterialsBeTheStartingPointForCreation")}
               </h2>
               <p>
                 {query || kind || source
-                  ? "试试更短的关键词，或清除类型、来源筛选。当前搜索匹配素材名称与提示词，查找视频内容请使用「查找片段」。"
+                  ? uiText("library:tryShorterKeywordsOrClearTheTypeAndSourceFilters")
                   : deleted
-                    ? "移除的素材会在这里保留，恢复后即可继续使用。"
-                    : "导入文件，或在工作台生成图片和视频，它们会出现在同一个地方。"}
+                    ? uiText("library:theRemovedMaterialsWillBeRetainedHereAndCan")
+                    : uiText("library:importTheFileOrGenerateImagesAndVideosOn")}
               </p>
               {(query || kind || source) ? (
                 <Button
                   variant="outline"
                   onClick={() => choose({ q: "", source: "", kind: "" })}
-                >
-                  清除筛选
-                </Button>
+                >{uiText("shots.clearFilter")}</Button>
               ) : !deleted && canEdit ? (
                 <Button onClick={() => setUpload({})}>
-                  <Plus size={16} />
-                  导入素材
-                </Button>
+                  <Plus size={16} />{uiText("nav.assetImport")}</Button>
               ) : null}
             </div>
           ) : (
@@ -416,12 +414,12 @@ function Collection({ projectId }: { projectId: string }) {
                       ) : (
                         <button
                           className="material-preview-open"
-                          aria-label={`预览 ${item.name}`}
+                          aria-label={uiText("library:previewName", { name: item.name })}
                           disabled={deleted}
                           onClick={() => open(item)}
                         >
                           {item.is_test ? (
-                            <span className="text-sm">离线测试占位</span>
+                            <span className="text-sm">{uiText("library:offlineTestingPlaceholder")}</span>
                           ) : item.poster_hash ||
                             (item.kind === "image" && item.blob_hash) ? (
                             <MediaImage
@@ -440,7 +438,7 @@ function Collection({ projectId }: { projectId: string }) {
                           ) : item.kind === "audio" ? (
                             <AudioLines size={34} />
                           ) : item.kind === "image" ? (
-                            <span className="grid justify-items-center gap-2 text-xs"><ImageIcon size={28} />暂无预览图</span>
+                            <span className="grid justify-items-center gap-2 text-xs"><ImageIcon size={28} />{uiText("library:noPreviewImage")}</span>
                           ) : (
                             <Users size={34} />
                           )}
@@ -454,7 +452,7 @@ function Collection({ projectId }: { projectId: string }) {
                       </span>
                       {item.status !== "ready" && (
                         <span className="material-status">
-                          {mediaStatus(item.status, true)}
+                          {mediaStatus(item.status, currentLanguage())}
                         </span>
                       )}
                     </div>
@@ -466,9 +464,9 @@ function Collection({ projectId }: { projectId: string }) {
                       </h2>
                       <div className="material-tile-meta">
                         <p>
-                          {item.is_test ? "离线测试" : sourceNames[item.source]}
+                          {item.is_test ? uiText("library:offlineTest") : sourceNames[item.source]}
                           {item.source === "generated" &&
-                            (item.adopted ? " · 已采用" : " · 候选")}
+                            (item.adopted ? uiText("library:selected") : uiText("library:candidates"))}
                         </p>
                         {deleted ? (
                           canEdit && <Button
@@ -478,33 +476,25 @@ function Collection({ projectId }: { projectId: string }) {
                             onClick={() =>
                               mutation.mutate({ item, action: "restore" })
                             }
-                          >
-                            恢复
-                          </Button>
+                          >{uiText("nar.restore")}</Button>
                         ) : (
-                          <ActionMenu label={`更多操作：${item.name}`}>
+                          <ActionMenu label={uiText("library:actionsForName", { name: item.name })}>
                             <ActionMenuItem onSelect={() => open(item)}>
-                              <ImageIcon size={16} />
-                              查看详情
-                            </ActionMenuItem>
+                              <ImageIcon size={16} />{uiText("library:viewDetails")}</ActionMenuItem>
                             {canEdit && item.source !== "asset" && (
                               <ActionMenuItem onSelect={() => setEditing(item)}>
-                                <Pencil size={16} />
-                                编辑资料
-                              </ActionMenuItem>
+                                <Pencil size={16} />{uiText("library:editDetails")}</ActionMenuItem>
                             )}
                             {item.blob_hash && (
                               <ActionMenuItem asChild>
                                 <a href={`${blobUrl(projectId, item.blob_hash)}&download=true`} download>
-                                  <Download size={16} /> 下载原文件
-                                </a>
+                                  <Download size={16} />{uiText("library:downloadTheOriginalFile")}</a>
                               </ActionMenuItem>
                             )}
                             {canEdit && <>
                               <ActionMenuSeparator />
                               <ActionMenuItem danger disabled={mutation.isPending} onSelect={() => void trash(item)}>
-                                <Trash2 size={16} /> 移入回收站
-                              </ActionMenuItem>
+                                <Trash2 size={16} />{uiText("library:moveToTrashBin")}</ActionMenuItem>
                             </>}
                           </ActionMenu>
                         )}
@@ -521,9 +511,7 @@ function Collection({ projectId }: { projectId: string }) {
                 variant="outline"
                 disabled={page === 0}
                 onClick={() => changePage(page - 1)}
-              >
-                上一页
-              </Button>
+              >{uiText("common:previous")}</Button>
               <span>
                 {page + 1} / {Math.ceil(list.data.total / 24)}
               </span>
@@ -531,19 +519,15 @@ function Collection({ projectId }: { projectId: string }) {
                 variant="outline"
                 disabled={(page + 1) * 24 >= list.data.total}
                 onClick={() => changePage(page + 1)}
-              >
-                下一页
-              </Button>
+              >{uiText("common:next")}</Button>
             </div>
           )}
         </>
       )}
-      <Modal open={!!media} title={detail.data?.name || "素材详情"} width={detail.data && !detail.data.deleted_at ? 1120 : 480} onClose={closeDetail}
+      <Modal open={!!media} title={detail.data?.name || uiText("library:assetDetails")} width={detail.data && !detail.data.deleted_at ? 1120 : 480} onClose={closeDetail}
         bodyClassName={detail.data && !detail.data.deleted_at ? "library-viewer-body" : "min-h-0 overflow-auto"}>
         {!detail.data ? <DetailStatus error={detail.error} retry={() => void detail.refetch()} /> :
-          detail.data.deleted_at ? <div className="materials-error" role="status">
-            这份素材已在回收站。
-            <Button onClick={() => choose({ tab: "trash", media: "" })}>前往回收站</Button>
+          detail.data.deleted_at ? <div className="materials-error" role="status">{uiText("library:thisMaterialHasBeenMovedToTheRecycleBin")}<Button onClick={() => choose({ tab: "trash", media: "" })}>{uiText("library:goToTheRecycleBin")}</Button>
           </div> : <Suspense fallback={<DetailStatus />}>
             <Detail
               key={`${media}:${segment?.id || ""}:${params.get("version") || ""}`}
@@ -558,7 +542,7 @@ function Collection({ projectId }: { projectId: string }) {
             />
           </Suspense>}
       </Modal>
-      <Suspense fallback={<p role="status">正在打开素材…</p>}>
+      <Suspense fallback={<p role="status">{uiText("library:openingTheMaterials")}</p>}>
         {impact && (
           <Impact
             projectId={projectId}
@@ -577,11 +561,9 @@ function Collection({ projectId }: { projectId: string }) {
                 className="inline-flex items-center gap-1 text-sm text-primary"
                 to={returnTo}
               >
-                <ArrowLeft size={15} />
-                返回对话
-              </Link>
+                <ArrowLeft size={15} />{uiText("library:backToConversations")}</Link>
             )}
-            <span>素材详情</span>
+            <span>{uiText("library:assetDetails")}</span>
           </span>
         }
         width={generated.data ? 1180 : 480}
@@ -593,9 +575,7 @@ function Collection({ projectId }: { projectId: string }) {
           <div className="material-result-detail">
             <div className="material-result-preview">
               {generated.data.provider === "mock" ? (
-                <p className="materials-empty">
-                  离线测试占位内容，不是真实模型生成结果。
-                </p>
+                <p className="materials-empty">{uiText("library:offlineTestingOfPlaceholderContentNotTheActualModel")}</p>
               ) : generated.data.output_type === "image" ? (
                 <MediaPreview
                   src={blobUrl(projectId, generated.data.blob_hash)}
@@ -620,16 +600,16 @@ function Collection({ projectId }: { projectId: string }) {
                   <Film size={15} />
                 )}
                 {generated.data.output_type === "image"
-                  ? "生成图片"
-                  : "生成视频"}
-                <span>已保存到素材库</span>
+                  ? uiText("library:generateImage")
+                  : uiText("library:generateVideo")}
+                <span>{uiText("library:savedToMaterialLibrary")}</span>
               </div>
               {generated.data.title.length > 60 ? (
                 <details className="material-result-title">
                   <summary>
                     <h2>{generated.data.title}</h2>
                     <ChevronDown size={15} aria-hidden="true" />
-                    <span className="sr-only">展开或收起素材名称</span>
+                    <span className="sr-only">{uiText("library:expandOrCollapseMaterialName")}</span>
                   </summary>
                 </details>
               ) : (
@@ -648,11 +628,11 @@ function Collection({ projectId }: { projectId: string }) {
               />
               <dl className="material-result-facts">
                 <div>
-                  <dt>生成模型</dt>
+                  <dt>{uiText("library:model")}</dt>
                   <dd>{generated.data.model_name}</dd>
                 </div>
                 <div>
-                  <dt>文件信息</dt>
+                  <dt>{uiText("library:fileInformation")}</dt>
                   <dd>
                     {[
                       generated.data.width && generated.data.height
@@ -668,24 +648,21 @@ function Collection({ projectId }: { projectId: string }) {
                   </dd>
                 </div>
                 <div>
-                  <dt>生成时间</dt>
+                  <dt>{uiText("library:creationTime")}</dt>
                   <dd>
-                    {new Date(generated.data.created_at).toLocaleString(
-                      "zh-CN",
-                      {
+                    {new Date(generated.data.created_at).toLocaleString(formatLocale(), {
                         year: "numeric",
                         month: "2-digit",
                         day: "2-digit",
                         hour: "2-digit",
                         minute: "2-digit",
                         hour12: false,
-                      },
-                    )}
+                      })}
                   </dd>
                 </div>
                 {generated.data.work && (
                   <div>
-                    <dt>来源作品</dt>
+                    <dt>{uiText("library:sourceWork")}</dt>
                     <dd>
                       <Link
                         to={`${root}/scripts/${generated.data.work.script_id}`}
@@ -702,34 +679,26 @@ function Collection({ projectId }: { projectId: string }) {
                     className="studio-primary"
                     to={creativeLink("reference", generation)}
                   >
-                    <Sparkles size={15} />
-                    用作生成参考
-                  </Link>
+                    <Sparkles size={15} />{uiText("library:usedForGeneratingReferences")}</Link>
                 )}
                 <Link
                   className="material-result-secondary"
                   to={creativeLink("reuse", generation)}
-                >
-                  复用提示词
-                </Link>
+                >{uiText("library:reusePrompts")}</Link>
               </div>
               <div className="material-result-utilities">
                 <a
                   href={`${blobUrl(projectId, generated.data.blob_hash)}&download=true`}
                   download
                 >
-                  <Download size={15} />
-                  下载原文件
-                </a>
+                  <Download size={15} />{uiText("library:downloadOriginal")}</a>
                 <Link
                   to={`${root}/tasks?job=${generated.data.job_id}&return=${encodeURIComponent(fromConversation ? returnTo : `${root}/materials?${params}`)}`}
                 >
-                  <ArrowUpRight size={15} />
-                  来源任务
-                </Link>
+                  <ArrowUpRight size={15} />{uiText("library:sourceTask")}</Link>
               </div>
               <div className="material-result-usage">
-                <h3>作品使用</h3>
+                <h3>{uiText("library:useOfTheWork")}</h3>
                 <AdoptMaterial
                   key={generation}
                   projectId={projectId}
@@ -738,17 +707,15 @@ function Collection({ projectId }: { projectId: string }) {
                 />
               </div>
               <details className="material-result-prompt">
-                <summary>
-                  生成提示词
-                  <ChevronDown size={15} aria-hidden="true" />
+                <summary>{uiText("library:draftPrompt")}<ChevronDown size={15} aria-hidden="true" />
                 </summary>
-                <p>{generated.data.prompt || "没有提示词记录"}</p>
+                <p>{generated.data.prompt || uiText("library:noHintWordsRecorded")}</p>
               </details>
             </aside>
           </div>
         )}
       </Modal>
-      <Modal open={!!attachment} title="对话附件" width={attached.data ? 1100 : 480}
+      <Modal open={!!attachment} title={uiText("library:chatAttachment")} width={attached.data ? 1100 : 480}
         bodyClassName="material-result-body" onClose={closeDetail}>
         {!attached.data && <DetailStatus error={attached.error} retry={() => void attached.refetch()} />}
         {attached.data && <div className="material-result-detail">
@@ -764,23 +731,22 @@ function Collection({ projectId }: { projectId: string }) {
                 src={blobUrl(projectId, attached.data.blob_hash)} aria-label={attached.data.title} />}
           </div>
           <aside className="material-result-info">
-            <div className="material-result-kind">{kindNames[attached.data.kind]} · 对话附件</div>
+            <div className="material-result-kind">{kindNames[attached.data.kind]}{uiText("library:conversationAttachments")}</div>
             <h2 className="text-xl font-semibold break-words">{attached.data.title}</h2>
             <MaterialProfile projectId={projectId} source="attachment"
               item={{ ...attached.data, name: attached.data.title }} />
             <dl className="material-result-facts">
-              <div><dt>原始文件</dt><dd>{attached.data.filename}</dd></div>
-              <div><dt>文件信息</dt><dd>{mediaSize(attached.data.size_bytes)}{attached.data.duration_ms ? ` · ${mediaTime(attached.data.duration_ms)}` : ""}</dd></div>
+              <div><dt>{uiText("library:originalFile")}</dt><dd>{attached.data.filename}</dd></div>
+              <div><dt>{uiText("library:fileInformation")}</dt><dd>{mediaSize(attached.data.size_bytes)}{attached.data.duration_ms ? ` · ${mediaTime(attached.data.duration_ms)}` : ""}</dd></div>
             </dl>
-            <div className="material-use-actions"><Link className="studio-primary" to={creativeLink("attachment", attached.data.id)}><Sparkles size={15} />用于创作</Link></div>
+            <div className="material-use-actions"><Link className="studio-primary" to={creativeLink("attachment", attached.data.id)}><Sparkles size={15} />{uiText("library:createdForCreation")}</Link></div>
             <div className="material-result-utilities">
-              <a download href={`${blobUrl(projectId, attached.data.blob_hash)}&download=true`}><Download size={15} />下载原文件</a>
+              <a download href={`${blobUrl(projectId, attached.data.blob_hash)}&download=true`}><Download size={15} />{uiText("library:downloadOriginal")}</a>
               {attached.data.conversation_id && <Link
-                to={`${root}/workbench?view=chat&conversation=${attached.data.conversation_id}${attached.data.message_id ? `&message=${attached.data.message_id}` : ""}${attached.data.message_ordinal ? `&ordinal=${attached.data.message_ordinal}` : ""}`}>
-                返回来源对话 <ArrowUpRight size={14} />
+                to={`${root}/workbench?view=chat&conversation=${attached.data.conversation_id}${attached.data.message_id ? `&message=${attached.data.message_id}` : ""}${attached.data.message_ordinal ? `&ordinal=${attached.data.message_ordinal}` : ""}`}>{uiText("library:returnToTheSourceConversation")}<ArrowUpRight size={14} />
               </Link>}
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">发送时自动保存。修改名称或从素材列表移除，不会更改对话中的原文件。</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">{uiText("library:automaticallySavesWhenSentChangingTheNameOrRemoving")}</p>
           </aside>
         </div>}
       </Modal>
@@ -838,11 +804,12 @@ function Collection({ projectId }: { projectId: string }) {
 
 
 function DetailStatus({ error, retry }: { error?: Error | null; retry?: () => void }) {
+  const { t: uiText } = useI18n();
   return error ? <div role="alert" className="material-detail-status">
     <p>{error.message}</p>
     <Button variant="outline" onClick={event => {
       event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
       retry?.();
-    }}>重试</Button>
-  </div> : <p className="material-detail-status" role="status">正在打开素材…</p>;
+    }}>{uiText("common:retry")}</Button>
+  </div> : <p className="material-detail-status" role="status">{uiText("library:openingTheMaterials")}</p>;
 }

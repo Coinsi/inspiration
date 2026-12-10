@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
@@ -55,9 +57,9 @@ type Candidate = {
 const field =
   "w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary";
 const stateName = {
-  proposed: "待核对",
-  confirmed: "已确认",
-  rejected: "已否定",
+  get proposed() { return uiText("tasks:needsVerification"); },
+  get confirmed() { return uiText("tasks:confirmed"); },
+  get rejected() { return uiText("tasks:negated"); },
 };
 const blank: Draft = {
   identity_id: null,
@@ -67,10 +69,12 @@ const blank: Draft = {
   note: "",
 };
 export default function EvidencePage() {
+  useI18n();
   const { projectId } = useParams();
   return <Workspace key={projectId} projectId={projectId!} />;
 }
 function Workspace({ projectId }: { projectId: string }) {
+  const { t: uiText } = useI18n();
   const root = `/projects/${projectId}`,
     base = root + "/identity-evidence",
     qc = useQueryClient(),
@@ -156,8 +160,8 @@ function Workspace({ projectId }: { projectId: string }) {
   const identityName = (id: string | null) =>
     id
       ? (identities.data?.find((i) => i.id === id)?.name ??
-        "角色身份（可搜索名称）")
-      : "未知身份";
+        uiText("tasks:characterRolesSearchableByName"))
+      : uiText("tasks:unknownIdentity");
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -208,8 +212,8 @@ function Workspace({ projectId }: { projectId: string }) {
     if (selected?.id === e.id) setSelected({ ...e, ...result });
     setMessage(
       next === "confirmed"
-        ? "已确认这条判断，现已进入角色证据检索。"
-        : "已否定这条判断，旧记录保留在历史中。",
+        ? uiText("tasks:confirmedThisJudgmentNowEnteringTheRoleEvidenceRetrieval")
+        : uiText("tasks:theJudgmentHasBeenNegatedAndTheOldRecords"),
     );
   }
   return (
@@ -217,12 +221,8 @@ function Workspace({ projectId }: { projectId: string }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <Users className="h-6 w-6" />
-            人物与片段
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-            用原片中的观察建立角色线索。先核对时间段，再确认身份；更正后，检索会使用最新判断，旧判断仍可追溯。
-          </p>
+            <Users className="h-6 w-6" />{uiText("nav.evidence")}</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{uiText("tasks:establishCharacterCluesBasedOnObservationsInTheOriginal")}</p>
         </div>
         <Link
           className={buttonVariants({ variant: "outline" })}
@@ -231,19 +231,13 @@ function Workspace({ projectId }: { projectId: string }) {
               ? params.get("return")!
               : root + "/materials"
           }
-        >
-          返回素材
-        </Link>
+        >{uiText("tasks:backToMaterials")}</Link>
       </header>
       {params.get("asset") && (
-        <p className="text-sm text-muted-foreground">
-          当前仅展示这个角色关联的身份和片段。若尚未关联，可新建身份并选择对应角色。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiText("tasks:onlyTheIdentitiesAndFragmentsAssociatedWithThisRole")}</p>
       )}
       {params.get("version") && (
-        <p className="text-sm text-muted-foreground">
-          当前查看所选素材版本中的人物标注。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiText("tasks:currentlyViewingTheCharacterAnnotationsInTheSelectedMaterialVersion")}</p>
       )}
       {error && (
         <div
@@ -261,10 +255,10 @@ function Workspace({ projectId }: { projectId: string }) {
       <div className="grid gap-5 xl:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="space-y-4 rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-medium">角色身份</h2>
+            <h2 className="font-medium">{uiText("tasks:characterIdentity")}</h2>
             <Button
               variant="ghost"
-              aria-label="新建角色身份"
+              aria-label={uiText("tasks:createNewCharacterRoles")}
               disabled={busy}
               onClick={() =>
                 setIdentityDraft({
@@ -280,9 +274,9 @@ function Workspace({ projectId }: { projectId: string }) {
           </div>
           <SearchField
             className="min-w-0 flex-1"
-            label="搜索角色身份"
+            label={uiText("tasks:searchForCharacterIdentities")}
             value={identityQuery}
-            placeholder="按名称查找角色"
+            placeholder={uiText("tasks:searchByNameForCharacters")}
             onValueChange={(value) => {
               setIdentityQuery(value);
               setIdentityOffset(0);
@@ -296,9 +290,7 @@ function Workspace({ projectId }: { projectId: string }) {
                 setSecond("");
               })
             }
-          >
-            全部身份
-          </button>
+          >{uiText("tasks:allIdentities")}</button>
           <button
             className={`w-full rounded-lg px-3 py-2 text-left text-sm ${identityFilter === "unknown" ? "bg-primary/15 text-primary" : "hover:bg-muted"}`}
             onClick={() =>
@@ -307,13 +299,9 @@ function Workspace({ projectId }: { projectId: string }) {
                 setSecond("");
               })
             }
-          >
-            未知身份 · 待辨认
-          </button>
+          >{uiText("tasks:unknownIdentityToBeIdentified")}</button>
           {identities.isError ? (
-            <Button onClick={() => void identities.refetch()}>
-              重新加载身份
-            </Button>
+            <Button onClick={() => void identities.refetch()}>{uiText("tasks:repressTheIdentity")}</Button>
           ) : (
             identities.data?.map((i) => (
               <div
@@ -331,16 +319,14 @@ function Workspace({ projectId }: { projectId: string }) {
                 >
                   <strong className="block text-sm">{i.name}</strong>
                   <span className="text-xs text-muted-foreground">
-                    {i.aliases.join(" / ") || "尚无别名"}
+                    {i.aliases.join(" / ") || uiText("tasks:noAliasesYet")}
                   </span>
                 </button>
                 <button
                   className="mt-1 text-xs text-muted-foreground underline"
                   disabled={busy}
                   onClick={() => setIdentityDraft(i)}
-                >
-                  编辑身份资料
-                </button>
+                >{uiText("tasks:editingProfileInformation")}</button>
               </div>
             ))
           )}
@@ -349,34 +335,26 @@ function Workspace({ projectId }: { projectId: string }) {
               <Button
                 variant="ghost"
                 onClick={() => setIdentityOffset(identityOffset - 100)}
-              >
-                上一页
-              </Button>
+              >{uiText("common:previous")}</Button>
             )}
             {identities.data?.length === 100 && (
               <Button
                 variant="ghost"
                 onClick={() => setIdentityOffset(identityOffset + 100)}
-              >
-                下一页
-              </Button>
+              >{uiText("common:next")}</Button>
             )}
           </div>
-          <p className="border-t border-border pt-3 text-xs leading-6 text-muted-foreground">
-            身份表示故事中的同一角色；衣着、发型和年龄等外观变化保存在每条观察中。人物被台词提及，不等于出现在画面里。
-          </p>
+          <p className="border-t border-border pt-3 text-xs leading-6 text-muted-foreground">{uiText("tasks:identityRepresentsTheSameCharacterInTheStoryChanges")}</p>
         </aside>
         <section className="min-w-0 space-y-5">
           {identityDraft && (
             <section className="space-y-3 rounded-xl border border-primary/30 bg-card p-4">
               <h2 className="font-medium">
-                {identityDraft.id ? "编辑角色身份" : "建立角色身份"}
+                {identityDraft.id ? uiText("tasks:editingCharacterRoles") : uiText("tasks:creatingCharacterIdentities")}
               </h2>
               <fieldset disabled={busy} className="grid gap-3 md:grid-cols-2">
-                <label className="space-y-1 text-xs">
-                  角色姓名
-                  <input
-                    aria-label="角色姓名"
+                <label className="space-y-1 text-xs">{uiText("tasks:characterNames")}<input
+                    aria-label={uiText("tasks:characterNames")}
                     className={field}
                     value={identityDraft.name ?? ""}
                     maxLength={120}
@@ -388,10 +366,8 @@ function Workspace({ projectId }: { projectId: string }) {
                     }
                   />
                 </label>
-                <label className="space-y-1 text-xs">
-                  别名（逗号分隔）
-                  <input
-                    aria-label="角色别名"
+                <label className="space-y-1 text-xs">{uiText("tasks:alternativeNamesSeparatedByCommas")}<input
+                    aria-label={uiText("tasks:characterAliases")}
                     className={field}
                     value={(identityDraft.aliases ?? []).join(",")}
                     onChange={(e) =>
@@ -402,10 +378,8 @@ function Workspace({ projectId }: { projectId: string }) {
                     }
                   />
                 </label>
-                <label className="space-y-1 text-xs md:col-span-2">
-                  身份说明
-                  <textarea
-                    aria-label="身份说明"
+                <label className="space-y-1 text-xs md:col-span-2">{uiText("tasks:identityDescription")}<textarea
+                    aria-label={uiText("tasks:identityDescription")}
                     className={field}
                     value={identityDraft.description ?? ""}
                     maxLength={4000}
@@ -417,10 +391,8 @@ function Workspace({ projectId }: { projectId: string }) {
                     }
                   />
                 </label>
-                <label className="space-y-1 text-xs">
-                  关联创作角色资产
-                  <StudioSelect
-                    aria-label="关联角色资产"
+                <label className="space-y-1 text-xs">{uiText("tasks:associateCreationRoleAssets")}<StudioSelect
+                    aria-label={uiText("tasks:relatedCharacterAssets")}
                     className={field}
                     value={identityDraft.asset_id ?? ""}
                     onValueChange={(selectedValue) =>
@@ -430,7 +402,7 @@ function Workspace({ projectId }: { projectId: string }) {
                       })
                     }
                   >
-                    <option value="">暂不关联</option>
+                    <option value="">{uiText("tasks:doNotAssociateForNow")}</option>
                     {assets.data
                       ?.filter((a) => a.type === "character")
                       .map((a) => (
@@ -462,29 +434,23 @@ function Workspace({ projectId }: { projectId: string }) {
                       });
                       setIdentityFilter(result.id);
                       setOffset(0);
-                      setMessage("角色身份已保存");
+                      setMessage(uiText("tasks:roleIdentitySaved"));
                     })
                   }
-                >
-                  保存身份
-                </Button>
+                >{uiText("tasks:saveIdentity")}</Button>
                 <Button
                   variant="ghost"
                   disabled={busy}
                   onClick={() => setIdentityDraft(null)}
-                >
-                  取消
-                </Button>
+                >{uiText("common.cancel")}</Button>
               </div>
             </section>
           )}
           <section className="rounded-xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-medium">相似画面线索</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  描述可见外观或场景，找出待核对片段。相似度不代表身份确认。
-                </p>
+                <h2 className="font-medium">{uiText("tasks:similarVisualClues")}</h2>
+                <p className="mt-1 text-xs text-muted-foreground">{uiText("tasks:describeTheVisibleAppearanceOrSceneAndIdentifyThe")}</p>
               </div>
               <Button
                 variant="outline"
@@ -501,15 +467,13 @@ function Workspace({ projectId }: { projectId: string }) {
                   setForm(true);
                 }}
               >
-                <Plus className="mr-1 h-4 w-4" />
-                记录一条观察
-              </Button>
+                <Plus className="mr-1 h-4 w-4" />{uiText("tasks:recordAnObservation")}</Button>
             </div>
             <div className="mt-3 flex gap-2">
               <SearchField
                 className="min-w-0 flex-1"
-                label="外观线索搜索"
-                placeholder="例如：穿蓝色外套的人站在车站"
+                label={uiText("tasks:appearanceClueSearch")}
+                placeholder={uiText("tasks:thePersonInBlueJacketStandsAtTheStation")}
                 value={search}
                 maxLength={1000}
                 disabled={busy}
@@ -528,15 +492,10 @@ function Workspace({ projectId }: { projectId: string }) {
                   })
                 }
               >
-                <Search className="mr-1 h-4 w-4" />
-                找线索
-              </Button>
+                <Search className="mr-1 h-4 w-4" />{uiText("tasks:findTheClues")}</Button>
             </div>
             {searched && (
-              <p className="mt-3 text-xs text-muted-foreground">
-                找到 {candidates.length}{" "}
-                个相似候选（最多显示8个），不代表全部出现片段。
-              </p>
+              <p className="mt-3 text-xs text-muted-foreground">{uiText("tasks:foundLengthSimilarCandidatesDisplayingUpTo8Not", { length: candidates.length })}</p>
             )}
             {!!candidates.length && (
               <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -553,7 +512,7 @@ function Workspace({ projectId }: { projectId: string }) {
                           identityFilter && identityFilter !== "unknown"
                             ? identityFilter
                             : null,
-                        note: `相似检索线索：${search}；尚未确认身份`,
+                        note: uiText("tasks:similarSearchCluesSearchIdentityNotConfirmed", { search }),
                       });
                       setVersion(c.version_id);
                       setStart(String(c.start_ms / 1000));
@@ -573,7 +532,7 @@ function Workspace({ projectId }: { projectId: string }) {
                       <p>
                         {mediaTime(c.start_ms)} — {mediaTime(c.end_ms)}
                       </p>
-                      <p className="text-primary">打开核对</p>
+                      <p className="text-primary">{uiText("tasks:openForReview")}</p>
                     </div>
                   </button>
                 ))}
@@ -584,11 +543,11 @@ function Workspace({ projectId }: { projectId: string }) {
             <section className="space-y-4 rounded-xl border border-primary/40 bg-card p-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-medium">
-                  {editing ? "纠正证据判断" : "核对并记录观察"}
+                  {editing ? uiText("tasks:correctingEvidenceJudgment") : uiText("tasks:checkAndRecordObservations")}
                 </h2>
                 <Button
                   variant="ghost"
-                  aria-label="关闭证据编辑"
+                  aria-label={uiText("tasks:closeEvidenceEditing")}
                   disabled={busy}
                   onClick={() => {
                     setForm(false);
@@ -601,20 +560,18 @@ function Workspace({ projectId }: { projectId: string }) {
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-3">
                   <div className="space-y-1 text-xs">
-                    <p>原片版本</p>
+                    <p>{uiText("tasks:originalVersion")}</p>
                     <LibraryVersionPicker
                       projectId={projectId}
                       value={version}
-                      label="证据视频版本"
+                      label={uiText("tasks:evidenceVideoVersion")}
                       disabled={busy || !!editing}
                       onChange={setVersion}
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <label className="space-y-1 text-xs">
-                      开始秒数
-                      <Input unstyled
-                        aria-label="证据开始秒数"
+                    <label className="space-y-1 text-xs">{uiText("tasks:startSeconds")}<Input unstyled
+                        aria-label={uiText("tasks:evidenceStartSeconds")}
                         className={field}
                         type="number"
                         min={0}
@@ -624,10 +581,8 @@ function Workspace({ projectId }: { projectId: string }) {
                         onChange={(e) => setStart(e.target.value)}
                       />
                     </label>
-                    <label className="space-y-1 text-xs">
-                      结束秒数
-                      <Input unstyled
-                        aria-label="证据结束秒数"
+                    <label className="space-y-1 text-xs">{uiText("tasks:endingSeconds")}<Input unstyled
+                        aria-label={uiText("tasks:evidenceEndingSeconds")}
                         className={field}
                         type="number"
                         min={0.1}
@@ -644,20 +599,18 @@ function Workspace({ projectId }: { projectId: string }) {
                       src={blobUrl(projectId, v.proxy_hash)}
                       start={startMs}
                       end={endMs}
-                      label="核对证据片段"
+                      label={uiText("tasks:verifyEvidenceFootage")}
                     />
                   )}
                   <p className="text-xs leading-6 text-muted-foreground">
                     {editing
-                      ? "视频版本和原始片段固定不变。如时间选错，请否定本条并新建观察。"
-                      : "缩短到能支持判断的时间段。不要用整集范围代替实际出现时间。"}
+                      ? uiText("tasks:theVideoVersionAndOriginalFootageRemainUnchangedIf")
+                      : uiText("tasks:pleaseShortenTheTimePeriodToAMoreManageable")}
                   </p>
                 </div>
                 <fieldset disabled={busy} className="space-y-3">
-                  <label className="block space-y-1 text-xs">
-                    关联身份
-                    <StudioSelect
-                      aria-label="证据关联身份"
+                  <label className="block space-y-1 text-xs">{uiText("tasks:associatedIdentities")}<StudioSelect
+                      aria-label={uiText("tasks:evidenceAssociatedIdentities")}
                       className={field}
                       value={draft.identity_id ?? ""}
                       onValueChange={(selectedValue) =>
@@ -667,7 +620,7 @@ function Workspace({ projectId }: { projectId: string }) {
                         })
                       }
                     >
-                      <option value="">未知身份</option>
+                      <option value="">{uiText("tasks:unknownIdentity")}</option>
                       {identities.data?.map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.name}
@@ -676,10 +629,8 @@ function Workspace({ projectId }: { projectId: string }) {
                     </StudioSelect>
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-xs">
-                      证据类型
-                      <StudioSelect
-                        aria-label="证据类型"
+                    <label className="space-y-1 text-xs">{uiText("tasks:evidenceType")}<StudioSelect
+                        aria-label={uiText("tasks:evidenceType")}
                         className={field}
                         value={draft.kind}
                         onValueChange={(selectedValue) =>
@@ -689,14 +640,12 @@ function Workspace({ projectId }: { projectId: string }) {
                           })
                         }
                       >
-                        <option value="visual">画面中出现</option>
-                        <option value="speech">台词中提及</option>
+                        <option value="visual">{uiText("tasks:appearsOnTheScreen")}</option>
+                        <option value="speech">{uiText("tasks:mentionedInTheLinesEvidence")}</option>
                       </StudioSelect>
                     </label>
-                    <label className="space-y-1 text-xs">
-                      核对状态
-                      <StudioSelect
-                        aria-label="证据状态"
+                    <label className="space-y-1 text-xs">{uiText("tasks:verificationStatus")}<StudioSelect
+                        aria-label={uiText("tasks:evidenceStatus")}
                         className={field}
                         value={draft.status}
                         onValueChange={(selectedValue) =>
@@ -706,18 +655,16 @@ function Workspace({ projectId }: { projectId: string }) {
                           })
                         }
                       >
-                        <option value="proposed">待核对</option>
-                        <option value="confirmed">已确认</option>
-                        <option value="rejected">已否定</option>
+                        <option value="proposed">{uiText("tasks:needsVerification")}</option>
+                        <option value="confirmed">{uiText("tasks:confirmed")}</option>
+                        <option value="rejected">{uiText("tasks:negated")}</option>
                       </StudioSelect>
                     </label>
                   </div>
-                  <label className="block space-y-1 text-xs">
-                    实际观察
-                    <textarea
-                      aria-label="实际观察"
+                  <label className="block space-y-1 text-xs">{uiText("tasks:actualObservation")}<textarea
+                      aria-label={uiText("tasks:actualObservation")}
                       className={`${field} min-h-24`}
-                      placeholder="可见人物的衣着、动作、位置；或实际听到的台词"
+                      placeholder={uiText("tasks:theClothingMovementsAndPositionsOfCharactersOrThe")}
                       value={draft.observation}
                       maxLength={4000}
                       onChange={(e) =>
@@ -725,10 +672,8 @@ function Workspace({ projectId }: { projectId: string }) {
                       }
                     />
                   </label>
-                  <label className="block space-y-1 text-xs">
-                    判断依据 / 更正原因
-                    <textarea
-                      aria-label="判断依据"
+                  <label className="block space-y-1 text-xs">{uiText("tasks:judgmentBasisReasonForCorrection")}<textarea
+                      aria-label={uiText("tasks:judgmentBasis")}
                       className={field}
                       value={draft.note}
                       maxLength={2000}
@@ -759,12 +704,12 @@ function Workspace({ projectId }: { projectId: string }) {
                         setStatus(draft.status);
                         setOffset(0);
                         setMessage(
-                          "观察与判断已保存，原片版本和时间范围已固定。",
+                          uiText("tasks:theObservationAndJudgmentHaveBeenSavedAndThe"),
                         );
                       })
                     }
                   >
-                    {editing ? "保存更正" : "保存观察"}
+                    {editing ? uiText("tasks:saveAndCorrect") : uiText("tasks:saveObservation")}
                   </Button>
                 </fieldset>
               </div>
@@ -772,40 +717,39 @@ function Workspace({ projectId }: { projectId: string }) {
           )}
           <section className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="mr-auto font-medium">
-                证据记录{" "}
+              <h2 className="mr-auto font-medium">{uiText("tasks:evidenceRecord")}{" "}
                 <span className="text-muted-foreground">
                   {evidence.data?.total ?? "—"}
                 </span>
               </h2>
               <StudioSelect
-                aria-label="筛选证据状态"
+                aria-label={uiText("tasks:filterEvidenceStatus")}
                 className={`${field} max-w-36`}
                 value={status}
                 onValueChange={(selectedValue) =>
                   setFilter(() => setStatus(selectedValue))
                 }
               >
-                <option value="">所有状态</option>
-                <option value="confirmed">已确认</option>
-                <option value="proposed">待核对</option>
-                <option value="rejected">已否定</option>
+                <option value="">{uiText("tasks:allStates")}</option>
+                <option value="confirmed">{uiText("tasks:confirmed")}</option>
+                <option value="proposed">{uiText("tasks:needsVerification")}</option>
+                <option value="rejected">{uiText("tasks:negated")}</option>
               </StudioSelect>
               <StudioSelect
-                aria-label="筛选证据类型"
+                aria-label={uiText("tasks:filterEvidenceType")}
                 className={`${field} max-w-36`}
                 value={kind}
                 onValueChange={(selectedValue) =>
                   setFilter(() => setKind(selectedValue))
                 }
               >
-                <option value="">全部证据</option>
-                <option value="visual">画面出现</option>
-                <option value="speech">台词提及</option>
+                <option value="">{uiText("tasks:allEvidence")}</option>
+                <option value="visual">{uiText("tasks:screenAppears")}</option>
+                <option value="speech">{uiText("tasks:mentionedInTheLines")}</option>
               </StudioSelect>
               {identityFilter && identityFilter !== "unknown" && (
                 <StudioSelect
-                  aria-label="重叠出现身份"
+                  aria-label={uiText("tasks:overlappingIdentities")}
                   className={`${field} max-w-52`}
                   value={second}
                   onValueChange={(selectedValue) =>
@@ -816,32 +760,24 @@ function Workspace({ projectId }: { projectId: string }) {
                     })
                   }
                 >
-                  <option value="">查看单个身份</option>
+                  <option value="">{uiText("tasks:viewIndividualIdentities")}</option>
                   {identities.data
                     ?.filter((i) => i.id !== identityFilter)
                     .map((i) => (
-                      <option key={i.id} value={i.id}>
-                        与 {i.name} 重叠出现
-                      </option>
+                      <option key={i.id} value={i.id}>{uiText("tasks:overlappingWithName", { name: i.name })}</option>
                     ))}
                 </StudioSelect>
               )}
             </div>
             {second && (
-              <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-6">
-                仅匹配同一原片版本中，两人已确认画面证据的时间交集。请播放核对是否实际同框；它不代表人物有互动、关系或处于同一场景。
-              </p>
+              <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-6">{uiText("tasks:itOnlyMatchesTheTimeIntersectionOfConfirmedVisual")}</p>
             )}
             {evidence.isLoading ? (
-              <p className="text-sm text-muted-foreground">正在读取证据…</p>
+              <p className="text-sm text-muted-foreground">{uiText("tasks:readingEvidence")}</p>
             ) : evidence.isError ? (
-              <Button onClick={() => void evidence.refetch()}>
-                证据读取失败，重试
-              </Button>
+              <Button onClick={() => void evidence.refetch()}>{uiText("tasks:evidenceRetrievalFailedTryAgain")}</Button>
             ) : !evidence.data?.items.length ? (
-              <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                当前筛选下还没有证据。记录实际观察，或切换到待核对。
-              </div>
+              <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{uiText("tasks:noEvidenceFoundForTheCurrentFilterRecordThe")}</div>
             ) : (
               <div className="grid gap-3 lg:grid-cols-2">
                 {evidence.data.items.map((e) => (
@@ -877,7 +813,7 @@ function Workspace({ projectId }: { projectId: string }) {
                             {stateName[e.status]}
                           </span>
                           <span>
-                            {e.kind === "visual" ? "画面出现" : "台词提及"}
+                            {e.kind === "visual" ? uiText("tasks:screenAppears") : uiText("tasks:mentionedInTheLines")}
                           </span>
                         </div>
                         <p className="truncate text-xs text-muted-foreground">
@@ -892,9 +828,7 @@ function Workspace({ projectId }: { projectId: string }) {
                         variant="ghost"
                         disabled={busy}
                         onClick={() => edit(e)}
-                      >
-                        纠正判断
-                      </Button>
+                      >{uiText("tasks:correctAssessment")}</Button>
                       {e.status !== "confirmed" && (
                         <Button
                           variant="ghost"
@@ -903,18 +837,16 @@ function Workspace({ projectId }: { projectId: string }) {
                             void perform(async () => {
                               if (
                                 await confirm({
-                                  title: "确认这条证据？",
+                                  title: uiText("tasks:confirmThisEvidence"),
                                   message:
-                                    "请确保已核对原片中的身份、证据类型和时间范围。",
+                                    uiText("tasks:pleaseEnsureThatYouHaveCheckedTheIdentityEvidence"),
                                 })
                               )
                                 await decision(e, "confirmed");
                             })
                           }
                         >
-                          <Check className="mr-1 h-3 w-3" />
-                          确认
-                        </Button>
+                          <Check className="mr-1 h-3 w-3" />{uiText("common:confirm")}</Button>
                       )}
                       {e.status !== "rejected" && (
                         <Button
@@ -924,17 +856,15 @@ function Workspace({ projectId }: { projectId: string }) {
                             void perform(async () => {
                               if (
                                 await confirm({
-                                  title: "否定这条判断？",
+                                  title: uiText("tasks:disagreeWithThisJudgment"),
                                   message:
-                                    "该条将退出已确认检索，历史仍可恢复。",
+                                    uiText("tasks:thisItemWillExitTheConfirmedRetrievalProcessAnd"),
                                 })
                               )
                                 await decision(e, "rejected");
                             })
                           }
-                        >
-                          否定
-                        </Button>
+                        >{uiText("tasks:denial")}</Button>
                       )}
                     </div>
                   </article>
@@ -947,9 +877,7 @@ function Workspace({ projectId }: { projectId: string }) {
                   variant="outline"
                   disabled={!offset}
                   onClick={() => setOffset(offset - 50)}
-                >
-                  上一页
-                </Button>
+                >{uiText("common:previous")}</Button>
                 <span className="text-xs">
                   {offset + 1}—{Math.min(offset + 50, evidence.data.total)} /{" "}
                   {evidence.data.total}
@@ -958,9 +886,7 @@ function Workspace({ projectId }: { projectId: string }) {
                   variant="outline"
                   disabled={offset + 50 >= evidence.data.total}
                   onClick={() => setOffset(offset + 50)}
-                >
-                  下一页
-                </Button>
+                >{uiText("common:next")}</Button>
               </div>
             )}
           </section>
@@ -968,15 +894,12 @@ function Workspace({ projectId }: { projectId: string }) {
             <section className="space-y-3 rounded-xl border border-primary/30 bg-card p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-medium">
-                  {identityName(selected.identity_id)} · 原片证据
-                </h2>
+                  {identityName(selected.identity_id)}{uiText("tasks:originalFootageEvidence")}</h2>
                 <Button
                   variant="outline"
                   onClick={() => setHistoryOpen(!historyOpen)}
                 >
-                  <History className="mr-1 h-4 w-4" />
-                  修正历史
-                </Button>
+                  <History className="mr-1 h-4 w-4" />{uiText("tasks:correctedHistory")}</Button>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
                 {selected.proxy_hash && (
@@ -985,26 +908,23 @@ function Workspace({ projectId }: { projectId: string }) {
                     src={blobUrl(projectId, selected.proxy_hash)}
                     start={selected.start_ms}
                     end={selected.end_ms}
-                    label="查看原片证据"
+                    label={uiText("tasks:viewOriginalEvidence")}
                   />
                 )}
                 <div className="space-y-3 text-sm">
                   <p>{selected.observation}</p>
                   <p className="text-muted-foreground">
-                    {selected.note || "未填写判断依据"}
+                    {selected.note || uiText("tasks:unfilledJudgmentBasis")}
                   </p>
                   <p className="text-xs">
-                    {stateName[selected.status]} · 修订 {selected.revision} ·{" "}
-                    {selected.kind === "visual" ? "画面出现" : "台词提及"}
+                    {stateName[selected.status]}{uiText("tasks:revisedByRevision", { revision: selected.revision })}{selected.kind === "visual" ? uiText("tasks:screenAppears") : uiText("tasks:mentionedInTheLines")}
                   </p>
                 </div>
               </div>
               {historyOpen && (
                 <div className="space-y-2 border-t border-border pt-3">
                   {history.isError ? (
-                    <Button onClick={() => void history.refetch()}>
-                      重试历史
-                    </Button>
+                    <Button onClick={() => void history.refetch()}>{uiText("tasks:retryHistoryEvidence")}</Button>
                   ) : (
                     history.data?.map((h) => (
                       <div
@@ -1012,9 +932,7 @@ function Workspace({ projectId }: { projectId: string }) {
                         className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3 text-xs"
                       >
                         <div>
-                          <strong>
-                            修订 {h.revision} ·{" "}
-                            {identityName(h.document.identity_id)} ·{" "}
+                          <strong>{uiText("tasks:revisedByRevisionEvidence", { revision: h.revision })}{identityName(h.document.identity_id)} ·{" "}
                             {stateName[h.document.status]}
                           </strong>
                           <p className="mt-1">{h.document.observation}</p>
@@ -1029,9 +947,9 @@ function Workspace({ projectId }: { projectId: string }) {
                             void perform(async () => {
                               if (
                                 !(await confirm({
-                                  title: `恢复修订 ${h.revision}？`,
+                                  title: uiText("tasks:restoreTheRevisionRevision", { revision: h.revision }),
                                   message:
-                                    "将使用这版身份与判断，当前判断会继续保留在历史中。",
+                                    uiText("tasks:useThisVersionSIdentityAndAssessmentTheCurrent"),
                                 }))
                               )
                                 return;
@@ -1040,12 +958,10 @@ function Workspace({ projectId }: { projectId: string }) {
                                 { revision: selected.revision },
                               );
                               setSelected({ ...selected, ...result });
-                              setMessage("历史判断已恢复为新修订");
+                              setMessage(uiText("tasks:historicalJudgmentHasBeenRestoredToTheNewlyRevised"));
                             })
                           }
-                        >
-                          恢复
-                        </Button>
+                        >{uiText("nar.restore")}</Button>
                       </div>
                     ))
                   )}
@@ -1054,17 +970,13 @@ function Workspace({ projectId }: { projectId: string }) {
                       <Button
                         variant="ghost"
                         onClick={() => setHistoryOffset(historyOffset - 50)}
-                      >
-                        较新修订
-                      </Button>
+                      >{uiText("tasks:newerRevisions")}</Button>
                     )}
                     {history.data?.length === 50 && (
                       <Button
                         variant="ghost"
                         onClick={() => setHistoryOffset(historyOffset + 50)}
-                      >
-                        更早修订
-                      </Button>
+                      >{uiText("tasks:earlierRevisions")}</Button>
                     )}
                   </div>
                 </div>

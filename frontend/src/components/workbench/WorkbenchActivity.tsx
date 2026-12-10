@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -8,7 +9,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 export function WorkbenchActivity({ projectId }: { projectId: string }) {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const base = `/projects/${projectId}`;
   const quota = useQuery({
     queryKey: ["quota", projectId],
@@ -24,7 +25,7 @@ export function WorkbenchActivity({ projectId }: { projectId: string }) {
       to={`${base}/${path}`}
       className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
     >
-      {zh ? "查看全部" : "View all"}
+      {uiText("workbench:viewAll")}
       <ArrowUpRight className="h-3.5 w-3.5" />
     </Link>
   );
@@ -35,7 +36,7 @@ export function WorkbenchActivity({ projectId }: { projectId: string }) {
     >
       <div className="mb-4 flex items-center justify-between">
         <h2 id="jobs-heading" className="text-sm font-semibold">
-          {zh ? "最近任务" : "Recent tasks"}
+          {uiText("workbench:recentTasks")}
         </h2>
         {viewAll("tasks")}
       </div>
@@ -50,7 +51,7 @@ export function WorkbenchActivity({ projectId }: { projectId: string }) {
               const name = taskLabel(
                 job.input_snapshot.operation || "generate",
                 job.request_type,
-                zh,
+                locale,
               );
               return (
                 <Link
@@ -74,7 +75,7 @@ export function WorkbenchActivity({ projectId }: { projectId: string }) {
                     <p className="truncate text-xs font-medium">{name}</p>
                     <p className="mt-1 text-[10px] text-faint">
                       {new Date(job.created_at).toLocaleString(
-                        zh ? "zh-CN" : "en-US",
+                        formatLocale(),
                         {
                           month: "short",
                           day: "numeric",
@@ -85,7 +86,7 @@ export function WorkbenchActivity({ projectId }: { projectId: string }) {
                     </p>
                   </div>
                   <span className="text-[11px] text-muted-foreground">
-                    {zh ? (JOB_LABEL[job.status] ?? job.status) : job.status}
+                    {(JOB_LABEL[job.status] ?? job.status)}
                   </span>
                 </Link>
               );
@@ -94,28 +95,22 @@ export function WorkbenchActivity({ projectId }: { projectId: string }) {
         ) : (
           <div className="py-5 text-center text-xs leading-6 text-muted-foreground">
             <Activity className="mx-auto mb-2 h-5 w-5 text-faint" />
-            {zh
-              ? "生成和导出任务会显示在这里。"
-              : "Generation and export tasks will appear here."}
+            {uiText("workbench:generationAndExportTasksWillAppearHere")}
           </div>
         )}
       </LoadState>
       <div className="mt-3 flex items-center justify-between gap-2 border-t pt-4 text-xs">
         <span className="text-muted-foreground">
-          {zh ? "项目用量" : "Project usage"}
+          {uiText("workbench:projectUsage")}
         </span>
         <span>
           {quota.isError
-            ? zh
-              ? "暂不可用"
-              : "Unavailable"
+            ? uiText("workbench:unavailable")
             : quota.isPending
               ? "…"
               : quota.data && quota.data.limit_cost > 0
                 ? `${Math.round(quota.data.used_cost)} / ${quota.data.limit_cost}`
-                : zh
-                  ? "未设置限额"
-                  : "No limit set"}
+                : uiText("workbench:noLimitSet")}
         </span>
       </div>
     </section>

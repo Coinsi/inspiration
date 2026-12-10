@@ -7,6 +7,7 @@ from sqlalchemy import func, select, text
 
 from app.core import audit
 from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.localization import msg
 from app.core.platform_permissions import role
 from app.models.identity import User
 
@@ -27,7 +28,7 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
             select(User).where(User.id == actor_id).execution_options(populate_existing=True)
         )
         if not actor or not actor.is_active or role(actor) != "super":
-            raise Forbidden("仅有效的超级管理员可修改账号")
+            raise Forbidden(msg('admin.onlyValidSuperAdministratorsCanModifyTheAccount'))
     user = db.scalar(
         select(User)
         .where(User.id == user_id)
@@ -35,15 +36,15 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
         .execution_options(populate_existing=True)
     )
     if not user:
-        raise NotFound("用户不存在")
+        raise NotFound(msg('admin.userDoesNotExist'))
     if user.admin_revision != data.expected_revision:
-        raise Conflict("账号已被其他管理员修改，请刷新后重试")
+        raise Conflict(msg('admin.accountHasBeenModifiedByAnotherAdministratorPleaseTry'))
     if not data.reason.strip():
-        raise Conflict("请填写操作原因")
+        raise Conflict(msg('admin.pleaseFillInTheReasonForThisOperation'))
     before = {"role": role(user), "is_active": user.is_active}
     next_role = data.role if data.action == "set_role" else role(user)
     if next_role is None:
-        raise Conflict("请选择账号角色")
+        raise Conflict(msg('admin.selectAccountRole'))
     next_active = {"disable": False, "enable": True}.get(data.action, user.is_active)
     if user.is_active and role(user) == "super" and (not next_active or next_role != "super"):
         remaining = db.scalar(
@@ -57,7 +58,7 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
             )
         )
         if not remaining:
-            raise Conflict("必须保留至少一位有效的超级管理员，请先授权另一位管理员")
+            raise Conflict(msg('admin.pleaseRetainAtLeastOneValidSuperAdministratorPlease'))
     user.is_active = next_active
     user.is_platform_admin = next_role != "user"
     user.platform_role = None if next_role == "user" else next_role

@@ -12,6 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.engineering import documents, image_executor
 from app.modules.engineering.native import CompositionDocument
 
@@ -24,26 +25,26 @@ def seconds(value):
 
 def preflight(nodes, root):
     if any(n["kind"] == "composition.document" and n["schema_version"] != 1 for n in nodes):
-        raise CapabilityUnsupported("当前合成执行器不支持此时间映射格式，不能忽略后渲染")
+        raise CapabilityUnsupported(msg('engineering.theCurrentCompositeExecutorDoesNotSupportThisTime'))
     by_ref = {(n["id"], n["revision"]): n for n in nodes}
     main = by_ref[(root["id"], root["revision"])]
     if main["kind"] != "composition.document":
-        raise CapabilityUnsupported("动态合成执行器要求合成文档根")
+        raise CapabilityUnsupported(msg('engineering.dynamicCompositionExecutorRequiresTheSynthesisDocumentRoot'))
     root_doc = CompositionDocument.model_validate(main["payload"])
     frames = seconds(root_doc.duration) * seconds(root_doc.frame_rate)
     if (
         seconds(root_doc.frame_rate) > 120
         or max(root_doc.canvas.width, root_doc.canvas.height) > 4096
     ):
-        raise CapabilityUnsupported("当前合成预览最多 120 fps，单边最多 4096 像素")
+        raise CapabilityUnsupported(msg('engineering.theCurrentCompositePreviewSupportsUpTo120Fps'))
     if root_doc.canvas.alpha != "opaque":
-        raise CapabilityUnsupported("当前 MP4 输出要求明确选择不透明画布")
+        raise CapabilityUnsupported(msg('engineering.theCurrentMp4OutputRequiresAClearSelectionOf'))
     if frames.denominator != 1 or frames < 1 or frames > 1800:
-        raise CapabilityUnsupported("当前合成预览需要整数帧时长，最多 1800 帧")
+        raise CapabilityUnsupported(msg('engineering.theCurrentSynthesisPreviewRequiresAnIntegerFrameDurationWith'))
     if root_doc.canvas.width % 2 or root_doc.canvas.height % 2:
-        raise CapabilityUnsupported("当前 H.264 预览要求偶数宽高")
+        raise CapabilityUnsupported(msg('engineering.theCurrentH264PreviewRequiresAnEvenWidthAnd'))
     if frames * root_doc.canvas.width * root_doc.canvas.height > 512_000_000:
-        raise CapabilityUnsupported("合成预览超过当前帧像素预算，请降低画布尺寸或缩短时长")
+        raise CapabilityUnsupported(msg('engineering.synthesisPreviewExceedsTheCurrentFrameSPixelBudget'))
     static_nodes = []
     for node in nodes:
         out = copy.deepcopy(node)
@@ -61,9 +62,9 @@ def preflight(nodes, root):
                         - seconds(layer.active.start)
                     )
                     if end > seconds(source.duration):
-                        raise CapabilityUnsupported("嵌套合成的使用范围超出源合成")
+                        raise CapabilityUnsupported(msg('engineering.theUseOfNestedCompositingExtendsBeyondTheOriginal'))
                 elif layer.source_start.numerator:
-                    raise CapabilityUnsupported("静态图片的源起点必须为零")
+                    raise CapabilityUnsupported(msg('engineering.theSourcePointOfTheStaticImageMustBe'))
                 layers.append(layer.model_dump(mode="json", exclude={"active", "source_start"}))
             out["kind"] = "image.document"
             out["payload"] = {"canvas": doc.canvas.model_dump(), "layers": layers}
@@ -158,10 +159,10 @@ def execute(plan, read_blob, disk_blob, canceled):
 
     body = {k: v for k, v in plan.items() if k != "fingerprint"}
     if plan["executor"] != EXECUTOR or documents.digest({}, body) != plan["fingerprint"]:
-        raise Conflict("合成执行计划校验失败")
+        raise Conflict(msg('engineering.synthesisExecutionPlanVerificationFailed'))
     for node in plan["nodes"]:
         if documents.digest(node["inputs"], node["payload"]) != node["content_hash"]:
-            raise Conflict("合成依赖校验失败")
+            raise Conflict(msg('engineering.synthesisDependencyVerificationFailed'))
     doc, frames = preflight(plan["nodes"], plan["root"])
     fps = seconds(doc.frame_rate)
     with tempfile.TemporaryDirectory(prefix="inspiration-composition-") as directory:

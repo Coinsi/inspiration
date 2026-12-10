@@ -1,5 +1,7 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
-import { getToken } from "@/lib/api";
+import { fetchApi, getToken } from "@/lib/api";
 
 export function SiteMedia({
   id,
@@ -20,6 +22,7 @@ export function SiteMedia({
   localSource?: string;
   poster?: string;
 }) {
+  const { t: uiText } = useI18n();
   const video = useRef<HTMLVideoElement>(null);
   const [source, setSource] = useState(""),
     [error, setError] = useState(false);
@@ -41,7 +44,7 @@ export function SiteMedia({
     }
     const controller = new AbortController();
     let url = "";
-    fetch(`/api/v1/admin/website/media/${id}`, {
+    fetchApi(`/api/v1/admin/website/media/${id}`, {
       headers: { Authorization: `Bearer ${getToken()}` },
       signal: controller.signal,
     })
@@ -65,11 +68,9 @@ export function SiteMedia({
   if (error && background && poster) return <img src={poster} alt={alt} />;
   if (error)
     return (
-      <div className="site-media-error" role="status">
-        展示素材暂不可用
-      </div>
+      <div className="site-media-error" role="status">{uiText("website:theMaterialIsCurrentlyUnavailable")}</div>
     );
-  if (!source) return <div className="site-media-error">正在载入展示素材…</div>;
+  if (!source) return <div className="site-media-error">{uiText("website:loadingDisplayMaterials")}</div>;
   return mime?.startsWith("video/") ? (
     <video
       ref={video}

@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import msg
 from app.models.identity import Project
 from app.modules.identity import schemas, service
 from app.storage import cas
@@ -18,7 +19,7 @@ def read_cover(file):
         return None
     raw = file.file.read(10 * 1024 * 1024 + 1)
     if not raw or len(raw) > 10 * 1024 * 1024:
-        raise CapabilityUnsupported("封面图片不能超过 10 MB")
+        raise CapabilityUnsupported(msg('identity.coverImageShouldNotExceed10Mb'))
     try:
         with Image.open(io.BytesIO(raw)) as im:
             mime = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(im.format)
@@ -28,7 +29,7 @@ def read_cover(file):
             return raw, mime, im.width, im.height
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise CapabilityUnsupported(
-            "请选择有效的静态 JPG、PNG 或 WebP 图片（最多4000万像素）"
+            msg('identity.pleaseSelectAValidStaticJpgPngOrWebpImageCovers')
         ) from exc
 
 
@@ -59,7 +60,7 @@ def create(db, user, name, description, request_key, file):
             or old.description != payload.description
             or old.cover_blob_hash != digest
         ):
-            raise Conflict("此创建请求已经使用，请刷新后重试")
+            raise Conflict(msg('identity.thisCreationRequestHasBeenUsedPleaseRefreshThe'))
         return old
     project = service.create_project(db, user, payload, project_id=request_key)
     project.cover_blob_hash = store(db, data)
@@ -92,7 +93,7 @@ def change(db, ctx, file=None):
 def update_profile(db, ctx, name, description, file=None, remove_cover=False):
     """Save project details and an optional cover change in one transaction."""
     if file is not None and remove_cover:
-        raise CapabilityUnsupported("更换与移除封面不能同时提交")
+        raise CapabilityUnsupported(msg('identity.changingOrRemovingCoversCannotBeSubmittedAtThe'))
     data = read_cover(file)
     payload = schemas.ProjectIn(name=name, description=description.strip() or None)
     project = db.scalar(
@@ -102,7 +103,7 @@ def update_profile(db, ctx, name, description, file=None, remove_cover=False):
         .execution_options(populate_existing=True)
     )
     if project is None or project.deleted_at is not None:
-        raise Forbidden("项目不存在或无权访问")
+        raise Forbidden(msg('identity.theItemDoesNotExistOrIsNotAccessible'))
     project.name = payload.name
     project.description = payload.description
     if file is not None:

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import {
   useEffect,
   useId,
@@ -53,6 +55,7 @@ export function ProviderModelPicker({
   configuredIds,
   onChange,
 }: Props) {
+  const { t: uiText } = useI18n();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -131,7 +134,7 @@ export function ProviderModelPicker({
   }
   return (
     <div className="provider-picker">
-      <label htmlFor={id}>模型 ID</label>
+      <label htmlFor={id}>{uiText("models:modelIdProvidermodelpicker")}</label>
       <div className="provider-picker-field">
         <Input
           ref={field}
@@ -145,7 +148,7 @@ export function ProviderModelPicker({
           aria-activedescendant={
             expanded && active >= 0 ? id + "-" + active : undefined
           }
-          placeholder={codes.length ? "搜索或输入模型 ID" : "输入模型 ID"}
+          placeholder={codes.length ? uiText("models:searchOrEnterModelId") : uiText("models:enterTheModelId")}
           value={value}
           onFocus={browse}
           onClick={() => {
@@ -185,7 +188,7 @@ export function ProviderModelPicker({
         <button
             type="button"
             tabIndex={-1}
-            aria-label="展开模型列表"
+            aria-label={uiText("models:expandModelList")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               if (expanded) setOpen(false);
@@ -208,12 +211,12 @@ export function ProviderModelPicker({
           >
             <div className="provider-menu-heading">
               <Search size={14} />
-              <span>可选模型</span>
+              <span>{uiText("models:optionalModel")}</span>
               <span>{matches.length}</span>
             </div>
             <div
               role="listbox"
-              aria-label="可选模型"
+              aria-label={uiText("models:optionalModel")}
               id={id + "-list"}
               className="provider-options"
             >
@@ -227,7 +230,7 @@ export function ProviderModelPicker({
                   }}
                   role="option"
                   aria-label={model.id}
-                  aria-description={model.source === "documentation" ? "官方文档型号，账号权限待验证" : undefined}
+                  aria-description={model.source === "documentation" ? uiText("models:officialDocumentationModelAccountPermissionsToBeVerified") : undefined}
                   aria-selected={model.id === value}
                   data-active={index === active}
                   onClick={() => choose(model.id)}
@@ -241,26 +244,25 @@ export function ProviderModelPicker({
                       <small>{model.id}</small>
                     )}
                     {(model.inputs?.length || model.outputs?.length) ? <small>
-                      {[model.inputs?.length && `输入 ${model.inputs.map(kind => modalityNames[kind] || kind).join("、")}`,
-                        model.outputs?.length && `输出 ${model.outputs.map(kind => modalityNames[kind] || kind).join("、")}`].filter(Boolean).join(" · ")}
+                      {[model.inputs?.length && uiText("models:enterValue", { value: model.inputs.map(kind => modalityNames[kind] || kind).join("、") }),
+                        model.outputs?.length && uiText("models:outputValue", { value: model.outputs.map(kind => modalityNames[kind] || kind).join("、") })].filter(Boolean).join(" · ")}
                     </small> : null}
                   </span>
                   {model.source !== "configured" && (
                     <small className="provider-option-state">
-                      {model.source === "documentation" ? "官方文档" : model.source === "preset" ? "预置型号" : "接口返回"}
+                      {model.source === "documentation" ? uiText("models:officialDocumentation") : model.source === "preset" ? uiText("models:presetModel") : uiText("models:apiResponse")}
                     </small>
                   )}
                   {configuredIds.has(model.id) && (
-                    <small className="provider-option-state">已配置</small>
+                    <small className="provider-option-state">{uiText("models:configured")}</small>
                   )}
                   {model.id === value && <Check size={15} />}
                 </div>
               ))}
               {!matches.length && (
                 <div className="provider-manual-id">
-                  <p>{filter.trim() ? "没有匹配项，可使用输入的模型 ID。" : "暂无可选型号，可直接输入模型 ID。"}</p>
-                  {value.trim() && <button type="button" onClick={() => choose(value.trim())}>
-                    使用此 ID <Check size={13} />
+                  <p>{filter.trim() ? uiText("models:ifNoMatchIsFoundYouCanUseThe") : uiText("models:ifThereAreNoAvailableModelsYouCanDirectly")}</p>
+                  {value.trim() && <button type="button" onClick={() => choose(value.trim())}>{uiText("models:useThisId")}<Check size={13} />
                   </button>}
                 </div>
               )}

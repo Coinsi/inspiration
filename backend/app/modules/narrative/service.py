@@ -12,6 +12,7 @@ from app.core import audit
 from app.core.config import settings
 from app.core.deps import ProjectContext
 from app.core.errors import NotFound, Conflict, Locked
+from app.core.localization import msg
 from app.models.enums import AssetType
 from app.models.identity import Project
 from app.models.narrative import Chapter, Novel, Script, Scene
@@ -34,7 +35,7 @@ def _pick_parser(filename: str, mime: str):
         for parser in parsers:
             if parser.can_handle(filename, hint):
                 return parser
-    raise CapabilityUnsupported("请选择 TXT、Markdown、DOCX、EPUB 或文字版 PDF 文件")
+    raise CapabilityUnsupported(msg('narrative.selectTheTxtMarkdownDocxEpubOrTextOnly'))
 
 
 def parse_novel(filename: str, mime: str, data: bytes):
@@ -56,7 +57,7 @@ def parse_book_file(parser, filename, stream, progress=None):
             ch.title = ch.title[:255]
     if not any(ch.content.strip() for ch in doc.chapters):
         from app.core.errors import CapabilityUnsupported
-        raise CapabilityUnsupported("文件中没有可导入的正文")
+        raise CapabilityUnsupported(msg('narrative.theFileContainsNoTextToImport'))
     return parser.name, doc
 
 
@@ -110,7 +111,7 @@ def import_novel(db: Session, ctx: ProjectContext, filename: str, mime: str, dat
 def get_novel(db: Session, project_id: uuid.UUID, novel_id: uuid.UUID) -> Novel:
     n = db.get(Novel, novel_id)
     if n is None or n.project_id != project_id or n.deleted_at is not None:
-        raise NotFound("小说不存在")
+        raise NotFound(msg('narrative.novelNotFound'))
     return n
 
 
@@ -127,7 +128,7 @@ def add_chapter(db, ctx, novel_id, title):
     parent = db.scalar(select(Novel).where(Novel.id == novel_id, Novel.project_id == ctx.project.id,
                                            Novel.deleted_at.is_(None)).with_for_update())
     if not parent:
-        raise NotFound("小说不存在")
+        raise NotFound(msg('narrative.novelNotFound'))
     last = db.scalar(select(func.max(Chapter.ordinal)).where(Chapter.novel_id == novel_id))
     chapter = Chapter(novel_id=novel_id, ordinal=(last or 0) + 1, title=title, content="")
     db.add(chapter)
@@ -139,7 +140,7 @@ def edit_chapter(db, ctx, chapter_id, data):
     chapter = _get_chapter(db, ctx.project.id, chapter_id)
     db.refresh(chapter, with_for_update=True)
     if chapter.content_revision != data.expected_revision:
-        raise Conflict("章节已有新版本，请对照最新正文后再保存")
+        raise Conflict(msg('narrative.thisChapterHasANewVersionPleaseSaveThe'))
     chapter.title, chapter.content = data.title, data.content
     db.flush()
     return chapter
@@ -200,7 +201,7 @@ def list_deleted_novels(db: Session, project_id: uuid.UUID) -> list[Novel]:
 def restore_novel(db: Session, ctx: ProjectContext, novel_id: uuid.UUID) -> Novel:
     n = db.get(Novel, novel_id)
     if n is None or n.project_id != ctx.project.id or n.deleted_at is None:
-        raise NotFound("小说不存在或未删除")
+        raise NotFound(msg('narrative.theNovelDoesNotExistOrHasNotBeenDeleted'))
     n.deleted_at = None
     audit.record(
         db,
@@ -267,7 +268,7 @@ def _get_chapter(
         query = query.where(Novel.deleted_at.is_(None))
     ch = db.scalar(query)
     if ch is None:
-        raise NotFound("章节不存在")
+        raise NotFound(msg('narrative.theChapterDoesNotExist'))
     return ch
 
 
@@ -403,7 +404,7 @@ def list_all_scenes(
 def _get_script(db: Session, project_id: uuid.UUID, script_id: uuid.UUID) -> Script:
     s = db.get(Script, script_id)
     if s is None or s.project_id != project_id or s.deleted_at is not None:
-        raise NotFound("剧本不存在")
+        raise NotFound(msg('narrative.theScriptDoesNotExist'))
     return s
 
 
@@ -559,9 +560,9 @@ def update_script_blocks(
         .execution_options(populate_existing=True)
     )
     if script.status == "locked":
-        raise Locked("剧本已锁定，请先解锁")
+        raise Locked(msg('narrative.theScriptIsLockedPleaseUnlockItFirst'))
     if expected_revision is not None and script.content_revision != expected_revision:
-        raise Conflict("剧本已被其他页面或助手修改。当前草稿已保留，请核对新版本后再保存。")
+        raise Conflict(msg('narrative.theScriptHasBeenModifiedOnOtherPagesOr'))
     normalized = _normalize_blocks(blocks, script.content_blocks)
     screenplay.write(db, script, normalized)
     audit.record(
@@ -708,7 +709,7 @@ def _break_down_scenes(
             record = db.get(Scene, scene.scene_id) if scene.scene_id else None
             drafts = breakdown.suggest(db, strategy, project_id, text, chapter_id, scene=record)
             if not drafts:
-                raise ProviderError("模型没有返回镜头，请重试此场")
+                raise ProviderError(msg('narrative.theModelDidNotReturnAnyShotsPleaseTry'))
             scene.shots = [schemas.ShotBrief(**draft.model_dump()) for draft in drafts]
             scene.error = None
             scene.breakdown_status = "succeeded"
@@ -900,14 +901,14 @@ def _scene_save_plan(
             if (not scene or scene.script_position is None or
                 scene.adapted_from_chapter_id != chapter_id or
                 sc.source_revision != fingerprint(scene.script_blocks)):
-                raise Conflict("这份分镜建议对应的场次已修改，请查看最新剧本")
+                raise Conflict(msg('narrative.thisStoryboardSuggestionCorrespondsToTheSceneBeingModified'))
         else:
             scene = keyed.get(key)
             if scene and scene.script_anchor and scene.script_position is None:
-                raise Conflict("这场戏已移出剧本，请核对后重新拆镜")
+                raise Conflict(msg('narrative.thisSceneHasBeenRemovedFromTheScriptPleaseCheck'))
             if scene and scene.script_anchor and identity != ((scene.title or "").strip(),
                         (scene.body or "").strip() or (scene.summary or "").strip()):
-                raise Conflict("这份分镜建议对应的场次已修改，请查看最新剧本")
+                raise Conflict(msg('narrative.thisStoryboardSuggestionCorrespondsToTheSceneBeingModified'))
         if scene is None:
             candidates = legacy[identity]
             while candidates and candidates[0].id in matched:
@@ -915,10 +916,10 @@ def _scene_save_plan(
             if candidates:
                 scene = candidates.popleft()
             elif identity in removed_identities:
-                raise Conflict("这场戏已移出剧本，请核对后重新拆镜")
+                raise Conflict(msg('narrative.thisSceneHasBeenRemovedFromTheScriptPleaseCheck'))
         if scene is not None:
             if scene.id in matched:
-                raise Conflict("同一场次出现了两次分镜建议，请重新查看")
+                raise Conflict(msg('narrative.theSameStoryboardWasSuggestedTwiceForTheSame'))
             matched.add(scene.id)
         plan.append(SceneSaveTarget(sc, key, scene, active_counts.get(scene.id, 0) if scene else 0))
     return plan, chapter_id, previous
@@ -963,7 +964,7 @@ def apply_scenes(
 ) -> list[schemas.AppliedSceneOut]:
     plan, chapter_id, previous = _scene_save_plan(db, ctx, script_id, data, lock=True)
     if data.expected_plan and data.expected_plan != _preview(script_id, chapter_id, plan).revision:
-        raise Conflict("场次或镜头已有变化，请核对更新后的保存数量")
+        raise Conflict(msg('narrative.ifThereHaveBeenChangesToTheScenesOr'))
     last_ordinal = db.scalar(
         select(func.coalesce(func.max(Scene.ordinal), 0)).where(Scene.script_id == script_id)
     )
@@ -1043,7 +1044,7 @@ def extract_entities(
     if text is None and data.chapter_id:
         text = _get_chapter(db, project_id, data.chapter_id).content
     if not text:
-        raise NotFound("需提供 text、script_id 或 chapter_id")
+        raise NotFound(msg('narrative.provideTextScriptIdOrChapterId'))
     drafts = _strategy(db, project_id, strategy_name, model_provider, user_id).extract_entities(text)
     return [schemas.EntityDraftOut(type=d.type, name=d.name, summary=d.summary, evidence=d.evidence) for d in drafts]
 
@@ -1065,7 +1066,7 @@ def apply_entities(db: Session, ctx: ProjectContext, data: schemas.ApplyEntities
                 try:
                     kind = AssetType(e.type)
                 except ValueError as exc:
-                    raise Conflict("未识别的资产类型") from exc
+                    raise Conflict(msg('narrative.unrecognizedAssetType')) from exc
                 member = None
                 if e.scene_id or e.element_id:
                     from app.models.narrative import SceneElement
@@ -1075,7 +1076,7 @@ def apply_entities(db: Session, ctx: ProjectContext, data: schemas.ApplyEntities
                     member = db.get(SceneElement, e.element_id) if e.element_id else None
                     if (not scene or not member or not member.active or member.scene_id != scene.id
                             or member.kind != e.type or member.name != e.name or member.evidence != e.evidence):
-                        raise Conflict("这项场次素材已更新，请重新查看")
+                        raise Conflict(msg('narrative.thisSceneMaterialHasBeenUpdatedPleaseReviewIt'))
                 a = resolve(
                     db,
                     ctx,

@@ -12,6 +12,7 @@ from sqlalchemy import ARRAY, Float, bindparam, func, select, text
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
+from app.core.localization import msg
 from app.models.annotation_text_index import AnnotationBigrams
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_index import MediaAnnotation, MediaIndex, MediaSegment
@@ -31,7 +32,7 @@ def inference(path, payload=None):
         with urllib.request.urlopen(request, timeout=180 if payload else 5) as response:
             return json.loads(response.read(1_000_000))
     except Exception as exc:
-        raise ProviderError("本地内容检索服务暂不可用，请检查索引服务后重试") from exc
+        raise ProviderError(msg('library.theLocalContentRetrievalServiceIsTemporarilyUnavailablePleaseCheck')) from exc
 
 
 def embed(payload, expected=None):
@@ -40,10 +41,10 @@ def embed(payload, expected=None):
     if len(values) != 512 or any(
         not isinstance(v, (float, int)) or not math.isfinite(v) for v in values
     ):
-        raise ProviderError("索引服务返回的向量无效")
+        raise ProviderError(msg('library.theVectorReturnedByTheIndexServiceIsInvalid'))
     norm = math.sqrt(sum(v * v for v in values))
     if norm < 1e-8 or not result.get("model_key") or (expected and result["model_key"] != expected):
-        raise ProviderError("索引模型已变化，请使用相同模型或重建索引")
+        raise ProviderError(msg('library.theIndexingModelHasChangedUseTheSameModel'))
     return result["model_key"], [v / norm for v in values]
 
 
@@ -67,10 +68,10 @@ def submit(db, ctx, version_id):
     _, v = service.version(db, ctx.project.id, version_id, lock=True)
     if v.media_type != "video":
         raise CapabilityUnsupported(
-            "基础画面索引仅用于视频，图片与音频请使用素材处理中的对应检索能力"
+            msg('library.basicSceneIndexIsOnlyUsedForVideosFor')
         )
     if v.status != "ready":
-        raise Conflict("视频预览完成后才能建立索引")
+        raise Conflict(msg('library.indexingCanOnlyBeDoneAfterTheVideoPreviewIs'))
     active = db.scalar(
         select(MediaIndex).where(
             MediaIndex.version_id == v.id, MediaIndex.status.in_(["queued", "processing"])
@@ -80,7 +81,7 @@ def submit(db, ctx, version_id):
         return index_out(active)
     health = inference("/health")
     if health.get("dimensions") != 512 or not health.get("model_key"):
-        raise ProviderError("索引服务协议不兼容")
+        raise ProviderError(msg('library.theIndexServiceProtocolIsNotCompatible'))
     run = db.scalar(
         select(MediaIndex)
         .where(
@@ -111,7 +112,7 @@ def submit(db, ctx, version_id):
 def cancel(db, ctx, index_id):
     run = db.get(MediaIndex, index_id)
     if not run:
-        raise NotFound("索引任务不存在")
+        raise NotFound(msg('library.theIndexTaskDoesNotExist'))
     service.version(db, ctx.project.id, run.version_id, lock=True)
     db.refresh(run)
     if run.status in ("queued", "processing"):
@@ -166,11 +167,11 @@ def add_annotation(db, ctx, version_id, data):
         or data.end_ms > v.duration_ms
         or data.end_ms - data.start_ms < 100
     ):
-        raise CapabilityUnsupported("时间标注必须位于音视频内，且至少0.1秒")
+        raise CapabilityUnsupported(msg('library.theTimeMarkersMustBeLocatedWithinTheAudio'))
     if v.media_type == "audio" and data.kind == "visual":
-        raise CapabilityUnsupported("音频不含画面，请使用台词标注")
+        raise CapabilityUnsupported(msg('library.theAudioDoesNotContainFootagePleaseUseLine'))
     if not data.text.strip():
-        raise CapabilityUnsupported("标注内容不能为空")
+        raise CapabilityUnsupported(msg('library.annotationTextCannotBeEmpty'))
     item = MediaAnnotation(
         version_id=v.id, created_by=ctx.user.id, **{**data.model_dump(), "text": data.text.strip()}
     )
@@ -190,7 +191,7 @@ def add_annotation(db, ctx, version_id, data):
 def remove_annotation(db, ctx, annotation_id):
     item = db.get(MediaAnnotation, annotation_id)
     if not item:
-        raise NotFound("标注不存在")
+        raise NotFound(msg('library.annotationNotFound'))
     service.version(db, ctx.project.id, item.version_id, lock=True)
     db.delete(item)
     audit.record(
@@ -224,9 +225,9 @@ def import_subtitles(db, ctx, version_id, content):
 
     _, v = service.version(db, ctx.project.id, version_id, lock=True)
     if v.media_type == "image" or not v.duration_ms:
-        raise CapabilityUnsupported("只有音视频素材可以导入时间字幕")
+        raise CapabilityUnsupported(msg('library.onlyAudioAndVideoMaterialsCanBeImportedWithTime'))
     if v.status != "ready":
-        raise Conflict("视频处理完成后才能导入字幕")
+        raise Conflict(msg('library.subtitlesCanBeImportedOnlyAfterTheVideoProcessing'))
     try:
         cues = parse_srt(content, v.duration_ms)
     except ValueError as exc:
@@ -271,7 +272,7 @@ def image_payload(raw):
         image.save(out, "JPEG", quality=85)
         return base64.b64encode(out.getvalue()).decode()
     except Exception as exc:
-        raise CapabilityUnsupported("请选择有效且小于2 MB的参考图片") from exc
+        raise CapabilityUnsupported(msg('library.selectValidReferenceImagesThatAreLessThan2')) from exc
 
 
 def search(db, ctx, data):
@@ -314,7 +315,7 @@ def search(db, ctx, data):
             ],
         }
     if not data.query.strip() and not data.image:
-        raise CapabilityUnsupported("请输入画面描述或选择参考图片")
+        raise CapabilityUnsupported(msg('library.pleaseEnterADescriptionOfTheSceneOrSelect'))
     payload = {"text": data.query.strip()}
     if data.image:
         payload["images"] = [image_payload(data.image)]

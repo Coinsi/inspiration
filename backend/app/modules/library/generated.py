@@ -7,6 +7,7 @@ includes historical results and keeps every existing media reference stable.
 from sqlalchemy import String, cast, func, or_, select
 
 from app.core.errors import NotFound
+from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob
 from app.models.material import GeneratedMaterialState
 from app.models.storage import Blob
@@ -107,5 +108,5 @@ def catalog(db, project_id, *, query="", kind=None, offset=0, limit=24):
 def detail(db, project_id, generation_id):
     row = db.execute(query_for(project_id).where(Generation.id == generation_id)).first()
     if row is None:
-        raise NotFound("生成素材不存在")
+        raise NotFound(msg('library.theMaterialDoesNotExist'))
     return entry(db, *row)

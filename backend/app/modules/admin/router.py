@@ -15,6 +15,7 @@ from app.core import audit, health
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.core.platform_permissions import platform_admin, role, super_admin
 from app.models.attachment import Attachment as ConversationAttachment
 from app.models.generation import GenerationJob, Quota
@@ -127,7 +128,7 @@ def users(
 def user_detail(user_id: uuid.UUID, db: Session = DB, actor: User = ADMIN):
     user = db.get(User, user_id)
     if not user:
-        raise NotFound("用户不存在")
+        raise NotFound(msg('admin.userDoesNotExist'))
     costs = db.execute(
         select(
             func.count(),
@@ -281,7 +282,7 @@ def quota_members(
     if not db.scalar(
         select(Project.id).where(Project.id == project_id, Project.deleted_at.is_(None))
     ):
-        raise NotFound("项目不存在")
+        raise NotFound(msg('admin.theItemDoesNotExist'))
     stmt = (
         select(User)
         .join(Membership, Membership.user_id == User.id)
@@ -309,20 +310,20 @@ def create_quota(data: QuotaCreate, db: Session = DB, actor: User = SUPER):
         .with_for_update()
     )
     if not project_id:
-        raise NotFound("项目不存在")
+        raise NotFound(msg('admin.theItemDoesNotExist'))
     if data.user_id and not db.scalar(
         select(Membership.id).where(
             Membership.project_id == project_id, Membership.user_id == data.user_id
         )
     ):
-        raise CapabilityUnsupported("请选择该项目的成员")
+        raise CapabilityUnsupported(msg('admin.selectMembersOfTheProjectTeam'))
     scope = "user" if data.user_id else "project"
     if db.scalar(
         select(Quota.id)
         .where(Quota.project_id == project_id, Quota.scope == scope, Quota.user_id == data.user_id)
         .limit(1)
     ):
-        raise Conflict("已有该用量上限，请直接在列表中调整")
+        raise Conflict(msg('admin.alreadyAtTheLimitPleaseAdjustInTheList'))
     q = Quota(
         project_id=project_id,
         user_id=data.user_id,
@@ -348,7 +349,7 @@ def create_quota(data: QuotaCreate, db: Session = DB, actor: User = SUPER):
 def change_quota(quota_id: uuid.UUID, data: QuotaChange, db: Session = DB, actor: User = SUPER):
     project_id = db.scalar(select(Quota.project_id).where(Quota.id == quota_id))
     if project_id is None:
-        raise NotFound("配额不存在")
+        raise NotFound(msg('admin.quotaNotAvailable'))
     db.scalar(select(Project.id).where(Project.id == project_id).with_for_update())
     q = db.scalar(
         select(Quota)
@@ -357,12 +358,12 @@ def change_quota(quota_id: uuid.UUID, data: QuotaChange, db: Session = DB, actor
         .execution_options(populate_existing=True)
     )
     if not q:
-        raise NotFound("配额不存在")
+        raise NotFound(msg('admin.quotaNotAvailable'))
     if quota_out(q)["version"] != data.expected_version:
-        raise Conflict("额度已被修改，请刷新后重试")
+        raise Conflict(msg('admin.theQuotaHasBeenChangedPleaseRefreshThePage'))
     unlimited = data.limit == 0 and data.blocked is not None
     if not data.reason.strip() or (not unlimited and data.limit < q.used_cost):
-        raise Conflict("请填写原因，额度不能小于已使用额度")
+        raise Conflict(msg('admin.pleaseFillInTheReasonTheQuotaCannotBe'))
     before = str(q.limit_cost)
     q.limit_cost = data.limit
     if data.blocked is not None:

@@ -1,3 +1,4 @@
+
 import type { ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Tabs } from "./ui/tabs";
@@ -7,7 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import "@/pages/materials.css";
 
 export function MaterialTabs({ projectId }: { projectId: string }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const root = `/projects/${projectId}`;
@@ -17,23 +18,23 @@ export function MaterialTabs({ projectId }: { projectId: string }) {
   const returnTo = params.get("return");
   return (
     <nav
-      aria-label={zh ? "素材导航" : "Materials"}
+      aria-label={uiText("library:materials")}
       className="materials-sections"
     >
       {[
         {
           path: "materials",
-          label: zh ? "素材文件" : "Media files",
+          label: uiText("library:mediaFiles"),
           active: !trash && !entities,
         },
         {
           path: "assets",
-          label: zh ? "角色与场景" : "Characters & scenes",
+          label: uiText("assets.title"),
           active: entities,
         },
         {
           path: "materials?tab=trash",
-          label: zh ? "回收站" : "Trash",
+          label: uiText("trash.title"),
           active: trash,
         },
       ].map((item) => (
@@ -54,17 +55,17 @@ export function MaterialViewTools({ view, onChange, children }: {
   onChange: (view: string) => void;
   children: ReactNode;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const views = [
-    { key: "browse", label: zh ? "浏览素材" : "Browse" },
-    { key: "search", label: zh ? "查找片段" : "Find clips" },
-    { key: "processing", label: zh ? "处理进度" : "Processing" },
+    { key: "browse", label: uiText("library:browse") },
+    { key: "search", label: uiText("library:findClips") },
+    { key: "processing", label: uiText("library:processingMaterialtabs") },
   ];
   return (
     <div className="materials-views">
-      <Tabs label={zh ? "素材视图" : "Media view"} value={view} tabs={views} onChange={onChange} />
-      <ActionMenu label={zh ? "素材工具与更多操作" : "Media tools and actions"} trigger={<>
-        <span className="materials-tool-label">{view === "browse" ? zh ? "工具" : "Tools" : views.find(item => item.key === view)?.label}</span>
+      <Tabs label={uiText("library:mediaView")} value={view} tabs={views} onChange={onChange} />
+      <ActionMenu label={uiText("library:mediaToolsAndActions")} trigger={<>
+        <span className="materials-tool-label">{view === "browse" ? uiText("library:tools") : views.find(item => item.key === view)?.label}</span>
         <ChevronDown size={14} />
       </>}>
         {views.map(item => <ActionMenuItem key={item.key} className="materials-mobile-view" onSelect={() => onChange(item.key)}>

@@ -1,9 +1,12 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useState } from "react";
 import { AlertCircle, Loader2, RotateCcw, Pencil } from "lucide-react";
 
 export function ConversationTaskState({
   status,
   kind,
+  isGeneration,
   createdAt,
   progress,
   error,
@@ -14,6 +17,7 @@ export function ConversationTaskState({
 }: {
   status: string;
   kind: string;
+  isGeneration?: boolean;
   createdAt: string;
   progress?: string;
   error?: string;
@@ -22,6 +26,7 @@ export function ConversationTaskState({
   retry: () => void;
   edit: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [now, setNow] = useState(Date.now());
   const waiting = status === "queued" || status === "running";
   useEffect(() => {
@@ -39,10 +44,9 @@ export function ConversationTaskState({
         <div className="conversation-task-title">
           <Loader2 className="conversation-spinner" size={19} />
           <strong>
-            {progress || (status === "queued" ? "正在排队" : kind === "创作" ? "正在处理" : `正在生成${kind}`)}
+            {progress || (status === "queued" ? uiText("workbench:inQueue") : !isGeneration ? uiText("workbench:processing") : uiText("workbench:generatingKind", { kind }))}
           </strong>
-          <span>
-            已等待 {Math.floor(seconds / 60)}:
+          <span>{uiText("workbench:waitingFor")}{Math.floor(seconds / 60)}:
             {String(seconds % 60).padStart(2, "0")}
           </span>
         </div>
@@ -55,26 +59,22 @@ export function ConversationTaskState({
       <div className="conversation-task-title">
         <AlertCircle size={19} />
         <strong>
-          {status === "failed" ? `${kind}任务未完成` : "任务已停止"}
+          {status === "failed" ? uiText("workbench:theKindTaskIsNotCompleted", { kind }) : uiText("workbench:taskHasBeenStopped")}
         </strong>
       </div>
       {error && <p role="alert">{error}</p>}
       {error?.includes("404") && (
-        <small>
-          请检查模型服务地址。
-        </small>
+        <small>{uiText("workbench:pleaseCheckTheModelServiceAddress")}</small>
       )}
       <div className="conversation-task-actions">
         <button disabled={disabled} onClick={retry}>
           <RotateCcw size={15} />
-          {retrying ? "正在提交…" : "重试"}
+          {retrying ? uiText("workbench:submitting") : uiText("common:retry")}
         </button>
         <button disabled={disabled} onClick={edit}>
-          <Pencil size={15} />
-          修改后重试
-        </button>
+          <Pencil size={15} />{uiText("workbench:tryAgainAfterModification")}</button>
       </div>
-      <small>重新生成可能产生费用。</small>
+      <small>{uiText("workbench:regeneratingMayIncurACharge")}</small>
     </div>
   );
 }

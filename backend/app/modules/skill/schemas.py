@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.localization import display
+
 
 class SkillFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -51,7 +53,7 @@ class SkillIn(BaseModel):
         total, paths = 0, set()
         for f in self.files:
             if f.path.casefold() in paths or f.path.casefold() == "skill.md":
-                raise ValueError("配套文件名不能重复，入口正文请使用方法与步骤字段")
+                raise ValueError(display('skill.theAccompanyingFileNameMustNotBeDuplicatedFor'))
             paths.add(f.path.casefold())
             try:
                 payload = (
@@ -60,12 +62,12 @@ class SkillIn(BaseModel):
                     else f.content.encode("utf-8")
                 )
             except ValueError:
-                raise ValueError("文件编码无效") from None
+                raise ValueError(display('skill.invalidEncoding')) from None
             if len(payload) > 1_000_000:
-                raise ValueError("单个配套文件不能超过1MB")
+                raise ValueError(display('skill.individualSupportingFilesShouldNotExceed1Mb'))
             total += len(payload)
         if total > 4_000_000:
-            raise ValueError("配套文件总量不能超过4MB")
+            raise ValueError(display('skill.theTotalSizeOfTheSupportingFilesCannotExceed'))
         return self
 
     @field_validator("required_tools")
@@ -74,7 +76,7 @@ class SkillIn(BaseModel):
         from app.modules.tools.registry import CATALOG
 
         if any(v not in CATALOG for v in values):
-            raise ValueError("技能引用了未登记工具")
+            raise ValueError(display('skill.theSkillRefersToAnUnregisteredTool'))
         return list(dict.fromkeys(values))
 
 
@@ -103,14 +105,14 @@ class SourceItem(BaseModel):
     @classmethod
     def valid_tags(cls, v):
         if any(len(t) > 80 for t in v):
-            raise ValueError("标签过长")
+            raise ValueError(display('skill.theTagIsTooLong'))
         return v
 
     @field_validator("source_url")
     @classmethod
     def valid_url(cls, v):
         if v and not v.startswith(("https://", "http://")):
-            raise ValueError("来源链接必须为HTTP或HTTPS")
+            raise ValueError(display('skill.theSourceLinkMustBeHttpOrHttps'))
         return v
 
 

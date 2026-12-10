@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
@@ -86,9 +88,10 @@ export function CanvasInspector({
   ungroup,
   onClose,
 }: Props) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   return (
-    <aside className="canvas-inspector" aria-label="画布属性与记录">
+    <aside className="canvas-inspector" aria-label={uiText("canvas:canvasPropertiesAndRecordings")}>
       <div className="canvas-inspector-tabs flex border-b border-border p-2 gap-1">
         {(["edit", "runs", "history"] as const).map((p) => (
           <Button
@@ -97,12 +100,12 @@ export function CanvasInspector({
             key={p}
             onClick={() => setPanel(p)}
           >
-            {p === "edit" ? "节点" : p === "runs" ? "运行记录" : "保存历史"}
+            {p === "edit" ? uiText("canvas:node") : p === "runs" ? uiText("canvas:runRecord") : uiText("canvas:savedHistory")}
           </Button>
         ))}
         <button
           className="canvas-inspector-close"
-          aria-label="关闭画布面板"
+          aria-label={uiText("canvas:closeTheCanvasPanel")}
           onClick={onClose}
         >
           <X size={16} />
@@ -116,7 +119,7 @@ export function CanvasInspector({
                 {labels[selected.data.kind]}
               </span>
               <label className="block text-xs space-y-2">
-                <span>节点名称</span>
+                <span>{uiText("canvas:nodeName")}</span>
                 <input
                   className={field}
                   value={selected.data.label}
@@ -128,7 +131,7 @@ export function CanvasInspector({
               {selected.data.kind !== "group" && (
                 <label className="block text-xs space-y-2">
                   <span>
-                    {selected.data.kind === "generate" ? "提示词" : "创作说明"}
+                    {selected.data.kind === "generate" ? uiText("prompts.title") : uiText("canvas:creationInstructions")}
                   </span>
                   <textarea
                     className={`${field} min-h-32 resize-y`}
@@ -155,7 +158,7 @@ export function CanvasInspector({
                 <>
                   {selected.data.kind === "generate" && (
                     <label className="block text-xs space-y-2">
-                      <span>结果归属</span>
+                      <span>{uiText("canvas:resultAttribution")}</span>
                       <StudioSelect
                         className={field}
                         value={selected.data.target_type}
@@ -168,23 +171,23 @@ export function CanvasInspector({
                           })
                         }
                       >
-                        <option value="shot">镜头</option>
-                        <option value="asset">角色与资产</option>
+                        <option value="shot">{uiText("canvas:shot")}</option>
+                        <option value="asset">{uiText("canvas:assets")}</option>
                       </StudioSelect>
                     </label>
                   )}
                   <label className="block text-xs space-y-2">
-                    <span>引用项目对象</span>
+                    <span>{uiText("canvas:referenceProjectObject")}</span>
                     <SelectField
-                      label="引用项目对象"
+                      label={uiText("canvas:referenceProjectObject")}
                       className={field}
                       value={selected.data.target_id ?? ""}
                       disabled={busy}
                       searchable
-                      placeholder="选择项目对象"
-                      searchPlaceholder="搜索名称或描述"
+                      placeholder={uiText("canvas:selectProjectObject")}
+                      searchPlaceholder={uiText("canvas:searchByNameOrDescription")}
                       options={[
-                        ...(selected.data.target_id ? [{ value: "", label: "解除关联" }] : []),
+                        ...(selected.data.target_id ? [{ value: "", label: uiText("canvas:unlink") }] : []),
                         ...(selected.data.kind === "asset" || (selected.data.kind === "generate" && selected.data.target_type === "asset")
                           ? assetChoices(assets.data ?? [])
                           : shotChoices(shots.data ?? [])),
@@ -210,24 +213,20 @@ export function CanvasInspector({
                     />
                   </label>
                   {(assets.error || shots.error) && (
-                    <p role="alert" className="text-xs text-danger">
-                      项目对象加载失败，请重新载入页面。
-                    </p>
+                    <p role="alert" className="text-xs text-danger">{uiText("canvas:pageLoadFailedPleaseReloadThePage")}</p>
                   )}
                   {selected.data.target_id && (
                     <Link
                       className="text-xs text-primary underline"
                       to={`${base}/${selected.data.target_type === "asset" ? `assets/${selected.data.target_id}` : "shots"}`}
-                    >
-                      打开原始对象 ↗
-                    </Link>
+                    >{uiText("canvas:openTheOriginalObject")}</Link>
                   )}
                 </>
               )}
               {selected.data.kind === "generate" && (
                 <>
                   <label className="block text-xs space-y-2">
-                    <span>生成类型</span>
+                    <span>{uiText("canvas:generationType")}</span>
                     <StudioSelect
                       className={field}
                       value={selected.data.generate.request_type}
@@ -245,19 +244,17 @@ export function CanvasInspector({
                         })
                       }
                     >
-                      <option value="image">图片</option>
-                      <option value="video">视频</option>
-                      <option value="audio">声音</option>
+                      <option value="image">{uiText("common:image")}</option>
+                      <option value="video">{uiText("gen.video")}</option>
+                      <option value="audio">{uiText("canvas:sound")}</option>
                     </StudioSelect>
                   </label>
                   <div className="grid gap-2 text-xs">
-                    <span>创作模型</span>
+                    <span>{uiText("canvas:createModel")}</span>
                     <CanvasModelSelect providers={providers.data} generate={selected.data.generate} update={update} disabled={busy} />
                   </div>
                   {providers.error && (
-                    <p className="text-xs text-danger" role="alert">
-                      供应商列表加载失败
-                    </p>
+                    <p className="text-xs text-danger" role="alert">{uiText("canvas:supplierListLoadingFailed")}</p>
                   )}
                   {Object.entries(
                     (providers.data?.find(
@@ -271,11 +268,11 @@ export function CanvasInspector({
                     <label key={name} className="block text-xs space-y-2">
                       <span>
                         {{
-                          size: "画面尺寸",
-                          quality: "图片质量",
-                          duration: "时长（秒）",
-                          aspect_ratio: "画面比例",
-                          resolution: "清晰度",
+                          size: uiText("canvas:screenSize"),
+                          quality: uiText("canvas:imageQuality"),
+                          duration: uiText("canvas:durationSeconds"),
+                          aspect_ratio: uiText("wb.info.ratio"),
+                          resolution: uiText("canvas:clarity"),
                         }[name] || name}
                       </span>
                       <StudioSelect
@@ -302,7 +299,7 @@ export function CanvasInspector({
                           });
                         }}
                       >
-                        <option value="">服务默认</option>
+                        <option value="">{uiText("canvas:serviceDefault")}</option>
                         {schema.enum?.map((v) => (
                           <option key={v} value={v}>
                             {v}
@@ -312,7 +309,7 @@ export function CanvasInspector({
                     </label>
                   ))}
                   <label className="block text-xs space-y-2">
-                    <span>候选数量</span>
+                    <span>{uiText("canvas:numberOfCandidates")}</span>
                     <Input unstyled
                       className={field}
                       type="number"
@@ -333,21 +330,15 @@ export function CanvasInspector({
                       }
                     />
                   </label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    先完成上游，再运行此节点。多个候选都保留，下游图片输入使用第一个结果。结果归入原始对象的生成记录，采用时由你选择。
-                  </p>
+                  <p className="text-xs leading-5 text-muted-foreground">{uiText("canvas:completeTheUpstreamProcessFirstThenRunThisNode")}</p>
                 </>
               )}
               {selected.parentId && (
-                <Button variant="outline" disabled={busy} onClick={ungroup}>
-                  移出分组
-                </Button>
+                <Button variant="outline" disabled={busy} onClick={ungroup}>{uiText("canvas:removeGroup")}</Button>
               )}
               {selected.data.kind !== "group" && (
                 <div className="border-t border-border pt-3">
-                  <p className="text-xs mb-2 text-muted-foreground">
-                    连线也可以用下面的表单建立
-                  </p>
+                  <p className="text-xs mb-2 text-muted-foreground">{uiText("canvas:theConnectionCanAlsoBeEstablishedUsingTheFollowing")}</p>
                   <ConnectForm
                     key={selected.id}
                     graph={graph}
@@ -361,39 +352,32 @@ export function CanvasInspector({
           ) : (
             <div className="py-12 text-center text-sm text-muted-foreground">
               <MousePointer2 className="mx-auto mb-4" />
-              <p>选择节点，编辑内容与参考</p>
-              <p className="mt-3 text-xs leading-5">
-                拖动空白区域框选，Shift
-                点选多个节点，按住空格平移。蓝色端口传递文字，紫色端口传递图片。
-              </p>
+              <p>{uiText("canvas:selectNodesEditContentAndReferToReferences")}</p>
+              <p className="mt-3 text-xs leading-5">{uiText("canvas:dragOnTheCanvasToSelectAnAreaShift")}</p>
             </div>
           ))}
         {panel === "runs" && (
           <>
-            <h2 className="font-medium">执行批次</h2>
+            <h2 className="font-medium">{uiText("canvas:runBatch")}</h2>
             {runs.error && (
               <p role="alert" className="text-danger">
                 {runs.error.message}
               </p>
             )}
             {runs.isLoading ? (
-              <p>加载中…</p>
+              <p>{uiText("common.loading")}</p>
             ) : !runs.data?.length ? (
-              <p className="text-sm text-muted-foreground">
-                运行后会在这里保留每一步的任务、结果和错误。
-              </p>
+              <p className="text-sm text-muted-foreground">{uiText("canvas:afterExecutionTheTaskResultAndErrorForEach")}</p>
             ) : (
               <>
                 <StudioSelect
-                  aria-label="查看运行批次"
+                  aria-label={uiText("canvas:viewRunningBatches")}
                   className={field}
                   value={run?.id}
                   onValueChange={(selectedValue) => setViewRun(selectedValue)}
                 >
                   {runs.data?.map((r) => (
-                    <option value={r.id} key={r.id}>
-                      版本 {r.revision} ·{" "}
-                      {r.target_node_id ? "节点生成" : "整个画布"} ·{" "}
+                    <option value={r.id} key={r.id}>{uiText("canvas:versionRevision", { revision: r.revision })}{r.target_node_id ? uiText("canvas:nodeGeneration") : uiText("canvas:theEntireCanvas")} ·{" "}
                       {statuses[r.status]}
                     </option>
                   ))}
@@ -414,9 +398,7 @@ export function CanvasInspector({
                               await runs.refetch();
                             })
                           }
-                        >
-                          暂停后续节点
-                        </Button>
+                        >{uiText("canvas:pauseTheNextNode")}</Button>
                       )}
                       {run.status === "paused" && (
                         <Button
@@ -430,9 +412,7 @@ export function CanvasInspector({
                               await runs.refetch();
                             })
                           }
-                        >
-                          继续运行
-                        </Button>
+                        >{uiText("canvas:continueRunning")}</Button>
                       )}
                       {run.status === "failed" && (
                         <Button
@@ -442,9 +422,9 @@ export function CanvasInspector({
                             void perform(async () => {
                               if (
                                 !(await confirm({
-                                  title: "重试失败节点",
+                                  title: uiText("canvas:retryFailedNode"),
                                   message:
-                                    "只重新执行失败节点。已发送的云端请求可能已经计费，重试可能产生新的费用。",
+                                    uiText("canvas:onlyFailedNodesWillRunAgainTheProviderMay"),
                                 }))
                               )
                                 return;
@@ -454,9 +434,7 @@ export function CanvasInspector({
                               await runs.refetch();
                             })
                           }
-                        >
-                          重试失败节点
-                        </Button>
+                        >{uiText("canvas:retryFailedNode")}</Button>
                       )}
                       {["running", "paused", "failed"].includes(run.status) && (
                         <Button
@@ -471,15 +449,10 @@ export function CanvasInspector({
                               await runs.refetch();
                             })
                           }
-                        >
-                          取消批次
-                        </Button>
+                        >{uiText("canvas:cancelTheBatch")}</Button>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      暂停会保留正在进行的生成，阻止后续节点启动。批次使用版本{" "}
-                      {run.revision} 的固定输入。
-                    </p>
+                    <p className="text-xs text-muted-foreground">{uiText("canvas:pausingWillPreserveTheOngoingGenerationAndPreventSubsequent", { revision: run.revision })}</p>
                     {run.error && (
                       <p role="alert" className="text-xs text-danger">
                         {run.error}
@@ -493,7 +466,7 @@ export function CanvasInspector({
                         <div className="flex justify-between gap-2 text-xs">
                           <span className="truncate">
                             {graph.nodes.find((n) => n.id === id)?.data.label ||
-                              "历史节点"}
+                              uiText("canvas:historicalNodes")}
                           </span>
                           <span
                             className={`canvas-status status-${step.status}`}
@@ -518,9 +491,7 @@ export function CanvasInspector({
                           <Link
                             to={`${base}/tasks?job=${step.job_id}`}
                             className="text-xs text-primary"
-                          >
-                            查看任务与全部候选 ↗
-                          </Link>
+                          >{uiText("canvas:viewTasksAndAllCandidates")}</Link>
                         )}
                       </div>
                     ))}
@@ -532,17 +503,13 @@ export function CanvasInspector({
                     variant="ghost"
                     disabled={!runOffset}
                     onClick={() => setRunOffset((x) => Math.max(0, x - 20))}
-                  >
-                    较新批次
-                  </Button>
+                  >{uiText("canvas:newerBatches")}</Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     disabled={runs.data?.length !== 20}
                     onClick={() => setRunOffset((x) => x + 20)}
-                  >
-                    较早批次
-                  </Button>
+                  >{uiText("canvas:earlierBatches")}</Button>
                 </div>
               </>
             )}
@@ -552,11 +519,9 @@ export function CanvasInspector({
           <>
             <div className="flex items-center gap-2">
               <History size={16} />
-              <h2 className="font-medium">保存历史</h2>
+              <h2 className="font-medium">{uiText("canvas:savedHistory")}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
-              恢复会创建新版本，已运行的批次保留原始记录。
-            </p>
+            <p className="text-xs text-muted-foreground">{uiText("canvas:theRestorationWillCreateANewVersionWhileThe")}</p>
             <Button
               variant="outline"
               size="sm"
@@ -566,16 +531,14 @@ export function CanvasInspector({
                   if (
                     dirty &&
                     !(await confirm({
-                      message: "重新载入将放弃当前未保存的修改，是否继续？",
+                      message: uiText("canvas:reloadingWillDiscardAnyUnsavedChangesDoYouWant"),
                     }))
                   )
                     return;
                   accept(await api.get<CanvasDoc>(path));
                 })
               }
-            >
-              重新载入服务器版本
-            </Button>
+            >{uiText("canvas:reloadTheServerVersion")}</Button>
             {history.error && (
               <p className="text-danger" role="alert">
                 {history.error.message}
@@ -587,9 +550,9 @@ export function CanvasInspector({
                 key={h.revision}
               >
                 <div className="text-xs">
-                  <div>版本 {h.revision}</div>
+                  <div>{uiText("canvas:versionRevisionCanvasinspector", { revision: h.revision })}</div>
                   <div className="text-muted-foreground mt-1">
-                    {new Date(h.created_at).toLocaleString()}
+                    {new Date(h.created_at).toLocaleString(formatLocale())}
                   </div>
                 </div>
                 <Button
@@ -600,7 +563,7 @@ export function CanvasInspector({
                     void perform(async () => {
                       if (
                         !(await confirm({
-                          message: `恢复版本 ${h.revision}？当前未保存的修改将被替换。`,
+                          message: uiText("canvas:restoreToVersionRevisionUnsavedChangesWillBeReplaced", { revision: h.revision }),
                         }))
                       )
                         return;
@@ -613,9 +576,7 @@ export function CanvasInspector({
                       await history.refetch();
                     })
                   }
-                >
-                  恢复
-                </Button>
+                >{uiText("nar.restore")}</Button>
               </div>
             ))}
             <div className="flex gap-2">
@@ -624,17 +585,13 @@ export function CanvasInspector({
                 variant="ghost"
                 disabled={!historyOffset}
                 onClick={() => setHistoryOffset((x) => Math.max(0, x - 50))}
-              >
-                较新版本
-              </Button>
+              >{uiText("canvas:latestVersion")}</Button>
               <Button
                 size="sm"
                 variant="ghost"
                 disabled={history.data?.length !== 50}
                 onClick={() => setHistoryOffset((x) => x + 50)}
-              >
-                较早版本
-              </Button>
+              >{uiText("canvas:earlierVersions")}</Button>
             </div>
           </>
         )}
@@ -653,29 +610,30 @@ function ConnectForm({
   busy: boolean;
   connect: (c: Connection) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [target, setTarget] = useState(""),
     [port, setPort] = useState("text");
   const targetPort = port === "text" ? "prompt" : "reference";
   return (
     <div className="space-y-2">
       <StudioSelect
-        aria-label="连接输出类型"
+        aria-label={uiText("canvas:connectOutputType")}
         className={field}
         value={port}
         onValueChange={(selectedValue) => setPort(selectedValue)}
       >
-        <option value="text">文字输出</option>
+        <option value="text">{uiText("canvas:exactTextOutput")}</option>
         {selected.data.kind !== "text" && selected.data.kind !== "group" && (
-          <option value="image">图片输出</option>
+          <option value="image">{uiText("canvas:imageOutput")}</option>
         )}
       </StudioSelect>
       <StudioSelect
-        aria-label="连接到节点"
+        aria-label={uiText("canvas:connectToNode")}
         className={field}
         value={target}
         onValueChange={(selectedValue) => setTarget(selectedValue)}
       >
-        <option value="">选择下游生成节点</option>
+        <option value="">{uiText("canvas:selectTheDownstreamGenerationNode")}</option>
         {graph.nodes
           .filter((n) => n.data.kind === "generate" && n.id !== selected.id)
           .map((n) => (
@@ -698,9 +656,7 @@ function ConnectForm({
             targetHandle: targetPort,
           })
         }
-      >
-        建立连线
-      </Button>
+      >{uiText("canvas:establishConnections")}</Button>
     </div>
   );
 }

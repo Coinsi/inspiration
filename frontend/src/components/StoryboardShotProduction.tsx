@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { GENERATION_PROMPT_LIMIT, promptCharacterCount, promptLengthWarning } from "@/lib/prompt-direction";
 import { generationModels } from "@/lib/model-selection";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
@@ -28,7 +29,7 @@ type PromptField = "still_prompt" | "motion_prompt" | "prompt_override";
 type Media = "image" | "video";
 
 function ShotDuration({ saved, onSave }: { saved: unknown; onSave: Save }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const original = Number(saved) > 0 ? String(saved) : "";
   const [edit, setEdit] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -39,7 +40,7 @@ function ShotDuration({ saved, onSave }: { saved: unknown; onSave: Save }) {
     const text = edit.trim();
     // Keep unfinished/invalid input visible so the user can correct it.
     if (text && (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !Number.isFinite(Number(text)) || Number(text) <= 0)) {
-      setError(zh ? "请输入大于 0 的秒数，或留空待定。" : "Enter a positive duration or leave it blank.");
+      setError(uiText("production:enterAPositiveDurationOrLeaveItBlank"));
       return;
     }
     if (Number(text) === Number(original)) {
@@ -51,21 +52,21 @@ function ShotDuration({ saved, onSave }: { saved: unknown; onSave: Save }) {
       await onSave({ storyboard: { duration_sec: text ? Number(text) : null } });
       setEdit(null);
     } catch {
-      setError(zh ? "保存失败，请重试。" : "Could not save. Try again.");
+      setError(uiText("production:couldNotSaveTryAgain"));
     } finally {
       setSaving(false);
     }
   }
   return <div>
     <label className="storyboard-duration">
-      <span>{zh ? "预计时长" : "Planned duration"}</span>
-      <Input inputMode="decimal" aria-label={zh ? "镜头预计时长" : "Planned shot duration"} placeholder={zh ? "待定" : "TBD"}
+      <span>{uiText("production:plannedDuration")}</span>
+      <Input inputMode="decimal" aria-label={uiText("production:plannedShotDuration")} placeholder={uiText("production:tbd")}
         value={edit ?? original} disabled={saving} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
         onFocus={e => e.currentTarget.select()}
         onChange={e => { setEdit(e.target.value); setError(""); }}
         onBlur={() => void save()}
         onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-      <span>{zh ? "秒" : "s"}</span>
+      <span>{uiText("sb.sec")}</span>
     </label>
     {error && <p id={errorId} role="alert" className="text-xs text-danger">{error}</p>}
   </div>;
@@ -81,7 +82,7 @@ export function StoryboardShotProduction({ projectId, shot, providers, reference
   children: ReactNode;
 }) {
   const { lang, t } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const { me } = useAuth();
   const navigate = useNavigate();
   const inputId = useId();
@@ -137,37 +138,37 @@ export function StoryboardShotProduction({ projectId, shot, providers, reference
   }
   const roleLabel = (ref: StoryboardReference) => ref.source === "asset"
     ? t("asset." + ref.kind)
-    : ({ image: zh ? "图片" : "Image", video: zh ? "视频" : "Video", audio: zh ? "音频" : "Audio" }[ref.kind] || ref.kind);
+    : ({ image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("common:audio") }[ref.kind] || ref.kind);
   return <div className="storyboard-shot-body">
     <div className="storyboard-shot-visual">
       <div className="storyboard-editor-media">{children}</div>
       <div className="storyboard-media-footer">
         <ShotDuration saved={shot.storyboard?.duration_sec} onSave={onSave} />
         {shot.selected_generation_id && <Button variant="ghost" size="sm" onClick={onPreview}>
-          <Maximize2 size={14} />{zh ? "预览" : "Preview"}
+          <Maximize2 size={14} />{uiText("common:previewScenerelationgraph")}
         </Button>}
       </div>
     </div>
     <div className="storyboard-shot-production">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <Tabs value={media} onChange={key => { if (!busy && key !== media) { setMedia(key === "image" ? "image" : "video"); setModel(""); } }}
-          label={zh ? "生成提示词类型" : "Prompt medium"}
-          tabs={[{ key: "video", label: zh ? "视频提示词" : "Video prompt" }, { key: "image", label: zh ? "图片提示词" : "Image prompt" }]} />
+          label={uiText("production:promptMedium")}
+          tabs={[{ key: "video", label: uiText("production:videoPrompt") }, { key: "image", label: uiText("production:imagePrompt") }]} />
         {dirty && <Button size="sm" variant="ghost" disabled={busy || tooLong} onClick={() => void submit(false)}>
-          {busy ? zh ? "保存中…" : "Saving…" : zh ? "保存提示词" : "Save prompt"}
+          {busy ? uiText("common:saving") : uiText("production:savePrompt")}
         </Button>}
       </div>
-      {shared && <p className="text-xs text-muted-foreground">{zh ? "本镜头使用共用提示词，修改会同时用于图片和视频。" : "This shot uses a shared prompt for images and video."}</p>}
-      <label htmlFor={inputId} className="sr-only">{media === "image" ? zh ? "图片提示词" : "Image prompt" : zh ? "视频提示词" : "Video prompt"}</label>
+      {shared && <p className="text-xs text-muted-foreground">{uiText("production:thisShotUsesASharedPromptForImagesAndVideo")}</p>}
+      <label htmlFor={inputId} className="sr-only">{media === "image" ? uiText("production:imagePrompt") : uiText("production:videoPrompt")}</label>
       <Textarea id={inputId} rows={value.length > 600 ? 10 : 4} aria-invalid={tooLong} value={value} onChange={e => change(e.target.value)} disabled={busy}
-        placeholder={zh ? "根据本镜头和参考素材生成，也可以直接输入…" : "Draft from this shot and its references, or write your own…"} />
-      {tooLong && <p role="alert" className="text-xs text-danger">{promptLengthWarning(length, GENERATION_PROMPT_LIMIT, zh)}</p>}
+        placeholder={uiText("production:draftFromThisShotAndItsReferencesOrWriteYour")} />
+      {tooLong && <p role="alert" className="text-xs text-danger">{promptLengthWarning(length, GENERATION_PROMPT_LIMIT, locale)}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <GenerationModelSelect models={models} value={model} onChange={setModel} defaultProvider={defaultProvider}
-          disabled={busy || !providers} label={zh ? "本镜头生成模型" : "Model for this shot"}>
+          disabled={busy || !providers} label={uiText("production:modelForThisShot")}>
           <Button size="sm" disabled={busy || tooLong} onClick={() => void submit(true)}>
             {media === "video" ? <Clapperboard size={15} /> : <Images size={15} />}
-            {media === "video" ? zh ? "生成视频" : "Generate video" : zh ? "生成图片" : "Generate image"}
+            {media === "video" ? uiText("production:generateVideo") : uiText("production:generateImage")}
             <ArrowUpRight size={13} />
           </Button>
         </GenerationModelSelect>
@@ -177,14 +178,14 @@ export function StoryboardShotProduction({ projectId, shot, providers, reference
       </div>
       <div className="storyboard-references">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">{zh ? "本镜头参考" : "Shot references"}</span>
-          <Link className="studio-link text-xs" to={shotLink(projectId, shot.id, "refs")}>{zh ? "管理参考" : "Manage references"} ↗</Link>
+          <span className="text-xs text-muted-foreground">{uiText("production:shotReferences")}</span>
+          <Link className="studio-link text-xs" to={shotLink(projectId, shot.id, "refs")}>{uiText("production:manageReferences")} ↗</Link>
         </div>
         {references.length ? <div className="storyboard-reference-names">
           {references.map((ref, i) => <Link key={i}
             to={shotLink(projectId, shot.id, "refs") + (ref.source === "media" ? "&ref=media" : "")}
-            title={roleLabel(ref)}><Badge variant="outline">{roleLabel(ref)}</Badge><span>{ref.name}</span>{ref.removed && (zh ? "（已移除）" : " (removed)")}</Link>)}
-        </div> : <p className="text-sm text-muted-foreground">{zh ? "暂无引用素材" : "No references yet"}</p>}
+            title={roleLabel(ref)}><Badge variant="outline">{roleLabel(ref)}</Badge><span>{ref.name}</span>{ref.removed && (uiText("production:removedStoryboardshotproduction"))}</Link>)}
+        </div> : <p className="text-sm text-muted-foreground">{uiText("production:noReferencesYet")}</p>}
       </div>
     </div>
   </div>;

@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, blobUrl, type GenJob, type Generation } from "@/lib/api";
@@ -21,7 +22,7 @@ export function ImageInpainter({
   onClose: () => void;
   onJob: (id: string) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const model = useImageEditModel(projectId, initialProvider, "inpaint");
   const provider = model.provider;
   const [size, setSize] = useState<[number, number] | null>(null);
@@ -71,13 +72,11 @@ export function ImageInpainter({
       onClose={() => {
         if (!busy) onClose();
       }}
-      title={zh ? "局部重绘" : "Edit selected region"}
+      title={uiText("assets:editSelectedRegion")}
       width={960}
     >
       <p className="mb-3 text-xs text-muted-foreground">
-        {zh
-          ? "涂亮需要修改的区域，其他区域请保留。AI 可能调整周边细节，完成后请检查；原图保留为独立版本。"
-          : "Paint the region to change. AI may alter nearby details; review the result. Your original is preserved."}
+        {uiText("assets:paintTheRegionToChangeAiMayAlterNearbyDetails")}
       </p>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button
@@ -86,7 +85,7 @@ export function ImageInpainter({
           disabled={busy}
           onClick={() => setErase(false)}
         >
-          {zh ? "画笔" : "Brush"}
+          {uiText("assets:brush")}
         </Button>
         <Button
           size="sm"
@@ -94,12 +93,12 @@ export function ImageInpainter({
           disabled={busy}
           onClick={() => setErase(true)}
         >
-          {zh ? "擦除选区" : "Erase selection"}
+          {uiText("assets:eraseSelection")}
         </Button>
         <label className="flex items-center gap-2 text-xs">
-          {zh ? "画笔大小" : "Brush size"}
+          {uiText("assets:brushSize")}
           <input
-            aria-label={zh ? "画笔大小" : "Brush size"}
+            aria-label={uiText("assets:brushSize")}
             type="range"
             min="0.005"
             max="0.15"
@@ -118,7 +117,7 @@ export function ImageInpainter({
             setStrokes(strokes.slice(0, -1));
           }}
         >
-          {zh ? "撤销笔画" : "Undo stroke"}
+          {uiText("assets:undoStroke")}
         </Button>
         <Button
           size="sm"
@@ -129,7 +128,7 @@ export function ImageInpainter({
             setRedo(redo.slice(0, -1));
           }}
         >
-          {zh ? "重做笔画" : "Redo stroke"}
+          {uiText("assets:redoStroke")}
         </Button>
         <Button
           size="sm"
@@ -140,14 +139,14 @@ export function ImageInpainter({
             setRedo([]);
           }}
         >
-          {zh ? "清空选区" : "Clear"}
+          {uiText("assets:clear")}
         </Button>
       </div>
       <div className="mx-auto max-w-[760px] overflow-hidden rounded-lg border bg-elevated">
         <div className="relative">
           <img
             src={blobUrl(projectId, generation.output_blob_hash!)}
-            alt={zh ? "局部重绘原图" : "Original for masked edit"}
+            alt={uiText("assets:originalForMaskedEdit")}
             className="block w-full"
             draggable={false}
             onLoad={(e) =>
@@ -160,7 +159,7 @@ export function ImageInpainter({
           />
           {size && (
             <svg
-              aria-label={zh ? "涂选修改区域" : "Paint edit region"}
+              aria-label={uiText("assets:paintEditRegion")}
               role="img"
               viewBox={`0 0 ${size[0]} ${size[1]}`}
               className="absolute inset-0 h-full w-full touch-none cursor-crosshair"
@@ -235,18 +234,16 @@ export function ImageInpainter({
         </div>
       </div>
       <label className="mt-4 block text-sm">
-        {zh ? "修改要求" : "Edit instruction"}
+        {uiText("assets:editInstruction")}
         <textarea
-          aria-label={zh ? "修改要求" : "Edit instruction"}
+          aria-label={uiText("assets:editInstruction")}
           rows={3}
           maxLength={8000}
           value={prompt}
           disabled={busy}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={
-            zh
-              ? "例如：把选中的衣服改为深蓝色，保留褶皱和光照"
-              : "Describe the change within the selection"
+            uiText("assets:describeTheChangeWithinTheSelection")
           }
           className="mt-1 w-full rounded-md border bg-bg p-2"
         />
@@ -254,17 +251,13 @@ export function ImageInpainter({
       {(failed || save.error || estimate.error) && (
         <p role="alert" className="mt-2 text-xs text-danger">
           {failed
-            ? zh
-              ? "原图加载失败"
-              : "Image failed to load"
+            ? uiText("assets:imageFailedToLoad")
             : (save.error || estimate.error)?.message}
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <span className="text-xs text-muted-foreground">
-          {model.message || (zh
-            ? `生成 1 张新版本 · 预计 ${estimate.data?.points ?? "…"} 点`
-            : `1 new variant · estimated ${estimate.data?.points ?? "…"} points`)}
+          {model.message || (uiText("assets:label1NewVariantEstimatedValuePoints", { value: estimate.data?.points ?? "…" }))}
         </span>
         <GenerationModelSelect models={model.models} value={model.value} onChange={model.select} defaultProvider={model.defaultProvider} disabled={busy}>
           <Button
@@ -280,12 +273,8 @@ export function ImageInpainter({
             onClick={() => save.mutate()}
           >
             {busy
-              ? zh
-                ? "正在提交…"
-                : "Submitting…"
-              : zh
-                ? "提交局部重绘"
-                : "Generate masked edit"}
+              ? uiText("assets:submitting")
+              : uiText("assets:generateMaskedEdit")}
           </Button>
         </GenerationModelSelect>
       </div>

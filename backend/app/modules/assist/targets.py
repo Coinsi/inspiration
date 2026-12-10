@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.adapters.contracts import SCRIPT_BLOCK_TYPES
 from app.core.deps import ProjectContext
 from app.core.errors import Locked, NotFound
+from app.core.localization import msg
 from app.kernel.versioning import VersioningService
 from app.models.asset import Asset
 from app.models.narrative import Scene, Script
@@ -46,7 +47,7 @@ def register(cls):
 def get_adapter(target_type: str) -> "TargetAdapter":
     a = _ADAPTERS.get(target_type)
     if a is None:
-        raise NotFound(f"不支持的对话对象类型:{target_type}(支持:{','.join(sorted(_ADAPTERS))})")
+        raise NotFound(msg('assist.unsupportedDialogueObjectTypeTargetTypeSupportedValue', target_type=target_type, value=','.join(sorted(_ADAPTERS))))
     return a
 
 
@@ -92,7 +93,7 @@ class ScriptAdapter(TargetAdapter):
     def _get(self, db, project_id, target_id) -> Script:
         s = db.get(Script, target_id)
         if s is None or s.project_id != project_id or s.deleted_at is not None:
-            raise NotFound("剧本不存在")
+            raise NotFound(msg('assist.theScriptDoesNotExist'))
         return s
 
     def read(self, db, project_id, target_id):
@@ -160,7 +161,7 @@ class ScriptAdapter(TargetAdapter):
     def apply(self, db, ctx: ProjectContext, target_id, ops, *, dry_run=False) -> dict:
         s = self._get(db, ctx.project.id, target_id)
         if str(s.status) in ("locked", "VersionStatus.locked"):
-            raise Locked("对象已锁定，请先在原始对象中解锁")
+            raise Locked(msg('assist.objectIsLockedPleaseUnlockItInTheOriginal'))
         new_title, new_blocks = self._compute(s.title, list(s.content_blocks or []), ops)
         state = {"title": new_title, "blocks": new_blocks}
         if dry_run:
@@ -222,7 +223,7 @@ class _FieldAdapter(TargetAdapter):
         o = db.get(self.model, target_id)
         deleted = getattr(o, "deleted_at", None) if o else None
         if o is None or o.project_id != project_id or deleted is not None:
-            raise NotFound(f"{self.target_type} 不存在")
+            raise NotFound(msg('assist.theTargetTypeDoesNotExist', target_type=self.target_type))
         return o
 
     def read(self, db, project_id, target_id):
@@ -239,7 +240,7 @@ class _FieldAdapter(TargetAdapter):
     def apply(self, db, ctx: ProjectContext, target_id, ops, *, dry_run=False) -> dict:
         o = self._get(db, ctx.project.id, target_id)
         if str(getattr(o,"status","")) in ("locked", "VersionStatus.locked"):
-            raise Locked("对象已锁定，请先在原始对象中解锁")
+            raise Locked(msg('assist.objectIsLockedPleaseUnlockItInTheOriginal'))
         new_vals = {f: getattr(o, f, None) for f in self.fields}
         for op in ops:
             if op.get("op") != "set_field":
@@ -323,5 +324,5 @@ class SettingAdapter(_FieldAdapter):
 
         o = db.get(Setting, target_id)
         if o is None or o.project_id != project_id or getattr(o,"deleted_at",None):
-            raise NotFound("设定不存在")
+            raise NotFound(msg('assist.theSettingDoesNotExist'))
         return o

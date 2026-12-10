@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
 import { ArrowLeft, Film, History, Lock, Pencil, Sparkles, Upload, X } from "lucide-react";
@@ -34,6 +35,7 @@ import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
 import { api, apiUpload, blobUrl, type Asset, type AssetVersion, type RefImage, type SceneListItem } from "@/lib/api";
 
 export default function AssetDetail() {
+  useI18n();
   const { projectId, assetId } = useParams();
   return <AssetDetailContent key={assetId} projectId={projectId!} assetId={assetId!} />;
 }
@@ -46,7 +48,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
   const toast = useToast();
   const confirm = useConfirm();
   const { t: tr, lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const tab =
@@ -86,11 +88,11 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
     (!promptScope.script_id || row.script_id === promptScope.script_id) &&
     (!promptScope.chapter_id || row.chapter_id === promptScope.chapter_id) &&
     (!promptScope.novel_id || row.novel_id === promptScope.novel_id)) : undefined;
-  const scopeLabel = promptScope.scene_id ? (scopedScene ? sceneLabel(scopedScene, zh) : zh ? "所选场次" : "Selected scene")
-    : promptScope.script_id ? (scopedScene?.script_title || (zh ? "所选剧本" : "Selected script"))
-    : promptScope.chapter_id ? (scopedScene?.chapter_title || (zh ? "所选章节" : "Selected chapter"))
-    : promptScope.novel_id ? (scopedScene?.novel_title || (zh ? "所选小说" : "Selected novel"))
-    : (zh ? "通用设定" : "Base appearance");
+  const scopeLabel = promptScope.scene_id ? (scopedScene ? sceneLabel(scopedScene, locale) : uiText("assets:selectedScene"))
+    : promptScope.script_id ? (scopedScene?.script_title || (uiText("assets:selectedScript")))
+    : promptScope.chapter_id ? (scopedScene?.chapter_title || (uiText("assets:selectedChapter")))
+    : promptScope.novel_id ? (scopedScene?.novel_title || (uiText("assets:selectedNovel")))
+    : (uiText("assets:baseAppearance"));
   const trash = useAssetTrash(projectId, () => {
     const target = new URL(returnTo, window.location.origin);
     if (target.searchParams.get("preview") === assetId) target.searchParams.delete("preview");
@@ -215,7 +217,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
         qc.invalidateQueries({ queryKey: ["asset", assetId] }),
         qc.invalidateQueries({ queryKey: ["assets", projectId] }),
       ]);
-      toast.push(zh ? "已更新封面" : "Cover updated", "success");
+      toast.push(uiText("assets:coverUpdated"), "success");
     },
     onError: (error) => toast.push(error.message, "error"),
   });
@@ -238,10 +240,10 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
       <div role="alert" className="studio-empty">
         <p>{assetQuery.error.message}</p>
         <Button variant="outline" onClick={() => void assetQuery.refetch()}>
-          {zh ? "重试" : "Retry"}
+          {uiText("common:retry")}
         </Button>
         <Link className="studio-link" to={returnTo}>
-          {zh ? "返回" : "Back"}
+          {uiText("common:back")}
         </Link>
       </div>
     );
@@ -252,17 +254,13 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
   const typeName = tr(`asset.${asset.type}`);
   const appearancesLabel =
     asset.type === "character"
-      ? zh
-        ? "出场与镜头"
-        : "Appearances & shots"
-      : zh
-        ? "场次与镜头"
-        : "Scenes & shots";
-  const editLabel = readOnly ? (zh ? "查看资料" : "View details") : zh ? "编辑资料" : "Edit details";
+      ? uiText("assets:appearancesShots")
+      : uiText("assets:scenesShots");
+  const editLabel = readOnly ? (uiText("assets:viewDetails")) : uiText("assets:editDetails");
   const secondaryTabs: Record<string, string> = {
     info: editLabel,
     ai: tr("detail.ai"),
-    ver: zh ? "版本历史" : "Version history",
+    ver: uiText("assets:versionHistory"),
   };
 
   return (
@@ -270,12 +268,8 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
       <Link className="studio-link mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm" to={returnTo}>
         <ArrowLeft size={15} />
         {returnTo.split("?")[0] === base + "/assets"
-          ? zh
-            ? "返回角色与场景"
-            : "Back to characters & scenes"
-          : zh
-            ? "返回来源页"
-            : "Back to source"}
+          ? uiText("assets:backToCharactersScenes")
+          : uiText("assets:backToSource")}
       </Link>
       <div className="max-w-[960px]">
         <header className="mb-5 flex flex-wrap items-start gap-x-5 gap-y-3">
@@ -283,7 +277,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
             <ZoomableImage
               src={blobUrl(projectId, coverHash)}
               previewSrc={blobUrl(projectId, coverHash, "thumbnail")}
-              alt={zh ? `放大${asset.name}的目录封面` : `Enlarge cover for ${asset.name}`}
+              alt={uiText("assets:enlargeCoverForName", { name: asset.name })}
               filename={asset.name}
               className={asset.type === "character"
                 ? "h-20 w-28 shrink-0 rounded-lg bg-elevated object-contain sm:h-24 sm:w-36"
@@ -298,7 +292,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               {locked && (
                 <span className="inline-flex items-center gap-1">
                   <Lock size={12} />
-                  {zh ? "已锁定" : "Locked"}
+                  {uiText("toast.locked")}
                 </span>
               )}
             </p>
@@ -336,7 +330,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                 <ActionMenuItem asChild>
                   <Link to={`${base}/evidence?asset=${asset.id}&return=${encodeURIComponent(here)}`}>
                     <Film />
-                    {zh ? "查看关联视频片段" : "View linked video clips"}
+                    {uiText("assets:viewLinkedVideoClips")}
                   </Link>
                 </ActionMenuItem>
               )}
@@ -349,12 +343,12 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               <h2 className="font-semibold">{secondaryTabs[tab]}</h2>
               <Button size="sm" variant="ghost" onClick={() => setTab("usages")}>
                 <ArrowLeft size={14} />
-                {zh ? `返回${typeName}主页` : "Back to overview"}
+                {uiText("assets:backToTypenameOverview", { typeName })}
               </Button>
             </div>
           ) : (
             <Tabs.List
-              aria-label={zh ? "素材详情" : "Asset details"}
+              aria-label={uiText("assets:assetDetails")}
               className="flex max-w-full gap-2 overflow-x-auto border-b"
             >
               {[
@@ -425,7 +419,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                             size="icon"
                             variant="ghost"
                             className="size-6"
-                            aria-label={zh ? `移除标签 ${tg}` : `Remove tag ${tg}`}
+                            aria-label={uiText("assets:removeTagTg", { tg })}
                             onClick={() => setTags(tags.filter((tag) => tag !== tg))}
                           >
                             <X size={12} />
@@ -478,7 +472,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                     disabled={previewImpact.isPending}
                     onClick={() => previewImpact.mutate(false)}
                   >
-                    {zh ? "查看影响范围" : "View impact"}
+                    {uiText("assets:viewImpact")}
                   </Button>
                 </div>
               </div>
@@ -503,20 +497,20 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               </Button>
               {!!asset.gen_count && !readOnly && (
                 <Button size="sm" variant="ghost" className="mb-4 ml-2" onClick={() => setTab("gen")}>
-                  {zh ? "从概念图选封面" : "Choose cover from concept art"}
+                  {uiText("assets:chooseCoverFromConceptArt")}
                 </Button>
               )}
               {asset.portrait_blob_hash && !readOnly && (
                 <Button size="sm" variant="ghost" className="mb-4 ml-2" disabled={setPortrait.isPending}
                   onClick={() => setPortrait.mutate(null)}>
-                  {zh ? "恢复默认封面" : "Restore default cover"}
+                  {uiText("assets:restoreDefaultCover")}
                 </Button>
               )}
               {refQuery.isError ? (
                 <div role="alert" className="flex items-center gap-2 text-sm text-danger">
                   {tr("common.loadFailed")}
                   <Button size="sm" variant="outline" onClick={() => void refQuery.refetch()}>
-                    {zh ? "重试" : "Retry"}
+                    {uiText("common:retry")}
                   </Button>
                 </div>
               ) : refQuery.isPending ? (
@@ -533,11 +527,11 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                         className="aspect-square w-full object-contain rounded-lg border bg-elevated"
                       />
                       {r.blob_hash === coverHash ? (
-                        <p className="mt-1.5 text-xs text-muted-foreground">{zh ? "当前封面" : "Current cover"}</p>
+                        <p className="mt-1.5 text-xs text-muted-foreground">{uiText("assets:currentCover")}</p>
                       ) : !readOnly && (
                         <Button size="sm" variant="ghost" disabled={setPortrait.isPending}
                           onClick={() => setPortrait.mutate({ source: "reference", id: r.id })}>
-                          {zh ? "设为封面" : "Use as cover"}
+                          {uiText("assets:useAsCover")}
                         </Button>
                       )}
                       {r.note && (
@@ -591,7 +585,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                           if (
                             await confirm({
                               title: tr("detail.lock"),
-                              message: tr("detail.lockConfirm").replace("{name}", asset.name),
+                              message: tr("detail.lockConfirm", { name: asset.name }),
                               confirmText: tr("detail.lock"),
                             })
                           )
@@ -607,7 +601,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                   <div role="alert" className="flex items-center gap-2 text-sm text-danger">
                     {tr("common.loadFailed")}
                     <Button size="sm" variant="outline" onClick={() => void versionQuery.refetch()}>
-                      {zh ? "重试" : "Retry"}
+                      {uiText("common:retry")}
                     </Button>
                   </div>
                 )}
@@ -632,7 +626,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                         if (
                           await confirm({
                             title: tr("detail.rollback"),
-                            message: tr("detail.rollbackConfirm").replace("{n}", String(v.version_no)),
+                            message: tr("detail.rollbackConfirm", { n: String(v.version_no) }),
                             confirmText: tr("detail.rollback"),
                           })
                         ) {

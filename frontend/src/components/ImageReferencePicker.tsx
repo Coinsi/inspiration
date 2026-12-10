@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
@@ -38,7 +39,7 @@ export function ImageReferencePicker({
   disabled: boolean;
 }) {
   const { lang, t } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const [assetId, setAssetId] = useState("");
   const [search, setSearch] = useState("");
   const base = `/projects/${projectId}`;
@@ -59,13 +60,13 @@ export function ImageReferencePicker({
           ? api.get<RefImage[]>(`${base}/assets/${scopeId}/reference-images`)
           : Promise.resolve([]),
       ]);
-      const labels = generationLabels(generations, zh);
+      const labels = generationLabels(generations, locale);
       return [
         ...references.map((r, i): PromptReference => ({
           kind: "asset_reference",
           id: r.id,
           blob_hash: r.blob_hash,
-          title: r.note || `${zh ? "参考图" : "Reference"} ${i + 1}`,
+          title: r.note || `${uiText("assets:referenceImagereferencepicker")} ${i + 1}`,
         })),
         ...generations
           .filter((g) => g.output_type === "image" && g.output_blob_hash)
@@ -73,7 +74,7 @@ export function ImageReferencePicker({
             kind: "generation",
             id: g.id,
             blob_hash: g.output_blob_hash!,
-            title: `${labels.get(g.id)}${g.is_selected ? (zh ? " · 已采用" : " · Selected") : ""}`,
+            title: `${labels.get(g.id)}${g.is_selected ? (uiText("assets:selected")) : ""}`,
           })),
       ];
     },
@@ -82,33 +83,31 @@ export function ImageReferencePicker({
     <div className="space-y-3 rounded-lg border bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">
-          {zh ? "参考图片" : "Reference images"} · {value.length}/4
+          {uiText("assets:referenceImages")} · {value.length}/4
         </span>
         <span className="text-xs text-muted-foreground">
-          {zh
-            ? "只发送所选图片的缩小预览"
-            : "Only selected, resized previews are sent"}
+          {uiText("assets:onlySelectedResizedPreviewsAreSent")}
         </span>
       </div>
       <SearchField
         className="w-full"
-        label={zh ? "查找参考资产" : "Find reference assets"}
+        label={uiText("assets:findReferenceAssets")}
         placeholder={
-          zh ? "查找角色、场景或道具…" : "Find characters, scenes or props…"
+          uiText("assets:findCharactersScenesOrProps")
         }
         value={search}
         disabled={disabled}
         onValueChange={(value) => setSearch(value)}
       />
       <StudioSelect
-        aria-label={zh ? "参考图来源" : "Reference source"}
+        aria-label={uiText("assets:referenceSource")}
         className="h-9 w-full rounded-md border bg-bg px-2 text-sm"
         value={assetId}
         disabled={disabled}
         onValueChange={(selectedValue) => setAssetId(selectedValue)}
       >
         <option value="">
-          {zh ? "当前对象的图片" : "Images from this object"}
+          {uiText("assets:imagesFromThisObject")}
         </option>
         {assets.data
           ?.filter(
@@ -126,16 +125,16 @@ export function ImageReferencePicker({
       </StudioSelect>
       {assets.isError && (
         <p role="alert" className="text-xs text-danger">
-          {zh ? "资产列表加载失败" : "Asset list unavailable"}{" "}
+          {uiText("assets:assetListUnavailable")}{" "}
           <button className="underline" onClick={() => void assets.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </button>
         </p>
       )}
       {value.length > 0 && (
         <div
           className="flex flex-wrap gap-2"
-          aria-label={zh ? "已选参考" : "Selected references"}
+          aria-label={uiText("assets:selectedReferences")}
         >
           {value.map((r) => (
             <Button
@@ -160,13 +159,13 @@ export function ImageReferencePicker({
       )}
       {images.isPending ? (
         <p className="text-xs text-muted-foreground">
-          {zh ? "加载图片…" : "Loading images…"}
+          {uiText("assets:loadingImages")}
         </p>
       ) : images.isError ? (
         <p role="alert" className="text-xs text-danger">
-          {zh ? "参考图片加载失败" : "Images unavailable"}{" "}
+          {uiText("assets:imagesUnavailable")}{" "}
           <button className="underline" onClick={() => void images.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </button>
         </p>
       ) : images.data?.length ? (
@@ -190,7 +189,7 @@ export function ImageReferencePicker({
                           ...value,
                           {
                             ...r,
-                            title: `${assets.data?.find((a) => a.id === scopeId)?.name || (zh ? "当前镜头" : "Current shot")} · ${r.title}`,
+                            title: `${assets.data?.find((a) => a.id === scopeId)?.name || (uiText("assets:currentShot"))} · ${r.title}`,
                           },
                         ],
                   )
@@ -214,9 +213,7 @@ export function ImageReferencePicker({
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {zh
-            ? "此对象暂无图片，可选择其他资产，或先在详情中上传参考图。"
-            : "No images here. Choose another asset or upload a reference in its details."}
+          {uiText("assets:noImagesHereChooseAnotherAssetOrUploadAReference")}
         </p>
       )}
     </div>

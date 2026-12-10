@@ -1,3 +1,5 @@
+import { setPageTitle, message as uiText } from "@/lib/localization";
+import { useI18n } from "@/lib/i18n";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -8,9 +10,10 @@ import { PortalHome } from "@/components/website/PortalHome";
 import type { SiteContent } from "@/components/website/types";
 
 export default function Landing() {
+  const { lang } = useI18n();
   const { me } = useAuth();
   const site = useQuery({
-    queryKey: ["public-website"],
+    queryKey: ["public-website", lang],
     queryFn: () =>
       api.get<{
         revision: number;
@@ -20,23 +23,19 @@ export default function Landing() {
     staleTime: 0,
   });
   useEffect(() => {
-    const title = document.title;
     if (site.data)
-      document.title = `${site.data.content.brand} · 让灵感成为作品`;
-    return () => {
-      document.title = title;
-    };
-  }, [site.data]);
+      return setPageTitle(uiText("website:brandLetInspirationBeYourArt", { brand: site.data.content.brand }));
+  }, [site.data, lang]);
   if (!site.data)
     return (
       <main className="portal-status">
-        {site.isLoading ? <p role="status">正在加载官网…</p> : <>
-          <h1 role="alert">官网内容暂时无法加载</h1>
+        {site.isLoading ? <p role="status">{uiText("website:loadingOfficialWebsite")}</p> : <>
+          <h1 role="alert">{uiText("website:theSiteContentCouldNotBeLoaded")}</h1>
           <div>
             <Button disabled={site.isFetching} onClick={() => void site.refetch()}>
-              {site.isFetching ? "正在重试…" : "重新加载"}
+              {site.isFetching ? uiText("website:retrying") : uiText("common:retryClipdetails")}
             </Button>
-            <Link to={me ? "/projects" : "/login"}>进入工作台</Link>
+            <Link to={me ? "/projects" : "/login"}>{uiText("website:enterYourStudio")}</Link>
           </div>
         </>}
       </main>

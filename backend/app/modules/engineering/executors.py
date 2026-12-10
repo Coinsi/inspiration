@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.engineering import documents
 
 
@@ -59,7 +60,7 @@ def describe():
 def resolve(identity):
     executor = _EXECUTORS.get(identity)
     if executor is None:
-        raise CapabilityUnsupported("执行器版本不可用，已冻结任务不能自动切换到其他版本")
+        raise CapabilityUnsupported(msg('engineering.executorVersionIsNotAvailableFrozenTasksCannotBe'))
     return executor
 
 
@@ -72,12 +73,12 @@ def compile_plan(db, work_id, ref):
     executor = resolve(_DEFAULTS.get((doc.kind, revision.schema_version)))
     plan = executor.compile(db, work_id, ref)
     if plan.get("executor") != executor.id:
-        raise Conflict("执行计划未固定当前执行器身份")
+        raise Conflict(msg('engineering.theExecutionPlanDoesNotSpecifyTheCurrentExecutor'))
     for node in plan["nodes"]:
         if node["kind"] == "resource":
             blob = db.get(Blob, node["payload"]["blob_hash"])
             if not blob or blob.size_bytes > executor.max_source_bytes:
-                raise CapabilityUnsupported("源文件超过此执行器上限或已不可用")
+                raise CapabilityUnsupported(msg('engineering.theSourceFileExceedsTheMaximumSizeAllowedBy'))
     verify(plan)
     return plan, executor.output_type
 
@@ -86,7 +87,7 @@ def verify(plan):
     executor = resolve(plan.get("executor"))
     body = {k: v for k, v in plan.items() if k != "fingerprint"}
     if documents.digest({}, body) != plan.get("fingerprint"):
-        raise Conflict("执行计划校验失败")
+        raise Conflict(msg('engineering.planVerificationFailed'))
     return executor
 
 

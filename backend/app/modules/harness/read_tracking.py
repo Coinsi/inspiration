@@ -1,5 +1,7 @@
 """Derive engineering prerequisites from actual reads, never a model assertion."""
 
+from app.core.localization import msg
+
 from app.core.errors import Conflict
 
 
@@ -18,7 +20,7 @@ def track(previous, arguments, result):
             if item not in records:
                 records.append(item)
     if len(records) > 64:
-        raise Conflict("当前步骤读取的工程依赖过多，请拆分任务再继续")
+        raise Conflict(msg('harness.theProjectCurrentlyBeingProcessedHasTooManyDependencies'))
     return records
 
 

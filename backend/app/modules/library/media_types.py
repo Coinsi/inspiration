@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 
 EXTENSIONS = {
     "video": {".mp4", ".mov", ".mkv", ".webm"},
@@ -17,7 +18,7 @@ def for_filename(filename):
     for kind, formats in EXTENSIONS.items():
         if suffix in formats:
             return kind
-    raise CapabilityUnsupported("请选择支持的视频、JPEG/PNG/WebP 图片或 MP3/WAV/M4A/FLAC/OGG 音频")
+    raise CapabilityUnsupported(msg('library.pleaseSelectTheSupportedVideoJpegPngWebpImages'))
 
 
 def display_name(filename):

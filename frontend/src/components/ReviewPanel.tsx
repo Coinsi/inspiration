@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,8 +11,8 @@ export default function ReviewPanel({ projectId, shot }: { projectId: string; sh
   const shotId = shot.id;
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
-  const { t: tr, lang } = useI18n();
-  const zh = lang === "zh";
+  const { t: tr } = useI18n();
+
   const { me } = useAuth();
   const role = me?.memberships.find(m => m.project_id === projectId)?.role ?? "";
   const canSubmit = ["admin", "director", "artist"].includes(role);
@@ -35,7 +36,7 @@ export default function ReviewPanel({ projectId, shot }: { projectId: string; sh
   });
   const decide = useMutation({
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
-      api.post(`${base}/reviews/${id}/decide`, { approve, note: approve ? "通过" : "打回" }),
+      api.post(`${base}/reviews/${id}/decide`, { approve, note: approve ? uiText("rev.approved") : uiText("rev.rejected") }),
     onSuccess: refresh,
     onError: refresh,
   });
@@ -43,29 +44,29 @@ export default function ReviewPanel({ projectId, shot }: { projectId: string; sh
   const latestForVersion = newestFirst.find(r => r.generation_id === shot.selected_generation_id);
   const currentPending = latestForVersion?.status === "pending" ? latestForVersion.id : null;
   const submitLabel = latestForVersion
-    ? (zh ? "重新发起审阅" : "Start another review")
+    ? (uiText("interface:startAnotherReview"))
     : shot.selected_generation_id
-      ? (zh ? "提交画面审阅" : "Submit frame for review")
-      : (zh ? "提交镜头描述审阅" : "Submit description for review");
+      ? (uiText("interface:submitFrameForReview"))
+      : (uiText("interface:submitDescriptionForReview"));
 
   return (
     <div className="max-w-3xl space-y-3">
       <h3 className="text-sm font-medium">{shot.selected_generation_id
-        ? (zh ? "当前选定画面" : "Selected frame") : (zh ? "镜头描述" : "Shot description")}</h3>
+        ? (uiText("interface:selectedFrame")) : (uiText("shot.desc"))}</h3>
       {shot.selected_generation_id ? (
         <div className="aspect-video overflow-hidden rounded-lg border"><ShotMedia projectId={projectId} shot={shot} contain /></div>
       ) : <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{shot.description || tr("shot.noDesc")}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-        <h3 className="text-sm font-medium">{zh ? "审阅记录" : "Review history"}</h3>
+        <h3 className="text-sm font-medium">{uiText("interface:reviewHistory")}</h3>
         {canSubmit && !currentPending && !isLoading && !error && <Button size="sm" variant="outline" disabled={create.isPending} onClick={() => create.mutate()}>
           {submitLabel}
         </Button>}
       </div>
       {isLoading && <p className="text-sm text-muted-foreground" role="status">{tr("common.loading")}</p>}
-      {reviews?.length === 0 && <p className="py-2 text-sm text-muted-foreground">{lang === "zh" ? "本镜头还没有审阅记录" : "No reviews for this shot yet"}</p>}
+      {reviews?.length === 0 && <p className="py-2 text-sm text-muted-foreground">{uiText("interface:noReviewsForThisShotYet")}</p>}
       {(error || create.error || decide.error) && <p role="alert" className="text-sm text-danger">
         {(error || create.error || decide.error)?.message}
-        {error && <Button size="sm" variant="ghost" onClick={() => void refetch()}>{lang === "zh" ? "重试" : "Retry"}</Button>}
+        {error && <Button size="sm" variant="ghost" onClick={() => void refetch()}>{uiText("common:retry")}</Button>}
       </p>}
       {newestFirst.map((r) => {
         const currentVersion = r.generation_id === shot.selected_generation_id;
@@ -73,10 +74,10 @@ export default function ReviewPanel({ projectId, shot }: { projectId: string; sh
         return (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm">
             <span>
-              {tr("rev.roundN").replace("{n}", String(r.round_no))} ·{" "}
+              {tr("rev.roundN", { n: String(r.round_no) })} ·{" "}
               {r.generation_id ? (currentVersion
-                ? (zh ? "当前画面" : "Current frame") : (zh ? "其他画面版本" : "Other frame version"))
-                : (zh ? "未绑定画面" : "No linked frame")} ·{" "}
+                ? (uiText("interface:currentFrame")) : (uiText("interface:otherFrameVersion")))
+                : (uiText("interface:noLinkedFrame"))} ·{" "}
               <span
                 className={
                   r.status === "approved"
@@ -91,13 +92,13 @@ export default function ReviewPanel({ projectId, shot }: { projectId: string; sh
             </span>
             {!currentVersion && <Button size="sm" variant="ghost" aria-expanded={expanded}
               onClick={() => setExpandedRound(expanded ? null : r.id)}>
-              {expanded ? (zh ? "收起" : "Collapse") : (zh ? "查看此轮" : "View this round")}
+              {expanded ? (uiText("common:collapse")) : (uiText("interface:viewThisRound"))}
             </Button>}
             {!currentVersion && expanded && (
               r.generation_id ? <div className="aspect-video w-full overflow-hidden rounded-lg border">
                 <ShotMedia projectId={projectId} shot={{ ...shot, selected_generation_id: r.generation_id }} contain />
               </div> : <p className="w-full text-sm text-muted-foreground">
-                {zh ? "这轮审阅没有保存画面版本。" : "No frame was attached to this round."}
+                {uiText("interface:noFrameWasAttachedToThisRound")}
               </p>
             )}
             {canDecide && r.status === "pending" && (currentVersion || expanded) && (

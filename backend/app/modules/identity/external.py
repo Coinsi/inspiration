@@ -10,6 +10,7 @@ from typing import Protocol
 from sqlalchemy import select
 
 from app.core.errors import Unauthorized
+from app.core.localization import msg
 from app.core.security import create_access_token
 from app.models.identity import User, UserIdentity
 
@@ -39,5 +40,5 @@ def login_linked_identity(db, identity: VerifiedIdentity) -> str:
         )
     )
     if user is None or not user.is_active:
-        raise Unauthorized("此第三方身份尚未绑定可用账户")
+        raise Unauthorized(msg('identity.thisThirdPartyIdentityHasNotBeenLinkedTo'))
     return create_access_token(str(user.id), {"ver": user.auth_version})

@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash, randomBytes } = require('node:crypto');
+const { languages, matchLanguage, nativeText, escapeHTML } = require('./localization.cjs');
 const { once } = require('node:events');
 const { createServer } = require('node:http');
 
@@ -75,11 +76,9 @@ function waitForCallback(server, port, state, signal) {
 
 function finishBrowser(response, { error }, language) {
   if (!response || response.destroyed) return;
-  const zh = language === 'zh';
-  const title = error ? (zh ? '登录未完成' : 'Sign-in did not finish') : (zh ? '登录完成' : 'Signed in');
-  const message = error
-    ? (zh ? '请回到 Inspiration 客户端查看原因或重试。' : 'Return to Inspiration to see the result or try again.')
-    : (zh ? '你可以关闭此页，回到 Inspiration 客户端。' : 'You can close this tab and return to Inspiration.');
+  const locale = matchLanguage(language) || 'zh';
+  const title = escapeHTML(nativeText(locale, error ? 'signInFailed' : 'signedIn'));
+  const message = escapeHTML(nativeText(locale, error ? 'returnAndRetry' : 'closeTab'));
   response.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -87,7 +86,7 @@ function finishBrowser(response, { error }, language) {
     'Content-Security-Policy': `default-src 'none'; script-src 'sha256-${CLEAR_CALLBACK_HASH}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`,
     'X-Content-Type-Options': 'nosniff',
   }).end(`<!doctype html>
-    <html lang="${zh ? 'zh-CN' : 'en'}">
+    <html lang="${languages[locale].tag}">
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${title} · Inspiration</title>
     <style>body{font:1rem system-ui;margin:4rem auto;padding:0 1.5rem;max-width:34rem;color-scheme:light dark}</style>

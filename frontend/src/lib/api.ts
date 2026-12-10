@@ -1,3 +1,4 @@
+import { formatLocale, message as uiText } from "./localization";
 // 轻量 API 客户端:统一加 JWT、解析后端统一错误格式。
 const TOKEN_KEY = "inspiration_token";
 
@@ -13,9 +14,19 @@ export function clearToken() {
 
 export class ApiError extends Error {
   code: string;
-  constructor(code: string, message: string, readonly detail?: unknown) {
+  constructor(code: string, message: string, readonly detail?: unknown, readonly cause?: unknown) {
     super(message);
     this.code = code;
+  }
+}
+
+export async function fetchApi(input: RequestInfo | URL, options: Omit<RequestInit, "headers"> & { headers?: Record<string, string> }): Promise<Response> {
+  const headers = { ...options.headers, "Accept-Language": formatLocale() };
+  try {
+    return await fetch(input, { ...options, headers });
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    throw new ApiError("NETWORK_ERROR", uiText("core:networkUnavailable"), undefined, error);
   }
 }
 
@@ -31,7 +42,7 @@ async function request<T>(
   const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetchApi(`/api/v1${path}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -40,7 +51,7 @@ async function request<T>(
 
   if (!res.ok) {
     let code = "ERROR";
-    let message = res.statusText;
+    let message = uiText("core:requestFailed", { status: res.status });
     let detail: unknown;
     try {
       const data = await res.json();
@@ -49,10 +60,7 @@ async function request<T>(
       message =
         data?.error?.message ??
         (Array.isArray(data?.detail)
-          ? data.detail
-              .map((d: { msg?: string }) => d.msg)
-              .filter(Boolean)
-              .join("；")
+          ? uiText("core:invalidInput")
           : message);
     } catch {
       /* ignore */
@@ -85,21 +93,22 @@ function progressUpload<T>(path: string, form: FormData, options: UploadOptions)
       timer = setTimeout(() => { timedOut = true; xhr.abort(); }, 60_000);
     };
     xhr.open("POST", `/api/v1${path}`);
+    xhr.setRequestHeader("Accept-Language", formatLocale());
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = e => { watch(); if (e.lengthComputable) options.onProgress(e.loaded / e.total); };
     xhr.upload.onload = watch;
     xhr.onload = () => {
       cleanup();
       let data;
-      try { data = JSON.parse(xhr.responseText); } catch { reject(new ApiError("INVALID_RESPONSE", "上传响应不完整，请继续上传以同步进度。")); return; }
+      try { data = JSON.parse(xhr.responseText); } catch { reject(new ApiError("INVALID_RESPONSE", uiText("interface:theUploadedResponseIsIncompletePleaseContinueUploadingToSynchronize"))); return; }
       if (xhr.status < 200 || xhr.status >= 300) {
         if (xhr.status === 401 && getToken() === token) clearToken();
-        reject(new ApiError(data?.error?.code || "ERROR", data?.error?.message || `上传失败（HTTP ${xhr.status}），请重试。`));
+        reject(new ApiError(data?.error?.code || "ERROR", data?.error?.message || uiText("interface:uploadFailedHttpStatusPleaseTryAgain", { status: xhr.status })));
       } else resolve(data as T);
     };
-    xhr.onerror = () => fail(new TypeError("网络连接中断，请继续上传。"));
+    xhr.onerror = () => fail(new TypeError(uiText("interface:networkConnectionInterruptedPleaseContinueUploading")));
     xhr.onabort = () => fail(timedOut
-      ? new ApiError("UPLOAD_TIMEOUT", "上传连接长时间没有响应，已保留进度，请继续上传。")
+      ? new ApiError("UPLOAD_TIMEOUT", uiText("interface:theUploadConnectionHasNotRespondedForALongTime"))
       : new DOMException("Upload paused", "AbortError"));
     if (options.signal?.aborted) { fail(new DOMException("Upload paused", "AbortError")); return; }
     options.signal?.addEventListener("abort", abort, { once: true });
@@ -113,14 +122,14 @@ export async function apiUpload<T>(path: string, form: FormData, options?: Uploa
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetchApi(`/api/v1${path}`, {
     method: "POST",
     headers,
     body: form,
   });
   if (!res.ok) {
     let code = "ERROR";
-    let message = res.statusText;
+    let message = uiText("core:requestFailed", { status: res.status });
     let detail: unknown;
     try {
       const data = await res.json();
@@ -148,13 +157,13 @@ export async function downloadBlob(
   hash: string,
   filename: string,
 ) {
-  const response = await fetch(`/api/v1/projects/${projectId}/blobs/${hash}`, {
+  const response = await fetchApi(`/api/v1/projects/${projectId}/blobs/${hash}`, {
     headers: { Authorization: `Bearer ${getToken() ?? ""}` },
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new Error(
-      error?.error?.message || `Download failed (${response.status})`,
+      error?.error?.message || uiText("core:requestFailed", { status: response.status }),
     );
   }
   const url = URL.createObjectURL(await response.blob());
@@ -214,13 +223,13 @@ export const ASSET_TYPES = [
   "model_lora",
 ] as const;
 export const ASSET_TYPE_LABEL: Record<string, string> = {
-  character: "角色",
-  prop: "道具",
-  location: "场景",
-  costume: "服化道",
-  vehicle: "载具",
-  style: "风格",
-  model_lora: "模型/LoRA",
+  get character() { return uiText("se.bt.character"); },
+  get prop() { return uiText("asset.prop"); },
+  get location() { return uiText("asset.location"); },
+  get costume() { return uiText("asset.costume"); },
+  get vehicle() { return uiText("asset.vehicle"); },
+  get style() { return uiText("asset.style"); },
+  get model_lora() { return uiText("asset.model_lora"); },
 };
 
 export interface AssetLook {
@@ -647,11 +656,11 @@ export interface Baseline {
 }
 
 export const PRODUCTION_STATUS_LABEL: Record<string, string> = {
-  to_design: "待设计",
-  concept: "概念图",
-  generating: "生成中",
-  pending_review: "待审",
-  revising: "返修",
-  approved: "定版",
-  in_cut: "已入剪",
+  get to_design() { return uiText("status.to_design"); },
+  get concept() { return uiText("status.concept"); },
+  get generating() { return uiText("status.generating"); },
+  get pending_review() { return uiText("rev.pending"); },
+  get revising() { return uiText("status.revising"); },
+  get approved() { return uiText("status.approved"); },
+  get in_cut() { return uiText("status.in_cut"); },
 };

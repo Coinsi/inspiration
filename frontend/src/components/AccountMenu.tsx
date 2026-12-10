@@ -1,3 +1,4 @@
+
 import { Languages, LogOut, UserRound, ChevronDown, Coins, Globe2, ShieldCheck } from "lucide-react";
 import { Link, useMatch, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
@@ -8,9 +9,9 @@ import { AccountSettings } from "@/components/AccountSettings";
 import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
 
 export function AccountMenu() {
-  const { me, logout, logoutError } = useAuth(),
-    { lang } = useI18n();
-  const zh = lang === "zh";
+  const { me, logout, logoutError } = useAuth();
+  const { t: uiText } = useI18n();
+
   const username = me?.user.username;
   const projectId = useMatch("/projects/:projectId/*")?.params.projectId;
   const billingSearch = new URLSearchParams({ section: "memberships" });
@@ -33,7 +34,7 @@ export function AccountMenu() {
       <HeaderMenu
         className="shrink-0"
         triggerClassName="rounded-full h-9 md:h-9 px-1 sm:px-2"
-        label={zh ? "用户菜单" : "Account menu"}
+        label={uiText("account:accountMenu")}
         trigger={
           <>
             <Avatar
@@ -56,40 +57,40 @@ export function AccountMenu() {
         <HeaderMenuItem>
           <button onClick={() => show("profile")}>
             <UserRound size={16} />
-            {zh ? "个人设置" : "Personal settings"}
+            {uiText("account:personalSettings")}
           </button>
         </HeaderMenuItem>
         <HeaderMenuItem>
           <button onClick={() => show("preferences")}>
             <Languages size={16} />
-            {zh ? "外观与语言" : "Appearance & language"}
+            {uiText("account:appearanceLanguage")}
           </button>
         </HeaderMenuItem>
         <HeaderMenuItem>
           <Link to={`/billing?${billingSearch}`}>
             <Coins size={16} />
-            {zh ? "积分与账单" : "Points & billing"}
+            {uiText("account:pointsBilling")}
           </Link>
         </HeaderMenuItem>
         {me?.user.is_platform_admin && (
           <HeaderMenuItem>
             <Link to="/admin">
               <ShieldCheck size={16} />
-              {zh ? "平台管理" : "Platform admin"}
+              {uiText("account:platformAdmin")}
             </Link>
           </HeaderMenuItem>
         )}
         <HeaderMenuItem>
           <Link to="/">
             <Globe2 size={16} />
-            {zh ? "产品官网" : "Website"}
+            {uiText("account:website")}
           </Link>
         </HeaderMenuItem>
         <div className="border-t mt-1 pt-1">
           <HeaderMenuItem>
             <button onClick={logout}>
               <LogOut size={16} />
-              {zh ? "退出登录" : "Sign out"}
+              {uiText("shell.logout")}
             </button>
           </HeaderMenuItem>
         </div>

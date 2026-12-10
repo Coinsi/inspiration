@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import {
   forwardRef,
   useEffect,
@@ -104,6 +106,7 @@ function objectMesh(o: StageObject) {
 }
 export const DirectorViewport = forwardRef<ViewportHandle, Props>(
   function DirectorViewport(props, ref) {
+  const { t: uiText } = useI18n();
     const host = useRef<HTMLDivElement>(null),
       latest = useRef(props);
     latest.current = props;
@@ -146,7 +149,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
         });
       } catch {
         setError(
-          "当前浏览器无法启用3D加速。请在支持 WebGL 2 的浏览器开启硬件加速后重试。",
+          uiText("production:theCurrentBrowserDoesNotSupport3DAcceleration"),
         );
         return;
       }
@@ -155,7 +158,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
       renderer.shadowMap.type = T.PCFSoftShadowMap;
       renderer.toneMapping = T.ACESFilmicToneMapping;
       host.current.appendChild(renderer.domElement);
-      renderer.domElement.setAttribute("aria-label", "导演台3D场景");
+      renderer.domElement.setAttribute("aria-label", uiText("production:directorSBoard3DScenes"));
       renderer.domElement.tabIndex = 0;
       const scene = new T.Scene(),
         objects = new T.Group(),
@@ -308,7 +311,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
       frame = requestAnimationFrame(tick);
       const lost = (e: Event) => {
         e.preventDefault();
-        setError("3D画面已中断。场景草稿仍保留，请刷新恢复。");
+        setError(uiText("production:the3DDisplayHasBeenInterruptedTheDraft"));
       };
       renderer.domElement.addEventListener("webglcontextlost", lost);
       return () => {
@@ -407,7 +410,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
         },
         camera: () => {
           const r = runtime.current;
-          if (!r) throw Error("3D画面尚未就绪");
+          if (!r) throw Error(uiText("production:the3DRenderingIsNotReadyYet"));
           return {
             position: r.editor.position.toArray() as [number, number, number],
             target: r.orbit.target.toArray() as [number, number, number],
@@ -416,7 +419,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
         },
         capture: async () => {
           const r = runtime.current;
-          if (!r) throw Error("3D画面尚未就绪");
+          if (!r) throw Error(uiText("production:the3DRenderingIsNotReadyYet"));
           const p = latest.current,
             ratio = aspectRatio(p.document),
             w = ratio >= 1 ? 1600 : 900,
@@ -434,7 +437,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
             target.render(r.scene, r.camera);
             return await new Promise<Blob>((resolve, reject) =>
               target.domElement.toBlob(
-                (b) => (b ? resolve(b) : reject(Error("无法导出画面"))),
+                (b) => (b ? resolve(b) : reject(Error(uiText("production:unableToExportTheFootage")))),
                 "image/png",
               ),
             );
@@ -446,7 +449,7 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
         },
         record: async (onProgress, signal) => {
           const r = runtime.current;
-          if (!r) throw Error("3D画面尚未就绪");
+          if (!r) throw Error(uiText("production:the3DRenderingIsNotReadyYet"));
           const d = structuredClone(latest.current.document),
             ratio = aspectRatio(d),
             target = new T.WebGLRenderer({
@@ -465,21 +468,21 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
             const count = Math.ceil(d.duration * 12);
             for (let i = 0; i < count; i++) {
               if (signal?.aborted)
-                throw new DOMException("预演导出已取消", "AbortError");
-              if (!runtime.current) throw Error("预演导出已中止");
+                throw new DOMException(uiText("production:preRehearsalExportHasBeenCancelled"), "AbortError");
+              if (!runtime.current) throw Error(uiText("production:preRenderingExportAborted"));
               cameraAt(cam, d, i / (count - 1));
               r.helpers.visible = false;
               target.render(r.scene, cam);
               const blob = await new Promise<Blob>((resolve, reject) =>
                 target.domElement.toBlob(
-                  (b) => (b ? resolve(b) : reject(Error("无法读取预演帧"))),
+                  (b) => (b ? resolve(b) : reject(Error(uiText("production:unableToReadTheRehearsalFrames")))),
                   "image/jpeg",
                   0.88,
                 ),
               );
               size += blob.size;
               if (size > 32 * 1024 * 1024)
-                throw Error("预演画面超过32MB，请简化布景");
+                throw Error(uiText("production:theRehearsalFootageExceeds32MbPleaseSimplifyThe"));
               frames.push(blob);
               onProgress?.((i + 1) / count);
             }
@@ -510,13 +513,13 @@ export const DirectorViewport = forwardRef<ViewportHandle, Props>(
             className="director-live-frame"
             style={{ width: previewWidth, height: previewWidth / ratio }}
           >
-            <span>实时取景 · {props.document.aspect}</span>
+            <span>{uiText("production:realTimePanningAspect", { aspect: props.document.aspect })}</span>
           </div>
         )}
         {props.view === "camera" && props.guides && (
           <div
             className="director-composition-guides"
-            aria-label="三分构图辅助线"
+            aria-label={uiText("production:threePointCompositionGuideLines")}
             style={{ width: frameWidth, height: frameWidth / ratio }}
           >
             <i />

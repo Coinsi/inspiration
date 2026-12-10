@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { blobUrl, type RefImage } from "@/lib/api";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -7,11 +9,11 @@ import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
 
 export const aspectLabels: Record<string, string> = {
-  face: "面部",
-  wardrobe: "衣着",
-  layout: "空间布局",
-  light: "光线",
-  appearance: "外观细节",
+  get face() { return uiText("assets:face"); },
+  get wardrobe() { return uiText("assets:clothing"); },
+  get layout() { return uiText("assets:spatialLayout"); },
+  get light() { return uiText("assets:lighting"); },
+  get appearance() { return uiText("assets:appearanceDetails"); },
 };
 export interface VisualMetadata extends Record<string, unknown> {
   aliases?: string[];
@@ -90,6 +92,7 @@ export function AssetVisualFields({
   onChange: (v: VisualMetadata) => void;
   disabled: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const value = visualMetadata(original);
   const [look, setLook] = useState("");
   const [newLook, setNewLook] = useState("");
@@ -111,12 +114,10 @@ export function AssetVisualFields({
   return (
     <details className="rounded-lg border p-3">
       <summary>
-        {type === "character" ? "别名与分期造型" : "别名与视觉设定"}
+        {type === "character" ? uiText("assets:aliasesAndLooksByPeriod") : uiText("assets:alternativeNamesAndVisualSettings")}
       </summary>
       <fieldset disabled={disabled} className="mt-3 space-y-3">
-        <label className="block text-sm">
-          已确认的别名
-          <Input
+        <label className="block text-sm">{uiText("assets:confirmedAliases")}<Input
             key={(value.aliases || []).join(",")}
             defaultValue={(value.aliases || []).join("、")}
             onBlur={(e) => {
@@ -127,15 +128,15 @@ export function AssetVisualFields({
               if (aliases.join("、") !== value.aliases?.join("、"))
                 onChange({ ...original, aliases });
             }}
-            placeholder="多个称呼用顿号分隔"
+            placeholder={uiText("assets:multipleNamesSeparatedByCommas")}
           />
         </label>
         <SelectField
-          label="适用造型"
+          label={uiText("assets:applicableStyling")}
           value={look}
           onChange={setLook}
           options={[
-            { value: "", label: "通用设定" },
+            { value: "", label: uiText("assets:baseAppearance") },
             ...Object.keys(value.looks || {}).map((n) => ({
               value: n,
               label: n,
@@ -146,8 +147,8 @@ export function AssetVisualFields({
           <Input
             value={newLook}
             onChange={(e) => setNewLook(e.target.value)}
-            aria-label="新造型名称"
-            placeholder="例如，青年时期"
+            aria-label={uiText("assets:newDesignName")}
+            placeholder={uiText("assets:forExampleInTheirYouth")}
           />
           <Button
             size="sm"
@@ -162,13 +163,11 @@ export function AssetVisualFields({
               setLook(n);
               setNewLook("");
             }}
-          >
-            添加造型
-          </Button>
+          >{uiText("assets:addProps")}</Button>
         </div>
         {look && (
           <SelectField
-            label="此造型的参考图"
+            label={uiText("assets:thisModelSReferenceDrawing")}
             value={value.look_images?.[look] || ""}
             onChange={(hash) =>
               onChange({
@@ -177,10 +176,10 @@ export function AssetVisualFields({
               })
             }
             options={[
-              { value: "", label: "仅采用文字设定" },
+              { value: "", label: uiText("assets:useTextSettingsOnly") },
               ...images.map((img, i) => ({
                 value: img.blob_hash,
-                label: img.note || "参考图 " + (i + 1),
+                label: img.note || uiText("assets:reference") + (i + 1),
               })),
             ]}
           />
@@ -212,19 +211,20 @@ export function ImpactDialog({
   onSave?: () => void;
   onClose: () => void;
 }) {
+  const { t: uiText } = useI18n();
   return (
-    <Modal open onClose={onClose} title="设定影响范围" width={640}>
+    <Modal open onClose={onClose} title={uiText("assets:itemsAffectedByThisSetting")} width={640}>
       <div className="space-y-4">
         {!result.shots.length && !result.outputs.length && (
-          <p>没有找到与这次改动相关的镜头或已记录的生成结果。</p>
+          <p>{uiText("assets:noShotsOrRecordedResultsRelatedToThisChange")}</p>
         )}
         {(["affected", "possible", "pinned"] as const).map((state) => {
           const rows = result.shots.filter((s) => s.state === state);
           if (!rows.length) return null;
           const label = {
-            affected: "使用这项设定",
-            possible: "待确认是否入镜",
-            pinned: "已锁定旧版",
+            affected: uiText("assets:useThisSetting"),
+            possible: uiText("assets:confirmWhetherToBeInTheShot"),
+            pinned: uiText("assets:lockedForOlderVersions"),
           }[state];
           return (
             <section key={state}>
@@ -259,15 +259,9 @@ export function ImpactDialog({
         />
         {onSave && (
           <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">
-              保存后，已采用的画面与剪辑继续沿用。可以到分镜页选择需要重新生成的镜头。
-            </p>
-            <Button disabled={saving} onClick={onSave}>
-              保存设定
-            </Button>{" "}
-            <Button variant="ghost" onClick={onClose}>
-              返回编辑
-            </Button>
+            <p className="text-sm text-muted-foreground">{uiText("assets:afterSavingTheUsedShotsAndEditsWillContinue")}</p>
+            <Button disabled={saving} onClick={onSave}>{uiText("assets:saveSettings")}</Button>{" "}
+            <Button variant="ghost" onClick={onClose}>{uiText("assets:returnToEdit")}</Button>
           </div>
         )}
       </div>
@@ -286,17 +280,16 @@ export function AffectedMedia({
   clips: ImpactResult["clips"];
   untracked: number;
 }) {
+  const { t: uiText } = useI18n();
   const project = base.split("/").filter(Boolean).pop()!;
   return (
     <>
       {untracked > 0 && (
-        <p className="text-sm text-muted-foreground">
-          另有 {untracked} 个历史结果缺少当时的输入记录，需人工核对。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiText("assets:thereAreAlsoUntrackedHistoricalResultsMissingTheInput", { untracked })}</p>
       )}
       {!!outputs.length && (
         <details>
-          <summary>关联的画面与视频 · {outputs.length}</summary>
+          <summary>{uiText("assets:associatedImagesAndVideosLength", { length: outputs.length })}</summary>
           <ul className="mt-2 space-y-2">
             {outputs.map((g) => (
               <li key={g.id} className="flex items-baseline gap-2 text-sm">
@@ -307,26 +300,24 @@ export function AffectedMedia({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {g.type === "image" ? "查看画面" : "查看视频"}
+                    {g.type === "image" ? uiText("assets:viewFrames") : uiText("assets:viewVideo")}
                   </a>
                 ) : (
-                  <span>{g.type === "image" ? "画面" : "视频"}</span>
+                  <span>{g.type === "image" ? uiText("assets:visuals") : uiText("gen.video")}</span>
                 )}
-                <time>{new Date(g.created_at).toLocaleString()}</time>
+                <time>{new Date(g.created_at).toLocaleString(formatLocale())}</time>
                 <span>
                   {g.adopted
-                    ? "已采用"
+                    ? uiText("gen.picked")
                     : g.direct
-                      ? "直接使用设定"
-                      : "使用了上游画面"}
+                      ? uiText("assets:useTheseSettings")
+                      : uiText("assets:usingUpstreamFootage")}
                 </span>
                 {g.target_type === "shot" && (
                   <Link
                     className="underline"
                     to={base + "/shots?shot=" + g.target_id + "&tab=gen"}
-                  >
-                    所属镜头
-                  </Link>
+                  >{uiText("assets:linkedShot")}</Link>
                 )}
               </li>
             ))}
@@ -340,9 +331,7 @@ export function AffectedMedia({
               <Link
                 className="underline"
                 to={base + "/cuts?timeline=" + c.timeline_id}
-              >
-                《{c.timeline}》· 剪辑片段 {c.ordinal}
-              </Link>
+              >{uiText("assets:timelineEditingSegmentOrdinal", { timeline: c.timeline, ordinal: c.ordinal })}</Link>
             </li>
           ))}
         </ul>

@@ -12,6 +12,7 @@ from app.adapters.contracts import ReferenceImage
 from app.core.database import SessionLocal
 from app.core.deps import ProjectContext
 from app.core.errors import AppError, Forbidden
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.canvas import CanvasRun
 from app.models.generation import Generation, GenerationJob
@@ -44,7 +45,7 @@ def advance(db, run_id):
             )
         )
         if not project or project.deleted_at or not user or not user.is_active or not member:
-            raise Forbidden("发起者或项目已不可用")
+            raise Forbidden(msg('canvas.theInitiatorOrProjectIsNoLongerAvailable'))
         ctx = ProjectContext(project, member, user)
         require(ctx.role, "generation.trigger")
         nodes = {n["id"]: n for n in r.snapshot["nodes"]}
@@ -115,7 +116,7 @@ def advance(db, run_id):
                 if e["targetHandle"] == "reference":
                     output = steps[e["source"]]["output"]
                     if not output.get("blob_hash"):
-                        raise AppError("上游没有可用的参考图片")
+                        raise AppError(msg('canvas.thereAreNoAvailableReferenceImagesAvailableInUpstream'))
                     refs.append(ReferenceImage(blob_hash=output["blob_hash"], role="reference"))
             generation = schemas.GenerateIn.model_validate(d["generate"])
             own_text = (
@@ -132,7 +133,7 @@ def advance(db, run_id):
                 own_text = own_text.replace(f"@【{mention['alias']}】", replacement)
             generation.prompt_override = "\n".join(filter(None, [*text, own_text]))
             if len(generation.prompt_override) > 30000:
-                raise AppError("合并后的提示词过长，请缩短输入")
+                raise AppError(msg('canvas.theCombinedPromptIsTooLongShortenTheInput'))
             # Existing asset reference collection would float with later edits.
             # Canvas only passes explicit frozen references and explicit controls.
             generation.use_references = False

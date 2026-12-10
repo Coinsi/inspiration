@@ -36,11 +36,13 @@ export interface SiteContent {
   footer: string;
   sections: { key: SectionKey; enabled: boolean }[];
 }
+export type SiteDocument = SiteContent & { translations?: Partial<Record<string, SiteContent>> };
+
 export interface SiteState {
   version: number;
   published_revision: number;
-  draft: SiteContent;
-  published: SiteContent;
+  draft: SiteDocument;
+  published: SiteDocument;
   updated_at: string;
   media_types: Record<string, string>;
 }

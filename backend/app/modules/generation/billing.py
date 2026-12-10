@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.adapters.contracts import GenerationRequest
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.models.billing import CreditReservation
 from app.models.generation import GenerationJob, ProviderConfig
 from app.modules.billing import wallet
@@ -86,7 +87,7 @@ def quoted_units(job):
 
         price = snap.get("model_profile", {}).get("price", {})
         if price.get("mode") not in ("per_request", "per_second"):
-            raise CapabilityUnsupported("平台模型尚未配置有效积分价格，请联系管理员")
+            raise CapabilityUnsupported(msg('generation.thePlatformModelHasNotConfiguredAnyValidPoints'))
         try:
             amounts = [
                 Price(**price).quote(
@@ -100,12 +101,12 @@ def quoted_units(job):
                 )
             ]
         except (ValueError, TypeError) as exc:
-            raise CapabilityUnsupported("平台模型积分价格无效") from exc
+            raise CapabilityUnsupported(msg('generation.platformModelCreditPriceInvalid')) from exc
     if any(value is None or isinstance(value, bool) for value in amounts):
-        raise CapabilityUnsupported("平台模型存在未配置积分价格的线路")
+        raise CapabilityUnsupported(msg('generation.thePlatformModelHasLinesWithoutConfiguredPointValues'))
     units = [wallet.points_to_units(value) for value in amounts]
     if not units or min(units) <= 0:
-        raise CapabilityUnsupported("平台模型积分价格必须大于零")
+        raise CapabilityUnsupported(msg('generation.thePlatformModelPointsPriceMustBeGreaterThan'))
     return max(units)
 
 
@@ -113,12 +114,12 @@ def prepare(db, job):
     """Called after job flush and again before execution; never commits."""
     if _info(job):
         if wallet.generation_reservation_status(db, _root(job)) != "reserved":
-            raise Conflict("生成积分预留记录缺失，请联系管理员")
+            raise Conflict(msg('generation.missingIntegrationReservationRecordsPleaseContactTheAdministrator'))
         return
     if not wallet.payment_required(db) or not platform_funded(db, job):
         return
     if not job.created_by:
-        raise CapabilityUnsupported("付费生成任务缺少付款用户")
+        raise CapabilityUnsupported(msg('generation.theTaskWasGeneratedWithNoPaymentUsersInvolved'))
     units = quoted_units(job)
     wallet.reserve_generation(db, job.created_by, job.id, units)
     job.input_snapshot = {
@@ -142,20 +143,20 @@ def retry_snapshot(db, old, snapshot, *, resuming):
             and not resuming
             and not (old.routing_state or {}).get("failure")
         ):
-            raise Conflict("上游任务可能已经计费，请先核对结果，不能直接重新生成")
+            raise Conflict(msg('generation.theUpstreamTaskMayHaveIncurredChargesPleaseCheck'))
         return
     root_id = _root(old)
     db.scalar(select(GenerationJob).where(GenerationJob.id == root_id).with_for_update())
     status = wallet.generation_reservation_status(db, root_id)
     if resuming:
         if status != "reserved":
-            raise Conflict("原任务没有可继续使用的预留积分，请查看任务记录")
+            raise Conflict(msg('generation.theOriginalTaskDoesNotHaveAnyReservedPoints'))
         if has_active_receiver(db, root_id):
-            raise Conflict("原上游任务已有恢复任务或已完成，不会重复接收与计费")
+            raise Conflict(msg('generation.theOriginalUpstreamTaskHasAlreadyBeenRecoveredOr'))
         snapshot[KEY] = {**info, "resume": True}
     else:
         if status != "released":
-            raise Conflict("原任务积分仍在核对中，请先恢复原任务或联系管理员")
+            raise Conflict(msg('generation.theTaskPointsAreStillBeingVerifiedPleaseRestore'))
         snapshot.pop(KEY, None)
 
 
@@ -212,6 +213,6 @@ def settle(db, job, points):
         return
     units = wallet.points_to_units(points)
     if not 0 < units <= _info(job)["reserved_units"]:
-        raise Conflict("生成结算与预留报价不一致，积分保留等待核对")
+        raise Conflict(msg('generation.theSettlementAndReservedQuotesDoNotMatchPoints'))
     wallet.settle_generation(db, _root(job), units)
     _mark(job, "settled", settled_units=units, reservation_job_id=str(_root(job)))

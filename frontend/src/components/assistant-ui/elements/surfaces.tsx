@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 // Source: https://www.assistant-ui.com — MIT
 "use client";
 
@@ -83,6 +84,7 @@ export function SwapLabel({
   children: [React.ReactNode, React.ReactNode];
   className?: string;
 }) {
+  useI18n();
   const layers = [useRef<HTMLSpanElement>(null), useRef<HTMLSpanElement>(null)];
   const [width, setWidth] = useState<number | null>(null);
 

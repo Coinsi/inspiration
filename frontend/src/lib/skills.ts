@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 export type SkillFile = {
   path: string;
   content: string;
@@ -31,9 +32,9 @@ export type SkillCard = Skill & {
   favorite?: boolean;
 };
 export const categories: Record<string, string> = {
-  general: "通用方法",
-  story: "故事与剧本",
-  character: "角色与设定",
-  shot: "镜头与画面",
-  edit: "剪辑与交付",
+  get general() { return uiText("tasks:generalMethod"); },
+  get story() { return uiText("tasks:storyAndScript"); },
+  get character() { return uiText("tasks:charactersAndSettings"); },
+  get shot() { return uiText("tasks:shotsAndVisuals"); },
+  get edit() { return uiText("tasks:editingAndDelivery"); },
 };

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 
 from app.core.errors import ProviderError
+from app.core.localization import msg
 
 
 @contextmanager
@@ -20,7 +21,7 @@ def single_submission_client(endpoint, token):
         nonlocal attempted
         if request.method == "POST":
             if attempted:
-                raise ProviderError("生成提交结果待核实，已阻止 SDK 自动重复提交")
+                raise ProviderError(msg('adapters.submissionResultPendingVerificationAutomaticReSubmissionHasBeen'))
             attempted = True
 
     def after_receive(response):
@@ -56,7 +57,7 @@ def sdk():
 
 def connection(endpoint, token, provider="openai"):
     if not token:
-        raise ProviderError("请先配置模型服务密钥")
+        raise ProviderError(msg('adapters.pleaseConfigureTheModelServiceKeyFirst'))
     return {
         "api_key": token,
         "api_base": endpoint or None,
@@ -72,7 +73,7 @@ def failure(exc, operation="模型请求"):
     # SDK exception text may contain request bodies, bearer keys or signed URLs.
     status = getattr(exc, "status_code", None)
     suffix = f"（HTTP {status}）" if isinstance(status, int) else ""
-    return ProviderError(f"{operation}失败{suffix}，请核对模型能力、渠道地址和服务状态")
+    return ProviderError(msg('adapters.operationFailedWithSuffixPleaseVerifyTheModelCapability', operation=operation, suffix=suffix))
 
 
 def _chat_failure(exc, *, receiving):
@@ -89,21 +90,21 @@ def _chat_failure(exc, *, receiving):
         receiving = not exc.is_pre_first_chunk
     status = getattr(cause, "status_code", None)
     if status == 504:
-        return ProviderError("模型网关响应超时（HTTP 504），请稍后重试")
+        return ProviderError(msg('adapters.modelGatewayResponseTimedOutHttp504PleaseTry'))
     if status == 408:
-        return ProviderError("模型请求超时（HTTP 408），请稍后重试")
+        return ProviderError(msg('adapters.modelRequestTimeoutHttp408PleaseTryAgainLater'))
     if status == 429:
-        return ProviderError("模型服务暂时限流（HTTP 429），请稍后重试")
+        return ProviderError(msg('adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry'))
     transport = (cause, cause.__cause__, cause.__context__)
     timeout_types = (TimeoutError, httpx.TimeoutException, openai.APITimeoutError)
     if any(isinstance(err, timeout_types) for err in transport):
-        return ProviderError("等待模型服务响应超时，请稍后重试")
+        return ProviderError(msg('adapters.waitingForTheModelServiceResponseTimedOutPleaseTry'))
     connection_types = (ConnectionError, httpx.TransportError, openai.APIConnectionError)
     if any(isinstance(err, connection_types) for err in transport):
         message = "模型回复传输中断，未收到完整结果" if receiving else "无法连接模型服务"
         return ProviderError(message)
     if stream_failure and receiving:
-        return ProviderError("模型回复传输中断，未收到完整结果")
+        return ProviderError(msg('adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived'))
     return failure(cause)
 
 

@@ -1,3 +1,4 @@
+
 import { ImageOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
@@ -14,6 +15,7 @@ type MediaImageProps = {
 };
 
 export function MediaImage(props: MediaImageProps) {
+  useI18n();
   return <MediaImageContent key={props.src ?? "empty"} {...props} />;
 }
 function MediaImageContent({
@@ -25,7 +27,7 @@ function MediaImageContent({
   showLoadingLabel = false,
   onDimensions,
 }: MediaImageProps) {
-  const { lang } = useI18n();
+  const { t: uiText } = useI18n();
   const [state, setState] = useState<"loading" | "loaded" | "error">(
     src ? "loading" : "error",
   );
@@ -96,22 +98,16 @@ function MediaImageContent({
       {state !== "loaded" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-2 text-center text-muted-foreground">
           {state === "loading" ? (
-            <span className="media-image-placeholder" aria-label={lang === "zh" ? "正在加载图片" : "Loading image"} />
+            <span className="media-image-placeholder" aria-label={uiText("library:loadingImage")} />
           ) : (
             <ImageOff className="h-6 w-6" strokeWidth={1.5} />
           )}
           <span className="relative text-xs" hidden={state === "loading" && !waiting}>
             {state === "loading"
-              ? lang === "zh"
-                ? "正在准备画面…"
-                : "Preparing preview…"
+              ? uiText("library:preparingPreview")
               : src
-                ? lang === "zh"
-                  ? "图片暂不可用"
-                  : "Image unavailable"
-                : lang === "zh"
-                  ? "暂无代表图"
-                  : "No cover image"}
+                ? uiText("library:imageUnavailable")
+                : uiText("assets.noCover")}
           </span>
         </div>
       )}

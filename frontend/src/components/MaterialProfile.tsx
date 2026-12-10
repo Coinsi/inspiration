@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Camera, Pencil, X } from "lucide-react";
@@ -23,6 +25,7 @@ type Props = {
   compact?: boolean;
 };
 export function MaterialProfile(props: Props) {
+  const { t: uiText } = useI18n();
   const [editing, setEditing] = useState(false);
   const { me } = useAuth();
   const canEdit = me?.memberships.some(
@@ -48,12 +51,10 @@ export function MaterialProfile(props: Props) {
         <button
           type="button"
           className="material-profile-trigger"
-          aria-label={`编辑素材资料：${props.item.name}`}
+          aria-label={uiText("library:editingMaterialDataName", { name: props.item.name })}
           onClick={() => setEditing(true)}
         >
-          <Pencil size={14} />
-          编辑资料
-        </button>
+          <Pencil size={14} />{uiText("library:editDetails")}</button>
       )}
       {editing && (
         <MaterialProfileEditor {...props} onClose={() => setEditing(false)} />
@@ -68,6 +69,7 @@ export function MaterialProfileEditor({
   video,
   onClose,
 }: Props & { onClose: () => void }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(item.name);
   const [revision] = useState(item.metadata_revision ?? 1);
   const [description, setDescription] = useState(item.description ?? "");
@@ -91,7 +93,7 @@ export function MaterialProfileEditor({
       .filter(Boolean);
     const result = [...new Set([...tags, ...added])];
     if (result.length > 20 || result.some((t) => t.length > 40)) {
-      setError("最多20个标签，每个不超过40字");
+      setError(uiText("library:upTo20TagsEachNotExceeding40Characters"));
       return null;
     }
     setTags(result);
@@ -118,7 +120,7 @@ export function MaterialProfileEditor({
       setFramePreview(canvas.toDataURL("image/jpeg", 0.92));
       setError("");
     } catch {
-      setError("暂时无法读取这帧画面，请等待视频加载后重试");
+      setError(uiText("library:unfortunatelyThisFrameCannotBeProcessedCurrentlyPleaseTry"));
     } finally {
       setCapturing(false);
     }
@@ -169,7 +171,7 @@ export function MaterialProfileEditor({
           "library-folders",
         ].map((key) => qc.invalidateQueries({ queryKey: [key, projectId] })),
       );
-      toast.push("素材资料已保存", "success");
+      toast.push(uiText("library:materialDataHasBeenSaved"), "success");
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -183,7 +185,7 @@ export function MaterialProfileEditor({
   return (
     <Modal
       open
-      title="编辑素材资料"
+      title={uiText("library:editMaterialData")}
       width={600}
       onClose={() => {
         if (!pending.current && !capturing) onClose();
@@ -196,8 +198,7 @@ export function MaterialProfileEditor({
           void save();
         }}
       >
-        <label>
-          素材名称 <span>仅用于展示，无需填写后缀</span>
+        <label>{uiText("library:materialName")}<span>{uiText("library:usedForDisplayPurposesNoSuffixRequired")}</span>
           <Input
             autoFocus
             data-autofocus
@@ -208,20 +209,18 @@ export function MaterialProfileEditor({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <label>
-          说明与备注 <span>选填</span>
+        <label>{uiText("library:instructionsAndNotes")}<span>{uiText("library:optional")}</span>
           <textarea
             value={description}
             maxLength={4000}
             rows={3}
             disabled={capturing || busy}
-            placeholder="这份素材的内容、用途或需要注意的地方…"
+            placeholder={uiText("library:theContentOfThisMaterialItsPurposeOrThings")}
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
         <div className="material-profile-tag-field">
-          <label htmlFor="material-profile-tags">
-            标签 <span>选填</span>
+          <label htmlFor="material-profile-tags">{uiText("library:tags")}<span>{uiText("library:optional")}</span>
           </label>
           <div className="material-profile-tags">
             {tags.map((tag) => (
@@ -229,7 +228,7 @@ export function MaterialProfileEditor({
                 {tag}
                 <button
                   type="button"
-                  aria-label={`移除标签：${tag}`}
+                  aria-label={uiText("library:removeTagTag", { tag })}
                   disabled={capturing || busy}
                   onClick={() => setTags(tags.filter((t) => t !== tag))}
                 >
@@ -243,7 +242,7 @@ export function MaterialProfileEditor({
               id="material-profile-tags"
               value={draftTag}
               disabled={capturing || busy}
-              placeholder="例如：雨夜、城市、空镜；用逗号分隔"
+              placeholder={uiText("library:rainyNightCityEmptyShotsSeparatedByCommas")}
               onChange={(e) => setDraftTag(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -257,13 +256,9 @@ export function MaterialProfileEditor({
               variant="outline"
               disabled={capturing || busy || !draftTag.trim()}
               onClick={() => addTags()}
-            >
-              添加
-            </Button>
+            >{uiText("common:add")}</Button>
           </div>
-          <small>
-            最多20个标签，每个不超过40字；保存时会一并加入输入中的标签。
-          </small>
+          <small>{uiText("library:upTo20TagsEachNoMoreThan40")}</small>
         </div>
         {video && (
           <section className="material-profile-video">
@@ -274,11 +269,11 @@ export function MaterialProfileEditor({
               onClick={() => setShowVideo(!showVideo)}
             >
               <Camera size={15} />
-              {showVideo ? "收起视频" : "从视频选封面"}
+              {showVideo ? uiText("library:closeTheVideo") : uiText("library:selectACoverFromTheVideo")}
             </Button>
             {showVideo && (
               <>
-                <p>拖动视频进度找到画面，再点击选取。保存资料后生效。</p>
+                <p>{uiText("library:dragTheVideoProgressToFindTheDesiredFrame")}</p>
                 <video
                   ref={player}
                   src={video.src}
@@ -290,7 +285,7 @@ export function MaterialProfileEditor({
                   onSeeked={() => setVideoReady(true)}
                   onError={() => {
                     setVideoReady(false);
-                    setError("视频暂时无法加载，可以先保存文字资料");
+                    setError(uiText("library:theVideoCannotBeLoadedForTheMomentYou"));
                   }}
                 />
                 <Button
@@ -298,15 +293,13 @@ export function MaterialProfileEditor({
                   variant="outline"
                   disabled={capturing || busy || !videoReady}
                   onClick={() => void capture()}
-                >
-                  选取当前画面
-                </Button>
+                >{uiText("library:selectTheCurrentFrame")}</Button>
               </>
             )}
             {frame && (
               <div className="material-profile-frame">
-                <img src={framePreview} alt="待保存的视频封面" />
-                <span>已选取封面，待保存</span>
+                <img src={framePreview} alt={uiText("library:saveTheVideoCover")} />
+                <span>{uiText("library:coverSelectedToBeSaved")}</span>
                 <button
                   type="button"
                   disabled={capturing || busy}
@@ -314,16 +307,12 @@ export function MaterialProfileEditor({
                     setFrame(null);
                     setFramePreview("");
                   }}
-                >
-                  取消选取
-                </button>
+                >{uiText("library:deselect")}</button>
               </div>
             )}
           </section>
         )}
-        <p className="material-profile-hint">
-          修改资料不影响原文件、生成记录或已有引用。
-        </p>
+        <p className="material-profile-hint">{uiText("library:modifyingTheDataDoesNotAffectTheOriginalFile")}</p>
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}
@@ -335,11 +324,9 @@ export function MaterialProfileEditor({
             variant="ghost"
             disabled={capturing || busy}
             onClick={onClose}
-          >
-            取消
-          </Button>
+          >{uiText("common.cancel")}</Button>
           <Button disabled={capturing || busy || !name.trim()} type="submit">
-            {busy ? "保存中…" : "保存修改"}
+            {busy ? uiText("common:saving") : uiText("library:saveChanges")}
           </Button>
         </footer>
       </form>

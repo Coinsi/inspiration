@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.errors import Forbidden, Unauthorized
+from app.core.localization import msg
 from app.core.permissions import require
 from app.core.security import decode_access_token
 from app.models.enums import Role
@@ -23,14 +24,14 @@ def get_current_user(
     db: Session = Depends(get_db, scope="function"),
 ) -> User:
     if cred is None:
-        raise Unauthorized("缺少认证令牌")
+        raise Unauthorized(msg('core.authenticationTokenMissing'))
     try:
         payload = decode_access_token(cred.credentials)
         user_id = uuid.UUID(payload["sub"])
     except Exception as exc:  # noqa: BLE001
-        raise Unauthorized("令牌无效或已过期") from exc
+        raise Unauthorized(msg('core.tokenIsInvalidOrHasExpired')) from exc
     if is_revoked(db, cred.credentials):
-        raise Unauthorized("登录已退出，请重新登录")
+        raise Unauthorized(msg('core.loginFailedPleaseTryAgain'))
     user = db.get(User, user_id)
     validate_user_session(user, payload)
     return user
@@ -56,12 +57,12 @@ def get_project_context(
 ) -> ProjectContext:
     project = db.get(Project, project_id)
     if project is None or project.deleted_at is not None:
-        raise Forbidden("项目不存在或无权访问")
+        raise Forbidden(msg('core.theItemDoesNotExistOrIsNotAccessible'))
     membership = db.scalar(
         select(Membership).where(Membership.project_id == project_id, Membership.user_id == user.id)
     )
     if membership is None:
-        raise Forbidden("你不是该项目成员")
+        raise Forbidden(msg('core.youAreNotAMemberOfThisProject'))
     return ProjectContext(project=project, membership=membership, user=user)
 
 

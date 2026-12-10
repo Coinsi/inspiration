@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -33,22 +35,23 @@ type Check = {
   background_workers: Record<string, string>;
 };
 const names: Record<string, string> = {
-  database: "数据库",
-  storage: "文件存储",
-  queue: "任务队列",
-  generation_worker: "生成工作进程",
-  transcriber: "转写服务",
-  indexer: "索引服务",
-  media_processing: "媒体处理",
-  library: "素材索引",
-  transcription: "转写工作进程",
-  agent: "Agent 工作进程",
-  production: "制作运行层",
-  canvas: "画布任务",
-  engineering_delivery: "工程预览投递",
-  engineering_archives: "工程归档",
+  get database() { return uiText("administration:database"); },
+  get storage() { return uiText("administration:fileStorage"); },
+  get queue() { return uiText("administration:taskQueue"); },
+  get generation_worker() { return uiText("administration:generationWorker"); },
+  get transcriber() { return uiText("administration:transcriptionService"); },
+  get indexer() { return uiText("administration:indexService"); },
+  get media_processing() { return uiText("administration:mediaProcessing"); },
+  get library() { return uiText("administration:materialIndex"); },
+  get transcription() { return uiText("administration:transcriptionWorker"); },
+  get agent() { return uiText("administration:agentWorkingProcess"); },
+  get production() { return uiText("administration:productionLayer"); },
+  get canvas() { return uiText("administration:canvasTask"); },
+  get engineering_delivery() { return uiText("administration:projectPreviewSubmission"); },
+  get engineering_archives() { return uiText("administration:projectArchive"); },
 };
 export default function AdminSystem() {
+  const { t: uiText } = useI18n();
   const [checkedAt, setCheckedAt] = useState("");
   const q = useQuery({
     queryKey: ["admin", "system"],
@@ -61,11 +64,11 @@ export default function AdminSystem() {
   return (
     <>
       <Heading
-        title="系统状态"
-        description="查看服务配置与存储概况。连接地址和密钥不会在此展示。"
+        title={uiText("administration:systemStatus")}
+        description={uiText("administration:viewServiceConfigurationAndStorageOverviewTheConnectionAddress")}
       >
         <Button disabled={check.isPending} onClick={() => check.mutate()}>
-          {check.isPending ? "正在检查服务…" : "检查服务连接"}
+          {check.isPending ? uiText("administration:checkingServiceStatus") : uiText("administration:checkingServiceConnection")}
         </Button>
       </Heading>
       {check.error && (
@@ -74,13 +77,13 @@ export default function AdminSystem() {
       {check.data && (
         <section className="admin-panel">
           <div className="admin-section-title">
-            <h2>连接检查结果</h2>
+            <h2>{uiText("administration:connectionCheckResult")}</h2>
             <small>{date(checkedAt)}</small>
           </div>
           {[
-            ["基础服务", check.data.checks],
-            ["可选服务", check.data.optional],
-            ["当前 API 进程内的后台任务", check.data.background_workers],
+            [uiText("administration:basicServices"), check.data.checks],
+            [uiText("administration:optionalServices"), check.data.optional],
+            [uiText("administration:backgroundTasksInTheCurrentApiProcess"), check.data.background_workers],
           ].map(([label, values]) => (
             <div className="admin-check-group" key={label as string}>
               <h3>{label as string}</h3>
@@ -94,9 +97,7 @@ export default function AdminSystem() {
               </div>
             </div>
           ))}
-          <Notice>
-            这是当前检查时刻的结果，不代表所有机器上的进程或真实模型生成质量。
-          </Notice>
+          <Notice>{uiText("administration:thisIsTheResultOfTheCurrentInspectionMoment")}</Notice>
         </section>
       )}
       {q.error ? (
@@ -108,47 +109,43 @@ export default function AdminSystem() {
           <Stats
             items={[
               {
-                label: "已登记文件体积",
+                label: uiText("administration:registeredFileSize"),
                 value: bytes(q.data.blob_bytes),
-                note: `${q.data.blob_count} 个去重文件 · ${q.data.storage_backend === "fs" ? "本地文件存储" : "对象存储"}`,
+                note: uiText("administration:blobCountUniqueFilesValue", { blob_count: q.data.blob_count, value: q.data.storage_backend === "fs" ? uiText("administration:localFileStorage") : uiText("administration:objectStorage") }),
               },
-              { label: "未完成素材上传", value: q.data.uploads_incomplete },
-              { label: "未完成对话附件", value: q.data.attachments_incomplete },
+              { label: uiText("administration:materialUploadIsIncomplete"), value: q.data.uploads_incomplete },
+              { label: uiText("administration:uncompletedDialogueAttachment"), value: q.data.attachments_incomplete },
             ]}
           />
           <section className="admin-panel">
             <div className="admin-section-title">
-              <h2>服务配置</h2>
-              <Link to="/admin/tasks?state=attention">查看异常任务 →</Link>
+              <h2>{uiText("administration:serviceSettings")}</h2>
+              <Link to="/admin/tasks?state=attention">{uiText("administration:viewExceptionalTasks")}</Link>
             </div>
             <div className="admin-service-list">
               {q.data.services.map((s) => (
                 <div key={s.name}>
                   <strong>{s.name}</strong>
-                  <span>{s.configured ? "已配置" : "未配置"}</span>
+                  <span>{s.configured ? uiText("administration:configured") : uiText("administration:unconfigured")}</span>
                   <Badge value={s.enabled ? "active" : "disabled"} />
                 </div>
               ))}
             </div>
-            <Notice>
-              已配置不代表服务可用，请点击“检查服务连接”验证。连接与进程开关由部署配置管理。
-            </Notice>
+            <Notice>{uiText("administration:theConfigurationDoesNotMeanTheServiceIsAvailable")}</Notice>
           </section>
           <section className="admin-panel">
             <div className="admin-section-title">
-              <h2>文件保留策略</h2>
+              <h2>{uiText("administration:fileRetentionPolicy")}</h2>
             </div>
             <dl className="admin-facts">
-              <dt>物理文件回收</dt>
-              <dd>{q.data.retention.gc_enabled ? "已开启" : "未开启"}</dd>
-              <dt>工程归档暂存</dt>
-              <dd>{q.data.retention.archive_days} 天</dd>
-              <dt>未发送附件草稿</dt>
-              <dd>{q.data.retention.attachment_draft_days} 天未活动后可清理</dd>
+              <dt>{uiText("administration:physicalFileRecycling")}</dt>
+              <dd>{q.data.retention.gc_enabled ? uiText("administration:enabled2") : uiText("administration:notEnabled")}</dd>
+              <dt>{uiText("administration:projectArchiveForTemporaryStorage")}</dt>
+              <dd>{uiText("administration:archiveDaysDays", { archive_days: q.data.retention.archive_days })}</dd>
+              <dt>{uiText("administration:unsentAttachmentDraft")}</dt>
+              <dd>{uiText("administration:canBeCleanedAfterAttachmentDraftDaysDaysOf", { attachment_draft_days: q.data.retention.attachment_draft_days })}</dd>
             </dl>
-            <Notice>
-              文件体积根据数据库登记记录统计，不是磁盘剩余空间或云存储账单。清理须遵守作品与历史版本的引用保护。
-            </Notice>
+            <Notice>{uiText("administration:theFileSizeIsCalculatedBasedOnTheRecords")}</Notice>
           </section>
         </>
       )}

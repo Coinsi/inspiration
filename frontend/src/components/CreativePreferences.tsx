@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +18,7 @@ export type CreativeDefaults = {
   assistant_guidance: string;
 };
 export function useCreativeDefaults(projectId: string) {
+  useI18n();
   return useQuery({
     queryKey: ["creative-preferences", projectId],
     queryFn: () =>
@@ -31,6 +34,7 @@ export default function CreativePreferences({
   projectId: string;
   admin: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const query = useCreativeDefaults(projectId),
     qc = useQueryClient(),
     confirm = useConfirm(),
@@ -54,7 +58,7 @@ export default function CreativePreferences({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState(
-      local ? "已恢复本机未保存偏好，请核对后保存。" : "",
+      local ? uiText("interface:theLocalPreferencesHaveBeenRestoredWithoutSavingPlease") : "",
     );
   const saving = useRef(false),
     dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(baseline);
@@ -69,7 +73,7 @@ export default function CreativePreferences({
       if (dirty) localStorage.setItem(key, JSON.stringify(draft));
       else localStorage.removeItem(key);
     } catch {
-      setError("本机草稿无法保存，请及时保存到项目。");
+      setError(uiText("interface:thisDeviceCannotSaveDraftsPleaseSaveThemTo"));
     }
   }, [key, dirty, draft]);
   useEffect(() => {
@@ -95,7 +99,7 @@ export default function CreativePreferences({
       setDraft(result);
       setBaseline(result);
       qc.setQueryData(["creative-preferences", projectId], result);
-      setMessage("项目创作偏好已保存，下次打开创作面板时使用默认项。");
+      setMessage(uiText("interface:projectCreationPreferencesHaveBeenSavedUseTheDefault"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -106,35 +110,35 @@ export default function CreativePreferences({
   return (
     <div className="settings-pane">
       <div className="settings-pane-heading">
-        <h2>创作偏好</h2>
-        <p>当前项目共享的默认项与创作要求，保存到项目后在其他设备也可使用。</p>
+        <h2>{uiText("interface:creativePreferences")}</h2>
+        <p>{uiText("interface:theDefaultSettingsSharedForTheCurrentProjectAre")}</p>
       </div>
       {query.error && (
         <p role="alert" className="text-danger">
           {query.error.message}
-          <button onClick={() => void query.refetch()}>重试</button>
+          <button onClick={() => void query.refetch()}>{uiText("common:retry")}</button>
         </p>
       )}
       {!draft ? (
-        <p>正在读取偏好…</p>
+        <p>{uiText("interface:readingPreferences")}</p>
       ) : (
         <fieldset className="space-y-6" disabled={busy || !admin}>
           <div className="settings-row">
             <div>
-              <h3>默认候选数量</h3>
-              <p>模型有限制时，以模型支持数量为准。</p>
+              <h3>{uiText("interface:defaultNumberOfCandidates")}</h3>
+              <p>{uiText("interface:whenThereAreLimitationsOnTheModelTheNumber")}</p>
             </div>
             <div className="flex flex-wrap gap-3">
               {(
                 [
-                  ["image_count", "资产图片"],
-                  ["shot_count", "镜头作品"],
+                  ["image_count", uiText("interface:assetImage")],
+                  ["shot_count", uiText("interface:shotOutputs")],
                 ] as const
               ).map(([k, label]) => (
                 <label key={k} className="text-sm">
                   {label}
                   <StudioSelect
-                    aria-label={label + "默认数量"}
+                    aria-label={label + uiText("interface:defaultQuantity")}
                     className={field}
                     value={draft[k]}
                     onValueChange={(selectedValue) =>
@@ -142,9 +146,7 @@ export default function CreativePreferences({
                     }
                   >
                     {[1, 2, 3, 4].map((n) => (
-                      <option key={n} value={n}>
-                        {n} 个
-                      </option>
+                      <option key={n} value={n}>{uiText("interface:nItems", { n })}</option>
                     ))}
                   </StudioSelect>
                 </label>
@@ -158,44 +160,38 @@ export default function CreativePreferences({
               onChange={(e) =>
                 setDraft({ ...draft, use_references: e.target.checked })
               }
-            />
-            默认带入关联参考图（仅支持参考图的模型）
-          </label>
+            />{uiText("interface:includeLinkedReferenceImagesByDefaultWhenTheModel")}</label>
           <label className="block space-y-2 text-sm">
-            <span>图片与视频的项目要求</span>
+            <span>{uiText("interface:projectRequirementsForImagesAndVideos")}</span>
             <textarea
-              aria-label="图片与视频的项目要求"
+              aria-label={uiText("interface:projectRequirementsForImagesAndVideos")}
               className={`${field} min-h-32`}
               maxLength={4000}
-              placeholder="例如：统一使用柔和自然光，保持人物服装连续性。"
+              placeholder={uiText("interface:useSoftAndNaturalLightConsistentlyMaintainingTheContinuity")}
               value={draft.generation_guidance}
               onChange={(e) =>
                 setDraft({ ...draft, generation_guidance: e.target.value })
               }
             />
-            <span className="text-xs text-muted-foreground">
-              生成与画布执行时附加到本次要求中，已启动任务保留原要求。
-            </span>
+            <span className="text-xs text-muted-foreground">{uiText("interface:thesePreferencesAreAddedToNewGenerationRequestsAnd")}</span>
           </label>
           <label className="block space-y-2 text-sm">
-            <span>对象助理的改稿偏好</span>
+            <span>{uiText("interface:objectAssistantSDraftingPreferences")}</span>
             <textarea
-              aria-label="对象助理的改稿偏好"
+              aria-label={uiText("interface:objectAssistantSDraftingPreferences")}
               className={`${field} min-h-32`}
               maxLength={4000}
-              placeholder="例如：保留人物说话习惯，优先提出小范围修改。"
+              placeholder={uiText("interface:forExampleKeepTheCharacterSSpeechPatternsAnd")}
               value={draft.assistant_guidance}
               onChange={(e) =>
                 setDraft({ ...draft, assistant_guidance: e.target.value })
               }
             />
-            <span className="text-xs text-muted-foreground">
-              用于剧本、镜头等对象侧栏助理的新消息。
-            </span>
+            <span className="text-xs text-muted-foreground">{uiText("interface:newInformationForAssistantsInTheSidebarForObjects")}</span>
           </label>
           <div className="flex gap-3">
             <Button disabled={busy || !dirty} onClick={() => void save()}>
-              {busy ? "正在保存…" : "保存创作偏好"}
+              {busy ? uiText("interface:saving") : uiText("interface:saveCreativePreferences")}
             </Button>
             <Button
               variant="outline"
@@ -204,7 +200,7 @@ export default function CreativePreferences({
                 if (
                   dirty &&
                   !(await confirm({
-                    message: "重新载入会替换未保存的偏好，继续？",
+                    message: uiText("interface:reloadingWillReplaceUnsavedPreferencesContinue"),
                   }))
                 )
                   return;
@@ -213,17 +209,15 @@ export default function CreativePreferences({
                 if (r.data) {
                   setDraft(r.data);
                   setBaseline(r.data);
-                  setMessage("已载入项目保存版本");
+                  setMessage(uiText("interface:theProjectHasBeenLoadedSaveTheVersion"));
                 }
               }}
-            >
-              重新载入
-            </Button>
+            >{uiText("interface:reload")}</Button>
           </div>
         </fieldset>
       )}
       {!admin && (
-        <p className="settings-note">仅项目管理员可以修改共享偏好。</p>
+        <p className="settings-note">{uiText("interface:onlyProjectAdministratorsCanModifySharingPreferences")}</p>
       )}
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -235,12 +229,8 @@ export default function CreativePreferences({
           {message}
         </p>
       )}
-      <p className="settings-note">
-        默认模型在渠道中设置。创作面板会优先保留你在本机选择的模型，首次进入时使用启用的默认图片模型。
-      </p>
-      <Link className="studio-link" to={`?section=channels`}>
-        管理渠道与默认模型 ↗
-      </Link>
+      <p className="settings-note">{uiText("interface:theDefaultModelIsSetInTheChannelThe")}</p>
+      <Link className="studio-link" to={`?section=channels`}>{uiText("interface:managementChannelAndDefaultModel")}</Link>
     </div>
   );
 }

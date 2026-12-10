@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.engineering import EngineeringChange
 from app.models.generation import Generation, GenerationJob
@@ -22,7 +23,7 @@ def propose_timeline(db, ctx, work, candidate, command):
         old = service.snapshot_at(db, work.id, command.engineering_revision)
         captured = old.get("timeline_captures", {}).get(str(t.id))
         if not captured:
-            raise NotFound("该工程版本没有这条时间线")
+            raise NotFound(msg('engineering.thisProjectVersionDoesNotIncludeThisTimeline'))
         data = TimelineDocumentIn.model_validate(
             {
                 **captured["document"],
@@ -95,7 +96,7 @@ def fixed_timeline_draft(data, before):
                     None,
                 )
                 if not previous or not previous.get("generation_id"):
-                    raise Conflict("旧基线候选必须明确指定画面素材，不能读取镜头的当前选用结果")
+                    raise Conflict(msg('engineering.theOldBaselineCandidateMustSpecifyTheFootageFor'))
                 item["generation_id"] = previous["generation_id"]
     return TimelineDocumentIn.model_validate(raw)
 
@@ -108,7 +109,7 @@ def get_change(db, work_id, change_id):
         )
     )
     if not change:
-        raise NotFound("修改候选不存在")
+        raise NotFound(msg('engineering.noModificationCandidatesExist'))
     return change
 
 
@@ -190,7 +191,7 @@ def preview(db, ctx, work_id, change_id, data, *, execution_snapshot=None):
     service.work(db, ctx, work_id, lock=True)
     change = get_change(db, work_id, change_id)
     if change.fingerprint != data.fingerprint:
-        raise Conflict("审阅内容不匹配")
+        raise Conflict(msg('engineering.reviewContentDoesNotMatch'))
     updates = timeline_updates(change)
     selected = next(
         (
@@ -208,7 +209,7 @@ def preview(db, ctx, work_id, change_id, data, *, execution_snapshot=None):
         change.preview_job_id = prior.id
         return service.change_out(change)
     if change.status != "proposed":
-        raise Conflict("已采用的候选不能重新生成预览")
+        raise Conflict(msg('engineering.theSelectedCandidatesCannotBeRegeneratedForPreview'))
     service.validate_sources(db, ctx, work_id, change.snapshot)
     if selected.get("document_ref"):
         from app.modules.engineering.documents import compile_sequence
@@ -251,18 +252,18 @@ def preview_native(db, ctx, work_id, change, data, *, execution_snapshot=None):
     from app.modules.engineering import executors
 
     if change.status != "proposed":
-        raise Conflict("已采用的候选不能重新生成预览")
+        raise Conflict(msg('engineering.theSelectedCandidatesCannotBeRegeneratedForPreview'))
     roots = change.snapshot.get("native_roots", {})
     output_id = data.output_id
     if output_id is None and len(roots) == 1:
         output_id = next(iter(roots))
     if output_id not in roots:
-        raise CapabilityUnsupported("请选择需要预览的工程输出")
+        raise CapabilityUnsupported(msg('engineering.selectTheProjectOutputForPreview'))
     prior = find_preview(db, ctx, change, output_id)
     if prior:
         if prior.input_snapshot.get("engineering_output_id") != output_id:
             if prior.status in jobs.ACTIVE:
-                raise Conflict("另一个输出仍在预览，请完成或取消后再切换")
+                raise Conflict(msg('engineering.anotherOutputIsStillInPreviewCompleteOrCancelBefore'))
         elif prior.status not in ("failed", "canceled") or data.retry_job_id != prior.id:
             change.preview_job_id = prior.id
             return service.change_out(change)
@@ -299,9 +300,9 @@ def adopt_timeline(db, ctx, change, committed_snapshot):
 def adopt_one_timeline(db, ctx, change, committed_snapshot, update):
     job = find_preview(db, ctx, change, timeline_output_id(change, update))
     if not job or job.status != "succeeded":
-        raise Conflict("请先完成候选预览，再确认采用")
+        raise Conflict(msg('engineering.completeTheCandidatePreviewFirstThenConfirmTheAdoption'))
     if (job.input_snapshot or {}).get("engineering_change_id") != str(change.id):
-        raise Conflict("预览不属于该候选")
+        raise Conflict(msg('engineering.thePreviewDoesNotBelongToThisCandidate'))
     output = db.scalar(
         select(Generation).where(
             Generation.job_id == job.id,
@@ -310,11 +311,11 @@ def adopt_one_timeline(db, ctx, change, committed_snapshot, update):
         )
     )
     if not output or not output.output_blob_hash or not db.get(Blob, output.output_blob_hash):
-        raise Conflict("候选预览结果不可用，请重新生成预览")
+        raise Conflict(msg('engineering.theCandidatePreviewResultIsNotAvailablePleaseRegenerate'))
     tid = uuid.UUID(update["timeline_id"])
     t = editing.lock(db, ctx.project.id, tid)
     if t.revision != update["expected_revision"]:
-        raise Conflict("预览后时间线已被修改，旧候选保留，请基于最新时间线重新提出修改")
+        raise Conflict(msg('engineering.afterPreviewingTheTimelineHasBeenModifiedRetainThe'))
     editor = update["document"]
     if update.get("document_ref"):
         from app.modules.engineering.documents import compile_sequence, read_revision

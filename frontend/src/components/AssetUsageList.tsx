@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "@/lib/localization";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -28,13 +29,11 @@ type Appearance = {
   shots: Shot[];
 };
 
-function storyLabel(scene: Appearance, zh: boolean) {
+function storyLabel(scene: Appearance, locale: Lang) {
   const chapter =
     scene.chapter_title ||
     (scene.chapter_ordinal != null
-      ? zh
-        ? `第 ${scene.chapter_ordinal} 章`
-        : `Chapter ${scene.chapter_ordinal}`
+      ? uiText("assets:chapterChapterOrdinal", { chapter_ordinal: scene.chapter_ordinal, lng: locale })
       : "");
   return [scene.novel_title, chapter].filter(Boolean).join(" · ");
 }
@@ -68,7 +67,7 @@ export function AssetUsageList({
   scope: URLSearchParams;
 }) {
   const { lang, t } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<{ scene: Appearance; member: Member } | null>(null);
   const base = "/projects/" + projectId;
@@ -87,22 +86,18 @@ export function AssetUsageList({
   if (query.isError)
     return (
       <div role="alert" className="flex items-center gap-2 text-sm">
-        {zh ? "场次读取失败。" : "Could not load scenes."}
+        {uiText("assets:couldNotLoadScenes")}
         <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-          {zh ? "重试" : "Retry"}
+          {uiText("common:retry")}
         </Button>
       </div>
     );
   if (!query.data.length)
     return (
       <p className="py-4 text-sm text-muted-foreground">
-        {scopeKey ? (zh ? "当前范围没有关联场次或镜头。" : "No linked scenes or shots in this selection.") : asset.type === "character"
-          ? zh
-            ? "这个角色还没有关联场次或镜头。"
-            : "This character has no linked scenes or shots yet."
-          : zh
-            ? "这项素材还没有关联场次或镜头。"
-            : "This asset has no linked scenes or shots yet."}
+        {scopeKey ? (uiText("assets:noLinkedScenesOrShotsInThisSelection")) : asset.type === "character"
+          ? uiText("assets:thisCharacterHasNoLinkedScenesOrShotsYet")
+          : uiText("assets:thisAssetHasNoLinkedScenesOrShotsYet")}
       </p>
     );
 
@@ -143,18 +138,18 @@ export function AssetUsageList({
         return (
           <section key={id} aria-label={first.script_title}>
             <header className="mb-2">
-              {storyLabel(first, zh) && (
-                <p className="mb-1 text-xs text-muted-foreground">{storyLabel(first, zh)}</p>
+              {storyLabel(first, locale) && (
+                <p className="mb-1 text-xs text-muted-foreground">{storyLabel(first, locale)}</p>
               )}
               <h2 className="break-words text-base font-semibold">
-                {first.script_title || (zh ? "未命名剧本" : "Untitled script")}
+                {first.script_title || (uiText("scripts.untitled"))}
               </h2>
             </header>
             <ul className="divide-y divide-border border-y">
               {scenes.map((scene) => (
                 <li key={scene.scene_id} className="py-3">
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                    <h3 className="min-w-0 break-words text-sm font-medium">{sceneLabel(scene, zh)}</h3>
+                    <h3 className="min-w-0 break-words text-sm font-medium">{sceneLabel(scene, locale)}</h3>
                     {scene.members.map((m) => (
                       <Button
                         key={m.id}
@@ -163,19 +158,15 @@ export function AssetUsageList({
                         onClick={() => setEditing({ scene, member: m })}
                       >
                         {scene.members.length > 1 && m.name + " · "}
-                        {zh ? "本场形象" : "Scene appearance"}
+                        {uiText("assets:appearanceInThisScene")}
                       </Button>
                     ))}
                   </div>
                   <div className="mt-1 text-xs leading-5 text-muted-foreground">
                     {scene.removed_from_script
-                      ? zh
-                        ? "剧本已移除此场，保留已有分镜"
-                        : "Removed from the script. Existing shots are retained."
+                      ? uiText("assets:removedFromTheScriptExistingShotsAreRetained")
                       : !scene.members.length
-                        ? zh
-                          ? "仅在镜头中引用"
-                          : "Referenced directly by shots"
+                        ? uiText("assets:referencedDirectlyByShots")
                         : scene.members
                             .filter((m) => m.direction_excerpt || m.reference_hash)
                             .map((m) => (
@@ -184,14 +175,14 @@ export function AssetUsageList({
                                   <img
                                     className="size-8 shrink-0 rounded object-contain"
                                     loading="lazy"
-                                    alt={zh ? "本场参考图" : "Scene reference"}
+                                    alt={uiText("assets:sceneReferenceImage")}
                                     src={blobUrl(projectId, m.reference_hash, "thumbnail")}
                                   />
                                 )}
                                 <span className="line-clamp-2 break-words">
                                   {scene.members.length > 1 && m.name + " · "}
                                   {m.direction_excerpt ||
-                                    (zh ? "使用本场参考图" : "Scene-specific reference image")}
+                                    (uiText("assets:useThisSceneSReferenceImage"))}
                                 </span>
                               </p>
                             ))}
@@ -199,13 +190,11 @@ export function AssetUsageList({
                   {scene.shots.length ? (
                     <details open={scene.scene_id === selectedScene || undefined} className="mt-1">
                       <summary className="w-fit cursor-pointer rounded py-1.5 text-sm text-muted-foreground hover:text-foreground">
-                        {zh
-                          ? `${scene.shots.length} 个引用镜头`
-                          : `Referenced by ${scene.shots.length} shots`}
+                        {uiText("assets:referencedByLengthShots", { length: scene.shots.length })}
                       </summary>
                       <ul className="mt-1 border-l pl-3">
                         {scene.shots.map((shot) => {
-                          const ordinal = zh ? "镜头 " + shot.ordinal : "Shot " + shot.ordinal;
+                          const ordinal = uiText("assets:shot") + shot.ordinal;
                           return (
                             <li key={shot.id}>
                               <Link
@@ -222,14 +211,12 @@ export function AssetUsageList({
                                       <img alt="" loading="lazy" className="size-7 shrink-0 rounded object-cover"
                                         src={blobUrl(projectId, look.reference_hash, "thumbnail")} />
                                     )}
-                                    {assetLookLabel(look, zh)}
+                                    {assetLookLabel(look, locale)}
                                   </span>
                                 ))}
                                 {!shot.looks?.length && !!shot.pinned_versions.length && (
                                   <span className="text-xs text-muted-foreground">
-                                    {zh
-                                      ? `使用第 ${shot.pinned_versions.join("、")} 版`
-                                      : `Pinned to v${shot.pinned_versions.join(", ")}`}
+                                    {uiText("assets:pinnedToVValue", { value: shot.pinned_versions.join("、") })}
                                   </span>
                                 )}
                                 <ChevronRight
@@ -245,7 +232,7 @@ export function AssetUsageList({
                     </details>
                   ) : (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {zh ? "尚无引用镜头" : "No shots use this asset yet"}
+                      {uiText("assets:noShotsUseThisAssetYet")}
                     </p>
                   )}
                 </li>
@@ -261,7 +248,7 @@ export function AssetUsageList({
           memberId={editor.member.id}
           memberName={editor.member.name}
           appearance={{
-            sceneLabel: [editor.scene.script_title, sceneLabel(editor.scene, zh)]
+            sceneLabel: [editor.scene.script_title, sceneLabel(editor.scene, locale)]
               .filter(Boolean)
               .join(" · "),
             assetId: asset.id,

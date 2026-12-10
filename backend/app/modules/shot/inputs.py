@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.adapters.contracts import ConsistencyContext, consistency_registry
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.consistency import VisualIdentity
 from app.models.prompt import PromptFragment
@@ -74,7 +75,7 @@ def pinned(db, project_id, asset_id, version_id):
         or version.entity_type != "asset"
         or version.project_id != project_id
     ):
-        raise Conflict("所选版本不属于这项资产")
+        raise Conflict(msg('shot.theSelectedVersionDoesNotBelongToThisAsset'))
     return version
 
 
@@ -124,7 +125,7 @@ def resolved(db, shot, *, preview=False):
             version_id = version.id
         else:
             if asset.deleted_at:
-                raise NotFound(f"镜头引用的资产「{asset.name}」已移入回收站，请更换参考")
+                raise NotFound(msg('shot.theAssetReferencedInTheShotNameHasBeen', name=asset.name))
             data = {
                 "name": asset.name,
                 "summary": asset.summary,

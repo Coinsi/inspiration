@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -24,6 +25,7 @@ export function SkillOverlay({
   dismissDisabled?: boolean;
   className?: string;
 }) {
+  const { t: uiText } = useI18n();
   const titleId = useId(),
     ref = useDialogFocus(open, () => {
       if (!dismissDisabled) onClose();
@@ -66,8 +68,8 @@ export function SkillOverlay({
               className="knowledge-icon-button"
               onClick={onClose}
               disabled={dismissDisabled}
-              aria-label="关闭"
-              title="关闭"
+              aria-label={uiText("shots.close")}
+              title={uiText("shots.close")}
             >
               <X size={19} />
             </button>

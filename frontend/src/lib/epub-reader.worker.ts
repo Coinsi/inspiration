@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 import { SaxesParser } from "saxes";
 import { epubArchive } from "./epub-archive";
 type EpubEntry = NonNullable<
@@ -8,9 +9,9 @@ let sections: EpubEntry[] = [];
 
 async function readXml(entry?: EpubEntry) {
   if (!entry || entry.encrypted || entry.size > 32 * 1024 ** 2)
-    throw Error("此书页无法读取");
+    throw Error(uiText("interface:thisPageCannotBeRead"));
   const data = await entry.text();
-  if (/<!ENTITY\s/i.test(data)) throw Error("此文件需要在线解析");
+  if (/<!ENTITY\s/i.test(data)) throw Error(uiText("interface:thisFileRequiresOnlineParsing"));
   return data;
 }
 
@@ -64,10 +65,10 @@ async function open(file: File) {
     const path = items.get(id);
     if (!path) continue;
     const entry = files(path);
-    if (!entry) throw Error("未找到 EPUB 书页");
+    if (!entry) throw Error(uiText("interface:noEpubBookPagesFound"));
     total += entry.size;
     if (sections.length >= 20000 || total > 128 * 1024 ** 2)
-      throw Error("解压后的书籍过大，请分卷导入");
+      throw Error(uiText("interface:theUncompressedBookIsTooLargePleaseImportIt"));
     sections.push(entry);
   }
   const start = sections

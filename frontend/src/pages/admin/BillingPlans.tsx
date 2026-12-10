@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -23,6 +25,7 @@ import { StudioSelect } from "@/components/ui/studio-select";
 import { Empty, ErrorNotice, Loading } from "./shared";
 
 export function BillingPlans() {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const [edit, setEdit] = useState<MembershipPlan | "new" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,39 +53,32 @@ export function BillingPlans() {
     <>
       <section className="admin-panel">
         <div className="billing-toolbar">
-          <p>
-            按次购买，不自动续费。1 个月按 30
-            天计算。同套餐续购顺延，不同套餐独立生效。
-          </p>
+          <p>{uiText("administration:purchaseOnAPerOccurrenceBasisNoAutoRenewal")}</p>
           <div className="billing-actions">
             <Link
               to="/billing?preview=1"
               className="studio-button inline-flex h-9 items-center justify-center rounded-md border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-elevated"
-            >
-              预览购买页
-            </Link>
+            >{uiText("administration:previewPurchasePage")}</Link>
             <Button onClick={() => setEdit("new")}>
-              <Plus size={16} />
-              新建会员套餐
-            </Button>
+              <Plus size={16} />{uiText("administration:createMembershipPackage")}</Button>
           </div>
         </div>
         {plans.isLoading && <Loading />}
         {plans.error && (
           <ErrorNotice error={plans.error} retry={() => void plans.refetch()} />
         )}
-        {plans.data?.length === 0 && <Empty>还没有会员套餐</Empty>}
+        {plans.data?.length === 0 && <Empty>{uiText("administration:noMembershipsYet")}</Empty>}
         {!!plans.data?.length && (
           <div className="admin-table-scroll">
-            <table className="admin-resource-table" role="table" aria-label="会员套餐">
+            <table className="admin-resource-table" role="table" aria-label={uiText("administration:membershipPlan")}>
               <thead>
                 <tr>
-                  <th>会员套餐</th>
-                  <th>售价 / 期限</th>
-                  <th>期内额度</th>
-                  <th>状态 / 排序</th>
+                  <th>{uiText("administration:membershipPlan")}</th>
+                  <th>{uiText("administration:priceDuration")}</th>
+                  <th>{uiText("administration:termAllowance")}</th>
+                  <th>{uiText("administration:statusSorting")}</th>
                   <th>
-                    <span className="sr-only">操作</span>
+                    <span className="sr-only">{uiText("common:actions")}</span>
                   </th>
                 </tr>
               </thead>
@@ -98,31 +94,26 @@ export function BillingPlans() {
                         </small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">售价 / 期限</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:priceDuration")}</span>
                         {money(plan.amount_minor, plan.currency)}
                         <small className="billing-table-note">
                           {membershipDuration(plan)}
                         </small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">期内额度</span>
-                        {points(plan.credits)} 积分
-                      </td>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:termAllowance")}</span>
+                        {points(plan.credits)}{uiText("administration:credits")}</td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">状态 / 排序</span>
-                        {plan.active ? "在售" : "已下架"}
-                        <small className="billing-table-note">
-                          排序 {plan.sort_order}
-                        </small>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:statusSorting")}</span>
+                        {plan.active ? uiText("administration:forSale") : uiText("administration:discontinued")}
+                        <small className="billing-table-note">{uiText("administration:sortSortOrder", { sort_order: plan.sort_order })}</small>
                       </td>
                       <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => setEdit(plan)}
-                          aria-label={`编辑会员套餐 ${plan.name}`}
-                        >
-                          编辑
-                        </Button>
+                          aria-label={uiText("administration:editMembershipPackageName", { name: plan.name })}
+                        >{uiText("assets.edit")}</Button>
                       </td>
                     </tr>
                   ))}
@@ -133,7 +124,7 @@ export function BillingPlans() {
       </section>
       <section className="billing-section">
         <div className="billing-section-heading">
-          <h2>用户会员</h2>
+          <h2>{uiText("administration:userMembers")}</h2>
         </div>
         {members.isLoading && <Loading />}
         {members.error && (
@@ -142,7 +133,7 @@ export function BillingPlans() {
             retry={() => void members.refetch()}
           />
         )}
-        {members.data?.length === 0 && <Empty>暂无会员记录</Empty>}
+        {members.data?.length === 0 && <Empty>{uiText("administration:noMembershipRecordsAvailable")}</Empty>}
         {members.data && <BillingMemberships terms={members.data} admin />}
         {members.data && (offset > 0 || members.data.length >= 50) && (
           <div className="billing-pagination">
@@ -150,17 +141,13 @@ export function BillingPlans() {
               variant="outline"
               disabled={offset === 0 || members.isFetching}
               onClick={() => setOffset(Math.max(0, offset - 50))}
-            >
-              上一页
-            </Button>
-            <span>第 {Math.floor(offset / 50) + 1} 页</span>
+            >{uiText("common:previous")}</Button>
+            <span>{uiText("administration:pageValue", { value: Math.floor(offset / 50) + 1 })}</span>
             <Button
               variant="outline"
               disabled={members.data.length < 50 || members.isFetching}
               onClick={() => setOffset(offset + 50)}
-            >
-              下一页
-            </Button>
+            >{uiText("common:next")}</Button>
           </div>
         )}
       </section>
@@ -169,7 +156,7 @@ export function BillingPlans() {
         onClose={() => {
           if (!busy) setEdit(null);
         }}
-        title={edit === "new" ? "新建会员套餐" : "编辑会员套餐"}
+        title={edit === "new" ? uiText("administration:createMembershipPackage") : uiText("administration:editMembershipPackage")}
         width={600}
       >
         {edit && (
@@ -196,6 +183,7 @@ function PlanForm({
   onSaved: () => Promise<void>;
   onBusy: (busy: boolean) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [features, setFeatures] = useState(initial?.features.join("\n") ?? "");
@@ -259,30 +247,30 @@ function PlanForm({
     let validation = "";
     if (!price || price > 1e9 || !allowance || allowance > 1e10)
       validation =
-        "请输入有效售价和期内额度。日元仅支持整数，其他金额与积分最多两位小数。";
+        uiText("administration:pleaseEnterAValidSellingPriceAndQuotaWithin");
     else if (
       !monthlyPlanId &&
       original.trim() &&
       (!originalPrice || originalPrice < price || originalPrice > 1e9)
     )
-      validation = "原价应不低于售价，留空则不显示。";
+      validation = uiText("administration:theOriginalPriceMustBeAtLeastTheSale");
     else if (
       !/^\d+$/.test(duration) ||
       !Number.isSafeInteger(length) ||
       days < 1 ||
       days > 3650
     )
-      validation = "期限需为正整数，总时长不能超过 3650 天。";
+      validation = uiText("administration:thePeriodMustBeAPositiveIntegerAndTheTotal");
     else if (
       !/^-?\d+$/.test(sort) ||
       !Number.isSafeInteger(rank) ||
       Math.abs(rank) > 10000
     )
-      validation = "排序需为 -10000 到 10000 的整数。";
+      validation = uiText("administration:theSortingValueShouldBeAnIntegerBetween10000");
     else if (benefits.length > 12 || benefits.some((item) => item.length > 120))
-      validation = "权益最多 12 条，每条不超过 120 个字符。";
+      validation = uiText("administration:maximumOf12RightsWithEachRightNotExceeding");
     else if (monthlyPlanId && !monthlyPlan)
-      validation = "对照月付套餐不匹配，请重新选择或改为独立设置参考价。";
+      validation = uiText("administration:theMonthlyPlanDoesNotMatchTheRequirementsPlease");
     if (validation) {
       setError(new Error(validation));
       return;
@@ -323,9 +311,7 @@ function PlanForm({
         void save();
       }}
     >
-      <label>
-        套餐名称
-        <Input
+      <label>{uiText("administration:packageName")}<Input
           required
           maxLength={100}
           value={name}
@@ -333,28 +319,22 @@ function PlanForm({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <label>
-        说明
-        <textarea
+      <label>{uiText("common:description")}<textarea
           maxLength={500}
           value={description}
           disabled={busy}
           onChange={(e) => setDescription(e.target.value)}
         />
       </label>
-      <label>
-        权益列表
-        <textarea
+      <label>{uiText("administration:rightsList")}<textarea
           value={features}
           disabled={busy}
           onChange={(e) => setFeatures(e.target.value)}
         />
-        <small>每行一条，最多 12 条，每条最多 120 字。</small>
+        <small>{uiText("administration:eachLineContainsUpTo12ItemsWithEach")}</small>
       </label>
       <div className="billing-form-grid">
-        <label>
-          币种
-          <StudioSelect
+        <label>{uiText("administration:currency")}<StudioSelect
             value={currency}
             disabled={busy}
             onValueChange={setCurrency}
@@ -366,9 +346,7 @@ function PlanForm({
             ))}
           </StudioSelect>
         </label>
-        <label>
-          售价
-          <Input
+        <label>{uiText("administration:priceOfSale")}<Input
             required
             inputMode="decimal"
             value={amount}
@@ -378,9 +356,7 @@ function PlanForm({
         </label>
       </div>
       <div className="billing-form-grid">
-        <label>
-          期限
-          <Input
+        <label>{uiText("administration:deadline")}<Input
             required
             inputMode="numeric"
             value={duration}
@@ -388,112 +364,91 @@ function PlanForm({
             onChange={(e) => setDuration(e.target.value)}
           />
         </label>
-        <label>
-          期限单位
-          <StudioSelect
+        <label>{uiText("administration:unitOfTime")}<StudioSelect
             value={unit}
             disabled={busy}
             onValueChange={(value) =>
               setUnit(value as MembershipPlan["duration_unit"])
             }
           >
-            <option value="day">天</option>
-            <option value="week">周</option>
-            <option value="month">月（30 天）</option>
+            <option value="day">{uiText("administration:days")}</option>
+            <option value="week">{uiText("administration:week")}</option>
+            <option value="month">{uiText("administration:moon30Days")}</option>
           </StudioSelect>
         </label>
       </div>
-      <label>
-        期内积分额度
-        <Input
+      <label>{uiText("administration:termAllowanceBillingplans")}<Input
           required
           inputMode="decimal"
           value={credits}
           disabled={busy}
           onChange={(e) => setCredits(e.target.value)}
         />
-        <small>只在该期内使用，到期失效，不计入永久积分。</small>
+        <small>{uiText("administration:thisIsForUseOnlyWithinThisPeriodIt")}</small>
       </label>
       {(isAnnual || monthlyPlanId) && (
         <>
-          <label>
-            对照月付套餐
-            <StudioSelect
-              aria-label="对照月付套餐"
+          <label>{uiText("administration:compareMonthlyPlans")}<StudioSelect
+              aria-label={uiText("administration:compareMonthlyPlans")}
               value={monthlyPlanId}
               disabled={busy}
               onValueChange={setMonthlyPlanId}
             >
-              <option value="">独立设置参考价</option>
+              <option value="">{uiText("administration:independentlySetReferencePrice")}</option>
               {monthlyPlanId && !monthlyPlan && (
-                <option value={monthlyPlanId} disabled>
-                  原对照已不匹配，请重新选择
-                </option>
+                <option value={monthlyPlanId} disabled>{uiText("administration:theOriginalComparisonNoLongerMatchesPleaseSelectAgain")}</option>
               )}
               {monthlyPlans.map((plan) => (
                 <option key={plan.id} value={plan.id}>
-                  {plan.name} · {money(plan.amount_minor, plan.currency)} / 30 天
-                  {plan.active ? "" : " · 草稿 / 已下架"}
+                  {plan.name} · {money(plan.amount_minor, plan.currency)}{uiText("administration:label30DayTrial")}{plan.active ? "" : uiText("administration:draftDiscontinued")}
                 </option>
               ))}
             </StudioSelect>
-            <small>
-              仅 360 天年付套餐可对照同币种的 30 天月付套餐，年付额度须不少于月付的
-              12 倍；草稿也可选择。
-            </small>
+            <small>{uiText("administration:forTheAnnualPaymentPackageOfOnly360Days")}</small>
           </label>
           {monthlyPlanId && !monthlyPlan ? (
-            <p className="billing-notice" role="status">
-              原对照已不匹配当前币种、期限或额度，请重新选择或改为独立设置。
-            </p>
+            <p className="billing-notice" role="status">{uiText("administration:theOriginalComparisonNoLongerMatchesTheCurrencyTerm")}</p>
           ) : monthlyPlan && monthlyTotal != null ? (
             <div className="billing-notice" role="status">
-              <p>
-                月付 12 期合计：{money(monthlyTotal, currency)}
+              <p>{uiText("administration:monthlyPaymentFor12Installments")}{money(monthlyTotal, currency)}
                 {currentPrice != null &&
-                  `；年付售价：${money(currentPrice, currency)}。`}
+                  uiText("administration:annualPaymentPriceValue", { value: money(currentPrice, currency) })}
               </p>
               {currentPrice != null && (
                 <p>
                   {currentPrice < monthlyTotal
-                    ? `相比月付 12 期节省 ${money(monthlyTotal - currentPrice, currency)}。`
+                    ? uiText("administration:comparedToMonthly12MonthPaymentYouSaveValue", { value: money(monthlyTotal - currentPrice, currency) })
                     : currentPrice === monthlyTotal
-                      ? "与月付 12 期价格相同。"
-                      : `比月付 12 期高 ${money(currentPrice - monthlyTotal, currency)}。`}
+                      ? uiText("administration:samePriceAsMonthlyPaymentOf12Installments")
+                      : uiText("administration:paymentOf12MonthsCostsIsValueMoreThan", { value: money(currentPrice - monthlyTotal, currency) })}
                 </p>
               )}
             </div>
           ) : (
             monthlyPlans.length === 0 && (
-              <p className="billing-muted">
-                暂无匹配的月付套餐，请先检查币种与额度，或独立填写参考价。
-              </p>
+              <p className="billing-muted">{uiText("administration:noMatchingMonthlyPlanAvailablePleaseCheckTheCurrency")}</p>
             )
           )}
         </>
       )}
       {!monthlyPlanId && (
-        <label>
-          原价（可选）
-          <Input
+        <label>{uiText("administration:originalPriceOptional")}<Input
             inputMode="decimal"
             value={original}
             disabled={busy}
             onChange={(e) => setOriginal(e.target.value)}
           />
-          <small>独立参考价，填写时须大于或等于售价，不代表月付 12 期价格。</small>
+          <small>{uiText("administration:independentReferencePriceWhenFillingInItMustBe")}</small>
         </label>
       )}
-      <label>
-        排序
-        <Input
+      <label>{uiText("administration:sorting")}<Input
           required
           inputMode="numeric"
           value={sort}
           disabled={busy}
           onChange={(e) => setSort(e.target.value)}
         />
-        <small>数字越小越靠前。</small>
+        <small>{uiText("administration:theSmallerTheNumberTheEarlierItAppears")}</small>
       </label>
       <label className="billing-toggle">
         <input
@@ -502,12 +457,12 @@ function PlanForm({
           disabled={busy}
           onChange={(e) => setActive(e.target.checked)}
         />
-        <span>上架出售</span>
+        <span>{uiText("administration:listForSale")}</span>
       </label>
       {error != null && <ErrorNotice error={error} />}
       <div className="billing-actions">
         <Button disabled={busy || !name.trim()}>
-          {busy ? "保存中…" : "保存会员套餐"}
+          {busy ? uiText("common:saving") : uiText("administration:saveMembershipPackage")}
         </Button>
       </div>
     </form>

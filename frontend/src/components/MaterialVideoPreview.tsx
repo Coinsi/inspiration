@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import { Film } from "lucide-react";
 import { MediaImage } from "./MediaImage";
@@ -20,6 +22,7 @@ export function MaterialVideoPreview({
   onActiveChange: (active: boolean) => void;
   onOpen: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -95,7 +98,7 @@ export function MaterialVideoPreview({
     >
       <button
         className="material-preview-open"
-        aria-label={`预览 ${label}`}
+        aria-label={uiText("library:previewLabel", { label })}
         onClick={() => {
           clear();
           onActiveChange(false);
@@ -107,7 +110,7 @@ export function MaterialVideoPreview({
         ) : (
           <span className="material-video-placeholder">
             <Film size={32} />
-            <span>视频素材</span>
+            <span>{uiText("library:videoAsset")}</span>
           </span>
         )}
         {active && (

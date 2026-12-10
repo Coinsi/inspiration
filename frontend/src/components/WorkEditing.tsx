@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +15,7 @@ export function WorkEditing({
   projectId: string;
   workId: string;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -45,26 +48,20 @@ export function WorkEditing({
     <section className="space-y-4 rounded-2xl border bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-semibold">工作剪辑</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            编辑中的时间线也属于作品，不必等到采用版本后再查看。
-          </p>
+          <h2 className="font-semibold">{uiText("editing:workingEditing")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{uiText("editing:theTimelineInEditingIsAlsoPartOfThe")}</p>
         </div>
         <div className="flex gap-2">
           {!linked.isPending && !linked.error && !linked.data?.length && (
             <Button
               disabled={connect.isPending}
               onClick={() => connect.mutate(undefined)}
-            >
-              开始剪辑
-            </Button>
+            >{uiText("editing:startEditing")}</Button>
           )}
-          <Button variant="outline" onClick={() => setChoosing(!choosing)}>
-            关联已有时间线
-          </Button>
+          <Button variant="outline" onClick={() => setChoosing(!choosing)}>{uiText("editing:associateExistingTimelines")}</Button>
         </div>
       </div>
-      {linked.isPending && <p role="status">读取关联剪辑…</p>}
+      {linked.isPending && <p role="status">{uiText("editing:readingAssociatedClips")}</p>}
       {linked.data?.map((t) => (
         <Link
           key={t.id}
@@ -72,17 +69,17 @@ export function WorkEditing({
           to={path(t.id)}
         >
           <span className="truncate">{t.name}</span>
-          <span className="shrink-0 text-sm text-primary">继续剪辑 →</span>
+          <span className="shrink-0 text-sm text-primary">{uiText("editing:continueEditing")}</span>
         </Link>
       ))}
       {choosing && (
         <div className="flex flex-wrap gap-2">
           <SelectField
-            label="已有时间线"
+            label={uiText("editing:existingTimeline")}
             value={selected}
             onChange={setSelected}
             options={[
-              { value: "", label: "选择要关联的时间线" },
+              { value: "", label: uiText("editing:selectTheTimelineYouWantToAssociate") },
               ...(all.data || [])
                 .filter((t) => !linked.data?.some((l) => l.id === t.id))
                 .map((t) => ({ value: t.id, label: t.name })),
@@ -91,12 +88,8 @@ export function WorkEditing({
           <Button
             disabled={!selected || connect.isPending}
             onClick={() => connect.mutate(selected)}
-          >
-            关联并打开
-          </Button>
-          <p className="w-full text-xs text-muted-foreground">
-            关联的是同一条工作时间线；修改会影响其他引用它的作品，已采用快照不变。
-          </p>
+          >{uiText("editing:associateAndOpen")}</Button>
+          <p className="w-full text-xs text-muted-foreground">{uiText("editing:theConnectionsAreBasedOnTheSameTimelineOf")}</p>
         </div>
       )}
       {(linked.error || all.error || connect.error) && (
@@ -108,9 +101,7 @@ export function WorkEditing({
               void linked.refetch();
               if (choosing) void all.refetch();
             }}
-          >
-            重新读取
-          </Button>
+          >{uiText("editing:refresh")}</Button>
         </p>
       )}
     </section>
@@ -124,6 +115,7 @@ export function TimelineWorks({
   projectId: string;
   timelineId: string;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
   const [choosing, setChoosing] = useState(false);
@@ -150,17 +142,13 @@ export function TimelineWorks({
   if (!timelineId) return null;
   return (
     <div className="timeline-work-links flex flex-wrap items-center gap-3 text-sm">
-      <span className="text-muted-foreground">关联作品</span>
+      <span className="text-muted-foreground">{uiText("editing:linkWork")}</span>
       {linked.data?.map((w) => (
-        <Link key={w.id} className="text-primary" to={`${base}/works/${w.id}`}>
-          {w.title} · 返回作品 ↗
-        </Link>
+        <Link key={w.id} className="text-primary" to={`${base}/works/${w.id}`}>{uiText("editing:titleReturnToWorks", { title: w.title })}</Link>
       ))}
-      {linked.isPending && <span>读取中…</span>}
-      {linked.data?.length === 0 && <span>尚未关联</span>}
-      <Button size="sm" variant="ghost" onClick={() => setChoosing(!choosing)}>
-        关联作品
-      </Button>
+      {linked.isPending && <span>{uiText("editing:readingWorkediting")}</span>}
+      {linked.data?.length === 0 && <span>{uiText("editing:unlinked")}</span>}
+      <Button size="sm" variant="ghost" onClick={() => setChoosing(!choosing)}>{uiText("editing:linkWork")}</Button>
       {choosing && (
         <>
           <WorkPicker
@@ -173,17 +161,13 @@ export function TimelineWorks({
             size="sm"
             disabled={!selected || connect.isPending}
             onClick={() => connect.mutate()}
-          >
-            保存关联
-          </Button>
+          >{uiText("editing:saveAssociation")}</Button>
         </>
       )}
       {(linked.error || connect.error) && (
         <span role="alert" className="text-danger">
           {(linked.error || connect.error)?.message}
-          <Button variant="ghost" onClick={() => linked.refetch()}>
-            重新读取
-          </Button>
+          <Button variant="ghost" onClick={() => linked.refetch()}>{uiText("editing:refresh")}</Button>
         </span>
       )}
     </div>

@@ -1,84 +1,77 @@
+import { message as uiText, currentLanguage, type Lang } from "./localization";
 import type { Generation, GenJob } from "./api";
 
 export const ACTIVE_JOBS = new Set(["pending", "submitted", "running"]);
 export const JOB_LABEL: Record<string, string> = {
-  pending: "排队中",
-  submitted: "准备中",
-  running: "处理中",
-  succeeded: "已完成",
-  failed: "失败",
-  canceled: "已取消",
-  paused: "已暂停",
-  needs_review: "待确认",
-  partial: "部分完成",
+  get pending() { return uiText("tasks:inQueue"); },
+  get submitted() { return uiText("tasks:preparing"); },
+  get running() { return uiText("tasks:processing"); },
+  get succeeded() { return uiText("tasks:completed"); },
+  get failed() { return uiText("tasks:failed"); },
+  get canceled() { return uiText("tasks:cancelled"); },
+  get paused() { return uiText("tasks:paused"); },
+  get needs_review() { return uiText("tasks:confirmedTaskcenter"); },
+  get partial() { return uiText("tasks:partiallyCompleted"); },
 };
-export function generationCreditNotice(job: GenJob, zh: boolean) {
+export function generationCreditNotice(job: GenJob, locale: Lang) {
   const credit = job.credit_reservation;
   if (!credit || !["failed", "canceled"].includes(job.status)) return null;
   switch (credit.status) {
     case "released":
-      return zh ? `预留的 ${credit.points} 积分已退回。` : `Released ${credit.points} reserved credits.`;
+      return uiText("tasks:releasedPointsReservedCredits", { points: credit.points, lng: locale });
     case "reserved":
       if (job.routing_state?.phase === "generated") {
-        return zh
-          ? `供应商已生成结果，等待取回原文件。暂时保留 ${credit.points} 积分。`
-          : `The result is ready upstream. ${credit.points} credits are held until it is retrieved.`;
+        return uiText("tasks:theResultIsReadyUpstreamPointsCreditsAreHeldUntil", { points: credit.points, lng: locale });
       }
       if (["dispatching", "submission_unknown"].includes(job.routing_state?.phase || "")) {
-        return zh
-          ? `尚未确认供应商是否接单，${credit.points} 积分暂时预留。`
-          : `Waiting to confirm whether the provider received the request. ${credit.points} credits are held.`;
+        return uiText("tasks:waitingToConfirmWhetherTheProviderReceivedTheRequestPoints", { points: credit.points, lng: locale });
       }
-      return zh
-        ? `${credit.points} 积分仍在预留中，等待核对任务结果。`
-        : `${credit.points} credits remain on hold while the task outcome is checked.`;
+      return uiText("tasks:pointsCreditsRemainOnHoldWhileTheTaskOutcomeIs", { points: credit.points, lng: locale });
     case "settled":
-      return zh ? `这笔任务已结算 ${credit.points} 积分。` : `This task was settled for ${credit.points} credits.`;
+      return uiText("tasks:thisTaskWasSettledForPointsCredits", { points: credit.points, lng: locale });
   }
 }
 
-export function taskError(error: string, zh = true) {
+export function taskError(error: string, locale: Lang = currentLanguage()) {
   if (/504|502|Gateway|timed?\s*out/i.test(error))
-    return zh
-      ? "服务暂时没有响应。已有内容保留，请稍后检查任务再重试。"
-      : "Service did not respond. Existing results are retained; check the task before retrying.";
+    return uiText("tasks:serviceDidNotRespondExistingResultsAreRetainedCheckThe", { lng: locale });
   return error
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
-export const OPERATIONS: Record<string, [string, string]> = {
-  chapter_to_script: ["章节生成剧本", "Chapter to script"],
-  script_decompose: ["剧本拆镜", "Script breakdown"],
-  chapter_decompose: ["章节拆镜", "Chapter breakdown"],
-  scene_breakdown: ["场次拆分镜", "Scene storyboard"],
-  script_entities: ["剧本提取资产", "Script asset extraction"],
-  agent: ["创作对话", "Conversation"],
-  canvas: ["画布执行", "Canvas run"],
-  import: ["素材入库与预览", "Import & preview"],
-  index: ["画面索引", "Visual index"],
-  processing: ["素材预览与索引服务", "Media processing"],
-  transcription: ["转写与字幕", "Transcription"],
-  generate: ["模型生成", "Generation"],
-  render: ["成片导出", "Film export"],
-  upload: ["素材上传", "Upload"],
-  audio_upload: ["音频上传", "Audio upload"],
-  grid_split: ["宫格拆分", "Grid split"],
-  canvas_edit: ["画布图片编辑", "Canvas image edit"],
-  director_reference: ["导演台回填", "Director reference"],
-  refine: ["图片精修", "Image refinement"],
-  inpaint: ["局部重绘", "Inpainting"],
-  character: ["角色素材生成", "Character"],
-  video_frames: ["视频抽帧", "Video frames"],
-  video_audio: ["提取音轨", "Audio extraction"],
-  video_trim: ["导出视频片段", "Video trim"],
-  library_materialize: ["素材制作", "Library media"],
+export const OPERATIONS: Record<string, string> = {
+  get chapter_to_script() { return uiText("tasks:chapterToScript"); },
+  get script_decompose() { return uiText("tasks:scriptBreakdown"); },
+  get chapter_decompose() { return uiText("tasks:chapterBreakdownTaskcenter"); },
+  get scene_breakdown() { return uiText("tasks:sceneStoryboard"); },
+  get script_entities() { return uiText("tasks:scriptAssetExtraction"); },
+  get agent() { return uiText("tasks:conversation"); },
+  get canvas() { return uiText("tasks:canvasRun"); },
+  get import() { return uiText("tasks:importPreview"); },
+  get index() { return uiText("tasks:visualIndex"); },
+  get processing() { return uiText("tasks:mediaProcessing"); },
+  get transcription() { return uiText("tasks:transcription"); },
+  get generate() { return uiText("tasks:generation"); },
+  get render() { return uiText("tasks:filmExport"); },
+  get upload() { return uiText("tasks:upload"); },
+  get audio_upload() { return uiText("tasks:audioUpload"); },
+  get grid_split() { return uiText("tasks:gridSplit"); },
+  get canvas_edit() { return uiText("tasks:canvasImageEdit"); },
+  get director_reference() { return uiText("tasks:directorReference"); },
+  get refine() { return uiText("tasks:imageRefinement"); },
+  get inpaint() { return uiText("tasks:inpainting"); },
+  get character() { return uiText("tasks:character"); },
+  get video_frames() { return uiText("tasks:videoFrames"); },
+  get video_audio() { return uiText("tasks:audioExtraction"); },
+  get video_trim() { return uiText("tasks:videoTrim"); },
+  get library_materialize() { return uiText("tasks:libraryMedia"); },
 };
 export const TASK_CATEGORIES = {
-  story: ["故事与分镜", "Story & storyboard"],
-  generation: ["生成与导出", "Generation & export"],
-  media: ["素材处理", "Media processing"],
-  workflow: ["对话与画布", "Conversations & canvas"],
+  get story() { return uiText("tasks:storyStoryboard"); },
+  get generation() { return uiText("tasks:generationExport"); },
+  get media() { return uiText("tasks:mediaProcessingTaskcenter"); },
+  get workflow() { return uiText("tasks:conversationsCanvas"); },
 } as const;
 export function operationCategory(operation: string): keyof typeof TASK_CATEGORIES {
   if (["chapter_to_script", "script_decompose", "chapter_decompose", "scene_breakdown", "script_entities"].includes(operation)) return "story";
@@ -98,39 +91,27 @@ export type SceneProgress = {
   attempt?: number;
   preserved?: number;
 };
-export function sceneProgressLabel(p: SceneProgress, zh: boolean) {
-  const unit = p.unit === "shot" ? (zh ? "镜" : "shots") : (zh ? "场" : "scenes");
-  const done = zh ? `已完成 ${p.completed} / ${p.total} ${unit}` : `${p.completed} / ${p.total} ${unit} ready`;
-  return p.failed ? done + (zh ? ` · ${p.failed} ${unit}失败` : ` · ${p.failed} failed`) : done;
+export function sceneProgressLabel(p: SceneProgress, locale: Lang) {
+  const unit = p.unit === "shot" ? (uiText("assets.shotUnit", { lng: locale })) : (uiText("scripts.sceneUnit", { lng: locale }));
+  const done = uiText("tasks:completedTotalUnitReady", { completed: p.completed, total: p.total, unit, lng: locale });
+  return p.failed ? done + (uiText("tasks:failedUnitFailed", { failed: p.failed, unit, lng: locale })) : done;
 }
-export function taskLabel(operation: string, requestType: string, zh: boolean) {
+export function taskLabel(operation: string, requestType: string, locale: Lang) {
   if (operation === "library_materialize")
     return requestType === "image"
-      ? zh
-        ? "参考图保存"
-        : "Reference image"
+      ? uiText("tasks:referenceImage", { lng: locale })
       : requestType === "audio"
-        ? zh
-          ? "音频片段提取"
-          : "Audio clip extraction"
-        : zh
-          ? "视频片段制作"
-          : "Video clip creation";
+        ? uiText("tasks:audioClipExtraction", { lng: locale })
+        : uiText("tasks:videoClipCreation", { lng: locale });
   if (operation === "generate")
     return requestType === "video"
-      ? zh
-        ? "视频生成"
-        : "Video generation"
+      ? uiText("tasks:videoGeneration", { lng: locale })
       : requestType === "audio"
-        ? zh
-          ? "声音生成"
-          : "Audio generation"
-        : zh
-          ? "图片生成"
-          : "Image generation";
+        ? uiText("tasks:audioGeneration", { lng: locale })
+        : uiText("tasks:imageGeneration", { lng: locale });
   return (
-    OPERATIONS[operation]?.[zh ? 0 : 1] ||
-    (zh ? "素材处理" : "Media processing")
+    OPERATIONS[operation] ||
+    (uiText("tasks:mediaProcessingTaskcenter", { lng: locale }))
   );
 }
 export function taskSource(project: string, targetType: string, id: string) {

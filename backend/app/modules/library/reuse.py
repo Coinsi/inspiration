@@ -6,6 +6,7 @@ from sqlalchemy.orm import aliased
 from app.core import audit
 from app.core.deps import get_project_context
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.core.permissions import can, require
 from app.models.enums import Role
 from app.models.identity import Membership, Project
@@ -31,7 +32,7 @@ def create(db, ctx, data):
     from app.modules.library import folders
 
     if data.source_project_id == ctx.project.id:
-        raise Conflict("同一项目直接使用已有版本，无需跨项目复用")
+        raise Conflict(msg('library.useTheExistingVersionForTheSameProjectDirectly'))
     # A deterministic project order serializes duplicate/reciprocal reuse requests.
     db.execute(
         select(Project)
@@ -47,7 +48,7 @@ def create(db, ctx, data):
     folders.get(db, ctx.project.id, data.folder_id)
     item, source = service.version(db, source_ctx.project.id, data.source_version_id, lock=True)
     if source.status != "ready" or not source.original_hash or not source.proxy_hash:
-        raise Conflict("请先完成素材上传和预览处理")
+        raise Conflict(msg('library.finishUploadingTheAssetAndProcessingItsPreviewFirst'))
     existing = db.scalar(
         select(MediaReuse).where(
             MediaReuse.source_version_id == source.id,
@@ -61,7 +62,7 @@ def create(db, ctx, data):
         )
         if target_item.deleted_at:
             raise Conflict(
-                "此版本已在本项目回收站，请先恢复已有素材", {"media_id": str(target_item.id)}
+                msg('library.thisVersionHasBeenReclaimedInThisProjectS'), {"media_id": str(target_item.id)}
             )
         return {"media_id": target_item.id, "version_id": target.id, "reused": True}
     target_item = LibraryMedia(project_id=ctx.project.id, name=item.name, folder_id=data.folder_id)

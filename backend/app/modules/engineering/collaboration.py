@@ -11,6 +11,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.timeline import TimelineRevision
 from app.modules.engineering import documents, schemas
 from app.modules.timeline import editing
@@ -56,7 +57,7 @@ def timeline_baseline(db, ctx, timeline_id, revision):
         )
     )
     if not old:
-        raise Conflict("找不到固定时间线基线，请保留草稿并重新读取历史版本")
+        raise Conflict(msg('engineering.unableToFindAFixedTimelineBaselinePleaseKeep'))
     return copy.deepcopy(old.snapshot)
 
 
@@ -68,7 +69,7 @@ def capture_contract(db, ctx, work_id, base, data, timeline_updates):
         key = (kind, str(identity))
         if key in reads:
             if reads[key]["value"] != value:
-                raise Conflict("同一对象的读取前提不一致")
+                raise Conflict(msg('engineering.theReadingConditionsForTheSameObjectAreInconsistent'))
             reads[key]["origins"] = sorted(set([*reads[key]["origins"], origin]))
         else:
             reads[key] = {"kind": kind, "id": str(identity), "value": value, "origins": [origin]}
@@ -118,7 +119,7 @@ def capture_contract(db, ctx, work_id, base, data, timeline_updates):
         identity = str(declared.id)
         if declared.kind == "work":
             if declared.id != work_id or declared.revision not in (None, data.base_revision):
-                raise Conflict("读取的作品基线不一致")
+                raise Conflict(msg('engineering.theBaselineOfTheWorksReadFromIsInconsistent'))
             value = data.base_revision
         elif declared.kind == "document":
             value = document_values(graph, identity)
@@ -126,21 +127,21 @@ def capture_contract(db, ctx, work_id, base, data, timeline_updates):
                 documents.read_revision(db, work_id, declared.id, declared.revision)
                 dependency({"id": identity, "revision": declared.revision}, "declared_dependency")
             elif not value:
-                raise NotFound("读取的文档不在固定工程基线中，请提供固定修订")
+                raise NotFound(msg('engineering.theDocumentBeingReadIsNotWithinTheFixed'))
             else:
                 for ref in value:
                     dependency({"id": identity, "revision": ref["revision"]}, "declared_dependency")
         elif declared.kind == "timeline":
             if declared.revision is None:
-                raise Conflict("时间线读取必须指定固定修订")
+                raise Conflict(msg('engineering.theTimelineReadingMustSpecifyAFixedRevision'))
             timeline_baseline(db, ctx, declared.id, declared.revision)
             value = declared.revision
         else:
             if declared.revision is not None:
-                raise Conflict("素材使用前提采用工程基线，不接受独立修订")
+                raise Conflict(msg('engineering.theUseOfMaterialsRequiresTheUseOfTheProject'))
             value = usage_value(base, identity)
             if value is None:
-                raise NotFound("读取的素材使用不在工程基线中")
+                raise NotFound(msg('engineering.theMaterialReadIsNotPartOfTheProject'))
         add(declared.kind, declared.id, value, "declared")
         revisions = reads[(declared.kind, identity)].setdefault("declared_revisions", [])
         if declared.revision not in revisions:
@@ -191,7 +192,7 @@ def conflicts(db, ctx, work, change, current):
 
 def replay_commands(db, work, change, current):
     if not change.canonical_commands or not change.write_scopes:
-        raise Conflict("旧候选没有完整操作契约，请基于当前工程重新提出修改")
+        raise Conflict(msg('engineering.theOldCandidateDoesNotHaveACompleteOperation'))
     data = schemas.Propose.model_validate(
         {
             "request_key": str(uuid.uuid4()),
@@ -202,7 +203,7 @@ def replay_commands(db, work, change, current):
     allowed = (schemas.Add, schemas.Remove, schemas.PutNativeDocument)
     if any(not isinstance(command, allowed) for command in data.commands):
         raise Conflict(
-            "该操作涉及时间线、恢复或引用调整，不能自动整合，请重新提出候选",
+            msg('engineering.thisOperationInvolvesAdjustmentsToTheTimelineRestorationOr'),
             {"reason": "replay_unsupported"},
         )
     if any(isinstance(command, schemas.PutNativeDocument) for command in data.commands):
@@ -215,12 +216,12 @@ def replay_commands(db, work, change, current):
             for command in data.commands
         ):
             raise Conflict(
-                "存在时间或同步依赖，须重新检查后提出整合候选",
+                msg('engineering.thereAreTemporalOrSynchronizationDependenciesWhichRequireRechecking'),
                 {"reason": "temporal_review_required"},
             )
         if any(
             isinstance(command, schemas.PutNativeDocument) and not command.publish_output
             for command in data.commands
         ):
-            raise Conflict("派生的隐藏文档须由专用整合器处理", {"reason": "replay_unsupported"})
+            raise Conflict(msg('engineering.theDerivedHiddenDocumentsMustBeProcessedByA'), {"reason": "replay_unsupported"})
     return data.commands

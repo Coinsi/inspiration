@@ -13,6 +13,7 @@ from app.adapters.parser.books import epub_rows
 from app.adapters.parser.markdown import HEADING_RE
 from app.adapters.parser.txt import CHAPTER_RE
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.modules.narrative import service
 
 
@@ -100,5 +101,5 @@ def write_chapters(db, novel_id, rows, progress):
                 )
             )
         if not readable:
-            raise CapabilityUnsupported("文件中没有可导入的正文")
+            raise CapabilityUnsupported(msg('narrative.theFileContainsNoTextToImport'))
     return count

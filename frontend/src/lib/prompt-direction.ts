@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "./localization";
 export const GENERATION_PROMPT_LIMIT = 40_000;
 export const SCENE_BRIEF_LIMIT = 4_000;
 
@@ -6,10 +7,8 @@ export function promptCharacterCount(text: string) {
   return Array.from(text).length;
 }
 
-export function promptLengthWarning(count: number, limit: number, zh: boolean) {
-  return zh
-    ? `共 ${count} 字，最多 ${limit} 字。请缩短 ${count - limit} 字后继续。`
-    : `${count} of ${limit} characters. Shorten the draft by ${count - limit} to continue.`;
+export function promptLengthWarning(count: number, limit: number, locale: Lang) {
+  return uiText("models:countOfLimitCharactersShortenTheDraftByValueTo", { count, limit, value: count - limit, lng: locale });
 }
 
 type FrameRole = "first_frame" | "last_frame" | "first_last_frame" | "reference";

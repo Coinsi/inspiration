@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { LOGIN_APPEARANCE } from "@/lib/login-appearance";
 import { useI18n } from "@/lib/i18n";
@@ -6,8 +7,7 @@ import { Pause, Play } from "lucide-react";
 import "./login-art.css";
 
 export function LoginBackground() {
-  const { lang } = useI18n(),
-    zh = lang === "zh";
+  const { t: uiText } = useI18n();
   const [reducedMotion, setReducedMotion] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -79,14 +79,12 @@ export function LoginBackground() {
         )}
         {showVideo && playback === "failed" && (
           <span role="status" className="login-video-status">
-            {zh
-              ? "视频暂时无法加载，已显示封面"
-              : "Video unavailable. Showing the cover."}
+            {uiText("account:videoUnavailableShowingTheCover")}
           </span>
         )}
       </div>
       {showVideo && playback === "playing" && <button type="button" className="login-film-control"
-        aria-label={paused ? (zh ? "播放背景视频" : "Play background video") : (zh ? "暂停背景视频" : "Pause background video")}
+        aria-label={paused ? (uiText("account:playBackgroundVideo")) : (uiText("account:pauseBackgroundVideo"))}
         onClick={() => setPaused(value => !value)}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>}
     </>
   );

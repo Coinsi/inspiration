@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -21,6 +23,7 @@ export function CanvasGridSplit({
   onClose: () => void;
   onInsert: (items: Generation[], columns: number) => void;
 }) {
+  const { t: uiText } = useI18n();
   const cache = useQueryClient();
   const [rows, setRows] = useState(2),
     [columns, setColumns] = useState(2);
@@ -86,7 +89,7 @@ export function CanvasGridSplit({
   return (
     <Modal
       open
-      title="拆分图片"
+      title={uiText("canvas:splitTheImage")}
       width={1060}
       onClose={() => {
         if (!pending.current) onClose();
@@ -105,7 +108,7 @@ export function CanvasGridSplit({
           >
             <img
               src={blobUrl(projectId, source.output_blob_hash!)}
-              alt="拆分原图"
+              alt={uiText("canvas:splitTheOriginalImage")}
               draggable={false}
               onLoad={(e) => {
                 setSize({
@@ -128,7 +131,7 @@ export function CanvasGridSplit({
                   <button
                     key={i}
                     type="button"
-                    aria-label={`第 ${Math.floor(i / columns) + 1} 行第 ${(i % columns) + 1} 列`}
+                    aria-label={uiText("canvas:rowValueColumnValue2", { value: Math.floor(i / columns) + 1, value2: (i % columns) + 1 })}
                     aria-pressed={cells.includes(i)}
                     disabled={busy || !!result}
                     onClick={() =>
@@ -149,24 +152,17 @@ export function CanvasGridSplit({
             )}
             {!size && !imageError && (
               <div className="canvas-grid-loading" role="status">
-                <Loader2 className="animate-spin" />
-                正在读取原图…
-              </div>
+                <Loader2 className="animate-spin" />{uiText("canvas:readingTheOriginalImage")}</div>
             )}
           </div>
-          {imageError && <p role="alert">原图读取失败，请关闭后重新打开。</p>}
-          <p className="canvas-grid-caption">
-            点击画面选择要保留的格子 · 从左到右、从上到下排列
-          </p>
+          {imageError && <p role="alert">{uiText("canvas:theOriginalImageReadingFailedPleaseCloseTheApplication")}</p>}
+          <p className="canvas-grid-caption">{uiText("canvas:clickOnTheScreenToSelectTheCellsYou")}</p>
         </section>
         <section className="canvas-grid-options">
           <div className="canvas-tool-eyebrow">
-            <Grid2X2 size={16} /> 宫格拆分
-          </div>
-          <h3>一张图，多个创作起点</h3>
-          <p>
-            适合分镜拼图、角色设定和多角度参考。按等分线裁切，保留每格原始像素，不进行缩放。
-          </p>
+            <Grid2X2 size={16} />{uiText("canvas:splitIntoGrids")}</div>
+          <h3>{uiText("canvas:oneImageMultipleCreativeStartingPoints")}</h3>
+          <p>{uiText("canvas:suitableForStoryboardPuzzlesCharacterSettingsAndMultiAngle")}</p>
           <div className="canvas-grid-presets">
             {[
               [1, 2],
@@ -185,10 +181,8 @@ export function CanvasGridSplit({
             ))}
           </div>
           <div className="canvas-grid-dimensions">
-            <label>
-              行数
-              <StudioSelect
-                aria-label="拆分行数"
+            <label>{uiText("canvas:rows")}<StudioSelect
+                aria-label={uiText("canvas:numberOfLinesToSplit")}
                 value={rows}
                 disabled={busy || !!result}
                 onValueChange={(selectedValue) =>
@@ -200,10 +194,8 @@ export function CanvasGridSplit({
                 ))}
               </StudioSelect>
             </label>
-            <label>
-              列数
-              <StudioSelect
-                aria-label="拆分列数"
+            <label>{uiText("canvas:numberOfColumns")}<StudioSelect
+                aria-label={uiText("canvas:splitTheNumberOfColumns")}
                 value={columns}
                 disabled={busy || !!result}
                 onValueChange={(selectedValue) =>
@@ -217,9 +209,7 @@ export function CanvasGridSplit({
             </label>
           </div>
           <div className="canvas-grid-summary">
-            <strong>
-              已选 {cells.length} / {rows * columns} 格
-            </strong>
+            <strong>{uiText("canvas:selectedLength", { length: cells.length })}{rows * columns}{uiText("canvas:panels")}</strong>
             <Button
               size="sm"
               variant="ghost"
@@ -232,31 +222,25 @@ export function CanvasGridSplit({
                 )
               }
             >
-              {cells.length === rows * columns ? "取消全选" : "选择全部"}
+              {cells.length === rows * columns ? uiText("assets.unselectAll") : uiText("canvas:selectAll")}
             </Button>
           </div>
-          <p className="canvas-grid-source">
-            来源：{label}
-            {size && (
+          <p className="canvas-grid-source">{uiText("canvas:sourceLabel", { label })}{size && (
               <>
-                <br />
-                原图 {size.width} × {size.height} · 每格约{" "}
-                {Math.floor(size.width / columns)} ×{" "}
+                <br />{uiText("canvas:originalImageWidthHeightApproximately1CellPerUnit", { width: size.width, height: size.height })}{Math.floor(size.width / columns)} ×{" "}
                 {Math.floor(size.height / rows)}
               </>
             )}
           </p>
-          <p>
-            结果会保存到原对象的版本中，并作为独立图片放入画布。撤销画布操作不会删除已保存的素材。
-          </p>
-          {rows * columns < 2 && <p role="alert">请至少拆分成两格。</p>}
+          <p>{uiText("canvas:theResultsWillBeSavedInTheOriginalObjectS")}</p>
+          {rows * columns < 2 && <p role="alert">{uiText("canvas:splitIntoAtLeastTwoPanels")}</p>}
           {cells.length > available && (
-            <p role="alert">画布剩余 {available} 个节点位置，请减少选择。</p>
+            <p role="alert">{uiText("canvas:thereAreStillAvailableNodePositionsLeftOnTheCanvas", { available })}</p>
           )}
           {size &&
             (size.width * size.height > 40_000_000 ||
               Math.max(size.width, size.height) > 8192) && (
-              <p role="alert">支持最长边 8192 像素、4000 万像素以内的图片。</p>
+              <p role="alert">{uiText("canvas:supportsImagesWithAMaximumSizeOf8192Pixels")}</p>
             )}
           {error && (
             <p role="alert" className="text-danger">
@@ -270,13 +254,11 @@ export function CanvasGridSplit({
           >
             {busy ? (
               <>
-                <Loader2 size={16} className="animate-spin" />
-                正在拆分并保存…
-              </>
+                <Loader2 size={16} className="animate-spin" />{uiText("canvas:splittingAndSaving")}</>
             ) : result ? (
-              "重新放入画布"
+              uiText("canvas:replaceIntoTheCanvas")
             ) : (
-              `拆分并放入画布 · ${cells.length} 张`
+              uiText("canvas:splitAndPlaceIntoLengthCanvasPieces", { length: cells.length })
             )}
           </Button>
         </section>

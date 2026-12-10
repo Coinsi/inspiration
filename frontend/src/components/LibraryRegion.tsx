@@ -1,3 +1,4 @@
+
 import { Input } from "@/components/ui/input";
 import { useRef, useState } from "react";
 import type { SearchBBox } from "@/lib/library";
@@ -12,6 +13,7 @@ export function RegionOverlay({
   width: number;
   height: number;
 }) {
+  useI18n();
   if (!width || !height) return null;
   return (
     <svg
@@ -45,7 +47,7 @@ export function LibraryRegionSelector({
   value: SearchBBox | null;
   onChange: (box: SearchBBox | null) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const image = useRef<HTMLImageElement>(null);
   const anchor = useRef<{ x: number; y: number } | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -60,9 +62,7 @@ export function LibraryRegionSelector({
   return (
     <div className="mt-3 space-y-2 rounded-lg border bg-elevated p-3">
       <p className="text-xs text-muted-foreground">
-        {zh
-          ? "拖动画框，选择要找的人脸或物体。也可用下方数值调整区域；不框选时由模型选择首个候选。"
-          : "Drag to select one face or object, or adjust the values below. Without a region the model picks its first candidate."}
+        {uiText("library:dragToSelectOneFaceOrObjectOrAdjustThe")}
       </p>
       <div
         className="relative inline-block max-w-full touch-none select-none overflow-hidden rounded"
@@ -112,10 +112,10 @@ export function LibraryRegionSelector({
             <span className="block">
               {
                 {
-                  x: zh ? "左侧 %" : "Left %",
-                  y: zh ? "顶部 %" : "Top %",
-                  w: zh ? "宽度 %" : "Width %",
-                  h: zh ? "高度 %" : "Height %",
+                  x: uiText("library:left"),
+                  y: uiText("library:top"),
+                  w: uiText("library:width"),
+                  h: uiText("library:height"),
                 }[key]
               }
             </span>
@@ -147,7 +147,7 @@ export function LibraryRegionSelector({
           className="studio-link py-2 text-xs"
           onClick={() => onChange(null)}
         >
-          {zh ? "清除区域" : "Clear region"}
+          {uiText("library:clearRegion")}
         </button>
       </div>
     </div>

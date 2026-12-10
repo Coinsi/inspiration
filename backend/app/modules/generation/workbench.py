@@ -12,6 +12,7 @@ from app.adapters.contracts import ReferenceImage, reference_error
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import display, msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.models.creation import Creation
 from app.models.generation import GenerationJob
@@ -38,7 +39,7 @@ class Create(schemas.GenerateIn):
     @classmethod
     def not_blank(cls, value):
         if not value.strip():
-            raise ValueError("请填写创作想法")
+            raise ValueError(display('generation.pleaseFillInYourCreativeIdea'))
         return value.strip()
 
 
@@ -48,27 +49,27 @@ def prepare(db, ctx, data):
 
         get_work(db, ctx.project.id, data.work_id)
     if data.request_type.value not in ("image", "video"):
-        raise CapabilityUnsupported("工作台媒体创作支持图片与视频")
+        raise CapabilityUnsupported(msg('generation.theWorkbenchMediaCreationSupportsImagesAndVideos'))
     provider = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if data.request_type.value not in caps.modalities:
-        raise CapabilityUnsupported("模型不支持当前创作类型")
+        raise CapabilityUnsupported(msg('generation.theModelDoesNotSupportTheCurrentCreationType'))
     refs = []
     unique = set()
     for ref in data.references:
         key = (ref.source_type, ref.source_id)
         if key in unique:
-            raise CapabilityUnsupported("同一素材不能重复引用")
+            raise CapabilityUnsupported(msg('generation.theSameMaterialCannotBeReferencedRepeatedly'))
         unique.add(key)
         item = reference_media.resolve(db, ctx.project.id, ref, user_id=ctx.user.id)
         if item["kind"] == "video" and data.request_type.value != "video":
-            raise CapabilityUnsupported("参考视频只能用于生成视频")
+            raise CapabilityUnsupported(msg('generation.theReferenceVideoCanOnlyBeUsedForVideoGeneration'))
         if ref.role != "reference" and (
             data.request_type.value != "video" or ref.role not in caps.features
         ):
-            raise CapabilityUnsupported("所选模型不支持此首尾帧输入")
+            raise CapabilityUnsupported(msg('generation.theSelectedModelDoesNotSupportThisInputFor'))
         if ref.role != "reference" and sum(r.role == ref.role for r in data.references) > 1:
-            raise CapabilityUnsupported("首帧和尾帧各只能选一张")
+            raise CapabilityUnsupported(msg('generation.onlyOneFrameCanBeSelectedForTheFirst'))
         refs.append(
             ReferenceImage(
                 blob_hash=item["blob_hash"],
@@ -87,7 +88,7 @@ def prepare(db, ctx, data):
     gen.use_references = False
     # The composer exposes one reference path. Avoid combining hidden legacy fields.
     if any((gen.source_generation_id, gen.first_frame_id, gen.last_frame_id)):
-        raise CapabilityUnsupported("请通过参考内容选择图片")
+        raise CapabilityUnsupported(msg('generation.selectTheImageThroughTheReferenceContent'))
     return provider, service._validated_input(gen, caps, refs), refs
 
 
@@ -127,7 +128,7 @@ def create_job(db, ctx, data):
     )
     if prior:
         if prior.request != payload:
-            raise Conflict("此提交标识已用于另一份创作，请重新发送")
+            raise Conflict(msg('generation.thisSubmissionHasBeenUsedForAnotherCreationPlease'))
         return db.scalar(
             select(GenerationJob)
             .where(

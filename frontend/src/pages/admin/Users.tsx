@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -49,6 +51,7 @@ type UserDetail = UserRow & {
 };
 
 export default function AdminUsers() {
+  const { t: uiText } = useI18n();
   const { params, set, offset } = useFilters();
   const search = params.get("search") || "",
     status = params.get("status") || "all",
@@ -65,30 +68,30 @@ export default function AdminUsers() {
   return (
     <>
       <Heading
-        title="用户管理"
-        description="查看注册账号、使用情况和相关任务。账号权限由超级管理员调整。"
+        title={uiText("administration:userManagement")}
+        description={uiText("administration:viewRegisteredAccountsUsageInformationAndRelatedTasksAccountPermissions")}
       />
       <div className="admin-filters">
         <SearchBox
           initial={search}
-          placeholder="搜索昵称、用户名或邮箱"
+          placeholder={uiText("administration:searchForNicknameUsernameOrEmail")}
           onSearch={(v) => set("search", v)}
         />
         <StudioSelect
-          aria-label="账号状态"
+          aria-label={uiText("administration:accountStatus")}
           value={status}
           onValueChange={(v) => set("status", v)}
         >
-          <option value="all">全部状态</option>
-          <option value="active">正常</option>
-          <option value="disabled">已禁用</option>
+          <option value="all">{uiText("administration:allStates")}</option>
+          <option value="active">{uiText("administration:normal")}</option>
+          <option value="disabled">{uiText("administration:disabledShared")}</option>
         </StudioSelect>
         <StudioSelect
-          aria-label="账号角色"
+          aria-label={uiText("administration:accountCharacters")}
           value={accountRole}
           onValueChange={(v) => set("role", v)}
         >
-          <option value="all">全部角色</option>
+          <option value="all">{uiText("administration:allCharacters")}</option>
           {Object.entries(roles).map(([v, label]) => (
             <option key={v} value={v}>
               {label}
@@ -104,16 +107,16 @@ export default function AdminUsers() {
         <section className="admin-panel">
           {q.data.items.length ? (
             <div className="admin-table-scroll">
-              <table className="admin-resource-table" role="table" aria-label="用户账号">
+              <table className="admin-resource-table" role="table" aria-label={uiText("administration:userAccount")}>
                 <thead>
                   <tr>
-                    <th>用户</th>
-                    <th>角色</th>
-                    <th>状态</th>
-                    <th>注册时间</th>
-                    <th>最近登录</th>
+                    <th>{uiText("administration:userCreditbalances")}</th>
+                    <th>{uiText("se.bt.character")}</th>
+                    <th>{uiText("common:status")}</th>
+                    <th>{uiText("administration:registrationTime")}</th>
+                    <th>{uiText("administration:recentlyLoggedIn")}</th>
                     <th>
-                      <span className="sr-only">操作</span>
+                      <span className="sr-only">{uiText("common:actions")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -130,28 +133,26 @@ export default function AdminUsers() {
                         <small>{u.email}</small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">角色</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("se.bt.character")}</span>
                         {roles[u.role]}
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">状态</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("common:status")}</span>
                         <Badge value={u.is_active ? "active" : "disabled"} />
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">注册时间</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:registrationTime")}</span>
                         {date(u.created_at)}
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">最近登录</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:recentlyLoggedIn")}</span>
                         {date(u.last_login_at)}
                       </td>
                       <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => set("user", u.id)}
-                        >
-                          查看详情
-                        </Button>
+                        >{uiText("administration:viewDetails")}</Button>
                       </td>
                     </tr>
                   ))}
@@ -160,7 +161,7 @@ export default function AdminUsers() {
             </div>
           ) : (
             <Empty resetTo={filtered ? "/admin/users" : undefined}>
-              {filtered ? "没有符合当前筛选条件的用户" : "当前页没有用户记录"}
+              {filtered ? uiText("administration:noUsersMatchingTheCurrentFilterCriteriaFound") : uiText("administration:noUserRecordsForThisPage")}
             </Empty>
           )}
           <Pager
@@ -173,7 +174,7 @@ export default function AdminUsers() {
       <Modal
         open={!!selected}
         onClose={() => set("user", "")}
-        title="用户详情"
+        title={uiText("administration:userDetails")}
         width={820}
       >
         {selected && <UserInfo id={selected} />}
@@ -183,6 +184,7 @@ export default function AdminUsers() {
 }
 
 function UserInfo({ id }: { id: string }) {
+  const { t: uiText } = useI18n();
   const [notice, setNotice] = useState("");
   const q = useQuery({
     queryKey: ["admin", "user", id],
@@ -207,46 +209,40 @@ function UserInfo({ id }: { id: string }) {
         <Badge value={u.is_active ? "active" : "disabled"} />
       </div>
       <dl className="admin-facts">
-        <dt>账号 ID</dt>
+        <dt>{uiText("administration:accountId")}</dt>
         <dd>{u.id}</dd>
-        <dt>用户名</dt>
+        <dt>{uiText("administration:username")}</dt>
         <dd>{u.username}</dd>
-        <dt>当前角色</dt>
+        <dt>{uiText("administration:currentCharacters")}</dt>
         <dd>{roles[u.role]}</dd>
-        <dt>登录方式</dt>
+        <dt>{uiText("administration:loginMethods")}</dt>
         <dd>
           {u.login_methods
-            .map((v) => (v === "password" ? "邮箱密码" : v))
-            .join("、") || "未记录"}
+            .map((v) => (v === "password" ? uiText("administration:emailPassword") : v))
+            .join("、") || uiText("administration:notRecorded")}
         </dd>
-        <dt>注册时间</dt>
+        <dt>{uiText("administration:registrationTime")}</dt>
         <dd>{date(u.created_at)}</dd>
-        <dt>最近登录</dt>
+        <dt>{uiText("administration:recentlyLoggedIn")}</dt>
         <dd>{date(u.last_login_at)}</dd>
       </dl>
       <Stats
         items={[
-          { label: "拥有的项目", value: u.owned_projects },
-          { label: "参与的项目", value: u.memberships },
-          { label: "创建的作品", value: u.works_created },
+          { label: uiText("administration:projectsInPossession"), value: u.owned_projects },
+          { label: uiText("administration:participatingProjects"), value: u.memberships },
+          { label: uiText("administration:createdWorks"), value: u.works_created },
         ]}
       />
-      <p>
-        生成任务 {u.generation_usage.jobs} 次 · 已记录实际用量{" "}
-        {amount(u.generation_usage.recorded_actual)} · 尚未记录{" "}
-        {u.generation_usage.unknown_jobs} 次
-      </p>
+      <p>{uiText("administration:generatedTasksJobsTimesRecordedActualUsage", { jobs: u.generation_usage.jobs })}{amount(u.generation_usage.recorded_actual)}{uiText("administration:noUnknownJobsInstancesHaveBeenRecordedYet", { unknown_jobs: u.generation_usage.unknown_jobs })}</p>
       <div className="admin-inline-actions">
-        <Link to={`/admin/tasks?user_id=${u.id}`}>查看相关任务 →</Link>
-        <Link to={`/admin/quotas?user_id=${u.id}`}>查看个人项目额度 →</Link>
+        <Link to={`/admin/tasks?user_id=${u.id}`}>{uiText("administration:viewRelatedTasks")}</Link>
+        <Link to={`/admin/quotas?user_id=${u.id}`}>{uiText("administration:viewPersonalProjectQuota")}</Link>
       </div>
-      <Notice>
-        此处展示账号与使用信息，不开放私人对话、素材及作品内容。历史登录时间不会推测补填。
-      </Notice>
+      <Notice>{uiText("administration:thisPageShowsAccountAndUsageInformationPrivateConversations")}</Notice>
       <AccountActions
         key={`${id}:${u.revision}`}
         user={u}
-        onApplied={() => setNotice("账号操作已完成，相关登录会话已失效。")}
+        onApplied={() => setNotice(uiText("administration:accountOperationCompletedRelatedLoginSessionHasExpired"))}
       />
     </div>
   );
@@ -259,6 +255,7 @@ function AccountActions({
   user: UserRow;
   onApplied: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const { me, refresh } = useAuth();
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -281,16 +278,14 @@ function AccountActions({
   });
   if (me?.user.platform_role === "admin")
     return (
-      <Notice>
-        你可以查看用户和任务。账号启停、授权及会话撤销需要超级管理员。
-      </Notice>
+      <Notice>{uiText("administration:youCanViewUsersAndTasksAccountActivationDeactivationAuthorization")}</Notice>
     );
   const submit = async () => {
     if (
       !(await confirm({
-        title: "确认修改账号？",
-        message: `${user.display_name} 的现有登录会话将失效。${user.id === me?.user.id ? "这也会退出你当前的登录。" : ""}`,
-        confirmText: "确认执行",
+        title: uiText("administration:areYouSureYouWantToModifyTheAccount"),
+        message: uiText("administration:theCurrentLoginSessionOfDisplayNameWillExpire", { display_name: user.display_name, value: user.id === me?.user.id ? uiText("administration:thisWillAlsoExitYourCurrentLoginSession") : "" }),
+        confirmText: uiText("administration:confirmExecution"),
         danger: action === "disable",
       }))
     )
@@ -299,27 +294,23 @@ function AccountActions({
   };
   return (
     <section className="admin-account-actions">
-      <h3>账号操作</h3>
+      <h3>{uiText("administration:accountOperations")}</h3>
       <div className="admin-form-grid">
-        <label>
-          操作
-          <StudioSelect
-            aria-label="账号操作"
+        <label>{uiText("common:actions")}<StudioSelect
+            aria-label={uiText("administration:accountOperations")}
             value={action}
             onValueChange={setAction}
           >
-            <option value="revoke_sessions">退出所有登录会话</option>
+            <option value="revoke_sessions">{uiText("administration:exitAllLoggedInSessions")}</option>
             <option value={user.is_active ? "disable" : "enable"}>
-              {user.is_active ? "禁用账号" : "恢复账号"}
+              {user.is_active ? uiText("administration:disableAccount") : uiText("administration:restoreAccount")}
             </option>
-            <option value="set_role">调整角色</option>
+            <option value="set_role">{uiText("administration:roleFor")}</option>
           </StudioSelect>
         </label>
         {action === "set_role" && (
-          <label>
-            新角色
-            <StudioSelect
-              aria-label="目标角色"
+          <label>{uiText("administration:newCharacters")}<StudioSelect
+              aria-label={uiText("administration:targetCharacters")}
               value={nextRole}
               onValueChange={setNextRole}
             >
@@ -331,13 +322,11 @@ function AccountActions({
             </StudioSelect>
           </label>
         )}
-        <label className="admin-wide">
-          操作原因
-          <Input
+        <label className="admin-wide">{uiText("administration:reasonForTheOperation")}<Input
             value={reason}
             maxLength={300}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="简要说明原因，记录到操作日志"
+            placeholder={uiText("administration:brieflyExplainTheReasonAndRecordItInTheOperation")}
           />
         </label>
       </div>
@@ -358,11 +347,9 @@ function AccountActions({
         }
         onClick={() => void submit()}
       >
-        {mutation.isPending ? "正在保存…" : "执行操作"}
+        {mutation.isPending ? uiText("administration:saving") : uiText("administration:runAction")}
       </Button>
-      <Notice>
-        必须保留至少一位有效超级管理员。禁用不会删除该用户的历史作品或已提交任务。
-      </Notice>
+      <Notice>{uiText("administration:itIsNecessaryToRetainAtLeastOneValid")}</Notice>
     </section>
   );
 }

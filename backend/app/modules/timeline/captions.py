@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_index import MediaAnnotation
 from app.modules.generation import jobs
@@ -20,7 +21,7 @@ def preview(db, ctx, timeline_id, items):
     except ValueError as exc:
         raise CapabilityUnsupported(str(exc)) from exc
     if total > 1_800_000:
-        raise CapabilityUnsupported("剪辑不能超过30分钟")
+        raise CapabilityUnsupported(msg('timeline.theEditingShouldNotExceed30Minutes'))
     offset, matched = 0, 0
     cues, cache, skipped = [], {}, []
     for index, item in enumerate(items):
@@ -29,10 +30,10 @@ def preview(db, ctx, timeline_id, items):
         gen_id = item.generation_id or shot.selected_generation_id
         span = item.out_point_ms - item.in_point_ms if item.out_point_ms else item.duration_ms
         if span <= 0:
-            raise CapabilityUnsupported("请先为每个画面设置有效时长")
+            raise CapabilityUnsupported(msg('timeline.setAValidDurationForEachVisualFirst'))
         generation = jobs.source(db, ctx.project.id, gen_id) if gen_id else None
         if generation and (generation.target_type != "shot" or generation.target_id != shot.id):
-            raise CapabilityUnsupported("画面素材不属于所选镜头")
+            raise CapabilityUnsupported(msg('timeline.theFootageDoesNotBelongToTheSelectedShot'))
         origin = (generation.input_refs or {}).get("library_origin") if generation else None
         added = False
         if origin and generation.output_type == "video":
@@ -55,7 +56,7 @@ def preview(db, ctx, timeline_id, items):
                     )
                 )
                 if len(cache[version_id]) > 10000:
-                    raise CapabilityUnsupported("原片字幕超过10000条，请分段处理")
+                    raise CapabilityUnsupported(msg('timeline.theOriginalSubtitlesExceed10000EntriesPleaseProcess'))
             source_start = origin["start_ms"] + item.in_point_ms
             source_end = min(source_start + span, origin["end_ms"])
             for annotation in cache[version_id]:
@@ -85,7 +86,7 @@ def preview(db, ctx, timeline_id, items):
             skipped.append(index + 1)
         offset += span + item.gap_after_ms - int((item.transition or {}).get("duration_ms", 0))
     if len(cues) > 10000 or sum(len(cue["text"]) for cue in cues) > 1_000_000:
-        raise CapabilityUnsupported("映射后的字幕过多，请拆分剪辑")
+        raise CapabilityUnsupported(msg('timeline.theSubtitlesAfterMappingAreTooManyPleaseSplit'))
     return {
         "items": sorted(cues, key=lambda cue: (cue["start_ms"], cue["end_ms"])),
         "matched_clips": matched,

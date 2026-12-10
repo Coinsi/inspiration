@@ -4,6 +4,7 @@ from fastapi import Depends
 
 from app.core.deps import get_current_user
 from app.core.errors import Forbidden
+from app.core.localization import msg
 from app.models.identity import User
 
 
@@ -18,7 +19,7 @@ CURRENT_USER = Depends(get_current_user)
 
 def platform_admin(user: User = CURRENT_USER):
     if role(user) not in {"super", "admin"}:
-        raise Forbidden("仅平台管理员可访问管理后台")
+        raise Forbidden(msg('core.onlyPlatformAdministratorsCanAccessTheAdministrationConsole'))
     return user
 
 
@@ -27,5 +28,5 @@ PLATFORM_ADMIN = Depends(platform_admin)
 
 def super_admin(user: User = PLATFORM_ADMIN):
     if role(user) != "super":
-        raise Forbidden("仅超级管理员可修改账号权限和额度")
+        raise Forbidden(msg('core.onlySuperAdministratorsCanChangeAccountPermissionsAndQuotas'))
     return user

@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "./localization";
 import type { Asset } from "@/lib/api";
 import { assetLookLabel } from "@/lib/asset-look";
 
@@ -32,9 +33,9 @@ export function groupByArtwork(assets: Asset[], inScene: boolean) {
   return { illustrated, missing };
 }
 
-export function appearanceLabel(asset: Asset, zh: boolean) {
+export function appearanceLabel(asset: Asset, locale: Lang) {
   const looks = asset.usage_scope?.looks;
-  if (!looks?.length) return zh ? "未指定形象" : "No look specified";
-  if (looks.length > 1) return zh ? `本场 ${looks.length} 种形象` : `${looks.length} looks in this scene`;
-  return assetLookLabel(looks[0], zh);
+  if (!looks?.length) return uiText("assets:noLookSpecified", { lng: locale });
+  if (looks.length > 1) return uiText("assets:lengthLooksInThisScene", { length: looks.length, lng: locale });
+  return assetLookLabel(looks[0], locale);
 }

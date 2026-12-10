@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { generationModels } from "@/lib/model-selection";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useState } from "react";
@@ -22,12 +24,12 @@ type Item = {
 };
 type Batch = { id: string; media_type: string; items: Item[] };
 const statusText: Record<string, string> = {
-  pending: "排队中",
-  submitted: "已提交",
-  running: "生成中",
-  succeeded: "已完成",
-  failed: "失败",
-  canceled: "已取消",
+  get pending() { return uiText("production:inQueue"); },
+  get submitted() { return uiText("production:submitted"); },
+  get running() { return uiText("status.generating"); },
+  get succeeded() { return uiText("production:completed"); },
+  get failed() { return uiText("production:failed"); },
+  get canceled() { return uiText("production:cancelled"); },
 };
 
 export function ShotBatchControl({
@@ -41,6 +43,7 @@ export function ShotBatchControl({
   shots: Shot[];
   onClose: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [selected, setSelected] = useState<string[]>(() => suggestedShots("image"));
   const [media, setMedia] = useState("image");
   const [manualModel, setManualModel] = useState("");
@@ -107,16 +110,14 @@ export function ShotBatchControl({
       <Modal
         open
         onClose={onClose}
-        title="批量生成镜头"
+        title={uiText("production:batchGenerateShots")}
         width={630}
       >
         {runs.isLoading ? (
-          <p role="status">正在读取镜头任务…</p>
+          <p role="status">{uiText("production:readingShotTasks")}</p>
         ) : showRuns ? (
           <>
-            <Button variant="outline" size="sm" onClick={newBatch}>
-              选择镜头生成
-            </Button>
+            <Button variant="outline" size="sm" onClick={newBatch}>{uiText("production:selectShotToGenerate")}</Button>
             {runs.data!.map((run, index) => (
               <details
                 key={run.id}
@@ -124,11 +125,8 @@ export function ShotBatchControl({
                 className="my-3 rounded-lg border p-3"
               >
                 <summary>
-                  {run.media_type === "video" ? "视频" : "画面"} ·{" "}
-                  {run.items.filter((i) => i.status === "succeeded").length} /{" "}
-                  {run.items.length} 已完成
-                  {run.items.some((i) => i.status === "failed") &&
-                    " · 有待处理镜头"}
+                  {run.media_type === "video" ? uiText("gen.video") : uiText("production:visuals")}{uiText("production:lengthLength2Completed", { length: run.items.filter((i) => i.status === "succeeded").length, length2: run.items.length })}{run.items.some((i) => i.status === "failed") &&
+                    uiText("production:shotsToProcess")}
                 </summary>
                 <ul className="mt-3 space-y-3">
                   {run.items.map((i) => (
@@ -139,9 +137,9 @@ export function ShotBatchControl({
                         </Link>
                         <span>
                           {i.auto_retry_pending
-                            ? "限流，等待重试"
+                            ? uiText("production:streamLimitWaitingForRetrial")
                             : statusText[i.status] || i.status}
-                          {i.attempts > 1 && " · 已重试"}
+                          {i.attempts > 1 && uiText("production:retried")}
                         </span>
                       </div>
                       {i.error && (
@@ -151,11 +149,9 @@ export function ShotBatchControl({
                         <Link
                           className="underline"
                           to={`${base}/shots?shot=${i.shot_id}&tab=gen`}
-                        >
-                          调整镜头或生成参数
-                        </Link>
+                        >{uiText("production:adjustTheShotGenerateParameters")}</Link>
                       )}
-                      {i.action === "verify" && <span>请核对供应商记录</span>}
+                      {i.action === "verify" && <span>{uiText("production:pleaseCheckTheSupplierSRecords")}</span>}
                       {["receive", "retry", "prepare"].includes(
                         i.action || "",
                       ) && (
@@ -166,8 +162,8 @@ export function ShotBatchControl({
                           onClick={() => retry.mutate(i)}
                         >
                           {i.action === "receive"
-                            ? "取回原任务结果"
-                            : "仅重试此镜头"}
+                            ? uiText("production:retrieveOriginalTaskResult")
+                            : uiText("production:retryThisShotOnly")}
                         </Button>
                       )}
                     </li>
@@ -180,7 +176,7 @@ export function ShotBatchControl({
           <div className="space-y-4">
             <div className="flex flex-wrap gap-3">
               <SelectField
-                label="生成内容"
+                label={uiText("production:generate")}
                 value={media}
                 disabled={create.isPending}
                 onChange={(v) => {
@@ -190,15 +186,13 @@ export function ShotBatchControl({
                   setRequestKey(crypto.randomUUID());
                 }}
                 options={[
-                  { value: "image", label: "镜头画面" },
-                  { value: "video", label: "镜头视频" },
+                  { value: "image", label: uiText("production:shotFrame") },
+                  { value: "video", label: uiText("production:shotVideo") },
                 ]}
               />
             </div>
             {!provider && !models.isLoading && (
-              <p>
-                请先在模型服务中配置{media === "image" ? "图片" : "视频"}模型。
-              </p>
+              <p>{uiText("production:pleaseConfigureInTheModelServiceFirst")}{media === "image" ? uiText("common:image") : uiText("gen.video")}{uiText("production:model")}</p>
             )}
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {shots.map((s) => (
@@ -221,32 +215,26 @@ export function ShotBatchControl({
                     }}
                   />
                   {shotName(s)}
-                  {s.selected_generation_id && <small>已采用画面</small>}
+                  {s.selected_generation_id && <small>{uiText("production:selectedVisual")}</small>}
                 </label>
               ))}
             </div>
-            <p className="text-sm text-muted-foreground">
-              每镜生成一个候选，按所选模型计费。相同输入会复用已有任务。
-            </p>
+            <p className="text-sm text-muted-foreground">{uiText("production:forEachShotACandidateIsGeneratedAndBilled")}</p>
             {media === "video" && (
-              <p className="text-sm text-muted-foreground">
-                支持首帧的视频模型会沿用镜头已采用的图片。
-              </p>
+              <p className="text-sm text-muted-foreground">{uiText("production:theVideoModelUsedInTheFirstFrameWill")}</p>
             )}
             <GenerationModelSelect models={available} value={manualModel} defaultProvider={defaultProvider}
-              label="批量生成模型" disabled={create.isPending || models.isLoading}
+              label={uiText("production:batchGenerateModel")} disabled={create.isPending || models.isLoading}
               onChange={value => { setManualModel(value); setRequestKey(crypto.randomUUID()); }}>
               <Button
                 disabled={!available.some(p => p.provider_name === provider) || !selected.length || selected.length > 100 || create.isPending}
                 onClick={() => create.mutate()}
               >
-                {create.isPending ? "提交中…" : `生成选中的 ${selected.length} 个镜头`}
+                {create.isPending ? uiText("production:submitting") : uiText("production:selectLengthShots", { length: selected.length })}
               </Button>
             </GenerationModelSelect>
             {!!runs.data?.length && (
-              <Button variant="ghost" onClick={() => setHistory(true)}>
-                查看任务
-              </Button>
+              <Button variant="ghost" onClick={() => setHistory(true)}>{uiText("production:viewTask")}</Button>
             )}
           </div>
         )}

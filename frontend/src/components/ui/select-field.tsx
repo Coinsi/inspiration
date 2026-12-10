@@ -1,3 +1,4 @@
+
 import {
   useEffect,
   useId,
@@ -64,8 +65,8 @@ export function SelectField({
   placeholder?: string;
   searchPlaceholder?: string;
 }) {
-  const zh = useI18n().lang === "zh";
-  const placeholder = suppliedPlaceholder ?? (zh ? "请选择" : "Choose an option");
+  const { t: uiText } = useI18n();
+  const placeholder = suppliedPlaceholder ?? (uiText("interface:chooseAnOption"));
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -84,7 +85,7 @@ export function SelectField({
   const searchable = searchPreference ?? (options.length >= 12);
   // Search needs typing room, and explanatory rows need a stable reading measure.
   const preferredWidth = menuWidth ?? (searchable || options.some(option => option.description) ? 300 : undefined);
-  const searchLabel = searchPlaceholder ?? (zh ? `搜索${fieldLabel ?? ""}` : `Search ${fieldLabel ?? "options"}`);
+  const searchLabel = searchPlaceholder ?? (uiText("interface:searchValue", { value: fieldLabel ?? "" }));
   const term = query.trim().toLowerCase();
   const visible = options
     .map((option, index) => ({ option, index }))
@@ -395,7 +396,7 @@ export function SelectField({
             </div>
             {!visible.length && (
               <p className="studio-select-empty" role="status">
-                {zh ? "没有匹配项" : "No matching options"}
+                {uiText("interface:noMatchingOptions")}
               </p>
             )}
           </div>,

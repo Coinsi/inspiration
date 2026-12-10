@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { setPageTitle, message as uiText, formatLocale } from "@/lib/localization";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -10,16 +12,17 @@ import "@/components/website/portal.css";
 import "@/components/website/download.css";
 
 const platforms = [
-  { id: "windows-x64", name: "Windows", architecture: "64 位 · x64", description: "适用于 Intel 或 AMD 处理器。", label: "下载 Windows 版", icon: Monitor },
-  { id: "mac-arm64", name: "Mac", architecture: "Apple Silicon", description: "适用于搭载 Apple M 系列芯片的 Mac。", label: "下载 Apple Silicon 版", icon: Laptop },
-  { id: "mac-x64", name: "Mac", architecture: "Intel", description: "适用于搭载 Intel 处理器的 Mac。", label: "下载 Intel 版", icon: Laptop },
+  { id: "windows-x64", name: "Windows", get architecture() { return uiText("website:label64BitX64"); }, get description() { return uiText("website:suitableForIntelOrAmdProcessors"); }, get label() { return uiText("website:downloadTheWindowsVersion"); }, icon: Monitor },
+  { id: "mac-arm64", name: "Mac", architecture: "Apple Silicon", get description() { return uiText("website:suitableForMacsEquippedWithTheAppleMSeries"); }, get label() { return uiText("website:downloadTheAppleSiliconVersion"); }, icon: Laptop },
+  { id: "mac-x64", name: "Mac", architecture: "Intel", get description() { return uiText("website:suitableForMacsWithIntelProcessors"); }, get label() { return uiText("website:downloadIntelVersion"); }, icon: Laptop },
 ] satisfies { id: keyof DesktopRelease["assets"]; name: string; architecture: string; description: string; label: string; icon: typeof Monitor }[];
 
 function fileSize(bytes: number) {
-  return bytes > 0 ? `${(bytes / 1024 / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} MB` : null;
+  return bytes > 0 ? `${(bytes / 1024 / 1024).toLocaleString(formatLocale(), { maximumFractionDigits: 1 })} MB` : null;
 }
 
 export default function Download() {
+  const displayLanguage = useI18n().lang;
   const { me } = useAuth();
   const website = useQuery({
     queryKey: ["public-website"],
@@ -37,36 +40,34 @@ export default function Download() {
   const releaseUrl = release.data?.releaseUrl || DESKTOP_RELEASES_URL;
   const missingAssets = release.data && platforms.some(({ id }) => !release.data?.assets[id]);
   useEffect(() => {
-    const previous = document.title;
-    document.title = `客户端下载 · ${brand}`;
-    return () => { document.title = previous; };
-  }, [brand]);
+    return setPageTitle(uiText("website:clientDownloadBrand", { brand }));
+  }, [brand, displayLanguage]);
 
   return <div className="portal-home download-page">
     <PublicHeader brand={brand} active="download" projectUrl={destination} accountUrl={me ? "/projects" : "/login"}
-      accountLabel={me ? "进入工作台" : "注册 / 登录"} mainId="download-options" skipLabel="跳到下载选项" />
+      accountLabel={me ? uiText("website:enterYourStudio") : uiText("website:registerLogin")} mainId="download-options" skipLabel={uiText("website:jumpToDownloadOptions")} />
     <main className="download-main portal-width">
       <header className="download-heading">
         <div className="download-intro">
-          <h1>下载 Inspiration <span>桌面端</span></h1>
-          <p>把创作工作台放在桌面。登录同一账号，继续你的项目与创作。</p>
-          <Link className="download-text-link" to={destination}>打开网页版<ArrowRight size={15} /></Link>
+          <h1>{uiText("website:downloadInspiration")}<span>{uiText("website:desktopVersion")}</span></h1>
+          <p>{uiText("website:placeTheCreativeWorkspaceOnYourDesktopLogInWith")}</p>
+          <Link className="download-text-link" to={destination}>{uiText("website:openTheWebVersion")}<ArrowRight size={15} /></Link>
         </div>
         <div className="download-product-preview">
-          <img src="/images/desktop-editing.webp" width="920" height="561" alt="Inspiration 剪辑工作台中的镜头素材、影片预览和时间线" />
+          <img src="/images/desktop-editing.webp" width="920" height="561" alt={uiText("website:inspirationInTheEditingWorkspaceHandlingShotMaterialsPreviewing")} />
         </div>
       </header>
       <section id="download-options" aria-labelledby="download-options-title" className="download-options" tabIndex={-1}>
         <div className="download-section-heading">
-          <h2 id="download-options-title">选择你的电脑</h2>
-          {release.data && <a className="download-text-link" href={releaseUrl} target="_blank" rel="noopener noreferrer">v{release.data.version} · 版本说明<ArrowUpRight size={15} /></a>}
+          <h2 id="download-options-title">{uiText("website:selectYourComputer")}</h2>
+          {release.data && <a className="download-text-link" href={releaseUrl} target="_blank" rel="noopener noreferrer">{uiText("website:vVersionVersionDescription", { version: release.data.version })}<ArrowUpRight size={15} /></a>}
         </div>
         <div className="download-release-status" role="status" aria-live="polite">
-          {release.isPending ? <p>正在获取最新版本…</p> : release.isError ? <>
-            <p>暂时无法获取安装包。请重试，或前往 GitHub 下载。</p>
-            <button className="download-retry" onClick={() => void release.refetch()} disabled={release.isFetching}><RefreshCw size={14} />{release.isFetching ? "正在重试…" : "重试"}</button>
-          </> : !release.data ? <p>暂未发布正式安装包。</p> : missingAssets ? <p>部分安装包暂未提供，可前往 GitHub 查看发布详情。</p> : <p>安装包来自 Inspiration 官方 GitHub 发布页。</p>}
-          {!release.isPending && (!release.data || missingAssets) && <a className="download-text-link" href={releaseUrl} target="_blank" rel="noopener noreferrer">在 GitHub 查看安装包<ArrowUpRight size={15} /></a>}
+          {release.isPending ? <p>{uiText("website:obtainingTheLatestVersion")}</p> : release.isError ? <>
+            <p>{uiText("website:unfortunatelyItSCurrentlyNotPossibleToObtainThe")}</p>
+            <button className="download-retry" onClick={() => void release.refetch()} disabled={release.isFetching}><RefreshCw size={14} />{release.isFetching ? uiText("website:retrying") : uiText("common:retry")}</button>
+          </> : !release.data ? <p>{uiText("website:theOfficialInstallationPackageHasNotBeenReleasedYet")}</p> : missingAssets ? <p>{uiText("website:someInstallationPackagesAreNotYetAvailableYouCan")}</p> : <p>{uiText("website:theInstallationPackageComesFromTheInspirationOfficialGithubRelease")}</p>}
+          {!release.isPending && (!release.data || missingAssets) && <a className="download-text-link" href={releaseUrl} target="_blank" rel="noopener noreferrer">{uiText("website:viewTheInstallationPackageOnGithub")}<ArrowUpRight size={15} /></a>}
         </div>
         <div className="download-platforms">
           {platforms.map(({ id, name, architecture, description, label, icon: Icon }) => {
@@ -76,23 +77,23 @@ export default function Download() {
               <h3 id={`${id}-title`}>{name}<span>{architecture}</span></h3>
               <p>{description}</p>
               <div className="download-platform-action">
-                {asset ? <a className="download-button" href={asset.url} target="_blank" rel="noopener noreferrer"><DownloadIcon size={17} />{label}</a> : <button className="download-button" disabled>{release.isPending ? "获取安装包中…" : !release.data && !release.isError ? "尚未发布" : "暂不可下载"}</button>}
-                {asset && <span className="download-file-meta">{[id === "windows-x64" ? "EXE 安装包" : "DMG 安装包", fileSize(asset.size)].filter(Boolean).join(" · ")}</span>}
+                {asset ? <a className="download-button" href={asset.url} target="_blank" rel="noopener noreferrer"><DownloadIcon size={17} />{label}</a> : <button className="download-button" disabled>{release.isPending ? uiText("website:obtainingTheInstallationPackage") : !release.data && !release.isError ? uiText("website:unpublished") : uiText("website:downloadUnavailable")}</button>}
+                {asset && <span className="download-file-meta">{[id === "windows-x64" ? uiText("website:exeInstallationPackage") : uiText("website:dmgInstallationPackage"), fileSize(asset.size)].filter(Boolean).join(" · ")}</span>}
               </div>
             </article>;
           })}
         </div>
         <div className="download-fallback">
-          <p>下载没有开始，或想查看历史版本？</p>
-          <a className="download-text-link" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">前往 GitHub 下载<ArrowUpRight size={16} /></a>
+          <p>{uiText("website:isTheDownloadNotStartedOrDoYouWant")}</p>
+          <a className="download-text-link" href={DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer">{uiText("website:goToGithubToDownload")}<ArrowUpRight size={16} /></a>
         </div>
       </section>
       <section className="download-help" aria-labelledby="download-help-title">
-        <h2 id="download-help-title">开始之前</h2>
+        <h2 id="download-help-title">{uiText("website:beforeYouStart")}</h2>
         <div>
-          <article><h3>Mac 应该选哪个版本？</h3><p>打开 Apple 菜单中的「关于本机」。显示 Apple M 系列芯片，选择 Apple Silicon；显示 Intel 处理器，选择 Intel。</p></article>
-          <article><h3>也可以继续使用网页版</h3><p>桌面端需要联网使用。手机或暂时不方便安装时，直接在浏览器中进入创作工作台。</p></article>
-          <article className="download-install-note"><h3>安装时的系统提示</h3><p>当前 Windows 安装包未做代码签名，Mac 安装包未做公证，安装时系统可能显示安全提示。请确认安装包来自本页链接的官方 GitHub 发布页。</p></article>
+          <article><h3>{uiText("website:whichVersionOfMacShouldIChoose")}</h3><p>{uiText("website:openTheAboutThisDeviceMenuInTheApple")}</p></article>
+          <article><h3>{uiText("website:youCanContinueToUseTheWebVersion")}</h3><p>{uiText("website:theDesktopVersionRequiresAnInternetConnectionToFunction")}</p></article>
+          <article className="download-install-note"><h3>{uiText("website:systemPromptsDuringInstallation")}</h3><p>{uiText("website:theCurrentWindowsInstallationPackageHasNotBeenSigned")}</p></article>
         </div>
       </section>
     </main>

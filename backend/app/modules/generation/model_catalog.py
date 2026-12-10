@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.adapters.contracts import Capabilities, CostEstimate
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import display, msg
 from app.models.generation import CreativeModel, ModelChannel, ProviderConfig
 from app.modules.generation.model_scope import lock_model_scope
 
@@ -35,7 +36,7 @@ class Price(BaseModel):
                 or not isinstance(duration, (int, float))
                 or duration <= 0
             ):
-                raise CapabilityUnsupported("按秒计价的模型需要明确选择视频时长")
+                raise CapabilityUnsupported(msg('generation.theModelBasedOnSecondsRequiresAClearSelection'))
             quantity *= Decimal(str(duration))
         return float((self.amount * quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
@@ -64,15 +65,15 @@ class CreativeModelIn(BaseModel):
     @model_validator(mode="after")
     def validate_routes(self):
         if len({r.profile_id for r in self.routes}) != len(self.routes):
-            raise ValueError("同一渠道模型只能绑定一次")
+            raise ValueError(display('generation.theSameChannelModelCanOnlyBeBoundOnce'))
         if self.enabled and not any(r.enabled for r in self.routes):
-            raise ValueError("启用模型至少需要一条启用的线路")
+            raise ValueError(display('generation.toEnableTheModelYouNeedAtLeastOne'))
         if self.is_default and not self.enabled:
-            raise ValueError("默认模型必须启用")
+            raise ValueError(display('generation.theDefaultModelMustBeEnabled'))
         if self.price.mode == "per_second" and self.modality != "video":
-            raise ValueError("按秒计价仅用于视频")
+            raise ValueError(display('generation.pricingPerSecondIsUsedOnlyForVideos'))
         if self.modality == "text" and self.price.mode != "unconfigured":
-            raise ValueError("文字用量计价尚未接入，请保留未配置")
+            raise ValueError(display('generation.textUsagePricingHasNotBeenIntegratedYetPlease'))
         return self
 
 
@@ -80,7 +81,7 @@ def get_model(db, project_id, identity, lock=False, *, allow_global=False):
     try:
         ident = uuid.UUID(str(identity).removeprefix(PREFIX))
     except ValueError:
-        raise NotFound("创作模型不存在") from None
+        raise NotFound(msg('generation.theCreativeModelDoesNotExist')) from None
     query = select(CreativeModel).where(
         CreativeModel.id == ident,
         ((CreativeModel.project_id == project_id) | CreativeModel.project_id.is_(None))
@@ -89,7 +90,7 @@ def get_model(db, project_id, identity, lock=False, *, allow_global=False):
     )
     row = db.scalar(query.with_for_update() if lock else query)
     if not row:
-        raise NotFound("创作模型不存在")
+        raise NotFound(msg('generation.theCreativeModelDoesNotExist'))
     return row
 
 
@@ -173,21 +174,21 @@ def save(db, ctx, data, model_id=None):
     lock_model_scope(db, ctx.project.id)
     row = get_model(db, ctx.project.id, model_id, True) if model_id else None
     if row and row.revision != data.revision:
-        raise Conflict("模型已被修改，请重新读取后保存")
+        raise Conflict(msg('generation.theModelHasBeenModifiedPleaseReadTheContent'))
     if not row and data.request_id:
         existing = db.get(CreativeModel, data.request_id)
         if existing:
             if existing.project_id != ctx.project.id:
-                raise Conflict("创建标识已使用")
+                raise Conflict(msg('generation.createAMarkerForUsed'))
             return existing
     for route in data.routes:
         p, _, _ = route_profile(db, ctx.project.id, route.model_dump(mode="json"))
         if not p:
-            raise NotFound("绑定的渠道模型不属于当前项目或已不存在")
+            raise NotFound(msg('generation.theBoundChannelModelDoesNotBelongToTheCurrent'))
         if p.config.get("modality") != data.modality:
-            raise CapabilityUnsupported("线路与创作模型的类型不一致")
+            raise CapabilityUnsupported(msg('generation.theTypeOfRouteDoesNotMatchTheCreative'))
     if row and row.modality != data.modality:
-        raise Conflict("已创建模型不能改变媒体类型，请新建模型")
+        raise Conflict(msg('generation.theModelHasBeenCreatedAndCannotBeChanged'))
     if not row:
         row = CreativeModel(
             id=data.request_id or uuid.uuid4(), project_id=ctx.project.id, revision=0
@@ -299,7 +300,7 @@ def select_default(db, ctx, data):
     else:
         profile, channel, reason = route_profile(db, ctx.project.id, {"profile_id": data.id})
         if not profile or not channel:
-            raise NotFound("模型不属于当前项目或已被移除")
+            raise NotFound(msg('generation.theModelDoesNotBelongToTheCurrentProjectOr'))
         if reason:
             raise CapabilityUnsupported(reason)
         row = next(
@@ -318,7 +319,7 @@ def select_default(db, ctx, data):
         if not row:
             modality = profile.config.get("modality")
             if modality not in ("image", "video", "text"):
-                raise CapabilityUnsupported("请先在服务连接中完善此模型的类型")
+                raise CapabilityUnsupported(msg('generation.setTheModelTypeInTheServiceConnectionFirst'))
             row = save(
                 db,
                 ctx,
@@ -329,7 +330,7 @@ def select_default(db, ctx, data):
                 ),
             )
     if not public(db, row)["available"]:
-        raise CapabilityUnsupported("此模型尚未连接或已停用，请先检查服务连接")
+        raise CapabilityUnsupported(msg('generation.thisModelIsNotConnectedOrHasBeenDisabledPlease'))
     value = CreativeModelIn(
         **{**row.definition, "is_default": True},
         name=row.name,
@@ -406,9 +407,9 @@ def ordered(candidates):
 
 def plan(db, row, req):
     if row.modality == "text":
-        raise CapabilityUnsupported("文字模型通过默认文字创作入口使用，不支持图片或视频生成请求")
+        raise CapabilityUnsupported(msg('generation.theTextModelIsUsedThroughTheDefaultText'))
     if not row.enabled:
-        raise CapabilityUnsupported("创作模型已停用")
+        raise CapabilityUnsupported(msg('generation.theCreationModelHasBeenDiscontinued'))
     candidates, rejected = all_candidates(db, row)
     eligible = []
     for c in candidates:

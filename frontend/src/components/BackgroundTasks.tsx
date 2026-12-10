@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, X, XCircle } from "lucide-react";
 import {
@@ -67,6 +68,7 @@ function isActiveReceipt(receipt: Receipt) {
 
 /** Durable server receipts remain discoverable after refresh or route changes. */
 export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const location = useLocation();
   const projectId = location.pathname.match(/\/projects\/([^/]+)/)?.[1] ?? "";
@@ -115,7 +117,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
             : r.status === "failed"
               ? "error"
               : "running",
-        label: breakdown ? "AI 拆分镜" : "章节拆解",
+        label: breakdown ? uiText("sb.aiBreakdown") : uiText("tasks:chapterBreakdown"),
         error: r.error ?? undefined,
         progress: r.result?.progress,
         unfinished: breakdown
@@ -193,7 +195,7 @@ export function BackgroundTaskProvider({ children }: { children: ReactNode }) {
           className="fixed bottom-5 left-5 z-[91] rounded-xl bg-card p-4"
         >
           {submitError}
-          <button onClick={() => setSubmitError(null)}>关闭</button>
+          <button onClick={() => setSubmitError(null)}>{uiText("shots.close")}</button>
         </div>
       )}
       <div className="fixed bottom-5 left-5 z-[90] max-h-[60vh] space-y-2 overflow-auto">
@@ -261,8 +263,8 @@ function TaskBadge({
     ? tr("sb.breakingDown")
     : tr("nar.decomposing");
   const doneText = isBreakdown
-    ? tr("sb.breakdownDone").replace("{n}", String(task.count ?? 0))
-    : tr("nar.decomposeDone").replace("{n}", String(task.count ?? 0));
+    ? tr("sb.breakdownDone", { n: String(task.count ?? 0) })
+    : tr("nar.decomposeDone", { n: String(task.count ?? 0) });
 
   const view = () => {
     onView();
@@ -306,17 +308,17 @@ function TaskBadge({
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium">{task.label}</div>
           <div className="mt-0.5 text-xs text-muted-foreground">
-            {running && (task.progress?.total ? sceneProgressLabel(task.progress, lang === "zh") : `${runningText} ${sec}s`)}
-            {done && (task.unfinished ? "待补全 " + task.unfinished + (isBreakdown ? " 个镜头" : " 个场次") : doneText)}
+            {running && (task.progress?.total ? sceneProgressLabel(task.progress, lang) : `${runningText} ${sec}s`)}
+            {done && (task.unfinished ? uiText(isBreakdown ? "tasks:unfinishedShots" : "tasks:unfinishedScenes", { count: task.unfinished }) : doneText)}
             {task.status === "error" && (task.error || tr("bg.failed"))}
           </div>
           {running && <Link className="studio-link text-xs"
             to={`/projects/${task.projectId}/tasks?category=story&kind=creative&task=${task.id}`}>
-            {lang === "zh" ? "查看进度" : "View progress"}
+            {uiText("tasks:viewProgress")}
           </Link>}
           {(task.status === "error" || (done && !!task.unfinished)) && (
             <button className="mt-1.5 text-xs text-primary" onClick={onRetry}>
-              {task.unfinished ? "只重试未完成项" : "重试"}
+              {task.unfinished ? uiText("tasks:pleaseRetryOnlyTheUnfinishedTasks") : uiText("common:retry")}
             </button>
           )}
           {done && (
@@ -341,6 +343,7 @@ function TaskBadge({
 }
 
 export function useBackgroundTasks() {
+  useI18n();
   const ctx = useContext(Ctx);
   if (!ctx)
     throw new Error(

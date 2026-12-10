@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context
+from app.core.localization import msg
 from app.models.engineering import EngineeringChange, EngineeringCommit
 from app.modules.engineering import schemas, service
 
@@ -47,7 +48,7 @@ async def append_archive_upload(
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > archive_uploads.CHUNK_BYTES:
-            raise Conflict("上传分片超过 8 MiB")
+            raise Conflict(msg('engineering.uploadedShardExceeds8Mib'))
         data.extend(chunk)
     return await run_in_threadpool(
         archive_uploads.append, db, ctx, work_id, job_id, offset, bytes(data)
@@ -125,7 +126,7 @@ def archive_download(work_id: uuid.UUID, job_id: uuid.UUID, ctx: ProjectContext 
         db.refresh(row)
         path = archive_jobs.directory(job_id) / "result.zip"
         if row.operation != "export" or row.status != "succeeded" or not path.is_file():
-            raise Conflict("归档文件尚不可下载")
+            raise Conflict(msg('engineering.theArchiveFileIsNotAvailableForDownloadYet'))
     except BaseException:
         guard.close()
         raise
@@ -376,5 +377,5 @@ def import_archive(
     db.expire_all()
     row = archive_jobs.get(db, ctx, work_id, job_id)
     if row.status != "succeeded":
-        raise Conflict("工程归档尚未恢复，请在工程任务中查看进度或重试")
+        raise Conflict(msg('engineering.projectArchiveHasNotBeenRestoredYetPleaseCheck'))
     return service.change_out(review.get_change(db, work_id, uuid.UUID(row.progress["change_id"])))

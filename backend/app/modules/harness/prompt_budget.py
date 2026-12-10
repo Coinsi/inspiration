@@ -4,6 +4,7 @@ import copy
 import json
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 
 MAX_BYTES = 96000
 MAX_TOOLS = 4
@@ -38,5 +39,5 @@ def bounded(packet, system):
         value["prompt_omissions"] = {"older_steps_or_history": removed}
     # Never silently discard current user decisions, dependencies or fixed references.
     if size() > MAX_BYTES:
-        raise CapabilityUnsupported("当前任务上下文超过请求预算，请缩小读取范围或拆分任务")
+        raise CapabilityUnsupported(msg('harness.currentTaskContextExceedsRequestBudgetPleaseReduceThe'))
     return value

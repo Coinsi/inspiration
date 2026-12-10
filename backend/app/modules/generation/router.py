@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
+from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.modules.generation import jobs, schemas, service, shot_batches
 from app.modules.generation.adoption import Adopt, Selection
@@ -224,7 +225,7 @@ def upload_media(
     jobs.validate_target(db, ctx.project.id, target_type, target_id)
     data = file.file.read(100 * 1024 * 1024 + 1)
     if not data or len(data) > 100 * 1024 * 1024:
-        raise CapabilityUnsupported("请上传不超过 100 MB 的图片或 MP4")
+        raise CapabilityUnsupported(msg('generation.pleaseUploadAnImageOrAnMp4File'))
     typ = "image"
     try:
         if file.content_type == "video/mp4":
@@ -256,7 +257,7 @@ def upload_media(
                 ImageOps.exif_transpose(im).save(buf, "PNG")
                 data = buf.getvalue()
     except Exception as exc:
-        raise CapabilityUnsupported("文件无法解码，请选择有效图片或 MP4") from exc
+        raise CapabilityUnsupported(msg('generation.theFileCannotBeDecodedPleaseSelectAValid')) from exc
     blob = cas.put_bytes(db, data, "video/mp4" if typ == "video" else "image/png")
     job = GenerationJob(
         project_id=ctx.project.id,

@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.storage import cas
 
 
@@ -37,7 +38,7 @@ def ownership(directory):
 
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise Conflict("该工程归档已有执行进程，请稍后重试") from exc
+            raise Conflict(msg('engineering.theProjectHasAnOngoingProcessArchivedPleaseTry')) from exc
         try:
             yield
         finally:
@@ -62,7 +63,7 @@ def prepare(directory, envelope):
     data = json.dumps(envelope, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
     if manifest.exists():
         if manifest.read_bytes() != data:
-            raise Conflict("恢复任务的固定工程版本不一致，请创建新的导出任务")
+            raise Conflict(msg('engineering.theFixedProjectVersionsForTheTaskAreInconsistent'))
     else:
         pending = directory / "manifest.pending"
         with pending.open("wb") as target:
@@ -107,7 +108,7 @@ def stage(directory, blob, entry, *, canceled, progress, chunk_size):
                 check(canceled)
                 chunk = source.read(min(chunk_size, entry["size"] - offset))
                 if not chunk:
-                    raise Conflict("媒体读取提前结束，可重试恢复导出")
+                    raise Conflict(msg('engineering.mediaReadingEndedPrematurelyTryToRecoverTheExport'))
                 target.write(chunk)
                 target.flush()
                 os.fsync(target.fileno())
@@ -116,7 +117,7 @@ def stage(directory, blob, entry, *, canceled, progress, chunk_size):
                 progress(offset)
     if offset != entry["size"] or digest.hexdigest() != entry["hash"]:
         partial.unlink(missing_ok=True)
-        raise Conflict("暂存媒体校验失败，重试将重新读取该素材")
+        raise Conflict(msg('engineering.temporaryMediaVerificationFailedRetryingWillReloadTheMaterial'))
     check(canceled)
     partial.replace(final)
     return final

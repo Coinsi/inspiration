@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, QuotaExceeded
+from app.core.localization import msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.core.permissions import require
 from app.models.creation import Creation
@@ -72,19 +73,19 @@ def _points(value):
     try:
         result = Decimal(str(value))
     except (ValueError, InvalidOperation) as exc:
-        raise CapabilityUnsupported("费用必须是有效非负数值") from exc
+        raise CapabilityUnsupported(msg('harness.theFeeMustBeAValidNonNegativeValue')) from exc
     if not result.is_finite() or result < 0:
-        raise CapabilityUnsupported("费用必须是有效非负数值")
+        raise CapabilityUnsupported(msg('harness.theFeeMustBeAValidNonNegativeValue'))
     return result
 
 
 def _create_request(context, args, request_key):
     work_id = args.work_id or context.work_id
     if args.work_id and str(args.work_id) != str(context.work_id):
-        raise Forbidden("生成目标不属于当前关联的作品")
+        raise Forbidden(msg('harness.generateTargetThatDoesNotBelongToTheCurrent'))
     selected = {(str(s["id"]), s["revision"]) for s in context.skill_snapshot}
     if any((str(s.id), s.revision) not in selected for s in args.skills):
-        raise Forbidden("生成只能使用本任务已选择的固定技能版本")
+        raise Forbidden(msg('harness.generateOnlyTheFixedSkillVersionSelectedInThis'))
     raw = args.model_dump(exclude={"prompt"})
     raw.update(prompt_override=args.prompt, request_key=request_key, work_id=work_id)
     return workbench.Create.model_validate(raw)
@@ -109,13 +110,13 @@ def estimate(db, ctx, context, args):
 def _execution(db, ctx, context):
     grant = context.input_context.get("execution", {})
     if grant.get("generation_authorized") is not True:
-        raise Forbidden("生成尚未取得执行授权")
+        raise Forbidden(msg('harness.notYetAuthorizedForExecution'))
     try:
         run_id, task_id, request_key = (
             uuid.UUID(str(grant[k])) for k in ("run_id", "task_id", "request_key")
         )
     except (KeyError, ValueError, TypeError) as exc:
-        raise Forbidden("生成需要系统持久保存的任务标识和请求标识") from exc
+        raise Forbidden(msg('harness.pleaseGenerateTaskIdentifiersAndRequestIdentifiersThatRequire')) from exc
     run = db.scalar(
         select(ProductionRun)
         .where(ProductionRun.id == run_id)
@@ -130,24 +131,24 @@ def _execution(db, ctx, context):
         or not task
         or task.run_id != run.id
     ):
-        raise Forbidden("执行授权不属于当前用户和项目任务")
+        raise Forbidden(msg('harness.thisExecutionAuthorizationDoesNotBelongToTheCurrent'))
     if run.status not in {"queued", "running"} or task.status != "running":
-        raise Conflict("制作步骤已暂停、结束或正在等待确认，不能开始新的生成")
+        raise Conflict(msg('harness.productionStepsHaveBeenPausedEndedOrAreWaiting'))
     if run.context.get("guidance_pending"):
-        raise Conflict("正在评估用户的新指导，暂不提交新的生成")
+        raise Conflict(msg('harness.evaluatingTheUserSNewGuidanceNoNewGeneration'))
     if (
         str(task.lease_token) != str(grant.get("lease_token"))
         or not task.lease_expires_at
         or task.lease_expires_at <= datetime.now(UTC)
     ):
-        raise Conflict("制作步骤的执行租约已过期，不能提交迟到的生成")
+        raise Conflict(msg('harness.theLeaseForTheProductionStepsHasExpiredAnd'))
     if (
         "generate" not in run.policy.get("effects", [])
         or _points(run.policy.get("budget_points", 0)) <= 0
     ):
-        raise Forbidden("制作任务没有生成授权和可用预算")
+        raise Forbidden(msg('harness.theProductionTaskHasNoGeneratedAuthorizationAndAvailable'))
     if str(run.work_id or "") != str(context.work_id or ""):
-        raise Forbidden("任务的关联作品已变化")
+        raise Forbidden(msg('harness.theAssociatedWorksOfTheTaskHaveChanged'))
     return run, task, request_key, grant
 
 
@@ -160,13 +161,13 @@ def reserve_run_budget(db, run, request_key, estimated_points, job, *, limit=Non
     requested = _points(estimated_points)
     limit_points = _points(run.policy.get("budget_points", 0))
     if limit is not None and requested > _points(limit):
-        raise QuotaExceeded("本次生成估价超过授权上限")
+        raise QuotaExceeded(msg('harness.thisGenerationExceedsTheAuthorizedLimitForTheEvaluation'))
     ledger = copy.deepcopy(run.context.get("budget_reservations", {}))
     key = str(request_key)
     prior = ledger.get(key)
     if prior:
         if prior.get("job_id") != str(job.id):
-            raise Conflict("同一请求已预留另一个生成任务")
+            raise Conflict(msg('harness.theSameRequestHasBeenReservedForAnotherGeneration'))
         return
     held = Decimal(0)
     for entry in ledger.values():
@@ -176,7 +177,7 @@ def reserve_run_budget(db, run, request_key, estimated_points, job, *, limit=Non
         else:
             held += _points(entry["estimated_points"])
     if held + requested > limit_points:
-        raise QuotaExceeded("制作预算不足，已包含其他并行步骤的预留费用")
+        raise QuotaExceeded(msg('harness.insufficientProductionBudgetIncludingReservationsForOtherParallelSteps'))
     ledger[key] = {"job_id": str(job.id), "estimated_points": str(requested)}
     run.context = {**run.context, "budget_reservations": ledger}
     db.flush()
@@ -196,7 +197,7 @@ def _prior_job(db, ctx, data):
     if payload.get("work_id") is None:
         payload.pop("work_id", None)
     if prior.request != payload:
-        raise Conflict("系统请求标识已用于不同生成参数，不能覆盖或重复提交")
+        raise Conflict(msg('harness.theSystemRequestIdentifierHasBeenUsedForDifferentGeneration'))
     job = db.scalar(
         select(GenerationJob)
         .where(
@@ -207,7 +208,7 @@ def _prior_job(db, ctx, data):
         .order_by(GenerationJob.created_at, GenerationJob.id)
     )
     if not job:
-        raise Conflict("已有创作记录缺少任务，请先核对状态，不能重新提交")
+        raise Conflict(msg('harness.thereAreMissingTaskRecordsForExistingCreationsPlease'))
     return job
 
 
@@ -220,7 +221,7 @@ def generate(db, ctx, context, args):
     if previous:
         origin = (previous.input_snapshot or {}).get("harness_origin", {})
         if origin.get("run_id") != str(run.id) or origin.get("task_id") != str(task.id):
-            raise Conflict("系统请求标识属于另一个执行步骤")
+            raise Conflict(msg('harness.theSystemRequestIdentifierBelongsToAnotherExecutionStep'))
         # The receipt may have been lost after dispatch. Observe the saved job only.
         return observe_job(db, ctx, previous)
     quoted = workbench.estimate(data, ctx, db)
@@ -333,7 +334,7 @@ def job_observe(db, ctx, context, args):
 def inspect(db, ctx, context, args):
     if args.metadata_only:
         if args.frame_times_ms or args.include_audio:
-            raise CapabilityUnsupported("仅元数据模式不能同时要求抽帧或试听")
+            raise CapabilityUnsupported(msg('harness.inMetadataModeItIsNotPossibleToBoth'))
         return describe_media(db, ctx, args.reference)
     return inspect_media(
         db,

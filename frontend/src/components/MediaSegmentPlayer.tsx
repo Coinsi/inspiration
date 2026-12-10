@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
@@ -23,8 +24,8 @@ export function MediaSegmentPlayer({
   onMark?: (kind: "start" | "end", ms: number) => void;
   region?: RegionMatch | null;
 }) {
-  const ref = useRef<HTMLVideoElement>(null),
-    zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
+  const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false),
     [loaded, setLoaded] = useState(false),
     [playing, setPlaying] = useState(false);
@@ -90,16 +91,12 @@ export function MediaSegmentPlayer({
       </div>
       {region && (
         <p className="text-xs text-muted-foreground">
-          {zh
-            ? "区域框只在命中的采样时刻显示，播放或拖动时隐藏；它不代表连续追踪。"
-            : "The region appears only at the matched sample. It hides during playback or seeking and is not object tracking."}
+          {uiText("library:theRegionAppearsOnlyAtTheMatchedSampleItHides")}
         </p>
       )}
       {failed && (
         <p role="alert" className="text-xs text-danger">
-          {zh
-            ? "视频预览无法加载，请稍后重试。"
-            : "Preview unavailable. Try again later."}
+          {uiText("library:previewUnavailableTryAgainLater")}
         </p>
       )}
       <div
@@ -120,7 +117,7 @@ export function MediaSegmentPlayer({
               verifyMatch();
             }}
           >
-            {zh ? "返回命中画面" : "Show matched frame"}
+            {uiText("library:showMatchedFrame")}
           </Button>
         )}
         <Button
@@ -136,7 +133,7 @@ export function MediaSegmentPlayer({
             }
           }}
         >
-          {zh ? "播放所选片段" : "Play selected segment"}
+          {uiText("library:playSelectedSegment")}
         </Button>
         {onMark && (
           <>
@@ -151,7 +148,7 @@ export function MediaSegmentPlayer({
                 )
               }
             >
-              {zh ? "当前画面设为入点" : "Mark in"}
+              {uiText("library:markInMediasegmentplayer")}
             </Button>
             <Button
               size="sm"
@@ -164,7 +161,7 @@ export function MediaSegmentPlayer({
                 )
               }
             >
-              {zh ? "当前画面设为出点" : "Mark out"}
+              {uiText("library:markOutMediasegmentplayer")}
             </Button>
           </>
         )}

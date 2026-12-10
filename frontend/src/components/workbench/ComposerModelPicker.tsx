@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { SearchField } from "@/components/ui/search-field";
 import { verificationLabel } from "@/lib/model-config-scope";
 import {
@@ -11,7 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
-import { modelDisplayName, modelFamily as family, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
+import { modelDisplayName, modelFamily as family, modelFamilyLabel, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
 function badges(model: ProviderConfig) {
   const schema = (model.config.param_schema ||
@@ -23,9 +25,9 @@ function badges(model: ProviderConfig) {
   if (schema.size?.enum?.length)
     tags.push(schema.size.enum.slice(0, 3).join(" / "));
   if (schema.duration?.enum?.length)
-    tags.push(`最长 ${Math.max(...schema.duration.enum.map(Number))} 秒`);
+    tags.push(uiText("workbench:inTheLongestValueSeconds", { value: Math.max(...schema.duration.enum.map(Number)) }));
   if (Number(model.capabilities?.max_reference_images) > 0)
-    tags.push("支持参考图");
+    tags.push(uiText("workbench:supportReferenceDiagram"));
   return tags.slice(0, 3);
 }
 export function ComposerModelPicker({
@@ -55,6 +57,7 @@ export function ComposerModelPicker({
   error?: string;
   retry: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("");
   const id = useId();
@@ -68,12 +71,12 @@ export function ComposerModelPicker({
   const triggerLabel =
     selectedLabel &&
     brand &&
-    !["开发测试", "项目模型"].includes(brand) &&
+    !["development", "project"].includes(brand) &&
     !selectedLabel.toLowerCase().includes(brand.toLowerCase())
-      ? `${brand} · ${selectedLabel}`
+      ? `${modelFamilyLabel(selected!)} · ${selectedLabel}`
       : selectedLabel;
   const query = search.trim().toLowerCase();
-  const visibleLabel = loading ? "读取模型…" : selectedLabel || (value ? "模型不可用，请重选" : "选择模型");
+  const visibleLabel = loading ? uiText("workbench:readingModel") : selectedLabel || (value ? uiText("workbench:modelIsUnavailablePleaseSelectAgain") : uiText("workbench:chooseModel"));
   const visible = models.filter((m) =>
     `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)}`
       .toLowerCase()
@@ -166,11 +169,11 @@ export function ComposerModelPicker({
         ref={trigger}
         className="composer-control composer-model-trigger"
         type="button"
-        aria-label={`选择创作模型 · ${loading ? visibleLabel : triggerLabel || visibleLabel}`}
+        aria-label={uiText("workbench:selectTheCreationModelValue", { value: loading ? visibleLabel : triggerLabel || visibleLabel })}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title={triggerLabel || "选择模型"}
+        title={triggerLabel || uiText("workbench:chooseModel")}
         disabled={disabled}
         onClick={() => onOpenChange(!open)}
       >
@@ -187,7 +190,7 @@ export function ComposerModelPicker({
             data-state="open"
             style={position}
             role="dialog"
-            aria-label="选择创作模型"
+            aria-label={uiText("workbench:chooseTheCreationModel")}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
               if (e.key === "Escape") {
@@ -266,32 +269,28 @@ export function ComposerModelPicker({
           >
             <SearchField
               className="composer-model-search"
-              label="搜索模型"
-              placeholder="搜索模型、系列或服务"
+              label={uiText("workbench:searchModels")}
+              placeholder={uiText("workbench:searchModelsSeriesOrServices")}
               value={search}
               onValueChange={(value) => setSearch(value)}
             />
             {error ? (
               <p className="composer-model-empty" role="alert">
                 {error}
-                <button type="button" onClick={retry}>
-                  重新读取
-                </button>
+                <button type="button" onClick={retry}>{uiText("workbench:refresh")}</button>
               </p>
             ) : loading ? (
-              <p className="composer-model-empty" role="status">
-                正在读取模型…
-              </p>
+              <p className="composer-model-empty" role="status">{uiText("workbench:readingTheModel")}</p>
             ) : !visible.length ? (
               <p className="composer-model-empty">
                 {search
-                  ? "没有匹配的模型，试试其他名称。"
-                  : "还没有连接此类型的模型服务。"}
+                  ? uiText("workbench:noMatchingModelFoundTryAnotherName")
+                  : uiText("workbench:thisTypeOfModelServiceIsNotConnectedYet")}
               </p>
             ) : (
               <div className="composer-model-columns">
                 {showFamilies && (
-                  <nav className="composer-model-families" aria-label="模型系列">
+                  <nav className="composer-model-families" aria-label={uiText("workbench:modelSeries")}>
                     {groups.map((name) => {
                       const items = visible.filter((m) => family(m) === name);
                       return (
@@ -307,14 +306,12 @@ export function ComposerModelPicker({
                             <ModelBrandIcon brand={name} size={22} />
                           </span>
                           <span>
-                            <strong>{name}</strong>
-                            <small>
-                              {items.length} 个模型 ·{" "}
-                              {name === "开发测试"
-                                ? "本地验证"
+                            <strong>{modelFamilyLabel(items[0])}</strong>
+                            <small>{uiText("workbench:lengthModels", { length: items.length })}{name === "development"
+                                ? uiText("workbench:localVerification")
                                 : items.some((m) => m.config.scope === "personal")
-                                  ? "我的服务 / 项目服务"
-                                  : "项目服务"}
+                                  ? uiText("workbench:myServiceProjectService")
+                                  : uiText("workbench:projectServices")}
                             </small>
                           </span>
                           <ChevronRight size={16} />
@@ -326,7 +323,7 @@ export function ComposerModelPicker({
                 <div
                   className="composer-model-list"
                   role="listbox"
-                  aria-label={query ? "模型搜索结果" : `${active}模型`}
+                  aria-label={query ? uiText("workbench:modelSearchResults") : uiText("workbench:activeModel", { active })}
                 >
                   {options.map((model) => (
                       <button
@@ -349,21 +346,21 @@ export function ComposerModelPicker({
                           </strong>
                           <small>
                             {!model.enabled
-                              ? "连接不可用"
+                              ? uiText("workbench:theConnectionIsUnavailable")
                               : model.provider_name === "mock"
-                                ? "只验证流程，不调用云端模型"
+                                ? uiText("workbench:verifyTheProcessOnlyNoCloudModelInvocation")
                                 : String(
                                     model.config.description ||
                                       (model.kind === "llm"
-                                        ? "文字创作与故事构思"
+                                        ? uiText("workbench:writingAndStoryDevelopment")
                                         : model.config.modality === "video"
-                                          ? "视频生成与镜头创作"
-                                          : "图片生成与视觉创作"),
+                                          ? uiText("workbench:videoGenerationAndShotCreation")
+                                          : uiText("workbench:imageGenerationAndVisualCreation")),
                                   )}
                           </small>
                           <span className="composer-model-origin">
-                            {modelSourceLabel(model) || "项目服务"}
-                            {model.config.is_default ? (model.config.scope === "platform" ? " · 平台默认" : " · 项目默认") : ""}
+                            {modelSourceLabel(model) || uiText("workbench:projectServices")}
+                            {model.config.is_default ? (model.config.scope === "platform" ? uiText("workbench:platformDefault") : uiText("workbench:projectDefault")) : ""}
                             {model.config.scope === "personal"
                               ? ` · ${verificationLabel(model.config.verification as { status: string })}`
                               : ""}
@@ -379,7 +376,7 @@ export function ComposerModelPicker({
                         {price(model) && (
                           <span
                             className="composer-model-price"
-                            title="项目配置的内部积分，实际费用以上游账单为准"
+                            title={uiText("workbench:internalPointsForProjectConfigurationActualCostsBasedOn")}
                           >
                             {price(model)}
                           </span>
@@ -395,11 +392,9 @@ export function ComposerModelPicker({
             <footer>
               {defaultModel && !loading && !error && (
                 <button className="composer-follow-default" type="button" aria-pressed={followsDefault}
-                  title={`使用默认模型 · ${modelDisplayName(defaultModel)}`}
+                  title={uiText("workbench:useDefaultModelValue", { value: modelDisplayName(defaultModel) })}
                   onClick={() => { onChange(""); close(); }}>
-                  <ModelBrandIcon brand={family(defaultModel)} size={16} />
-                  使用默认模型
-                  {followsDefault && <Check size={14} aria-hidden="true" />}
+                  <ModelBrandIcon brand={family(defaultModel)} size={16} />{uiText("workbench:useDefaultModel")}{followsDefault && <Check size={14} aria-hidden="true" />}
                 </button>
               )}
               {manage ? (
@@ -410,12 +405,10 @@ export function ComposerModelPicker({
                     manage();
                   }}
                 >
-                  <Settings2 size={15} />
-                  连接或管理模型服务
-                  <ChevronRight size={14} />
+                  <Settings2 size={15} />{uiText("workbench:connectOrManageModelServices")}<ChevronRight size={14} />
                 </button>
               ) : (
-                <small>需要更多模型时，请联系项目管理员。</small>
+                <small>{uiText("workbench:ifYouNeedMoreModelsPleaseContactTheProjectAdministrator")}</small>
               )}
             </footer>
           </div>,

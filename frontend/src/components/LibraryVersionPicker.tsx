@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useEffect, useState } from "react";
@@ -20,6 +21,7 @@ const field =
 const pageSize = 24;
 
 export function useLibraryVersion(projectId: string, id: string, followProcessing = false) {
+  useI18n();
   return useQuery({
     queryKey: ["library-version", projectId, id],
     queryFn: () =>
@@ -45,7 +47,7 @@ export function LibraryVersionPicker({
   disabled?: boolean;
   mediaType?: MediaType | "all";
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const [input, setInput] = useState(""),
     [query, setQuery] = useState(""),
     [offset, setOffset] = useState(0);
@@ -74,17 +76,17 @@ export function LibraryVersionPicker({
   const items = catalog.data?.items ?? [];
   const selected = chosen.data;
   const name = (v: NamedVersion) =>
-    `${v.name} · v${v.ordinal}${mediaType === "all" ? ` · ${mediaTypeName(v.media_type || "video", zh)}` : ""}`;
+    `${v.name} · v${v.ordinal}${mediaType === "all" ? ` · ${mediaTypeName(v.media_type || "video", locale)}` : ""}`;
   return (
     <div
       className="min-w-0 space-y-2"
       role="group"
-      aria-label={`${label}选择器`}
+      aria-label={uiText("library:labelSelector", { label })}
     >
       <SearchField
         className="w-full"
-        label={`${label}：搜索`}
-        placeholder={zh ? "搜索素材名称" : "Search media names"}
+        label={uiText("library:labelSearch", { label })}
+        placeholder={uiText("library:searchMediaNames")}
         maxLength={255}
         value={input}
         disabled={disabled}
@@ -98,19 +100,15 @@ export function LibraryVersionPicker({
         onValueChange={(selectedValue) => onChange(selectedValue)}
       >
         <option value="">
-          {zh ? "选择已处理的素材" : "Choose ready media"}
+          {uiText("library:chooseReadyMedia")}
         </option>
         {value && !items.some((v) => v.id === value) && (
           <option value={value}>
             {selected
               ? name(selected)
               : chosen.isError
-                ? zh
-                  ? "所选版本不可用"
-                  : "Selected version unavailable"
-                : zh
-                  ? "读取所选版本…"
-                  : "Loading selection…"}
+                ? uiText("library:selectedVersionUnavailable")
+                : uiText("library:loadingSelection")}
           </option>
         )}
         {items.map((v) => (
@@ -121,46 +119,40 @@ export function LibraryVersionPicker({
       </StudioSelect>
       {catalog.isError ? (
         <div role="alert" className="text-xs text-danger">
-          {zh ? "素材列表读取失败。" : "Could not load media."}
+          {uiText("library:couldNotLoadMedia")}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => void catalog.refetch()}
           >
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
           <span role="status">
             {waiting
-              ? zh
-                ? "查找中…"
-                : "Searching…"
+              ? uiText("library:searching")
               : !catalog.data?.total
                 ? query
-                  ? zh
-                    ? "没有匹配的素材"
-                    : "No matching media"
-                  : zh
-                    ? "暂无可用版本"
-                    : "No ready versions"
-                : `${offset + 1}–${Math.min(offset + pageSize, catalog.data.total)} / ${catalog.data.total} ${zh ? "个版本" : "versions"}`}
+                  ? uiText("library:noMatchingMedia")
+                  : uiText("library:noReadyVersions")
+                : `${offset + 1}–${Math.min(offset + pageSize, catalog.data.total)} / ${catalog.data.total} ${uiText("library:versions")}`}
           </span>
           <div className="flex gap-1">
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`${label}：上一页`}
+              aria-label={uiText("library:labelPreviousPage", { label })}
               disabled={disabled || waiting || !offset}
               onClick={() => setOffset((n) => Math.max(0, n - pageSize))}
             >
-              {zh ? "上一页" : "Previous"}
+              {uiText("common:previous")}
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`${label}：下一页`}
+              aria-label={uiText("library:labelNextPage", { label })}
               disabled={
                 disabled ||
                 waiting ||
@@ -168,22 +160,20 @@ export function LibraryVersionPicker({
               }
               onClick={() => setOffset((n) => n + pageSize)}
             >
-              {zh ? "下一页" : "Next"}
+              {uiText("common:next")}
             </Button>
           </div>
         </div>
       )}
       {value && chosen.isError && (
         <div role="alert" className="text-xs text-danger">
-          {zh
-            ? "原片版本无法读取，请重试或重新选择。"
-            : "Cannot read the selected source. Retry or choose another."}
+          {uiText("library:cannotReadTheSelectedSourceRetryOrChooseAnother")}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => void chosen.refetch()}
           >
-            {zh ? "重读所选版本" : "Reload selected version"}
+            {uiText("library:reloadSelectedVersion")}
           </Button>
         </div>
       )}
@@ -214,11 +204,11 @@ export function LibraryVersionPicker({
               {name(selected)}
             </p>
             <p className="mt-1 text-muted-foreground">
-              {mediaTypeName(selected.media_type || "video", zh)}
+              {mediaTypeName(selected.media_type || "video", locale)}
               {selected.duration_ms != null
                 ? ` · ${mediaTime(selected.duration_ms)}`
                 : ""}{" "}
-              · {zh ? "已固定原片版本" : "Source version pinned"}
+              · {uiText("library:sourceVersionPinned")}
             </p>
           </div>
         </div>

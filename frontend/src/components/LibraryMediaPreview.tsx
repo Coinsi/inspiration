@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 import { AudioLines, ImageOff } from "lucide-react";
 import { MediaSegmentPlayer } from "@/components/MediaSegmentPlayer";
@@ -19,6 +20,7 @@ type LibraryMediaPreviewProps = {
 };
 
 export function LibraryMediaPreview(props: LibraryMediaPreviewProps) {
+  useI18n();
   return (
     <LibraryMediaPreviewContent
       key={`${props.mediaType}:${props.src}:${props.region?.id || ""}`}
@@ -38,7 +40,7 @@ function LibraryMediaPreviewContent({
   onMark,
   region,
 }: LibraryMediaPreviewProps) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const [failed, setFailed] = useState(false);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   if (mediaType === "image")
@@ -50,7 +52,7 @@ function LibraryMediaPreviewContent({
             className="flex items-center gap-2 text-sm text-muted-foreground"
           >
             <ImageOff size={20} />
-            {zh ? "图片预览暂不可用" : "Image preview unavailable"}
+            {uiText("library:imagePreviewUnavailable")}
           </p>
         ) : (
           <div className="library-image-plane relative w-full">
@@ -115,7 +117,7 @@ function AudioPreview({
   showRangeControls?: boolean;
   onMark?: (kind: "start" | "end", ms: number) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const audio = useRef<HTMLAudioElement>(null);
   const [loaded, setLoaded] = useState(false),
     [failed, setFailed] = useState(false);
@@ -153,12 +155,8 @@ function AudioPreview({
       {(failed || playError) && (
         <p role="alert" className="text-xs text-danger">
           {failed
-            ? zh
-              ? "音频预览无法加载，请稍后重试。"
-              : "Audio preview unavailable. Try again later."
-            : zh
-              ? "播放未能开始，请点击播放器重试。"
-              : "Playback did not start. Try the player controls."}
+            ? uiText("library:audioPreviewUnavailableTryAgainLater")
+            : uiText("library:playbackDidNotStartTryThePlayerControls")}
         </p>
       )}
       <div
@@ -178,7 +176,7 @@ function AudioPreview({
             void element.play().catch(() => setPlayError(true));
           }}
         >
-          {zh ? "播放所选片段" : "Play selected segment"}
+          {uiText("library:playSelectedSegment")}
         </Button>
         {onMark &&
           (["start", "end"] as const).map((kind) => (
@@ -195,12 +193,8 @@ function AudioPreview({
               }
             >
               {kind === "start"
-                ? zh
-                  ? "当前位置设为入点"
-                  : "Mark in"
-                : zh
-                  ? "当前位置设为出点"
-                  : "Mark out"}
+                ? uiText("library:markIn")
+                : uiText("library:markOut")}
             </Button>
           ))}
       </div>

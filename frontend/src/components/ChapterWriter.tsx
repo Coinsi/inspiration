@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Sparkles } from "lucide-react";
@@ -16,7 +18,7 @@ import { WritingAssistantDock } from "./AssistPanel";
 
 type Draft = { title: string; content: string; revision: string };
 const manuscript = (ch: Chapter): Draft => ({
-  title: ch.title || `第 ${ch.ordinal} 章`,
+  title: ch.title || uiText("writing:chapterOrdinal", { ordinal: ch.ordinal }),
   content: ch.content,
   revision: ch.content_revision,
 });
@@ -34,6 +36,7 @@ export default function ChapterWriter({
   initialRange?: { start: number; end: number };
   onRead: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const cache = useQueryClient();
   const toast = useToast();
   const { me } = useAuth();
@@ -65,7 +68,7 @@ export default function ChapterWriter({
   const current = useRef(draft);
   current.current = draft;
   const dirty =
-    draft.title !== (chapter.title || `第 ${chapter.ordinal} 章`) ||
+    draft.title !== (chapter.title || uiText("writing:chapterOrdinal", { ordinal: chapter.ordinal })) ||
     draft.content !== chapter.content;
   const conflict = draft.revision !== chapter.content_revision;
   const update = (value: Draft) => {
@@ -133,7 +136,7 @@ export default function ChapterWriter({
   const persist = async () => {
     if (conflict || !draft.title.trim())
       throw new Error(
-        conflict ? "章节已有新版本，请先对照正文" : "请输入章节标题",
+        conflict ? uiText("writing:thisChapterHasANewVersionPleaseReferTo") : uiText("writing:pleaseEnterTheChapterTitle"),
       );
     if (!dirty) return chapter.content_revision;
     const submitted = current.current;
@@ -142,17 +145,17 @@ export default function ChapterWriter({
       current.current.content !== submitted.content ||
       current.current.title !== saved.title
     )
-      throw new Error("输入内容已变化，请重新发送");
+      throw new Error(uiText("writing:yourInputHasChangedSendItAgain"));
     return saved.content_revision;
   };
   const chars = Array.from(draft.content);
   const selection = chars.slice(range.start, range.end).join("");
   const blockReason = conflict
-    ? "章节已有新版本，请先核对正文"
+    ? uiText("writing:thisChapterHasANewVersionPleaseCheckThe")
     : !draft.title.trim()
-      ? "请先填写章节标题"
+      ? uiText("writing:pleaseFillInTheChapterTitleFirst")
       : save.isPending
-        ? "正在保存…"
+        ? uiText("writing:saving")
         : undefined;
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
@@ -174,10 +177,10 @@ export default function ChapterWriter({
   }, [initialRange]);
   return (
     <div className="chapter-writing">
-      <section aria-label="章节编辑">
+      <section aria-label={uiText("writing:chapterEditing")}>
         <Input
           className="chapter-title-input"
-          aria-label="章节标题"
+          aria-label={uiText("writing:chapterTitle")}
           maxLength={255}
           value={draft.title}
           onChange={(e) => update({ ...draft, title: e.target.value })}
@@ -185,8 +188,8 @@ export default function ChapterWriter({
         <Textarea
           ref={area}
           className="chapter-prose-input"
-          aria-label="章节正文"
-          placeholder="从第一句话开始，或打开写作助手起稿…"
+          aria-label={uiText("writing:chapterText")}
+          placeholder={uiText("writing:startWithTheFirstSentenceOrOpenTheWriting")}
           value={draft.content}
           onSelect={(e) => setRange(textRange(e.currentTarget))}
           onBlur={(e) => setRange(textRange(e.currentTarget))}
@@ -204,47 +207,38 @@ export default function ChapterWriter({
         <div className="chapter-edit-actions">
           <small role="status">
             {storageFailed
-              ? "浏览器无法保存草稿，请保存到项目"
+              ? uiText("writing:browserCannotSaveADraftPleaseSaveItTo")
               : dirty
-                ? "本机草稿"
-                : "已保存"}{" "}
-            · {draft.content.replace(/\s/g, "").length.toLocaleString()} 字
-          </small>
+                ? uiText("writing:thisMachineIsADraft")
+                : uiText("toast.saved")}{" "}
+            · {draft.content.replace(/\s/g, "").length.toLocaleString(formatLocale())}{uiText("writing:characters2")}</small>
           {!open && (
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-              <Sparkles size={15} />
-              写作助手
-            </Button>
+              <Sparkles size={15} />{uiText("writing:writingAssistant")}</Button>
           )}
           <Button size="sm" variant="ghost" onClick={onRead}>
-            {dirty ? "返回阅读（保留草稿）" : "返回阅读"}
+            {dirty ? uiText("writing:returnToReadKeepDraft") : uiText("writing:returnToReading")}
           </Button>
           <Button
             size="sm"
             disabled={!dirty || !!blockReason}
             onClick={() => save.mutate(current.current)}
           >
-            <Check size={15} />
-            保存正文
-          </Button>
+            <Check size={15} />{uiText("writing:saveTheText")}</Button>
         </div>
         {conflict && (
           <details open>
-            <summary>对照最新正文</summary>
+            <summary>{uiText("writing:compareWithTheLatestText")}</summary>
             <p className="whitespace-pre-wrap leading-7">
-              {chapter.content || "章节为空"}
+              {chapter.content || uiText("writing:theChapterIsEmpty")}
             </p>
             <Button
               variant="outline"
               onClick={() =>
                 update({ ...draft, revision: chapter.content_revision })
               }
-            >
-              保留我的草稿继续编辑
-            </Button>
-            <Button variant="ghost" onClick={() => takeSaved(chapter)}>
-              使用最新正文
-            </Button>
+            >{uiText("writing:keepMyDraftAndContinueEditing")}</Button>
+            <Button variant="ghost" onClick={() => takeSaved(chapter)}>{uiText("writing:useTheLatestText")}</Button>
           </details>
         )}
       </section>
@@ -256,7 +250,7 @@ export default function ChapterWriter({
           onCollapse={() => setOpen(false)}
           onApplied={refresh}
           scope={{
-            label: `第 ${chapter.ordinal} 章 · ${selection ? "选中文字" : chars.length ? "光标处" : "章首"}`,
+            label: uiText("writing:chapterOrdinalValue", { ordinal: chapter.ordinal, value: selection ? uiText("writing:selectedText") : chars.length ? uiText("writing:cursorPosition") : uiText("writing:chapterIntroduction") }),
             selected: selection,
             revealSelection: selection
               ? () => {

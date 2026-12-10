@@ -3,6 +3,7 @@
 from sqlalchemy import String, case, cast, func, literal, or_, select, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.core.localization import display
 from app.models.agent import AgentRun
 from app.models.canvas import Canvas, CanvasRun
 from app.models.conversation import ConversationMessage
@@ -113,7 +114,7 @@ def queries(ctx):
         "agent_run",
         AgentRun.id,
         literal(True),
-        literal("创作对话"),
+        literal(display('activity.creativeChat')),
         literal("agent"),
     ).where(AgentRun.project_id == pid, or_(AgentRun.created_by == ctx.user.id, ~private))
     canvas = (
@@ -124,7 +125,7 @@ def queries(ctx):
             "canvas",
             Canvas.id,
             Canvas.id.is_not(None),
-            literal("自由画布"),
+            literal(display('activity.canvas')),
             literal("canvas"),
         )
         .join(Canvas, (Canvas.id == CanvasRun.canvas_id) & (Canvas.project_id == pid))
@@ -132,10 +133,10 @@ def queries(ctx):
     )
     result = {"generation": gen, "agent": agent, "canvas": canvas}
     for model, kind, provider in (
-        (MediaVersion, "import", literal("素材入库")),
-        (MediaIndex, "index", literal("画面索引")),
+        (MediaVersion, "import", literal(display('activity.assetImport'))),
+        (MediaIndex, "index", literal(display('activity.visualIndex'))),
         (MediaProcessingRun, "processing", MediaProcessingRun.provider),
-        (TranscriptionRun, "transcription", literal("转写与字幕")),
+        (TranscriptionRun, "transcription", literal(display('activity.transcriptionAndCaptions'))),
     ):
         q = projection(
             model,

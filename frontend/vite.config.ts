@@ -1,9 +1,16 @@
 import path from "node:path";
+import sourceCopy from "./src/locales/zh/core.json";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "default-document-language",
+    transformIndexHtml(html) {
+      const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+      return html.replace("__APP_TITLE__", escape(sourceCopy.appTitle)).replace("__APP_DESCRIPTION__", escape(sourceCopy.appDescription));
+    },
+  }],
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
   },

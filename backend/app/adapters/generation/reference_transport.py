@@ -3,6 +3,7 @@
 import base64
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 
 IMAGE_MIMES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
@@ -10,7 +11,7 @@ MAX_IMAGE_BYTES = 50 * 1024 * 1024
 
 def image_file(ref):
     if ref.kind != "image" or not ref.data_url:
-        raise CapabilityUnsupported("请选择已读取的参考图片")
+        raise CapabilityUnsupported(msg('adapters.pleaseSelectTheReferenceImageThatHasBeenRead'))
     try:
         header, encoded = ref.data_url.split(",", 1)
         mime = header.removeprefix("data:").removesuffix(";base64")
@@ -23,7 +24,7 @@ def image_file(ref):
             raise ValueError()
     except (ValueError, TypeError):
         raise CapabilityUnsupported(
-            "参考图片必须为有效的 PNG、JPEG 或 WebP，且不超过 50 MB"
+            msg('adapters.theReferenceImageMustBeAValidPngJpegOr')
         ) from None
     return f"reference.{IMAGE_MIMES[mime]}", data, mime
 

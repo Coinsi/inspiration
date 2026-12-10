@@ -1,3 +1,4 @@
+
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,8 +33,8 @@ export function LibraryOrganization({
   onSelectPage: () => void;
   onChange: () => void;
 }) {
-  const zh = useI18n().lang === "zh",
-    base = `/projects/${projectId}/library`,
+  const { t: uiText } = useI18n();
+  const base = `/projects/${projectId}/library`,
     qc = useQueryClient(),
     confirm = useConfirm();
   const folders = useQuery({
@@ -125,22 +126,22 @@ export function LibraryOrganization({
       ));
   return (
     <section
-      aria-label={zh ? "素材目录" : "Video folders"}
+      aria-label={uiText("library:videoFolders")}
       className="mb-4 space-y-3 rounded-xl border bg-card p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         <Folder className="h-4 w-4 shrink-0 text-primary" />
         <StudioSelect
-          aria-label={zh ? "当前素材目录" : "Current video folder"}
+          aria-label={uiText("library:currentVideoFolder")}
           className="min-w-0 max-w-full flex-1 rounded-lg border bg-background p-2 text-sm"
           value={value}
           disabled={folders.isPending || folders.isError || busy}
           onValueChange={(selectedValue) => onSelect(selectedValue)}
         >
           <option value="all">
-            {zh ? "全部目录中的视频" : "Videos in all folders"}
+            {uiText("library:videosInAllFolders")}
           </option>
-          <option value="root">{zh ? "未归档视频" : "Unfiled videos"}</option>
+          <option value="root">{uiText("library:unfiledVideos")}</option>
           {options()}
         </StudioSelect>
         <Button
@@ -152,14 +153,14 @@ export function LibraryOrganization({
           }
         >
           <FolderPlus size={14} />
-          {zh ? "新建目录" : "New folder"}
+          {uiText("library:newFolder")}
         </Button>
         {current && (
           <>
             <Button
               size="sm"
               variant="ghost"
-              aria-label={zh ? "编辑当前目录" : "Edit current folder"}
+              aria-label={uiText("library:editCurrentFolder")}
               disabled={busy}
               onClick={() =>
                 open({
@@ -176,14 +177,12 @@ export function LibraryOrganization({
             <Button
               size="sm"
               variant="ghost"
-              aria-label={zh ? "删除当前目录" : "Delete current folder"}
+              aria-label={uiText("library:deleteCurrentFolder")}
               disabled={busy}
               onClick={async () => {
                 if (
                   await confirm({
-                    message: zh
-                      ? "只删除空目录，不会删除视频。确定继续？"
-                      : "Delete this empty folder? Videos are never deleted by this action.",
+                    message: uiText("library:deleteThisEmptyFolderVideosAreNeverDeletedByThis"),
                   })
                 )
                   remove.mutate(current);
@@ -196,21 +195,21 @@ export function LibraryOrganization({
       </div>
       {folders.isError && (
         <div role="alert" className="text-sm text-danger">
-          {zh ? "目录读取失败" : "Could not load folders"}{" "}
+          {uiText("library:couldNotLoadFolders")}{" "}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => void folders.refetch()}
           >
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </div>
       )}
       {folders.data && !["all", "root"].includes(value) && !current && (
         <p role="alert" className="text-sm text-danger">
-          {zh ? "此目录已不存在或无法访问。" : "This folder is unavailable."}
+          {uiText("library:thisFolderIsUnavailable")}
           <Button variant="ghost" size="sm" onClick={() => onSelect("all")}>
-            {zh ? "返回全部目录" : "Show all folders"}
+            {uiText("library:showAllFolders")}
           </Button>
         </p>
       )}
@@ -223,7 +222,7 @@ export function LibraryOrganization({
               disabled={busy}
               onClick={() => onSelect(current.parent_id ?? "root")}
             >
-              ↑ {zh ? "上一级" : "Parent"}
+              ↑ {uiText("library:parent")}
             </Button>
           )}
           {folders.data
@@ -246,17 +245,13 @@ export function LibraryOrganization({
       )}
       {current && folders.data?.some((f) => f.parent_id === current.id) && (
         <p className="text-xs text-muted-foreground">
-          {zh
-            ? "当前目录仅显示直接归档的视频，子目录请点击进入。"
-            : "Showing videos directly in this folder. Open a child folder to browse its videos."}
+          {uiText("library:showingVideosDirectlyInThisFolderOpenAChildFolder")}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-xs">
         {!!count && (
           <span className="mr-auto text-muted-foreground" role="status">
-            {zh
-              ? `已选 ${count} 项 · 每次最多移动100项`
-              : `${count} selected · Move up to 100 items`}
+            {uiText("library:countSelectedMoveUpTo100Items", { count })}
           </span>
         )}
         <Button
@@ -265,12 +260,12 @@ export function LibraryOrganization({
           disabled={busy}
           onClick={onSelectPage}
         >
-          {zh ? "选择本页" : "Select page"}
+          {uiText("library:selectPage")}
         </Button>
         {!!count && (
           <>
             <Button variant="ghost" size="sm" disabled={busy} onClick={onClear}>
-              {zh ? "取消选择" : "Clear selection"}
+              {uiText("library:clearSelection")}
             </Button>
             <Button
               size="sm"
@@ -281,7 +276,7 @@ export function LibraryOrganization({
               }
             >
               <Move size={14} />
-              {zh ? "移动所选素材" : "Move selection"}
+              {uiText("library:moveSelection")}
             </Button>
           </>
         )}
@@ -296,16 +291,10 @@ export function LibraryOrganization({
           open
           title={
             form.mode === "move"
-              ? zh
-                ? "移动所选素材"
-                : "Move selection"
+              ? uiText("library:moveSelection")
               : form.id
-                ? zh
-                  ? "编辑素材目录"
-                  : "Edit folder"
-                : zh
-                  ? "新建素材目录"
-                  : "New folder"
+                ? uiText("library:editFolder")
+                : uiText("library:newFolderLibraryorganization")
           }
           onClose={() => {
             if (!busy) setForm(null);
@@ -315,9 +304,9 @@ export function LibraryOrganization({
           <div className="space-y-4">
             {form.mode !== "move" && (
               <label className="block space-y-2 text-xs">
-                <span>{zh ? "目录名称" : "Folder name"}</span>
+                <span>{uiText("library:folderName")}</span>
                 <input
-                  aria-label={zh ? "目录名称" : "Folder name"}
+                  aria-label={uiText("library:folderName")}
                   className="w-full rounded-lg border bg-background p-2 text-sm"
                   maxLength={120}
                   value={form.name}
@@ -329,15 +318,11 @@ export function LibraryOrganization({
             <label className="block space-y-2 text-xs">
               <span>
                 {form.mode === "move"
-                  ? zh
-                    ? "目标目录"
-                    : "Destination folder"
-                  : zh
-                    ? "父目录"
-                    : "Parent folder"}
+                  ? uiText("library:destinationFolder")
+                  : uiText("library:parentFolder")}
               </span>
               <StudioSelect
-                aria-label={zh ? "目标目录" : "Destination folder"}
+                aria-label={uiText("library:destinationFolder")}
                 className="w-full rounded-lg border bg-background p-2 text-sm"
                 value={form.parent}
                 disabled={busy}
@@ -347,21 +332,15 @@ export function LibraryOrganization({
               >
                 <option value="">
                   {form.mode === "move"
-                    ? zh
-                      ? "未归档视频"
-                      : "Unfiled videos"
-                    : zh
-                      ? "顶层目录"
-                      : "Top-level folder"}
+                    ? uiText("library:unfiledVideos")
+                    : uiText("library:topLevelFolder")}
                 </option>
                 {options(form.id)}
               </StudioSelect>
             </label>
             {form.mode === "move" && (
               <p className="text-sm text-muted-foreground">
-                {zh
-                  ? `将 ${count} 项素材移动到目标目录，原片版本与已有引用保持不变。`
-                  : `Move ${count} items while preserving versions and existing references.`}
+                {uiText("library:moveCountItemsWhilePreservingVersionsAndExistingReferences", { count })}
               </p>
             )}
             {change.error && (
@@ -376,7 +355,7 @@ export function LibraryOrganization({
                     refresh();
                   }}
                 >
-                  {zh ? "关闭并刷新" : "Close and refresh"}
+                  {uiText("library:closeAndRefresh")}
                 </Button>
               </div>
             )}
@@ -386,23 +365,17 @@ export function LibraryOrganization({
                 disabled={busy}
                 onClick={() => setForm(null)}
               >
-                {zh ? "取消" : "Cancel"}
+                {uiText("common.cancel")}
               </Button>
               <Button
                 disabled={busy || (form.mode !== "move" && !form.name.trim())}
                 onClick={() => change.mutate()}
               >
                 {busy
-                  ? zh
-                    ? "保存中…"
-                    : "Saving…"
+                  ? uiText("common:saving")
                   : form.mode === "move"
-                    ? zh
-                      ? "确认移动"
-                      : "Move"
-                    : zh
-                      ? "保存目录"
-                      : "Save folder"}
+                    ? uiText("library:move")
+                    : uiText("library:saveFolder")}
               </Button>
             </div>
           </div>

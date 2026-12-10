@@ -3,6 +3,7 @@
 from sqlalchemy import select
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.narrative import Chapter, Novel
 from app.modules.assist.targets import OpError
 from app.modules.setting.service import settings_context
@@ -20,7 +21,7 @@ def _script_rows(blocks, *, focused):
     if total <= BUDGET:
         return blocks, ""
     if focused:
-        raise Conflict("这段正文较长，请在本场选取要处理的段落")
+        raise Conflict(msg('assist.thisTextIsQuiteLongPleaseSelectTheParagraph'))
     # Cover the whole document in order, including its ending. Only intact blocks may be edited.
     per_block = max(30, BUDGET // max(1, len(blocks)) - 96)
     rows = []
@@ -52,14 +53,14 @@ def _script_rows(blocks, *, focused):
 
 def prepare(db, project_id, kind, obj, state, focus, *, read_only=False):
     if focus and focus.revision != obj.content_revision:
-        raise Conflict("正文已变化，请核对最新版本并重新选择写作位置")
+        raise Conflict(msg('assist.theTextHasChangedPleaseCheckTheLatestVersion'))
     mode = focus.mode if focus else ("cursor" if kind == "chapter" else "document")
     blocks = state.get("blocks", [])
     index = next((i for i, b in enumerate(blocks) if focus and b["id"] == focus.block_id), None)
     context = {"title": state["title"]}
     scope = {"mode": mode}
     if kind == "script" and mode != "document" and index is None:
-        raise Conflict("选中的剧本段落已变化，请重新选择")
+        raise Conflict(msg('assist.theSelectedScriptParagraphHasBeenChangedPleaseSelect'))
     label = "全文"
     heading = ""
     if kind == "script" and index is not None:
@@ -78,7 +79,7 @@ def prepare(db, project_id, kind, obj, state, focus, *, read_only=False):
         label = f"第 {obj.ordinal} 章 · 全章" if kind == "chapter" else "整份剧本"
     elif mode in ("selection", "cursor") or kind == "chapter":
         if kind == "chapter" and mode not in ("document", "selection", "cursor"):
-            raise Conflict("请选择本章正文或光标位置")
+            raise Conflict(msg('assist.pleaseSelectTheMainTextOfThisChapterOr'))
         text = state["content"] if kind == "chapter" else blocks[index]["text"]
         a, b = (focus.start, focus.end) if focus else (len(text), len(text))
         if mode == "document":
@@ -88,9 +89,9 @@ def prepare(db, project_id, kind, obj, state, focus, *, read_only=False):
             or (mode == "cursor" and a != b)
             or (mode == "selection" and a == b)
         ):
-            raise Conflict("文字选区已变化，请重新选择")
+            raise Conflict(msg('assist.theTextSelectionHasChangedPleaseSelectItAgain'))
         if b - a > BUDGET:
-            raise Conflict("选中的正文较长，请分段处理")
+            raise Conflict(msg('assist.theSelectedTextIsQuiteLongPleaseBreakIt'))
         scope.update(
             passage=True,
             start=a,
@@ -119,7 +120,7 @@ def prepare(db, project_id, kind, obj, state, focus, *, read_only=False):
         elif mode == "paragraphs":
             end = next((i for i, row in enumerate(blocks) if row["id"] == focus.through_id), None)
             if end is None or not start <= end < stop:
-                raise Conflict("请选择同一场内的段落")
+                raise Conflict(msg('assist.selectAParagraphWithinTheSameEvent'))
             rows = blocks[min(index, end) : max(index, end) + 1]
             label += f" · {len(rows)} 段"
         rows, note = _script_rows(rows, focused=mode != "document")
@@ -199,7 +200,7 @@ def read_long_manuscript(engine, context, instruction):
     if len(text) <= BUDGET:
         return context
     if len(text) > BUDGET * 12:
-        raise Conflict("本次全文阅读超过 38 万字，请按场次或章节分别提问")
+        raise Conflict(msg('assist.thisFullTextReadingExceeds380000CharactersPlease'))
     notes = []
     start = 0
     while start < len(text):
@@ -218,7 +219,7 @@ def read_long_manuscript(engine, context, instruction):
         if not note.reply.strip():
             from app.core.errors import ProviderError
 
-            raise ProviderError("模型返回的读稿笔记为空，请重试")
+            raise ProviderError(msg('assist.theScriptNotesReturnedByTheModelIsEmpty'))
         notes.append(note.reply)
         start = end
     return {

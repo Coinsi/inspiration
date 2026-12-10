@@ -1,3 +1,4 @@
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import {
   UploadCloud,
@@ -44,7 +45,7 @@ export function LibraryUpload({
   onChange: () => void;
   onImported?: (version: MediaVersion) => void;
 }) {
-  const zh = useI18n().lang === "zh",
+  const locale = useI18n().lang,
     base = `/projects/${projectId}/library`;
   const [file, setFile] = useState<File | null>(null),
     [version, setVersion] = useState(resume);
@@ -72,9 +73,7 @@ export function LibraryUpload({
     setError("");
     if (files.length !== 1) {
       setError(
-        zh
-          ? "请一次选择一个文件，完成后可以继续导入。"
-          : "Choose one file at a time.",
+        uiText("library:chooseOneFileAtATime"),
       );
       return;
     }
@@ -82,23 +81,19 @@ export function LibraryUpload({
     const kind = fileMediaType(next.name);
     if (!kind || next.size === 0) {
       setError(
-        zh
-          ? "请选择有效的视频、静态图片或音频文件。"
-          : "Choose a valid video, still image or audio file.",
+        uiText("library:chooseAValidVideoStillImageOrAudioFile"),
       );
       return;
     }
     if (kind === "image" && next.size > 64 * 1024 * 1024) {
       setError(
-        zh ? "图片不能超过 64 MB，请重新选择。" : "Images must be under 64 MB.",
+        uiText("library:imagesMustBeUnder64Mb"),
       );
       return;
     }
     if (expectedType && kind !== expectedType) {
       setError(
-        zh
-          ? `请选择${mediaTypeName(expectedType, true)}文件，与原素材保持同一类型。`
-          : "Choose the same media type as the original.",
+        uiText("library:chooseAValueFileToMatchTheOriginalAsset", { value: mediaTypeName(expectedType, currentLanguage()) }),
       );
       return;
     }
@@ -129,23 +124,17 @@ export function LibraryUpload({
       const kind = fileMediaType(file.name);
       if (!kind)
         throw new Error(
-          zh
-            ? "暂不支持此文件格式，请选择视频、图片或音频。"
-            : "Choose a supported video, image or audio file.",
+          uiText("library:chooseASupportedVideoImageOrAudioFile"),
         );
       if (kind === "image" && file.size > 64 * 1024 * 1024)
         throw new Error(
-          zh
-            ? "请选择64 MB以内的静态图片。"
-            : "Choose a still image under 64 MB.",
+          uiText("library:chooseAStillImageUnder64Mb"),
         );
       if (expectedType && kind !== expectedType)
         throw new Error(
-          zh
-            ? `新版本必须仍为${mediaTypeName(expectedType, true)}。`
-            : `The new version must remain ${mediaTypeName(expectedType, false).toLowerCase()}.`,
+          uiText("library:theNewVersionMustRemainValue", { value: mediaTypeName(expectedType, currentLanguage()) }),
         );
-      setMessage(zh ? "检查文件…" : "Checking file…");
+      setMessage(uiText("library:checkingFile"));
       const fingerprint = await fileFingerprint(file);
       if (pause.current) return;
       let current = version
@@ -158,14 +147,12 @@ export function LibraryUpload({
           current.fingerprint !== fingerprint)
       )
         throw new Error(
-          zh
-            ? "文件与原上传不一致，请重新选择原文件。"
-            : "This is a different file. Select the original file.",
+          uiText("library:thisIsADifferentFileSelectTheOriginalFile"),
         );
       if (current && current.status !== "uploading") {
         setVersion(current);
         onChange();
-        setMessage(mediaStatus(current.status, zh));
+        setMessage(mediaStatus(current.status, locale));
         return;
       }
       if (!current) {
@@ -184,16 +171,12 @@ export function LibraryUpload({
       const count = Math.ceil(current.uploaded_bytes / current.chunk_size);
       if ((current.chunk_hashes?.length || 0) !== count)
         throw new Error(
-          zh
-            ? "续传校验信息不完整，请重新上传。"
-            : "Resume manifest is incomplete. Start a new upload.",
+          uiText("library:resumeManifestIsIncompleteStartANewUpload"),
         );
       for (let i = 0; i < count; i++) {
         if (pause.current) return;
         setMessage(
-          zh
-            ? `校验已上传部分 ${i + 1}/${count}`
-            : `Verifying uploaded chunks ${i + 1}/${count}`,
+          uiText("library:verifyingUploadedChunksValueCount", { value: i + 1, count }),
         );
         if (
           (await digest(
@@ -204,15 +187,13 @@ export function LibraryUpload({
           )) !== current.chunk_hashes![i]
         )
           throw new Error(
-            zh
-              ? "已上传内容与所选文件不同，已停止续传。"
-              : "Uploaded content differs from this file. Resume stopped.",
+            uiText("library:uploadedContentDiffersFromThisFileResumeStopped"),
           );
       }
       while (current.uploaded_bytes < file.size) {
         if (pause.current) return;
         setMessage(
-          zh ? "正在上传，可暂停后继续" : "Uploading; you can pause and resume",
+          uiText("library:uploadingYouCanPauseAndResume"),
         );
         const form = new FormData();
         form.append(
@@ -233,32 +214,26 @@ export function LibraryUpload({
         setVersion(current);
       }
       if (pause.current) return;
-      setMessage(zh ? "文件已传送，正在确认…" : "File transferred. Confirming…");
+      setMessage(uiText("library:fileTransferredConfirming"));
       setVersion(
         await api.post<MediaVersion>(`${base}/versions/${current.id}/complete`, undefined, controlRequest()),
       );
       setMessage(
-        zh
-          ? "上传完成，后台正在制作预览，可以关闭此窗口。"
-          : "Uploaded. The preview is being prepared in the background.",
+        uiText("library:uploadedThePreviewIsBeingPreparedInTheBackground"),
       );
       onChange();
     } catch (e) {
       if (pause.current) return;
       setMessage(
         hasSession
-          ? zh
-            ? "上传已暂停，已完成的分块会保留。"
-            : "Upload paused. Completed chunks are retained."
+          ? uiText("library:uploadPausedCompletedChunksAreRetained")
           : "",
       );
       setError(
         e instanceof DOMException && e.name === "TimeoutError"
-          ? zh ? "服务器暂未响应，请稍后继续上传以同步进度。" : "The server did not respond. Resume to check saved progress."
+          ? uiText("library:theServerDidNotRespondResumeToCheckSavedProgress")
           : e instanceof TypeError
-          ? zh
-            ? "网络连接中断，请检查连接后点击继续上传。"
-            : "Connection interrupted. Check your connection and resume the upload."
+          ? uiText("library:connectionInterruptedCheckYourConnectionAndResumeTheUpload")
           : (e as Error).message,
       );
       onChange();
@@ -269,9 +244,7 @@ export function LibraryUpload({
       setBusy(false);
       if (pause.current)
         setMessage(
-          zh
-            ? "已暂停，已完成的分块会保留。"
-            : "Paused. Completed chunks are retained.",
+          uiText("library:pausedCompletedChunksAreRetained"),
         );
     }
   };
@@ -279,13 +252,11 @@ export function LibraryUpload({
     <Modal
       open
       title={
-        zh
-          ? resume
-            ? "继续上传素材"
+        resume
+            ? uiText("library:continueUploadingMaterials")
             : mediaId
-              ? "上传新版本"
-              : "导入素材"
-          : "Import media"
+              ? uiText("library:uploadNewVersion")
+              : uiText("nav.assetImport")
       }
       onClose={() => {
         pause.current = true;
@@ -296,17 +267,15 @@ export function LibraryUpload({
     >
       <div className="library-upload">
         <p className="upload-intro">
-          {zh
-            ? resume
-              ? "重新选择原文件，从上次的位置继续。"
+          {resume
+              ? uiText("library:selectTheOriginalFileAgainToResumeWhereYou")
               : mediaId
-                ? "为这份素材添加新版本，已有引用保持不变。"
-                : "把你的画面与声音，带入创作。"
-            : "Bring your footage, images and sound into your project."}
+                ? uiText("library:addANewVersionOfThisAssetExistingReferences")
+                : uiText("library:bringYourVisualsAndSoundIntoCreation")}
         </p>
         <input
           ref={input}
-          aria-label={zh ? "选择素材文件" : "Choose media file"}
+          aria-label={uiText("library:chooseMediaFile")}
           type="file"
           accept={
             expectedType
@@ -348,24 +317,18 @@ export function LibraryUpload({
                   {file?.name || version?.filename}
                 </strong>
                 <span>
-                  {selectedKind ? mediaTypeName(selectedKind, zh) : ""} ·{" "}
+                  {selectedKind ? mediaTypeName(selectedKind, locale) : ""} ·{" "}
                   {mediaSize(file?.size || version?.size_bytes || 0)}
                   {version ? ` · v${version.ordinal}` : ""}
                 </span>
                 <small>
                   {ended
-                    ? mediaStatus(version!.status, zh)
+                    ? mediaStatus(version!.status, locale)
                     : file
                       ? version
-                        ? zh
-                          ? "已选择原文件，继续时将核对已上传内容"
-                          : "Ready to verify and resume"
-                        : zh
-                          ? "已准备好上传"
-                          : "Ready to upload"
-                      : zh
-                        ? "请选择原文件以继续上传"
-                        : "Select the original file to resume"}
+                        ? uiText("library:readyToVerifyAndResume")
+                        : uiText("library:readyToUpload")
+                      : uiText("library:selectTheOriginalFileToResume")}
                 </small>
               </div>
               {!fileLocked && (
@@ -374,7 +337,7 @@ export function LibraryUpload({
                   className="upload-reselect"
                   onClick={() => input.current?.click()}
                 >
-                  {zh ? (file ? "重新选择" : "选择原文件") : "Choose file"}
+                  {(file ? uiText("library:reSelect") : uiText("library:chooseTheOriginalFile"))}
                 </button>
               )}
             </div>
@@ -391,17 +354,15 @@ export function LibraryUpload({
                 <UploadCloud size={30} strokeWidth={1.5} />
               </span>
               <strong>
-                {zh ? "拖入文件，或点击选择" : "Drop a file here, or browse"}
+                {uiText("library:dropAFileHereOrBrowse")}
               </strong>
               <span>
                 {expectedType
-                  ? mediaTypeName(expectedType, zh)
-                  : zh
-                    ? "视频、图片、音频"
-                    : "Video, images and audio"}
+                  ? mediaTypeName(expectedType, locale)
+                  : uiText("library:videoImagesAndAudio")}
               </span>
               <span className="upload-browse">
-                {zh ? "选择文件" : "Choose file"}
+                {uiText("library:chooseFile")}
                 <ArrowRight size={14} />
               </span>
             </button>
@@ -412,14 +373,10 @@ export function LibraryUpload({
             <div>
               <strong>
                 {ended
-                  ? mediaStatus(version!.status, zh)
+                  ? mediaStatus(version!.status, locale)
                   : busy
-                    ? zh
-                      ? "正在上传"
-                      : "Uploading"
-                    : zh
-                      ? "等待继续"
-                      : "Ready to resume"}
+                    ? uiText("library:uploading")
+                    : uiText("library:readyToResume")}
               </strong>
               <span>
                 {Math.min(
@@ -433,7 +390,7 @@ export function LibraryUpload({
               </span>
             </div>
             <progress
-              aria-label={zh ? "素材上传进度" : "Media upload progress"}
+              aria-label={uiText("library:mediaUploadProgress")}
               value={version.uploaded_bytes + inFlight}
               max={Math.max(1, version.size_bytes)}
             />
@@ -456,42 +413,36 @@ export function LibraryUpload({
         <div className="upload-reassurance">
           <span>
             <Check size={13} />
-            {zh ? "保留原文件" : "Originals retained"}
+            {uiText("library:originalsRetained")}
           </span>
           <span>
             <Check size={13} />
-            {zh ? "支持断点续传" : "Resumable uploads"}
+            {uiText("library:resumableUploads")}
           </span>
         </div>
         <details className="upload-requirements">
           <summary>
-            {zh ? "支持格式与大小限制" : "Formats and file limits"}
+            {uiText("library:formatsAndFileLimits")}
           </summary>
           <p>
-            {zh
-              ? "图片支持 JPEG、PNG、WebP，最大 64 MB。视频与音频默认最大 10 GB、6 小时，实际以服务端配置为准。一次导入一个文件，上传完成后自动制作预览。"
-              : "JPEG, PNG and WebP images up to 64 MB. Video and audio default to 10 GB and 6 hours, subject to server settings. Import one file at a time."}
+            {uiText("library:jpegPngAndWebpImagesUpTo64MbVideo")}
           </p>
           {expectedType && (
             <p>
-              {zh
-                ? `此素材为${mediaTypeName(expectedType, true)}，新版本需保持同一类型。`
-                : "New versions must use the same media type."}
+              {uiText("library:thisAssetIsValueUseTheSameMediaTypeFor", { value: mediaTypeName(expectedType, currentLanguage()) })}
             </p>
           )}
         </details>
         <footer className="upload-footer">
           <span>
-            {zh
-              ? "关闭窗口会暂停，可在素材库的「待完成上传」继续"
-              : "Track processing in your media library"}
+            {uiText("library:trackProcessingInYourMediaLibrary")}
           </span>
           <div>
             {ended ? (
               <Button onClick={() => {
                 if (onImported && version && finished) onImported(version);
                 else onClose();
-              }}>{zh ? "完成" : "Done"}</Button>
+              }}>{uiText("common:done")}</Button>
             ) : busy ? (
               <Button
                 variant="outline"
@@ -499,22 +450,18 @@ export function LibraryUpload({
                   pause.current = true;
                   controller.current?.abort();
                   setMessage(
-                    zh ? "正在暂停…" : "Pausing…",
+                    uiText("library:pausing"),
                   );
                 }}
               >
-                {zh ? "暂停上传" : "Pause"}
+                {uiText("library:pause")}
               </Button>
             ) : (
               <Button disabled={!file} onClick={() => void send()}>
                 <UploadCloud size={15} />
                 {version
-                  ? zh
-                    ? "继续上传"
-                    : "Resume upload"
-                  : zh
-                    ? "开始上传"
-                    : "Start upload"}
+                  ? uiText("library:resumeUpload")
+                  : uiText("library:startUpload")}
               </Button>
             )}
           </div>

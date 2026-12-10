@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.localization import display
+
 Number = Annotated[float, Field(ge=-500, le=500, allow_inf_nan=False)]
 Vector = tuple[Number, Number, Number]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -31,7 +33,7 @@ class Camera(Strict):
     @model_validator(mode="after")
     def distance(self):
         if sum((a - b) ** 2 for a, b in zip(self.position, self.target, strict=True)) < 0.01:
-            raise ValueError("机位与目标不能重合")
+            raise ValueError(display('director.theCameraPositionAndTargetCannotCoincide'))
         return self
 
 
@@ -69,9 +71,9 @@ class Document(Strict):
     @model_validator(mode="after")
     def unique(self):
         if len({o.id for o in self.objects}) != len(self.objects):
-            raise ValueError("重复的场景对象")
+            raise ValueError(display('director.repeatedSceneObjects'))
         if len({k.id for k in self.camera_keyframes}) != len(self.camera_keyframes):
-            raise ValueError("重复的运镜关键帧")
+            raise ValueError(display('director.duplicateShotKeyframes'))
         points = [(0, self.camera_hold, self.camera)]
         points.extend((k.at, k.hold, k.camera) for k in self.camera_keyframes)
         points.append((1, 0, self.end_camera))
@@ -79,7 +81,7 @@ class Document(Strict):
             points[:-1], points[1:], strict=True
         ):
             if next_at - at - hold < 0.01 - 1e-9:
-                raise ValueError("机位须按时间排序，停留后至少留出总时长的1%用于运镜")
+                raise ValueError(display('director.orderCameraPositionsByTimeAfterEachHoldLeave'))
             # Avoid a camera passing through its look-at target during interpolation.
             start = [a - b for a, b in zip(camera.position, camera.target, strict=True)]
             end = [a - b for a, b in zip(next_camera.position, next_camera.target, strict=True)]
@@ -91,7 +93,7 @@ class Document(Strict):
                 else 0
             )
             if sum((a + t * b) ** 2 for a, b in zip(start, delta, strict=True)) < 0.01 - 1e-9:
-                raise ValueError("运镜路径经过取景目标，请调整机位或添加绕行机位")
+                raise ValueError(display('director.theCameraPositionHasPassedTheFramingTargetPlease'))
         return self
 
 

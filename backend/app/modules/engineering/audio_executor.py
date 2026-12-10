@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.engineering import documents
 from app.modules.engineering.native import AudioDocument
 
@@ -16,29 +17,29 @@ EXECUTOR = "studio.audio.ffmpeg@1"
 def samples(time, rate):
     count, remainder = divmod(time.numerator * rate, time.denominator)
     if remainder:
-        raise CapabilityUnsupported("音频时间需要对齐输出采样网格")
+        raise CapabilityUnsupported(msg('engineering.theAudioTimeNeedsToBeAlignedWithThe'))
     return count
 
 
 def preflight(nodes, root):
     mapped = {(n["id"], n["revision"]): n for n in nodes}
     if mapped[(root["id"], root["revision"])]["kind"] != "audio.document":
-        raise CapabilityUnsupported("音频执行器要求音频文档根")
+        raise CapabilityUnsupported(msg('engineering.theAudioActuatorRequiresTheAudioDocumentRoot'))
     active, costs = set(), {}
 
     def visit(ref):
         key = (ref["id"], ref["revision"])
         if key in active:
-            raise Conflict("音频依赖循环")
+            raise Conflict(msg('engineering.audioDependentLoop'))
         if key in costs:
             return costs[key]
         node = mapped[key]
         if node["kind"] == "resource":
             if node["payload"]["media_type"] not in {"audio", "video"}:
-                raise CapabilityUnsupported("音频文档仅能使用音频流")
+                raise CapabilityUnsupported(msg('engineering.theAudioDocumentCanOnlyUseAudioStreams'))
             return 1
         if node["kind"] != "audio.document" or node["schema_version"] != 1:
-            raise CapabilityUnsupported("此音频依赖类型或版本未接入执行")
+            raise CapabilityUnsupported(msg('engineering.thisAudioDependencyTypeOrVersionIsNotConnected'))
         active.add(key)
         doc = AudioDocument.model_validate(node["payload"])
         total, count = 0, 0
@@ -51,10 +52,10 @@ def preflight(nodes, root):
                     samples(clip.source_range.end, doc.sample_rate),
                 )
                 if start + right - left > 1800 * doc.sample_rate:
-                    raise CapabilityUnsupported("当前音频预览最长 30 分钟")
+                    raise CapabilityUnsupported(msg('engineering.theCurrentAudioPreviewLastsUpTo30Minutes'))
                 total += visit(node["inputs"][clip.source]["target"])
         if not count or count > 64 or total > 256:
-            raise CapabilityUnsupported("当前音频预览需要 1–64 个片段，嵌套求值最多 256 次")
+            raise CapabilityUnsupported(msg('engineering.theCurrentAudioPreviewRequires164ClipsWith'))
         active.remove(key)
         costs[key] = total
         return total
@@ -90,7 +91,7 @@ def execute(plan, read_blob, disk_blob, canceled):
 
     body = {k: v for k, v in plan.items() if k != "fingerprint"}
     if plan["executor"] != EXECUTOR or documents.digest({}, body) != plan["fingerprint"]:
-        raise Conflict("音频执行计划校验失败")
+        raise Conflict(msg('engineering.audioExecutionPlanVerificationFailed'))
     preflight(plan["nodes"], plan["root"])
     nodes = {(n["id"], n["revision"]): n for n in plan["nodes"]}
     cache = {}
@@ -111,7 +112,7 @@ def execute(plan, read_blob, disk_blob, canceled):
                 return cache[key]
             node = nodes[key]
             if documents.digest(node["inputs"], node["payload"]) != node["content_hash"]:
-                raise Conflict("音频文档校验失败")
+                raise Conflict(msg('engineering.audioDocumentVerificationFailed'))
             if node["kind"] == "resource":
                 source = disk_blob(node["payload"]["blob_hash"])
                 with source.open("rb") as stream:
@@ -121,7 +122,7 @@ def execute(plan, read_blob, disk_blob, canceled):
                             raise media_engine.Canceled()
                         checksum.update(chunk)
                     if checksum.hexdigest() != node["payload"]["blob_hash"]:
-                        raise Conflict("源声音与固定内容校验不一致")
+                        raise Conflict(msg('engineering.theSourceAudioDoesNotMatchTheFixedContent'))
                 cache[key] = source
                 return source
             doc = AudioDocument.model_validate(node["payload"])
@@ -157,7 +158,7 @@ def execute(plan, read_blob, disk_blob, canceled):
                     )
                     with wave.open(str(decoded), "rb") as audio:
                         if audio.getnframes() != end - start:
-                            raise CapabilityUnsupported("片段范围超出源音频，不能静默补齐或截短")
+                            raise CapabilityUnsupported(msg('engineering.theClipRangeExceedsTheSourceAudioItCannot'))
                     gain = (
                         0
                         if track.muted or clip.muted

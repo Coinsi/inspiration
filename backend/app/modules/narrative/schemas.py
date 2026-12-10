@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 from app.adapters.contracts import StoryboardShotSuggestion
+from app.core.localization import display
 
 
 class ChapterOut(BaseModel):
@@ -66,7 +67,7 @@ class NovelUpdate(BaseModel):
     @classmethod
     def meaningful_title(cls, value):
         if not value.strip():
-            raise ValueError("请输入名称")
+            raise ValueError(display('narrative.pleaseEnterTheName'))
         return value.strip()
 
 
@@ -146,7 +147,7 @@ class GenerateScriptIn(BaseModel):
     @model_validator(mode="after")
     def check_model_strategy(self):
         if self.model_provider and self.strategy not in (None, "cloud_llm"):
-            raise ValueError("指定文字模型时需使用云模型策略")
+            raise ValueError(display('narrative.whenSpecifyingTheTextModelYouNeedToUse'))
         return self
 
 

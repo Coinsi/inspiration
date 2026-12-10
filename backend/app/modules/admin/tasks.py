@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import String, cast, func, literal, or_, select, union_all
 
 from app.core.errors import NotFound
+from app.core.localization import display, msg
 from app.models.attachment import Attachment as ConversationAttachment
 from app.models.engineering import EngineeringArchiveJob
 from app.models.generation import GenerationJob
@@ -171,21 +172,21 @@ def diagnosis(error, status):
     code = re.search(r"(?:http[ /:]|status(?:_code)?[\s=:]+)([45]\d\d)", raw)
     code = code.group(1) if code else None
     if "unknown" in raw or "uncertain" in raw or "无法确认" in raw:
-        message = "上游受理状态不明，先核对原任务回执，不要重新提交。"
+        message = display('admin.unknownSubmission')
     elif code in {"401", "403"}:
-        message = "服务鉴权或权限异常，请检查对应模型服务。"
+        message = display('admin.checkPermissions')
     elif code == "429" or "rate limit" in raw:
-        message = "上游限流或额度不足，请检查渠道状态与限额。"
+        message = display('admin.upstreamTrafficLimitIsInsufficientPleaseCheckTheChannel')
     elif "timeout" in raw or "超时" in raw:
-        message = "连接或任务等待超时，请核对服务状态及已有回执。"
+        message = display('admin.connectionOrTaskTimeoutPleaseCheckTheServiceStatus')
     elif "index" in raw or "索引" in raw:
-        message = "索引处理异常，请检查索引服务配置和运行状态。"
+        message = display('admin.indexProcessingEncounteredAnExceptionPleaseCheckTheConfiguration')
     elif error:
-        message = "执行异常。请使用任务 ID 排查服务日志；此处不展示可能包含私人内容的原始错误。"
+        message = display('admin.executionExceptionOccurredPleaseUseTheTaskIdTo')
     elif status in ATTENTION:
-        message = "任务需要处理；请核对原任务状态。"
+        message = display('admin.needsAttention')
     else:
-        message = "暂未记录执行错误。"
+        message = display('admin.noErrorRecorded')
     return {"http_status": code, "message": message}
 
 
@@ -193,7 +194,7 @@ def detail(db, actor, kind, task_id):
     t = table(kind)
     meta = db.execute(select(t).where(t.c.id == task_id)).mappings().first()
     if not meta:
-        raise NotFound("任务不存在")
+        raise NotFound(msg('admin.taskNotFound'))
     row = db.get(MODELS[kind], task_id)
     result = describe(db, [dict(meta)])[0]
     result["diagnosis"] = diagnosis(getattr(row, "error", None), row.status)

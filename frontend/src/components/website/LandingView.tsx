@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -25,42 +27,43 @@ import type { FeatureKey, SiteContent } from "./types";
 import "./landing.css";
 
 const views = [
-  { key: "story", label: "故事与剧本", icon: FileText },
-  { key: "canvas", label: "自由画布", icon: Workflow },
-  { key: "library", label: "素材与角色", icon: Folder },
-  { key: "edit", label: "剪辑成片", icon: Film },
+  { key: "story", get label() { return uiText("website:storyAndScript"); }, icon: FileText },
+  { key: "canvas", get label() { return uiText("nav.canvas"); }, icon: Workflow },
+  { key: "library", get label() { return uiText("website:materialsAndCharacters"); }, icon: Folder },
+  { key: "edit", get label() { return uiText("cuts.title"); }, icon: Film },
 ] as const;
 const scenes = [
   {
-    name: "灯塔下的来信",
-    heading: "01. 外景 · 海边灯塔 · 黄昏",
-    text: "潮水退去，石阶上留下一道白色的盐痕。林舟停在旧灯塔前，手里是一封没有寄出的信。",
-    who: "林舟",
-    line: "如果灯还亮着，他就会找到回来的路。",
+    get name() { return uiText("website:lettersUnderTheLighthouse"); },
+    get heading() { return uiText("website:label01ExteriorSeasideLighthouseDusk"); },
+    get text() { return uiText("website:theTideHasRecededLeavingAWhiteSaltMark"); },
+    get who() { return uiText("website:linZhou"); },
+    get line() { return uiText("website:ifTheLightsAreStillOnHeWillFind"); },
   },
   {
-    name: "迟到的归人",
-    heading: "02. 内景 · 值班室 · 夜",
-    text: "门被风推开。桌上的航海日志翻过一页，一个人站在灯光之外。他没有说话，先把湿透的帽子放了下来。",
-    who: "守塔人",
-    line: "我以为，你已经忘记这个地方了。",
+    get name() { return uiText("website:theLateArrival"); },
+    get heading() { return uiText("website:label02InteriorDutyRoomNight"); },
+    get text() { return uiText("website:theDoorWasPushedOpenByTheWindA"); },
+    get who() { return uiText("website:guardian"); },
+    get line() { return uiText("website:iThoughtYouHadForgottenThisPlace"); },
   },
   {
-    name: "最后一次点灯",
-    heading: "03. 外景 · 塔顶 · 黎明",
-    text: "海雾散开之前，灯光最后一次扫过远方。林舟收起信，抬头看向正在变亮的天空。",
-    who: "林舟",
-    line: "有些路，不需要灯也能回去。",
+    get name() { return uiText("website:theLastLight"); },
+    get heading() { return uiText("website:label03ExteriorSceneTopOfTheTowerDawn"); },
+    get text() { return uiText("website:beforeTheSeaFogDissipatedTheLightSweptOver"); },
+    get who() { return uiText("website:linZhou"); },
+    get line() { return uiText("website:somePathsCanBeTracedBackWithoutTheNeed"); },
   },
 ];
 
 export function SceneArt({ variant = 0 }: { variant?: number }) {
+  const { t: uiText } = useI18n();
   return (
     <svg
       className={`site-scene-art art-${variant}`}
       viewBox="0 0 640 400"
       role="img"
-      aria-label="原创示意插画：海边灯塔"
+      aria-label={uiText("website:originalIllustrationOfASeasideLighthouse")}
     >
       <rect
         width="640"
@@ -94,43 +97,40 @@ export function SceneArt({ variant = 0 }: { variant?: number }) {
 }
 
 function MiniView({ kind }: { kind: FeatureKey }) {
+  const { t: uiText } = useI18n();
   return (
     <div className={`site-mini mini-${kind}`} aria-hidden="true">
       <div className="mini-top">
         <i />
         <i />
         <i />
-        <span>Inspiration / 最后一盏灯</span>
+        <span>{uiText("website:inspirationTheLastLight")}</span>
       </div>
       {kind === "story" ? (
         <div className="mini-paper">
-          <small>01 / STORY</small>
-          <h4>最后一盏灯</h4>
-          <p>外景 · 海边灯塔 · 黄昏</p>
+          <small>{uiText("website:storyKicker")}</small>
+          <h4>{uiText("website:theLastLightLandingview")}</h4>
+          <p>{uiText("website:exteriorSeasideLighthouseDusk")}</p>
           <b />
           <b />
           <b className="short" />
-          <em>「如果灯还亮着……」</em>
+          <em>{uiText("website:ifTheLightsAreStillOn")}</em>
           <b />
           <b className="short" />
         </div>
       ) : kind === "canvas" ? (
         <div className="mini-nodes">
-          <span>
-            故事灵感
-            <br />
-            <small>一封未寄出的信</small>
+          <span>{uiText("website:storyInspiration")}<br />
+            <small>{uiText("website:anUnsentLetter")}</small>
           </span>
           <i />
           <span>
             <SceneArt />
-            <small>镜头参考</small>
+            <small>{uiText("website:cameraReference")}</small>
           </span>
           <i />
-          <span>
-            画面创作
-            <br />
-            <small>连接下一份灵感</small>
+          <span>{uiText("website:visualCreation")}<br />
+            <small>{uiText("website:nextInspiration")}</small>
           </span>
         </div>
       ) : kind === "library" ? (
@@ -138,7 +138,7 @@ function MiniView({ kind }: { kind: FeatureKey }) {
           {[0, 1, 2].map((i) => (
             <div key={i}>
               <SceneArt variant={i % 2} />
-              <span>{["场景参考", "灯光与氛围", "镜头版本"][i]}</span>
+              <span>{[uiText("website:sceneReference"), uiText("website:lightingAndAmbientEffects"), uiText("website:shotVersion")][i]}</span>
             </div>
           ))}
         </div>
@@ -166,6 +166,7 @@ function ProductDemo({
   setView: (v: FeatureKey) => void;
   target: string;
 }) {
+  const { t: uiText } = useI18n();
   const [scene, setScene] = useState(0),
     [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -183,17 +184,14 @@ function ProductDemo({
           <i />
         </span>
         <span>
-          <Clapperboard size={14} /> 最后一盏灯 <ChevronRight size={12} />{" "}
-          创作项目
-        </span>
+          <Clapperboard size={14} />{uiText("website:theLastLightLandingview2")}<ChevronRight size={12} />{" "}{uiText("website:creationProject")}</span>
         <span className="demo-indicator">
-          <i /> 交互演示
-        </span>
+          <i />{uiText("website:interactiveDemonstration")}</span>
       </div>
       <div
         className="demo-views"
         role="tablist"
-        aria-label="创作流程演示"
+        aria-label={uiText("website:creationProcessDemonstration")}
         onKeyDown={(e) => {
           const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
           if (!keys.includes(e.key)) return;
@@ -231,10 +229,9 @@ function ProductDemo({
         aria-labelledby={`demo-tab-${view}`}
       >
         <aside className="demo-sidebar">
-          <strong>最后一盏灯</strong>
-          <small>一个关于等待与归来的故事</small>
-          <p>
-            项目内容 <Plus size={12} />
+          <strong>{uiText("website:theLastLightLandingview")}</strong>
+          <small>{uiText("website:aStoryOfWaitingAndReturning")}</small>
+          <p>{uiText("website:projectContent")}<Plus size={12} />
           </p>
           {scenes.map((s, i) => (
             <button
@@ -251,27 +248,25 @@ function ProductDemo({
           ))}
           <div className="demo-side-bottom">
             <Layers size={15} />
-            <span>所有素材，围绕故事生长。</span>
+            <span>{uiText("website:allMaterialsRevolveAroundTheGrowthOfTheStory")}</span>
           </div>
         </aside>
         <div className={`demo-main view-${view}`}>
           {view === "story" ? (
             <article className="demo-script">
-              <small>INSPIRATION ORIGINAL · 创作示例</small>
-              <h3>最后一盏灯</h3>
-              <p className="script-subtitle">THE LAST LIGHT</p>
+              <small>{uiText("website:inspirationOriginalCreativeExamples")}</small>
+              <h3>{uiText("website:theLastLightLandingview")}</h3>
+              <p className="script-subtitle">{uiText("website:lastLight")}</p>
               <hr />
               <h4>{s.heading}</h4>
               <p>{s.text}</p>
               <div className="script-dialogue">
                 <strong>{s.who}</strong>
-                <em>（望向远处）</em>
+                <em>{uiText("website:lookingIntoTheDistance")}</em>
                 <p>{s.line}</p>
               </div>
-              <p className="script-action">
-                远处传来一声汽笛。光线缓慢掠过海面。
-              </p>
-              <span className="script-cut">CUT TO:</span>
+              <p className="script-action">{uiText("website:inTheDistanceAWhistleCouldBeHeardLight")}</p>
+              <span className="script-cut">{uiText("website:cutTo")}</span>
               <span className="script-page">— {scene + 1} —</span>
             </article>
           ) : view === "canvas" ? (
@@ -286,24 +281,22 @@ function ProductDemo({
               </svg>
               <div className="demo-node node-text">
                 <small>
-                  <FileText size={12} /> 故事灵感
-                </small>
+                  <FileText size={12} />{uiText("website:storyInspirationLandingview")}</small>
                 <strong>{s.name}</strong>
                 <p>{s.line}</p>
                 <i />
               </div>
               <div className="demo-node node-reference">
-                <small>场景参考</small>
+                <small>{uiText("website:sceneReference")}</small>
                 <SceneArt variant={scene % 2} />
                 <i />
               </div>
               <div className="demo-node node-result">
                 <small>
-                  <Sparkles size={12} /> 镜头构想
-                </small>
+                  <Sparkles size={12} />{uiText("website:shotConcept")}</small>
                 <SceneArt variant={1} />
-                <p>晨雾里的灯塔 · 远景</p>
-                <span>参考已连接</span>
+                <p>{uiText("website:lighthouseInMorningMistLongShot")}</p>
+                <span>{uiText("website:referToConnected")}</span>
               </div>
               <div className="demo-canvas-tools">
                 ＋ <span>100%</span> －
@@ -312,16 +305,16 @@ function ProductDemo({
           ) : view === "library" ? (
             <div className="demo-library">
               <header>
-                <h3>故事的素材</h3>
-                <span>固定版本 · 清晰引用</span>
+                <h3>{uiText("website:theMaterialsForTheStory")}</h3>
+                <span>{uiText("website:fixedVersionClearQuotation")}</span>
               </header>
               <div>
-                {["海岸与灯塔", "清晨的海雾", "灯塔的光", "归途的颜色"].map(
+                {[uiText("website:coastAndLighthouse"), uiText("website:theMorningSeaMist"), uiText("website:theLightOfTheLighthouse"), uiText("website:theColorOfTheReturnJourney")].map(
                   (name, i) => (
                     <article key={name}>
                       <SceneArt variant={i % 2} />
                       <strong>{name}</strong>
-                      <span>场景参考 / v0{i + 1}</span>
+                      <span>{uiText("website:sceneReferenceV0Value", { value: i + 1 })}</span>
                     </article>
                   ),
                 )}
@@ -336,12 +329,12 @@ function ProductDemo({
               <div className="edit-playback">
                 <button
                   onClick={() => setPlaying(!playing)}
-                  aria-label={playing ? "暂停演示" : "播放演示"}
+                  aria-label={playing ? uiText("website:pauseTheDemonstration") : uiText("website:playDemonstration")}
                 >
                   {playing ? <Pause size={15} /> : <Play size={15} />}
                 </button>
                 <span>00:0{scene * 3} / 00:09</span>
-                <span>剪辑流程示意</span>
+                <span>{uiText("website:editingProcessDiagram")}</span>
               </div>
               <div className="edit-tracks">
                 <div className="edit-ruler">
@@ -361,7 +354,7 @@ function ProductDemo({
                     </button>
                   ))}
                 </div>
-                <div className="edit-audio">环境声 · 海浪与风</div>
+                <div className="edit-audio">{uiText("website:environmentalSoundWavesAndWind")}</div>
                 <div
                   className="edit-playhead"
                   style={{ left: `${scene * 30 + 5}%` }}
@@ -373,39 +366,33 @@ function ProductDemo({
         <aside className="demo-assistant">
           <div>
             <Sparkles size={16} />
-            <strong>创作助理</strong>
+            <strong>{uiText("website:creativeAssistant")}</strong>
           </div>
-          <p>让下一步，更清楚一点。</p>
+          <p>{uiText("website:findYourNextStep")}</p>
           <div className="demo-message">
             {view === "story"
-              ? "帮我梳理这一场的情绪变化。"
+              ? uiText("website:helpMeTraceTheEmotionalChangesInThisScene")
               : view === "canvas"
-                ? "把灯塔参考接到下一个镜头。"
+                ? uiText("website:bringTheLighthouseReferenceToTheNextShot")
                 : view === "library"
-                  ? "为这个故事整理参考素材。"
-                  : "让这三组镜头的节奏更连贯。"}
+                  ? uiText("website:organizeReferenceMaterialForThisStory")
+                  : uiText("website:makeTheRhythmOfTheseThreeGroupsOfFootage")}
           </div>
           <div className="demo-answer">
             <span>
-              <Check size={12} /> 示例建议
-            </span>
-            <p>
-              从「等待」到「确认」，可以用一个缓慢推进的远景，保留人物与灯塔的距离。
-            </p>
+              <Check size={12} />{uiText("website:exampleSuggestions")}</span>
+            <p>{uiText("website:fromWaitingToConfirmationASlowProgressionInTheDistance")}</p>
             <div>
-              <FileText size={13} /> 关联场景：{s.name}
-            </div>
+              <FileText size={13} />{uiText("website:relatedScenesName", { name: s.name })}</div>
           </div>
-          <small>此处为流程示意，不会调用模型或修改项目。</small>
-          <Link to={target}>
-            在自己的项目里试试 <ArrowRight size={14} />
+          <small>{uiText("website:thisIsAFlowchartAndDoesNotInvolveCalling")}</small>
+          <Link to={target}>{uiText("website:tryItInYourOwnProject")}<ArrowRight size={14} />
           </Link>
         </aside>
       </div>
       <div className="demo-caption">
-        <span>同一个故事，四种创作视角。</span>
-        <span>
-          点击标签，探索工作流程 <ArrowRight size={13} />
+        <span>{uiText("website:theSameStoryFourCreativePerspectives")}</span>
+        <span>{uiText("website:clickTheTagToExploreTheWorkflow")}<ArrowRight size={13} />
         </span>
       </div>
     </div>
@@ -423,6 +410,7 @@ export function LandingView({
   preview?: boolean;
   authenticated?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const [view, setView] = useState<FeatureKey>("story"),
     [mobile, setMobile] = useState(false);
   const [activeSection, setActiveSection] = useState("");
@@ -517,9 +505,7 @@ export function LandingView({
         }
       }}
     >
-      <a href="#site-main" className="site-skip">
-        跳至正文
-      </a>
+      <a href="#site-main" className="site-skip">{uiText("website:jumpToMainContentLandingview")}</a>
       <header className="site-nav">
         <div className="site-nav-inner">
           <Link to="/" className="site-brand">
@@ -529,9 +515,9 @@ export function LandingView({
               <i />
             </span>
             {c.brand}
-            <small>创作工作台</small>
+            <small>{uiText("website:creativeStudio")}</small>
           </Link>
-          <nav aria-label="官网导航" className={mobile ? "open" : ""}>
+          <nav aria-label={uiText("website:officialWebsiteNavigation")} className={mobile ? "open" : ""}>
             {available.includes("features") && (
               <a
                 href="#features"
@@ -539,9 +525,7 @@ export function LandingView({
                   activeSection === "features" ? "location" : undefined
                 }
                 onClick={() => setMobile(false)}
-              >
-                产品能力
-              </a>
+              >{uiText("website:productCapabilities")}</a>
             )}
             {available.includes("workflow") && (
               <a
@@ -550,42 +534,36 @@ export function LandingView({
                   activeSection === "workflow" ? "location" : undefined
                 }
                 onClick={() => setMobile(false)}
-              >
-                创作流程
-              </a>
+              >{uiText("website:creationProcess")}</a>
             )}
             {available.includes("case") && (
               <a
                 href="#case"
                 aria-current={activeSection === "case" ? "location" : undefined}
                 onClick={() => setMobile(false)}
-              >
-                创作示例
-              </a>
+              >{uiText("website:creativeExamples")}</a>
             )}
             {available.includes("faq") && (
               <a
                 href="#faq"
                 aria-current={activeSection === "faq" ? "location" : undefined}
                 onClick={() => setMobile(false)}
-              >
-                常见问题
-              </a>
+              >{uiText("website:commonQuestions")}</a>
             )}
-            <Link to="/blog">博客</Link>
+            <Link to="/blog">{uiText("website:blog")}</Link>
             <GitHubLink onClick={() => setMobile(false)} />
           </nav>
           <div className="site-nav-actions">
             <Link to={authenticated ? "/projects" : "/login"}>
-              {authenticated ? "工作台" : "登录"}
+              {authenticated ? uiText("wb.title") : uiText("login.submit")}
             </Link>
             <Link to={target} className="site-button small">
-              {authenticated ? "继续创作" : "开始创作"}
+              {authenticated ? uiText("website:continueCreating") : uiText("website:startCreating")}
               <ArrowRight size={14} />
             </Link>
             <button
               className="site-menu-toggle"
-              aria-label={mobile ? "收起菜单" : "展开菜单"}
+              aria-label={mobile ? uiText("website:hideMenu") : uiText("website:expandMenu")}
               aria-expanded={mobile}
               onClick={() => setMobile(!mobile)}
             >
@@ -596,17 +574,15 @@ export function LandingView({
       </header>
       {c.announcement && (
         <a className="site-announcement" href="#demo">
-          <span>INSPIRATION / NOTES</span>
+          <span>{uiText("website:notes")}</span>
           {c.announcement}
           <ArrowRight size={14} />
         </a>
       )}
       <main id="site-main">
         <section className="site-hero site-contained">
-          <span className="site-coordinate">[ 01 — THE BEGINNING ]</span>
-          <span className="site-edition" aria-hidden="true">
-            IDEAS INTO FRAMES / 创作进行时
-          </span>
+          <span className="site-coordinate">{uiText("website:beginning")}</span>
+          <span className="site-edition" aria-hidden="true">{uiText("website:ideasIntoFramesWorkInProgress")}</span>
           <div className="site-hero-glow" />
           <p className="site-eyebrow">{c.eyebrow}</p>
           <h1>{c.title}</h1>
@@ -619,30 +595,26 @@ export function LandingView({
             <a href="#demo" className="site-watch">
               <span>
                 <Play size={12} fill="currentColor" />
-              </span>
-              探索工作台
-            </a>
+              </span>{uiText("website:explorationWorkbench")}</a>
           </div>
           <div className="site-hero-foot">
             <span>
-              <i /> 留住灵感，保持创作的主动权
-            </span>
-            <a href="#demo">
-              向下探索 <ArrowDown size={14} />
+              <i />{uiText("website:keepTheInspirationAliveMaintainTheInitiativeInCreation")}</span>
+            <a href="#demo">{uiText("website:exploreFurtherBelow")}<ArrowDown size={14} />
             </a>
           </div>
         </section>
         <section className="site-showcase site-contained" id="demo">
           <div className="site-showcase-heading">
             <span>
-              <i /> THE CREATIVE WORKSPACE
+              <i /> {uiText("website:workspace")}
             </span>
-            <p>从一个想法，看见作品的轮廓。</p>
-            <span>文字 · 画面 · 镜头</span>
+            <p>{uiText("website:fromAnIdeaToTheOutlineOfAWork")}</p>
+            <span>{uiText("website:textImageCamera")}</span>
           </div>
           {c.hero_media_id ? (
             <div className="site-hero-media">
-              {media(c.hero_media_id, "工作台产品演示")}
+              {media(c.hero_media_id, uiText("website:workbenchProductDemonstration"))}
             </div>
           ) : null}
           {c.hero_media_id && (
@@ -652,7 +624,7 @@ export function LandingView({
               aria-controls="product-demo"
               onClick={() => setShowDemo(!showDemo)}
             >
-              {showDemo ? "收起交互工作台" : "继续探索交互工作台"}
+              {showDemo ? uiText("website:closeTheInteractiveWorkspace") : uiText("website:continueExploringTheInteractiveWorkspace")}
               <ArrowDown size={14} />
             </button>
           )}
@@ -661,16 +633,16 @@ export function LandingView({
           )}
           <div className="site-value-strip">
             <p>
-              <strong>故事与画面相连</strong>
-              <span>从文字到镜头，沿着同一个想法前进。</span>
+              <strong>{uiText("website:connectStoryAndVisuals")}</strong>
+              <span>{uiText("website:developTheSameIdeaFromWordsToShots")}</span>
             </p>
             <p>
-              <strong>素材与创作相连</strong>
-              <span>参考、版本与引用，都有清楚的来处。</span>
+              <strong>{uiText("website:materialsAreConnectedToCreation")}</strong>
+              <span>{uiText("website:referenceVersionAndCitationAllHaveClearOrigins")}</span>
             </p>
             <p>
-              <strong>工具与人相连</strong>
-              <span>让 AI 协助执行，把决定留给创作者。</span>
+              <strong>{uiText("website:theToolConnectsWithPeople")}</strong>
+              <span>{uiText("website:letAiAssistWithTheExecutionLeavingTheDecision")}</span>
             </p>
           </div>
         </section>
@@ -685,7 +657,7 @@ export function LandingView({
               >
                 <div className="site-section-heading">
                   <div>
-                    <p className="site-eyebrow">01 / THE CREATIVE FLOW</p>
+                    <p className="site-eyebrow">{uiText("website:flow")}</p>
                     <h2>{c.workflow_title}</h2>
                   </div>
                   <p>{c.workflow_description}</p>
@@ -703,15 +675,14 @@ export function LandingView({
                       <p>
                         {
                           [
-                            "先写下，一个值得讲述的故事。",
-                            "让想法与参考，在画布上相遇。",
-                            "为每个画面，找到合适的素材。",
-                            "把独立的镜头，变成一段表达。",
+                            uiText("website:letSStartByWritingDownAStoryWorth"),
+                            uiText("website:letIdeasMeetReferencesOnTheCanvas"),
+                            uiText("website:forEachSceneFindTheAppropriateFootage"),
+                            uiText("website:convertIndividualShotsIntoASingleExpression"),
                           ][i]
                         }
                       </p>
-                      <span>
-                        探索这一环 <ArrowRight size={14} />
+                      <span>{uiText("website:exploreThisStep")}<ArrowRight size={14} />
                       </span>
                     </button>
                   ))}
@@ -725,11 +696,10 @@ export function LandingView({
               >
                 <div className="site-section-heading">
                   <div>
-                    <p className="site-eyebrow">02 / BUILT FOR THE DETAILS</p>
+                    <p className="site-eyebrow">{uiText("website:details")}</p>
                     <h2>{c.features_title}</h2>
                   </div>
-                  <a href="#demo" className="site-text-link">
-                    看看它们如何配合 <ArrowRight size={16} />
+                  <a href="#demo" className="site-text-link">{uiText("website:letSSeeHowTheyWorkTogether")}<ArrowRight size={16} />
                   </a>
                 </div>
                 <div className="site-features">
@@ -750,8 +720,7 @@ export function LandingView({
                       <button
                         className="site-text-link"
                         onClick={() => jump(f.key)}
-                      >
-                        打开流程演示 <ArrowRight size={15} />
+                      >{uiText("website:openTheProcessDemonstration")}<ArrowRight size={15} />
                       </button>
                     </article>
                   ))}
@@ -770,33 +739,32 @@ export function LandingView({
                     <>
                       <SceneArt />
                       <div className="case-film-caption">
-                        <span>INSPIRATION ORIGINAL</span>
-                        <strong>最后一盏灯</strong>
-                        <small>THE LAST LIGHT / 创作示例</small>
+                        <span>{uiText("website:original")}</span>
+                        <strong>{uiText("website:theLastLightLandingview")}</strong>
+                        <small>{uiText("website:theLastLightCreationExample")}</small>
                       </div>
                     </>
                   )}
                 </div>
                 <div className="site-case-copy">
                   <p className="site-eyebrow">
-                    03 / ONE STORY. MANY POSSIBILITIES.
+                    {uiText("website:oneStory")}
                   </p>
                   <h2>{c.case_title}</h2>
                   <p>{c.case_description}</p>
                   <div className="case-tags">
-                    <span>故事</span>
+                    <span>{uiText("nar.title")}</span>
                     <i>↗</i>
-                    <span>参考</span>
+                    <span>{uiText("website:reference")}</span>
                     <i>↗</i>
-                    <span>镜头</span>
+                    <span>{uiText("website:shot")}</span>
                     <i>↗</i>
-                    <span>作品</span>
+                    <span>{uiText("nav.works")}</span>
                   </div>
                   <button
                     className="site-text-link"
                     onClick={() => jump("story")}
-                  >
-                    回到故事的第一幕 <ArrowRight size={16} />
+                  >{uiText("website:backToTheFirstActOfTheStory")}<ArrowRight size={16} />
                   </button>
                 </div>
               </section>
@@ -807,17 +775,9 @@ export function LandingView({
                 className="site-faq site-contained site-reveal"
               >
                 <div>
-                  <p className="site-eyebrow">04 / A FEW THINGS TO KNOW</p>
-                  <h2>
-                    开始之前，
-                    <br />
-                    你可能想知道。
-                  </h2>
-                  <p>
-                    把工具了解清楚，
-                    <br />
-                    再把注意力留给创作。
-                  </p>
+                  <p className="site-eyebrow">{uiText("website:questions")}</p>
+                  <h2>{uiText("website:beforeWeBegin")}<br />{uiText("website:youMightBeCurious")}</h2>
+                  <p>{uiText("website:understandTheToolsClearly")}<br />{uiText("website:letSFocusOnTheCreationAgain")}</p>
                 </div>
                 <div>
                   {c.faq.map((f, i) => (
@@ -838,13 +798,13 @@ export function LandingView({
           )}
         <JournalTeaser />
         <section className="site-closing site-contained site-reveal">
-          <span className="site-eyebrow">YOUR STORY STARTS HERE</span>
+          <span className="site-eyebrow">{uiText("website:storyStartsHere")}</span>
           <h2>{c.closing_title}</h2>
           <Link className="site-button" to={target}>
             {c.cta}
             <ArrowRight size={17} />
           </Link>
-          <span className="site-closing-note">一个想法，也值得认真开始。</span>
+          <span className="site-closing-note">{uiText("website:anIdeaWorthSeriouslyTakingActionOn")}</span>
         </section>
       </main>
       <footer className="site-footer">
@@ -860,19 +820,19 @@ export function LandingView({
             </Link>
             <p>{c.footer}</p>
           </div>
-          <nav aria-label="页脚导航">
-            <a href="#demo">探索工作台</a>
-            <Link to="/blog">博客与创作手记</Link>
+          <nav aria-label={uiText("website:footerNavigation")}>
+            <a href="#demo">{uiText("website:explorationWorkbench")}</a>
+            <Link to="/blog">{uiText("website:blogAndCreativeNotes")}</Link>
             <GitHubLink />
-            <Link to="/login">账户登录</Link>
-            <Link to="/register">创建账户</Link>
+            <Link to="/login">{uiText("website:accountLogin")}</Link>
+            <Link to="/register">{uiText("website:createAccount")}</Link>
           </nav>
           <div className="site-footer-bottom">
             <span>
               © {new Date().getFullYear()} {c.brand}
             </span>
-            <span>MADE FOR THE STORIES ONLY YOU CAN TELL.</span>
-            <a href="#site-main">回到顶部 ↑</a>
+            <span>{uiText("website:madeForStories")}</span>
+            <a href="#site-main">{uiText("website:backToTop")}</a>
           </div>
         </div>
       </footer>

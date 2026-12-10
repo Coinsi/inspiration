@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { setPageTitle, message as uiText } from "@/lib/localization";
 import { SearchField } from "@/components/ui/search-field";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -7,11 +9,12 @@ import { api } from "@/lib/api";
 import {
   BlogCard,
   BlogFrame,
-  categories,
+  categories, categoryLabel,
   type BlogList,
 } from "@/components/website/BlogShared";
 
 export default function Blog() {
+  const { lang } = useI18n();
   const [params, setParams] = useSearchParams();
   const q = (params.get("q") || "").slice(0, 150);
   const category =
@@ -22,14 +25,10 @@ export default function Blog() {
   const toolbar = useRef<HTMLDivElement>(null);
   useEffect(() => setSearch(q), [q]);
   useEffect(() => {
-    const old = document.title;
-    document.title = "创作手记 · Inspiration";
-    return () => {
-      document.title = old;
-    };
-  }, []);
+    return setPageTitle(uiText("website:creationNotesInspiration"));
+  }, [lang]);
   const query = useQuery({
-    queryKey: ["blog", q, category, offset],
+    queryKey: ["blog", lang, q, category, offset],
     queryFn: () =>
       api.get<BlogList>(
         `/blog?${new URLSearchParams({ q, offset: String(offset), ...(category ? { category } : {}) })}`,
@@ -47,18 +46,18 @@ export default function Blog() {
     <BlogFrame>
       <main id="journal-main" tabIndex={-1} className="site-contained journal-main">
         <header className="journal-heading">
-          <h1>创作手记</h1>
-          <p>工作台的新进展，以及从灵感走向作品的方法。</p>
+          <h1>{uiText("website:noteToTheCreator")}</h1>
+          <p>{uiText("website:progressOnTheWorkbenchAndHowToTurnInspiration")}</p>
         </header>
-        <div className="journal-toolbar" ref={toolbar} tabIndex={-1} aria-label="文章筛选" role="region">
-          <nav aria-label="文章分类">
-            {["全部", ...categories].map((c) => (
+        <div className="journal-toolbar" ref={toolbar} tabIndex={-1} aria-label={uiText("website:articleFiltering")} role="region">
+          <nav aria-label={uiText("website:articleCategory")}>
+            {["", ...categories].map((c) => (
               <button
                 key={c}
-                aria-pressed={(category || "全部") === c}
-                onClick={() => filter({ category: c === "全部" ? "" : c })}
+                aria-pressed={category === c}
+                onClick={() => filter({ category: c })}
               >
-                {c}
+                {categoryLabel(c) || uiText("bible.all")}
               </button>
             ))}
           </nav>
@@ -71,30 +70,28 @@ export default function Blog() {
             <SearchField
               className="min-w-0 flex-1"
               id="blog-search"
-              label="搜索文章"
+              label={uiText("website:searchArticles")}
               onClear={() => filter({ q: "" })}
               value={search}
               onValueChange={(value) => setSearch(value)}
-              placeholder="搜索文章标题或内容"
+              placeholder={uiText("website:searchArticleTitleOrContent")}
               maxLength={150}
             />
-            <button aria-label="搜索文章">搜索</button>
+            <button aria-label={uiText("website:searchArticles")}>{uiText("common:search")}</button>
           </form>
         </div>
         {query.isLoading ? (
-          <div className="journal-loading" role="status">
-            正在翻开创作手记…
-          </div>
+          <div className="journal-loading" role="status">{uiText("website:openingTheCreativeNotes")}</div>
         ) : query.error ? (
           <div className="journal-loading" role="alert">
-            <p>文章暂时无法加载。</p>
-            <button onClick={() => void query.refetch()}>重新加载</button>
+            <p>{uiText("website:theArticleCouldNotBeLoaded")}</p>
+            <button onClick={() => void query.refetch()}>{uiText("common:retryClipdetails")}</button>
           </div>
         ) : query.data?.items.length ? (
           <>
             <div className="journal-results">
-              <span>{q ? `“${q}” 的搜索结果` : category || "所有文章"}</span>
-              <span>{query.data.total} 篇记录</span>
+              <span>{q ? uiText("website:searchResultsForQ", { q }) : categoryLabel(category) || uiText("website:allArticles")}</span>
+              <span>{uiText("website:totalEntriesRecorded", { total: query.data.total })}</span>
             </div>
             <div className="journal-grid">
               {query.data.items.map((a, i) => (
@@ -105,14 +102,12 @@ export default function Blog() {
                 />
               ))}
             </div>
-            <nav className="journal-pagination" aria-label="文章分页">
+            <nav className="journal-pagination" aria-label={uiText("website:articlePagination")}>
               <button
                 disabled={!offset}
                 onClick={() => changePage(Math.max(0, offset - 9))}
               >
-                <ArrowLeft size={14} />
-                上一页
-              </button>
+                <ArrowLeft size={14} />{uiText("common:previous")}</button>
               <span>
                 {Math.floor(offset / 9) + 1} /{" "}
                 {Math.max(1, Math.ceil(query.data.total / 9))}
@@ -120,9 +115,7 @@ export default function Blog() {
               <button
                 disabled={offset + 9 >= query.data.total}
                 onClick={() => changePage(offset + 9)}
-              >
-                下一页
-                <ArrowRight size={14} />
+              >{uiText("common:next")}<ArrowRight size={14} />
               </button>
             </nav>
           </>
@@ -130,18 +123,18 @@ export default function Blog() {
           <div className="journal-loading">
             <h2>
               {q || category
-                ? "暂时没有找到相关文章"
-                : "第一篇创作手记，正在准备中。"}
+                ? uiText("website:unfortunatelyNoRelevantArticlesHaveBeenFound")
+                : uiText("website:firstCreativeNotesCurrentlyInPreparation")}
             </h2>
             <p>
               {q || category
-                ? "试试其他关键词，或看看所有文章。"
-                : "关于创作与产品的思考，会陆续在这里与你见面。"}
+                ? uiText("website:tryOtherKeywordsOrBrowseAllArticles")
+                : uiText("website:thoughtsOnCreationAndProductsWillBeSharedWithYou")}
             </p>
             {q || category ? (
-              <button onClick={() => setParams({})}>查看全部文章</button>
+              <button onClick={() => setParams({})}>{uiText("website:viewAllArticles")}</button>
             ) : (
-              <Link to="/projects">先去探索工作台 →</Link>
+              <Link to="/projects">{uiText("website:firstExploreTheWorkbench")}</Link>
             )}
           </div>
         )}

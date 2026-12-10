@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.identity import User, UserIdentity
 from app.modules.identity import schemas
@@ -57,7 +58,7 @@ def update_profile(data: schemas.ProfileIn, user: User = USER, db: Session = DB)
     changing_username = data.username is not None and data.username != user.username
     if changing_username:
         if db.scalar(select(User.id).where(User.username == data.username, User.id != user.id)):
-            raise Conflict("用户名已被使用，请换一个")
+            raise Conflict(msg('identity.usernameIsAlreadyInUsePleaseChooseADifferent'))
         user.username = data.username
     user.display_name, user.bio = data.display_name, data.bio
     try:
@@ -67,7 +68,7 @@ def update_profile(data: schemas.ProfileIn, user: User = USER, db: Session = DB)
         # specific unique constraint is a name conflict; other failures remain
         # visible and the request's DB dependency rolls the whole update back.
         if changing_username and _username_conflict(exc):
-            raise Conflict("用户名已被使用，请换一个") from exc
+            raise Conflict(msg('identity.usernameIsAlreadyInUsePleaseChooseADifferent')) from exc
         raise
     return user
 
@@ -89,7 +90,7 @@ def _username_conflict(error: IntegrityError) -> bool:
 def upload_avatar(file: UploadFile = File(...), user: User = USER, db: Session = DB):
     raw = file.file.read(5 * 1024 * 1024 + 1)
     if not raw or len(raw) > 5 * 1024 * 1024:
-        raise CapabilityUnsupported("头像大小不能超过5 MB")
+        raise CapabilityUnsupported(msg('identity.maximumAvatarSizeIs5Mb'))
     try:
         with Image.open(io.BytesIO(raw)) as source:
             if (
@@ -102,7 +103,7 @@ def upload_avatar(file: UploadFile = File(...), user: User = USER, db: Session =
             output = io.BytesIO()
             image.save(output, "WEBP", quality=88)
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise CapabilityUnsupported("请选择有效的静态 JPG、PNG 或 WebP 图片") from exc
+        raise CapabilityUnsupported(msg('identity.selectAValidStaticJpgPngOrWebpImage')) from exc
     user = locked_user(db, user)
     user.avatar_data = "data:image/webp;base64," + base64.b64encode(output.getvalue()).decode(
         "ascii"
@@ -139,9 +140,9 @@ def change_password(
     user = locked_user(db, user)
     if not user.password_hash or not verify_password(data.current_password, user.password_hash):
         # A wrong current password must not erase the valid browser login.
-        raise CapabilityUnsupported("当前密码不正确")
+        raise CapabilityUnsupported(msg('identity.currentPasswordIsIncorrect'))
     if verify_password(data.new_password, user.password_hash):
-        raise CapabilityUnsupported("新密码不能与当前密码相同")
+        raise CapabilityUnsupported(msg('identity.theNewPasswordCannotBeTheSameAsTheCurrent'))
     user.password_hash = hash_password(data.new_password)
     user.auth_version += 1
     db.flush()

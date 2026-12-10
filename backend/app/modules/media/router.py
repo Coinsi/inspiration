@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 
 from app.core.database import get_db
 from app.core.errors import Forbidden, NotFound, Unauthorized
+from app.core.localization import msg
 from app.core.security import decode_access_token
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.attachment import Attachment
@@ -36,16 +37,16 @@ def _media_user_id(token: str | None, authorization: str | None, db: Session) ->
     if raw is None and authorization and authorization.lower().startswith("bearer "):
         raw = authorization[7:]
     if not raw:
-        raise Unauthorized("缺少令牌")
+        raise Unauthorized(msg('media.missingToken'))
     try:
         payload = decode_access_token(raw)
         user_id = uuid.UUID(payload["sub"])
     except Exception as exc:  # noqa: BLE001
-        raise Unauthorized("令牌无效") from exc
+        raise Unauthorized(msg('media.tokenIsInvalid')) from exc
     from app.core.auth_controls import is_revoked, validate_user_session
 
     if is_revoked(db, raw):
-        raise Unauthorized("登录已退出，请重新登录")
+        raise Unauthorized(msg('media.loginFailedPleaseTryAgain'))
     validate_user_session(db.get(User, user_id), payload)
     return user_id
 
@@ -77,7 +78,7 @@ def get_blob(
         )
     )
     if is_member is None:
-        raise Forbidden("非项目成员")
+        raise Forbidden(msg('media.notAProjectMember'))
     owned = db.scalar(
         select(
             or_(
@@ -157,10 +158,10 @@ def get_blob(
         )
     )
     if not owned:
-        raise NotFound("资源不存在")
+        raise NotFound(msg('media.theResourceDoesNotExist'))
     blob = db.get(Blob, blob_hash)
     if blob is None:
-        raise NotFound("资源不存在")
+        raise NotFound(msg('media.theResourceDoesNotExist'))
     if view and not download:
         from app.core.config import settings
         from app.models.storage import MediaRendition
@@ -172,7 +173,7 @@ def get_blob(
             "playback": ("video/",),
         }
         if not blob.mime.startswith(supported[view]):
-            raise NotFound("该素材没有此类预览")
+            raise NotFound(msg('media.thisMaterialDoesNotHaveAnyPreviewsAvailable'))
         # Uploads already own a normalized playback file. Reuse it when a historical
         # attachment or reference only knows the original hash.
         upload_proxy = None
@@ -260,7 +261,7 @@ def get_blob(
     try:
         stream = manager.__enter__()
     except Exception as exc:
-        raise NotFound("资源数据不可读(可能存储后端已切换或对象缺失)") from exc
+        raise NotFound(msg('media.theResourceDataIsUnreadablePossiblyDueToAChange')) from exc
     closed = False
 
     def close():

@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useEffect, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { AudioLines, Check } from "lucide-react";
@@ -26,7 +27,7 @@ export function TimelineSourcePicker({
   onSelect: (source: TimelineSource) => void;
   disabled: boolean;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -41,21 +42,21 @@ export function TimelineSourcePicker({
   const items = catalog.data?.pages.flatMap((page) => page.items) ?? [];
   const typing = query !== input.trim();
   const labels = {
-    media_version: zh ? "上传与复用" : "Upload",
-    generation: zh ? "项目产物" : "Project output",
-    attachment: zh ? "对话附件" : "Chat attachment",
+    media_version: uiText("editing:upload"),
+    generation: uiText("editing:projectOutput"),
+    attachment: uiText("editing:chatAttachment"),
   };
   return (
     <div
       className="min-w-0 space-y-2"
       role="group"
-      aria-label={zh ? "素材库选择器" : "Media picker"}
+      aria-label={uiText("editing:mediaPicker")}
     >
       <SearchField
         className="w-full"
-        label={zh ? "搜索剪辑素材" : "Search editing media"}
+        label={uiText("editing:searchEditingMedia")}
         placeholder={
-          zh ? "搜索名称、文件名或提示词" : "Search names, filenames or prompts"
+          uiText("editing:searchNamesFilenamesOrPrompts")
         }
         maxLength={255}
         disabled={disabled}
@@ -104,7 +105,7 @@ export function TimelineSourcePicker({
               </span>
               <span className="cut-library-title">{source.title}</span>
               <small>
-                {mediaTypeName(source.kind, zh)} · {labels[source.source_type]}
+                {mediaTypeName(source.kind, locale)} · {labels[source.source_type]}
                 {version}
                 {source.duration_ms
                   ? " · " + mediaTime(source.duration_ms)
@@ -117,21 +118,15 @@ export function TimelineSourcePicker({
       {!items.length && !catalog.isError && (
         <p role="status" className="text-sm text-muted-foreground">
           {catalog.isPending || typing
-            ? zh
-              ? "正在查找素材…"
-              : "Finding media…"
+            ? uiText("editing:findingMedia")
             : query
-              ? zh
-                ? "没有匹配的素材"
-                : "No matching media"
-              : zh
-                ? "当前项目中暂时没有这类可剪辑素材"
-                : "No editable media of this type in this project"}
+              ? uiText("editing:noMatchingMedia")
+              : uiText("editing:noEditableMediaOfThisTypeInThisProject")}
         </p>
       )}
       {catalog.isError ? (
         <div role="alert" className="flex items-center gap-2 text-sm">
-          {zh ? "素材列表读取失败" : "Could not load media"}
+          {uiText("editing:couldNotLoadMedia")}
           <Button
             size="sm"
             variant="ghost"
@@ -141,7 +136,7 @@ export function TimelineSourcePicker({
                 : catalog.refetch())
             }
           >
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </div>
       ) : (
@@ -153,12 +148,8 @@ export function TimelineSourcePicker({
             onClick={() => void catalog.fetchNextPage()}
           >
             {catalog.isFetchingNextPage
-              ? zh
-                ? "正在读取…"
-                : "Loading…"
-              : zh
-                ? "加载更多素材"
-                : "Load more media"}
+              ? uiText("editing:loading")
+              : uiText("editing:loadMoreMedia")}
           </Button>
         )
       )}

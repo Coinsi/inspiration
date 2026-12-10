@@ -1,3 +1,4 @@
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { generationModels } from "@/lib/model-selection";
 import { SelectField } from "@/components/ui/select-field";
@@ -60,8 +61,8 @@ import {
 } from "@/lib/api";
 
 const PROVIDER_LABEL: Record<string, string> = {
-  mock: "Mock · 离线测试",
-  jimeng: "即梦兼容网关",
+  get mock() { return uiText("models:mockOfflineTesting"); },
+  get jimeng() { return uiText("models:imdMokCompatibleGateway"); },
   gpt_image: "GPT Image",
 };
 
@@ -117,12 +118,12 @@ function GenerationPanelContent({
   const canProduce = !shot || canEditShot;
   const toast = useToast();
   const { t: tr, lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const [type, setType] = useState<string>(initialMediaType);
   const sheetLabel = type === "image" && targetType === "asset" ? ({
-    character: zh ? "白底五视图角色设定图" : "Five-view character sheet",
-    prop: zh ? "白底道具设定图" : "Isolated prop sheet",
-    location: zh ? "无人场景设定图" : "Unpopulated environment study",
+    character: uiText("models:fiveViewCharacterSheet"),
+    prop: uiText("models:isolatedPropSheet"),
+    location: uiText("models:unpopulatedEnvironmentStudy"),
   } as Record<string, string>)[asset?.type ?? ""] : undefined;
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const countGroup = useId();
@@ -135,6 +136,7 @@ function GenerationPanelContent({
   const [useRefs, setUseRefs] = useState(defaults?.use_references ?? true);
   const [est, setEst] = useState<number | null>(null);
   const [estimateNote, setEstimateNote] = useState("");
+  const [unpriced, setUnpriced] = useState(false);
   const { data: providerConfigs, error: providersError } = useQuery({
     queryKey: ["providers", projectId],
     queryFn: () => api.get<ProviderConfig[]>(`${base}/providers`),
@@ -147,8 +149,8 @@ function GenerationPanelContent({
     return providerNames.get(key) || PROVIDER_LABEL[key] || key;
   }
   function resultProviderName(key: string) {
-    if (key === "mock") return zh ? "测试素材" : "Test media";
-    if (key === "library") return zh ? "来自素材库" : "From library";
+    if (key === "mock") return uiText("models:testMedia");
+    if (key === "library") return uiText("models:fromLibrary");
     return providerName(key);
   }
   const [providerOverride, setProviderOverride] = useState(initialProvider);
@@ -170,7 +172,7 @@ function GenerationPanelContent({
   const provider = providerOverride || defaultProvider;
   const modelAvailable = models.some(model => model.provider_name === provider);
   const { data: caps, error: capsError } = useQuery({
-    queryKey: ["capabilities", projectId, provider],
+    queryKey: ["capabilities", projectId, provider, currentLanguage()],
     enabled: !!provider && modelAvailable,
     queryFn: () =>
       api.get<MediaCapabilities>(`${base}/providers/${provider}/capabilities`),
@@ -315,9 +317,10 @@ function GenerationPanelContent({
     onSuccess: (d, request) => {
       if (JSON.stringify(request) === payloadSignature.current) {
         setEst(d.points);
+        setUnpriced(["unknown", "unconfigured"].includes(d.detail?.pricing ?? ""));
         setEstimateNote(
           d.detail?.pricing === "unconfigured"
-            ? "部分线路积分未配置，实际费用以上游为准"
+            ? uiText("models:someRoutesDoNotHaveConfiguredPointsTheActual")
             : d.detail?.message || "",
         );
       }
@@ -357,7 +360,7 @@ function GenerationPanelContent({
     },
     onSuccess: () => {
       refresh();
-      toast.push(zh ? "素材已上传" : "Media uploaded", "success");
+      toast.push(uiText("models:mediaUploaded"), "success");
     },
     onError: (e) => toast.push((e as Error).message, "error"),
   });
@@ -368,10 +371,8 @@ function GenerationPanelContent({
         previous &&
         previous.id !== id &&
         !(await confirm({
-          title: zh ? "更换当前采用版本？" : "Replace selected version?",
-          message: zh
-            ? "旧版本仍会保留，已有剪辑继续使用原画面。"
-            : "The previous version and existing timeline footage will be preserved.",
+          title: uiText("models:replaceSelectedVersion"),
+          message: uiText("models:thePreviousVersionAndExistingTimelineFootageWillBePreserved"),
         }))
       )
         return;
@@ -402,13 +403,13 @@ function GenerationPanelContent({
   );
   const showHistory = !shot || historyOpen;
   const reference = gens?.find((g) => g.id === sourceId);
-  const labels = useMemo(() => generationLabels(gens || [], zh), [gens, zh]);
-  const sourceLabel = (id: string) => labels.get(id) || (zh ? "其他素材" : "Other source");
+  const labels = useMemo(() => generationLabels(gens || [], locale), [gens, locale]);
+  const sourceLabel = (id: string) => labels.get(id) || (uiText("models:otherSource"));
   const referenceOptions = useMemo(() => [
-    { value: "", label: zh ? "不指定" : "None" },
+    { value: "", label: uiText("models:none") },
     ...(gens ?? []).filter(g => g.output_type === "image" && g.output_blob_hash)
       .map(g => ({ value: g.id, label: labels.get(g.id)! })),
-  ], [gens, labels, zh]);
+  ], [gens, labels, locale]);
   const promptReferences: PromptDirection["references"] = [];
   if (firstFrame) promptReferences.push({
     kind: "generation", id: firstFrame, role: firstFrame === lastFrame ? "first_last_frame" : "first_frame",
@@ -427,15 +428,14 @@ function GenerationPanelContent({
   const tooLong = promptLength > GENERATION_PROMPT_LIMIT;
   const submitDisabled = generate.isPending || tooLong || (referenceBlocked && !needsModel) || (needsModel ? !providerConfigs : !caps);
   const useVersionPrompt = async (g: Generation) => {
+  const { t: uiText } = useI18n();
     const original = g.input_refs?.original_prompt ?? g.prompt_snapshot;
     if (
       prompt.trim() &&
       prompt !== original &&
       !(await confirm({
-        title: zh ? "替换当前创作指令？" : "Replace this draft?",
-        message: zh
-          ? "当前草稿会被这个版本的指令替换，已有生成结果不会改变。"
-          : "This replaces your draft. Existing results stay unchanged.",
+        title: uiText("models:replaceThisDraft"),
+        message: uiText("models:thisReplacesYourDraftExistingResultsStayUnchanged"),
       }))
     )
       return;
@@ -480,17 +480,17 @@ function GenerationPanelContent({
         <section
           ref={composerRef}
           className="generation-composer"
-          aria-label={zh ? "创作输入" : "Creative input"}
+          aria-label={uiText("models:creativeInput")}
         >
           <div className="generation-section-heading">
             <span className="generation-section-icon">
               <Sparkles size={18} />
             </span>
             <div>
-              <h3>{sheetLabel ?? (shot ? (zh ? "镜头制作" : "Shot production") : (zh ? "制作概念图" : "Create concept art"))}</h3>
+              <h3>{sheetLabel ?? (shot ? (uiText("models:shotProduction")) : (uiText("models:createConceptArt")))}</h3>
               {sheetLabel && <p className="text-xs text-muted-foreground">{controls.size || "1536 × 1024"} · {asset?.type === "character"
-                ? (zh ? "头肩特写 + 正、侧、背全身" : "Portrait + front, side and back views")
-                : (zh ? "横幅设定图" : "Landscape sheet")}</p>}
+                ? (uiText("models:portraitFrontSideAndBackViews"))
+                : (uiText("models:landscapeSheet"))}</p>}
             </div>
           </div>
           {(capsError || providersError) && (
@@ -498,7 +498,7 @@ function GenerationPanelContent({
               {((capsError || providersError) as Error).message}
             </p>
           )}
-          {!canProduce && <p className="pb-3 text-xs text-muted-foreground">{zh ? "当前项目角色可查看镜头画面。" : "Your project role has viewing access."}</p>}
+          {!canProduce && <p className="pb-3 text-xs text-muted-foreground">{uiText("models:yourProjectRoleHasViewingAccess")}</p>}
           <fieldset disabled={generate.isPending || !canProduce} className="generation-fields">
             <div className="generation-parameters">
               {targetType === "shot" && (
@@ -506,33 +506,25 @@ function GenerationPanelContent({
                   <div>
                     {provider && <span>
                       {providerOverride
-                        ? zh
-                          ? "本次使用"
-                          : "This generation"
-                        : zh
-                          ? "沿用默认模型"
-                          : "Default model"}
+                        ? uiText("models:thisGeneration")
+                        : uiText("models:defaultModel")}
                     </span>}
                     <strong>
-                      {provider ? providerName(provider) : zh ? "尚未设置默认模型" : "No default model"}
+                      {provider ? providerName(provider) : uiText("models:noDefaultModel")}
                     </strong>
                     <small>
                       {count}{" "}
                       {type === "video"
-                        ? zh
-                          ? "个视频"
-                          : "videos"
-                        : zh
-                          ? "张图片"
-                          : "images"}
+                        ? uiText("models:videos")
+                        : uiText("models:images")}
                     </small>
                   </div>
                   <SelectField
-                    label={zh ? "生成内容" : "Generate"}
+                    label={uiText("models:generate")}
                     value={type}
                     options={[
-                      { value: "image", label: zh ? "图片" : "Image" },
-                      { value: "video", label: zh ? "视频" : "Video" },
+                      { value: "image", label: uiText("common:image") },
+                      { value: "video", label: uiText("gen.video") },
                     ]}
                     onChange={(value) => {
                       selectProvider("", value);
@@ -546,12 +538,8 @@ function GenerationPanelContent({
                     onClick={() => setSettingsOpen(!settingsOpen)}
                   >
                     {settingsOpen
-                      ? zh
-                        ? "收起调整"
-                        : "Hide settings"
-                      : zh
-                        ? "本次调整"
-                        : "Adjust this time"}
+                      ? uiText("models:hideSettings")
+                      : uiText("models:adjustThisTime")}
                   </button>
                   {(providerOverride || settingsOpen) && (
                     <button
@@ -567,7 +555,7 @@ function GenerationPanelContent({
                         );
                       }}
                     >
-                      {zh ? "恢复默认" : "Use default"}
+                      {uiText("models:useDefault")}
                     </button>
                   )}
                   {!provider && (
@@ -575,7 +563,7 @@ function GenerationPanelContent({
                       className="studio-link text-xs"
                       to={`${base}/settings?section=channels`}
                     >
-                      {zh ? "设置默认模型 →" : "Set a default model →"}
+                      {uiText("models:setADefaultModel")}
                     </Link>
                   )}
                 </div>
@@ -590,19 +578,19 @@ function GenerationPanelContent({
               >
                 <span className="generation-field-title">
                   <SlidersHorizontal size={14} />
-                  {zh ? "生成设置" : "Generation settings"}
+                  {uiText("models:generationSettings")}
                 </span>
                 <fieldset className="generation-count">
-                  <legend>{type === "video" ? (zh ? "视频数量" : "Video count") : (zh ? "图像数量" : "Image count")}</legend>
+                  <legend>{type === "video" ? (uiText("models:videoCount")) : (uiText("models:imageCount"))}</legend>
                   {singleVideo ? (
-                    <span className="generation-count-fixed">{zh ? "1 个视频" : "1 video"}</span>
+                    <span className="generation-count-fixed">{uiText("models:label1Video")}</span>
                   ) : (
                     <div className="generation-count-options">
                       {[1, 2, 3, 4].map(n => (
                         <label key={n}>
                           <input type="radio" name={countGroup} value={n} checked={count === n}
                             onChange={() => setCount(n)}
-                            aria-label={zh ? `${n} ${type === "video" ? "个视频" : "张"}` : String(n)} />
+                            aria-label={`${n} ${type === "video" ? uiText("models:videos") : uiText("models:imagesGenerationpanel")}`} />
                           <span>{n}</span>
                         </label>
                       ))}
@@ -622,10 +610,8 @@ function GenerationPanelContent({
                     {targetType === "shot" &&
                     type === "video" &&
                     caps?.features.includes("first_frame")
-                      ? zh
-                        ? "沿用已采用的镜头画面作为首帧"
-                        : "Use the adopted still as the first frame"
-                      : scopeKey ? (zh ? "使用所选范围内的参考图" : "Use references from this story selection") : tr("gen.useRefs")}
+                      ? uiText("models:useTheAdoptedStillAsTheFirstFrame")
+                      : scopeKey ? (uiText("models:useReferencesFromThisStorySelection")) : tr("gen.useRefs")}
                   </label>
                 )}
               </div>
@@ -634,7 +620,7 @@ function GenerationPanelContent({
             <div className="generation-prompt-fields">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="generation-field-title">
-                  {type === "video" ? (zh ? "视频提示词" : "Video prompt") : (zh ? "画面提示词" : "Image prompt")}
+                  {type === "video" ? (uiText("models:videoPrompt")) : (uiText("models:imagePrompt"))}
                 </span>
                 <ContextPromptAction projectId={projectId} targetType={targetType} targetId={targetId}
                   mediaType={type === "video" ? "video" : "image"} scope={scope} direction={promptDirection} value={prompt} onApply={setPrompt} disabled={!canProduce || tooLong} />
@@ -643,7 +629,7 @@ function GenerationPanelContent({
               <Modal
                 open={promptLibraryOpen}
                 onClose={() => setPromptLibraryOpen(false)}
-                title={zh ? "从提示词库添加" : "Prompt library"}
+                title={uiText("models:promptLibrary")}
                 width={960}
               >
                 <PromptLibrary
@@ -654,9 +640,7 @@ function GenerationPanelContent({
                       .join("\n\n");
                     if (promptCharacterCount(next) > GENERATION_PROMPT_LIMIT) {
                       toast.push(
-                        zh
-                          ? `追加后超过 ${GENERATION_PROMPT_LIMIT} 字，请先缩短当前指令。`
-                          : `Prompt exceeds ${GENERATION_PROMPT_LIMIT} characters.`,
+                        uiText("models:promptExceedsGenerationPromptLimitCharacters", { GENERATION_PROMPT_LIMIT }),
                         "error",
                       );
                       return;
@@ -664,7 +648,7 @@ function GenerationPanelContent({
                     setPrompt(next);
                     setPromptLibraryOpen(false);
                     toast.push(
-                      zh ? "已追加到创作指令" : "Added to prompt",
+                      uiText("models:addedToPrompt"),
                       "success",
                     );
                   }}
@@ -672,43 +656,41 @@ function GenerationPanelContent({
               </Modal>
               {sourceId && (
                 <div className="generation-reference-preview scroll-mt-4" ref={referencePreview} tabIndex={-1}
-                  role="group" aria-label={zh ? "本次已选参考" : "Selected reference"}>
+                  role="group" aria-label={uiText("models:selectedReference")}>
                   {reference?.output_blob_hash && <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md">
                     <MediaImage src={blobUrl(projectId, reference.output_blob_hash, "thumbnail")} alt="" />
                   </div>}
                   <div className="min-w-0 flex-1 text-xs">
                     <p className="break-words font-medium">
-                      {useAsFrame ? (zh ? "视频首帧" : "First frame") : (zh ? "本次参考图" : "Reference image")}
+                      {useAsFrame ? (uiText("models:firstFrame")) : (uiText("models:referenceImage"))}
                       {" · "}{sourceLabel(sourceId)}
                     </p>
                     {sourceBlocked && <p className="mt-1 text-muted-foreground" role="status">
-                      {!provider ? (zh ? "请选择支持图片输入的模型。" : "Choose a model that accepts images.")
-                        : capsError ? (zh ? "暂时无法确认模型的参考图能力。" : "Could not verify image support.")
-                        : !caps ? (zh ? "正在读取模型能力…" : "Checking model capabilities…")
-                        : (zh ? caps.reference_unavailable_reason || "当前模型无法接收这张参考图。" : "The current model cannot accept this reference.")}
+                      {!provider ? (uiText("models:chooseAModelThatAcceptsImages"))
+                        : capsError ? (uiText("models:couldNotVerifyImageSupport"))
+                        : !caps ? (uiText("models:checkingModelCapabilities"))
+                        : (caps.reference_unavailable_reason || uiText("models:theCurrentModelCannotProcessThisReferenceImage"))}
                       {" "}<button type="button" className="underline underline-offset-2" onClick={chooseModel}>
-                        {zh ? "选择模型" : "Choose model"}
+                        {uiText("models:chooseModel")}
                       </button>
                     </p>}
                   </div>
                   <button type="button" className="shrink-0 p-2 text-xs text-muted-foreground"
-                    aria-label={zh ? "移除本次参考图" : "Remove this reference"} onClick={() => {
+                    aria-label={uiText("models:removeThisReference")} onClick={() => {
                       setSourceId("");
                       promptInput.current?.focus();
-                    }}>{zh ? "移除" : "Remove"}</button>
+                    }}>{uiText("models:remove")}</button>
                 </div>
               )}
               <label className="block text-xs text-muted-foreground">
                 <textarea
                   ref={promptInput}
-                  aria-label={zh ? "本次生成指令" : "Generation prompt"}
+                  aria-label={uiText("models:generationPrompt")}
                   className="generation-prompt"
                   rows={prompt.length > 600 ? 10 : shot ? 3 : 5}
                   aria-invalid={tooLong}
                   placeholder={
-                    composedPrompt.data?.final_prompt || (zh
-                      ? "写下这次的要求，或直接生成提示词…"
-                      : "Add instructions or draft a prompt from context…")
+                    composedPrompt.data?.final_prompt || (uiText("models:addInstructionsOrDraftAPromptFromContext"))
                   }
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -717,40 +699,34 @@ function GenerationPanelContent({
               <div className="generation-draft-status">
                 <span className={storageError ? "text-warning" : ""}>
                   {storageError
-                    ? zh
-                      ? "无法保存本机草稿，请勿关闭页面"
-                      : "Cannot save locally. Keep this page open."
+                    ? uiText("models:cannotSaveLocallyKeepThisPageOpen")
                     : prompt
-                      ? zh
-                        ? "本机草稿 · 自动保留"
-                        : "Local draft · saved automatically"
+                      ? uiText("models:localDraftSavedAutomatically")
                       : shot && composedPrompt.data?.final_prompt
-                        ? (zh ? "使用镜头提示词" : "Using the shot prompt")
-                      : zh
-                        ? "留空时使用当前设定"
-                        : "Uses the current setup when empty"}
+                        ? (uiText("models:usingTheShotPrompt"))
+                      : uiText("models:usesTheCurrentSetupWhenEmpty")}
                 </span>
                 {shot && !prompt && composedPrompt.data?.final_prompt
                   ? <button className="studio-link" onClick={() => setPrompt(composedPrompt.data.final_prompt)}>
-                      {zh ? "编辑这段提示词" : "Edit this prompt"}</button>
+                      {uiText("models:editThisPrompt")}</button>
                   : <span>{promptLength}/{GENERATION_PROMPT_LIMIT}</span>}
               </div>
               {tooLong && <p role="alert" className="text-xs text-danger">
-                {promptLengthWarning(promptLength, GENERATION_PROMPT_LIMIT, zh)}
+                {promptLengthWarning(promptLength, GENERATION_PROMPT_LIMIT, locale)}
               </p>}
               {shot && !prompt && composedPrompt.isError && <p role="alert" className="text-xs text-danger">
-                {composedPrompt.error.message} <button className="underline" onClick={() => void composedPrompt.refetch()}>{zh ? "重试" : "Retry"}</button>
+                {composedPrompt.error.message} <button className="underline" onClick={() => void composedPrompt.refetch()}>{uiText("common:retry")}</button>
               </p>}
               <div className="flex flex-wrap items-center gap-1">
                 <Button size="sm" variant="ghost" aria-expanded={promptToolsOpen} onClick={() => setPromptToolsOpen(!promptToolsOpen)}>
-                  {zh ? "提示词工具" : "Prompt tools"}{skills.length > 0 ? ` (${skills.length})` : ""}
+                  {uiText("models:promptTools")}{skills.length > 0 ? ` (${skills.length})` : ""}
                 </Button>
                 {(!shot || promptToolsOpen) && <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => setPromptLibraryOpen(true)}
                 >
-                  {zh ? "从提示词库添加" : "Prompt library"}
+                  {uiText("models:promptLibrary")}
                 </Button>}
                 {promptToolsOpen && <Button
                   size="sm"
@@ -758,7 +734,7 @@ function GenerationPanelContent({
                   onClick={() => setOptimizing(true)}
                 >
                   <Sparkles size={13} />
-                  {zh ? "高级优化" : "Advanced refinement"}
+                  {uiText("models:advancedRefinement")}
                 </Button>}
               </div>
               {promptToolsOpen && <SkillPicker
@@ -768,9 +744,9 @@ function GenerationPanelContent({
               />}
               {type === "image" && supportsReference && (!shot || settingsOpen || sourceId) && (
                 <label className="grid justify-items-start gap-1.5 text-xs">
-                  {zh ? "本次生成的参考图" : "Reference for this generation"}
+                  {uiText("models:referenceForThisGeneration")}
                   <SelectField
-                    label={zh ? "本次生成的参考图" : "Reference for this generation"}
+                    label={uiText("models:referenceForThisGeneration")}
                     value={sourceId}
                     onChange={setSourceId}
                     options={referenceOptions}
@@ -795,30 +771,26 @@ function GenerationPanelContent({
                       )
                     ).map((name) => {
                       if (name === "aspect_ratio" && ratioFromFrame)
-                        return <span className="text-xs" key={name}>{zh ? "画面比例沿用参考图" : "Aspect ratio follows the image"}</span>;
+                        return <span className="text-xs" key={name}>{uiText("models:aspectRatioFollowsTheImage")}</span>;
                       const values = caps?.param_schema[name]?.enum || [];
                       return (
                         <label key={name} className="text-xs">
-                          {zh
-                            ? {
-                                duration: "时长（秒）",
-                                size: "画面尺寸",
-                                quality: "图片质量",
-                                aspect_ratio: "画面比例",
-                                resolution: "清晰度",
-                              }[name]
-                            : name}
+                          {{
+                                duration: uiText("models:durationSeconds"),
+                                size: uiText("models:screenSize"),
+                                quality: uiText("models:imageQuality"),
+                                aspect_ratio: uiText("wb.info.ratio"),
+                                resolution: uiText("models:clarity"),
+                              }[name]}
                           <SelectField
                             label={
-                              zh
-                                ? {
-                                    duration: "时长（秒）",
-                                    size: "画面尺寸",
-                                    quality: "图片质量",
-                                    aspect_ratio: "画面比例",
-                                    resolution: "清晰度",
+                              {
+                                    duration: uiText("models:durationSeconds"),
+                                    size: uiText("models:screenSize"),
+                                    quality: uiText("models:imageQuality"),
+                                    aspect_ratio: uiText("wb.info.ratio"),
+                                    resolution: uiText("models:clarity"),
                                   }[name] || name
-                                : name
                             }
                             disabled={!values.length}
                             value={String(controls[name] ?? "")}
@@ -836,16 +808,12 @@ function GenerationPanelContent({
                               {
                                 value: "",
                                 label: values.length
-                                  ? zh
-                                    ? "默认"
-                                    : "Default"
-                                  : zh
-                                    ? "暂不支持"
-                                    : "Unavailable",
+                                  ? uiText("models:default")
+                                  : uiText("models:unavailable"),
                               },
                               ...values.map((v) => ({
                                 value: String(v),
-                                label: parameterValueLabel(name, v, zh),
+                                label: parameterValueLabel(name, v, locale),
                               })),
                             ]}
                           />
@@ -856,8 +824,8 @@ function GenerationPanelContent({
                   {type === "video" && (!shot || settingsOpen || sourceId || lastId) && (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {([
-                        ["first_frame", zh ? "首帧图片" : "First frame", firstFrame ?? "", setSourceId],
-                        ["last_frame", zh ? "尾帧图片" : "Last frame", lastId, setLastId],
+                        ["first_frame", uiText("models:firstFrameGenerationpanel"), firstFrame ?? "", setSourceId],
+                        ["last_frame", uiText("models:lastFrame"), lastId, setLastId],
                       ] as const).map(([feature, label, value, setter]) => (
                         <label key={feature} className="grid justify-items-start gap-1.5 text-xs">
                           {label}
@@ -871,9 +839,9 @@ function GenerationPanelContent({
                         </label>
                       ))}
                       {lastFrameBlocked && caps && <div className="text-xs text-muted-foreground sm:col-span-2" role="status">
-                        {zh ? "当前模型不支持已选尾帧。" : "This model cannot use the selected last frame."}{" "}
+                        {uiText("models:thisModelCannotUseTheSelectedLastFrame")}{" "}
                         <button type="button" className="underline underline-offset-2" onClick={() => setLastId("")}>
-                          {zh ? "移除尾帧" : "Remove last frame"}
+                          {uiText("models:removeLastFrame")}
                         </button>
                       </div>}
                     </div>
@@ -882,16 +850,12 @@ function GenerationPanelContent({
               )}
               {provider === "mock" && (!shot || settingsOpen) && (
                 <p className="text-xs text-muted-foreground">
-                  {zh
-                    ? "Mock 输出带标记的测试素材，用于检查流程，不会根据指令创作画面。"
-                    : "Mock produces labelled test media for workflow checks; it does not create scenes from prompts."}
+                  {uiText("models:mockProducesLabelledTestMediaForWorkflowChecksItDoes")}
                 </p>
               )}
               {provider === "jimeng" && (!shot || settingsOpen) && (
                 <p className="text-xs text-muted-foreground">
-                  {zh
-                    ? "可用的时长、比例和首尾帧取决于项目中已接通的视频服务。"
-                    : "Available durations, formats and reference frames depend on this project's connected video service."}
+                  {uiText("models:availableDurationsFormatsAndReferenceFramesDependOnThisProject")}
                 </p>
               )}
               <div className={shot ? "hidden" : "flex flex-wrap items-center justify-between gap-2"}>
@@ -899,12 +863,8 @@ function GenerationPanelContent({
                   className={`studio-link cursor-pointer text-xs ${upload.isPending ? "pointer-events-none opacity-50" : ""}`}
                 >
                   {upload.isPending
-                    ? zh
-                      ? "上传中…"
-                      : "Uploading…"
-                    : zh
-                      ? "上传图片 / MP4（≤100 MB）"
-                      : "Upload image / MP4 (≤100 MB)"}
+                    ? uiText("models:uploading")
+                    : uiText("models:uploadImageMp4100Mb")}
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -916,7 +876,7 @@ function GenerationPanelContent({
                       if (file) {
                         if (file.size > 100 * 1024 * 1024)
                           toast.push(
-                            zh ? "文件不能超过 100 MB" : "File exceeds 100 MB",
+                            uiText("models:fileExceeds100Mb"),
                             "error",
                           );
                         else upload.mutate(file);
@@ -926,7 +886,7 @@ function GenerationPanelContent({
                   />
                 </label>
                 <Link className="studio-link text-xs" to={`${base}/tasks`}>
-                  {zh ? "任务中心" : "Task center"} →
+                  {uiText("nav.tasks")} →
                 </Link>
               </div>
             </div>
@@ -949,7 +909,7 @@ function GenerationPanelContent({
                 </Button>
                 <span>
                   {est !== null
-                    ? `${estimateNote.includes("未配置") ? "" : `≈ ${est} ${tr("gen.points")} · `}${estimateNote || "预计用量"}`
+                    ? `${unpriced ? "" : `≈ ${est} ${tr("gen.points")} · `}${estimateNote || uiText("models:estimatedUsage")}`
                     : quota
                       ? `${tr("gen.quota")} ${quota.used_cost}/${quota.limit_cost}`
                       : ""}
@@ -957,14 +917,14 @@ function GenerationPanelContent({
               </div>
               <div ref={providerFieldRef} className={shot && canProduce ? "shot-primary-generate" : undefined}>
                 <GenerationModelSelect models={models} value={providerOverride} defaultProvider={defaultProvider}
-                  onChange={selectProvider} label={zh ? "本次使用的模型" : "Model for this generation"}
+                  onChange={selectProvider} label={uiText("models:modelForThisGeneration")}
                   className="w-full" disabled={generate.isPending || !canProduce || !providerConfigs}>
                   <Button className="w-full !h-11" disabled={submitDisabled}
                     onClick={() => needsModel ? chooseModel() : generate.mutate(false)}>
                     {generate.isPending ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-                    {generate.isPending ? (zh ? "正在提交…" : "Submitting…")
-                      : needsModel ? (zh ? "选择生成模型" : "Choose a model")
-                      : shot ? (type === "video" ? (zh ? "生成视频" : "Generate video") : (zh ? "生成图片" : "Generate image"))
+                    {generate.isPending ? (uiText("models:submitting"))
+                      : needsModel ? (uiText("models:chooseAModelGenerationpanel"))
+                      : shot ? (type === "video" ? (uiText("models:generateVideo")) : (uiText("models:generateImage")))
                       : tr("gen.gen")}
                   </Button>
                 </GenerationModelSelect>
@@ -976,7 +936,7 @@ function GenerationPanelContent({
                     disabled={submitDisabled || needsModel}
                     onClick={() => generate.mutate(true)}
                   >
-                    {zh ? "另生成一个版本" : "Generate another version"}
+                    {uiText("models:generateAnotherVersion")}
                   </Button>
                 )}
             </div>
@@ -987,12 +947,12 @@ function GenerationPanelContent({
         </section>
         {shot && !!gens?.length && <button type="button" className="shot-history-toggle"
           aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
-          <Images size={16} />{zh ? "版本与编辑工具" : "Versions and editing tools"}
-          <span>{gens.length}</span><span className="ml-auto">{historyOpen ? (zh ? "收起" : "Close") : (zh ? "展开" : "Show")}</span>
+          <Images size={16} />{uiText("models:versionsAndEditingTools")}
+          <span>{gens.length}</span><span className="ml-auto">{historyOpen ? (uiText("common:close")) : (uiText("common:show"))}</span>
         </button>}
         {showHistory && <section
           className="generation-results"
-          aria-label={zh ? "创作结果" : "Creative results"}
+          aria-label={uiText("models:creativeResults")}
         >
           <div className="generation-section-heading">
             <span className="generation-section-icon">
@@ -1000,33 +960,29 @@ function GenerationPanelContent({
             </span>
             <div>
               <h3>
-                {zh ? "候选与采用版本" : "Candidates & selected version"}{" "}
+                {uiText("models:candidatesSelectedVersion")}{" "}
                 <span className="text-xs font-normal text-faint">
                   {gens?.length ?? "—"}
                 </span>
               </h3>
               <p>
                 {canCompareImages
-                  ? zh
-                    ? "预览、比较，选择最合适的那一版。"
-                    : "Preview, compare and choose the right version."
-                  : zh
-                    ? "新结果先作为候选；采用后成为当前画面，旧版本仍保留。"
-                    : "Preview and choose the right version."}
+                  ? uiText("models:previewCompareAndChooseTheRightVersion")
+                  : uiText("models:previewAndChooseTheRightVersion")}
               </p>
             </div>
           </div>
           <div
             className="generation-result-filters"
             role="group"
-            aria-label={zh ? "筛选生成结果" : "Filter results"}
+            aria-label={uiText("models:filterResults")}
           >
             {[
-              ["all", zh ? "全部" : "All"],
-              ["image", zh ? "图片" : "Images"],
-              ["video", zh ? "视频" : "Videos"],
-              ["audio", zh ? "音频" : "Audio"],
-              ["favorite", zh ? "收藏" : "Favorites"],
+              ["all", uiText("bible.all")],
+              ["image", uiText("common:images")],
+              ["video", uiText("common:videos")],
+              ["audio", uiText("common:audio")],
+              ["favorite", uiText("models:favorites")],
             ].map(([value, label]) => (
               <button
                 key={value}
@@ -1068,31 +1024,27 @@ function GenerationPanelContent({
           {gensError ? (
             <div role="alert" className="studio-empty">
               <p>
-                {zh
-                  ? "生成记录暂时无法加载，已有版本不会丢失。"
-                  : "Results could not be loaded. Your versions are safe."}
+                {uiText("models:resultsCouldNotBeLoadedYourVersionsAreSafe")}
               </p>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => void reloadGens()}
               >
-                {zh ? "重试" : "Retry"}
+                {uiText("common:retry")}
               </Button>
             </div>
           ) : gensLoading ? (
             <div role="status" className="studio-empty">
               <Loader2 size={20} className="animate-spin" />
-              {zh ? "正在读取生成记录…" : "Loading results…"}
+              {uiText("models:loadingResults")}
             </div>
           ) : gens && gens.length > 0 ? (
             <>
               {canCompareImages && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                   <p className="text-xs text-muted-foreground">
-                    {zh
-                      ? "选择两个图片版本，并排比较后再采用。"
-                      : "Choose two image versions to compare before selecting."}
+                    {uiText("models:chooseTwoImageVersionsToCompareBeforeSelecting")}
                   </p>
                   <Button
                     size="sm"
@@ -1100,9 +1052,7 @@ function GenerationPanelContent({
                     disabled={compareIds.length !== 2}
                     onClick={() => setComparing(true)}
                   >
-                    {zh
-                      ? `比较版本 (${compareIds.length}/2)`
-                      : `Compare (${compareIds.length}/2)`}
+                    {uiText("models:compareLength2", { length: compareIds.length })}
                   </Button>
                 </div>
               )}
@@ -1110,7 +1060,7 @@ function GenerationPanelContent({
                 <Modal
                   open
                   onClose={() => setComparing(false)}
-                  title={zh ? "图片版本比较" : "Compare image versions"}
+                  title={uiText("models:compareImageVersions")}
                   width={1100}
                 >
                   <div className="grid gap-4 md:grid-cols-2">
@@ -1131,14 +1081,12 @@ function GenerationPanelContent({
                           <p className="text-xs text-muted-foreground">
                             {resultProviderName(g.provider)} · {sourceLabel(g.id)}
                             {g.input_refs?.source_generation_id
-                              ? ` · ${zh ? "来源" : "Source"} ${sourceLabel(g.input_refs.source_generation_id)}`
+                              ? ` · ${uiText("models:source")} ${sourceLabel(g.input_refs.source_generation_id)}`
                               : ""}
                           </p>
                           <p className="max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs leading-6">
                             {g.prompt_snapshot ||
-                              (zh
-                                ? "无生成提示词（上传素材）"
-                                : "No generation prompt (uploaded media)")}
+                              (uiText("models:noGenerationPromptUploadedMedia"))}
                           </p>
                           <Button
                             size="sm"
@@ -1199,7 +1147,7 @@ function GenerationPanelContent({
                     </div>
                     {g.earlier_script && (
                       <p className="px-2 pt-2 text-xs text-muted-foreground">
-                        {zh ? "基于较早的剧本内容生成" : "Made from an earlier script revision"}
+                        {uiText("models:madeFromAnEarlierScriptRevision")}
                       </p>
                     )}
                     {g.input_refs?.library_origin && (
@@ -1211,7 +1159,7 @@ function GenerationPanelContent({
                           g.input_refs.library_origin,
                         )}
                       >
-                        {zh ? "查看原素材" : "View source"} ·{" "}
+                        {uiText("models:viewSource")} ·{" "}
                         {g.input_refs.library_origin.name} · v
                         {g.input_refs.library_origin.ordinal}
                       </Link>
@@ -1223,7 +1171,7 @@ function GenerationPanelContent({
                           disabled={generate.isPending}
                           onClick={() => void useVersionPrompt(g)}
                         >
-                          {zh ? "复用指令" : "Reuse prompt"}
+                          {uiText("models:reusePrompt")}
                         </button>
                       )}
                       {g.output_type === "image" && g.output_blob_hash && (
@@ -1246,9 +1194,9 @@ function GenerationPanelContent({
                         >
                           {sourceId === g.id ? <Check size={13} /> : <ImagePlus size={13} />}
                           {sourceId === g.id
-                            ? (zh ? "已选本次参考" : "Reference selected")
-                            : useAsFrame ? (zh ? "用作视频首帧" : "Use as first frame")
-                            : (zh ? "作为参考" : "Use as reference")}
+                            ? (uiText("models:referenceSelected"))
+                            : useAsFrame ? (uiText("models:useAsFirstFrame"))
+                            : (uiText("models:useAsReference"))}
                         </button>
                       )}
                     </div>
@@ -1271,31 +1219,31 @@ function GenerationPanelContent({
                                 )
                               }
                             />
-                            {zh ? "加入比较" : "Compare"} · {sourceLabel(g.id)}
+                            {uiText("models:compare")} · {sourceLabel(g.id)}
                           </label>
                         )}
                         <details className="generation-edit-tools">
-                          <summary>{zh ? "编辑工具" : "Editing tools"}</summary>
+                          <summary>{uiText("models:editingTools")}</summary>
                           <div>
                             <button
                               className="studio-link px-2 pt-2 text-xs"
                               onClick={() => setEditing(g)}
                             >
-                              {zh ? "精修图片" : "Refine image"}
+                              {uiText("models:refineImage")}
                             </button>
                             <button
                               className="studio-link px-2 pt-2 text-xs disabled:opacity-40"
                               disabled={!canProduce || generate.isPending}
                               onClick={() => setInpainting(g)}
                             >
-                              {zh ? "局部重绘" : "Masked edit"}
+                              {uiText("models:maskedEdit")}
                             </button>
                             <button
                               className="studio-link px-2 pt-2 text-xs disabled:opacity-40"
                               disabled={!canProduce || generate.isPending}
                               onClick={() => setCharacterTools(g)}
                             >
-                              {zh ? "角色工具" : "Character tools"}
+                              {uiText("models:characterTools")}
                             </button>
                           </div>
                         </details>
@@ -1306,7 +1254,7 @@ function GenerationPanelContent({
                         className="studio-link px-2 pt-2 text-xs"
                         onClick={() => setVideoTools(g)}
                       >
-                        {zh ? "视频工具" : "Video tools"}
+                        {uiText("models:videoTools")}
                       </button>
                     )}
                     {g.output_blob_hash && (
@@ -1315,12 +1263,12 @@ function GenerationPanelContent({
                         href={`${blobUrl(projectId, g.output_blob_hash)}&download=true`}
                         download
                       >
-                        {zh ? "下载素材" : "Download"}
+                        {uiText("models:download")}
                       </a>
                     )}
                     {g.input_refs?.actual_media?.source_time_ms != null && (
                       <p className="px-2 pt-1 text-[10px] text-muted-foreground">
-                        {zh ? "源视频" : "Source"}{" "}
+                        {uiText("models:sourceGenerationpanel")}{" "}
                         {(
                           g.input_refs.actual_media.source_time_ms / 1000
                         ).toFixed(2)}{" "}
@@ -1329,10 +1277,8 @@ function GenerationPanelContent({
                     )}
                     {g.input_refs?.character_preset && (
                       <p className="px-2 pt-1 text-[10px] text-muted-foreground">
-                        {zh
-                          ? g.input_refs.character_preset.label
-                          : g.input_refs.character_preset.label_en}
-                        {g.input_refs.source_generation_id && ` · ${zh ? "来源" : "Source"} ${sourceLabel(g.input_refs.source_generation_id)}`}
+                        {uiText("models:preset." + g.input_refs.character_preset.preset, { defaultValue: g.input_refs.character_preset.label })}
+                        {g.input_refs.source_generation_id && ` · ${uiText("models:source")} ${sourceLabel(g.input_refs.source_generation_id)}`}
                       </p>
                     )}
                     <div className="flex items-center justify-between px-2 py-1.5">
@@ -1353,8 +1299,8 @@ function GenerationPanelContent({
                         <Button size="sm" variant="ghost" disabled={coverPending || coverHash === g.output_blob_hash}
                           onClick={() => onSetCover(g.id)}>
                           {coverHash === g.output_blob_hash
-                            ? (zh ? "当前封面" : "Current cover")
-                            : (zh ? "设为封面" : "Use as cover")}
+                            ? (uiText("models:currentCover"))
+                            : (uiText("models:useAsCover"))}
                         </Button>
                       )}
                       <button
@@ -1372,12 +1318,12 @@ function GenerationPanelContent({
               {visibleGens.length === 0 && (
                 <div className="studio-empty">
                   <Images size={25} />
-                  <p>{zh ? "没有符合筛选的作品" : "No matching results"}</p>
+                  <p>{uiText("models:noMatchingResults")}</p>
                   <button
                     className="text-xs underline"
                     onClick={() => setResultFilter("all")}
                   >
-                    {zh ? "查看全部作品" : "Show all results"}
+                    {uiText("models:showAllResults")}
                   </button>
                 </div>
               )}
@@ -1387,9 +1333,7 @@ function GenerationPanelContent({
               <Images size={32} strokeWidth={1.3} />
               <p>{tr("gen.emptyVariants")}</p>
               <span className="text-xs text-faint">
-                {zh
-                  ? "从一段指令或一份参考开始，作品会保留在这里。"
-                  : "Start with a prompt or reference. Your results will appear here."}
+                {uiText("models:startWithAPromptOrReferenceYourResultsWillAppear")}
               </span>
             </div>
           )}
@@ -1402,17 +1346,17 @@ function GenerationPanelContent({
 export default function GenerationPanel(
   props: Parameters<typeof GenerationPanelContent>[0],
 ) {
+  const { t: uiText } = useI18n();
   const { me, loading } = useAuth();
   const preferences = useCreativeDefaults(props.projectId);
   if (preferences.isPending)
     return (
-      <p className="p-4 text-sm text-muted-foreground">正在读取创作偏好…</p>
+      <p className="p-4 text-sm text-muted-foreground">{uiText("models:readingCreativePreferences")}</p>
     );
   if (preferences.isError)
     return (
-      <div role="alert" className="p-4 text-sm">
-        创作偏好读取失败{" "}
-        <button onClick={() => void preferences.refetch()}>重试</button>
+      <div role="alert" className="p-4 text-sm">{uiText("models:creationPreferenceReadingFailed")}{" "}
+        <button onClick={() => void preferences.refetch()}>{uiText("common:retry")}</button>
       </div>
     );
   if (loading || !me) return null;

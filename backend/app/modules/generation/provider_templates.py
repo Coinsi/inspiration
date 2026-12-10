@@ -12,6 +12,7 @@ from app.core import audit
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.errors import Conflict
+from app.core.localization import display, label_ref, msg, render_labels
 from app.core.platform_permissions import platform_admin
 from app.models.generation import ProviderTemplate
 from app.modules.generation.channels import ChannelIn, ModelIn
@@ -54,9 +55,9 @@ class TemplateIn(BaseModel):
         if self.key_url:
             u = urlsplit(self.key_url)
             if u.scheme != "https" or not u.hostname or u.username or u.password:
-                raise ValueError("密钥指引需为 HTTPS 网页")
+                raise ValueError(display('generation.keyGuideMustBeInHttpsWebFormat'))
         if len({r.modality for r in self.routes}) != len(self.routes):
-            raise ValueError("每种用途只能配置一个默认接入协议")
+            raise ValueError(display('generation.onlyOneDefaultAccessProtocolCanBeConfiguredFor'))
         return self
 
 
@@ -76,29 +77,29 @@ def seed(name, icon, endpoint, key_url, routes, note="", *, discovery=None):
 
 BUILTINS = {
     "hunyuan": seed(
-        "腾讯混元",
+        label_ref('generation.hunyuan'),
         "hunyuan",
         video_specs.HUNYUAN_ENDPOINT,
         "https://console.cloud.tencent.com/tokenhub",
         [("video", "hunyuan_video", "openai")],
-        "使用腾讯云 TokenHub 的 API Key。混元视频 1.5 支持文字或一张首帧图片。",
+        label_ref('generation.useTheApiKeyOfTencentCloudTokenhubHunyuan'),
     ),
     "happywan": seed(
-        "HappyWan · 阿里云百炼",
+        label_ref('generation.happywanAlibabaCloudBailian'),
         "qwen",
         "",
         "https://bailian.console.aliyun.com/",
         [("video", "happywan_video", "openai")],
-        "填写百炼业务空间的专属地址，包含 /api/v1。地址、模型和 API Key 须属于同一地域。",
+        label_ref('generation.pleaseEnterTheExclusiveAddressOfYourBalianBusiness'),
         discovery="manual",
     ),
     "muse": seed(
-        "Muse Video（兼容渠道）",
+        label_ref('generation.museVideoCompatibleChannels'),
         "meta",
         "",
         "",
         [("video", "muse_video", "openai")],
-        "填写兼容 Videos 接口的 /v1 基础地址。时长、尺寸和参考图数量以渠道为准。",
+        label_ref('generation.pleaseFillInTheBasicAddressForTheV'),
         discovery="manual",
     ),
     "openai": seed(
@@ -111,7 +112,7 @@ BUILTINS = {
             ("image", "gpt_image", "openai"),
             ("video", "openai_video", "openai"),
         ],
-        "用 OpenAI 平台项目的 API Key 连接。图片和视频分别添加模型，可共用这份密钥。",
+        label_ref('generation.connectUsingTheApiKeyOfTheOpenaiPlatform'),
     ),
     "anthropic": seed(
         "Anthropic",
@@ -130,7 +131,7 @@ BUILTINS = {
             ("image", "litellm", "gemini"),
             ("video", "litellm", "gemini"),
         ],
-        "从 Google AI Studio 获取 API Key。图片和视频可共用连接，分别添加对应的生成模型。",
+        label_ref('generation.obtainTheApiKeyFromGoogleAiStudioImages'),
     ),
     "runway": seed(
         "Runway",
@@ -138,7 +139,7 @@ BUILTINS = {
         "https://api.dev.runwayml.com/v1",
         "https://dev.runwayml.com/",
         [("video", "litellm", "runwayml")],
-        "从开发者控制台获取 API Key，填写已开通的视频模型 ID。",
+        label_ref('generation.obtainTheApiKeyFromTheDeveloperConsoleAnd'),
         discovery="manual",
     ),
     "recraft": seed(
@@ -147,7 +148,7 @@ BUILTINS = {
         "https://external.api.recraft.ai",
         "https://www.recraft.ai/",
         [("image", "litellm", "recraft")],
-        "使用 Recraft API 密钥，模型 ID 可从供应商文档复制。",
+        label_ref('generation.useTheRecraftApiKeyAndTheModelId'),
         discovery="manual",
     ),
     "fal-image": seed(
@@ -156,7 +157,7 @@ BUILTINS = {
         "https://fal.run",
         "https://fal.ai/dashboard/keys",
         [("image", "litellm", "fal_ai")],
-        "从 fal 模型页面复制图片生成的模型 ID。图片与视频队列使用不同地址。",
+        label_ref('generation.modelIdGeneratedFromTheImageCopiedFromThe'),
         discovery="manual",
     ),
     "fal-video": seed(
@@ -165,7 +166,7 @@ BUILTINS = {
         "https://queue.fal.run",
         "https://fal.ai/dashboard/keys",
         [("video", "litellm", "fal_ai")],
-        "使用视频模型页面的模型 ID，保留队列服务地址。",
+        label_ref('generation.useTheModelIdOfTheVideoModelPage'),
         discovery="manual",
     ),
     "bfl": seed(
@@ -174,7 +175,7 @@ BUILTINS = {
         "https://api.bfl.ai",
         "https://dashboard.bfl.ai/",
         [("image", "litellm", "black_forest_labs"), ("video", "bfl_video", "openai")],
-        "图片填写 FLUX 图片模型 ID。视频可填写 flux-3-video，支持文字或首尾帧输入。",
+        label_ref('generation.pleaseFillInTheFluxImageModelIdIn'),
         discovery="manual",
     ),
     "deepseek": seed(
@@ -185,7 +186,7 @@ BUILTINS = {
         [("text", "cloud_llm", "deepseek")],
     ),
     "ark": seed(
-        "火山方舟",
+        label_ref('generation.ark'),
         "volcengine",
         "https://ark.cn-beijing.volces.com/api/v3",
         "https://console.volcengine.com/ark",
@@ -194,7 +195,7 @@ BUILTINS = {
             ("image", "ark_image", "openai"),
             ("video", "ark_video", "openai"),
         ],
-        "使用方舟 API Key，并在控制台开通模型。即梦账号和 AK/SK 不能替代此密钥。",
+        label_ref('generation.useTheArkApiKeyToActivateTheModel'),
     ),
     "byteplus": seed(
         "BytePlus ModelArk",
@@ -206,7 +207,7 @@ BUILTINS = {
             ("image", "ark_image", "openai"),
             ("video", "ark_video", "openai"),
         ],
-        "使用 BytePlus ModelArk 国际站的密钥，填写已开通的模型 ID 或推理接入点 ID。",
+        label_ref('generation.useTheKeyFromByteplusModelarkInternationalStationTo'),
     ),
     "minimax": seed(
         "MiniMax",
@@ -218,7 +219,7 @@ BUILTINS = {
             ("image", "minimax_image", "openai"),
             ("video", "minimax_video", "openai"),
         ],
-        "可拉取官方目录，也可手动填写已开通的模型 ID。视频生成与文字理解分别配置。",
+        label_ref('generation.youCanEitherRetrieveTheOfficialDirectoryOrManually'),
     ),
     "openrouter": seed(
         "OpenRouter",
@@ -230,18 +231,18 @@ BUILTINS = {
             ("image", "litellm", "openrouter"),
             ("video", "openrouter_video", "openai"),
         ],
-        "同一密钥可用于图片和视频。请从对应用途的目录选择含作者前缀的模型 ID。",
+        label_ref('generation.theSameKeyCanBeUsedForImagesAnd'),
         discovery="openrouter",
     ),
     "qwen": seed(
-        "阿里云百炼",
+        label_ref('generation.bailian'),
         "bailian",
         "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "https://bailian.console.aliyun.com/",
         [("text", "cloud_llm", "openai")],
     ),
     "zhipu": seed(
-        "智谱 / Zhipu",
+        label_ref('generation.zhipuZhipu'),
         "zhipu",
         "https://open.bigmodel.cn/api/paas/v4",
         "https://open.bigmodel.cn/",
@@ -250,7 +251,7 @@ BUILTINS = {
             ("image", "zhipu_image", "openai"),
             ("video", "zhipu_video", "openai"),
         ],
-        "图片使用 CogView 系列，视频使用 CogVideoX 系列。模型与权限以开放平台控制台为准。",
+        label_ref('generation.cogViewModels'),
         discovery="manual",
     ),
     "xai": seed(
@@ -263,7 +264,7 @@ BUILTINS = {
             ("image", "xai_image", "openai"),
             ("video", "xai_video", "openai"),
         ],
-        "使用 xAI Console 密钥，分别添加 Grok Imagine 图片模型和视频模型。",
+        label_ref('generation.useTheXaiConsoleKeyToAddTheGrok'),
     ),
     "wavespeed": seed(
         "WaveSpeed",
@@ -271,34 +272,34 @@ BUILTINS = {
         "https://api.wavespeed.ai/api/v3",
         "https://wavespeed.ai/accesskey",
         [("image", "wavespeed_image", "openai")],
-        "从图片模型页复制完整模型 ID，保留服务商前缀。此入口用于文字生成图片。",
+        label_ref('generation.copyTheCompleteModelIdFromTheImageModel'),
         discovery="manual",
     ),
     "kling": seed(
-        "可灵 / Kling",
+        label_ref('generation.klingTheSpirit'),
         "kling",
         "https://api-beijing.klingai.com/v1",
         "https://klingai.com/dev",
         [("image", "kling_image", "openai"), ("video", "kling_video", "openai")],
-        "在开放平台创建 Access Key 和 Secret Key。选择账号已开通的模型版本，图片与视频共用凭据。",
+        label_ref('generation.createAccessKeyAndSecretKeyOnTheOpen'),
         discovery="manual",
     ),
     "bailian-media": seed(
-        "阿里云百炼",
+        label_ref('generation.bailian'),
         "bailian",
         "https://dashscope.aliyuncs.com/api/v1",
         "https://bailian.console.aliyun.com/",
         [("image", "litellm", "dashscope"), ("video", "bailian_video", "openai")],
-        "使用百炼原生媒体地址，按用途填写模型 ID。密钥与地址须属于同一地域。",
+        label_ref('generation.pleaseFillInTheModelIdAccordingToThe'),
         discovery="manual",
     ),
     "vidu": seed(
-        "Vidu / 生数",
+        label_ref('generation.viduNumberOfLives'),
         "vidu",
         "https://api.vidu.cn/ent/v2",
         "https://platform.vidu.cn/",
         [("video", "vidu_video", "openai")],
-        "国内站与国际站分别发放密钥。国际站使用 https://api.vidu.com/ent/v2。可用时长与分辨率取决于所选模型。",
+        label_ref('generation.theKeyIsDistributedSeparatelyForTheDomesticAnd'),
         discovery="manual",
     ),
     "heygen": seed(
@@ -307,16 +308,16 @@ BUILTINS = {
         "https://api.heygen.com/v3",
         "https://platform.heygen.com/api-keys",
         [("video", "heygen_video", "openai")],
-        "使用含视频读写权限的 API Key，填写 heygen-video-1，可从文字或首帧图片生成视频。",
+        label_ref('generation.useTheApiKeyWithVideoReadingAndWriting'),
         discovery="manual",
     ),
     "openai-compatible-video": seed(
-        "OpenAI 兼容视频",
+        label_ref('generation.openaiCompatibleVideo'),
         "openai",
         "",
         "",
         [("video", "openai_video", "openai")],
-        "填写服务商提供的 Base URL 与密钥。该入口使用 OpenAI Videos 的创建、查询和下载接口。",
+        label_ref('generation.pleaseFillInTheBaseUrlAndKeyProvided'),
     ),
 }
 
@@ -346,7 +347,7 @@ def listing(db, all_rows=False):
         "openai-compatible-video",
     )
     values = {
-        key: {"id": key, **BUILTINS[key], "revision": 0}
+        key: {"id": key, **render_labels(BUILTINS[key]), "revision": 0}
         for key in dict.fromkeys((*order, *BUILTINS))
     }
     for row in db.scalars(select(ProviderTemplate)):
@@ -375,11 +376,11 @@ def save(template_id: str, data: TemplateIn, user=ADMIN, db=DB):
     import re
 
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,79}", template_id):
-        raise Conflict("模板标识仅支持小写字母、数字、横线和下划线")
+        raise Conflict(msg('generation.theTemplateOnlySupportsLowercaseLettersNumbersHyphensAndUnderscores'))
     db.execute(text("SELECT pg_advisory_xact_lock(18423, 60)"))
     row = db.get(ProviderTemplate, template_id)
     if data.revision != (row.revision if row else 0):
-        raise Conflict("模板已更新，请重新读取")
+        raise Conflict(msg('generation.templateUpdatedPleaseReadAgain'))
     if row is None:
         row = ProviderTemplate(id=template_id, revision=0)
         db.add(row)

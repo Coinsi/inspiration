@@ -1,0 +1,28 @@
+{
+  "confirm": [
+    "yes",
+    "ok",
+    "approve",
+    "apply"
+  ],
+  "reject": [
+    "no",
+    "reject",
+    "decline"
+  ],
+  "pause": [
+    "pause",
+    "pause task"
+  ],
+  "cancel": [
+    "stop",
+    "cancel",
+    "stop task",
+    "cancel task"
+  ],
+  "resume": [
+    "resume",
+    "continue",
+    "resume task"
+  ]
+}

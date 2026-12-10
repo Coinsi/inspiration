@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit
 from app.core.errors import Conflict, Forbidden, NotFound, Unauthorized
+from app.core.localization import msg
 from app.core.permissions import require
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.enums import Role
@@ -25,7 +26,7 @@ def register_user(db: Session, data: schemas.RegisterIn) -> User:
         )
     )
     if exists:
-        raise Conflict("邮箱或用户名已被使用" if data.username else "邮箱已被使用")
+        raise Conflict(msg('identity.emailOrUsernameIsAlreadyInUse') if data.username else msg('identity.emailHasBeenUsed'))
     user = User(
         username=username,
         email=email,
@@ -37,7 +38,7 @@ def register_user(db: Session, data: schemas.RegisterIn) -> User:
             db.add(user)
             db.flush()
     except IntegrityError as exc:
-        raise Conflict("邮箱或用户名已被使用" if data.username else "邮箱已被使用") from exc
+        raise Conflict(msg('identity.emailOrUsernameIsAlreadyInUse') if data.username else msg('identity.emailHasBeenUsed')) from exc
     from app.modules.billing.wallet import grant_welcome
 
     grant_welcome(db, user.id)
@@ -71,7 +72,7 @@ def authenticate(db: Session, data: schemas.LoginIn) -> User:
         or not user.password_hash
         or not verify_password(data.password, user.password_hash)
     ):
-        raise Unauthorized("邮箱或密码错误" if data.email is not None else "用户名或密码错误")
+        raise Unauthorized(msg('identity.incorrectEmailOrPassword') if data.email is not None else msg('identity.incorrectUsernameOrPassword'))
     return user
 
 
@@ -87,7 +88,7 @@ def get_memberships(db: Session, user_id: uuid.UUID) -> list[Membership]:
 def create_project(db: Session, owner: User, data: schemas.ProjectIn, project_id=None) -> Project:
     code = data.code or "P-" + uuid.uuid4().hex[:24].upper()
     if db.scalar(select(Project).where(Project.code == code)):
-        raise Conflict("项目编码已存在")
+        raise Conflict(msg('identity.projectCodeAlreadyExists'))
     project = Project(
         id=project_id or uuid.uuid4(),
         code=code,
@@ -138,7 +139,7 @@ def set_deleted(db: Session, actor: User, project_id: uuid.UUID, deleted: bool) 
         )
     )
     if project is None or member is None:
-        raise Forbidden("项目不存在或无权访问")
+        raise Forbidden(msg('identity.theItemDoesNotExistOrIsNotAccessible'))
     require(Role(member.role), "project.manage")
     if bool(project.deleted_at) == deleted:
         return project
@@ -159,7 +160,7 @@ def set_deleted(db: Session, actor: User, project_id: uuid.UUID, deleted: bool) 
 def lookup_member(db: Session, project: Project, data: schemas.MemberLookupIn):
     user = resolve_user_identifier(db, username=data.username, email=data.email)
     if user is None or not user.is_active:
-        raise NotFound("未找到可用用户，请核对完整邮箱或用户名")
+        raise NotFound(msg('identity.noAvailableUserFoundPleaseVerifyTheEmailOr'))
     is_member = (
         db.scalar(
             select(Membership.id).where(
@@ -169,7 +170,7 @@ def lookup_member(db: Session, project: Project, data: schemas.MemberLookupIn):
         is not None
     )
     if data.member_only and not is_member:
-        raise NotFound("未找到匹配的项目成员")
+        raise NotFound(msg('identity.noMatchingProjectMembersFound'))
     return {
         "user_id": user.id,
         "username": user.username,
@@ -187,15 +188,15 @@ def add_member(db: Session, project: Project, actor: User, data: schemas.MemberI
     if data.expected_user_id is not None and (
         user is None or not user.is_active or user.id != data.expected_user_id
     ):
-        raise Conflict("成员信息已变化，请重新查找后添加")
+        raise Conflict(msg('identity.memberInformationHasChangedPleaseSearchAgainAndAdd'))
     if user is None or not user.is_active:
-        raise NotFound("目标用户不存在")
+        raise NotFound(msg('identity.theTargetUserDoesNotExist'))
     existing = db.scalar(
         select(Membership).where(Membership.project_id == project.id, Membership.user_id == user.id)
     )
     if existing:
         if data.username is not None or data.email is not None:
-            raise Conflict("该用户已是项目成员，请在成员列表调整角色")
+            raise Conflict(msg('identity.thisUserIsAlreadyAProjectMemberPleaseAdjustThe'))
         protect_member(project, actor, existing, data.role)
         existing.role = data.role
         membership = existing
@@ -223,14 +224,14 @@ def lock_members(db, project, actor):
         .execution_options(populate_existing=True)
     )
     if member is None or member.role != Role.admin:
-        raise Forbidden("只有项目管理员可以管理成员")
+        raise Forbidden(msg('identity.onlyProjectAdministratorsCanManageMembers'))
 
 
 def protect_member(project, actor, member, role=None):
     if member.user_id == project.owner_id and role != Role.admin:
-        raise Forbidden("不能移除项目所有者或降低其权限")
+        raise Forbidden(msg('identity.itIsNotPossibleToRemoveTheProjectOwner'))
     if member.user_id == actor.id and role != Role.admin:
-        raise Forbidden("不能在此移除自己或降低自己的管理权限")
+        raise Forbidden(msg('identity.youCannotRemoveYourselfOrReduceYourManagementPrivileges'))
 
 
 def change_member(db, project, actor, user_id, role=None):
@@ -241,7 +242,7 @@ def change_member(db, project, actor, user_id, role=None):
         .execution_options(populate_existing=True)
     )
     if member is None:
-        raise NotFound("成员不存在")
+        raise NotFound(msg('identity.memberNotFound'))
     protect_member(project, actor, member, role)
     if role is None:
         db.delete(member)

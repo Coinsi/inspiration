@@ -1,7 +1,8 @@
+import { message as uiText } from "./localization";
 import type { ProviderConfig } from "./api";
 
 export const offlineGenerationModel: ProviderConfig = {
-  id: "mock", provider_name: "mock", display_name: "Mock · 离线测试",
+  id: "mock", provider_name: "mock", get display_name() { return uiText("models:mockOfflineTesting"); },
   kind: "generation", enabled: true, endpoint: null,
   config: {}, capabilities: { modalities: ["image", "video"] },
 };
@@ -32,10 +33,10 @@ export function creationProviderLabel(
   providers: ProviderConfig[] | undefined,
   name: string,
 ) {
-  if (name === "mock") return "离线测试";
+  if (name === "mock") return uiText("models:offlineTest");
   const model = providers?.find((p) => p.provider_name === name);
   return (
     model?.display_name ||
-    (name.startsWith("creative_") ? "创作模型（配置不可用）" : name)
+    (name.startsWith("creative_") ? uiText("models:creativeModelConfigurationUnavailable") : name)
   );
 }

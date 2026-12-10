@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { modalityNames } from "./ModelCapabilitySummary";
 import { SelectField } from "./ui/select-field";
@@ -27,7 +29,7 @@ export function modelSuggestion(id: string) {
   return { modality: "", protocol: "" };
 }
 
-const purposes = { text: "文字对话", image: "图片生成", video: "视频生成" };
+const purposes = { get text() { return uiText("production:textDialogue"); }, get image() { return uiText("production:imageGeneration"); }, get video() { return uiText("production:videoGeneration"); } };
 
 export function ModelDirectory({
   open,
@@ -54,6 +56,7 @@ export function ModelDirectory({
   busy: boolean;
   error?: string;
 }) {
+  const { t: uiText } = useI18n();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Record<string, string>>({});
   const term = query.trim().toLowerCase();
@@ -62,21 +65,19 @@ export function ModelDirectory({
   );
   const documentedCount = matches.filter((model) => model.source === "documentation").length;
   return (
-    <Modal open={open} title={`选择模型 · ${name}`} width={680} onClose={() => { if (!busy) close(); }}>
+    <Modal open={open} title={uiText("production:selectModelName", { name })} width={680} onClose={() => { if (!busy) close(); }}>
       <div className="service-model-picker">
-        <p>勾选模型，选择要添加的用途。</p>
+        <p>{uiText("production:selectTheModelAndChooseThePurposeToBe")}</p>
         <SearchField
-          label="搜索服务模型"
+          label={uiText("production:searchServiceModel")}
           value={query}
           onValueChange={setQuery}
-          placeholder="搜索模型名称或编号"
+          placeholder={uiText("production:searchModelNameOrNumber")}
         />
         <div className="service-model-picker-count" role="status">
           {documentedCount
-            ? `接口返回 ${matches.length - documentedCount} 个 · 官方文档 ${documentedCount} 个`
-            : `${matches.length} 个模型`} · 此服务已添加{" "}
-          {models.filter((model) => added.some(item => item.model === model.id)).length} 个
-          {truncated ? " · 目录仅显示前1000项" : ""}
+            ? uiText("production:theInterfaceReturnsValueItemsInTotalIncludingDocumentedcount", { value: matches.length - documentedCount, documentedCount })
+            : uiText("production:lengthModels", { length: matches.length })}{uiText("production:thisServiceHasAddedLength", { length: models.filter((model) => added.some(item => item.model === model.id)).length })}{truncated ? uiText("production:theDirectoryOnlyShowsTheFirst1000Items") : ""}
         </div>
         <div className="service-model-picker-list">
           {matches.map((model) => {
@@ -90,40 +91,38 @@ export function ModelDirectory({
             return (
               <div key={id} className="model-directory-row">
                 <label className="flex items-center gap-3 min-w-0 flex-1">
-                  <input type="checkbox" aria-label={`选择 ${id}`} disabled={!available.length || busy} checked={installed || checked} onChange={e => setSelected(current => { if (e.target.checked) return {...current, [id]: type}; const next = {...current}; delete next[id]; return next; })} />
+                  <input type="checkbox" aria-label={uiText("production:selectId", { id })} disabled={!available.length || busy} checked={installed || checked} onChange={e => setSelected(current => { if (e.target.checked) return {...current, [id]: type}; const next = {...current}; delete next[id]; return next; })} />
                   <span className="min-w-0">
                     <strong className="break-all">{id}</strong>
                     <small>
-                      {model.source === "documentation" && "官方文档 · "}
-                      {model.inputs?.length ? "输入 " + model.inputs.map(k => modalityNames[k] ?? k).join("、") + " · " : ""}
-                      {model.outputs?.length ? "输出 " + model.outputs.map(k => modalityNames[k] ?? k).join("、") : "输出类型待确认"}
-                      {installed ? " · 已添加" : !supported.length ? " · 暂无可配置用途" : ""}
+                      {model.source === "documentation" && uiText("production:officialDocumentation")}
+                      {model.inputs?.length ? uiText("production:input") + model.inputs.map(k => modalityNames[k] ?? k).join("、") + " · " : ""}
+                      {model.outputs?.length ? uiText("production:output") + model.outputs.map(k => modalityNames[k] ?? k).join("、") : uiText("production:outputTypeToConfirm")}
+                      {installed ? uiText("production:added") : !supported.length ? uiText("production:currentlyNoUsageOptionsAreAvailable") : ""}
                     </small>
                     {model.note && <small>{model.note}</small>}
                   </span>
                 </label>
-                {checked && available.length > 0 && <SelectField disabled={busy} label={`${id} 用途`} value={selected[id]}
-                  options={[{value: "", label: "选择用途", disabled: true}, ...available.map(([value, label]) => ({value, label}))]}
+                {checked && available.length > 0 && <SelectField disabled={busy} label={uiText("production:purposeOfUseOfId", { id })} value={selected[id]}
+                  options={[{value: "", label: uiText("production:selectPurpose"), disabled: true}, ...available.map(([value, label]) => ({value, label}))]}
                   onChange={value => setSelected(current => ({...current, [id]: value}))} />}
-                {available.length > 0 && <button type="button" disabled={busy} onClick={() => select(id, type)}>单独配置</button>}
+                {available.length > 0 && <button type="button" disabled={busy} onClick={() => select(id, type)}>{uiText("production:configureSeparately")}</button>}
               </div>
             );
           })}
           {!matches.length && (
             <p className="service-model-picker-empty">
               {models.length
-                ? "没有匹配的模型，试试其他名称。"
-                : "服务没有返回模型，可手动填写已开通的模型编号。"}
+                ? uiText("production:noMatchingModelFoundTryAnotherName")
+                : uiText("production:theServiceDidNotReturnAModelYouCanManually")}
             </p>
           )}
         </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
         <footer>
-          <span>目录中的模型不一定都已开通，实际可用性以服务返回为准。</span>
-          <Button disabled={busy} variant="outline" onClick={manual}>
-            手动添加
-          </Button>
-          <Button disabled={busy || !Object.keys(selected).length || Object.values(selected).some(value => !value) || Object.keys(selected).length > 100} onClick={() => addMany(Object.entries(selected).map(([code, modality]) => ({code, modality})))}>{busy ? "添加中…" : `添加已选模型（${Object.keys(selected).length}）`}</Button>
+          <span>{uiText("production:theModelsListedInTheCatalogMayNotBe")}</span>
+          <Button disabled={busy} variant="outline" onClick={manual}>{uiText("production:manuallyAdded")}</Button>
+          <Button disabled={busy || !Object.keys(selected).length || Object.values(selected).some(value => !value) || Object.keys(selected).length > 100} onClick={() => addMany(Object.entries(selected).map(([code, modality]) => ({code, modality})))}>{busy ? uiText("production:adding") : uiText("production:addSelectedModelLength", { length: Object.keys(selected).length })}</Button>
         </footer>
       </div>
     </Modal>

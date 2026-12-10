@@ -30,6 +30,8 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
 
+from app.core.localization import msg
+
 _GATEWAY = "https://openapi.alipay.com/gateway.do"
 _CHINA = timezone(timedelta(hours=8))
 _MAX_BODY = 1024 * 1024
@@ -37,7 +39,7 @@ _MAX_MINOR = 10_000_000_000
 
 
 def _error() -> ProviderError:
-    return ProviderError("支付宝返回结果无法确认，请保留原订单并稍后查询")
+    return ProviderError(msg('billing.alipayReturnResultIsUnverifiablePleaseKeepTheOriginal'))
 
 
 def _keys(config: dict[str, str]) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
@@ -50,7 +52,7 @@ def _keys(config: dict[str, str]) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
             raise ValueError
         return private, public
     except (KeyError, ValueError, TypeError, UnsupportedAlgorithm):
-        raise ProviderError("支付宝需要有效的 RSA 2048 应用私钥和支付宝公钥 PEM") from None
+        raise ProviderError(msg('billing.alipayRequiresAValidRsa2048ApplicationPrivateKeyAnd')) from None
 
 
 def validate_alipay_config(config: dict[str, str]) -> None:
@@ -61,7 +63,7 @@ def validate_alipay_config(config: dict[str, str]) -> None:
         or not re.fullmatch(r"[0-9]{16}", config.get("app_id", ""))
         or not re.fullmatch(r"2088[0-9]{12}", config.get("seller_id", ""))
     ):
-        raise ProviderError("支付宝应用 ID、商户 UID 或密钥配置格式无效")
+        raise ProviderError(msg('billing.invalidFormatForAlipayAppIdMerchantUidOr'))
     _keys(config)
 
 
@@ -117,7 +119,7 @@ def _secure_url(value: str) -> None:
         ):
             raise ValueError
     except (ValueError, TypeError):
-        raise ProviderError("支付宝返回及回调地址必须是有效的 HTTPS 地址") from None
+        raise ProviderError(msg('billing.theAlipayReturnAndCallbackAddressMustBeA')) from None
 
 
 def _canonical(params: Mapping[str, str]) -> bytes:
@@ -188,7 +190,7 @@ class AlipayProvider:
             decoded = base64.b64decode(signature, validate=True)
             self._public.verify(decoded, message, padding.PKCS1v15(), hashes.SHA256())
         except (ValueError, TypeError, InvalidSignature):
-            raise ProviderError("支付宝签名验证失败") from None
+            raise ProviderError(msg('billing.alipaySignatureVerificationFailed')) from None
 
     def _params(self, method: str, biz: dict, **extra: str) -> dict[str, str]:
         params = {
@@ -252,7 +254,7 @@ class AlipayProvider:
         reference = _uuid_hex(order.order_id)
         _amount(order.amount_minor)
         if order.currency != "cny":
-            raise ProviderError("支付宝电脑网站支付仅支持人民币 CNY")
+            raise ProviderError(msg('billing.alipayComputerWebsitePaymentOnlySupportsRenminbiCny'))
         return reference
 
     def create_checkout(self, order: CheckoutRequest) -> Checkout:
@@ -263,10 +265,10 @@ class AlipayProvider:
             raise _error()
         lifetime = (order.expires_at - datetime.now(UTC)).total_seconds()
         if not 60 <= lifetime <= 15 * 86400:
-            raise ProviderError("支付宝订单有效期必须在 1 分钟至 15 天之间")
+            raise ProviderError(msg('billing.theValidityPeriodOfTheAlipayOrderMustBe'))
         title = re.sub(r"[/=&\x00-\x1f]", " ", order.title).strip()[:256]
         if not title:
-            raise ProviderError("支付宝订单标题无效")
+            raise ProviderError(msg('billing.alipayOrderTitleIsInvalid'))
         params = self._params(
             "alipay.trade.page.pay",
             {
@@ -367,7 +369,7 @@ class AlipayProvider:
             "content-type", ""
         )
         if content_type.split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
-            raise ProviderError("支付宝通知必须使用表单格式")
+            raise ProviderError(msg('billing.alipayNotificationMustBeInFormattedFormat'))
         try:
             if len(raw) > _MAX_BODY:
                 raise ValueError
@@ -397,7 +399,7 @@ class AlipayProvider:
             ):
                 raise ValueError
         except (ValueError, TypeError, UnicodeError):
-            raise ProviderError("支付宝通知格式无效") from None
+            raise ProviderError(msg('billing.invalidAlipayNotificationFormat')) from None
         signature = params.pop("sign")
         params.pop("sign_type")
         self._verify(_canonical(params), signature)

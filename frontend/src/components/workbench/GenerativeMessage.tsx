@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { Component, Suspense, lazy, useState, type ReactNode } from "react";
 import { renderGenerativeUI, type GenerativeUIAction } from "@assistant-ui/generative-ui/react";
 import "../assistant-ui/elements/generative-ui-official.css";
@@ -16,24 +18,25 @@ const Content = lazy(async () => {
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <p role="alert">这份交互内容暂时无法显示，请让助理重新整理。</p> : this.props.children; }
+  render() { return this.state.failed ? <p role="alert">{uiText("workbench:thisInteractiveContentCannotBeDisplayedForNowPlease")}</p> : this.props.children; }
 }
 
 export function GenerativeMessage({ block, disabled, onReply }: {
   block: UIBlock; disabled: boolean; onReply: (text: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [notice, setNotice] = useState("");
-  if (block.version !== 1) return <p>当前版本暂不支持这份交互内容。</p>;
-  return <section className="generative-ui" data-aui="root" aria-label="助理交互内容">
+  if (block.version !== 1) return <p>{uiText("workbench:theCurrentVersionDoesNotSupportThisInteractiveContent")}</p>;
+  return <section className="generative-ui" data-aui="root" aria-label={uiText("workbench:assistantInteractiveContent")}>
     <Boundary>
       <fieldset disabled={disabled} className="generative-ui-content">
-        <Suspense fallback={<p role="status">正在加载交互内容…</p>}>
+        <Suspense fallback={<p role="status">{uiText("workbench:loadingInteractiveContent")}</p>}>
           <Content tree={block.tree} dispatch={action => {
             if (disabled) return;
             try {
               onReply(actionReply(action, block.tree));
-              setNotice("已填入输入框，发送后继续。");
-            } catch (error) { setNotice(error instanceof Error ? error.message : "操作未完成"); }
+              setNotice(uiText("workbench:inputBoxHasBeenFilledProceedAfterSending"));
+            } catch (error) { setNotice(error instanceof Error ? error.message : uiText("workbench:operationNotCompleted")); }
           }} />
         </Suspense>
       </fieldset>

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import msg
 from app.modules.generation.media_engine import Canceled
 from app.modules.library.providers.media_files import media_filename
 
@@ -35,9 +36,9 @@ class WiseClient:
             or parsed.query
             or parsed.fragment
         ):
-            raise ProviderError("WISE 服务地址无效")
+            raise ProviderError(msg('library.theWiseServiceAddressIsInvalid'))
         if not token:
-            raise ProviderError("WISE 服务访问凭证未配置")
+            raise ProviderError(msg('library.wiseServiceAccessCredentialsAreNotConfigured'))
         self.base_url = base_url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {token}"}
         self.client = client
@@ -96,7 +97,7 @@ class WiseClient:
                     detail = None
                 if detail == "WISE is processing another task; retry search shortly":
                     raise ProviderError(
-                        "素材索引正在处理其他任务，请稍后重试检索",
+                        msg('library.materialIndexIsProcessingAnotherTaskPleaseTryThe'),
                         {"retryable": True, "reason": "busy"},
                     ) from exc
                 # Translate only exact, fixed bridge diagnostics; never reflect
@@ -108,7 +109,7 @@ class WiseClient:
                     "rebuild the index before retrying",
                 }:
                     raise ProviderError(
-                        "检索模型已更新，请在素材的“处理与检索”中重新建立索引后再搜索",
+                        msg('library.theRetrievalModelHasBeenUpdatedPleaseRebuildThe'),
                         {"retryable": False, "reason": "reindex_required"},
                     ) from exc
                 if detail == (
@@ -116,7 +117,7 @@ class WiseClient:
                     "complete the offline probe before searching"
                 ):
                     raise ProviderError(
-                        "检索模型尚未完成验证，请先在设置中检查素材处理服务状态",
+                        msg('library.theVerificationOfTheRetrievalModelIsNotYet'),
                         {"retryable": False, "reason": "model_validation_required"},
                     ) from exc
             retryable = isinstance(exc, httpx.TransportError) or (
@@ -124,7 +125,7 @@ class WiseClient:
                 and (exc.response.status_code >= 500 or exc.response.status_code == 429)
             )
             raise ProviderError(
-                "WISE 服务请求失败，请检查连接、模型和处理任务", {"retryable": retryable}
+                msg('library.wiseServiceRequestFailedPleaseCheckTheConnectionModelAnd'), {"retryable": retryable}
             ) from exc
 
     def health(self):

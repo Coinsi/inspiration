@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from app.core.localization import display
 from app.modules.engineering import native
 from app.modules.engineering.timing import Rate, TimeMap, encoded, value
 
@@ -33,7 +34,7 @@ class TimedLayer(native.Layer):
     @model_validator(mode="after")
     def duration_matches(self):
         if value(self.active.end) - value(self.active.start) != value(self.source_map.duration):
-            raise ValueError("图层使用时长与时间映射不一致")
+            raise ValueError(display('engineering.theDurationOfTheLayerDoesNotMatchThe'))
         return self
 
 

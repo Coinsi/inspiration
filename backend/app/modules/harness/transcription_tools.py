@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.harness import ProductionRun, ProductionTask
 from app.models.transcription import TranscriptionRun
@@ -87,12 +88,12 @@ def preflight(db, ctx, context, args):
         ),
     )
     if info["media_type"] not in {"video", "audio"}:
-        raise CapabilityUnsupported("转写仅接受固定音视频素材")
+        raise CapabilityUnsupported(msg('harness.transcriptionOnlyAcceptsFixedAudioAndVideoMaterials'))
     length = info["metadata"].get("duration_ms")
     if not length or length > MAX_DURATION_MS or info["size_bytes"] > MAX_SOURCE_BYTES:
-        raise CapabilityUnsupported("转写源须有已确认时长、最多30分钟及256MB")
+        raise CapabilityUnsupported(msg('harness.theScriptShouldHaveAConfirmedDurationOfUp'))
     if info["media_type"] == "video" and info["metadata"].get("has_audio") is False:
-        raise CapabilityUnsupported("视频不包含可转写音轨")
+        raise CapabilityUnsupported(msg('harness.thisVideoHasNoAudioTrackThatCanBe'))
     return {
         "reference": info["reference"],
         "duration_ms": length,
@@ -107,7 +108,7 @@ def observe(db, ctx, transcription_id, *, revision=None, offset=0, limit=100):
     ctx = revalidate_context(db, ctx)
     row = service.get(db, ctx, transcription_id)
     if revision is not None and row.revision != revision:
-        raise Conflict("字幕修订已变化，请读取当前版本后再选择")
+        raise Conflict(msg('harness.theCaptionsHaveChangedLoadTheCurrentRevisionBefore'))
     data = service.out(row, False)
     cues, size = [], 0
     for cue in row.cues[offset : offset + limit]:
@@ -153,7 +154,7 @@ def transcribe(db, ctx, context, args):
             uuid.UUID(str(grant[k])) for k in ("run_id", "task_id", "request_key")
         )
     except (KeyError, TypeError, ValueError) as exc:
-        raise Forbidden("转写需要系统持久化的任务及请求标识") from exc
+        raise Forbidden(msg('harness.transcriptionRequiresPersistentSystemTasksAndRequestIdentifiers')) from exc
     run = db.get(ProductionRun, run_id)
     task = db.get(ProductionTask, task_id)
     if (
@@ -162,13 +163,13 @@ def transcribe(db, ctx, context, args):
         or task.run_id != run.id
         or "candidate" not in run.policy.get("effects", [])
     ):
-        raise Forbidden("此任务没有创建转写草稿的权限")
+        raise Forbidden(msg('harness.thisTaskDoesNotHavePermissionToCreateA'))
     ledger = dict(run.context.get("transcription_reservations", {}))
     fingerprint = _fingerprint(args)
     prior = ledger.get(str(key))
     if prior:
         if prior["task_id"] != str(task.id) or prior["fingerprint"] != fingerprint:
-            raise Conflict("此系统请求标识已用于不同转写输入")
+            raise Conflict(msg('harness.thisSystemRequestIdentifierHasBeenUsedForDifferentTranscription'))
         # A lost receipt never submits recognition again, even if the service
         # is down, the config changed, or a completed draft was subsequently edited.
         return {**observe(db, ctx, uuid.UUID(prior["transcription_id"])), "reused": True}
@@ -182,7 +183,7 @@ def transcribe(db, ctx, context, args):
     )
     if active:
         raise Conflict(
-            "该素材已有转写任务，请读取现有任务；不能另起并行转写",
+            msg('harness.theMaterialAlreadyHasATranscriptionTaskPleaseRead'),
             {"transcription_id": str(active.id)},
         )
     with db.begin_nested():

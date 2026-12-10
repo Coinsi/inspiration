@@ -1,5 +1,7 @@
 """Reference-based character presets; estimates and submissions use the same prompt."""
 
+from app.core.localization import msg
+
 from app.core.errors import CapabilityUnsupported
 from app.modules.generation import jobs, schemas, service
 from app.modules.generation.asset_sheets import CHARACTER
@@ -60,15 +62,15 @@ def catalog():
 def prepare(db, ctx, gen_id, data):
     source = jobs.source(db, ctx.project.id, gen_id, True)
     if source.target_type not in ("asset", "shot"):
-        raise CapabilityUnsupported("请选择资产或镜头中的角色图片")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectACharacterImageFromTheAssetsOrScenes'))
     jobs.validate_target(db, ctx.project.id, source.target_type, source.target_id)
     preset = PRESETS[data.mode].get(data.preset)
     if not preset:
-        raise CapabilityUnsupported("该分类下不存在所选角色预设")
+        raise CapabilityUnsupported(msg('generation.theSelectedCharacterPresetDoesNotExistInThis'))
     caps = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id).capabilities()
     if "image" not in caps.modalities or "img2img" not in caps.features:
         raise CapabilityUnsupported(
-            "请使用支持参考图编辑的图片供应商；测试素材不能用于角色一致性生成"
+            msg('generation.pleaseUseImageSuppliersThatSupportReferenceBasedEditing')
         )
     instruction = {
         "view": "只调整观察视角。保持参考角色的表情、服装、发型、画风和取景范围。",

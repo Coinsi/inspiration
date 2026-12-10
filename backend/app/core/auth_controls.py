@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.core.localization import msg
 from app.models.auth import AuthAttempt, RevokedToken
 
 
@@ -35,9 +36,9 @@ def is_revoked(db, token):
 def validate_user_session(user, payload):
     from app.core.errors import Unauthorized
     if user is None or not user.is_active:
-        raise Unauthorized("用户不存在或已禁用")
+        raise Unauthorized(msg('core.userDoesNotExistOrHasBeenDisabled'))
     if payload.get("ver", 0) != user.auth_version:
-        raise Unauthorized("账户安全信息已更新，请重新登录")
+        raise Unauthorized(msg('core.accountSecurityInformationHasBeenUpdatedPleaseLogInAgain'))
 
 
 def limit_auth(db, request: Request, action):
@@ -63,7 +64,7 @@ def limit_auth(db, request: Request, action):
         counter.commit()
     if count > limit:
         raise TooManyAttempts(
-            "尝试过于频繁，请稍后再试", {"retry_after": max(1, int((expiry - now).total_seconds()))}
+            msg('core.tryToDoThisTooFrequentlyPleaseTryAgain'), {"retry_after": max(1, int((expiry - now).total_seconds()))}
         )
 
 

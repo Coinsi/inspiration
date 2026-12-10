@@ -9,6 +9,7 @@ from app.core import audit
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.transcription import TranscriptionRun
 from app.modules.media.subtitles import export_srt
 from app.modules.transcription import schemas, service
@@ -65,7 +66,7 @@ def publish(
 def download(run_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
     r = service.get(db, ctx, run_id)
     if r.status != "ready":
-        raise Conflict("转写完成后才能导出")
+        raise Conflict(msg('transcription.finishTranscriptionBeforeExporting'))
     return Response(
         export_srt(r.cues),
         media_type="application/x-subrip",
@@ -77,7 +78,7 @@ def download(run_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
 def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = EDIT, db: Session = DB):
     r = service.get(db, ctx, run_id, True)
     if data.action == "cancel" and r.status not in ("queued", "processing"):
-        raise Conflict("任务已结束，无需停止")
+        raise Conflict(msg('transcription.taskCompletedNoNeedToStop'))
     if data.action == "cancel" and r.cancel_requested:
         return service.out(r)
     if data.action == "cancel" and r.status in ("queued", "processing"):
@@ -86,7 +87,7 @@ def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = EDIT
             r.status = "canceled"
     elif data.action == "retry":
         if r.status not in ("failed", "canceled"):
-            raise Conflict("仅失败或取消任务可续接")
+            raise Conflict(msg('transcription.ifTheTaskFailsOrIsCanceledItCan'))
         active = db.scalar(
             select(TranscriptionRun.id).where(
                 TranscriptionRun.version_id == r.version_id,
@@ -95,10 +96,10 @@ def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = EDIT
             )
         )
         if active:
-            raise Conflict("这个视频已有转写任务正在执行")
+            raise Conflict(msg('transcription.thisVideoHasATranscriptionTaskCurrentlyUnderway'))
         health = service.inference("/health")
         if health.get("model_key") != r.model_key:
-            raise Conflict("识别模型已变化，请创建新的转写任务")
+            raise Conflict(msg('transcription.theRecognitionModelHasChangedPleaseCreateANewTranscription'))
         r.status = "queued"
         r.error = None
         r.cancel_requested = False

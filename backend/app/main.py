@@ -8,7 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.core.errors import AppError, app_error_handler
+from fastapi.exceptions import RequestValidationError
+from app.core.errors import AppError, app_error_handler, validation_error_handler
 from app.modules.website.router import router as website_router
 from app.modules.admin.router import router as admin_router
 from app.modules.billing.router import router as billing_router
@@ -40,6 +41,7 @@ from app.modules.identity.router import router as identity_router
 from app.modules.library.router import router as library_router
 from app.modules.media.router import router as media_router
 from app.modules.media.generation_reference import router as generation_reference_router
+from app.core.localization import LocaleMiddleware
 from app.modules.media.generation_reference import ReferenceOriginMiddleware
 from app.modules.narrative.router import router as narrative_router
 from app.modules.narrative.book_imports import router as novel_import_router
@@ -191,6 +193,7 @@ app = FastAPI(
 
 # CORS(前端联调)
 app.add_middleware(ReferenceOriginMiddleware)
+app.add_middleware(LocaleMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if settings.is_dev else [],
@@ -201,6 +204,7 @@ app.add_middleware(
 
 # 统一错误处理
 app.add_exception_handler(AppError, app_error_handler)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
 
 # 路由(API v1)
 app.include_router(identity_router, prefix="/api/v1")

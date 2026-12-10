@@ -1,3 +1,4 @@
+
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./ui/useDialogFocus";
@@ -20,7 +21,7 @@ export function EditorFrame({
   busy: boolean;
 }) {
   const confirm = useConfirm();
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const confirming = useRef(false);
   const mounted = useRef(true);
   const dismiss = async () => {
@@ -32,12 +33,10 @@ export function EditorFrame({
     confirming.current = true;
     try {
       const discard = await confirm({
-        title: zh ? "放弃这次修改？" : "Discard changes?",
-        message: zh
-          ? "模型配置尚未保存，关闭后将丢失本次修改。"
-          : "Your model configuration has unsaved changes. Closing will discard them.",
-        confirmText: zh ? "放弃修改" : "Discard changes",
-        cancelText: zh ? "继续编辑" : "Keep editing",
+        title: uiText("models:discardChanges"),
+        message: uiText("models:yourModelConfigurationHasUnsavedChangesClosingWillDiscardThem"),
+        confirmText: uiText("models:discardChangesModeleditorframe"),
+        cancelText: uiText("models:keepEditing"),
         danger: true,
       });
       if (discard && mounted.current) close();
@@ -65,7 +64,7 @@ export function EditorFrame({
         <header>
           <h2>{title}</h2>
           <button
-            aria-label={zh ? "关闭编辑" : "Close editor"}
+            aria-label={uiText("models:closeEditor")}
             disabled={busy}
             onClick={() => void dismiss()}
           >

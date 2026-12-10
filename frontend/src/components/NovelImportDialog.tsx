@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import {
   useCallback,
   useEffect,
@@ -118,6 +120,7 @@ export default function NovelImportDialog({
     scroll?: number,
   ) => void;
 }) {
+  const { t: uiText } = useI18n();
   const key = `novel.import.${userId}.${projectId}`;
   const base = `/projects/${projectId}/novel-imports`;
   const qc = useQueryClient();
@@ -246,7 +249,7 @@ export default function NovelImportDialog({
       })
       .catch(() => {
         if (!reader.signal.aborted)
-          setLocalProblem("此文件需要服务器解析，完成后可阅读全文。");
+          setLocalProblem(uiText("writing:thisFileRequiresServerParsingOnceCompletedYouCanRead"));
       });
   }
 
@@ -275,7 +278,7 @@ export default function NovelImportDialog({
       if (request.signal.aborted) return;
       if (preview)
         void importDraft(key + "." + item.id, source).catch(() => {});
-      if (!navigator.onLine) throw Error("当前离线，联网后自动同步。");
+      if (!navigator.onLine) throw Error(uiText("writing:currentlyOfflineWillSyncAutomaticallyAfterConnectingToThe"));
       const known = qc.getQueryData<unknown[]>(["novels", projectId]);
       const match =
         known?.length === 0 && preview
@@ -309,8 +312,8 @@ export default function NovelImportDialog({
       if (request.signal.aborted) return;
       setProblem(
         navigator.onLine
-          ? (error as Error).message || "同步中断，可以重试。"
-          : "当前离线，联网后自动同步。",
+          ? (error as Error).message || uiText("writing:synchronizationInterruptionCanBeRetried")
+          : uiText("writing:currentlyOfflineWillSyncAutomaticallyAfterConnectingToThe"),
       );
       // A dropped response can still have created a durable ticket. Poll before resending.
     } finally {
@@ -325,7 +328,7 @@ export default function NovelImportDialog({
   function pickFile(source: File, resumed?: Ticket) {
     if (transport.current) return;
     if (!source.size || source.size > 260 * 1024 ** 2) {
-      setProblem("请选择小于 260 MiB 且包含正文的书稿");
+      setProblem(uiText("writing:pleaseSelectAManuscriptThatIsLessThan260Mib"));
       setOpen(true);
       return;
     }
@@ -427,24 +430,24 @@ export default function NovelImportDialog({
   }
   const label = sending
     ? fraction === null
-      ? "准备同步"
+      ? uiText("writing:prepareForSynchronization")
       : fraction < 1
-        ? "正在上传 " + Math.round(fraction * 100) + "%"
-        : "等待服务器接收"
+        ? uiText("writing:uploading") + Math.round(fraction * 100) + "%"
+        : uiText("writing:waitingForTheServerToReceiveTheRequest")
     : done
-      ? (job?.phase === "existing" ? "已在书库" : "已存入书库") +
+      ? (job?.phase === "existing" ? uiText("writing:alreadyInTheLibrary") : uiText("writing:storedInLibrary")) +
         " · " +
-        job.chapter_count.toLocaleString() +
-        " 章"
+        job.chapter_count.toLocaleString(formatLocale()) +
+        uiText("writing:chapter")
       : job?.phase === "auto_writing"
-        ? "正在写入书库" +
-          (job.completed ? " · " + job.completed.toLocaleString() + " 章" : "")
+        ? uiText("writing:writingToTheLibrary") +
+          (job.completed ? " · " + job.completed.toLocaleString(formatLocale()) + uiText("writing:chapter") : "")
         : job?.phase === "auto_queued" || job?.phase === "queued"
-          ? "等待同步"
+          ? uiText("writing:waitingForSynchronization")
           : job?.phase === "reading" || job?.phase === "preparing"
-            ? "正在识别章节"
+            ? uiText("writing:identifyingChapters")
             : job?.phase === "saving"
-              ? "正在写入书库"
+              ? uiText("writing:writingToTheLibrary")
               : "";
   const failed =
     job?.phase === "auto_failed" ||
@@ -470,13 +473,13 @@ export default function NovelImportDialog({
         onClick={() => (ticket ? setOpen(true) : input.current?.click())}
       >
         {done ? <BookOpen size={16} /> : <Upload size={16} />}
-        {ticket ? (done ? "查看已导入小说" : "查看导入进度") : "导入小说"}
+        {ticket ? (done ? uiText("writing:viewImportedNovels") : uiText("writing:checkImportProgress")) : uiText("writing:importTheNovel")}
       </Button>
       {(open || book) && (
         <Modal
           open={open}
           keepMounted={!!book}
-          title={book?.title || job?.title || ticket?.filename || "导入小说"}
+          title={book?.title || job?.title || ticket?.filename || uiText("writing:importTheNovel")}
           width={840}
           onClose={() => setOpen(false)}
         >
@@ -502,38 +505,30 @@ export default function NovelImportDialog({
                   <p role="alert">{job?.error || problem}</p>
                 )}
                 {missing && !file && !sending && (
-                  <p>上传尚未完成，请重新选择书稿。</p>
+                  <p>{uiText("writing:uploadIsNotCompletedYetPleaseSelectTheManuscript")}</p>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {done ? (
                   <>
-                    <Button size="sm" variant="ghost" onClick={clear}>
-                      返回书库
-                    </Button>
+                    <Button size="sm" variant="ghost" onClick={clear}>{uiText("writing:returnToLibrary")}</Button>
                     <Button
                       size="sm"
                       disabled={busy}
                       onClick={() => void enter()}
-                    >
-                      打开小说
-                    </Button>
+                    >{uiText("writing:openNovel")}</Button>
                   </>
                 ) : (
                   <>
                     {job?.phase === "ready" && (
-                      <Button size="sm" onClick={() => void act("confirm")}>
-                        导入已预览的书稿
-                      </Button>
+                      <Button size="sm" onClick={() => void act("confirm")}>{uiText("writing:importedPreviewedManuscript")}</Button>
                     )}
                     {failed && (
                       <Button
                         size="sm"
                         disabled={busy}
                         onClick={() => void act("retry")}
-                      >
-                        重试同步
-                      </Button>
+                      >{uiText("writing:retrySynchronization")}</Button>
                     )}
                     {!job && !sending && (missing || problem) && (
                       <Button
@@ -544,13 +539,11 @@ export default function NovelImportDialog({
                             : input.current?.click()
                         }
                       >
-                        {file ? "重新同步" : "重新选择文件"}
+                        {file ? uiText("writing:resynchronize") : uiText("writing:reSelectTheFile")}
                       </Button>
                     )}
                     {job?.phase === "canceled" && (
-                      <Button size="sm" onClick={clear}>
-                        返回书库
-                      </Button>
+                      <Button size="sm" onClick={clear}>{uiText("writing:returnToLibrary")}</Button>
                     )}
                     {ticket &&
                       job?.phase !== "saving" &&
@@ -560,17 +553,13 @@ export default function NovelImportDialog({
                           variant="ghost"
                           disabled={busy}
                           onClick={() => void act("cancel")}
-                        >
-                          取消导入
-                        </Button>
+                        >{uiText("writing:cancelImport")}</Button>
                       )}
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => setOpen(false)}
-                    >
-                      收起
-                    </Button>
+                    >{uiText("common:close")}</Button>
                   </>
                 )}
               </div>

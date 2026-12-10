@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -37,7 +38,7 @@ export function JobStatus({
         void qc.invalidateQueries({ queryKey: [key] });
     }
   }, [job, qc]);
-  const creditNotice = job && generationCreditNotice(job, lang === "zh");
+  const creditNotice = job && generationCreditNotice(job, lang);
   return (
     <div
       className="rounded-lg border border-border bg-elevated px-3 py-2 text-xs"
@@ -50,7 +51,7 @@ export function JobStatus({
               {taskLabel(
                 job.input_snapshot?.operation || "generate",
                 job.request_type,
-                lang === "zh",
+                lang,
               )}
             </span>
           )}
@@ -58,28 +59,22 @@ export function JobStatus({
             {error
               ? (error as Error).message
               : job
-                ? lang === "zh"
-                  ? job.status === "succeeded" && job.cost_raw?.warnings?.length
-                    ? "已返回素材，参数有差异"
+                ? job.status === "succeeded" && job.cost_raw?.warnings?.length
+                    ? uiText("interface:mediaReturnedWithDifferentParameters")
                     : JOB_LABEL[job.status]
-                  : job.status === "succeeded" && job.cost_raw?.warnings?.length
-                    ? "Media returned with parameter mismatch"
-                    : job.status
-                : lang === "zh"
-                  ? "读取任务…"
-                  : "Loading task…"}
+                : uiText("interface:loadingTask")}
           </span>
         </span>
         <Link
           className="studio-link"
           to={`/projects/${projectId}/tasks?job=${jobId}`}
         >
-          {lang === "zh" ? "查看任务" : "View task"} →
+          {uiText("interface:viewTask")} →
         </Link>
       </div>
       {error && (
         <button className="mt-2 underline" onClick={() => void refetch()}>
-          {lang === "zh" ? "重新读取状态" : "Retry status"}
+          {uiText("interface:retryStatus")}
         </button>
       )}
       {job && ACTIVE_JOBS.has(job.status) && job.cost_raw?.events?.length ? (

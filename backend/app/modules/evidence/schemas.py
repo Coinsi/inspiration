@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.localization import display
+
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -37,7 +39,7 @@ class Create(Correction):
     @model_validator(mode="after")
     def range(self):
         if self.end_ms - self.start_ms < 100:
-            raise ValueError("证据片段至少0.1秒")
+            raise ValueError(display('evidence.evidenceSnippetOfAtLeast01Seconds'))
         return self
 
 

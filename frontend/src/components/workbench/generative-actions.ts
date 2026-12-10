@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import type { GenerativeUIAction } from "@assistant-ui/generative-ui/react";
 
 type Field = { label: string; options?: { label: string; value: unknown }[] };
@@ -32,21 +33,21 @@ function readableValue(value: unknown, field?: Field): string {
   const option = field?.options?.find(option => option.value === value);
   if (option) return option.label;
   if (Array.isArray(value)) return value.map(item => readableValue(item, field)).join("、");
-  if (typeof value === "boolean") return value ? "是" : "否";
-  if (value === null || value === undefined) return "未填写";
+  if (typeof value === "boolean") return value ? uiText("common:yes") : uiText("common:no");
+  if (value === null || value === undefined) return uiText("workbench:notFilledIn");
   if (typeof value === "object") return JSON.stringify(value, null, 2);
   return String(value);
 }
 
 export function actionReply(action: GenerativeUIAction, tree?: unknown): string {
-  if (action.type !== "reply") throw new Error("不支持的操作，请通过对话继续。");
-  const label = typeof action.text === "string" ? action.text : "我确认了以下选择，请继续：";
+  if (action.type !== "reply") throw new Error(uiText("workbench:unsupportedOperationPleaseProceedThroughTheConversation"));
+  const label = typeof action.text === "string" ? action.text : uiText("workbench:iHaveConfirmedTheFollowingChoicesPleaseProceed");
   const input = action.$input ?? action.value;
   const fields = fieldLabels(tree, action);
   const values = input && typeof input === "object" && !Array.isArray(input)
     ? Object.entries(input).map(([key, value]) => `${fields.get(key)?.label || key}：${readableValue(value, fields.get(key))}`).join("\n")
     : readableValue(input);
   const text = input === undefined ? label : `${label}\n${values}`;
-  if (text.length > 8000) throw new Error("填写内容超过消息长度限制，请缩短后重试。");
+  if (text.length > 8000) throw new Error(uiText("workbench:yourMessageExceedsTheLengthLimitShortenItAnd"));
   return text;
 }

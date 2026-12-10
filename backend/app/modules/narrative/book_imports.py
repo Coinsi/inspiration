@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import ProjectContext, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.narrative import Chapter, NovelImport, NovelImportChapter
 from app.modules.narrative import service
 from app.storage import cas
@@ -34,7 +35,7 @@ def owned(db, ctx, job_id, *, lock=False):
     )
     row = db.scalar(query.with_for_update() if lock else query)
     if not row:
-        raise NotFound("未找到本次导入，请重新选择文件")
+        raise NotFound(msg('narrative.noFileWasFoundForThisImportPleaseSelect'))
     return row
 
 
@@ -90,11 +91,11 @@ def ticket_for_file(db, ctx, job_id, name, fmt, digest, *, uploaded, automatic=F
     row = db.get(NovelImport, job_id)
     if row:
         if row.project_id != ctx.project.id or row.user_id != ctx.user.id:
-            raise NotFound("未找到本次导入")
+            raise NotFound(msg('narrative.noImportFound'))
         if row.phase == "canceled" and row.source_hash is None:
             return receipt(db, row)
         if row.source_hash != digest or row.source_format != fmt:
-            raise Conflict("本次导入已经使用另一份文件，请重新选择")
+            raise Conflict(msg('narrative.thisImportHasAlreadyUsedAnotherFilePleaseSelect'))
         return receipt(db, row)
     # Never look up unowned files in the global content store.
     novel = service.existing_novel(db, ctx.project.id, digest, fmt)
@@ -170,7 +171,7 @@ def upload(
     mime = file.content_type or "application/octet-stream"
     parser = service._pick_parser(name, mime)
     if file.size == 0 or (file.size is not None and file.size > 260 * 1024**2):
-        raise CapabilityUnsupported("请选择小于 260 MiB 且包含正文的书稿")
+        raise CapabilityUnsupported(msg('narrative.pleaseSelectAManuscriptThatIsLessThan260Mib'))
     with tempfile.TemporaryDirectory(prefix="novel-upload-") as tmp:
         path = Path(tmp) / "source"
         with path.open("wb") as output:
@@ -192,7 +193,7 @@ def confirm(job_id: uuid.UUID, ctx: Editor, db: Database):
     if row.phase in ("ready", "save_failed"):
         row.phase, row.completed, row.total, row.error = "saving", 0, row.chapter_count, None
     elif row.phase not in ("saving", *FINISHED):
-        raise Conflict("请等待章节识别完成后再确认导入")
+        raise Conflict(msg('narrative.pleaseConfirmTheImportAfterTheChapterRecognitionIs'))
     return receipt(db, row)
 
 
@@ -230,6 +231,6 @@ def cancel(job_id: uuid.UUID, ctx: Editor, db: Database):
         return
     row = owned(db, ctx, job_id, lock=True)
     if row.phase == "saving" or row.phase in FINISHED:
-        raise Conflict("导入已经确认，可返回书库查看结果")
+        raise Conflict(msg('narrative.importConfirmedYouCanReturnToTheLibraryTo'))
     row.phase = "canceled"
     clear_preview(db, row.id)

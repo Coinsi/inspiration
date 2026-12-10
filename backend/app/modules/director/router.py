@@ -12,6 +12,7 @@ from app.core import audit
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, Locked, NotFound
+from app.core.localization import msg
 from app.models.director import DirectorReference, DirectorRevision, DirectorScene
 from app.models.generation import Generation, GenerationJob
 from app.models.shot import Shot
@@ -36,7 +37,7 @@ def get(db, ctx, id, lock=False):
     )
     c = db.scalar(q.with_for_update() if lock else q)
     if not c:
-        raise NotFound("预演场景不存在")
+        raise NotFound(msg('director.theRehearsalSceneDoesNotExist'))
     return c
 
 
@@ -102,7 +103,7 @@ def read(scene_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
 def save(scene_id: uuid.UUID, data: schemas.Save, ctx: ProjectContext = EDIT, db: Session = DB):
     c = get(db, ctx, scene_id, True)
     if c.revision != data.revision:
-        raise Conflict("场景已有新版本，请保留草稿后重新载入")
+        raise Conflict(msg('director.theSceneAlreadyHasANewVersionPleaseKeepThe'))
     c.name = data.name
     c.document = data.document.model_dump(mode="json")
     c.revision += 1
@@ -138,14 +139,14 @@ def restore(
 ):
     c = get(db, ctx, scene_id, True)
     if c.revision != data.revision:
-        raise Conflict("场景已有新版本")
+        raise Conflict(msg('director.theSceneAlreadyHasANewVersion'))
     r = db.scalar(
         select(DirectorRevision).where(
             DirectorRevision.scene_id == scene_id, DirectorRevision.revision == revision
         )
     )
     if not r:
-        raise NotFound("历史版本不存在")
+        raise NotFound(msg('director.historicalVersionsDoNotExist'))
     return save(scene_id, schemas.Save(revision=c.revision, **r.document), ctx, db)
 
 
@@ -165,11 +166,11 @@ def previsualization(
 
     c = get(db, ctx, scene_id)
     if c.revision != revision:
-        raise Conflict("请保存场景后重新导出")
+        raise Conflict(msg('director.saveTheSceneAndExportItAgain'))
     duration = c.document["duration"]
     count = math.ceil(duration * 12)
     if len(frames) != count or count > 180:
-        raise CapabilityUnsupported("预演帧数量与场景时长不一致")
+        raise CapabilityUnsupported(msg('director.theNumberOfRehearsalFramesDoesNotMatchTheScene'))
     size = 0
     dimensions = None
     with tempfile.TemporaryDirectory(prefix="director-") as directory:
@@ -178,7 +179,7 @@ def previsualization(
             data = file.file.read(1024 * 1024 + 1)
             size += len(data)
             if len(data) > 1024 * 1024 or size > 32 * 1024 * 1024:
-                raise CapabilityUnsupported("预演画面超过32MB限制，请简化布景")
+                raise CapabilityUnsupported(msg('director.thePreviewImageExceedsThe32MbLimitPlease'))
             try:
                 with Image.open(io.BytesIO(data)) as im:
                     if im.format != "JPEG" or not (
@@ -191,7 +192,7 @@ def previsualization(
                     im.load()
                     im.convert("RGB").save(path / f"{i:04d}.jpg", quality=90)
             except (ValueError, OSError, Image.DecompressionBombError) as exc:
-                raise CapabilityUnsupported("预演包含无效或尺寸不一致的画面") from exc
+                raise CapabilityUnsupported(msg('director.thePreviewContainsInvalidOrInconsistentImages')) from exc
         try:
             media_engine.run(
                 [
@@ -216,7 +217,7 @@ def previsualization(
                 ]
             )
         except ValueError as exc:
-            raise CapabilityUnsupported("预演视频合成失败，请重试") from exc
+            raise CapabilityUnsupported(msg('director.previewVideoSynthesisFailedPleaseTryAgain')) from exc
         output = (path / "preview.mp4").read_bytes()
     audit.record(
         db,
@@ -248,7 +249,7 @@ def export(
     c = get(db, ctx, scene_id, True)
     data = file.file.read(8 * 1024 * 1024 + 1)
     if not data or len(data) > 8 * 1024 * 1024:
-        raise CapabilityUnsupported("参考画面不得超过8MB")
+        raise CapabilityUnsupported(msg('director.theReferenceFootageShouldNotExceed8MbIn'))
     fingerprint = hashlib.sha256(f"{revision}:{shot_id}:{progress}:".encode() + data).hexdigest()
     old = db.scalar(
         select(DirectorReference).where(
@@ -257,19 +258,19 @@ def export(
     )
     if old:
         if old.fingerprint != fingerprint:
-            raise Conflict("同一请求编号不能用于另一张画面")
+            raise Conflict(msg('director.theSameRequestNumberCannotBeUsedForAnother'))
         return db.get(Generation, old.generation_id)
     if c.revision != revision:
-        raise Conflict("请先保存当前场景，再导出参考")
+        raise Conflict(msg('director.saveTheCurrentSceneBeforeExportingTheReference'))
     shot = db.scalar(
         select(Shot)
         .where(Shot.id == shot_id, Shot.project_id == ctx.project.id, Shot.deleted_at.is_(None))
         .with_for_update()
     )
     if not shot:
-        raise NotFound("镜头不存在")
+        raise NotFound(msg('director.theShotDoesNotExist'))
     if shot.status == "locked":
-        raise Locked("已锁定的镜头不能增加参考")
+        raise Locked(msg('director.lockedUpShotsCannotHaveAdditionalReferences'))
     try:
         with Image.open(io.BytesIO(data)) as im:
             if im.format != "PNG" or not (64 <= im.width <= 2048 and 64 <= im.height <= 2048):
@@ -279,7 +280,7 @@ def export(
             im.convert("RGB").save(clean, format="PNG")
             width, height = im.size
     except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
-        raise CapabilityUnsupported("请上传有效的PNG取景画面（64至2048像素）") from exc
+        raise CapabilityUnsupported(msg('director.pleaseUploadAValidPngShotImage64To')) from exc
     blob = cas.put_bytes(db, clean.getvalue(), "image/png", width=width, height=height)
     origin = {
         "operation": "director_reference",

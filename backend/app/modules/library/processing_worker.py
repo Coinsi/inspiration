@@ -12,6 +12,7 @@ from sqlalchemy import and_, case, func, or_, select, text
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.core.errors import AppError, ProviderError
+from app.core.localization import msg
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_processing import MediaProcessingRun
 from app.models.storage import Blob
@@ -31,11 +32,11 @@ def wise_client():
 
 def check_capacity(blob):
     if blob.size_bytes > settings.library_processing_max_transfer_bytes:
-        raise ProviderError("素材超过单个处理任务的传输上限")
+        raise ProviderError(msg('library.theMaterialExceedsTheTransmissionLimitForASingleProcessing'))
     folder = Path(settings.library_processing_temp_dir).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(folder).free < blob.size_bytes + settings.library_processing_reserve_bytes:
-        raise ProviderError("处理空间不足，请清理临时空间或扩容后重试")
+        raise ProviderError(msg('library.insufficientSpaceForProcessingPleaseCleanUpTheTemporary'))
 
 
 def poll_wise(db, run, version, project_id, stopped):
@@ -111,16 +112,16 @@ def poll_wise(db, run, version, project_id, stopped):
     if remote.get("status") == "ready":
         capability_status = remote.get("capabilities", {})
         if not isinstance(capability_status, dict):
-            raise ProviderError("WISE 返回无效的索引能力状态")
+            raise ProviderError(msg('library.wiseReturnsAnInvalidIndexCapabilityStatus'))
         clean = {}
         for cap in run.capabilities:
             item = capability_status.get(cap, {})
             count = item.get("vector_count", 0) if isinstance(item, dict) else 0
             state = item.get("state") if isinstance(item, dict) else None
             if state not in ("ready", "unavailable") or type(count) is not int or count < 0:
-                raise ProviderError("WISE 未返回所选能力的索引完成凭据")
+                raise ProviderError(msg('library.wiseDoesNotReturnTheIndexCompletionCredentialsForThe'))
             if state == "ready" and count == 0:
-                raise ProviderError("WISE 返回空索引，无法确认处理成功")
+                raise ProviderError(msg('library.wiseReturnsEmptyIndicesMakingItImpossibleToConfirm'))
             clean[cap] = {"state": state, "vector_count": count}
         run.outputs = {**run.outputs, "capabilities": clean, "revision": remote.get("revision")}
     return remote
@@ -192,7 +193,7 @@ def process(run_id, stopped=lambda: False):
                 "failed",
                 "canceled",
             ):
-                raise ProviderError("素材处理服务返回未知任务状态")
+                raise ProviderError(msg('library.unknownTaskStatusReturnedByTheMaterialProcessingService'))
             run.outputs = {
                 key: value for key, value in run.outputs.items() if key != "dispatch_retry"
             }
@@ -235,7 +236,7 @@ def process(run_id, stopped=lambda: False):
                     else remote_status
                 }
             if remote_status == "failed":
-                raise ProviderError("上游素材处理失败，请查看服务日志后重试")
+                raise ProviderError(msg('library.upstreamMaterialProcessingFailedPleaseCheckTheServiceLogAnd'))
             if run.status == "ready" and run.provider == "mediacms" and run.operation == "process":
                 from app.modules.library.processing_mediacms import publish
 

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.core import audit
 from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.identity import User
 from app.models.personal_model import PersonalModelService
 from app.modules.generation import channels, minimax_models, model_capabilities, personal, presets
@@ -28,7 +29,7 @@ def template_id(row):
 def active_service(db, user_id, service_id, *, lock=False):
     row = personal.owned(db, user_id, service_id, lock=lock)
     if not row.enabled:
-        raise NotFound("个人模型服务已删除")
+        raise NotFound(msg('generation.personalModelServiceHasBeenDeleted'))
     return row
 
 
@@ -87,16 +88,16 @@ def catalog(user=USER, db=DB):
 
 def validate_template(db, target, previous=None):
     if target and target != previous and not any(t["id"] == target for t in listing(db)):
-        raise CapabilityUnsupported("服务商模板已停用或不存在，请重新选择")
+        raise CapabilityUnsupported(msg('generation.theServiceProviderTemplateIsNoLongerAvailableOr'))
 
 
 def validate_connection(db, data, stored=None, *, resolve=False):
     if not data.endpoint:
-        raise CapabilityUnsupported("请填写服务地址")
+        raise CapabilityUnsupported(msg('generation.pleaseFillInTheServiceAddress'))
     if not data.enabled or data.clear_token:
-        raise CapabilityUnsupported("如需清除密钥，请在连接配置中选择清除密钥")
+        raise CapabilityUnsupported(msg('generation.toRemoveAKeyPleaseSelectRemoveKeyIn'))
     if not data.token and not (stored and stored.credentials_encrypted):
-        raise CapabilityUnsupported("首次连接需要填写自己的密钥")
+        raise CapabilityUnsupported(msg('generation.forTheFirstConnectionYouNeedToFillIn'))
     channels.require_matching_credential_origin(stored, data)
     validate_endpoint(db, data.endpoint, stored, resolve=resolve)
 
@@ -110,7 +111,7 @@ def create(data: channels.ChannelIn, user=USER, db=DB):
     existing = db.get(PersonalModelService, ident)
     if existing:
         if not existing.enabled:
-            raise Conflict("此连接已经被删除，请重新创建")
+            raise Conflict(msg('generation.thisLinkHasBeenDeletedPleaseCreateItAgain'))
         return {"id": existing.id}
     validate_template(db, data.provider_template_id)
     row = PersonalModelService(
@@ -135,7 +136,7 @@ def create(data: channels.ChannelIn, user=USER, db=DB):
 def update(channel_id: uuid.UUID, data: channels.ChannelIn, user=USER, db=DB):
     row = active_service(db, user.id, channel_id, lock=True)
     if data.revision != row.revision:
-        raise Conflict("个人连接已更新，请重新读取后保存")
+        raise Conflict(msg('generation.personalConnectionHasBeenUpdatedPleaseReadAgainBefore'))
     validate_connection(db, data, row)
     target = (
         data.provider_template_id
@@ -199,13 +200,13 @@ def capability_guide(
 
 def write_model(db, row, key, data, *, editing):
     if data.is_default or data.price.mode != "unconfigured":
-        raise CapabilityUnsupported("个人模型不设置项目默认模型或项目积分价格")
+        raise CapabilityUnsupported(msg('generation.theIndividualModelDoesNotSetTheDefaultProject'))
     previous = row.models.get(key)
     if editing:
         if previous is None:
-            raise NotFound("个人连接中没有此模型")
+            raise NotFound(msg('generation.theModelIsNotAvailableInThePersonalConnection'))
         if data.revision != row.revision:
-            raise Conflict("个人模型已更新，请重新打开后保存")
+            raise Conflict(msg('generation.personalModelUpdatedPleaseReopenAndSaveAgain'))
     elif previous is not None:
         return public_model(row, key)
 
@@ -218,7 +219,7 @@ def write_model(db, row, key, data, *, editing):
             for other, spec in row.models.items()
             if other != key
         ):
-            raise Conflict("这个模型已配置到当前用途，请编辑已有配置")
+            raise Conflict(msg('generation.thisModelHasBeenConfiguredForTheCurrentPurposePlease'))
     spec = data.model_dump(
         mode="json", exclude={"request_id", "revision", "is_default", "price"}, exclude_none=True
     )
@@ -255,11 +256,11 @@ def update_model(channel_id: uuid.UUID, key: str, data: channels.ModelIn, user=U
 def reset(channel_id: uuid.UUID, data: channels.ResetConnectionIn, user=USER, db=DB):
     row = active_service(db, user.id, channel_id, lock=True)
     if row.revision != data.revision:
-        raise Conflict("个人连接已更新，请刷新后重试")
+        raise Conflict(msg('generation.individualConnectionsHaveBeenUpdatedPleaseRefreshThePage'))
     personal.require_idle(db, row)
     if data.remove_model_ids is not None:
         if data.remove_model_ids != set(row.models):
-            raise Conflict("模型列表已更新，请刷新后重新确认")
+            raise Conflict(msg('generation.theModelListHasBeenUpdatedPleaseRefreshThe'))
         row.models = {}
     channels.reset_fields(db, row, template_id(row), data, empty_secret=b"")
     row.verification = {}

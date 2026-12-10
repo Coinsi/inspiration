@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, require_action
+from app.core.localization import display
 from app.modules.generation import channels, presets
 from app.modules.generation.model_capabilities import guide
 
@@ -48,7 +49,7 @@ def create_router(prefix, manage):
     ):
         result = channels.check_connection(db, ctx, data, channel_id)
         return {
-            "message": "地址与鉴权通过，模型目录可读取；尚未验证实际生成能力",
+            "message": display('generation.addressAndAuthenticationPassedModelDirectoryIsReadableActual'),
             "model_count": len(result["models"]),
         }
 

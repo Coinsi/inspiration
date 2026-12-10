@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import AppError, Conflict, Forbidden, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.generation import GenerationJob
 from app.models.identity import Membership, Project, User
@@ -134,7 +135,7 @@ def create(
     db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     scene = db.get(Scene, scene_id)
     if not scene or scene.project_id != ctx.project.id or scene.deleted_at:
-        raise NotFound("场景不存在")
+        raise NotFound(msg('generation.theSceneDoesNotExist'))
     ids = list(dict.fromkeys(data.shot_ids))
     options = {"media_type": data.media_type, "provider": data.provider}
     previous = db.scalar(
@@ -151,7 +152,7 @@ def create(
             or options != previous.options
             or set(ids) != {i["shot_id"] for i in result["items"]}
         ):
-            raise Conflict("本次提交标识已用于另一组镜头")
+            raise Conflict(msg('generation.thisSubmissionHasBeenUsedForAnotherSequence'))
         return result
     valid = set(
         db.scalars(
@@ -163,7 +164,7 @@ def create(
         )
     )
     if valid != set(ids):
-        raise NotFound("所选镜头已变化，请刷新列表")
+        raise NotFound(msg('generation.theSelectedShotHasChangedPleaseRefreshTheList'))
     batch = ShotBatch(
         project_id=ctx.project.id,
         scene_id=scene_id,
@@ -241,7 +242,7 @@ def retry_item(
         .with_for_update(of=ShotBatchItem)
     ).first()
     if not row:
-        raise NotFound("镜头任务不存在")
+        raise NotFound(msg('generation.theShotTaskDoesNotExist'))
     item, batch = row
     if item.job_id == data.job_id:
         if item.job_id is None:
@@ -249,7 +250,7 @@ def retry_item(
         else:
             job = db.get(GenerationJob, item.job_id)
             if recovery(job) not in {"retry", "receive"}:
-                raise Conflict("请根据失败原因调整输入或核对原任务")
+                raise Conflict(msg('generation.pleaseAdjustTheInputAccordingToTheCauseOf'))
             retry_one(db, ctx, item, job)
         db.commit()
         if settings.celery_eager and item.state == "dispatch":
@@ -267,7 +268,7 @@ def process(db, item):
         )
     )
     if not user or not user.is_active or not membership or not project or project.deleted_at:
-        raise Forbidden("账号或项目权限已变化")
+        raise Forbidden(msg('generation.accountOrProjectPermissionsHaveChanged'))
     ctx = ProjectContext(project, membership, user)
     require(ctx.role, "generation.trigger")
     if scheduled_retry(item, job):

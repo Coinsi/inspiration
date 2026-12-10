@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import NovelImportDialog from "@/components/NovelImportDialog";
 import ChapterWriter from "@/components/ChapterWriter";
 import { Input } from "@/components/ui/input";
@@ -62,6 +63,7 @@ import {
 } from "@/lib/api";
 
 export default function Narrative() {
+  useI18n();
   const { projectId } = useParams();
   return <NarrativeWorkspace key={projectId} />;
 }
@@ -102,7 +104,7 @@ function NarrativeWorkspace() {
   const fmtTime = (iso: string) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleString(lang === "zh" ? "zh-CN" : "en-US", {
+    return d.toLocaleString(formatLocale(), {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -217,7 +219,7 @@ function NarrativeWorkspace() {
     enabled: !!dec,
   });
   useRememberCreativeLocation(projectId, chapter && novelId ? {
-    kind: "chapter", id: chapter.id, novelId, title: chapter.title || tr("nar.chapterN").replace("{n}", String(chapter.ordinal)),
+    kind: "chapter", id: chapter.id, novelId, title: chapter.title || tr("nar.chapterN", { n: String(chapter.ordinal) }),
   } : null);
   useWorkspaceScroll(`reader.${userId}.${projectId}.${novelId}.${chapterId}`, !!userId && !!chapter, readingRef);
 
@@ -259,8 +261,8 @@ function NarrativeWorkspace() {
   const libraryNovels = (showTrash ? trashNovels : novels) ?? [];
   const visibleNovels = libraryNovels.filter((n) =>
     `${n.title} ${n.code}`
-      .toLocaleLowerCase()
-      .includes(novelQuery.trim().toLocaleLowerCase()),
+      .toLocaleLowerCase(formatLocale())
+      .includes(novelQuery.trim().toLocaleLowerCase(formatLocale())),
   );
 
   const editing =
@@ -409,7 +411,7 @@ function NarrativeWorkspace() {
     onSuccess: (task) => {
       qc.setQueryData(["chapter-script-task", projectId, task.chapter_id], task);
       void qc.invalidateQueries({ queryKey: ["jobs", projectId] });
-      toast.push(task.status === "succeeded" ? "剧本已生成，可点击查看" : "已提交，可离开页面，稍后回来查看进度", "success");
+      toast.push(task.status === "succeeded" ? uiText("writing:scriptGeneratedClickToView") : uiText("writing:submittedYouCanLeaveThePageAndReturnLaterTo"), "success");
     },
     onError: (e) => {
       // A lost response does not prove submission failed. Reconcile before resubmitting.
@@ -444,22 +446,16 @@ function NarrativeWorkspace() {
         <div className="min-w-0">
           {novelId && (
             <button className="story-back" onClick={() => setNovelId(null)}>
-              <ArrowLeft size={15} />
-              返回故事
-            </button>
+              <ArrowLeft size={15} />{uiText("writing:returnToTheStory")}</button>
           )}
 
-          <h1>{novelId ? detail?.title || "阅读故事" : tr("nar.title")}</h1>
-          {!novelId && <p>写下自己的故事，或导入已有书稿。</p>}
+          <h1>{novelId ? detail?.title || uiText("writing:readStory") : tr("nar.title")}</h1>
+          {!novelId && <p>{uiText("writing:writeYourOwnStoryOrImportAnExistingManuscript")}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" onClick={() => navigate(`${base}/scripts`)}>
-            剧本库
-          </Button>
-          <Button variant="outline" onClick={() => navigate(`${base}/bible`)}>
-            故事设定
-          </Button>
-          {!novelId && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>新建小说</Button>}
+          <Button variant="ghost" onClick={() => navigate(`${base}/scripts`)}>{uiText("writing:scriptLibrary")}</Button>
+          <Button variant="outline" onClick={() => navigate(`${base}/bible`)}>{uiText("writing:storySetting")}</Button>
+          {!novelId && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>{uiText("writing:createANewNovel")}</Button>}
           {!novelId && projectId && userId && (
             <NovelImportDialog key={projectId + userId} projectId={projectId} userId={userId} trigger={importTrigger}
               onImported={(id, existing, chapter, scroll) => {
@@ -480,7 +476,7 @@ function NarrativeWorkspace() {
         <Modal
           open
           width={420}
-          title={naming === "book" ? "新建小说" : "新建章节"}
+          title={naming === "book" ? uiText("writing:createANewNovel") : uiText("writing:createANewChapter")}
           onClose={() => {
             if (!create.isPending) setNaming(null);
           }}
@@ -493,13 +489,13 @@ function NarrativeWorkspace() {
             }}
           >
             <label className="grid gap-2 text-sm">
-              {naming === "book" ? "书名" : "章节标题"}
+              {naming === "book" ? uiText("writing:bookTitle") : uiText("writing:chapterTitle")}
               <Input
                 autoFocus
                 value={name}
                 maxLength={255}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={naming === "book" ? "给故事起个名字" : "输入章节标题"}
+                placeholder={naming === "book" ? uiText("writing:giveTheStoryAName") : uiText("writing:inputChapterTitle")}
               />
             </label>
             <div className="flex justify-end gap-2">
@@ -508,19 +504,16 @@ function NarrativeWorkspace() {
                 variant="ghost"
                 disabled={create.isPending}
                 onClick={() => setNaming(null)}
-              >
-                取消
-              </Button>
+              >{uiText("common.cancel")}</Button>
               <Button
                 type="button"
                 variant="outline"
                 disabled={!name.trim() || create.isPending}
                 onClick={() => create.mutate(true)}
               >
-                <Sparkles size={14} />用 AI 起稿
-              </Button>
+                <Sparkles size={14} />{uiText("writing:aiSketching")}</Button>
               <Button type="submit" disabled={!name.trim() || create.isPending}>
-                {create.isPending ? "正在创建…" : "开始写作"}
+                {create.isPending ? uiText("writing:creating") : uiText("writing:startingTheWritingProcess")}
               </Button>
             </div>
           </form>
@@ -530,8 +523,8 @@ function NarrativeWorkspace() {
         <>
           <div className="writing-library-toolbar">
             <SearchField
-              label="搜索小说"
-              placeholder="搜索小说名称或编号"
+              label={uiText("writing:searchForNovels")}
+              placeholder={uiText("writing:searchForNovelNameOrNumber")}
               value={novelQuery}
               onValueChange={setNovelQuery}
               className="w-full sm:w-72"
@@ -545,12 +538,10 @@ function NarrativeWorkspace() {
               }}
             >
               {showTrash ? <BookOpen size={16} /> : <Trash2 size={16} />}
-              {showTrash ? "返回小说" : "回收站"}
+              {showTrash ? uiText("writing:returnToTheNovel") : uiText("trash.title")}
             </Button>
             <span className="writing-result-count">
-              {showTrash ? "回收站 · " : ""}
-              {visibleNovels.length} 部小说
-            </span>
+              {showTrash ? uiText("writing:recycleBin") : ""}{uiText("writing:lengthNovels", { length: visibleNovels.length })}</span>
           </div>
           {(showTrash ? trashError : novelsError) ? (
             <ReadError
@@ -558,9 +549,7 @@ function NarrativeWorkspace() {
               retry={() => void (showTrash ? reloadTrash() : reloadNovels())}
             />
           ) : (showTrash ? trashLoading : novelsLoading) ? (
-            <div role="status" className="writing-empty">
-              正在读取小说…
-            </div>
+            <div role="status" className="writing-empty">{uiText("writing:readingTheNovel")}</div>
           ) : visibleNovels.length ? (
             <div className="writing-script-grid narrative-cover-grid">
               {visibleNovels.map((n) => (
@@ -578,7 +567,7 @@ function NarrativeWorkspace() {
                       />
                       <div className="narrative-card-title">
                         <h2 title={n.title}>{n.title || tr("nar.untitled")}</h2>
-                        <p>已移入回收站</p>
+                        <p>{uiText("writing:inTrash")}</p>
                       </div>
                     </>
                   ) : (
@@ -597,9 +586,9 @@ function NarrativeWorkspace() {
                       </div>
                       <div className="writing-script-meta">
                         <span>
-                          {n.source_format === "original" ? "原创" : n.source_format?.toUpperCase() || "小说原文"}
+                          {n.source_format === "original" ? uiText("writing:originalWork") : n.source_format?.toUpperCase() || uiText("writing:originalNovelText")}
                         </span>
-                        <span>打开阅读</span>
+                        <span>{uiText("writing:openToRead")}</span>
                         <ArrowUpRight size={16} />
                       </div>
                     </Link>
@@ -618,10 +607,7 @@ function NarrativeWorkspace() {
                           if (
                             await confirm({
                               title: tr("nar.deleteNovel"),
-                              message: tr("nar.deleteConfirm").replace(
-                                "{name}",
-                                n.title || tr("nar.untitled"),
-                              ),
+                              message: tr("nar.deleteConfirm", { name: n.title || tr("nar.untitled") }),
                               confirmText: tr("common.delete"),
                               danger: true,
                             })
@@ -641,7 +627,7 @@ function NarrativeWorkspace() {
                     >
                       <input
                         autoFocus
-                        aria-label="小说名称"
+                        aria-label={uiText("writing:titleOfTheNovel")}
                         value={renameValue}
                         disabled={renameNovel.isPending}
                         onChange={(e) => setRenameValue(e.target.value)}
@@ -651,14 +637,14 @@ function NarrativeWorkspace() {
                       />
                       <button
                         type="submit"
-                        aria-label="保存小说名称"
+                        aria-label={uiText("writing:saveTheNovelName")}
                         disabled={!renameValue.trim() || renameNovel.isPending}
                       >
                         <Check size={16} />
                       </button>
                       <button
                         type="button"
-                        aria-label="取消重命名"
+                        aria-label={uiText("writing:cancelRenaming")}
                         disabled={renameNovel.isPending}
                         onClick={() => setRenamingId(null)}
                       >
@@ -667,11 +653,11 @@ function NarrativeWorkspace() {
                     </form>
                   )}
                   <footer>
-                    <span>{n.source_format === "original" ? "创建于" : "导入于"} {fmtTime(n.created_at)}</span>
+                    <span>{n.source_format === "original" ? uiText("writing:createdFrom") : uiText("writing:importedFrom")} {fmtTime(n.created_at)}</span>
                     {showTrash && (
                       <button
-                        aria-label={`恢复小说：${n.title}`}
-                        title="恢复小说"
+                        aria-label={uiText("writing:restoreNovelTitle", { title: n.title })}
+                        title={uiText("writing:restoringTheNovel")}
                         disabled={restoreNovel.isPending}
                         onClick={() => restoreNovel.mutate(n.id)}
                       >
@@ -687,23 +673,19 @@ function NarrativeWorkspace() {
               <BookOpen size={36} strokeWidth={1} />
               <p>
                 {novelQuery
-                  ? "没有找到匹配的小说"
+                  ? uiText("writing:noMatchingNovelsFound")
                   : showTrash
-                    ? "回收站为空"
-                    : "新建小说，或导入 TXT、Markdown、DOCX、EPUB、文字版 PDF"}
+                    ? uiText("nar.trashEmpty")
+                    : uiText("writing:createANewNovelOrImportTxtMarkdownDocxEpub")}
               </p>
-              {!novelQuery && !showTrash && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={15}/>新建小说</Button>}
+              {!novelQuery && !showTrash && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={15}/>{uiText("writing:createANewNovel")}</Button>}
               {novelQuery ? (
-                <Button variant="outline" onClick={() => setNovelQuery("")}>
-                  清空搜索
-                </Button>
+                <Button variant="outline" onClick={() => setNovelQuery("")}>{uiText("writing:clearSearch")}</Button>
               ) : (
                 !showTrash && (
                   <Button
                     variant="outline" onClick={() => importTrigger.current?.click()}
-                  >
-                    导入已有书稿
-                  </Button>
+                  >{uiText("writing:importTheExistingManuscript")}</Button>
                 )
               )}
             </div>
@@ -718,8 +700,8 @@ function NarrativeWorkspace() {
             disabled={!chapter}
             onClick={() => setDirectoryOpen(!directoryOpen)}
           >
-            {directoryOpen || !chapter ? "收起目录" : "展开目录"}
-            <span>{detail?.title ?? "小说与章节"}</span>
+            {directoryOpen || !chapter ? uiText("writing:collapseContents") : uiText("writing:expandTheDirectory")}
+            <span>{detail?.title ?? uiText("writing:novelAndChapters")}</span>
           </button>
           <div
             className={cn(
@@ -751,28 +733,26 @@ function NarrativeWorkspace() {
                     retry={() => void reloadDetail()}
                   />
                 ) : detailLoading && !detail ? (
-                  <p role="status" className="story-state">
-                    正在读取章节…
-                  </p>
+                  <p role="status" className="story-state">{uiText("writing:readingChapters")}</p>
                 ) : detail ? (
                   <>
                     <div className="shrink-0 border-b border-border p-2">
                       <SearchField
                         className="w-full"
-                        label="搜索章节"
+                        label={uiText("writing:searchChapter")}
                         value={chapterQuery}
                         onValueChange={(value) => { setChapterQuery(value); setChapterPage(0); }}
                         placeholder={tr("nar.searchChapter")}
                       />
                     </div>
-                    <Button size="sm" variant="ghost" className="mx-2 justify-start" onClick={()=>{setNaming("chapter");setName(`第 ${detail.total+1} 章`);}}><Plus size={14}/>新建章节</Button>
+                    <Button size="sm" variant="ghost" className="mx-2 justify-start" onClick={()=>{setNaming("chapter");setName(uiText("writing:chapterValue", { value: detail.total+1 }));}}><Plus size={14}/>{uiText("writing:createANewChapter")}</Button>
                     {pageCount > 1 && (
                       <div className="px-2 pb-1">
-                        <StudioSelect aria-label="章节范围" value={String(pageIndex)} onValueChange={value => setChapterPage(Number(value))}>
+                        <StudioSelect aria-label={uiText("writing:chapterScope")} value={String(pageIndex)} onValueChange={value => setChapterPage(Number(value))}>
                           {Array.from({length: pageCount}, (_, page) => {
                             const first = page * CHAPTER_PAGE_SIZE + 1;
                             const last = Math.min((page + 1) * CHAPTER_PAGE_SIZE, detail.matched);
-                            return <option key={page} value={page}>第 {first}–{last} 章</option>;
+                            return <option key={page} value={page}>{uiText("writing:chapterFirstLast", { first, last })}</option>;
                           })}
                         </StudioSelect>
                       </div>
@@ -780,7 +760,7 @@ function NarrativeWorkspace() {
                     <div key={pageIndex} className="story-chapter-list">
                       {visibleChapters.length === 0 && (
                         <p className="story-state">
-                          {chapterQuery ? "没有匹配的章节" : "这本小说暂无章节"}
+                          {chapterQuery ? uiText("writing:noMatchingChaptersFound") : uiText("writing:thisNovelHasNoChaptersYet")}
                         </p>
                       )}
                       {visibleChapters.map((ch) => (
@@ -791,10 +771,7 @@ function NarrativeWorkspace() {
                         >
                           <span className="truncate">
                             {ch.title ??
-                              tr("nar.chapterN").replace(
-                                "{n}",
-                                String(ch.ordinal),
-                              )}
+                              tr("nar.chapterN", { n: String(ch.ordinal) })}
                           </span>
                         </Row>
                       ))}
@@ -811,15 +788,13 @@ function NarrativeWorkspace() {
               <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-border bg-card">
                 <div className="story-reader-toolbar">
                   <div className="min-w-0">
-                    <span className="story-eyebrow">{editing ? "章节写作" : "章节阅读"}</span>
+                    <span className="story-eyebrow">{editing ? uiText("writing:chapterWriting") : uiText("writing:chapterReading")}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {detail?.title ?? "选择一本小说开始"}
+                      {detail?.title ?? uiText("writing:chooseANovelToStartWith")}
                     </span>
                   </div>
-                  {!editing && <label className="story-type-size">
-                    字号
-                    <StudioSelect
-                      aria-label="正文字号"
+                  {!editing && <label className="story-type-size">{uiText("writing:sizeOfFont")}<StudioSelect
+                      aria-label={uiText("writing:bodyFontSize")}
                       value={textSize}
                       onValueChange={(selectedValue) =>
                         setTextSize(Number(selectedValue))
@@ -835,18 +810,14 @@ function NarrativeWorkspace() {
                   {chapter && !editing && (
                     <div className="flex flex-wrap gap-1">
                       <Button size="sm" variant="outline" onClick={() => openEditor(false)}>
-                        <Pencil size={14} />
-                        编辑本章
-                      </Button>
+                        <Pencil size={14} />{uiText("writing:editThisChapter")}</Button>
                       <Button
                         size="sm"
                         variant="outline"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => openEditor(true)}
                       >
-                        <Sparkles size={14} />
-                        写作助手
-                      </Button>
+                        <Sparkles size={14} />{uiText("writing:writingAssistant")}</Button>
                     </div>
                   )}
                   {chapter && !editing && (
@@ -859,7 +830,7 @@ function NarrativeWorkspace() {
                           else navigate(`${base}/tasks?category=story&kind=adaptation&task=${adaptation.id}`);
                         }}>
                           {taskBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScrollText className="h-4 w-4" />}
-                          {taskBusy ? (lang === "zh" ? "查看生成进度" : "View progress") : (lang === "zh" ? "查看剧本" : "Open script")}
+                          {taskBusy ? (uiText("writing:viewProgress")) : (uiText("writing:openScript"))}
                         </Button>
                       ) : (
                         <GenerationModelSelect {...textModel} disabled={genScript.isPending || scriptTask.isPending || scriptTask.isError}>
@@ -867,7 +838,7 @@ function NarrativeWorkspace() {
                             onClick={() => genScript.mutate()}>
                             {genScript.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                             {genScript.isPending ? tr("nar.generatingScript")
-                              : scriptTask.data?.status === "failed" ? (lang === "zh" ? "重试生成" : "Retry generation")
+                              : scriptTask.data?.status === "failed" ? (uiText("writing:retryGeneration"))
                               : tr("nar.genScript")}
                           </Button>
                         </GenerationModelSelect>
@@ -879,9 +850,7 @@ function NarrativeWorkspace() {
                   <p role="alert" className="px-6 py-3 text-danger">{scriptTask.data.error}</p>
                 )}
                 {scriptTask.isError && (
-                  <p role="alert" className="px-6 py-3">
-                    无法确认生成状态，请先刷新状态，避免重复生成。
-                    <Button variant="ghost" onClick={() => void scriptTask.refetch()}>刷新状态</Button>
+                  <p role="alert" className="px-6 py-3">{uiText("writing:unableToConfirmTheGenerationStatusPleaseRefreshThe")}<Button variant="ghost" onClick={() => void scriptTask.refetch()}>{uiText("writing:refreshStatus")}</Button>
                   </p>
                 )}
                 <div key={chapter?.id ?? "loading"} ref={readingRef} className="story-reader-scroll">
@@ -896,9 +865,7 @@ function NarrativeWorkspace() {
                       retry={() => void chapterQueryResult.refetch()}
                     />
                   ) : (detailLoading && !detail) || (!!chapterId && chapterQueryResult.isPending) ? (
-                    <p role="status" className="story-state">
-                      正在读取正文…
-                    </p>
+                    <p role="status" className="story-state">{uiText("writing:readingTheText")}</p>
                   ) : chapter && editing ? (
                     <ChapterWriter key={chapter.id} projectId={projectId!} chapter={chapter} assistInitially={editor?.id === chapter.id ? editor.ai : !!newBook?.ai && newBook.id === novelId && chapter.ordinal === 1}
                       initialRange={editor?.id===chapter.id ? editor.range : undefined} onRead={()=>{setEditor(null);setNewBook(null);}}/>
@@ -911,25 +878,21 @@ function NarrativeWorkspace() {
                           : 16,
                       }}
                     >
-                      <span className="story-eyebrow">
-                        {chapter.ordinal} / {detail?.total} 章 ·{" "}
-                        {chapter.content
+                      <span className="story-eyebrow">{uiText("writing:ordinalTotalChapters", { ordinal: chapter.ordinal, total: detail?.total })}{chapter.content
                           .replace(/\s/g, "")
-                          .length.toLocaleString()}{" "}
-                        字
-                      </span>
+                          .length.toLocaleString(formatLocale())}{" "}{uiText("se.statWords")}</span>
                       <h2 ref={chapterHeading} tabIndex={-1}>
-                        {chapter.title || `第 ${chapter.ordinal} 章`}
+                        {chapter.title || uiText("writing:chapterOrdinal", { ordinal: chapter.ordinal })}
                       </h2>
                       <p className="story-prose">
-                        {chapter.content || "本章暂无正文"}
+                        {chapter.content || uiText("writing:thisChapterCurrentlyHasNoText")}
                       </p>
                     </article>
                   ) : (
                     <Empty
                       text={
                         requestedChapter && detail && !chapterId
-                          ? (lang === "zh" ? "这本小说里找不到该章，请从目录选择其他章节。" : "This chapter is unavailable. Choose another chapter from the contents.")
+                          ? (uiText("writing:thisChapterIsUnavailableChooseAnotherChapterFromTheContents"))
                           : tr("nar.selectChapter")
                       }
                       tall
@@ -937,7 +900,7 @@ function NarrativeWorkspace() {
                   )}
                 </div>
                 {chapter && (
-                  <nav className="story-chapter-paging" aria-label="章节翻页">
+                  <nav className="story-chapter-paging" aria-label={uiText("writing:chapterPageTurn")}>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -947,9 +910,7 @@ function NarrativeWorkspace() {
                         chapterHeading.current?.focus({ preventScroll: true });
                       }}
                     >
-                      <ArrowLeft size={14} />
-                      上一章
-                    </Button>
+                      <ArrowLeft size={14} />{uiText("writing:previousChapter")}</Button>
                     <span>
                       {chapter.ordinal} / {detail?.total}
                     </span>
@@ -963,9 +924,7 @@ function NarrativeWorkspace() {
                         if (detail?.next_id) selectChapter(detail.next_id);
                         chapterHeading.current?.focus({ preventScroll: true });
                       }}
-                    >
-                      下一章
-                      <ArrowRight size={14} />
+                    >{uiText("writing:nextChapter")}<ArrowRight size={14} />
                     </Button>
                   </nav>
                 )}
@@ -993,10 +952,7 @@ function NarrativeWorkspace() {
                         <div className="flex flex-col items-center gap-3 px-4 text-center">
                           <Loader2 className="h-8 w-8 animate-spin text-primary" />
                           <p className="text-sm text-muted-foreground">
-                            {tr("nar.decomposingBanner").replace(
-                              "{n}",
-                              String(decSec),
-                            )}
+                            {tr("nar.decomposingBanner", { n: String(decSec) })}
                           </p>
                         </div>
                       ) : (
@@ -1094,12 +1050,11 @@ function NarrativeWorkspace() {
 }
 
 function ReadError({ error, retry }: { error: Error; retry: () => void }) {
+  const { t: uiText } = useI18n();
   return (
     <div role="alert" className="story-state">
       <p>{error.message}</p>
-      <Button size="sm" variant="outline" onClick={retry}>
-        重新读取
-      </Button>
+      <Button size="sm" variant="outline" onClick={retry}>{uiText("writing:refresh")}</Button>
     </div>
   );
 }
@@ -1118,6 +1073,7 @@ function Panel({
   bodyClassName?: string;
   children: React.ReactNode;
 }) {
+  useI18n();
   return (
     <div
       className={cn(
@@ -1146,6 +1102,7 @@ function Row({
   onClick: () => void;
   children: React.ReactNode;
 }) {
+  useI18n();
   return (
     <button
       onClick={onClick}
@@ -1162,6 +1119,7 @@ function Row({
 }
 
 function Empty({ text, tall }: { text: string; tall?: boolean }) {
+  useI18n();
   return (
     <div
       className={`flex flex-col items-center justify-center text-center text-muted-foreground ${tall ? "py-16" : "py-6"}`}

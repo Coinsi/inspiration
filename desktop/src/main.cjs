@@ -2,6 +2,10 @@
 
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
+const { matchLanguage, nativeText, offlineCopy } = require('./localization.cjs');
+let language = 'zh';
+const t = (key, values) => nativeText(language, key, values);
 const { pathToFileURL } = require('node:url');
 const { CLOUD_ORIGIN, resolveOrigin, isInternal, isExternal, isGoogleAuth } = require('./policy.cjs');
 const { googleSignIn } = require('./google-sign-in.cjs');
@@ -36,7 +40,7 @@ function isSignInSender(event) {
 function installGoogleSignIn() {
   ipcMain.handle('inspiration:google-sign-in', async (event, next, language) => {
     if (!isSignInSender(event) || typeof next !== 'string' || next.length > 2048 ||
-      !['zh', 'en'].includes(language)) return { error: 'google_desktop_unavailable' };
+      !matchLanguage(language)) return { error: 'google_desktop_unavailable' };
     if (googleAttempt && !googleAttempt.signal.aborted) return { error: 'google_desktop_unavailable' };
 
     const attempt = new AbortController();
@@ -76,12 +80,12 @@ async function handleExternal(url) {
     if (signingIn) win.reload();
     try {
       const { response } = await dialog.showMessageBox(win, {
-        type: 'info', title: 'Google 登录',
-        message: signingIn ? '当前网站版本尚未启用桌面 Google 登录。' : '请在浏览器中管理 Google 账号绑定。',
+        type: 'info', title: t('googleSignIn'),
+        message: signingIn ? t('clientSignInUnavailable') : t('manageGoogle'),
         detail: signingIn
-          ? '可以回到登录页使用邮箱和密码，或在浏览器中使用网页版。网页版会单独保持你的登录。'
-          : '在网页版打开个人设置 → 账户安全，即可管理 Google 账号。',
-        buttons: ['返回客户端', '打开网页版'], defaultId: 0, cancelId: 0,
+          ? t('otherSignIn')
+          : t('accountSecurity'),
+        buttons: [t('backToApp'), t('openWeb')], defaultId: 0, cancelId: 0,
       });
       if (response === 1) await shell.openExternal(signingIn ? source : `${origin}/login`);
     } finally { googleNoticeOpen = false; }
@@ -89,8 +93,8 @@ async function handleExternal(url) {
   }
   if (!isExternal(url)) return;
   const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'question', title: '打开外部链接', message: '使用系统浏览器打开此链接？',
-    detail: url, buttons: ['取消', '打开'], defaultId: 0, cancelId: 0,
+    type: 'question', title: t('externalLink'), message: t('confirmExternalLink'),
+    detail: url, buttons: [t('cancel'), t('open')], defaultId: 0, cancelId: 0,
   });
   if (response === 1) await shell.openExternal(url);
 }
@@ -104,19 +108,19 @@ async function showUpdate(manual) {
     if (win.isDestroyed()) return;
     if (result.status === 'available') {
       const { response } = await dialog.showMessageBox(win, {
-        type: 'info', title: '检查更新',
-        message: `Inspiration ${result.version} 已发布`,
-        detail: `当前版本为 ${app.getVersion()}。你可以下载安装包，完成手头工作后再安装。`,
-        buttons: ['下载更新', '稍后'], defaultId: 0, cancelId: 1,
+        type: 'info', title: t('checkUpdates'),
+        message: t('versionAvailable', { version: result.version }),
+        detail: t('downloadLater', { version: app.getVersion() }),
+        buttons: [t('downloadUpdate'), t('later')], defaultId: 0, cancelId: 1,
       });
       if (response === 0) await shell.openExternal(result.downloadUrl);
     } else if (manual) {
       const current = result.status === 'up-to-date';
       await dialog.showMessageBox(win, {
-        type: 'info', title: '检查更新',
-        message: current ? '暂无可用更新' : '暂时无法检查更新',
-        detail: current ? `当前版本为 ${app.getVersion()}。` : '请确认网络可以访问 GitHub 后重试。',
-        buttons: ['确定'],
+        type: 'info', title: t('checkUpdates'),
+        message: current ? t('upToDate') : t('updateUnavailable'),
+        detail: current ? t('currentVersion', { version: app.getVersion() }) : t('checkConnection'),
+        buttons: [t('ok')],
       });
     }
   } finally {
@@ -192,38 +196,55 @@ function createWindow() {
   // Always ask for a destination, never execute a downloaded file automatically.
   ses.removeAllListeners('will-download');
   ses.on('will-download', (_event, item) => {
-    item.setSaveDialogOptions({ title: '保存文件', defaultPath: path.join(app.getPath('downloads'), path.basename(item.getFilename())) });
+    item.setSaveDialogOptions({ title: t('saveFile'), defaultPath: path.join(app.getPath('downloads'), path.basename(item.getFilename())) });
     item.once('done', (_event, state) => {
       if (state === 'interrupted' && mainWindow && !mainWindow.isDestroyed()) {
-        void dialog.showMessageBox(mainWindow, { type: 'error', message: '下载中断，请检查网络后重试。' });
+        void dialog.showMessageBox(mainWindow, { type: 'error', message: t('downloadInterrupted') });
       }
     });
   });
   loadHome();
 }
 
+function installLanguage() {
+  const prefs = path.join(app.getPath('userData'), 'language.json');
+  try { language = matchLanguage(JSON.parse(fs.readFileSync(prefs, 'utf8'))) || language; } catch { /* first launch */ }
+  const trusted = event => mainWindow && event.sender === mainWindow.webContents &&
+    event.senderFrame && event.senderFrame === mainWindow.webContents.mainFrame;
+  ipcMain.on('inspiration:language', (event, value) => {
+    if (!trusted(event) || !isInternal(event.senderFrame.url, origin)) return;
+    const locale = matchLanguage(value);
+    if (!locale || locale === language) return;
+    language = locale;
+    installMenu();
+    try { fs.writeFileSync(prefs, JSON.stringify(locale)); } catch { /* read-only user profile */ }
+  });
+  ipcMain.handle('inspiration:offline-copy', event =>
+    trusted(event) && event.senderFrame.url === fallback ? offlineCopy(language) : null);
+}
+
 function installMenu() {
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    { label: '文件', submenu: [{ label: '打开工作台', click: loadHome }, { type: 'separator' }, { role: process.platform === 'darwin' ? 'close' : 'quit' }] },
-    { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: '视图', submenu: [
-      { label: '刷新', accelerator: 'CmdOrCtrl+R', click: () => {
+    { label: t('file'), submenu: [{ label: t('openWorkspace'), click: loadHome }, { type: 'separator' }, { role: process.platform === 'darwin' ? 'close' : 'quit', label: t(process.platform === 'darwin' ? 'close' : 'quit') }] },
+    { label: t('edit'), submenu: [{ role: 'undo', label: t('undo') }, { role: 'redo', label: t('redo') }, { type: 'separator' }, { role: 'cut', label: t('cut') }, { role: 'copy', label: t('copy') }, { role: 'paste', label: t('paste') }, { role: 'selectAll', label: t('selectAll') }] },
+    { label: t('view'), submenu: [
+      { label: t('reload'), accelerator: 'CmdOrCtrl+R', click: () => {
         if (!mainWindow) return;
         if (isInternal(mainWindow.webContents.getURL(), origin)) mainWindow.reload(); else loadHome();
       } },
-      { label: '返回', accelerator: 'Alt+Left', click: () => {
+      { label: t('back'), accelerator: 'Alt+Left', click: () => {
         const history = mainWindow?.webContents.navigationHistory;
         if (history?.canGoBack()) history.goBack();
       } },
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' },
+      { role: 'resetZoom', label: t('resetZoom') }, { role: 'zoomIn', label: t('zoomIn') }, { role: 'zoomOut', label: t('zoomOut') }, { role: 'togglefullscreen', label: t('togglefullscreen') },
     ] },
-    { label: '帮助', submenu: [
-      { label: '检查更新…', click: () => { void showUpdate(true).catch(() => {}); } },
-      { label: '下载安装包', click: () => shell.openExternal('https://github.com/Coinsi/inspiration/releases') },
-      { label: '关于 Inspiration', click: () => dialog.showMessageBox(mainWindow, {
+    { label: t('help'), submenu: [
+      { label: t('checkUpdatesMenu'), click: () => { void showUpdate(true).catch(() => {}); } },
+      { label: t('downloadInstaller'), click: () => shell.openExternal('https://github.com/Coinsi/inspiration/releases') },
+      { label: t('about'), click: () => dialog.showMessageBox(mainWindow, {
         message: `Inspiration ${app.getVersion()}`,
-        detail: '云端桌面客户端。需联网使用，支持邮箱密码和浏览器授权的 Google 登录。',
+        detail: t('aboutDescription'),
       }) },
     ] },
   ];
@@ -239,7 +260,7 @@ else {
   });
   app.whenReady().then(() => {
     app.setAppUserModelId('com.coinisi.inspiration');
-    installGoogleSignIn(); installMenu(); createWindow();
+    installLanguage(); installGoogleSignIn(); installMenu(); createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

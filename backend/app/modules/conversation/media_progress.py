@@ -2,11 +2,37 @@
 
 from datetime import UTC
 
+from app.core.localization import label_ref, render_labels
+
 
 def timestamp(value):
     if value is None:
         return None
     return value.replace(tzinfo=value.tzinfo or UTC).astimezone(UTC).isoformat()
+
+
+_STAGES = {
+    "queued": ("conversation.stageQueued", "conversation.stageQueuedNote"),
+    "generating": ("conversation.stageGenerating", "conversation.stageGeneratingNote"),
+    "materializing": ("conversation.stageMaterializing", "conversation.stageMaterializingNote"),
+    "completed": ("conversation.stageCompleted", "conversation.stageCompletedNote"),
+    "failed": ("conversation.stageFailed", "conversation.stageFailedNote"),
+    "stopped": ("conversation.stageStopped", "conversation.stageStoppedNote"),
+    "preparing_brief": ("conversation.stageBrief", "conversation.stageBriefNote"),
+}
+_KINDS = {"image": "conversation.kindImage", "video": "conversation.kindVideo", "audio": "conversation.kindAudio"}
+
+
+def localized_progress(row, locale=None):
+    if not isinstance(row, dict):
+        return row
+    keys = _STAGES.get(row.get("stage") or row.get("phase"))
+    kind = _KINDS.get(row.get("kind"))
+    if not keys or not kind:
+        return row
+    label = label_ref(kind)
+    return {**row, "title": render_labels(label_ref(keys[0], kind=label), locale),
+            "message": render_labels(label_ref(keys[1], kind=label), locale)}
 
 
 def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
@@ -19,7 +45,6 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
         # No generation has been submitted: the conversational question/pause
         # is the actual state, not an indefinitely spinning image placeholder.
         return None
-    label = {"image": "图片", "video": "视频", "audio": "音频"}[kind]
     phase = "queued"
     if job is not None:
         if job.status == "failed":
@@ -45,19 +70,12 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
         phase = "stopped"
     if run is not None and run.status == "canceled":
         phase = "stopped"
-    title, message = {
-        "queued": ("准备生成", f"已收到要求，正在准备生成{label}。"),
-        "generating": (f"正在生成{label}", "正在等待生成服务返回结果，可以离开页面后回来查看。"),
-        "materializing": ("正在准备结果", "生成结果已返回，正在接收和检查文件。"),
-        "completed": ("结果已就绪", "生成结果已保存，可以预览或继续修改。"),
-        "failed": ("生成未完成", "本次生成遇到问题，请查看错误信息后处理。"),
-        "stopped": ("已停止后续制作", "已提交的生成可能仍在执行，已有成果会保留。"),
-    }[phase]
+    stage = phase
     if phase == "queued" and job is None and task is not None and run is not None:
         from app.modules.harness.generation_context import enabled
 
         if enabled(run, task) and not task.state.get("generation_brief"):
-            title, message = "正在整理创作要求", "结合前面的讨论和相关参考，准备本次生成。"
+            stage = "preparing_brief"
     sources = [item for item in (run, task, job) if item is not None]
     # started_at is the durable request/task creation time, never a guessed
     # upstream start time; updated_at changes only with persisted state.
@@ -66,8 +84,7 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
     result = {
         "kind": kind,
         "phase": phase,
-        "title": title,
-        "message": message,
+        "stage": stage,
         "started_at": min(map(timestamp, created)) if created else None,
         "updated_at": max(updated) if updated else None,
         "completed_outputs": completed_outputs,
@@ -76,4 +93,4 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
         result["job_id"] = str(job.id)
     if task is not None:
         result["task_id"] = str(task.id)
-    return result
+    return localized_progress(result, "zh")

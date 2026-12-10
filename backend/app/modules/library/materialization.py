@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.core.errors import AppError, CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.models.identity import Project
 from app.models.library import MediaUsage
@@ -35,7 +36,7 @@ def validate_snapshot(db, project_id, snapshot):
         or version.original_hash != snapshot["source_blob"]
         or version.media_type != origin.get("media_type", "video")
     ):
-        raise Conflict("原素材版本不可用，请回到素材库检查")
+        raise Conflict(msg('library.theOriginalMaterialVersionIsNotAvailablePleaseReturnTo'))
     return version
 
 
@@ -44,34 +45,34 @@ def submit(db, ctx, usage_id, data):
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     usage = db.get(MediaUsage, usage_id)
     if not usage:
-        raise NotFound("片段引用不存在")
+        raise NotFound(msg('library.segmentReferenceDoesNotExist'))
     item, version = service.version(db, ctx.project.id, usage.version_id, lock=True)
     # Reload after the root lock: a concurrent unlink may have completed while waiting.
     db.expire(usage)
     usage = db.scalar(select(MediaUsage).where(MediaUsage.id == usage_id))
     if not usage:
-        raise NotFound("片段引用已解除")
+        raise NotFound(msg('library.fragmentReferenceRemoved'))
     shot = db.scalar(select(Shot).where(Shot.id == usage.shot_id).with_for_update())
     if not shot or shot.project_id != ctx.project.id or shot.deleted_at:
-        raise NotFound("镜头不存在")
+        raise NotFound(msg('library.theShotDoesNotExist'))
     if shot.status == "locked":
-        raise Conflict("镜头已锁定，请先解锁")
+        raise Conflict(msg('library.shotIsLockedPleaseUnlockItFirst'))
     if version.status != "ready" or not version.original_hash:
-        raise Conflict("请等待素材处理完成")
+        raise Conflict(msg('library.waitForAssetProcessingToFinish'))
     if version.media_type == "image":
         if data.output_type != "image" or data.time_ms is not None:
-            raise CapabilityUnsupported("图片只能作为完整参考图，不支持截取时间或提取音视频")
+            raise CapabilityUnsupported(msg('library.theImageCanOnlyBeUsedAsAComplete'))
         time_ms = None
     else:
         if version.media_type == "audio" and data.output_type != "audio":
-            raise CapabilityUnsupported("音频素材只能提取音频片段")
+            raise CapabilityUnsupported(msg('library.theAudioMaterialCanOnlyExtractAudioSegments'))
         if usage.start_ms is None or usage.end_ms is None:
-            raise Conflict("音视频引用缺少有效时间范围，请重新选择片段")
+            raise Conflict(msg('library.theAudioAndVideoReferenceLacksAValidTime'))
         time_ms = data.time_ms if data.time_ms is not None else (usage.start_ms + usage.end_ms) // 2
         if data.output_type == "image" and not usage.start_ms <= time_ms < usage.end_ms:
-            raise CapabilityUnsupported("参考帧时间须在引用片段范围内")
+            raise CapabilityUnsupported(msg('library.referenceFrameTimeMustBeWithinTheReferencedClip'))
         if data.output_type != "image" and usage.end_ms - usage.start_ms > 60_000:
-            raise CapabilityUnsupported("请先将引用范围缩短到 60 秒以内，再制作视频或音轨")
+            raise CapabilityUnsupported(msg('library.shortenTheReferenceRangeTo60SecondsOrLess'))
     options = {
         "output_type": data.output_type,
         "time_ms": time_ms if data.output_type == "image" else None,
@@ -89,7 +90,7 @@ def submit(db, ctx, usage_id, data):
             existing.input_snapshot["library_origin"]["usage_id"] != str(usage_id)
             or existing.input_snapshot["options"] != options
         ):
-            raise Conflict("同一请求标识不能用于不同素材操作")
+            raise Conflict(msg('library.theSameRequestIdentifierCannotBeUsedForDifferentMaterial'))
         return existing
     return jobs.local_job(
         db,
@@ -126,7 +127,7 @@ def process(db, snapshot, canceled):
         # filesystem paths and storage diagnostics exclusively in private logs.
         log.exception("Library materialization failed")
         raise AppError(
-            "素材提取失败，请检查原素材是否可读、剩余磁盘空间及存储服务后重试。"
+            msg('library.materialExtractionFailedPleaseCheckWhetherTheOriginalMaterialIs')
         ) from exc
 
 

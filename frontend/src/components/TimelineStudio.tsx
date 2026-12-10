@@ -1,9 +1,10 @@
+import { message as uiText, formatLocale, type Lang } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { Modal } from "./ui/modal";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { useAutoSaveTimeline, useTimelineDraft } from "@/lib/use-timeline-draft";
 import { timelineBoundQuery, useTimelineBounds } from "@/lib/use-timeline-bounds";
-import { canClosePictureGap, clipSpans, closePictureGap, cutAt, dragTimeline, frameMs, removePicture, timelineEditIssue, type TrimMode } from "@/lib/timeline-interaction";
+import { canClosePictureGap, clipSpans, closePictureGap, cutAt, dragTimeline, frameMs, removePicture, timelineEditIssue, timelineIssue, type TrimMode } from "@/lib/timeline-interaction";
 import { TimelineAddMedia } from "./TimelineAddMedia";
 import { TimelineWorks } from "./WorkEditing";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -73,8 +74,8 @@ export function TimelineStudio({
   headerAction?: ReactNode;
 }) {
   const [search, setSearch] = useSearchParams();
-  const { lang } = useI18n();
-  const zh = lang === "zh";
+  const { t: uiText } = useI18n();
+
   const [unprotected, setUnprotected] = useState(false);
   const [workingBusy, setWorkingBusy] = useState(false);
   const confirm = useConfirm();
@@ -82,8 +83,8 @@ export function TimelineStudio({
   const id = requested || "";
   async function allowNavigation() {
     return !unprotected || await confirm({
-      title: zh ? "离开当前时间线" : "Leave this timeline",
-      message: zh ? "当前未保存的调整将丢失。" : "Unsaved changes will be lost.",
+      title: uiText("editing:leaveThisTimeline"),
+      message: uiText("editing:unsavedChangesWillBeLost"),
     });
   }
   const q = useQuery({
@@ -103,13 +104,13 @@ export function TimelineStudio({
         <div className="timeline-document-bar">
           <Button variant="ghost" size="sm" disabled={workingBusy} onClick={async () => {
             if (await allowNavigation()) setSearch({});
-          }}><ArrowLeft size={16} />{zh ? "时间线列表" : "Timelines"}</Button>
+          }}><ArrowLeft size={16} />{uiText("editing:timelines")}</Button>
         </div>
         <div className="timeline-document-bar">
           <label className="text-xs text-muted-foreground">
-            {zh ? "时间线" : "Timeline"}
+            {uiText("cuts.timeline")}
             <StudioSelect
-              aria-label={zh ? "工作时间线" : "Working timeline"}
+              aria-label={uiText("editing:workingTimeline")}
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-sm text-foreground"
               value={id}
               disabled={workingBusy}
@@ -124,7 +125,7 @@ export function TimelineStudio({
               }}
             >
               <option value="" disabled>
-                {zh ? "请先新建时间线" : "Create a timeline first"}
+                {uiText("editing:createATimelineFirst")}
               </option>
               {timelines.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -143,19 +144,17 @@ export function TimelineStudio({
         <p role="alert" className="text-sm text-danger">
           {(q.error as Error).message}
           <Button variant="ghost" onClick={() => void q.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </p>
       )}
       {!id ? (
         <div className="studio-empty">
           <Film className="mb-3 h-6 w-6" />
-          {zh
-            ? "创建时间线后，添加镜头素材并导出 MP4。"
-            : "Create a timeline, add shot media, and export MP4."}
+          {uiText("editing:createATimelineAddShotMediaAndExportMp4")}
         </div>
       ) : q.isLoading ? (
-        <p>{zh ? "读取时间线…" : "Loading timeline…"}</p>
+        <p>{uiText("editing:loadingTimeline")}</p>
       ) : (
         q.data && (
           <TimelineDraft
@@ -189,7 +188,7 @@ function TimelineDraft({
   onBusy: (v: boolean) => void;
 }) {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const qc = useQueryClient();
   useEffect(() => {
     void qc.prefetchInfiniteQuery(timelineSources(projectId));
@@ -328,8 +327,8 @@ function TimelineDraft({
     if (actual !== requested)
       toast.push(
         trimMode === "lift" && clips[index + 1]
-          ? "已到达可用边界。要移动后续剪点，请选择联动修剪。"
-          : "已调整到素材的可用时长。",
+          ? uiText("editing:reachedTheAvailableBoundaryToMoveTheSubsequentCut")
+          : uiText("editing:theAvailableDurationOfTheMaterialHasBeenAdjusted"),
       );
     setHistory((h) => edit(h, result.content));
     return actual;
@@ -352,7 +351,7 @@ function TimelineDraft({
   const currentExport = saved && exportRevision === revision &&
     result?.input_refs?.options?.height === height && result?.input_refs?.options?.aspect_ratio === aspect &&
     result?.input_refs?.options?.mute === mute && result?.input_refs?.options?.subtitle_mode === subtitleMode;
-  const exportLabel = typeof exportRevision === "number" ? `成片 · 第 ${exportRevision} 版` : "历史成片";
+  const exportLabel = typeof exportRevision === "number" ? uiText("editing:finalProductVersionExportrevision", { exportRevision }) : uiText("editing:historicalFilms");
   const render = useMutation({
     mutationFn: async () => {
       const savedRevision = await draft.persist();
@@ -449,7 +448,7 @@ function TimelineDraft({
         1800000 - total * 1000,
       );
       if (duration < 100)
-        throw new Error("可用画面不足 0.1 秒，请检查素材时长和时间线长度。");
+        throw new Error(uiText("editing:theAvailableFootageIsLessThan01Seconds"));
       return {
         id: crypto.randomUUID(),
         shot_id: shot.id,
@@ -506,15 +505,15 @@ function TimelineDraft({
   function discussionTarget() {
     if (range)
       return {
-        name: "时间线选区",
+        name: uiText("editing:timelineSelectionArea"),
         start: range[0],
         end: range[1],
-        label: "与助手讨论选区",
+        label: uiText("editing:discussTheSelectionWithTheAssistant"),
       };
     if (trackFocus !== "items" && focusId) {
       const item = content[trackFocus].find((entry) => entry.id === focusId);
       if (item) {
-        const type = { audio: "声音", subtitles: "字幕", visuals: "叠加画面" }[
+        const type = { audio: uiText("editing:sound"), subtitles: uiText("editing:captions"), visuals: uiText("editing:visualLayers") }[
           trackFocus
         ];
         return {
@@ -524,7 +523,7 @@ function TimelineDraft({
           start: item.start_ms,
           end:
             "end_ms" in item ? item.end_ms : item.start_ms + item.duration_ms,
-          label: `与助手讨论这段${type}`,
+          label: uiText("editing:discussThisTypeWithTheAssistant", { type }),
         };
       }
     }
@@ -535,10 +534,10 @@ function TimelineDraft({
       name:
         span.clip.note ||
         shots.find((s) => s.id === span.clip.shot_id)?.title ||
-        `镜头 ${activeClip + 1}`,
+        uiText("editing:shotValue", { value: activeClip + 1 }),
       start: span.start,
       end: span.end,
-      label: `与助手讨论片段 ${activeClip + 1}`,
+      label: uiText("editing:discussTheSegmentValueWithTheAssistant", { value: activeClip + 1 }),
     };
   }
   const discussion = discussionTarget();
@@ -576,7 +575,7 @@ function TimelineDraft({
   }
   const shotPicker = shots.some((s) => s.selected_generation_id) && (
     <ObjectPicker
-      title={zh ? "添加镜头" : "Add a shot"}
+      title={uiText("editing:addAShot")}
       closeOnSelect
       disabled={
         pending ||
@@ -584,7 +583,7 @@ function TimelineDraft({
         !shots.some((s) => s.selected_generation_id)
       }
       selected={[]}
-      items={shotChoices(shots.filter((s) => s.selected_generation_id), zh)}
+      items={shotChoices(shots.filter((s) => s.selected_generation_id), locale)}
       onSelect={(id) => {
         const shot = shots.find((s) => s.id === id);
         if (shot?.selected_generation_id) addShot.mutate(shot);
@@ -665,8 +664,8 @@ function TimelineDraft({
             size="sm"
             variant="ghost"
             className="editing-history-action"
-            title={zh ? "撤销剪辑 · Ctrl / ⌘ + Z" : "Undo edit · Ctrl / ⌘ + Z"}
-            aria-label={zh ? "撤销剪辑" : "Undo edit"}
+            title={uiText("editing:undoEditCtrlZ")}
+            aria-label={uiText("editing:undoEdit")}
             disabled={!history.past.length || pending}
             onClick={() => setHistory(undo)}
           >
@@ -677,38 +676,34 @@ function TimelineDraft({
             variant="ghost"
             className="editing-history-action"
             title={
-              zh
-                ? "重做剪辑 · Ctrl / ⌘ + Shift + Z"
-                : "Redo edit · Ctrl / ⌘ + Shift + Z"
+              uiText("editing:redoEditCtrlShiftZ")
             }
-            aria-label={zh ? "重做剪辑" : "Redo edit"}
+            aria-label={uiText("editing:redoEdit")}
             disabled={!history.future.length || pending}
             onClick={() => setHistory(redo)}
           >
             <Redo2 size={16} />
           </Button>
           <span className="timeline-undo-hint self-center text-xs text-muted-foreground">
-            {zh
-              ? "Ctrl/⌘ + Z 撤销 · Ctrl/⌘ + S 保存"
-              : "Up to 100 steps per editing session; saving keeps history."}
+            {uiText("editing:upTo100StepsPerEditingSessionSavingKeepsHistory")}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium">
-            {zh ? "剪辑草稿" : "Editing draft"}
+            {uiText("editing:editingDraft")}
             <span className="ml-2 text-xs font-normal text-muted-foreground">
               {saved ? <Check size={14} /> : <CloudUpload size={14} />}
               {draft.conflict
-                ? "版本有冲突"
+                ? uiText("editing:thereAreConflictsBetweenVersions")
                 : draft.error
-                  ? "云端保存失败"
+                  ? uiText("editing:cloudStorageFailed")
                   : draft.saving
-                    ? "正在保存…"
+                    ? uiText("editing:saving")
                     : saved
-                      ? `已保存 · v${revision}`
+                      ? uiText("editing:savedVRevision", { revision })
                       : draft.protectedLocally
-                        ? "草稿已暂存"
-                        : "待保存"}
+                        ? uiText("editing:draftSaved")
+                        : uiText("editing:pleaseSaveThis")}
             </span>
           </h3>
           <Button
@@ -723,7 +718,7 @@ function TimelineDraft({
             onClick={() => void draft.persist().catch(() => {})}
           >
             <Save size={14} />
-            {zh ? "保存" : "Save"}
+            {uiText("detail.save")}
           </Button>
         </div>
         <div className="editing-main-actions">
@@ -738,9 +733,7 @@ function TimelineDraft({
                 setAddingMedia(true);
               }}
             >
-              <Plus size={14} />
-              素材
-            </Button>
+              <Plus size={14} />{uiText("editing:assets")}</Button>
           )}
           <Button
             size="sm"
@@ -750,7 +743,7 @@ function TimelineDraft({
             onClick={() => setPropertiesOpen(!propertiesOpen)}
           >
             <PanelRight size={15} />
-            {zh ? "属性" : "Inspector"}
+            {uiText("editing:inspector")}
           </Button>
           <Button
             className="cut-more"
@@ -758,9 +751,7 @@ function TimelineDraft({
             variant="ghost"
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen(!moreOpen)}
-          >
-            更多
-          </Button>
+          >{uiText("editing:more")}</Button>
           <div className="cut-secondary-actions" data-open={moreOpen}>
             <Button
               size="sm"
@@ -769,9 +760,7 @@ function TimelineDraft({
                 setMoreOpen(false);
                 setExportsOpen(true);
               }}
-            >
-              历史导出
-            </Button>
+            >{uiText("editing:exportHistory")}</Button>
             <Button
               size="sm"
               variant="ghost"
@@ -780,14 +769,10 @@ function TimelineDraft({
                 setMoreOpen(false);
                 setReviewOpen(true);
               }}
-            >
-              作品版本
-            </Button>
+            >{uiText("editing:workVersion")}</Button>
           </div>
           <Button size="sm" onClick={() => setExportOpen(true)}>
-            <Download size={14} />
-            导出成片
-          </Button>
+            <Download size={14} />{uiText("wb.export")}</Button>
         </div>
       </div>
       {addingMedia && (
@@ -868,12 +853,12 @@ function TimelineDraft({
       )}
       <aside
         className="editing-media"
-        aria-label="剪辑素材"
+        aria-label={uiText("editing:editingMaterials")}
         hidden={!hasContent}
       >
         <header>
-          <strong>剪辑素材</strong>
-          <span>{clips.length} 个画面</span>
+          <strong>{uiText("editing:editingMaterials")}</strong>
+          <span>{uiText("editing:framesLength", { length: clips.length })}</span>
         </header>
         <Button
           disabled={pending}
@@ -883,9 +868,9 @@ function TimelineDraft({
           }}
         >
           <Plus size={15} />
-          {zh ? "添加素材" : "Add media"}
+          {uiText("editing:addMedia")}
         </Button>
-        <div className="editing-media-list" aria-label="画面序列">
+        <div className="editing-media-list" aria-label={uiText("editing:sceneSequence")}>
           {clips.map((c, i) => (
             <ClipThumbnail
               key={c.id || `${i}-${c.shot_id}`}
@@ -911,13 +896,13 @@ function TimelineDraft({
       <Modal
         open={exportsOpen}
         onClose={() => setExportsOpen(false)}
-        title="历史导出"
+        title={uiText("editing:exportHistory")}
         width={560}
       >
         {outputs.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <StudioSelect
-              aria-label={zh ? "历史导出" : "Export history"}
+              aria-label={uiText("editing:exportHistory")}
               className="h-8 min-w-0 flex-1 rounded-md border bg-bg px-2 text-xs"
               value={result?.id || ""}
               onValueChange={(selectedValue) => {
@@ -929,10 +914,10 @@ function TimelineDraft({
             >
               {outputs.map((g) => (
                 <option key={g.id} value={g.id}>
-                  {new Date(g.created_at).toLocaleString()} ·{" "}
+                  {new Date(g.created_at).toLocaleString(formatLocale())} ·{" "}
                   {typeof g.input_refs?.options?.timeline_revision === "number"
                     ? `v${g.input_refs.options.timeline_revision}`
-                    : "历史成片"}
+                    : uiText("editing:historicalFilms")}
                 </option>
               ))}
             </StudioSelect>
@@ -944,19 +929,15 @@ function TimelineDraft({
             >
               <Download className="h-3.5 w-3.5" />
               {download.isPending
-                ? zh
-                  ? "下载中…"
-                  : "Downloading…"
-                : zh
-                  ? "下载 MP4"
-                  : "Download MP4"}
+                ? uiText("editing:downloading")
+                : uiText("editing:downloadMp4")}
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => setVideoTools(result)}
             >
-              {zh ? "视频工具" : "Video tools"}
+              {uiText("editing:videoTools")}
             </Button>
           </div>
         )}
@@ -965,7 +946,7 @@ function TimelineDraft({
         ) && (
           <details className="rounded-lg border p-3">
             <summary className="cursor-pointer text-sm">
-              {zh ? "从成片提取的素材" : "Media extracted from films"}
+              {uiText("editing:mediaExtractedFromFilms")}
             </summary>
             <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
               {(gens.data || [])
@@ -999,7 +980,7 @@ function TimelineDraft({
                       href={`${blobUrl(projectId, g.output_blob_hash!)}&download=true`}
                       download
                     >
-                      {zh ? "下载素材" : "Download"}
+                      {uiText("editing:download")}
                     </a>
                   </div>
                 ))}
@@ -1007,15 +988,13 @@ function TimelineDraft({
           </details>
         )}
         {!outputs.length && (
-          <p className="p-4 text-sm text-muted-foreground">
-            还没有导出的成片。
-          </p>
+          <p className="p-4 text-sm text-muted-foreground">{uiText("editing:theFinishedFilmHasNotBeenExportedYet")}</p>
         )}
       </Modal>
       <Modal
         open={exportOpen}
         onClose={() => setExportOpen(false)}
-        title="导出成片"
+        title={uiText("wb.export")}
         width={440}
       >
         <fieldset
@@ -1025,19 +1004,16 @@ function TimelineDraft({
           hidden={!exportOpen}
         >
           {render.error && (
-            <p role="alert" className="text-danger">
-              导出提交失败：{render.error.message}
-              。当前剪辑仍然保留，可修正后重试。
-            </p>
+            <p role="alert" className="text-danger">{uiText("editing:exportSubmissionFailedMessageTheCurrentClipIsStill", { message: render.error.message })}</p>
           )}
           <h3 className="text-sm font-medium">
-            {zh ? "导出设置" : "Export settings"}
+            {uiText("editing:exportSettings")}
           </h3>
           <p className="text-xs text-muted-foreground">
-            {clips.length} {zh ? "段" : "clips"} · {total.toFixed(1)} s
+            {clips.length} {uiText("editing:clips")} · {total.toFixed(1)} s
           </p>
           <label className="block text-xs">
-            {zh ? "画面比例" : "Aspect ratio"}
+            {uiText("editing:aspectRatio")}
             <StudioSelect
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
               value={aspect}
@@ -1049,7 +1025,7 @@ function TimelineDraft({
             </StudioSelect>
           </label>
           <label className="block text-xs">
-            {zh ? "短边分辨率" : "Short edge resolution"}
+            {uiText("editing:shortEdgeResolution")}
             <StudioSelect
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
               value={height}
@@ -1067,29 +1043,27 @@ function TimelineDraft({
               checked={mute}
               onChange={(e) => setMute(e.target.checked)}
             />
-            {zh ? "全部音轨静音导出" : "Mute all audio"}
+            {uiText("editing:muteAllAudio")}
           </label>
           <label className="block text-xs">
-            {zh ? "字幕导出方式" : "Subtitles"}
+            {uiText("editing:subtitles")}
             <StudioSelect
-              aria-label={zh ? "字幕导出方式" : "Subtitle export mode"}
+              aria-label={uiText("editing:subtitleExportMode")}
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
               value={subtitleMode}
               onValueChange={(selectedValue) => setSubtitleMode(selectedValue)}
             >
               <option value="burn">
-                {zh ? "写入画面（所有播放器可见）" : "Burn into video"}
+                {uiText("editing:burnIntoVideo")}
               </option>
               <option value="track">
-                {zh ? "可切换字幕轨" : "Selectable subtitle track"}
+                {uiText("editing:selectableSubtitleTrack")}
               </option>
-              <option value="none">{zh ? "不带字幕" : "No subtitles"}</option>
+              <option value="none">{uiText("editing:noSubtitles")}</option>
             </StudioSelect>
           </label>
           <p className="text-xs leading-5 text-muted-foreground">
-            {zh
-              ? "MP4 · 24 fps。转场会缩短成片时长；图片按设置时长展示。视频、音频使用范围不能超出原素材。原声与附加音轨一起混合。"
-              : "MP4 · 24 fps. Transitions overlap clips. Still images hold; video and audio ranges must fit their source. Source and added audio are mixed."}
+            {uiText("editing:mp424FpsTransitionsOverlapClipsStillImagesHold")}
           </p>
           <Button
             className="w-full"
@@ -1097,12 +1071,8 @@ function TimelineDraft({
             onClick={() => render.mutate()}
           >
             {render.isPending || renderRunning
-              ? zh
-                ? "正在导出…"
-                : "Submitting…"
-              : zh
-                ? "保存并导出 MP4"
-                : "Save & export MP4"}
+              ? uiText("editing:submitting")
+              : uiText("editing:saveExportMp4")}
           </Button>
         </fieldset>{" "}
       </Modal>
@@ -1110,14 +1080,14 @@ function TimelineDraft({
         ref={propertiesRef}
         className="editing-properties"
         id="editing-properties"
-        aria-label={zh ? "剪辑属性" : "Editing inspector"}
+        aria-label={uiText("editing:editingInspector")}
         hidden={!propertiesOpen}
       >
         <header className="editing-properties-header">
-          <strong>{zh ? "属性" : "Inspector"}</strong>
+          <strong>{uiText("editing:inspector")}</strong>
           <button
             type="button"
-            aria-label={zh ? "收起属性" : "Close inspector"}
+            aria-label={uiText("editing:closeInspector")}
             onClick={() => {
               setPropertiesOpen(false);
               if (window.matchMedia("(max-width: 700px)").matches) {
@@ -1131,7 +1101,7 @@ function TimelineDraft({
         <div
           className="timeline-editor-tabs"
           role="tablist"
-          aria-label={zh ? "剪辑面板" : "Editing panels"}
+          aria-label={uiText("editing:editingPanels")}
           onKeyDown={navigateTabs}
         >
           {(["clips", "visuals", "tracks", "history"] as const).map((p, i) => (
@@ -1148,14 +1118,7 @@ function TimelineDraft({
               }}
             >
               {
-                (zh
-                  ? ["片段", "画面", "音频/字幕", "历史"]
-                  : [
-                      "Clip editing",
-                      "Visual layers",
-                      "Audio & captions",
-                      "Saved history",
-                    ])[i]
+                ([uiText("editing:clip"), uiText("editing:visualLayersTimelinestudio"), uiText("editing:audioCaptions"), uiText("editing:history")])[i]
               }
             </button>
           ))}
@@ -1244,9 +1207,7 @@ function TimelineDraft({
             <div className="editing-inspector-empty">
               <Film size={24} strokeWidth={1.4} />
               <p>
-                {zh
-                  ? "添加画面后，在这里调整片段。"
-                  : "Clip controls appear here after you add media."}
+                {uiText("editing:clipControlsAppearHereAfterYouAddMedia")}
               </p>
             </div>
           )}
@@ -1261,12 +1222,12 @@ function TimelineDraft({
                   {String(i + 1).padStart(2, "0")}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm">
-                  {clipTitle(c, shots.find((s) => s.id === c.shot_id), zh)}
+                  {clipTitle(c, shots.find((s) => s.id === c.shot_id), locale)}
                 </span>
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={zh ? "复制片段" : "Duplicate clip"}
+                  title={uiText("editing:duplicateClip")}
                   disabled={pending || clips.length >= 100}
                   onClick={() => {
                     change(duplicateClip(clips, i));
@@ -1274,13 +1235,13 @@ function TimelineDraft({
                     setComposition(true);
                   }}
                 >
-                  {zh ? "复制" : "Duplicate"}
+                  {uiText("common:duplicate")}
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={zh ? "上移片段" : "Move up"}
-                  aria-label={zh ? "上移片段" : "Move up"}
+                  title={uiText("editing:moveUp")}
+                  aria-label={uiText("editing:moveUp")}
                   disabled={i === 0 || pending}
                   onClick={() => move(i, -1)}
                 >
@@ -1289,8 +1250,8 @@ function TimelineDraft({
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={zh ? "下移片段" : "Move down"}
-                  aria-label={zh ? "下移片段" : "Move down"}
+                  title={uiText("editing:moveDown")}
+                  aria-label={uiText("editing:moveDown")}
                   disabled={i === clips.length - 1 || pending}
                   onClick={() => move(i, 1)}
                 >
@@ -1299,8 +1260,8 @@ function TimelineDraft({
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={zh ? "移除片段" : "Remove clip"}
-                  aria-label={zh ? "移除片段" : "Remove clip"}
+                  title={uiText("editing:removeClip")}
+                  aria-label={uiText("editing:removeClip")}
                   disabled={pending}
                   onClick={() => {
                     const result = removePicture(content, i, trimMode);
@@ -1334,9 +1295,9 @@ function TimelineDraft({
                   }
                   className="text-xs text-muted-foreground"
                 >
-                  {zh ? "从素材第几秒开始" : "Start (seconds)"}
+                  {uiText("editing:startSeconds")}
                   <TimelineTimeInput
-                    aria-label={`${zh ? "入点" : "Start"} ${i + 1}`}
+                    aria-label={`${uiText("editing:start")} ${i + 1}`}
                     min={0}
                     disabled={pending}
                     value={c.in_point_ms}
@@ -1345,9 +1306,9 @@ function TimelineDraft({
                   />
                 </label>
                 <label className="text-xs text-muted-foreground">
-                  {zh ? "播放多久（秒）" : "Duration (seconds)"}
+                  {uiText("editing:durationSeconds")}
                   <TimelineTimeInput
-                    aria-label={`${zh ? "时长" : "Duration"} ${i + 1}`}
+                    aria-label={`${uiText("sb.duration")} ${i + 1}`}
                     min={100}
                     disabled={pending}
                     value={c.duration_ms}
@@ -1358,9 +1319,9 @@ function TimelineDraft({
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {zh ? "接下一镜" : "Transition"}
+                  {uiText("editing:transitionTimelinestudio")}
                   <StudioSelect
-                    aria-label={`${zh ? "转场" : "Transition"} ${i + 1}`}
+                    aria-label={`${uiText("se.bt.transition")} ${i + 1}`}
                     className="h-8 rounded-md border bg-bg px-2 text-foreground"
                     disabled={pending}
                     value={String(c.transition?.type || "none")}
@@ -1387,23 +1348,23 @@ function TimelineDraft({
                       })
                     }
                   >
-                    <option value="none">{zh ? "直切" : "Cut"}</option>
+                    <option value="none">{uiText("editing:cut")}</option>
                     <option value="dissolve" disabled={i === clips.length - 1}>
-                      {zh ? "叠化" : "Dissolve"}
+                      {uiText("editing:dissolve")}
                     </option>
                     <option value="fadeblack" disabled={i === clips.length - 1}>
-                      {zh ? "淡黑" : "Fade through black"}
+                      {uiText("editing:fadeThroughBlack")}
                     </option>
                     <option value="wipeleft" disabled={i === clips.length - 1}>
-                      {zh ? "向左擦除" : "Wipe left"}
+                      {uiText("editing:wipeLeft")}
                     </option>
                   </StudioSelect>
                 </label>
                 {c.transition && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                    {zh ? "转场时长 (s)" : "Transition duration (s)"}
+                    {uiText("editing:transitionDurationS")}
                     <Input unstyled
-                      aria-label={`${zh ? "转场时长" : "Transition duration"} ${i + 1}`}
+                      aria-label={`${uiText("editing:transitionDuration")} ${i + 1}`}
                       type="number"
                       step={0.1}
                       min={0.1}
@@ -1429,9 +1390,9 @@ function TimelineDraft({
                   </label>
                 )}
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {zh ? "在片段内第" : "Split at"}
+                  {uiText("editing:splitAt")}
                   <Input unstyled
-                    aria-label={`${zh ? "拆分位置" : "Split position"} ${i + 1}`}
+                    aria-label={`${uiText("editing:splitPosition")} ${i + 1}`}
                     type="number"
                     min={0.1}
                     max={Math.max(0.1, (c.duration_ms - 100) / 1000)}
@@ -1449,7 +1410,7 @@ function TimelineDraft({
                     }
                     className="h-8 w-20 rounded-md border bg-bg px-2 text-foreground"
                   />
-                  {zh ? "秒拆分" : "seconds"}
+                  {uiText("editing:seconds")}
                 </label>
                 <Button
                   size="sm"
@@ -1475,7 +1436,7 @@ function TimelineDraft({
                     setSplitOffsets({});
                   }}
                 >
-                  {zh ? "拆分片段" : "Split clip"}
+                  {uiText("editing:splitClip")}
                 </Button>
               </div>
             </div>
@@ -1528,7 +1489,7 @@ function TimelineDraft({
                   result.output_blob_hash!,
                   "thumbnail",
                 )}
-                label={zh ? "成片预览" : "Film preview"}
+                label={uiText("editing:filmPreview")}
               />
             ) : (
               <div className="editing-start">
@@ -1536,12 +1497,10 @@ function TimelineDraft({
                   <Film size={30} strokeWidth={1.3} />
                 </span>
                 <h2>
-                  {zh ? "让故事在这里连起来" : "Bring your story together"}
+                  {uiText("editing:bringYourStoryTogether")}
                 </h2>
                 <p>
-                  {zh
-                    ? "添加图片或视频，再编排镜头、声音与字幕。"
-                    : "Add images or video, then arrange your shots, sound and captions."}
+                  {uiText("editing:addImagesOrVideoThenArrangeYourShotsSoundAnd")}
                 </p>
                 <Button
                   disabled={pending}
@@ -1551,7 +1510,7 @@ function TimelineDraft({
                   }}
                 >
                   <Plus size={17} />
-                  {zh ? "添加素材" : "Add media"}
+                  {uiText("editing:addMedia")}
                 </Button>
                 {shotPicker && (
                   <div className="editing-start-existing">{shotPicker}</div>
@@ -1561,9 +1520,7 @@ function TimelineDraft({
                     to={`/projects/${projectId}/shots`}
                     className="editing-start-link"
                   >
-                    {zh
-                      ? "前往分镜准备画面"
-                      : "Prepare shots in the storyboard"}
+                    {uiText("editing:prepareShotsInTheStoryboard")}
                   </Link>
                 )}
               </div>
@@ -1573,16 +1530,10 @@ function TimelineDraft({
             <div className="editing-preview-caption mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>
                 {composition
-                  ? zh
-                    ? "实时预览 · 最终效果以导出为准"
-                    : "Live preview · audio, captions and transitions; export for final encoding"
+                  ? uiText("editing:livePreviewAudioCaptionsAndTransitionsExportForFinalEncoding")
                   : clipPreview !== null || !result
-                    ? zh
-                      ? "片段素材预览 · 完整混音与转场请导出预览"
-                      : "Source preview · export to view the full mix and transitions"
-                    : zh
-                      ? exportLabel
-                      : "Exported film"}
+                    ? uiText("editing:sourcePreviewExportToViewTheFullMixAndTransitions")
+                    : exportLabel}
               </span>
               <Button
                 size="sm"
@@ -1590,12 +1541,8 @@ function TimelineDraft({
                 onClick={() => setComposition(!composition)}
               >
                 {composition
-                  ? zh
-                    ? "片段素材"
-                    : "Source preview"
-                  : zh
-                    ? "整体预览"
-                    : "Composition layout"}
+                  ? uiText("editing:sourcePreview")
+                  : uiText("editing:compositionLayout")}
               </Button>
               {result && (
                 <Button
@@ -1606,11 +1553,9 @@ function TimelineDraft({
                     setClipPreview(null);
                   }}
                 >
-                  {zh
-                    ? currentExport
-                      ? "查看当前成片"
-                      : "查看上次成片"
-                    : "View export"}
+                  {currentExport
+                      ? uiText("editing:viewTheCurrentFilm")
+                      : uiText("editing:viewLastFilmedProject")}
                 </Button>
               )}
             </div>
@@ -1627,8 +1572,8 @@ function TimelineDraft({
           {result && renderJob.data?.status === "succeeded" ? (
             <span>
               {currentExport
-                ? `${exportLabel}已导出`
-                : `${exportLabel}已导出，当前剪辑或导出设置已更新。`}
+                ? uiText("editing:exportlabelHasBeenExported", { exportLabel })
+                : uiText("editing:exportlabelHasBeenExportedAndTheCurrentEditingOr", { exportLabel })}
             </span>
           ) : (
             <JobStatus key={lastJob} projectId={projectId} jobId={lastJob} />
@@ -1640,7 +1585,7 @@ function TimelineDraft({
               disabled={!clips.length || invalid || pending}
               onClick={() => render.mutate()}
             >
-              {zh ? "按当前剪辑重新导出" : "Export current edit again"}
+              {uiText("editing:exportCurrentEditAgain")}
             </Button>
           )}
         </div>
@@ -1654,7 +1599,7 @@ function TimelineDraft({
             disabled={pending || invalid || !clips.length}
             onClick={() => render.mutate()}
           >
-            {zh ? "重新提交导出" : "Retry export"}
+            {uiText("editing:retryExport")}
           </Button>
         </div>
       )}
@@ -1663,7 +1608,7 @@ function TimelineDraft({
         <div
           className="timeline-selection-tools"
           role="toolbar"
-          aria-label="剪辑工具"
+          aria-label={uiText("editing:editingTools")}
         >
           <Button
             size="sm"
@@ -1671,37 +1616,29 @@ function TimelineDraft({
             disabled={
               !splitTarget || pending || !composition || clips.length >= 100
             }
-            title="在播放头处拆分（S）"
+            title={uiText("editing:splitAtThePlayheadS")}
             onClick={splitAtPlayhead}
           >
-            <Scissors size={15} />
-            拆分
-          </Button>
+            <Scissors size={15} />{uiText("editing:split")}</Button>
           <Button
             size="sm"
             variant="ghost"
             disabled={!composition || invalid || pending}
             onClick={() => playback.current?.audition(compositionTime)}
-          >
-            回看剪点
-          </Button>
-          <div className="cut-trim-modes" role="group" aria-label="修剪方式">
+          >{uiText("editing:reviewingTheCutPoints")}</Button>
+          <div className="cut-trim-modes" role="group" aria-label={uiText("editing:trimmingMethod")}>
             <button
               aria-pressed={trimMode === "lift"}
               onClick={() => setTrimMode("lift")}
-              title="修短后保留空隙，后面的镜头留在原位"
+              title={uiText("editing:shortenedWhilePreservingTheGapsTheSubsequentShotsRemain")}
             >
-              <Space size={14} />
-              保留位置
-            </button>
+              <Space size={14} />{uiText("editing:keepPosition")}</button>
             <button
               aria-pressed={trimMode === "ripple"}
               onClick={() => setTrimMode("ripple")}
-              title="修短后，后面的镜头跟随剪点移动"
+              title={uiText("editing:shortenedVersionTheSubsequentShotsFollowTheCutpointMovement")}
             >
-              <MoveHorizontal size={14} />
-              联动修剪
-            </button>
+              <MoveHorizontal size={14} />{uiText("editing:linkageTrimming")}</button>
           </div>
           {canClosePictureGap(content, compositionTime) && (
             <button
@@ -1710,9 +1647,7 @@ function TimelineDraft({
                   edit(h, closePictureGap(h.present, compositionTime)),
                 )
               }
-            >
-              合拢空隙
-            </button>
+            >{uiText("editing:closeTheGaps")}</button>
           )}
           <Button
             className="cut-discuss"
@@ -1771,7 +1706,7 @@ function TimelineDraft({
         <div role="alert" className="timeline-validation">
           <p>
             {draft.conflict
-              ? "时间线已有更新。你的这份调整仍保留在当前标签页。"
+              ? uiText("editing:theTimelineHasBeenUpdatedYourAdjustmentsAreStill")
               : draft.error}
           </p>
           {draft.conflict ? (
@@ -1781,26 +1716,22 @@ function TimelineDraft({
               onClick={async () => {
                 if (
                   await confirm({
-                    title: "载入云端版本",
-                    message: "载入后会放弃这个标签页中尚未同步的调整。",
+                    title: uiText("editing:loadCloudVersion"),
+                    message: uiText("editing:afterLoadingTheAdjustmentsThatHaveNotBeenSynchronized"),
                   })
                 )
                   void draft
                     .loadLatest()
                     .catch((e) => toast.push(e.message, "error"));
               }}
-            >
-              载入云端版本
-            </Button>
+            >{uiText("editing:loadCloudVersion")}</Button>
           ) : (
             <Button
               variant="outline"
               size="sm"
               disabled={draft.saving || invalid}
               onClick={() => void draft.persist().catch(() => {})}
-            >
-              重试保存
-            </Button>
+            >{uiText("editing:trySavingAgain")}</Button>
           )}
         </div>
       )}
@@ -1808,9 +1739,9 @@ function TimelineDraft({
         <div role="alert" className="timeline-validation">
           <p>
             {sourceRangeInvalid
-              ? "有片段超出原视频或音频时长，请缩短时长或调整素材起点。"
+              ? uiText("editing:someClipsExceedTheOriginalVideoOrAudioDurationPlease")
               : timelineEditIssue(content) ||
-                "请检查时间与转场设置；最多 100 个画面片段。"}
+                uiText("editing:pleaseCheckTheTimingAndTransitionSettingsThereAre")}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -1818,41 +1749,31 @@ function TimelineDraft({
               variant="outline"
               disabled={!history.past.length || pending}
               onClick={() => setHistory(undo)}
-            >
-              撤销上一步
-            </Button>
+            >{uiText("editing:cancelThePreviousStep")}</Button>
             <Button
               size="sm"
               variant="ghost"
               onClick={() => {
-                const message = timelineEditIssue(content);
-                const target =
-                  message.includes("声音") || message.includes("字幕")
-                    ? "tracks"
-                    : message.includes("叠加")
-                      ? "visuals"
-                      : "clips";
+                const issue = timelineIssue(content);
+                const track = issue?.track ?? "items";
+                const target = track === "items" ? "clips" : track === "visuals" ? "visuals" : "tracks";
                 openPanel(target);
-                if (target === "tracks")
-                  setTrackTab(message.includes("字幕") ? "subtitles" : "audio");
-                const match = message.match(/第 (\d+) 个画面/);
-                if (match) setClipPreview(Number(match[1]) - 1);
+                if (track === "audio" || track === "subtitles") setTrackTab(track);
+                if (track === "items" && issue?.index != null) setClipPreview(issue.index);
                 requestAnimationFrame(() =>
                   document
                     .getElementById(`timeline-panel-${target}`)
                     ?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
                 );
               }}
-            >
-              前往调整
-            </Button>
+            >{uiText("editing:goToTrack")}</Button>
           </div>
         </div>
       )}
       <Modal
         open={reviewOpen}
         onClose={() => setReviewOpen(false)}
-        title="作品版本与审核"
+        title={uiText("editing:workVersionAndReview")}
         width={1000}
       >
         <EngineeringReview
@@ -1876,15 +1797,16 @@ function TimelineDraft({
   );
 }
 
-function clipTitle(clip: Clip, shot: Shot | undefined, zh: boolean) {
+function clipTitle(clip: Clip, shot: Shot | undefined, locale: Lang) {
   if (shot?.title) return shot.title;
   if (clip.note) return clip.note;
-  if (shot) return shotName(shot, zh);
-  if (clip.shot_id) return zh ? "来源镜头暂不可用" : "Source shot unavailable";
-  return zh ? "独立素材片段" : "Standalone clip";
+  if (shot) return shotName(shot, locale);
+  if (clip.shot_id) return uiText("editing:sourceShotUnavailable", { lng: locale });
+  return uiText("editing:standaloneClip", { lng: locale });
 }
 
 function useClipMedia(projectId: string, clip: Clip, shot?: Shot) {
+  useI18n();
   const id = clip.generation_id || shot?.selected_generation_id;
   const query = useQuery({
     queryKey: ["generation", projectId, id],
@@ -1910,12 +1832,12 @@ function ClipThumbnail({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const zh = useI18n().lang === "zh",
+  const locale = useI18n().lang,
     { media } = useClipMedia(projectId, clip, shot);
   return (
     <button
       type="button"
-      aria-label={`${zh ? "预览片段" : "Preview clip"} ${index + 1}`}
+      aria-label={`${uiText("editing:previewClip")} ${index + 1}`}
       aria-pressed={selected}
       onClick={onSelect}
       className={`timeline-thumbnail group relative w-32 flex-shrink-0 overflow-hidden rounded-md border text-left transition ${selected ? "border-primary ring-1 ring-primary" : "border-border hover:border-border-strong"}`}
@@ -1934,11 +1856,11 @@ function ClipThumbnail({
       <div className="p-1.5">
         <p className="truncate text-xs">
           {String(index + 1).padStart(2, "0")}{" "}
-          {clipTitle(clip, shot, zh)}
+          {clipTitle(clip, shot, locale)}
         </p>
         <p className="mt-1 text-[10px] tabular-nums text-muted-foreground">
           {(clip.duration_ms / 1000).toFixed(1)} s
-          {clip.transition ? ` · ${zh ? "转场" : "Transition"}` : ""}
+          {clip.transition ? ` · ${uiText("se.bt.transition")}` : ""}
         </p>
       </div>
     </button>
@@ -1954,8 +1876,8 @@ function ClipPreview({
   clip: Clip;
   shot?: Shot;
 }) {
-  const zh = useI18n().lang === "zh",
-    { media, error, isLoading } = useClipMedia(projectId, clip, shot);
+  const { t: uiText } = useI18n();
+  const { media, error, isLoading } = useClipMedia(projectId, clip, shot);
   const [failed, setFailed] = useState(false);
   if (isLoading || error || failed || !media?.output_blob_hash)
     return (
@@ -1963,16 +1885,10 @@ function ClipPreview({
         {error
           ? (error as Error).message
           : isLoading
-            ? zh
-              ? "读取素材…"
-              : "Loading…"
+            ? uiText("editing:loadingTimelinestudio")
             : failed
-              ? zh
-                ? "素材暂不可用"
-                : "Media unavailable"
-              : zh
-                ? "这个片段尚未选择素材"
-                : "Choose media for this clip"}
+              ? uiText("editing:mediaUnavailable")
+              : uiText("editing:chooseMediaForThisClip")}
       </div>
     );
   const src = blobUrl(projectId, media.output_blob_hash);
@@ -1980,7 +1896,7 @@ function ClipPreview({
     return (
       <img
         src={src}
-        alt={shot?.title || (zh ? "镜头素材" : "Shot media")}
+        alt={shot?.title || (uiText("editing:shotMedia"))}
         className="h-full w-full object-contain"
         onError={() => setFailed(true)}
       />
@@ -1990,7 +1906,7 @@ function ClipPreview({
       src={src}
       controls
       preload="metadata"
-      aria-label={zh ? "片段素材预览" : "Clip source preview"}
+      aria-label={uiText("editing:clipSourcePreview")}
       className="h-full w-full object-contain"
       onError={() => setFailed(true)}
       onLoadedMetadata={(e) => {
@@ -2026,8 +1942,8 @@ function ClipSource({
   disabled: boolean;
   onChange: (id: string | null) => void;
 }) {
-  const { lang } = useI18n();
-  const zh = lang === "zh";
+  const { t: uiText } = useI18n();
+
   const { data, error } = useQuery({
     queryKey: ["gens", "shot", projectId, clip.shot_id],
     enabled: !!clip.shot_id,
@@ -2040,14 +1956,14 @@ function ClipSource({
     return (
       <div className="min-w-0 text-sm">
         <span className="text-muted-foreground">
-          {zh ? "素材库 · " : "Library · "}
+          {uiText("editing:library")}
         </span>
-        {clip.note || (zh ? "独立素材" : "Independent media")}
+        {clip.note || (uiText("editing:independentMedia"))}
       </div>
     );
   return (
     <label className="min-w-0 text-xs text-muted-foreground">
-      {zh ? "使用素材" : "Media variant"}
+      {uiText("editing:mediaVariant")}
       <StudioSelect
         className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-foreground"
         disabled={disabled}
@@ -2055,7 +1971,7 @@ function ClipSource({
         onValueChange={(selectedValue) => onChange(selectedValue || null)}
       >
         <option value="">
-          {zh ? "使用镜头当前钦定素材" : "Use shot selection"}
+          {uiText("editing:useShotSelection")}
         </option>
         {data
           ?.filter(
@@ -2065,12 +1981,8 @@ function ClipSource({
           .map((g, i) => (
             <option key={g.id} value={g.id}>
               {g.output_type === "video"
-                ? zh
-                  ? "视频"
-                  : "Video"
-                : zh
-                  ? "图片"
-                  : "Image"}{" "}
+                ? uiText("gen.video")
+                : uiText("common:image")}{" "}
               {i + 1} · {g.provider} · {g.id.slice(0, 8)}
             </option>
           ))}

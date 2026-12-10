@@ -22,6 +22,7 @@ from app.adapters.contracts import (
     generation_registry,
 )
 from app.core.errors import ProviderError
+from app.core.localization import msg
 
 _DEFAULT_ENDPOINT = "https://api.openai.com/v1"
 
@@ -46,7 +47,7 @@ class GptImageProvider(GenerationProvider):
 
     def _require(self):
         if not self.token:
-            raise ProviderError("GPT Image 未配置 API Key(请在项目设置中配置)")
+            raise ProviderError(msg('adapters.gptImageHasNotConfiguredAnApiKeyPlease'))
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
@@ -72,12 +73,12 @@ class GptImageProvider(GenerationProvider):
     def submit(self, req: GenerationRequest) -> JobHandle:
         self._require()
         if req.request_type != "image":
-            raise ProviderError("GPT Image 仅支持图片生成")
+            raise ProviderError(msg('adapters.gptImageOnlySupportsImageGeneration'))
         refs = [r for r in req.references if r.data_url]
         if req.mask and (
             not refs or not req.mask.data_url or "inpaint" not in self.capabilities().features
         ):
-            raise ProviderError("局部重绘需要原图、蒙版和支持蒙版的模型")
+            raise ProviderError(msg('adapters.partialRedrawingRequiresAReferenceImageMasksAndA'))
         try:
             data = self._call_with_n_fallback(req, refs)
         except ProviderError as exc:
@@ -88,15 +89,15 @@ class GptImageProvider(GenerationProvider):
                     f"图片服务拒绝提交（HTTP {exc.upstream_status}），未生成结果", exc.upstream_status) from None
             raise
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError(f"GPT Image 调用失败:{exc}") from exc
+            raise ProviderError(msg('adapters.gptImageCallFailedExc', exc=exc)) from exc
         # 同步完成:b64 结果暂存句柄,poll 时解码
         b64s = [item.get("b64_json") for item in data.get("data", []) if item.get("b64_json")]
         urls = [item.get("url") for item in data.get("data", []) if item.get("url")]
         if not b64s and not urls:
-            raise ProviderError(f"GPT Image 未返回图片:{str(data)[:300]}")
+            raise ProviderError(msg('adapters.gptImageHasNotReturnedTheImageValue', value=str(data)[:300]))
         if len(b64s) + len(urls) != req.count:
             raise ProviderError(
-                f"请求 {req.count} 张图片，供应商仅返回 {len(b64s) + len(urls)} 张，未按完整结果保存"
+                msg('adapters.requestForCountImageButTheSupplierOnlyReturned', count=req.count, value=len(b64s) + len(urls))
             )
         return JobHandle(
             external_job_id=f"gpt-image-{uuid.uuid4().hex[:8]}",
@@ -211,14 +212,14 @@ class GptImageProvider(GenerationProvider):
                         b64 = evt["data"][0].get("b64_json")
                     etype = str(evt.get("type", ""))
                     if etype == "error" or evt.get("error"):
-                        raise ProviderError("GPT Image 流式请求失败，未保存预览图")
+                        raise ProviderError(msg('adapters.gptImageStreamingRequestFailedNoPreviewImageSaved'))
                     if b64 and etype in {"image_generation.completed", "image_edit.completed"}:
                         completed_b64 = b64
                         usage = evt.get("usage")
         except urllib.error.HTTPError as e:
             raise self._http_error(e) from e
         if not completed_b64:
-            raise ProviderError("GPT Image 流已结束但未收到完成事件，未保存预览图")
+            raise ProviderError(msg('adapters.gptImageStreamHasEndedButNoCompletionEvent'))
         return {"data": [{"b64_json": completed_b64}], "usage": usage}
 
     def _http(self, request: urllib.request.Request) -> dict:

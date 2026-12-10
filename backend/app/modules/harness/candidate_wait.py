@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.engineering import EngineeringChange
 from app.models.harness import ProductionTask
 
@@ -14,13 +15,13 @@ def begin(db, ctx, run, task, action):
     from app.modules.engineering.service import work
 
     if not run.work_id:
-        raise Conflict("请先关联候选所属作品")
+        raise Conflict(msg('harness.pleaseAssociateTheCandidateSWorkFirst'))
     work(db, ctx, run.work_id)
     change = db.get(EngineeringChange, action.change_id)
     if not change or change.work_id != run.work_id:
-        raise NotFound("工程候选不属于关联作品")
+        raise NotFound(msg('harness.theProjectCandidateDoesNotBelongToRelatedWorks'))
     if change.fingerprint != action.fingerprint:
-        raise Conflict("候选版本已变化，请读取固定候选后再等待")
+        raise Conflict(msg('harness.theCandidateVersionHasChangedPleaseReadTheFixed'))
     return {
         **copy.deepcopy(task.state),
         "waiting_candidate": {

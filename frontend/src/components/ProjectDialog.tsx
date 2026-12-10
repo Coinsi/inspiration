@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Upload, X } from "lucide-react";
 import { apiUpload, blobUrl, type Project } from "@/lib/api";
@@ -18,7 +19,7 @@ export function ProjectDialog({
   onClose: () => void;
   onSaved: (p: Project) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const toast = useToast();
   const { refresh } = useAuth();
@@ -58,9 +59,7 @@ export function ProjectDialog({
       next.size > 10 * 1024 * 1024
     ) {
       setError(
-        zh
-          ? "请选择 10 MB 以内的 JPG、PNG 或 WebP 图片"
-          : "Choose a JPG, PNG or WebP image up to 10 MB",
+        uiText("account:chooseAJpgPngOrWebpImageUpTo10"),
       );
       return;
     }
@@ -97,7 +96,7 @@ export function ProjectDialog({
       );
       void qc.invalidateQueries({ queryKey: ["projects"] });
       void refresh();
-      toast.push(zh ? "项目已保存" : "Project saved", "success");
+      toast.push(uiText("account:projectSaved"), "success");
       onSaved(saved);
       onClose();
     } catch (e) {
@@ -112,12 +111,8 @@ export function ProjectDialog({
       open
       title={
         project
-          ? zh
-            ? "编辑项目"
-            : "Edit project"
-          : zh
-            ? "新建项目"
-            : "New project"
+          ? uiText("account:editProject")
+          : uiText("proj.new")
       }
       width={560}
       onClose={() => {
@@ -134,19 +129,17 @@ export function ProjectDialog({
         <p className="text-sm text-muted-foreground">
           {project
             ? project.name
-            : zh
-              ? "给故事起个名字，从这里开始创作。"
-              : "Give your story a name and start creating."}
+            : uiText("account:giveYourStoryANameAndStartCreating")}
         </p>
         <label className="block space-y-2 text-sm">
-          <span>{zh ? "项目名称" : "Project name"}</span>
+          <span>{uiText("proj.name")}</span>
           <Input
             autoFocus
             required
             maxLength={255}
             disabled={busy}
             placeholder={
-              zh ? "例如：雨夜重逢" : "For example: A rainy night reunion"
+              uiText("account:forExampleARainyNightReunion")
             }
             value={name}
             onChange={(e) => {
@@ -157,9 +150,9 @@ export function ProjectDialog({
         </label>
         <label className="block space-y-2 text-sm">
           <span>
-            {zh ? "项目简介" : "Description"}
+            {uiText("account:description")}
             <small className="ml-2 text-muted-foreground">
-              {zh ? "选填" : "Optional"}
+              {uiText("account:optional")}
             </small>
           </span>
           <textarea
@@ -172,9 +165,7 @@ export function ProjectDialog({
               setDescription(e.target.value);
             }}
             placeholder={
-              zh
-                ? "简单写下这个故事，或你想实现的画面…"
-                : "A little about your story or vision…"
+              uiText("account:aLittleAboutYourStoryOrVision")
             }
           />
         </label>
@@ -198,30 +189,28 @@ export function ProjectDialog({
             className="project-cover-select"
             disabled={busy}
             onClick={() => picker.current?.click()}
-            aria-label={zh ? "选择项目封面" : "Choose project cover"}
+            aria-label={uiText("account:chooseProjectCover")}
           >
             {src ? (
               <img
                 src={src}
-                alt={zh ? "项目封面预览" : "Project cover preview"}
+                alt={uiText("account:projectCoverPreview")}
               />
             ) : (
               <span>
                 <ImagePlus size={30} strokeWidth={1.5} />
                 <strong>
-                  {zh ? "添加一张项目封面" : "Add a project cover"}
+                  {uiText("account:addAProjectCover")}
                 </strong>
                 <small>
-                  {zh
-                    ? "点击上传或拖入图片 · 可稍后添加"
-                    : "Choose or drop an image · Optional"}
+                  {uiText("account:chooseOrDropAnImageOptional")}
                 </small>
               </span>
             )}
             {src && (
               <span className="project-cover-change">
                 <Upload size={15} />
-                {zh ? "更换封面" : "Change cover"}
+                {uiText("account:changeCover")}
               </span>
             )}
           </button>
@@ -230,7 +219,7 @@ export function ProjectDialog({
               type="button"
               className="project-cover-remove"
               disabled={busy}
-              aria-label={zh ? "移除封面" : "Remove cover"}
+              aria-label={uiText("account:removeCover")}
               onClick={() => {
                 change();
                 setFile(null);
@@ -244,7 +233,7 @@ export function ProjectDialog({
             ref={picker}
             className="sr-only"
             type="file"
-            aria-label={zh ? "上传项目封面" : "Upload project cover"}
+            aria-label={uiText("account:uploadProjectCover")}
             accept="image/jpeg,image/png,image/webp"
             disabled={busy}
             onChange={(e) => {
@@ -254,9 +243,7 @@ export function ProjectDialog({
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          {zh
-            ? "推荐横向 16:9 图片，支持 JPG / PNG / WebP，最大 10 MB。"
-            : "Landscape 16:9 recommended. JPG / PNG / WebP, up to 10 MB."}
+          {uiText("account:landscape169RecommendedJpgPngWebpUpTo10")}
         </p>
         {error && (
           <p role="alert" className="text-sm text-danger">
@@ -270,7 +257,7 @@ export function ProjectDialog({
             disabled={busy}
             onClick={onClose}
           >
-            {zh ? "取消" : "Cancel"}
+            {uiText("common.cancel")}
           </Button>
           <Button
             type="submit"
@@ -285,16 +272,10 @@ export function ProjectDialog({
             }
           >
             {busy
-              ? zh
-                ? "保存中…"
-                : "Saving…"
+              ? uiText("common:saving")
               : project
-                ? zh
-                  ? "保存修改"
-                  : "Save changes"
-                : zh
-                  ? "创建项目"
-                  : "Create project"}
+                ? uiText("account:saveChanges")
+                : uiText("account:createProject")}
           </Button>
         </div>
       </form>

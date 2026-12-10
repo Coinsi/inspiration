@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { CheckSquare, ChevronDown, ChevronUp, Image, Lock, Sparkles, Square, Upload, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -25,25 +26,26 @@ export type BrowseTools = {
 type ResultProps = { asset: Asset; tools: BrowseTools };
 type ResultsProps = { assets: Asset[]; tools: BrowseTools };
 function Entry({ asset, tools, children, className }: ResultProps & { children: ReactNode; className: string }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   if (!tools.selecting) return (
-    <Link to={tools.detailPath(asset)} className={className} aria-label={(zh ? "打开 " : "Open ") + asset.name}>{children}</Link>
+    <Link to={tools.detailPath(asset)} className={className} aria-label={(uiText("assets:open")) + asset.name}>{children}</Link>
   );
   return (
     <button type="button" className={className} disabled={asset.status === "locked" || tools.blocked}
       onClick={() => tools.activate(asset)} aria-pressed={tools.selected.has(asset.id)}
-      aria-label={(zh ? "选择 " : "Select ") + asset.name}>{children}</button>
+      aria-label={(uiText("common:select")) + asset.name}>{children}</button>
   );
 }
 
 function SelectionMark({ asset, tools }: ResultProps) {
-  const zh = useI18n().lang === "zh";
-  if (asset.status === "locked") return <Lock size={14} aria-label={zh ? "已锁定" : "Locked"} />;
+  const { t: uiText } = useI18n();
+  if (asset.status === "locked") return <Lock size={14} aria-label={uiText("toast.locked")} />;
   if (!tools.selecting) return null;
   return tools.selected.has(asset.id) ? <CheckSquare size={17} /> : <Square size={17} />;
 }
 
 function Artwork({ asset, tools, thumbnail }: ResultProps & { thumbnail?: boolean }) {
+  useI18n();
   const hashes = previewHashes(asset, tools.inScene).slice(0, 2);
   const Missing = asset.type === "character" ? UserRound : Image;
   return (
@@ -57,21 +59,21 @@ function Artwork({ asset, tools, thumbnail }: ResultProps & { thumbnail?: boolea
 }
 
 function UsageLink({ asset, tools, metric, showUnit }: ResultProps & { metric: UsageMetric; showUnit: boolean }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const count = usage(asset, metric);
   const scenes = metric === "scene_count";
-  const label = zh ? (scenes ? "个场次" : "个引用镜头") : (scenes ? "scenes" : "shots");
+  const label = (scenes ? uiText("assets:scenes") : uiText("assets:shots"));
   const content = <>
     <span className="tabular-nums">{count ?? "—"}</span>
     <span className={showUnit ? "ml-1" : "ml-1 sm:hidden"}>{label}</span>
   </>;
   if (!count || tools.selecting) return <span className="inline-flex min-h-9 items-center text-muted-foreground">{content}</span>;
   return <Link to={tools.detailPath(asset)} className="inline-flex min-h-9 items-center rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-primary"
-    aria-label={zh ? `查看${asset.name}的 ${count} ${label}` : `View ${count} ${label} for ${asset.name}`}>{content}</Link>;
+    aria-label={uiText("assets:viewCountLabelForName", { name: asset.name, count, label })}>{content}</Link>;
 }
 
 function ArtworkActions({ asset, tools }: ResultProps) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   if (tools.selecting) return null;
   const editable = tools.canEdit && asset.status !== "locked";
   if (tools.inScene) {
@@ -80,27 +82,27 @@ function ArtworkActions({ asset, tools }: ResultProps) {
     const path = tools.detailPath(asset);
     return <Link to={editSingle ? path + "&edit_look=1" : path}
       className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-primary">
-      <Image size={14} />{zh ? "本场形象" : "Scene looks"}
+      <Image size={14} />{uiText("assets:appearanceInThisScene2")}
     </Link>;
   }
   if (previewHashes(asset, tools.inScene).length) {
     const changeCover = editable && asset.type === "character";
-    const label = changeCover ? (zh ? "更换封面" : "Choose cover") : (zh ? "查看参考图" : "References");
+    const label = changeCover ? (uiText("assets:chooseCover")) : (uiText("assets:references"));
     return <Link to={tools.detailPath(asset, "ref")}
       className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-primary">
       <Image size={14} />{label}
     </Link>;
   }
   if (!editable) return null;
-  const label = asset.type === "character" ? (zh ? "生成形象" : "Create portrait") : (zh ? "生成画面" : "Create image");
+  const label = asset.type === "character" ? (uiText("assets:createPortrait")) : (uiText("assets:createImage"));
   return <>
     <Link className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-sm text-sm hover:underline focus-visible:ring-2 focus-visible:ring-primary"
-      aria-label={zh ? `为${asset.name}${label}` : `${label} for ${asset.name}`} to={tools.detailPath(asset, "gen")}>
+      aria-label={uiText("assets:labelForName", { name: asset.name, label })} to={tools.detailPath(asset, "gen")}>
       <Sparkles size={15} />{label}
     </Link>
     <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={!!tools.uploading}
-      onClick={() => tools.upload(asset)} aria-label={zh ? `为${asset.name}上传参考图` : `Upload reference for ${asset.name}`}>
-      <Upload size={14} />{tools.uploading === asset.id ? (zh ? "上传中…" : "Uploading…") : (zh ? "上传" : "Upload")}
+      onClick={() => tools.upload(asset)} aria-label={uiText("assets:uploadReferenceForName", { name: asset.name })}>
+      <Upload size={14} />{tools.uploading === asset.id ? (uiText("assets:uploading")) : (uiText("common:upload"))}
     </Button>
   </>;
 }
@@ -109,10 +111,10 @@ export function AssetList({ assets, tools, sortKey, sortDir, onSort }: ResultsPr
   sortKey?: SortKey; sortDir?: string; onSort?: (key: SortKey) => void;
 }) {
   const { t, lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const columns: [SortKey, string][] = [
     ["name", t("assets.colName")],
-    ["scene_count", zh ? "出现场次" : "Scenes"],
+    ["scene_count", uiText("assets:scenesAssetresults")],
     ["shot_count", t("assets.colShots")],
   ];
   return (
@@ -128,13 +130,13 @@ export function AssetList({ assets, tools, sortKey, sortDir, onSort }: ResultsPr
                 </button> : label}
               </th>
             ))}
-            <th scope="col" className="px-3"><span className="sr-only">{zh ? "操作" : "Actions"}</span></th>
+            <th scope="col" className="px-3"><span className="sr-only">{uiText("common:actions")}</span></th>
           </tr>
         </thead>
         <tbody className="block divide-y divide-border sm:table-row-group">
           {assets.map(asset => {
             const selected = tools.selecting && tools.selected.has(asset.id);
-            const info = [tools.inScene ? appearanceLabel(asset, zh) : t(`asset.${asset.type}`), asset.summary].filter(Boolean).join(" · ");
+            const info = [tools.inScene ? appearanceLabel(asset, locale) : t(`asset.${asset.type}`), asset.summary].filter(Boolean).join(" · ");
             return <tr key={asset.id} className={`flex flex-wrap items-center gap-x-3 px-3 py-1 sm:table-row ${selected ? "bg-primary/10" : "hover:bg-elevated/40"}`}>
               <td className="w-full min-w-0 max-w-0 basis-full max-sm:max-w-none sm:px-3 sm:py-1.5">
                 <Entry asset={asset} tools={tools} className="flex min-h-14 w-full min-w-0 items-center gap-3 rounded-md py-1 text-left focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50">
@@ -165,7 +167,7 @@ export function AssetList({ assets, tools, sortKey, sortDir, onSort }: ResultsPr
 
 export function AssetGallery({ assets, tools }: ResultsProps) {
   const { t, lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const { illustrated, missing } = groupByArtwork(assets, tools.inScene);
   return <div className="space-y-5">
     {illustrated.length > 0 && <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
@@ -181,7 +183,7 @@ export function AssetGallery({ assets, tools }: ResultsProps) {
             </div>
             <div className="px-3 pt-3">
               <h2 className="truncate text-sm font-semibold">{asset.name}</h2>
-              {tools.inScene && <p className="mt-1 text-xs text-muted-foreground">{appearanceLabel(asset, zh)}</p>}
+              {tools.inScene && <p className="mt-1 text-xs text-muted-foreground">{appearanceLabel(asset, locale)}</p>}
               <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-muted-foreground">{asset.summary || t(`asset.${asset.type}`)}</p>
             </div>
           </Entry>
@@ -197,7 +199,7 @@ export function AssetGallery({ assets, tools }: ResultsProps) {
       })}
     </div>}
     {missing.length > 0 && <section className="space-y-2">
-      <h2 className="text-sm font-semibold">{zh ? "暂无参考图" : "Without artwork"} <span className="ml-1 text-muted-foreground">{missing.length}</span></h2>
+      <h2 className="text-sm font-semibold">{uiText("assets:withoutArtwork")} <span className="ml-1 text-muted-foreground">{missing.length}</span></h2>
       <AssetList assets={missing} tools={tools} />
     </section>}
   </div>;

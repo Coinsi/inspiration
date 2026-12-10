@@ -11,6 +11,7 @@ import uuid
 from pydantic import Field
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.engineering import document_types, documents
 from app.modules.engineering.native import Reference, Strict
 
@@ -37,7 +38,7 @@ class Package(Strict):
 def export(db, work_id, snapshot):
     ref = snapshot.get("manifest_ref")
     if not ref:
-        raise Conflict("工程尚未建立可导出的根文档")
+        raise Conflict(msg('engineering.theProjectHasNotYetEstablishedARootDocument'))
     rows = documents.closure(db, work_id, ref)
     return {
         "format": "studio.editable-package@1",
@@ -99,7 +100,7 @@ def inspect(raw):
             raise ValueError("外部媒体清单不完整或重复")
         return package, order
     except (ValueError, KeyError, TypeError) as exc:
-        raise CapabilityUnsupported("工程包校验失败", {"reason": str(exc)}) from exc
+        raise CapabilityUnsupported(msg('engineering.projectVerificationFailed'), {"reason": str(exc)}) from exc
 
 
 def import_snapshot(db, ctx, work_id, raw):
@@ -129,7 +130,7 @@ def import_snapshot(db, ctx, work_id, raw):
         )
         pinned = service.pin(db, ctx, work_id, command)
         if pinned.blob_hash != p["blob_hash"] or pinned.media_type != p["media_type"]:
-            raise Conflict("本地素材与工程包所需内容不一致")
+            raise Conflict(msg('engineering.theLocalMaterialsDoNotMatchTheRequirementsOf'))
         payload = {**p, "resource_id": str(pinned.id)}
         mapping[(str(node.id), node.revision)] = documents.append(
             db, ctx, work_id, identities[str(node.id)], node.kind, node.title, {}, payload
@@ -169,7 +170,7 @@ def import_snapshot(db, ctx, work_id, raw):
                 normalized = current.model_dump(mode="json")
                 frozen = {"clips": [], "tracks": {"audio": [], "visuals": [], "subtitles": []}}
                 if current.audio or current.visuals or current.subtitles:
-                    raise CapabilityUnsupported("空画面剪辑的轨道尚不可迁移")
+                    raise CapabilityUnsupported(msg('engineering.theTrackForTheEmptyScreenEditIsNot'))
             timeline.store(snapshot, t.id, normalized, frozen)
             for item in snapshot["resources"]:
                 if "resource_id" not in item:

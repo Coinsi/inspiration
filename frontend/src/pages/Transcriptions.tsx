@@ -1,10 +1,12 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Captions, Download, Plus, Save, Trash2, Undo2 } from "lucide-react";
-import { api, blobUrl, getToken } from "@/lib/api";
+import { fetchApi, api, blobUrl, getToken } from "@/lib/api";
 import { mediaTime } from "@/lib/library";
 import {
   LibraryVersionPicker,
@@ -33,17 +35,19 @@ type Run = {
 const field =
   "w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary";
 const labels: Record<string, string> = {
-  queued: "等待转写",
-  processing: "识别中",
-  ready: "草稿已就绪",
-  failed: "转写中断",
-  canceled: "已取消",
+  get queued() { return uiText("writing:waitingForTranscription"); },
+  get processing() { return uiText("writing:recognizingSpeech"); },
+  get ready() { return uiText("writing:theDraftIsReady"); },
+  get failed() { return uiText("writing:transcriptionInterrupted"); },
+  get canceled() { return uiText("writing:cancelled"); },
 };
 export default function Transcriptions() {
+  useI18n();
   const { projectId } = useParams();
   return <Workspace key={projectId} projectId={projectId!} />;
 }
 function Workspace({ projectId }: { projectId: string }) {
+  const { t: uiText } = useI18n();
   const [params] = useSearchParams(),
     root = `/projects/${projectId}`,
     base = root + "/transcriptions",
@@ -97,16 +101,10 @@ function Workspace({ projectId }: { projectId: string }) {
       <header className="flex flex-wrap justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <Captions className="h-6 w-6" />
-            转写与字幕
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            把原片声音整理成字幕草稿，核对文字和时间后，用于台词检索或导出剪辑。
-          </p>
+            <Captions className="h-6 w-6" />{uiText("nav.transcriptions")}</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiText("writing:createACaptionDraftFromTheOriginalAudioReview")}</p>
         </div>
-        <Link className={buttonVariants({ variant: "outline" })} to={root + "/library"}>
-          返回视频素材
-        </Link>
+        <Link className={buttonVariants({ variant: "outline" })} to={root + "/library"}>{uiText("writing:returnToVideoMaterials")}</Link>
       </header>
       {error && (
         <p
@@ -117,32 +115,26 @@ function Workspace({ projectId }: { projectId: string }) {
         </p>
       )}
       {available.isPending && !version ? (
-        <p role="status" className="studio-empty">
-          正在读取视频素材…
-        </p>
+        <p role="status" className="studio-empty">{uiText("writing:readingVideoMaterial")}</p>
       ) : available.isError && !version ? (
-        <div role="alert" className="studio-empty">
-          视频素材读取失败
-          <Button onClick={() => void available.refetch()}>重试</Button>
+        <div role="alert" className="studio-empty">{uiText("writing:videoMaterialReadingFailed")}<Button onClick={() => void available.refetch()}>{uiText("common:retry")}</Button>
         </div>
       ) : emptyLibrary ? (
         <section className="studio-empty !min-h-80">
           <Captions size={36} />
-          <h2 className="text-xl text-foreground">先放入一段视频</h2>
-          <p>视频处理完成后，就可以识别声音、核对字幕并用于剪辑。</p>
-          <Link className="studio-primary" to={root + "/library?import=1"}>
-            导入视频
-          </Link>
+          <h2 className="text-xl text-foreground">{uiText("writing:pleaseInsertAVideoHere")}</h2>
+          <p>{uiText("writing:afterTheVideoProcessingIsCompletedItCanBe")}</p>
+          <Link className="studio-primary" to={root + "/library?import=1"}>{uiText("writing:importVideo")}</Link>
         </section>
       ) : (
         <section className="space-y-4 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-0 flex-1 space-y-2 text-xs">
-              <p>视频原片版本</p>
+              <p>{uiText("writing:originalVideoVersion")}</p>
               <LibraryVersionPicker
                 projectId={projectId}
                 value={version}
-                label="转写视频版本"
+                label={uiText("writing:transcribedVideoVersion")}
                 disabled={busy}
                 onChange={(id) => {
                   setVersion(id);
@@ -150,24 +142,22 @@ function Workspace({ projectId }: { projectId: string }) {
                 }}
               />
             </div>
-            <label className="space-y-2 text-xs">
-              音轨语言
-              <StudioSelect
-                aria-label="转写语言"
+            <label className="space-y-2 text-xs">{uiText("writing:trackLanguage")}<StudioSelect
+                aria-label={uiText("writing:transcriptionLanguage")}
                 className={field}
                 value={language}
                 disabled={busy}
                 onValueChange={(selectedValue) => setLanguage(selectedValue)}
               >
                 {[
-                  ["zh", "中文"],
-                  ["en", "英语"],
-                  ["ja", "日语"],
-                  ["ko", "韩语"],
-                  ["", "自动判断"],
-                  ["fr", "法语"],
-                  ["de", "德语"],
-                  ["es", "西班牙语"],
+                  ["zh", uiText("login.languageName")],
+                  ["en", uiText("writing:english")],
+                  ["ja", uiText("writing:japanese")],
+                  ["ko", uiText("writing:korean")],
+                  ["", uiText("writing:automaticAssessment")],
+                  ["fr", uiText("writing:french")],
+                  ["de", uiText("writing:german")],
+                  ["es", uiText("writing:spanish")],
                 ].map(([k, l]) => (
                   <option key={k} value={k}>
                     {l}
@@ -186,35 +176,29 @@ function Workspace({ projectId }: { projectId: string }) {
                   setSelected(r.id);
                 })
               }
-            >
-              开始转写
-            </Button>
+            >{uiText("writing:startingTranscription")}</Button>
           </div>
-          <p className="text-xs leading-6 text-muted-foreground">
-            按30秒片段保存进度，识别中断后可续接。结果属于机器草稿，不会自动进入检索；背景音乐、口音和片段边界请重点核对。
-          </p>
+          <p className="text-xs leading-6 text-muted-foreground">{uiText("writing:saveProgressIn30SecondSegmentsIfAnInterruption")}</p>
         </section>
       )}
       {runs.isError && (
-        <Button onClick={() => void runs.refetch()}>重新读取转写任务</Button>
+        <Button onClick={() => void runs.refetch()}>{uiText("writing:reReadTheTranscriptionTask")}</Button>
       )}
       {runs.data && runs.data.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">转写记录</span>
+          <span className="text-xs text-muted-foreground">{uiText("writing:transcriptionRecord")}</span>
           <StudioSelect
-            aria-label="转写记录"
+            aria-label={uiText("writing:transcriptionRecord")}
             className={`${field} max-w-md`}
             value={runId}
             onValueChange={(selectedValue) => setSelected(selectedValue)}
           >
             {runs.data.map((r, i) => (
               <option key={r.id} value={r.id}>
-                {i === 0 ? "最新 · " : ""}
+                {i === 0 ? uiText("writing:latest") : ""}
                 {
                   labels[r.id === run.data?.id ? run.data.status : r.status]
-                } · {r.id === run.data?.id ? run.data.cue_count : r.cue_count}{" "}
-                条 · {r.language ?? "自动语言"}
-              </option>
+                } · {r.id === run.data?.id ? run.data.cue_count : r.cue_count}{uiText("writing:itemsValue", { value: r.language ?? uiText("writing:automaticLanguage") })}</option>
             ))}
           </StudioSelect>
           <Button
@@ -234,13 +218,11 @@ function Workspace({ projectId }: { projectId: string }) {
                 setSelected(r.id);
               })
             }
-          >
-            重新识别为新草稿
-          </Button>
+          >{uiText("writing:transcribeAgainAsANewDraft")}</Button>
         </div>
       )}
       {run.isError && (
-        <Button onClick={() => void run.refetch()}>重新读取转写结果</Button>
+        <Button onClick={() => void run.refetch()}>{uiText("writing:reReadTheTranscriptionResult")}</Button>
       )}
       {run.data && (
         <section className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -248,13 +230,10 @@ function Workspace({ projectId }: { projectId: string }) {
             <h2 className="font-medium">
               {labels[run.data.status] ?? run.data.status}
             </h2>
-            <span className="text-xs text-muted-foreground">
-              已处理 {run.data.completed}/{run.data.total} 段 ·{" "}
-              {run.data.cue_count} 条字幕
-            </span>
+            <span className="text-xs text-muted-foreground">{uiText("writing:completedTotalSegmentsProcessedCueCountSubtitles", { completed: run.data.completed, total: run.data.total, cue_count: run.data.cue_count })}</span>
           </div>
           <progress
-            aria-label="转写任务进度"
+            aria-label={uiText("writing:translationProgressOfTheTranscriptionTask")}
             className="h-2 w-full accent-primary"
             max={run.data.total || 1}
             value={run.data.completed}
@@ -276,7 +255,7 @@ function Workspace({ projectId }: { projectId: string }) {
                 })
               }
             >
-              {run.data.cancel_requested ? "正在结束当前片段…" : "取消转写"}
+              {run.data.cancel_requested ? uiText("writing:endingTheCurrentSegment") : uiText("writing:cancelTranscription")}
             </Button>
           )}
           {["failed", "canceled"].includes(run.data.status) && (
@@ -290,12 +269,10 @@ function Workspace({ projectId }: { projectId: string }) {
                   });
                 })
               }
-            >
-              从已完成片段续接
-            </Button>
+            >{uiText("writing:continuingFromTheCompletedSegments")}</Button>
           )}
           <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">识别来源与版本</summary>
+            <summary className="cursor-pointer">{uiText("writing:identifyTheSourceAndVersion")}</summary>
             <p className="mt-2 break-all">{run.data.model_key}</p>
           </details>
         </section>
@@ -313,9 +290,7 @@ function Workspace({ projectId }: { projectId: string }) {
         !emptyLibrary &&
         !available.isPending &&
         !available.isError && (
-          <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-            选择视频并开始转写，或从视频素材详情进入。
-          </div>
+          <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">{uiText("writing:selectAVideoToStartTranscriptionOrEnterFrom")}</div>
         )}
     </div>
   );
@@ -331,6 +306,7 @@ function Editor({
   duration: number;
   proxy: string | null;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}/transcriptions/${run.id}`,
     { me } = useAuth(),
     confirm = useConfirm(),
@@ -360,7 +336,7 @@ function Editor({
       if (dirty) localStorage.setItem(key, JSON.stringify(cues));
       else localStorage.removeItem(key);
     } catch {
-      setError("浏览器草稿空间不足，请及时保存");
+      setError(uiText("writing:browserSDraftSpaceIsInsufficientPleaseSaveYour"));
     }
   }, [cues, dirty, key]);
   useEffect(() => {
@@ -406,10 +382,9 @@ function Editor({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-lg font-medium">
-          字幕草稿{" "}
+        <h2 className="mr-auto text-lg font-medium">{uiText("writing:captionDraft")}{" "}
           <span className="text-xs text-muted-foreground">
-            {dirty ? "未保存修改" : `版本 ${revision}`}
+            {dirty ? uiText("writing:noChangesSaved") : uiText("writing:versionRevision", { revision })}
           </span>
         </h2>
         <Button
@@ -417,9 +392,7 @@ function Editor({
           disabled={busy || !undo.current.length}
           onClick={() => setCues(undo.current.pop()!)}
         >
-          <Undo2 className="mr-1 h-4 w-4" />
-          撤销
-        </Button>
+          <Undo2 className="mr-1 h-4 w-4" />{uiText("writing:undo")}</Button>
         <Button
           disabled={busy || !dirty || invalid}
           onClick={() =>
@@ -428,34 +401,30 @@ function Editor({
               setCues(next.cues);
               setRevision(next.revision);
               setSaved(JSON.stringify(next.cues));
-              setMessage("字幕草稿已保存");
+              setMessage(uiText("writing:theSubtitlesDraftHasBeenSaved"));
             })
           }
         >
-          <Save className="mr-1 h-4 w-4" />
-          保存字幕
-        </Button>
+          <Save className="mr-1 h-4 w-4" />{uiText("writing:saveTheSubtitles")}</Button>
         <Button
           variant="outline"
           disabled={busy || dirty}
           onClick={() =>
             void perform(async () => {
-              const response = await fetch(`/api/v1${base}/srt`, {
+              const response = await fetchApi(`/api/v1${base}/srt`, {
                 headers: { Authorization: `Bearer ${getToken() ?? ""}` },
               });
-              if (!response.ok) throw Error("字幕导出失败");
+              if (!response.ok) throw Error(uiText("writing:exportOfSubtitlesFailed"));
               const url = URL.createObjectURL(await response.blob()),
                 a = document.createElement("a");
               a.href = url;
-              a.download = "字幕草稿.srt";
+              a.download = uiText("writing:subtitleDraftSrt");
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 30000);
             })
           }
         >
-          <Download className="mr-1 h-4 w-4" />
-          导出 SRT
-        </Button>
+          <Download className="mr-1 h-4 w-4" />{uiText("writing:exportSrt")}</Button>
         <Button
           variant="outline"
           disabled={busy || dirty || run.published_revision === revision}
@@ -463,9 +432,9 @@ function Editor({
             void perform(async () => {
               if (
                 !(await confirm({
-                  title: "发布到台词检索？",
+                  title: uiText("writing:releasedForLineRetrieval"),
                   message:
-                    "请确认已核对字幕与时间。当前字幕会作为台词证据进入检索，不作为画面出现的证据；此视频之前发布的自动转写会更新，手工标注保留。",
+                    uiText("writing:pleaseConfirmThatTheSubtitlesAndTimingAreCorrect"),
                 }))
               )
                 return;
@@ -473,12 +442,10 @@ function Editor({
               await qc.invalidateQueries({
                 queryKey: ["library-annotations", projectId],
               });
-              setMessage("核对后的字幕已发布到台词检索");
+              setMessage(uiText("writing:theVerifiedSubtitlesHaveBeenPublishedForLineRetrieval"));
             })
           }
-        >
-          核对完成，发布到检索
-        </Button>
+        >{uiText("writing:verificationCompletedPublishedForRetrieval")}</Button>
       </div>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -491,29 +458,21 @@ function Editor({
         </p>
       )}
       {invalid && (
-        <p role="alert" className="text-xs text-danger">
-          请检查空字幕、结束早于开始或超出原片的时间。
-        </p>
+        <p role="alert" className="text-xs text-danger">{uiText("writing:checkForEmptyCaptionsEndTimesBeforeStartTimes")}</p>
       )}
       {run.revision !== revision && (
-        <p className="text-xs text-danger">
-          服务端已有新版本，当前草稿仍保留；请核对后重新载入。
-        </p>
+        <p className="text-xs text-danger">{uiText("writing:theServerHasANewVersionAvailableTheCurrent")}</p>
       )}
       {recovery && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 p-3 text-sm">
-          <span>发现未保存的字幕草稿</span>
+          <span>{uiText("writing:foundASubtitleDraftThatWasnTSaved")}</span>
           <Button
             onClick={() => {
               change(recovery);
               setRecovery(null);
             }}
-          >
-            恢复字幕草稿
-          </Button>
-          <Button variant="ghost" onClick={() => setRecovery(null)}>
-            忽略
-          </Button>
+          >{uiText("writing:restoreSubtitleDraft")}</Button>
+          <Button variant="ghost" onClick={() => setRecovery(null)}>{uiText("writing:ignore")}</Button>
         </div>
       )}
       <div className="grid gap-4 xl:grid-cols-[minmax(300px,.7fr)_minmax(0,1fr)]">
@@ -524,7 +483,7 @@ function Editor({
               src={blobUrl(projectId, proxy)}
               start={active.start_ms}
               end={active.end_ms}
-              label="字幕对应音轨片段"
+              label={uiText("writing:subtitleCorrespondingAudioClips")}
               autoPlay
             />
           ) : proxy ? (
@@ -533,12 +492,10 @@ function Editor({
               className="aspect-video w-full rounded-xl bg-black"
               controls
               preload="metadata"
-              aria-label="字幕原片预览"
+              aria-label={uiText("writing:previewOriginalCaptionedMedia")}
             />
           ) : null}
-          <p className="text-xs leading-6 text-muted-foreground">
-            点击字幕编号播放对应片段。字幕按原片时间计时，导入剪辑后需按实际截取位置调整。自动识别不包含说话人身份判断。
-          </p>
+          <p className="text-xs leading-6 text-muted-foreground">{uiText("writing:clickOnTheSubtitleNumberToPlayTheCorresponding")}</p>
         </aside>
         <div className="min-w-0 space-y-3">
           {visible.map((c, i) => (
@@ -549,15 +506,15 @@ function Editor({
               <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
-                  aria-label={`播放字幕 ${offset + i + 1}`}
+                  aria-label={uiText("writing:playSubtitleValue", { value: offset + i + 1 })}
                   onClick={() => setActive(c)}
                 >
                   {offset + i + 1}
                 </Button>
                 <label className="min-w-0 flex-1 text-xs">
-                  <span className="sr-only">开始秒数</span>
+                  <span className="sr-only">{uiText("writing:startSeconds")}</span>
                   <Input unstyled
-                    aria-label={`字幕 ${offset + i + 1} 开始秒数`}
+                    aria-label={uiText("writing:theSubtitleValueWillBeginInSeconds", { value: offset + i + 1 })}
                     className={field}
                     type="number"
                     value={c.start_ms / 1000}
@@ -574,9 +531,9 @@ function Editor({
                 </label>
                 <span className="text-xs text-muted-foreground">→</span>
                 <label className="min-w-0 flex-1 text-xs">
-                  <span className="sr-only">结束秒数</span>
+                  <span className="sr-only">{uiText("writing:endingSeconds")}</span>
                   <Input unstyled
-                    aria-label={`字幕 ${offset + i + 1} 结束秒数`}
+                    aria-label={uiText("writing:theSubtitleValueHasEndedAfterSeconds", { value: offset + i + 1 })}
                     className={field}
                     type="number"
                     value={c.end_ms / 1000}
@@ -593,7 +550,7 @@ function Editor({
                 </label>
                 <Button
                   variant="ghost"
-                  aria-label={`删除字幕 ${offset + i + 1}`}
+                  aria-label={uiText("writing:deleteCaptionValue", { value: offset + i + 1 })}
                   disabled={busy}
                   onClick={() => change(cues.filter((row) => row.id !== c.id))}
                 >
@@ -601,7 +558,7 @@ function Editor({
                 </Button>
               </div>
               <textarea
-                aria-label={`字幕 ${offset + i + 1} 内容`}
+                aria-label={uiText("writing:subtitleValueContent", { value: offset + i + 1 })}
                 className={`${field} min-h-16`}
                 maxLength={4000}
                 value={c.text}
@@ -611,9 +568,7 @@ function Editor({
             </article>
           ))}
           {!cues.length && (
-            <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
-              没有识别出有效语音。可以手动添加字幕，或检查语言、音轨后重新识别。
-            </p>
+            <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">{uiText("writing:noValidVoiceRecognitionWasIdentifiedYouCanManually")}</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -630,30 +585,24 @@ function Editor({
                     id: crypto.randomUUID(),
                     start_ms: start,
                     end_ms: Math.min(duration, start + 1000),
-                    text: "新字幕",
+                    text: uiText("writing:newSubtitles"),
                   },
                 ]);
                 setOffset(Math.floor(cues.length / 50) * 50);
               }}
             >
-              <Plus className="mr-1 h-4 w-4" />
-              添加字幕
-            </Button>
+              <Plus className="mr-1 h-4 w-4" />{uiText("writing:addCaption")}</Button>
             {offset > 0 && (
-              <Button variant="ghost" onClick={() => setOffset(offset - 50)}>
-                上一页
-              </Button>
+              <Button variant="ghost" onClick={() => setOffset(offset - 50)}>{uiText("common:previous")}</Button>
             )}
             <span className="text-xs text-muted-foreground">
               {cues.length
                 ? `${offset + 1}—${Math.min(offset + 50, cues.length)} / ${cues.length}`
-                : "0 条"}{" "}
+                : uiText("writing:label0Items")}{" "}
               · {mediaTime(duration)}
             </span>
             {offset + 50 < cues.length && (
-              <Button variant="ghost" onClick={() => setOffset(offset + 50)}>
-                下一页
-              </Button>
+              <Button variant="ghost" onClick={() => setOffset(offset + 50)}>{uiText("common:next")}</Button>
             )}
           </div>
         </div>

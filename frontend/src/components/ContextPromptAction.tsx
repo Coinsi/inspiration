@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2, Sparkles, Undo2 } from "lucide-react";
@@ -24,6 +25,7 @@ type Props = {
 };
 
 export function ContextPromptAction(props: Props) {
+  useI18n();
   const { projectId, targetType, targetId, mediaType, scope, direction } = props;
   const textModel = useTextModelSelection(projectId, targetId);
   // Changing the subject, references or duration retires the old request and undo action.
@@ -31,7 +33,7 @@ export function ContextPromptAction(props: Props) {
 }
 
 function PromptAction({ projectId, targetType, targetId, mediaType, scope, direction, value, onApply, disabled, textModel }: Props & { textModel: ReturnType<typeof useTextModelSelection> }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const current = useRef(value);
   current.current = value;
   const [applied, setApplied] = useState<{ before: string; result: OptimizedPrompt } | null>(null);
@@ -56,13 +58,13 @@ function PromptAction({ projectId, targetType, targetId, mediaType, scope, direc
     });
   }
   const action = targetType === "scene"
-    ? (value.trim() ? (zh ? "优化本场设定" : "Refine scene brief") : (zh ? "根据剧情起草" : "Draft from story"))
-    : (value.trim() ? (zh ? "优化提示词" : "Refine prompt") : (zh ? "生成提示词" : "Draft prompt"));
+    ? (value.trim() ? (uiText("models:refineSceneSettings")) : (uiText("models:draftFromStory")))
+    : (value.trim() ? (uiText("models:refinePrompt")) : (uiText("models:draftPrompt")));
   return <div className="flex min-w-0 flex-wrap items-center gap-1">
-    <GenerationModelSelect {...textModel} disabled={disabled || request.isPending} label={zh ? "选择提示词模型" : "Choose prompt model"}>
+    <GenerationModelSelect {...textModel} disabled={disabled || request.isPending} label={uiText("models:choosePromptModel")}>
       <Button type="button" variant="outline" size="sm" disabled={disabled || request.isPending} onClick={optimize}>
         {request.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-        {request.isPending ? (zh ? "正在起草…" : "Writing…") : action}
+        {request.isPending ? (uiText("models:writing")) : action}
       </Button>
     </GenerationModelSelect>
     {applied && <>
@@ -70,16 +72,16 @@ function PromptAction({ projectId, targetType, targetId, mediaType, scope, direc
       {value === applied.result.prompt && !request.isPending && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => {
         onApply(applied.before);
         setApplied(null);
-      }}><Undo2 size={14} />{zh ? "撤销" : "Undo"}</Button>}
+      }}><Undo2 size={14} />{uiText("models:undo")}</Button>}
     </>}
     {request.isError && <span role="alert" className="w-full break-words text-xs text-danger">{request.error.message}</span>}
-    {suggestion && <Modal open title={zh ? "草稿已更新" : "Your draft changed"} onClose={() => setSuggestion(null)}>
-      <p className="text-sm">{zh ? "你在等待时修改了草稿。要采用这份建议吗？" : "You edited the draft while waiting. Use this suggestion?"}</p>
+    {suggestion && <Modal open title={uiText("models:yourDraftChanged")} onClose={() => setSuggestion(null)}>
+      <p className="text-sm">{uiText("models:youEditedTheDraftWhileWaitingUseThisSuggestion")}</p>
       <p className="my-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{suggestion.prompt}</p>
       <div className="flex flex-wrap justify-end gap-2">
         <PromptEvidence result={suggestion} />
-        <Button variant="outline" onClick={() => setSuggestion(null)}>{zh ? "保留我的修改" : "Keep my edits"}</Button>
-        <Button disabled={disabled} onClick={() => apply(suggestion)}>{zh ? "采用建议" : "Use suggestion"}</Button>
+        <Button variant="outline" onClick={() => setSuggestion(null)}>{uiText("models:keepMyEdits")}</Button>
+        <Button disabled={disabled} onClick={() => apply(suggestion)}>{uiText("models:useSuggestion")}</Button>
       </div>
     </Modal>}
   </div>;

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { WorkDocuments } from "@/components/WorkDocuments";
 import {
   WorkSavedOutputs,
@@ -46,11 +48,12 @@ type Change = {
   } | null;
 };
 type Commit = { revision: number; snapshot: Snapshot; created_at: string };
-const date = (value: string) => new Date(value).toLocaleString();
+const date = (value: string) => new Date(value).toLocaleString(formatLocale());
 const linkStyle =
   "inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm hover:bg-muted";
 
 export default function Works() {
+  const { t: uiText } = useI18n();
   const { projectId = "", workId } = useParams();
   const navigate = useNavigate();
   const base = `/projects/${projectId}`;
@@ -73,10 +76,8 @@ export default function Works() {
     <div className="mx-auto w-full max-w-7xl space-y-8 p-4 md:p-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight [font-family:var(--font-editorial)]">作品</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            从创作到定稿，在这里查看每份作品的内容与版本。
-          </p>
+          <h1 className="text-3xl font-semibold tracking-tight [font-family:var(--font-editorial)]">{uiText("nav.works")}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{uiText("works:fromCreationToFinalizationViewTheContentAndVersionsOf")}</p>
         </div>
         <WorkPicker
           projectId={projectId}
@@ -85,23 +86,19 @@ export default function Works() {
           onChange={(id) => navigate(`${base}/works/${id}`)}
         />
       </header>
-      {works.isPending && <p role="status">正在读取作品…</p>}
+      {works.isPending && <p role="status">{uiText("works:readingTheWork")}</p>}
       {works.error && (
         <p role="alert">
           {works.error.message}{" "}
-          <Button variant="ghost" onClick={() => works.refetch()}>
-            重试
-          </Button>
+          <Button variant="ghost" onClick={() => works.refetch()}>{uiText("common:retry")}</Button>
         </p>
       )}
       {works.data?.length === 0 && (
         <div className="grid overflow-hidden rounded-xl border bg-surface sm:grid-cols-[minmax(180px,2fr)_3fr]">
           <div aria-hidden="true" className="h-32 bg-[url('/images/studio-scenes.webp')] bg-[length:300%_auto] bg-[position:50%_57%] sm:h-full sm:min-h-52" />
           <div className="self-center p-6 sm:p-9">
-            <h2 className="text-2xl font-semibold [font-family:var(--font-editorial)]">创建你的第一份作品</h2>
-            <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">
-              先为作品起个名字，再到剪辑成片中保存候选。预览确认后，已采用的内容会保留在这里。
-            </p>
+            <h2 className="text-2xl font-semibold [font-family:var(--font-editorial)]">{uiText("works:createYourFirstPieceOfWork")}</h2>
+            <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">{uiText("works:firstGiveTheWorkANameThenEditAnd")}</p>
           </div>
         </div>
       )}
@@ -118,16 +115,16 @@ export default function Works() {
               </span>
               <span className="text-xs text-muted-foreground">
                 {work.engineering_revision
-                  ? `已采用 · 版本 ${work.engineering_revision}`
-                  : "尚未采用版本"}
+                  ? uiText("works:usedVersionEngineeringRevision", { engineering_revision: work.engineering_revision })
+                  : uiText("works:noVersionSelectedYet")}
               </span>
             </div>
             <h2 className="line-clamp-2 break-words text-xl font-semibold leading-snug [font-family:var(--font-editorial)]" title={work.title}>{work.title}</h2>
             <p className="mb-5 mt-2 text-sm text-muted-foreground">
-              {work.script_id ? "已关联剧本" : "独立作品"}
+              {work.script_id ? uiText("works:associatedScript") : uiText("works:independentWorks")}
             </p>
             <div className="mt-auto flex items-center justify-between border-t pt-4 text-sm text-muted-foreground group-hover:text-foreground">
-              <span>查看内容与候选</span>
+              <span>{uiText("works:viewContentAndCandidates")}</span>
               <ArrowUpRight size={18} />
             </div>
           </Link>
@@ -148,6 +145,7 @@ function WorkDetail({
   works?: Work[];
   error: Error | null;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const path = `${base}/works/${workId}/engineering`;
   const work = works?.find((w) => w.id === workId);
@@ -229,43 +227,37 @@ function WorkDetail({
         to={`${base}/works`}
         className="inline-flex items-center gap-2 text-sm text-muted-foreground"
       >
-        <ArrowLeft size={16} />
-        全部作品
-      </Link>
+        <ArrowLeft size={16} />{uiText("works:allWorks")}</Link>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="break-words text-3xl font-semibold [font-family:var(--font-editorial)]">
-            {work?.title || (works ? "作品不可用" : "读取作品…")}
+            {work?.title || (works ? uiText("works:theWorkIsUnavailable") : uiText("works:readingTheWorkWorks"))}
           </h1>
           <p className="mt-3 text-sm text-muted-foreground">
             {current.data?.revision
-              ? `当前采用版本 ${current.data.revision}`
-              : "尚未采用内容"}
+              ? uiText("works:currentVersionUsedRevision", { revision: current.data.revision })
+              : uiText("works:noContentSelectedYet")}
           </p>
         </div>
         {work?.script_id && (
-          <Link className={linkStyle} to={`${base}/scripts/${work.script_id}`}>
-            查看剧本
-            <ArrowUpRight size={16} />
+          <Link className={linkStyle} to={`${base}/scripts/${work.script_id}`}>{uiText("works:openScript")}<ArrowUpRight size={16} />
           </Link>
         )}
       </header>
       {problem && (
         <div role="alert" className="rounded-xl border p-4 text-danger">
           {problem.message}
-          <Button variant="ghost" onClick={retry}>
-            重新读取
-          </Button>
+          <Button variant="ghost" onClick={retry}>{uiText("works:refresh")}</Button>
         </div>
       )}
       {work && <WorkEditing projectId={projectId} workId={workId} />}
-      <nav aria-label="作品内容" className="grid grid-cols-2 gap-1 border-b pb-2 min-[410px]:flex min-[410px]:flex-wrap">
+      <nav aria-label={uiText("works:workContent")} className="grid grid-cols-2 gap-1 border-b pb-2 min-[410px]:flex min-[410px]:flex-wrap">
         {(
           [
-            ["current", "已采用内容"],
-            ["documents", "工程内容"],
-            ["candidates", "候选预览"],
-            ["history", "历史版本"],
+            ["current", uiText("works:adoptedContent")],
+            ["documents", uiText("works:projectContent")],
+            ["candidates", uiText("works:candidate")],
+            ["history", uiText("works:previousVersions")],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -282,14 +274,14 @@ function WorkDetail({
           </button>
         ))}
       </nav>
-      {current.isPending && <p role="status">正在读取作品内容…</p>}
+      {current.isPending && <p role="status">{uiText("works:readingTheContentOfTheWork")}</p>}
       {tab === "documents" && (
         <WorkDocuments projectId={projectId} workId={workId} />
       )}
       {tab === "history" && (
         <div className="flex flex-wrap gap-2">
           {history.isPending ? (
-            <p>读取历史版本…</p>
+            <p>{uiText("works:readingHistoricalVersions")}</p>
           ) : (
             history.data?.map((h) => (
               <button
@@ -297,18 +289,15 @@ function WorkDetail({
                 aria-pressed={revision === h.revision}
                 className={`${linkStyle} ${revision === h.revision ? "border-primary text-primary" : ""}`}
                 onClick={() => setRevision(h.revision)}
-              >
-                版本 {h.revision} · {date(h.created_at)}
+              >{uiText("works:versionRevisionWorks", { revision: h.revision })}{date(h.created_at)}
               </button>
             ))
           )}
           {history.data?.length === 0 && (
-            <p className="text-muted-foreground">还没有已采用的历史版本。</p>
+            <p className="text-muted-foreground">{uiText("works:thereAreNoAdoptedHistoricalVersionsYet")}</p>
           )}
           {history.data?.length !== 0 && revision === null && (
-            <p className="w-full text-sm text-muted-foreground">
-              选择一个版本查看当时保存的内容。
-            </p>
+            <p className="w-full text-sm text-muted-foreground">{uiText("works:selectAVersionToViewTheSavedContentAtThat")}</p>
           )}
         </div>
       )}
@@ -336,19 +325,15 @@ function WorkDetail({
                 <div>
                   <h2 className="text-lg font-semibold">
                     {timelines.data?.find((t) => t.id === id)?.name ||
-                      `剪辑 ${index + 1}`}
+                      uiText("works:editingValue", { value: index + 1 })}
                   </h2>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {capture.document.items.length} 个片段 ·{" "}
-                    {capture.document.audio.length} 条音轨 ·{" "}
-                    {capture.document.subtitles.length} 条字幕
-                  </p>
+                  <p className="mt-2 text-sm text-muted-foreground">{uiText("works:lengthSegmentsLength2TracksLength3Subtitles", { length: capture.document.items.length, length2: capture.document.audio.length, length3: capture.document.subtitles.length })}</p>
                 </div>
                 <Link
                   className={linkStyle}
                   to={editLink(id, tab === "history")}
                 >
-                  {tab === "history" ? "前往审阅与恢复" : "继续剪辑"}
+                  {tab === "history" ? uiText("works:goToReviewAndRestore") : uiText("works:openEditor")}
                   <ArrowUpRight size={16} />
                 </Link>
               </div>
@@ -357,17 +342,13 @@ function WorkDetail({
                 projectId={projectId}
                 document={capture.document}
               />
-              <p className="mt-5 text-xs text-muted-foreground">
-                这里展示保存时的内容快照。工作时间线可能包含后续修改。
-              </p>
+              <p className="mt-5 text-xs text-muted-foreground">{uiText("works:thisIsTheSnapshotTakenWhenTheVersionWas")}</p>
             </section>
           ))}
           {!!snapshot.resources?.length && (
             <section>
               <h2 className="mb-4 flex items-center gap-2 font-medium">
-                <Layers size={18} />
-                引用素材 · {snapshot.resources.length}
-              </h2>
+                <Layers size={18} />{uiText("works:quotedMaterialsLength", { length: snapshot.resources.length })}</h2>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {snapshot.resources.map((r) => (
                   <div
@@ -388,10 +369,8 @@ function WorkDetail({
                   size={32}
                   className="mx-auto mb-4 text-muted-foreground"
                 />
-                <h2 className="text-xl font-medium">尚未采用作品版本</h2>
-                <p className="mx-auto my-4 max-w-md text-sm leading-6 text-muted-foreground">
-                  先在上方工作剪辑中开始或继续编辑。保存候选、预览并采用后，这里会展示固定版本。
-                </p>
+                <h2 className="text-xl font-medium">{uiText("works:noWorkVersionSelectedYet")}</h2>
+                <p className="mx-auto my-4 max-w-md text-sm leading-6 text-muted-foreground">{uiText("works:startOrContinueEditingInTheWorkingClipAt")}</p>
               </section>
             )}
         </>
@@ -399,11 +378,9 @@ function WorkDetail({
       {tab === "candidates" && (
         <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
           <div className="space-y-2">
-            {changes.isPending && <p>读取候选…</p>}
+            {changes.isPending && <p>{uiText("works:readingCandidate")}</p>}
             {changes.data?.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                还没有保存候选。可以从剪辑成片中的作品审阅开始。
-              </p>
+              <p className="text-sm text-muted-foreground">{uiText("works:theSelectedCandidateHasNotBeenSavedYetYou")}</p>
             )}
             {changes.data?.map((c) => (
               <button
@@ -414,8 +391,8 @@ function WorkDetail({
               >
                 <span className="block text-sm font-medium">
                   {c.status === "accepted"
-                    ? `已采用 · 版本 ${c.committed_revision}`
-                    : "待审阅候选"}
+                    ? uiText("works:usedVersionCommittedRevision", { committed_revision: c.committed_revision })
+                    : uiText("works:pendingReviewCandidate")}
                 </span>
                 <span className="mt-2 block text-xs text-muted-foreground">
                   {date(c.created_at)}
@@ -443,7 +420,7 @@ function WorkDetail({
                   <MediaVideo
                     src={blobUrl(projectId, detail.data.preview.blob_hash, "playback")}
                     poster={blobUrl(projectId, detail.data.preview.blob_hash, "thumbnail")}
-                    label="作品候选预览"
+                    label={uiText("works:workCandidatesPreview")}
                   />
                 ) : (
                   <p
@@ -454,16 +431,16 @@ function WorkDetail({
                       ? <Loader2 size={18} aria-hidden="true" className="shrink-0 animate-spin" />
                       : <Film size={18} aria-hidden="true" className="shrink-0" />}
                     {!selected
-                      ? "选择候选查看预览"
+                      ? uiText("works:selectACandidateToViewThePreview")
                       : ["pending", "running", "submitted"].includes(
                             detail.data?.preview?.status || "",
                           )
-                        ? "正在制作预览，可稍后回来查看"
+                        ? uiText("works:previewIsInProgressYouCanComeBackLater")
                         : detail.data?.preview?.status === "failed"
-                          ? "预览失败，请前往作品审阅重试"
+                          ? uiText("works:previewFailedPleaseGoToTheProjectReviewPage")
                           : detail.isPending
-                            ? "读取候选…"
-                            : "此候选还没有可播放的预览"}
+                            ? uiText("works:readingCandidate")
+                            : uiText("works:thisCandidateDoesNotHaveAnyPlayablePreviewsYet")}
                   </p>
                 )}
               </div>
@@ -482,9 +459,7 @@ function WorkDetail({
               <Link
                 className={linkStyle}
                 to={editLink(detail.data.timeline_update.timeline_id, true)}
-              >
-                前往作品审阅
-                <ArrowUpRight size={16} />
+              >{uiText("works:goToWorkReview")}<ArrowUpRight size={16} />
               </Link>
             )}
           </section>
@@ -500,10 +475,8 @@ function WorkDetail({
               setRevision(null);
               setSelected("");
             }}
-          >
-            上一页
-          </Button>
-          <span>第 {offset / 30 + 1} 页</span>
+          >{uiText("common:previous")}</Button>
+          <span>{uiText("works:pageValue", { value: offset / 30 + 1 })}</span>
           <Button
             variant="ghost"
             disabled={
@@ -514,9 +487,7 @@ function WorkDetail({
               setRevision(null);
               setSelected("");
             }}
-          >
-            下一页
-          </Button>
+          >{uiText("common:next")}</Button>
         </div>
       )}
     </div>
@@ -530,6 +501,7 @@ function SavedPlayback({
   projectId: string;
   document: TimelineDocument;
 }) {
+  const { t: uiText } = useI18n();
   const [time, setTime] = useState(0);
   if (!document.items.length) return null;
   return (
@@ -543,9 +515,7 @@ function SavedPlayback({
         onTime={setTime}
         selected=""
       />
-      <p className="mt-2 text-xs text-muted-foreground">
-        内容快速预览 · 最终画面请以候选渲染预览为准
-      </p>
+      <p className="mt-2 text-xs text-muted-foreground">{uiText("works:quickContentPreviewTheFinalImageShouldBeBased")}</p>
     </div>
   );
 }

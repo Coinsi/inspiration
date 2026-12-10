@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.modules.harness.context import ContextReference, resolve_reference, revalidate_context
 from app.modules.harness.schemas import Strict
 from app.modules.library import indexing, schemas
@@ -33,7 +34,7 @@ def search(db, ctx, context, args):
         from app.modules.harness.media_context import inspect_media
 
         if args.mode != "semantic":
-            raise CapabilityUnsupported("标注检索使用文字条件，参考媒体请选语义检索")
+            raise CapabilityUnsupported(msg('harness.markedRetrievalUsesTextConditionsForReferenceFromMedia'))
         observed = inspect_media(
             db,
             ctx,
@@ -48,15 +49,15 @@ def search(db, ctx, context, args):
                 (p.get("input_audio") for p in parts if p.get("type") == "input_audio"), None
             )
             if not audio:
-                raise CapabilityUnsupported("参考素材没有可用试听片段，请指定音频及有效范围")
+                raise CapabilityUnsupported(msg('harness.noAvailableTrialClipsForTheReferenceMaterialPlease'))
             payload["audio"] = "data:audio/wav;base64," + audio["data"]
         else:
             image = next((p.get("image_url") for p in parts if p.get("type") == "image_url"), None)
             if not image:
-                raise CapabilityUnsupported("参考素材没有可用画面，请指定图片或视频取帧位置")
+                raise CapabilityUnsupported(msg('harness.noReferenceMaterialsHaveAvailableImagesPleaseSpecifyThe'))
             payload["image"] = image["url"]
     elif args.frame_time_ms is not None:
-        raise CapabilityUnsupported("取帧时间需要固定参考素材")
+        raise CapabilityUnsupported(msg('harness.takingFramesRequiresAFixedReferenceMaterial'))
     data = schemas.MediaSearchIn.model_validate(payload)
     if data.engine == "wise" and data.mode == "semantic":
         from app.modules.library.wise_search import search as wise_search

@@ -16,6 +16,7 @@ from app.adapters.generation.provider_media import MEDIA_ADAPTERS
 from app.core import audit
 from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
+from app.core.localization import display, label_ref, msg, render_labels
 from app.models.generation import CreativeModel, GenerationJob, ModelChannel, ProviderConfig
 from app.modules.generation import minimax_models, model_capabilities
 from app.modules.generation.model_catalog import Price
@@ -23,26 +24,28 @@ from app.modules.generation.model_scope import lock_model_scope
 from app.modules.harness.kernel_modalities import InputCapabilities
 
 MEDIA_BRANDS = {
-    "hunyuan": "腾讯混元",
+    "hunyuan": label_ref('generation.hunyuan'),
     "happywan": "HappyWan",
     "muse": "Muse",
     "xai": "xAI",
     "minimax": "MiniMax",
-    "zhipu": "智谱",
+    "zhipu": label_ref('generation.zhipu'),
     "wavespeed": "WaveSpeed",
-    "kling": "可灵",
+    "kling": label_ref('generation.kling'),
     "heygen": "HeyGen",
     "vidu": "Vidu",
     "bfl": "Black Forest Labs",
-    "bailian": "阿里云百炼",
+    "bailian": label_ref('generation.bailian'),
     "openrouter": "OpenRouter",
 }
 
 PROTOCOLS = {
     **{
         adapter.name: {
-            "name": MEDIA_BRANDS[adapter.name.rsplit("_", 1)[0]]
-            + (" 图片" if adapter.modality == "image" else " 视频"),
+            "name": label_ref(
+                "generation.mediaImage" if adapter.modality == "image" else "generation.mediaVideo",
+                brand=MEDIA_BRANDS[adapter.name.rsplit("_", 1)[0]],
+            ),
             "types": [adapter.modality],
             "parameter_keys": sorted(adapter.allowed_parameters),
             "max_refs": adapter.max_refs,
@@ -50,29 +53,29 @@ PROTOCOLS = {
         for adapter in MEDIA_ADAPTERS
     },
     "litellm": {
-        "name": "LiteLLM 多供应商 SDK",
+        "name": label_ref('generation.litellmMultiSupplierSdk'),
         "types": ["image", "video"],
         "sdk_providers": SDK_PROVIDERS,
     },
-    "gpt_image": {"name": "OpenAI Images 兼容", "types": ["image"]},
-    "openai_video": {"name": "OpenAI Videos 兼容", "types": ["video"]},
-    "video_v1": {"name": "Video v1 JSON（文字 / 参考图）", "types": ["video"]},
-    "ark_image": {"name": "火山方舟图片", "types": ["image"]},
-    "ark_video": {"name": "火山方舟视频", "types": ["video"]},
-    "minimax_video": {"name": "MiniMax 海螺视频", "types": ["video"]},
+    "gpt_image": {"name": label_ref('generation.openaiImagesCompatible'), "types": ["image"]},
+    "openai_video": {"name": label_ref('generation.openaiVideosCompatible'), "types": ["video"]},
+    "video_v1": {"name": label_ref('generation.videoV1JsonTextReferenceImages'), "types": ["video"]},
+    "ark_image": {"name": label_ref('generation.volcanicArkImage'), "types": ["image"]},
+    "ark_video": {"name": label_ref('generation.volcanicArkVideo'), "types": ["video"]},
+    "minimax_video": {"name": label_ref('generation.minimaxSeaflowerVideo'), "types": ["video"]},
     minimax_models.H3_PROTOCOL: {
-        "name": "MiniMax H3 视频",
+        "name": label_ref('generation.minimaxH3Video'),
         "types": ["video"],
         "parameter_keys": ["duration", "resolution", "aspect_ratio"],
         "max_refs": 2,
     },
     "cloud_llm": {
-        "name": "文字模型 · LiteLLM（含 OpenAI 兼容）",
+        "name": label_ref('generation.textModelLitellmCompatibleWithOpenai'),
         "types": ["text"],
         "sdk_providers": SDK_PROVIDERS,
     },
-    "jimeng": {"name": "旧版自定义 /submit · /status", "types": ["image", "video"]},
-    "mock": {"name": "离线测试", "types": ["image", "video"]},
+    "jimeng": {"name": label_ref('generation.oldCustomSubmitStatus'), "types": ["image", "video"]},
+    "mock": {"name": label_ref('generation.offlineTesting'), "types": ["image", "video"]},
 }
 
 
@@ -103,7 +106,7 @@ class ChannelIn(BaseModel):
             or u.query
             or u.fragment
         ):
-            raise ValueError("服务地址须为 HTTP(S) 基础地址，不能包含密钥、查询参数或账号")
+            raise ValueError(display('generation.theServiceAddressMustBeAnHttpSBase'))
         return value.rstrip("/")
 
     @model_validator(mode="after")
@@ -115,10 +118,10 @@ class ChannelIn(BaseModel):
                 and video_specs.endpoint_provider(self.endpoint) != "happywan"
             ):
                 raise ValueError(
-                    "HappyWan 需要百炼业务空间的专属域名和 /api/v1 路径，请核对空间和地域"
+                    display('generation.happywanRequiresADedicatedDomainNameForTheBailian')
                 )
         if self.token and self.clear_token:
-            raise ValueError("更换和清除密钥不能同时执行")
+            raise ValueError(display('generation.theReplacementAndKeyRemovalCannotBePerformedSimultaneously'))
         return self
 
 
@@ -132,7 +135,7 @@ class ResetConnectionIn(BaseModel):
     @model_validator(mode="after")
     def field_scope(self):
         if self.target != "connection" and self.remove_model_ids is not None:
-            raise ValueError("只有重置整个连接时才能清空模型")
+            raise ValueError(display('generation.theModelCanOnlyBeClearedWhenTheEntire'))
         return self
 
 
@@ -160,49 +163,49 @@ class ModelIn(BaseModel):
     @model_validator(mode="after")
     def supported(self):
         if self.protocol not in PROTOCOLS:
-            raise ValueError("未接入此协议")
+            raise ValueError(display('generation.doNotAccessThisProtocol'))
         if self.protocol in ("litellm", "cloud_llm"):
             if self.sdk_provider not in SDK_PROVIDERS[self.modality]:
-                raise ValueError("所选供应商不支持该 SDK 接入用途")
+                raise ValueError(display('generation.theSelectedSupplierDoesNotSupportTheIntegrationWith'))
         elif self.sdk_provider != "openai":
-            raise ValueError("只有 SDK 接入方式可以设置 SDK 供应商")
+            raise ValueError(display('generation.onlyTheSdkIntegrationMethodAllowsForSettingThe'))
         if self.protocol == "litellm":
             if self.modality == "video" and self.max_reference_images > 1:
-                raise ValueError("当前 SDK 视频接入最多支持一张起始参考图")
+                raise ValueError(display('generation.theCurrentSdkVideoIntegrationSupportsAMaximumOf'))
             if self.mask_editing and self.sdk_provider != "openai":
-                raise ValueError("当前仅开放 OpenAI SDK 图片蒙版编辑")
+                raise ValueError(display('generation.onlyOpenaiSdkImageMaskEditingIsCurrentlyAvailable'))
 
         if self.input_capabilities is not None and self.modality != "text":
-            raise ValueError("输入理解能力仅用于文字模型")
+            raise ValueError(display('generation.inputUnderstandingAbilityIsOnlyUsedForTextModels'))
         images, videos, _ = model_capabilities.route_limits(
             self.protocol, self.model, self.modality
         )
         if self.max_reference_videos > videos:
-            raise ValueError(f"此接入最多支持 {videos} 段参考视频")
+            raise ValueError(display('generation.thisInterfaceSupportsUpToVideosReferenceVideos', videos=videos))
         if self.price.mode == "per_second" and self.modality != "video":
-            raise ValueError("按秒计价仅用于视频")
+            raise ValueError(display('generation.pricingPerSecondIsUsedOnlyForVideos'))
         if self.modality == "text" and self.price.mode != "unconfigured":
-            raise ValueError("文字计价暂未接入")
+            raise ValueError(display('generation.theTextPricingHasNotBeenIntegratedYet'))
         if self.is_default and self.modality != "text":
-            raise ValueError("目前默认模型用于文字创作；图片和视频在创作时选择")
+            raise ValueError(display('generation.theCurrentDefaultModelIsUsedForTextCreation'))
         if self.modality not in PROTOCOLS[self.protocol]["types"]:
-            raise ValueError("协议不支持所选模型类型")
+            raise ValueError(display('generation.theProtocolDoesNotSupportTheSelectedModelType'))
         if self.mask_editing and (
             self.protocol not in ("gpt_image", "litellm")
             or self.modality != "image"
             or not self.max_reference_images
         ):
-            raise ValueError("蒙版编辑需要支持参考图的 Images 协议")
+            raise ValueError(display('generation.maskEditingNeedsToSupportTheImagesProtocolFor'))
         if self.protocol == "openai_video" and self.max_reference_images > 1:
-            raise ValueError("Videos 协议最多接收一张起始参考图")
+            raise ValueError(display('generation.theVideosProtocolOnlyAcceptsOneStartingReferenceDrawing'))
         if self.protocol == "video_v1" and self.max_reference_images > 14:
-            raise ValueError("Video v1 参考图上限不能超过 14；请按实际渠道能力填写")
+            raise ValueError(display('generation.theMaximumNumberOfReferenceImagesForVideoV'))
         if self.protocol == "video_v1" and not self.parameters.get("duration"):
-            raise ValueError("Video v1 必须配置时长选项，避免使用上游默认时长")
+            raise ValueError(display('generation.videoV1MustHaveADurationConfigurationOption'))
         if self.max_reference_images > images:
-            raise ValueError("参考图上限超出该接口支持的范围")
+            raise ValueError(display('generation.theImageExceedsTheRangeSupportedByThisInterface'))
         if self.modality == "text" and (self.parameters or self.max_reference_images):
-            raise ValueError("文字模型不使用生成参数与参考图上限")
+            raise ValueError(display('generation.theTextModelDoesNotUseGenerationParametersOr'))
         allowed = (
             {"size", "quality"}
             if self.modality == "image"
@@ -220,18 +223,18 @@ class ModelIn(BaseModel):
             allowed = {"duration", "resolution"}
         allowed = set(PROTOCOLS[self.protocol].get("parameter_keys", allowed))
         if set(self.parameters) - allowed:
-            raise ValueError("包含当前协议未支持的参数")
+            raise ValueError(display('generation.theParametersNotSupportedByTheCurrentProtocolAre'))
         for key, values in self.parameters.items():
             extended_durations = key == "duration" and self.protocol in (
                 "happywan_video", "muse_video",
             )
             limit = 120 if extended_durations else 30
             if not values or len(values) > limit or any(len(str(v)) > 80 for v in values):
-                raise ValueError(f"参数 {key} 须提供 1 至 {limit} 个简短可选值")
+                raise ValueError(display('generation.theParameterValue1MustBeReplacedWith1', value1=key, limit=limit))
             if key == "duration" and any(
                 not str(v).isdigit() or not 0 < int(v) <= self.max_video_seconds for v in values
             ):
-                raise ValueError("时长选项须为正整数，且不能超过最大时长")
+                raise ValueError(display('generation.theDurationOptionMustBeAPositiveIntegerAnd'))
             if key == "duration":
                 self.parameters[key] = [int(v) for v in values]
         return self
@@ -248,7 +251,7 @@ def channel(db, project_id, channel_id, lock=False):
         )
     )
     if not row:
-        raise NotFound("渠道不存在")
+        raise NotFound(msg('generation.theChannelDoesNotExist'))
     return row
 
 
@@ -259,7 +262,7 @@ def profile(db, project_id, model_id):
         .with_for_update()
     )
     if not row or not row.config.get("channel_id"):
-        raise NotFound("模型不存在")
+        raise NotFound(msg('generation.theModelDoesNotExist'))
     return row
 
 
@@ -345,7 +348,7 @@ def catalog(db, project_id):
         "legacy_count": sum(
             not p.config.get("channel_id") and p.provider_name in PROTOCOLS for p in models
         ),
-        "protocols": PROTOCOLS,
+        "protocols": render_labels(PROTOCOLS),
         "suggestions": presets.suggestions(),
     }
 
@@ -354,7 +357,7 @@ def require_matching_credential_origin(ch, data):
     if ch and ch.credentials_encrypted and not data.token and not data.clear_token:
         old, new = urlsplit(ch.endpoint), urlsplit(data.endpoint)
         if (old.scheme, old.netloc.lower()) != (new.scheme, new.netloc.lower()):
-            raise CapabilityUnsupported("切换服务地址的域名或协议后，请重新填写密钥")
+            raise CapabilityUnsupported(msg('generation.afterSwitchingTheDomainNameOrProtocolOfThe'))
 
 
 def save_channel(db, ctx, data, channel_id=None):
@@ -363,14 +366,14 @@ def save_channel(db, ctx, data, channel_id=None):
     if channel_id:
         row = channel(db, ctx.project.id, channel_id, True)
         if data.revision != row.revision:
-            raise Conflict("渠道已被修改，请关闭编辑后重新打开，核对再保存")
+            raise Conflict(msg('generation.theChannelHasBeenModifiedPleaseCloseTheEditor'))
         row.revision += 1
     else:
         if data.request_id:
             existing = db.get(ModelChannel, data.request_id)
             if existing:
                 if existing.project_id != ctx.project.id:
-                    raise Conflict("创建标识已使用，请重新创建")
+                    raise Conflict(msg('generation.createdIdentifierHasBeenUsedPleaseCreateItAgain'))
                 return existing
         row = ModelChannel(id=data.request_id or uuid.uuid4(), project_id=ctx.project.id)
         db.add(row)
@@ -414,8 +417,8 @@ def validate_model_output(data, template_id):
         data.model, template_id=template_id, protocol=data.protocol
     )
     if expected and data.enabled and data.modality != expected:
-        purpose = {"text": "文字与理解", "image": "图片生成", "video": "视频生成"}[expected]
-        raise CapabilityUnsupported(f"{data.model} 属于「{purpose}」，请更正模型用途")
+        purpose = {"text": display('generation.textAndUnderstanding'), "image": display('generation.imageGeneration'), "video": display('generation.videoGeneration')}[expected]
+        raise CapabilityUnsupported(msg('generation.modelBelongsToThePurposePleaseCorrectThePurpose', model=data.model, purpose=purpose))
 
 
 def apply_model_facts(channel, data, *, creating):
@@ -458,26 +461,26 @@ def apply_model_facts(channel, data, *, creating):
         durations = facts["parameters"]["duration"]
         if not min(durations) <= data.max_video_seconds <= max(durations):
             raise CapabilityUnsupported(
-                f"此型号的最大时长须在 {min(durations)} 至 {max(durations)} 秒之间"
+                msg('generation.theMaximumDurationForThisModelMustBeBetweenValue', value=min(durations), value2=max(durations))
             )
         for key, values in data.parameters.items():
             if any(v not in facts["parameters"].get(key, []) for v in values):
-                raise CapabilityUnsupported(f"此型号不支持所填的 {key} 选项")
+                raise CapabilityUnsupported(msg('generation.thisModelDoesNotSupportTheSelectedValueOption', value=key))
     if (
         facts.get("outputs_source") in ("directory", "documentation")
         and data.modality not in facts["outputs"]
     ):
-        raise CapabilityUnsupported("此型号的资料未列出所选输出类型，请选择对应的模型用途")
+        raise CapabilityUnsupported(msg('generation.thisModelSInformationDoesNotIncludeTheSelectedChannels'))
     if (
         data.max_reference_images > facts["limit_images"]
         or data.max_reference_videos > facts["limit_videos"]
     ):
-        raise CapabilityUnsupported("所选参考素材数量超过此型号或当前连接的上限")
+        raise CapabilityUnsupported(msg('generation.theNumberOfSelectedReferenceMaterialsExceedsTheMaximum'))
     if data.input_capabilities and facts.get("inputs_source") in ("directory", "documentation"):
         if data.input_capabilities.max_images > facts["limit_images"]:
-            raise CapabilityUnsupported("图片理解数量超过此型号或当前连接的上限")
+            raise CapabilityUnsupported(msg('generation.theNumberOfImageUnderstandingTasksExceedsTheMaximum'))
         if set(data.input_capabilities.modalities) - set(facts["inputs"]):
-            raise CapabilityUnsupported("此型号的资料未列出所选输入类型")
+            raise CapabilityUnsupported(msg('generation.thisModelSInformationDoesNotIncludeTheSelected'))
     return data
 
 
@@ -485,19 +488,19 @@ def save_model(db, ctx, channel_id, data, model_id=None):
     lock_model_scope(db, ctx.project.id)
     ch = channel(db, ctx.project.id, channel_id, True)
     if data.protocol != "mock" and not ch.endpoint:
-        raise CapabilityUnsupported("请先为渠道填写服务地址")
+        raise CapabilityUnsupported(msg('generation.pleaseFillInTheServiceAddressForTheChannel'))
     if model_id:
         row = profile(db, ctx.project.id, model_id)
         if row.config["channel_id"] != str(ch.id):
-            raise NotFound("模型不属于该渠道")
+            raise NotFound(msg('generation.theModelDoesNotBelongToThisChannel'))
         if data.revision != row.config.get("revision", 1):
-            raise Conflict("模型已被修改，请关闭编辑后重新打开，核对再保存")
+            raise Conflict(msg('generation.theModelHasBeenModifiedPleaseCloseTheEditor'))
     else:
         if data.request_id:
             old = db.get(ProviderConfig, data.request_id)
             if old:
                 if old.project_id != ctx.project.id or old.config.get("channel_id") != str(ch.id):
-                    raise Conflict("创建标识已使用，请重新创建")
+                    raise Conflict(msg('generation.createdIdentifierHasBeenUsedPleaseCreateItAgain'))
                 return old
         row = ProviderConfig(
             id=data.request_id or uuid.uuid4(),
@@ -522,12 +525,12 @@ def save_model(db, ctx, channel_id, data, model_id=None):
             )
         )
         if any(profile_modality(other) == data.modality for other in matches):
-            raise Conflict("这个模型已配置到当前用途，请编辑已有配置")
+            raise Conflict(msg('generation.thisModelHasBeenConfiguredForTheCurrentPurposePlease'))
     if not model_id:
         db.add(row)
     if data.is_default:
         if not data.enabled or not ch.enabled:
-            raise CapabilityUnsupported("默认模型及其渠道必须启用")
+            raise CapabilityUnsupported(msg('generation.theDefaultModelAndItsChannelsMustBeEnabled'))
         for other in db.scalars(
             select(ProviderConfig).where(ProviderConfig.project_id == ctx.project.id)
         ):
@@ -727,13 +730,13 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
         try:
             model_id = uuid.UUID(name[len(catalog.PREFIX) :])
         except ValueError:
-            raise NotFound("文字模型不存在") from None
+            raise NotFound(msg('generation.theTextModelDoesNotExist')) from None
         model = catalog.get_model(db, project_id, model_id, allow_global=True)
         if model.modality != "text" or not model.enabled:
-            raise CapabilityUnsupported("请选择已启用的文字模型")
+            raise CapabilityUnsupported(msg('generation.pleaseSelectTheEnabledTextModel'))
         candidates, _ = catalog.all_candidates(db, model)
         if not candidates:
-            raise CapabilityUnsupported("所选文字模型没有可用连接")
+            raise CapabilityUnsupported(msg('generation.theSelectedTextModelDoesNotHaveAnyAvailable'))
         row = db.get(ProviderConfig, uuid.UUID(catalog.ordered(candidates)[0]["profile_id"]))
     else:
         row = db.scalar(
@@ -743,10 +746,10 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
             )
         )
     if not row or row.kind != "llm":
-        raise NotFound("文字模型不属于当前项目")
+        raise NotFound(msg('generation.theTextModelDoesNotBelongToTheCurrentProject'))
     value = resolved(db, row)
     if not value.enabled or not value.endpoint or not value.credentials_encrypted:
-        raise CapabilityUnsupported("所选文字模型尚未连接或已停用")
+        raise CapabilityUnsupported(msg('generation.theSelectedTextModelHasNotBeenConnectedOrHas'))
     return value
 
 
@@ -767,10 +770,10 @@ def llm_config(db, project_id):
     if logical:
         model = logical[0]
         if not model.enabled:
-            raise CapabilityUnsupported("默认文字模型已停用，请在创作模型中调整")
+            raise CapabilityUnsupported(msg('generation.theDefaultTextModelHasBeenDisabledPleaseAdjustIt'))
         candidates, _ = catalog.all_candidates(db, model)
         if not candidates:
-            raise CapabilityUnsupported("默认文字模型没有可用线路，请检查渠道配置")
+            raise CapabilityUnsupported(msg('generation.theDefaultTextModelDoesNotHaveAnyAvailable'))
         selected = catalog.ordered(candidates)[0]
         row = db.get(ProviderConfig, uuid.UUID(selected["profile_id"]))
         return resolved(db, row)
@@ -789,10 +792,10 @@ def llm_config(db, project_id):
         r = resolved(db, row)
         if r.enabled:
             if missing_connection_settings(r):
-                raise CapabilityUnsupported("默认文字模型的渠道缺少地址或密钥，请在项目设置中补全")
+                raise CapabilityUnsupported(msg('generation.theChannelForTheDefaultTextModelIsMissing'))
             return r
     if any(row.config.get("channel_id") for row in rows):
-        raise CapabilityUnsupported("项目文字模型或渠道已停用，请在项目设置中启用后再使用")
+        raise CapabilityUnsupported(msg('generation.theProjectTextModelOrChannelHasBeenDisabledPlease'))
     return llm_config(db, None) if project_id is not None else None
 
 
@@ -881,9 +884,9 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
     from app.core.crypto import decrypt
 
     if not ch.endpoint or not ch.credentials_encrypted:
-        raise CapabilityUnsupported("请先保存服务地址和密钥")
+        raise CapabilityUnsupported(msg('generation.saveTheServiceAddressAndKeyFirst'))
     if protocol == "manual":
-        raise CapabilityUnsupported("此服务不提供模型目录，请按供应商文档手动填写模型 ID")
+        raise CapabilityUnsupported(msg('generation.thisServiceDoesNotProvideAModelCatalogPlease'))
     token = decrypt(ch.credentials_encrypted)
     template_id = getattr(ch, "provider_template_id", None) or getattr(ch, "preset_id", None)
     endpoint = ch.endpoint.rstrip("/")
@@ -910,20 +913,20 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
             ) as response:
                 if response.status_code != 200:
                     raise ProviderError(
-                        f"模型目录读取失败（HTTP {response.status_code}），可检查地址或手动添加模型"
+                        msg('generation.modelDirectoryReadingFailedHttpStatusCodeCheckTheAddress', status_code=response.status_code)
                     )
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
                     if len(data) > 2 * 1024 * 1024:
-                        raise ProviderError("模型目录过大，请手动添加模型")
+                        raise ProviderError(msg('generation.modelDirectoryIsTooLargePleaseAddModelsManually'))
         import json
 
         payload = json.loads(data)
         if minimax_catalog and (
             payload.get("error") or (payload.get("base_resp") or {}).get("status_code", 0) != 0
         ):
-            raise ProviderError("MiniMax 模型目录读取失败，请检查密钥和账号权限")
+            raise ProviderError(msg('generation.failedToReadTheMinimaxModelDirectoryPleaseCheck'))
         models = payload.get("models" if protocol == "gemini" else "data")
         if protocol == "gemini" and isinstance(models, list):
             models = [
@@ -971,19 +974,19 @@ def discover_connection(ch, protocol="openai", *, purpose=None):
             "documentation_url": documentation_url,
             "truncated": len(ids) > 1000
             or bool(payload.get("nextPageToken") or payload.get("has_more")),
-            "message": "目录连接成功；生成能力仍需按协议配置，不代表所有模型均可生成图片或视频",
+            "message": display('generation.directoryConnectionSuccessfulGenerationCapabilitiesStillNeedToBe'),
         }
     except ProviderError:
         raise
     except Exception as exc:
-        raise ProviderError("无法读取模型目录，请检查地址、密钥或手动添加模型") from exc
+        raise ProviderError(msg('generation.unableToReadTheModelDirectoryPleaseCheckTheAddress')) from exc
 
 
 def locked_channel_profiles(db, ctx, channel_id, revision):
     lock_model_scope(db, ctx.project.id)
     row = channel(db, ctx.project.id, channel_id, True)
     if row.revision != revision:
-        raise Conflict("连接已更新，请刷新后重试")
+        raise Conflict(msg('generation.connectionHasBeenUpdatedPleaseRefreshThePageAnd'))
     profiles = list(
         db.scalars(
             select(ProviderConfig)
@@ -1003,7 +1006,7 @@ def locked_channel_profiles(db, ctx, channel_id, revision):
     ):
         candidates = job.input_snapshot.get("routing", {}).get("candidates", [])
         if job.provider in names or any(r.get("channel_id") == str(row.id) for r in candidates):
-            raise Conflict("此连接仍有生成任务正在执行，请在任务结束后重试")
+            raise Conflict(msg('generation.thisConnectionIsStillGeneratingTasksPleaseTryAgain'))
     return row, profiles
 
 
@@ -1049,7 +1052,7 @@ def reset_channel(db, ctx, channel_id, data):
     row, profiles = locked_channel_profiles(db, ctx, channel_id, data.revision)
     if data.remove_model_ids is not None:
         if data.remove_model_ids != {str(p.id) for p in profiles}:
-            raise Conflict("模型列表已更新，请刷新后重新确认")
+            raise Conflict(msg('generation.theModelListHasBeenUpdatedPleaseRefreshThe'))
         clear_channel_models(db, ctx, profiles)
     reset_fields(db, row, row.provider_template_id, data, empty_secret=None)
     audit.record(

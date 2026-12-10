@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { ShotNameDialog } from "@/components/ShotNameDialog";
 import { useCanEditShots } from "@/components/ShotActions";
 import { useShotContext } from "@/lib/useShotContext";
@@ -51,6 +52,7 @@ function projectReturnPath(value: string | null, base: string) {
 }
 
 export default function Shots() {
+  useI18n();
   const { projectId } = useParams();
   const [params] = useSearchParams();
   if (!params.get("shot"))
@@ -76,10 +78,10 @@ function ShotsWorkspace() {
   const mtab = underlyingTab === "review" || underlyingTab === "overview" ? underlyingTab : "gen";
   const returnTo = projectReturnPath(search.get("return"), base);
   const returnLabel = returnTo?.pathname.startsWith(base + "/assets/")
-    ? lang === "zh" ? "返回角色与场景详情" : "Back to asset details"
+    ? uiText("production:backToAssetDetails")
     : returnTo?.pathname === base + "/materials" || returnTo?.pathname.startsWith(base + "/library")
-      ? lang === "zh" ? "返回素材" : "Back to materials"
-      : lang === "zh" ? "返回来源页" : "Back to source";
+      ? uiText("production:backToMaterials")
+      : uiText("production:backToSource");
   const [railLimit, setRailLimit] = useState(60);
   const openShot = (s: Shot) => {
     const next = new URLSearchParams(search);
@@ -113,7 +115,7 @@ function ShotsWorkspace() {
 
   const open = shots?.find(s => s.id === requestedShot) ?? null;
   useRememberCreativeLocation(projectId, open ? {
-    kind: "shot", id: open.id, title: open.title || (lang === "zh" ? "未命名镜头" : "Untitled shot"),
+    kind: "shot", id: open.id, title: open.title || (uiText("production:untitledShot")),
     tab: referencesOpen ? "refs" : mtab, referenceTab, workspace: mtab,
   } : null);
   const sceneShots = (shots ?? [])
@@ -135,7 +137,7 @@ function ShotsWorkspace() {
         {
           value: s.scene_id,
           label:
-            s.scene_title || (lang === "zh" ? "未命名场景" : "Untitled scene"),
+            s.scene_title || (uiText("production:untitledSceneShots")),
         },
       ]),
     ).values(),
@@ -171,9 +173,9 @@ function ShotsWorkspace() {
   if (!open) {
     if (isPending) return <div className="studio-empty" role="status">{tr("common.loading")}</div>;
     return <div className="studio-empty">
-      <p role="alert">{loadError?.message || (lang === "zh" ? "这个镜头已移除或不在当前项目中。" : "This shot was removed or is outside this project.")}</p>
-      {loadError && <Button onClick={() => void refetch()}>{lang === "zh" ? "重试" : "Retry"}</Button>}
-      <Button variant="outline" onClick={closeWorkspace}>{returnTo ? returnLabel : lang === "zh" ? "返回" : "Back"}</Button>
+      <p role="alert">{loadError?.message || (uiText("production:thisShotWasRemovedOrIsOutsideThisProject"))}</p>
+      {loadError && <Button onClick={() => void refetch()}>{uiText("common:retry")}</Button>}
+      <Button variant="outline" onClick={closeWorkspace}>{returnTo ? returnLabel : uiText("common:back")}</Button>
     </div>;
   }
   const hasReview = ["pending_review", "approved", "revising", "in_cut"].includes(open.production_status);
@@ -182,19 +184,19 @@ function ShotsWorkspace() {
   return (
     <div className="shots-studio is-creating p-4 md:p-6">
       <div className="shot-creation-layout flex flex-col items-start gap-4 xl:flex-row">
-        <nav className="shot-creation-rail" aria-label="镜头导航">
+        <nav className="shot-creation-rail" aria-label={uiText("production:shotNavigation")}>
           <button className="shot-back" onClick={closeWorkspace}>
             <ArrowLeft size={16} />
-            {returnTo ? returnLabel : lang === "zh" ? "返回分镜" : "Back to storyboard"}
+            {returnTo ? returnLabel : uiText("production:backToStoryboard")}
           </button>
           <div className="shot-scope-heading">
             <span>
               {currentScript?.title ||
                 open.novel_title ||
-                (lang === "zh" ? "当前创作" : "Current work")}
+                (uiText("production:currentWork"))}
             </span>
             <SelectField
-              label={lang === "zh" ? "切换场景" : "Switch scene"}
+              label={uiText("production:switchScene")}
               value={open.scene_id}
               options={sceneOptions}
               onChange={(id) => {
@@ -210,8 +212,8 @@ function ShotsWorkspace() {
           </div>
           <SearchField
             className="shot-search"
-            label="搜索创作镜头"
-            placeholder="查找当前场景的镜头…"
+            label={uiText("production:searchForCreativeShots")}
+            placeholder={uiText("production:findTheCameraForTheCurrentScene")}
             value={shotQuery}
             onValueChange={(value) => {
               setShotQuery(value);
@@ -237,15 +239,15 @@ function ShotsWorkspace() {
                   )}
                 </span>
                 <span>
-                  <strong>{s.title || "未命名镜头"}</strong>
+                  <strong>{s.title || uiText("production:untitledShot")}</strong>
                   <small className="line-clamp-2">
-                    {s.description || "暂无内容描述"}
+                    {s.description || uiText("production:noDescriptionYet")}
                   </small>
                   <small>
                     {s.scene_title ||
                       s.chapter_title ||
                       s.novel_title ||
-                      "项目镜头"}
+                      uiText("production:projectShots")}
                   </small>
                 </span>
               </button>
@@ -254,38 +256,34 @@ function ShotsWorkspace() {
               <Button
                 variant="ghost"
                 onClick={() => setRailLimit(railLimit + 60)}
-              >
-                加载更多镜头
-              </Button>
+              >{uiText("production:loadMoreShots")}</Button>
             )}
             {!visibleShots.length && (
-              <p className="p-4 text-sm text-muted-foreground">
-                没有匹配的镜头
-              </p>
+              <p className="p-4 text-sm text-muted-foreground">{uiText("production:noMatchingShotsFound")}</p>
             )}
           </div>
         </nav>
         <aside
-          aria-label={lang === "zh" ? "镜头工作区" : "Shot workspace"}
+          aria-label={uiText("production:shotWorkspace")}
           className="shot-detail-workspace shot-creation-main"
         >
           <header className="shot-heading-bar">
             <div className="shot-title-row">
-              <h2>{open.title || (lang === "zh" ? "未命名镜头" : "Untitled shot")}</h2>
+              <h2>{open.title || (uiText("production:untitledShot"))}</h2>
               {canEdit && <button
                 className="studio-icon-button"
-                aria-label={lang === "zh" ? "重命名镜头" : "Rename shot"}
+                aria-label={uiText("production:renameShot")}
                 onClick={() => setRenaming(open)}
               ><Pencil size={15} /></button>}
               <Badge variant="primary">
-                {shotProgressLabel(open, lang === "zh")}
+                {shotProgressLabel(open, lang)}
               </Badge>
             </div>
             <div className="shot-heading-controls">
               <button
                 className="studio-icon-button disabled:opacity-30"
                 aria-label={
-                  lang === "zh" ? "上一个镜头" : "Previous shot"
+                  uiText("production:previousShot")
                 }
                 disabled={currentIndex <= 0}
                 onClick={() =>
@@ -301,7 +299,7 @@ function ShotsWorkspace() {
               </span>
               <button
                 className="studio-icon-button disabled:opacity-30"
-                aria-label={lang === "zh" ? "下一个镜头" : "Next shot"}
+                aria-label={uiText("production:nextShot")}
                 disabled={
                   currentIndex < 0 ||
                   currentIndex >= sceneShots.length - 1
@@ -335,9 +333,9 @@ function ShotsWorkspace() {
               onChange={changeTab}
               tabs={[
                 { key: "overview", label: tr("shot.overview") },
-                { key: "gen", label: lang === "zh" ? "制作画面" : "Produce" },
-                { key: "refs", label: lang === "zh" ? "参考素材" : "References" },
-                { key: "review", label: lang === "zh" ? "审阅镜头" : "Review shot" },
+                { key: "gen", label: uiText("production:produce") },
+                { key: "refs", label: uiText("production:references") },
+                { key: "review", label: uiText("production:reviewShot") },
               ]}
             />
           </div>
@@ -363,13 +361,13 @@ function ShotsWorkspace() {
                   <Button size="sm" variant={focusOnReview ? "outline" : "default"} onClick={() => changeTab("gen")}>
                     <Clapperboard size={15} />
                     {canEdit
-                      ? lang === "zh" ? "制作或选择画面" : "Produce or select a frame"
-                      : lang === "zh" ? "查看画面" : "View frames"}
+                      ? uiText("production:produceOrSelectAFrame")
+                      : uiText("production:viewFrames")}
                   </Button>
                   {showReview && (
                     <Button size="sm" variant={focusOnReview ? "default" : "outline"} onClick={() => changeTab("review")}>
-                      {open.selected_generation_id ? (lang === "zh" ? "查看画面与审阅" : "View frame and review")
-                        : (lang === "zh" ? "查看审阅记录" : "View review history")}
+                      {open.selected_generation_id ? (uiText("production:viewFrameAndReview"))
+                        : (uiText("production:viewReviewHistory"))}
                     </Button>
                   )}
                 </div>
@@ -384,7 +382,7 @@ function ShotsWorkspace() {
                       variant="ghost"
                       onClick={() => void promptQuery.refetch()}
                     >
-                      {lang === "zh" ? "重试" : "Retry"}
+                      {uiText("common:retry")}
                     </Button>}
                   </div>
                   <div className="p-3 rounded-md bg-bg border border-border text-sm leading-6 min-h-[60px] whitespace-pre-wrap break-words">
@@ -406,9 +404,9 @@ function ShotsWorkspace() {
                   </div>
                   <p className="mt-1.5 text-xs text-muted-foreground">
                     <button className="studio-link" onClick={() => changeTab("refs")}>
-                      {lang === "zh" ? "参考素材" : "References"}
+                      {uiText("production:references")}
                     </button>
-                    {lang === "zh" ? "中选用的角色与场景设定会用于组合镜头提示词。" : " supplies the selected character and scene settings for the shot prompt."}
+                    {uiText("production:suppliesTheSelectedCharacterAndSceneSettingsForTheShot")}
                   </p>
                 </section>
               </div>
@@ -456,7 +454,7 @@ function ShotsWorkspace() {
         <Modal
           open
           onClose={() => changeTab(mtab)}
-          title={`参考素材 · ${open.title || "未命名镜头"}`}
+          title={uiText("production:referenceMaterialValue", { value: open.title || uiText("production:untitledShot") })}
           width={1040}
           bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
@@ -465,8 +463,8 @@ function ShotsWorkspace() {
               value={referenceTab}
               onChange={setReferenceTab}
               tabs={[
-                { key: "assets", label: "角色与场景" },
-                { key: "media", label: "素材库" },
+                { key: "assets", label: uiText("detail.back") },
+                { key: "media", label: uiText("nav.materials") },
               ]}
             />
           </div>
@@ -488,7 +486,7 @@ function ShotsWorkspace() {
           </div>
           <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-card px-4 py-2 sm:px-5">
             {returnTo && <Button variant="outline" onClick={closeWorkspace}><ArrowLeft size={15} />{returnLabel}</Button>}
-            <Button onClick={() => changeTab(mtab)}>{lang === "zh" ? "完成" : "Done"}</Button>
+            <Button onClick={() => changeTab(mtab)}>{uiText("common:done")}</Button>
           </div>
         </Modal>
       )}

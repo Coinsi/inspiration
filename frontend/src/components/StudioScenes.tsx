@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Pause, Play } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
@@ -8,46 +9,25 @@ const scenes = [
     id: "rain",
     code: "SC.01",
     meta: "EXT. OLD LANE · DUSK · 35MM",
-    zh: {
-      setting: "暮雨 · 旧书肆外",
-      title: "一封未拆的来信",
-      description: "阵雨初歇的石板巷口，暖黄书窗映着她手里的旧信笺，暮色停在檐下。",
-    },
-    en: {
-      setting: "Dusk · Outside the Bookshop",
-      title: "An Unopened Letter",
-      description: "Warm lamplight from the window meets a quiet cobblestone lane after rain.",
-    },
+    get setting() { return uiText("production:duskOutsideTheBookshop"); },
+    get title() { return uiText("production:anUnopenedLetter"); },
+    get description() { return uiText("production:warmLamplightFromTheWindowMeetsAQuietCobblestoneLane"); },
   },
   {
     id: "city",
     code: "SC.02",
     meta: "INT. NIGHT TRAIN · LATE NIGHT · 40MM",
-    zh: {
-      setting: "夜车 · 跨江铁桥",
-      title: "驶过雨夜的末班车",
-      description: "玻璃窗外掠过江面与零星灯火，她在微暗车厢里翻开写满批注的手稿。",
-    },
-    en: {
-      setting: "Night Train · River Crossing",
-      title: "The Last Train Through Rain",
-      description: "Passing bridge lights drift across rain-streaked glass above an open notebook.",
-    },
+    get setting() { return uiText("production:nightTrainRiverCrossing"); },
+    get title() { return uiText("production:theLastTrainThroughRain"); },
+    get description() { return uiText("production:passingBridgeLightsDriftAcrossRainStreakedGlassAboveAn"); },
   },
   {
     id: "dawn",
     code: "SC.03",
     meta: "EXT. HARBOUR PIER · DAWN · 50MM",
-    zh: {
-      setting: "破晓 · 雾海渡口",
-      title: "大雾散去之前",
-      description: "推开候船室斑驳的旧木窗，微光越过薄雾中的群岛，落在平静的潮水之上。",
-    },
-    en: {
-      setting: "First Light · Harbour Pier",
-      title: "Before the Mist Clears",
-      description: "Seen through weathered wooden shutters, pale dawn touches the quiet bay.",
-    },
+    get setting() { return uiText("production:firstLightHarbourPier"); },
+    get title() { return uiText("production:beforeTheMistClears"); },
+    get description() { return uiText("production:seenThroughWeatheredWoodenShuttersPaleDawnTouchesTheQuiet"); },
   },
 ] as const;
 
@@ -61,6 +41,7 @@ function MobileSceneRail({ selected, description, reduced, onSelect, onBusy }: {
   onSelect: (index: number) => void;
   onBusy: (busy: boolean) => void;
 }) {
+  useI18n();
   const track = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -142,8 +123,8 @@ function MobileSceneRail({ selected, description, reduced, onSelect, onBusy }: {
 }
 
 export function StudioScenes() {
-  const { lang } = useI18n();
-  const zh = lang === "zh";
+  const { t: uiText } = useI18n();
+
   const heading = useId();
   const [selected, setSelected] = useState(1);
   const [paused, setPaused] = useState(false);
@@ -156,7 +137,7 @@ export function StudioScenes() {
   const [reduced, setReduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const activeItem = scenes[selected];
-  const current = activeItem[lang];
+  const current = activeItem;
   const rotating = !paused && !hovered && !focused && !scrolling && visible && inView && !reduced;
 
   useEffect(() => {
@@ -195,17 +176,17 @@ export function StudioScenes() {
     buttons.current[next]?.focus({ preventScroll: true });
   }
 
-  const playbackLabel = paused ? (zh ? "继续轮播" : "Play slideshow") : (zh ? "暂停轮播" : "Pause slideshow");
+  const playbackLabel = paused ? (uiText("production:playSlideshow")) : (uiText("production:pauseSlideshow"));
   return (
     <section ref={gallery} className="home-hero" data-rotating={rotating || undefined}
-      aria-labelledby={heading} aria-roledescription={zh ? "轮播图" : "carousel"}
+      aria-labelledby={heading} aria-roledescription={uiText("production:carousel")}
       onFocusCapture={e => setFocused(e.target.matches(":focus-visible"))}
       onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
       <header className="scene-heading">
         <div className="scene-heading-title">
-          <h1 id={heading}>{zh ? "镜头灵感" : "Scene inspiration"}</h1>
+          <h1 id={heading}>{uiText("production:sceneInspiration")}</h1>
           <span className="scene-reel-tag" aria-hidden="true">
-            {zh ? "三幕故事静帧 · 35MM" : "THREE-ACT STILLS · 35MM"}
+            {uiText("production:threeActStills35Mm")}
           </span>
         </div>
         {!reduced && (
@@ -224,9 +205,9 @@ export function StudioScenes() {
         <MobileSceneRail selected={selected} description={current.description} reduced={reduced}
           onSelect={setSelected} onBusy={setScrolling} />
         <div className="scene-filmstrip">
-          <div className="scene-panels" role="group" aria-label={zh ? "选择镜头" : "Choose a scene"}>
+          <div className="scene-panels" role="group" aria-label={uiText("production:chooseAScene")}>
             {scenes.map((item, i) => {
-              const scene = item[lang];
+              const scene = item;
               const isSelected = selected === i;
               const label = `${item.code} · ${scene.setting} · ${scene.title}`;
               return (
@@ -261,7 +242,7 @@ export function StudioScenes() {
         </div>
       </div>
       <span className="sr-only" aria-live={rotating ? "off" : "polite"} aria-atomic="true">
-        {activeItem.code} · {current.setting} · {current.title}{zh ? "。" : ". "}{current.description}
+        {activeItem.code} · {current.setting} · {current.title}{uiText("production:labelStudioscenes")}{current.description}
       </span>
     </section>
   );

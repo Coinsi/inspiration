@@ -1,3 +1,5 @@
+import { message } from "./localization";
+
 export interface Clip {
   id?: string;
   shot_id: string | null;
@@ -175,7 +177,7 @@ export function splitClip(
     offset > c.duration_ms - 100
   ) {
     throw new Error(
-      "Split must leave at least 0.1 seconds on each side (100 clips maximum)",
+      message("editing:validation.splitLimits"),
     );
   }
   return [

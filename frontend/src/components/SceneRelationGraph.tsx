@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { type Lang } from "@/lib/localization";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
@@ -11,7 +13,7 @@ import "@xyflow/react/dist/style.css";
 export const visualKey = (use: NonNullable<Item["uses"]>[number]) => [use.image, use.version_id].join(":");
 export type GraphFocus = { sceneId: string; shotId?: string; itemKey?: string };
 type Props = {
-  scenes: Scene[]; project: string; zh: boolean; selection: Selection; focus: GraphFocus | null;
+  scenes: Scene[]; project: string; locale: Lang; selection: Selection; focus: GraphFocus | null;
   onItem: (scene: Scene, item: Item, visual?: string) => void; onShot: (scene: Scene, shot: Shot) => void;
   onPreview: (item: Item) => void; onClear: () => void;
 };
@@ -23,6 +25,7 @@ type Tile = Node<TileData, "relation">;
 const groupWidth = 608, gap = 36, tileWidth = 199, tileHeight = 82, step = 101, top = 78;
 
 function RelationTile({ data }: NodeProps<Tile>) {
+  useI18n();
   const [aspect, setAspect] = useState(1);
   if (data.kind === "group") return <header className="relation-heading"><small>{data.subtitle}</small><h2>{data.title}</h2></header>;
   const source = data.kind === "asset";
@@ -56,7 +59,8 @@ function visuals(item: Item) {
   return [...groups].map(([key, view]) => ({ key, ...view }));
 }
 
-export function SceneRelationGraph({ scenes, project, zh, selection, focus, onShot, onItem, onClear, onPreview }: Props) {
+export function SceneRelationGraph({ scenes, project, locale, selection, focus, onShot, onItem, onClear, onPreview }: Props) {
+  const { t: uiText } = useI18n();
   const [flow, setFlow] = useState<ReactFlowInstance<Tile, Edge> | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
@@ -72,10 +76,10 @@ export function SceneRelationGraph({ scenes, project, zh, selection, focus, onSh
       });
       const rows = Math.max(sources.length, scene.shots.length, 1);
       const rowY = (n: number, total: number) => top + n * step * Math.min(1.8, (rows - 1) / Math.max(1, total - 1));
-      const sceneTitle = scene.title || (zh ? "未命名场次" : "Untitled scene");
+      const sceneTitle = scene.title || (uiText("production:untitledScene", { lng: locale }));
       nodes.push({ id: scene.id, type: "relation", position: { x, y: 0 }, width: groupWidth, height: top + rows * step,
         className: "relation-group", zIndex: -1, data: { kind: "group", title: sceneTitle,
-          subtitle: (zh ? "第 " + (index + 1) + " 场" : "Scene " + (index + 1)) + " · " + scene.shots.length + (zh ? " 个镜头" : " shots") } });
+          subtitle: (uiText("production:chapter", { lng: locale }) + (index + 1) + uiText("production:scenes", { lng: locale })) + " · " + scene.shots.length + (uiText("production:shots", { lng: locale })) } });
       anchors.set(scene.id, { x, y: 0 });
       const activeShots = new Set<string>();
       for (const [i, { item, view, number }] of sources.entries()) {
@@ -84,8 +88,8 @@ export function SceneRelationGraph({ scenes, project, zh, selection, focus, onSh
         const sourceActive = selection?.kind === "item" && selection.id === item.key && (selection.visual === undefined || selection.visual === view.key);
         const portrait = view.image || (!number && !view.version ? item.image : null);
         const linked = sourceActive || (selection?.kind === "shot" && view.shots.includes(selection.id));
-        const info = [view.version ? "v" + view.version : number ? (zh ? "参考 " : "Reference ") + number : "",
-          view.shots.length ? view.shots.length + (zh ? " 个引用镜头" : " linked shots") : (zh ? "场内素材" : "Scene material")].filter(Boolean);
+        const info = [view.version ? "v" + view.version : number ? (uiText("production:reference", { lng: locale })) + number : "",
+          view.shots.length ? view.shots.length + (uiText("production:linkedShots", { lng: locale })) : (uiText("production:sceneAssets", { lng: locale }))].filter(Boolean);
         nodes.push({ id, type: "relation", position, width: tileWidth, height: tileHeight,
           data: { kind: "asset", title: item.name, subtitle: info.join(" · "), character: item.kind === "character",
             image: portrait ? blobUrl(project, portrait, "thumbnail") : undefined, active: linked, action: () => onItem(scene, item, view.key) } });
@@ -106,15 +110,15 @@ export function SceneRelationGraph({ scenes, project, zh, selection, focus, onSh
         const position = { x: x + groupWidth - tileWidth - 18, y: rowY(i, scene.shots.length) };
         anchors.set(shot.id, position);
         nodes.push({ id: shot.id, type: "relation", position, width: tileWidth, height: tileHeight, data: {
-          kind: "shot", title: shot.title || (zh ? "未命名镜头" : "Untitled shot"),
-          subtitle: (zh ? "镜头 " : "Shot ") + String(shot.ordinal).padStart(2, "0") + (Number(shot.seconds) > 0 ? " · " + shot.seconds + "s" : ""),
+          kind: "shot", title: shot.title || (uiText("production:untitledShot", { lng: locale })),
+          subtitle: (uiText("production:shot", { lng: locale })) + String(shot.ordinal).padStart(2, "0") + (Number(shot.seconds) > 0 ? " · " + shot.seconds + "s" : ""),
           image: output?.image ? blobUrl(project, output.image, "thumbnail") : undefined, video: output?.kind === "video",
           active: activeShots.has(shot.id) || (selection?.kind === "shot" && selection.id === shot.id), action: () => { onShot(scene, shot); if (output?.kind === "video") onPreview(output); },
         } });
       }
     }
     return { nodes, edges, anchors };
-  }, [scenes, project, zh, selection, onItem, onShot, onPreview]);
+  }, [scenes, project, locale, selection, onItem, onShot, onPreview]);
 
   const point = focus && (anchors.get(focus.shotId || (focus.itemKey && focus.sceneId + "/" + focus.itemKey) || focus.sceneId));
   const px = point?.x, py = point?.y;
@@ -130,12 +134,12 @@ export function SceneRelationGraph({ scenes, project, zh, selection, focus, onSh
   const notes = shotScene?.items.flatMap(item => [...new Set(item.uses?.filter(u => u.shot_id === shot?.id && u.look).map(u => u.look))].map(look => item.name + " · " + look));
   return <>
     {shot && <div className="relation-actions">
-      {notes?.length ? <details><summary>{zh ? "本镜头造型" : "Shot appearance"}</summary>{notes.map(n => <p key={n}>{n}</p>)}</details> : null}
-      {output && <button onClick={() => onPreview(output)}><Play size={13} />{zh ? "预览" : "Preview"}</button>}
+      {notes?.length ? <details><summary>{uiText("production:shotAppearance", { lng: locale })}</summary>{notes.map(n => <p key={n}>{n}</p>)}</details> : null}
+      {output && <button onClick={() => onPreview(output)}><Play size={13} />{uiText("common:previewScenerelationgraph", { lng: locale })}</button>}
       <Link to={"/projects/" + project + "/shots?shot=" + shot.id + "&tab=gen&return=" + encodeURIComponent(location.pathname + location.search)}>
-        {zh ? "制作镜头" : "Open shot"}<ArrowUpRight size={13} /></Link>
+        {uiText("production:openShot", { lng: locale })}<ArrowUpRight size={13} /></Link>
     </div>}
-    <div className="relation-map" ref={host} aria-label={zh ? "场内素材与镜头引用关系" : "Scene materials and shot links"}>
+    <div className="relation-map" ref={host} aria-label={uiText("production:sceneMaterialsAndShotLinks", { lng: locale })}>
       <ReactFlow<Tile, Edge> colorMode={theme} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onInit={setFlow} onPaneClick={onClear}
         defaultViewport={{ x: 12, y: 12, zoom: window.innerWidth <= 760 ? 0.55 : 0.88 }}
         minZoom={0.15} maxZoom={2} nodesDraggable={false} nodesConnectable={false} nodesFocusable={false}

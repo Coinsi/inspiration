@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, model_serializer, model_validator
 from sqlalchemy import Integer, String, and_, cast, func, literal, or_, select, union_all
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import display, msg
 from app.models.asset import Asset
 from app.models.attachment import Attachment
 from app.models.creation import Creation
@@ -37,7 +38,7 @@ class Reference(BaseModel):
             )
             != 1
         ):
-            raise ValueError("请选择一个附件、生成结果或固定素材版本")
+            raise ValueError(display('generation.pleaseSelectAnAttachmentGenerateAResultOrFix'))
         return self
 
     @model_serializer(mode="wrap")
@@ -75,15 +76,15 @@ def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
             else None
         )
         if row is None:
-            raise NotFound("附件不存在或不属于当前账号")
+            raise NotFound(msg('generation.theAttachmentDoesNotExistOrDoesNotBelongTo'))
         if row.status != "ready" or not row.blob_hash:
-            raise Conflict("附件尚未上传完成，请就绪后再发送")
+            raise Conflict(msg('generation.theAttachmentHasNotBeenUploadedYetPleaseWaitUntil'))
         blob_hash, kind = row.blob_hash, row.kind
         title, thumbnail = row.title, row.thumbnail_hash
     elif ref.media_version_id:
         media, version = library.version(db, project_id, ref.media_version_id)
         if version.status != "ready" or not version.original_hash:
-            raise Conflict("素材尚未完成上传处理，请就绪后再选择参考")
+            raise Conflict(msg('generation.theMaterialHasNotYetBeenUploadedPleaseWait'))
         blob_hash, kind = version.original_hash, version.media_type
         title, thumbnail = media.name, version.poster_hash
     else:
@@ -91,7 +92,7 @@ def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
         jobs.validate_target(db, project_id, item.target_type, item.target_id)
         state = db.get(GeneratedMaterialState, item.id)
         if state and state.deleted_at:
-            raise NotFound("素材已移入回收站")
+            raise NotFound(msg('generation.mediaMovedToTrash'))
         blob_hash, kind = item.output_blob_hash, item.output_type
         title = (
             (state.name if state else None)
@@ -101,12 +102,12 @@ def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
         )
         thumbnail = (state.poster_hash if state else None) or item.thumbnail_hash
     if kind not in (("image", "video", "audio") if allow_audio else ("image", "video")):
-        raise CapabilityUnsupported("当前生成接口不支持音频参考，可在文字对话中添加音频讨论或处理")
+        raise CapabilityUnsupported(msg('generation.theCurrentInterfaceDoesNotSupportAudioReferencesAudio'))
     blob = db.get(Blob, blob_hash)
     if not blob or blob.size_bytes <= 0:
-        raise NotFound("素材原文件不存在")
+        raise NotFound(msg('generation.theOriginalFileOfTheMaterialDoesNotExist'))
     if not blob.mime.startswith(kind + "/"):
-        raise CapabilityUnsupported("素材类型与原文件格式不一致")
+        raise CapabilityUnsupported(msg('generation.theMaterialTypeDoesNotMatchTheOriginalFileFormat'))
     return {
         "id": ref.source_id,
         "source_type": ref.source_type,
@@ -316,4 +317,4 @@ def validate_snapshot(db, project_id, snapshot, *, user_id=None):
             and r.get("role") == source.get("role", "reference")
             for r in snapshot.get("references", [])
         ):
-            raise Conflict("参考素材与任务保存的版本不一致，请重新选择")
+            raise Conflict(msg('generation.theVersionOfTheReferenceMaterialDoesNotMatch'))

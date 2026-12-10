@@ -1,3 +1,4 @@
+
 import { Maximize2 } from "lucide-react";
 import { useState } from "react";
 import { MediaImage } from "./MediaImage";
@@ -18,7 +19,7 @@ export function MediaPreview({
   filename: string;
 }) {
   const [open, setOpen] = useState(false);
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   return (
     <>
       <button
@@ -30,7 +31,7 @@ export function MediaPreview({
         <MediaImage src={displaySrc || src} alt={label} className="media-image-canvas" />
         <span className="media-expand">
           <Maximize2 size={14} />
-          {zh ? "查看原图" : "View image"}
+          {uiText("library:viewImage")}
         </span>
       </button>
       {open && (

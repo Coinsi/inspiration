@@ -5,6 +5,7 @@ from collections import defaultdict
 from sqlalchemy import func, select
 
 from app.core.errors import Conflict, Locked
+from app.core.localization import msg
 from app.models.identity import Project
 from app.models.narrative import Scene, render_scene_body
 from app.platform import coding
@@ -82,7 +83,7 @@ def write(db, script, blocks, elements_by_anchor=None):
             )
             db.add(row)
         if row.id and row.status == "locked" and row.script_blocks != group:
-            raise Locked("这场戏已锁定，请解锁后修改正文")
+            raise Locked(msg('narrative.thisSceneHasBeenLockedPleaseUnlockItBefore'))
         if row.script_blocks != group or row.script_position is None:
             changes.append((row, row.script_blocks, group))
         if not row.summary or row.summary == (row.body or "")[:30].replace("\n", " "):
@@ -97,7 +98,7 @@ def write(db, script, blocks, elements_by_anchor=None):
     for row in rows:
         if row.script_position is not None and row.script_anchor not in present:
             if row.status == "locked":
-                raise Locked("已锁定的场次仍在剧本中，请解锁后移除")
+                raise Locked(msg('narrative.theLockedScenesAreStillInTheScriptPlease'))
             changes.append((row, row.script_blocks, None))
             # Keep its last text and playable work available from the storyboard.
             row.script_position = None
@@ -124,7 +125,7 @@ def write(db, script, blocks, elements_by_anchor=None):
 def assert_unique_ids(blocks):
     ids = [b["id"] for b in blocks]
     if len(set(ids)) != len(ids) or any(len(bid) > 256 for bid in ids):
-        raise Conflict("剧本中有重复或无效的段落编号，请重新载入后保存")
+        raise Conflict(msg('narrative.theScriptContainsDuplicateOrInvalidParagraphNumbersPlease'))
 
 
 def edit_scene(db, ctx, scene, values):
@@ -144,9 +145,9 @@ def edit_scene(db, ctx, scene, values):
     if values["title"] != scene.title:
         heading = (values["title"] or "").strip()
         if not heading:
-            raise Conflict("请为场次保留标题")
+            raise Conflict(msg('narrative.keepATitleForTheScene'))
         if not headings:
-            raise Conflict("请在剧本编辑器中为开场段落插入场次标题")
+            raise Conflict(msg('narrative.pleaseInsertSceneTitlesForTheOpeningParagraphIn'))
         headings = [{**headings[0], "text": heading}]
     if values["body"] != scene.body:
         new_lines = [s.strip() for s in (values["body"] or "").splitlines() if s.strip()]

@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.engineering import EngineeringArchiveJob
 from app.models.identity import Membership, Project, User
 from app.models.work import CreativeWork
@@ -53,7 +54,7 @@ def create(db, ctx, work_id, request_key, revision=None):
     )
     if prior:
         if prior.operation != "export" or (revision is not None and prior.revision != revision):
-            raise Conflict("请求标识已用于其他工程版本")
+            raise Conflict(msg('engineering.theRequestIdentifierHasBeenUsedInOtherProject'))
         return output(prior)
     revision = work.engineering_revision if revision is None else revision
     snapshot = service.snapshot_at(db, work_id, revision)
@@ -79,14 +80,14 @@ def get(db, ctx, work_id, job_id, *, lock=False):
     )
     row = db.scalar(query.with_for_update() if lock else query)
     if row is None:
-        raise NotFound("归档任务不存在")
+        raise NotFound(msg('engineering.theArchiveTaskDoesNotExist'))
     return row
 
 
 def action(db, ctx, work_id, job_id, operation):
     row = get(db, ctx, work_id, job_id, lock=True)
     if row.created_by != ctx.user.id:
-        raise Conflict("请由任务创建者管理此归档任务")
+        raise Conflict(msg('engineering.pleaseHaveTheTaskCreatorManageThisArchivingTask'))
     if operation == "cancel":
         if row.status in {"uploading", "pending", "running"}:
             row.status = "canceled"
@@ -97,7 +98,7 @@ def action(db, ctx, work_id, job_id, operation):
             and not (directory(row.id) / "result.zip").is_file()
         )
         if row.status not in {"failed", "canceled", "expired"} and not missing_result:
-            raise Conflict("仅失败或已取消的任务可以重试")
+            raise Conflict(msg('engineering.failedOrCanceledTasksCanBeRetried'))
         row.status, row.error = "pending", None
         if row.operation == "import" and row.uploaded_bytes < row.expected_bytes:
             row.status = "uploading"
@@ -109,7 +110,7 @@ def action(db, ctx, work_id, job_id, operation):
             else archive_capacity.export_size(db, row),
         )
     else:
-        raise Conflict("不支持的归档操作")
+        raise Conflict(msg('engineering.unsupportedArchivingOperation'))
     db.flush()
     return output(row)
 
@@ -129,7 +130,7 @@ def context(db, row):
         else None
     )
     if not project or project.deleted_at is not None or not user or not member:
-        raise Conflict("项目或成员权限已变更，归档任务已停止")
+        raise Conflict(msg('engineering.projectOrMemberPermissionsHaveChangedArchivingTasksHave'))
     ctx = ProjectContext(project=project, user=user, membership=member)
     service.work(db, ctx, row.work_id)
     if row.operation == "export":

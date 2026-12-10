@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal, get_db
 from app.core.deps import ProjectContext, get_project_context
 from app.core.errors import AppError, Conflict, Forbidden, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.identity import Project, User, Membership
 from app.models.narrative import Chapter, Scene, CreativeToolTask
@@ -65,7 +66,7 @@ def source(db, ctx, operation, target_id, *, lock=False):
     else:
         obj = db.get(Scene, target_id)
         if not obj or obj.project_id != ctx.project.id or obj.deleted_at:
-            raise NotFound("场景不存在")
+            raise NotFound(msg('narrative.theSceneDoesNotExist'))
         value = {"title": obj.title, "body": obj.body, "summary": obj.summary}
         action = "shot.edit"
     require(ctx.role, action)
@@ -179,7 +180,7 @@ def submit(
         else:
             payload.pop("read_only", None)
         if not data.content.strip():
-            raise Conflict("请输入消息")
+            raise Conflict(msg('narrative.pleaseEnterTheMessage'))
     if data.model_provider:
         payload["model_provider"] = data.model_provider
     if previous:
@@ -188,7 +189,7 @@ def submit(
             or previous.operation != data.operation
             or previous.payload != payload
         ):
-            raise Conflict("同一提交标识不能用于不同内容")
+            raise Conflict(msg('narrative.theSameSubmissionIdentifierCannotBeUsedForDifferentContent'))
         return receipt(previous)
     from app.modules.generation.channels import validate_text_override
 
@@ -214,7 +215,7 @@ def submit(
     ):
         return receipt(active)
     if active and active.status in {"queued", "running"}:
-        raise Conflict("该对象已有任务执行中，请等待完成后再提交")
+        raise Conflict(msg('narrative.thisTaskIsAlreadyInProgressPleaseWaitFor'))
     task = CreativeToolTask(
         project_id=ctx.project.id,
         target_id=data.target_id,
@@ -231,7 +232,7 @@ def submit(
 
 def execute(db, ctx, task):
     if source(db, ctx, task.operation, task.target_id) != task.source_revision:
-        raise Conflict("内容已变化，请根据最新内容重新发起")
+        raise Conflict(msg('narrative.theContentHasChangedPleaseInitiateAgainBasedOn'))
     model_provider = (task.payload or {}).get("model_provider")
     if task.operation in {"script_decompose", "chapter_decompose"}:
 
@@ -240,7 +241,7 @@ def execute(db, ctx, task):
             db.commit()
             db.refresh(task, with_for_update=True)
             if task.status != "running":
-                raise Conflict("场次任务状态已更新")
+                raise Conflict(msg('narrative.sceneTaskStatusHasBeenUpdated'))
 
         previous = (task.result or {}).get("output")
         decompose = (
@@ -260,7 +261,7 @@ def execute(db, ctx, task):
         from app.modules.shot.schemas import ShotOut
 
         if source(db, ctx, task.operation, task.target_id, lock=True) != task.source_revision:
-            raise Conflict("场景已修改，请重新生成分镜")
+            raise Conflict(msg('narrative.theSceneHasBeenModifiedPleaseRegenerateTheStoryboard'))
 
         def save_shot(total, completed, failed, current, title):
             task.result = {"progress": {
@@ -274,7 +275,7 @@ def execute(db, ctx, task):
                 or source(db, ctx, task.operation, task.target_id, lock=True)
                 != task.source_revision
             ):
-                raise Conflict("场景已变化，已保留完成的镜头")
+                raise Conflict(msg('narrative.theSceneHasChangedAndTheCompletedShotsHaveBeen'))
 
         shots = breakdown_scene(db, ctx, task.target_id, checkpoint=save_shot, model_provider=model_provider)
         result = [ShotOut.model_validate(item) for item in shots]
@@ -311,9 +312,9 @@ def retry_scenes(
     )
     task = db.scalar(query)
     if not task or task.operation not in scene_progress.OPERATIONS:
-        raise NotFound("找不到这次拆镜任务")
+        raise NotFound(msg('narrative.unableToFindThisLensRemovalTask'))
     if source(db, ctx, task.operation, task.target_id) != task.source_revision:
-        raise Conflict("原文已修改，请从最新内容重新拆解")
+        raise Conflict(msg('narrative.theSourceTextHasChangedRunTheBreakdownAgain'))
     if task.status in {"queued", "running"}:
         return task
     from app.modules.generation.channels import validate_text_override
@@ -323,7 +324,7 @@ def retry_scenes(
     if task.status in {"queued", "running"}:
         return task
     if latest(db, ctx.project.id, task.operation, task.target_id).id != task.id:
-        raise Conflict("已有更新的拆镜任务，请查看当前任务后重试")
+        raise Conflict(msg('narrative.thereIsAnUpdatedTaskForBreakingDownShots'))
     scenes = (task.result or {}).get("output", {}).get("scenes", [])
     if not any(scene_progress.scene_state(row) != "succeeded" for row in scenes):
         if task.status == "failed" and scenes:
@@ -370,12 +371,12 @@ def preview_scene_save(
         CreativeToolTask.operation == "script_decompose",
     ))
     if not task:
-        raise NotFound("找不到这次拆镜任务")
+        raise NotFound(msg('narrative.unableToFindThisLensRemovalTask'))
     suggestions = _scene_suggestions(task)
     if not _can_save_scene_task(task, suggestions):
-        raise Conflict("拆镜任务尚未完成")
+        raise Conflict(msg('narrative.theTaskOfDisassemblingTheShotsIsNotYet'))
     if source(db, ctx, task.operation, task.target_id) != task.source_revision:
-        raise Conflict("剧本已修改，请按当前剧本重新拆镜")
+        raise Conflict(msg('narrative.theScriptHasBeenRevisedPleaseReassembleTheShots'))
     return service.preview_scenes(
         db, ctx, task.target_id, schemas.ApplyScenesIn(scenes=suggestions),
     )
@@ -394,7 +395,7 @@ def apply(
         .with_for_update()
     )
     if not task:
-        raise NotFound("任务不存在")
+        raise NotFound(msg('narrative.taskNotFound'))
     refill = task.operation == "script_decompose" and data.fill_empty_scenes
     if task.status == "applied" and not refill:
         source(db, ctx, task.operation, task.target_id)
@@ -406,11 +407,11 @@ def apply(
     if task.operation == "script_decompose":
         suggestions = _scene_suggestions(task)
         if not _can_save_scene_task(task, suggestions):
-            raise Conflict("任务尚不可应用")
+            raise Conflict(msg('narrative.thisTaskIsNotReadyToApply'))
     elif task.operation != "script_entities" or task.status not in {"succeeded", "applied"}:
-        raise Conflict("任务尚不可应用")
+        raise Conflict(msg('narrative.thisTaskIsNotReadyToApply'))
     if source(db, ctx, task.operation, task.target_id, lock=True) != task.source_revision:
-        raise Conflict("剧本已修改，这份建议已过期，请重新生成")
+        raise Conflict(msg('narrative.theScriptHasBeenRevisedThisSuggestionIsNo'))
     if task.operation == "script_decompose":
         scenes = service.apply_scenes(
             db, ctx, task.target_id,
@@ -424,7 +425,7 @@ def apply(
     output = task.result["output"]
     selected = data.selected if data.selected is not None else list(range(len(output)))
     if len(set(selected)) != len(selected) or any(i < 0 or i >= len(output) for i in selected):
-        raise Conflict("选择的条目无效")
+        raise Conflict(msg('narrative.theSelectedItemIsInvalid'))
     entities = []
     for i in selected:
         item = dict(output[i])
@@ -484,7 +485,7 @@ def run_once():
                 or project.deleted_at
                 or not membership
             ):
-                raise Forbidden("账号或项目权限已变化")
+                raise Forbidden(msg('narrative.accountOrProjectPermissionsHaveChanged'))
             task.result = execute(db, ProjectContext(project, membership, user), task)
             task.status = "succeeded"
             db.commit()

@@ -1,3 +1,4 @@
+import { setPageTitle, message as uiText } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { materialCatalog } from "@/lib/material-catalog";
@@ -85,7 +86,7 @@ export default function AppShell() {
   useLayoutEffect(() => {
     if (workspaceRef.current) workspaceRef.current.inert = narrow && mobileOpen;
   }, [narrow, mobileOpen]);
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -132,21 +133,15 @@ export default function AppShell() {
     );
   const pageTitle =
     shotWorkspace && new URLSearchParams(location.search).has("shot")
-      ? lang === "zh"
-        ? "镜头创作"
-        : "Shot creation"
+      ? uiText("interface:shotCreation")
       : destination?.to === "assets/trash"
-        ? lang === "zh"
-          ? "回收站"
-          : "Trash"
+        ? uiText("trash.title")
         : destination
           ? t(destination.label)
           : "Inspiration";
 
   useEffect(() => {
-    const previous = document.title;
-    document.title = [pageTitle, project?.name, "Inspiration"].filter(Boolean).join(" · ");
-    return () => { document.title = previous; };
+    return setPageTitle([pageTitle, project?.name, "Inspiration"].filter(Boolean).join(" · "));
   }, [pageTitle, project?.name]);
 
   const iconBtn =
@@ -170,12 +165,12 @@ export default function AppShell() {
       className={`studio-shell flex h-dvh overflow-hidden bg-bg text-foreground ${canvasWorkspace ? "is-canvas-workspace" : ""} ${directorWorkspace ? "is-director-workspace" : ""} ${cutsWorkspace ? "is-cuts-workspace" : ""}`}
     >
       <a href="#main-content" className="skip-link">
-        {lang === "zh" ? "跳至内容" : "Skip to content"}
+        {uiText("interface:skipToContent")}
       </a>
       {mobileOpen && (
         <button
           tabIndex={-1}
-          aria-label={lang === "zh" ? "关闭导航" : "Close navigation"}
+          aria-label={uiText("interface:closeNavigation")}
           onClick={() => setMobileOpen(false)}
           className="fixed inset-0 z-40 bg-black/60 md:hidden"
         />
@@ -185,7 +180,7 @@ export default function AppShell() {
         ref={mobileRef}
         role={narrow && mobileOpen ? "dialog" : undefined}
         aria-modal={narrow && mobileOpen ? true : undefined}
-        aria-label={lang === "zh" ? "项目导航" : "Project navigation"}
+        aria-label={uiText("interface:projectNavigation")}
         className={cn(
           "studio-sidebar z-50 shrink-0 bg-surface flex flex-col md:relative",
           narrow ? (mobileOpen ? "fixed inset-y-0 left-0" : "hidden") : "",
@@ -200,18 +195,14 @@ export default function AppShell() {
             className="studio-sidebar-toggle"
             title={
               narrow
-                ? lang === "zh"
-                  ? "关闭导航"
-                  : "Close navigation"
+                ? uiText("interface:closeNavigation")
                 : compact
                   ? t("shell.expand")
                   : t("shell.collapse")
             }
             aria-label={
               narrow
-                ? lang === "zh"
-                  ? "关闭导航"
-                  : "Close navigation"
+                ? uiText("interface:closeNavigation")
                 : compact
                   ? t("shell.expand")
                   : t("shell.collapse")
@@ -239,32 +230,32 @@ export default function AppShell() {
 
         <NavLink
           to="/projects"
-          title={lang === "zh" ? "所有项目" : "All projects"}
+          title={uiText("interface:allProjects")}
           className={cn(
             "mx-3 mb-4 flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-elevated",
             compact && "flex-col justify-center gap-1 px-0 text-[11px]",
           )}
         >
           <Folder size={17} />
-          <span>{lang === "zh" ? "项目" : "All projects"}</span>
+          <span>{uiText("interface:allProjectsAppshell")}</span>
         </NavLink>
 
         <button
           onClick={() => {
             setNavigatorOpen(true);
           }}
-          title={lang === "zh" ? "快速导航" : "Quick navigation"}
+          title={uiText("interface:quickNavigation")}
           className={cn(
             "mx-3 mb-5 flex items-center gap-2 rounded-xl bg-elevated/60 px-3 py-3 text-xs text-muted-foreground hover:bg-elevated",
             compact && "flex-col justify-center gap-1 px-0 text-[11px]",
           )}
         >
           <Search className="h-4 w-4 shrink-0" />
-          {compact && <span>{lang === "zh" ? "搜索" : "Search"}</span>}
+          {compact && <span>{uiText("common:search")}</span>}
           {!compact && (
             <>
               <span className="flex-1 text-left">
-                {lang === "zh" ? "导航" : "Quick navigation"}
+                {uiText("interface:quickNavigationAppshell")}
               </span>
               <kbd className="studio-shortcut hidden md:inline-flex">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
             </>
@@ -274,7 +265,7 @@ export default function AppShell() {
         {/* 导航 */}
         <nav
           className="flex-1 overflow-y-auto px-2 pb-3 space-y-1"
-          aria-label={lang === "zh" ? "工作区功能" : "Workspace tools"}
+          aria-label={uiText("interface:workspaceTools")}
         >
           {WORKSPACE_STAGES.map((stage) => {
             const first = stage.items[0],
@@ -292,7 +283,7 @@ export default function AppShell() {
                         ? `/projects/${projectId}/materials${activeStage?.id !== "media" ? `?return=${encodeURIComponent(location.pathname + location.search)}` : ""}`
                         : `/projects/${projectId}/${active ? destination!.to : first.to}`
                     }
-                    title={lang === "zh" ? stage.zh : stage.en}
+                    title={stage.label}
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "studio-stage-link flex flex-1 min-w-0 rounded-xl transition-colors",
@@ -305,11 +296,11 @@ export default function AppShell() {
                     )}
                   >
                     <Icon size={18} className="shrink-0" />
-                    {lang === "zh" ? stage.zh : stage.en}
+                    {stage.label}
                   </NavLink>
                   {!compact && (stage.items.length > 1 || (stage.id === "home" && active)) && (
                     <button
-                      aria-label={lang === "zh" ? `${expanded ? "收起" : "展开"}${stage.zh}` : `${expanded ? "Collapse" : "Expand"} ${stage.en}`}
+                      aria-label={`${expanded ? uiText("common:close") : uiText("common:show")}${stage.label}`}
                       aria-expanded={expanded}
                       onClick={() =>
                         setExpandedStage(expanded ? null : stage.id)
@@ -327,7 +318,7 @@ export default function AppShell() {
                   <div hidden={!expanded} className="shell-conversations" ref={setHistoryHost}>
                     {new URLSearchParams(location.search).get("view") === "overview" && (
                       <NavLink className="block px-2 py-2 text-sm text-muted-foreground" to={`/projects/${projectId}/workbench?view=chat`}>
-                        {lang === "zh" ? "返回对话" : "Back to conversations"}
+                        {uiText("interface:backToConversations")}
                       </NavLink>
                     )}
                   </div>
@@ -365,7 +356,7 @@ export default function AppShell() {
           <button
             className={cn(iconBtn, "md:hidden")}
             onClick={() => setMobileOpen(true)}
-            aria-label={lang === "zh" ? "打开导航" : "Open navigation"}
+            aria-label={uiText("interface:openNavigation")}
             aria-controls="workspace-sidebar"
             aria-expanded={mobileOpen}
           >
@@ -375,18 +366,18 @@ export default function AppShell() {
             to="/projects"
             className="hidden text-xs text-muted-foreground hover:text-foreground md:block"
           >
-            {lang === "zh" ? "所有项目" : "All projects"}
+            {uiText("interface:allProjects")}
           </NavLink>
           <ChevronRight className="hidden h-3 w-3 text-faint md:block" />
           <HeaderMenu
             align="left"
             className="flex-1 sm:flex-none sm:max-w-64"
-            label={lang === "zh" ? "项目菜单" : "Project menu"}
-            triggerLabel={[lang === "zh" ? "项目菜单" : "Project menu", project?.name ?? (projectsLoading ? (lang === "zh" ? "加载中…" : "Loading…") : "Inspiration"), narrow && pageTitle].filter(Boolean).join(" · ")}
+            label={uiText("interface:projectMenu")}
+            triggerLabel={[uiText("interface:projectMenu"), project?.name ?? (projectsLoading ? (uiText("common.loading")) : "Inspiration"), narrow && pageTitle].filter(Boolean).join(" · ")}
             trigger={
               <>
                 <span className="min-w-0 text-left">
-                  <span className="block truncate text-sm">{project?.name ?? (projectsLoading ? (lang === "zh" ? "加载中…" : "Loading…") : "Inspiration")}</span>
+                  <span className="block truncate text-sm">{project?.name ?? (projectsLoading ? (uiText("common.loading")) : "Inspiration")}</span>
                   <span className="block truncate text-xs text-muted-foreground sm:hidden">{pageTitle}</span>
                 </span>
                 <ChevronDown size={13} className="shrink-0" />
@@ -396,33 +387,33 @@ export default function AppShell() {
             <div className="border-b px-3 py-3 mb-1">
               <p className="truncate text-sm font-medium">{project?.name}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {lang === "zh" ? "当前项目" : "Current project"}
+                {uiText("shell.currentProject")}
               </p>
             </div>
             {[
               [
                 "settings?section=project",
-                lang === "zh" ? "项目资料与封面" : "Project details",
+                uiText("interface:projectDetails"),
                 Settings2,
               ],
               [
                 "settings?section=creative",
-                lang === "zh" ? "创作默认项" : "Creative defaults",
+                uiText("interface:creativeDefaults"),
                 SlidersHorizontal,
               ],
               [
                 "settings?section=channels",
-                lang === "zh" ? "渠道与模型" : "Channels & models",
+                uiText("interface:channelsModels"),
                 Server,
               ],
               [
                 "members",
-                lang === "zh" ? "成员与权限" : "Members & permissions",
+                uiText("interface:membersPermissions"),
                 Users,
               ],
               [
                 "settings?section=quota",
-                lang === "zh" ? "更多项目设置" : "More project settings",
+                uiText("interface:moreProjectSettings"),
                 Settings2,
               ],
             ].map(([to, label, Icon]) => {
@@ -440,7 +431,7 @@ export default function AppShell() {
               <HeaderMenuItem>
                 <NavLink to="/projects">
                   <Folder size={16} />
-                  {lang === "zh" ? "切换项目" : "Switch project"}
+                  {uiText("interface:switchProject")}
                 </NavLink>
               </HeaderMenuItem>
             </div>
@@ -453,7 +444,7 @@ export default function AppShell() {
           )}
           {compact && activeStage && activeStage.items.length > 1 && (
             <StudioSelect
-              aria-label={lang === "zh" ? "切换相关工具" : "Related tools"}
+              aria-label={uiText("interface:relatedTools")}
               className="workspace-tool-select rounded-lg border bg-card px-2.5 py-1 text-xs"
               value={destination?.to}
               onValueChange={(selectedValue) =>
@@ -470,14 +461,14 @@ export default function AppShell() {
           <button
             className={cn(iconBtn, "ml-auto")}
             onClick={() => setNavigatorOpen(true)}
-            aria-label={lang === "zh" ? "查找功能" : "Find a tool"}
+            aria-label={uiText("interface:findATool")}
           >
             <Search className="h-4 w-4" />
           </button>
           <NavLink
             to={`/projects/${projectId}/tasks${location.pathname.endsWith("/workbench") ? `?return=${encodeURIComponent(taskReturnPath)}` : ""}`}
-            title={lang === "zh" ? "任务中心" : "Task center"}
-            aria-label={lang === "zh" ? "任务中心" : "Task center"}
+            title={uiText("nav.tasks")}
+            aria-label={uiText("nav.tasks")}
             className={cn(
               iconBtn,
               destination?.to === "tasks" && "bg-primary/10 text-primary",

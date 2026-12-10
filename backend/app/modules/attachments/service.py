@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import or_, select
 
 from app.core.config import settings
+from app.core.localization import msg
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.models.attachment import Attachment
@@ -39,7 +40,7 @@ def get(db, ctx, attachment_id, *, lock=False):
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     item = db.scalar(stmt)
     if item is None:
-        raise NotFound("附件不存在或无权访问")
+        raise NotFound(msg('attachments.theAttachmentDoesNotExistOrIsNotAccessible'))
     return item
 
 
@@ -94,7 +95,7 @@ def begin(db, ctx, data):
             data.size_bytes,
             data.fingerprint,
         ):
-            raise Conflict("此上传记录属于另一个文件，请重新添加附件")
+            raise Conflict(msg('attachments.thisUploadRecordBelongsToAnotherFilePleaseAddThe'))
         return describe(existing)
     kind = for_filename(data.filename)
     limit = (
@@ -103,7 +104,7 @@ def begin(db, ctx, data):
         else settings.library_max_upload_bytes
     )
     if data.size_bytes > limit:
-        raise CapabilityUnsupported("附件大小超过限制", {"max_bytes": limit})
+        raise CapabilityUnsupported(msg('attachments.theAttachmentSizeExceedsTheLimit'), {"max_bytes": limit})
     upload_budget.reserve(db, data.size_bytes)
     item = Attachment(
         project_id=ctx.project.id,
@@ -123,16 +124,16 @@ def begin(db, ctx, data):
 def append(db, ctx, attachment_id, offset, upload):
     item = get(db, ctx, attachment_id, lock=True)
     if item.status != "uploading":
-        raise Conflict("附件当前不能继续上传，请查看上传状态")
+        raise Conflict(msg('attachments.theAttachmentCannotBeUploadedNowPleaseCheckTheUpload'))
     if offset != item.uploaded_bytes:
-        raise Conflict("上传进度已变化，请刷新进度后继续", {"uploaded_bytes": item.uploaded_bytes})
+        raise Conflict(msg('attachments.uploadProgressHasChangedPleaseRefreshTheProgressBefore'), {"uploaded_bytes": item.uploaded_bytes})
     data = upload.file.read(CHUNK_SIZE + 1)
     expected = min(CHUNK_SIZE, item.size_bytes - offset)
     if not data or len(data) != expected:
-        raise CapabilityUnsupported("附件分片大小不正确", {"expected_bytes": expected})
+        raise CapabilityUnsupported(msg('attachments.theFileSizeOfTheAttachmentIsIncorrect'), {"expected_bytes": expected})
     path = staging_path(item.id)
     if offset and (not path.is_file() or path.stat().st_size < offset):
-        raise Conflict("附件暂存文件不完整，请移除后重新添加")
+        raise Conflict(msg('attachments.theAttachmentTemporaryStorageFileIsIncompletePleaseRemove'))
     upload_budget.check_space(len(data))
     with path.open("r+b" if path.exists() else "wb") as target:
         # A request interrupted before its DB commit may have written extra bytes.
@@ -152,9 +153,9 @@ def complete(db, ctx, attachment_id):
     if item.status == "ready":
         return describe(item)
     if item.status not in ("uploading", "failed"):
-        raise Conflict("附件已取消，不能完成上传")
+        raise Conflict(msg('attachments.attachmentHasBeenCanceledUnableToCompleteUpload'))
     if item.uploaded_bytes != item.size_bytes:
-        raise Conflict("附件尚未上传完成", {"uploaded_bytes": item.uploaded_bytes})
+        raise Conflict(msg('attachments.theAttachmentHasNotBeenUploadedYet'), {"uploaded_bytes": item.uploaded_bytes})
     path = staging_path(item.id)
     if not path.is_file() or path.stat().st_size != item.size_bytes:
         item.status, item.error = "failed", "附件暂存文件不完整，请移除后重新添加"
@@ -202,7 +203,7 @@ def cleanup_staging(attachment_id):
 def cancel(db, ctx, attachment_id):
     item = get(db, ctx, attachment_id, lock=True)
     if item.saved_at or item.message_id:
-        raise Conflict("已发送的附件会随对话保存，不能作为草稿删除")
+        raise Conflict(msg('attachments.theSentAttachmentWillBeSavedWithTheConversationAnd'))
     item.status, item.error = "cancelled", None
     # Release this draft's CAS references; shared blobs are never deleted here.
     item.blob_hash = item.thumbnail_hash = None
@@ -214,10 +215,10 @@ def resolve(db, ctx, attachment_id):
     """Return a fixed, authorized reference suitable for conversation/model context."""
     item = get(db, ctx, attachment_id)
     if item.status != "ready" or not item.blob_hash:
-        raise Conflict("请等待附件上传完成后再发送")
+        raise Conflict(msg('attachments.waitForTheAttachmentToFinishUploadingBeforeSending'))
     blob = db.get(Blob, item.blob_hash)
     if blob is None or not blob.mime.startswith(f"{item.kind}/"):
-        raise Conflict("附件原文件不可用，请重新上传")
+        raise Conflict(msg('attachments.theAttachmentOriginalFileIsUnavailablePleaseUploadIt'))
     return describe(item)
 
 
@@ -237,9 +238,9 @@ def bind(db, ctx, ids, conversation_id, message_id, *, limit=CHAT_ATTACHMENT_LIM
         or message.conversation_id != conversation.id
         or message.role != "user"
     ):
-        raise NotFound("对话消息不存在或无权关联附件")
+        raise NotFound(msg('attachments.theDialogueMessageDoesNotExistOrDoesNot'))
     if len(ids) > limit:
-        raise CapabilityUnsupported(f"本次最多添加 {limit} 个附件")
+        raise CapabilityUnsupported(msg('attachments.youCanAddUpToLimitAttachmentAtA', limit=limit))
     # Fixed ordering avoids deadlocks when concurrent conversations reuse multiple files.
     unique = list(dict.fromkeys(uuid.UUID(str(value)) for value in ids))
     locked = {str(value): get(db, ctx, value, lock=True) for value in sorted(unique, key=str)}
@@ -289,11 +290,11 @@ def listing(db, ctx, *, query="", kind=None, favorite=None, offset=0, limit=24):
 def update(db, ctx, attachment_id, data):
     item = get(db, ctx, attachment_id, lock=True)
     if item.status != "ready":
-        raise Conflict("请等待附件上传完成")
+        raise Conflict(msg('attachments.waitForTheAttachmentToFinishUploading'))
     metadata_changed = any(value is not None for value in (data.title, data.description, data.tags))
     if metadata_changed and item.metadata_revision != data.expected_revision:
         raise Conflict(
-            "附件信息已更新，请刷新后再修改", {"metadata_revision": item.metadata_revision}
+            msg('attachments.theAttachmentInformationHasChangedRefreshBeforeEditingIt'), {"metadata_revision": item.metadata_revision}
         )
     for key in ("title", "description", "tags"):
         value = getattr(data, key)
@@ -310,7 +311,7 @@ def update(db, ctx, attachment_id, data):
 def set_hidden(db, ctx, attachment_id, hidden: bool):
     item = get(db, ctx, attachment_id, lock=True)
     if item.saved_at is None:
-        raise Conflict("尚未发送的附件请从草稿中移除")
+        raise Conflict(msg('attachments.pleaseRemoveTheAttachmentsThatHaveNotBeenSent'))
     item.hidden_at = (item.hidden_at or datetime.now(UTC)) if hidden else None
     db.flush()
     # Existing messages and fixed references retain access; this is catalog organization.

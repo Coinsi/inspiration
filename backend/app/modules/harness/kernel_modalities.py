@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import display, msg
 
 
 class InputCapabilities(BaseModel):
@@ -29,15 +30,15 @@ class InputCapabilities(BaseModel):
     @model_validator(mode="after")
     def matching_limits(self):
         if "text" not in self.modalities or len(set(self.modalities)) != len(self.modalities):
-            raise ValueError("输入能力必须包含文字，且不能重复")
+            raise ValueError(display('harness.theInputMustContainTextAndCannotBeRepeated'))
         if ("image" in self.modalities) != (self.max_images > 0):
-            raise ValueError("图片理解能力与最多图片数必须一致")
+            raise ValueError(display('harness.theImageUnderstandingAbilityMustBeConsistentWithThe'))
         if ("audio" in self.modalities) != (
             self.max_audio_clips > 0 and self.max_audio_seconds > 0
         ):
-            raise ValueError("音频理解能力必须同时声明片段数与时长")
+            raise ValueError(display('harness.theAudioComprehensionAbilityMustAlsoIndicateTheNumber'))
         if "audio" not in self.modalities and (self.max_audio_clips or self.max_audio_seconds):
-            raise ValueError("未启用音频理解时不能配置音频上限")
+            raise ValueError(display('harness.whenAudioUnderstandingIsNotEnabledTheAudioLimit'))
         return self
 
 
@@ -54,7 +55,7 @@ def input_contract(engine: str, model_config: dict | None = None) -> dict:
     try:
         return InputCapabilities.model_validate(declaration or {}).model_dump(mode="json")
     except ValidationError:
-        raise CapabilityUnsupported("模型输入能力声明无效，请在模型服务中重新配置") from None
+        raise CapabilityUnsupported(msg('harness.theModelSInputCapabilityDeclarationIsInvalidPleaseReconfigure')) from None
 
 
 def resolve_cloud_input(
@@ -72,15 +73,15 @@ def resolve_cloud_input(
 
     live = revalidate_context(db, ctx)
     if preferred_profile and preferred_profile.get("selector") != provider:
-        raise Conflict("文字模型选择已变化，请暂停后确认切换")
+        raise Conflict(msg('harness.theTextModelHasBeenChangedPleasePauseThe'))
     pc = None
     if preferred_profile and preferred_profile.get("kind") == "environment":
         if provider is not None:
-            raise Conflict("固定文字模型配置不匹配")
+            raise Conflict(msg('harness.theFixedTextModelConfigurationDoesNotMatch'))
     else:
         name = preferred_profile.get("provider_name") if preferred_profile else provider
         if preferred_profile and not name:
-            raise Conflict("固定文字模型配置已失效，请重新确认模型")
+            raise Conflict(msg('harness.theFixedTextModelConfigurationIsNoLongerValid'))
         if preferred_profile and (provider or "").startswith(model_catalog.PREFIX):
             logical = model_catalog.get_model(db, live.project.id, provider, allow_global=True)
             candidates, _ = model_catalog.all_candidates(db, logical)
@@ -91,7 +92,7 @@ def resolve_cloud_input(
                     item["profile_id"] == preferred_profile.get("profile_id") for item in candidates
                 )
             ):
-                raise Conflict("原文字模型线路已停用或移除，请暂停后确认切换")
+                raise Conflict(msg('harness.theOriginalTextModelRouteHasBeenDisabledOrRemoved'))
         try:
             pc = (
                 channels.selected_llm(
@@ -104,7 +105,7 @@ def resolve_cloud_input(
             from app.core.errors import AppError
 
             if preferred_profile and isinstance(exc, AppError):
-                raise Conflict("固定文字模型已不可用，请暂停后确认切换") from None
+                raise Conflict(msg('harness.theFixedTextModelIsNoLongerAvailablePleasePause')) from None
             raise
         if (
             preferred_profile
@@ -112,7 +113,7 @@ def resolve_cloud_input(
             and preferred_profile.get("profile_id")
             and str(getattr(pc, "id", "")) != preferred_profile["profile_id"]
         ):
-            raise Conflict("固定文字模型身份已变化，请暂停后确认切换")
+            raise Conflict(msg('harness.theFixedTextModelIdentityHasChangedPleasePause'))
     if pc is None:
         profile = {"kind": "environment", "selector": provider}
         config = {
@@ -140,7 +141,7 @@ def resolve_cloud_input(
         }
         declaration = pc.config or {}
     if not all(isinstance(v, str) and v.strip() for v in config.values()):
-        raise CapabilityUnsupported("文字模型尚未完整配置，请检查模型服务")
+        raise CapabilityUnsupported(msg('harness.theTextModelHasNotBeenFullyConfiguredPleaseCheckKernelmodalities'))
     return {
         "config": config,
         "input_contract": input_contract("cloud_llm", declaration),
@@ -152,7 +153,7 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
     """Validate ephemeral local parts before any provider request; never omit silently."""
     limits = InputCapabilities.model_validate(contract)
     if not isinstance(parts, list) or len(parts) > 64:
-        raise CapabilityUnsupported("媒体上下文数量超出上限")
+        raise CapabilityUnsupported(msg('harness.numberOfMediaContextsExceededTheLimit'))
     images = audio = size = 0
     for part in parts:
         kind = part.get("type") if isinstance(part, dict) else None
@@ -162,56 +163,56 @@ def validate_media_parts(contract: InputCapabilities | dict, parts: list[dict]) 
                 or not isinstance(part["text"], str)
                 or len(part["text"]) > 32000
             ):
-                raise CapabilityUnsupported("媒体说明格式无效或过长")
+                raise CapabilityUnsupported(msg('harness.theMediaDescriptionFormatIsInvalidOrTooLong'))
             continue
         if kind == "image_url":
             if "image" not in limits.modalities:
                 raise CapabilityUnsupported(
-                    "当前文字模型未声明图片理解能力，请在模型服务中启用或切换支持的模型"
+                    msg('harness.theCurrentTextModelDoesNotDeclareImageUnderstandingCapabilities')
                 )
             value = part.get("image_url", {})
             url = value.get("url") if isinstance(value, dict) else None
             if not isinstance(url, str) or not any(
                 url.startswith(f"data:image/{mime};base64,") for mime in ("jpeg", "png", "webp")
             ):
-                raise CapabilityUnsupported("图片上下文必须来自已读取的本地素材，不能使用任意网址")
+                raise CapabilityUnsupported(msg('harness.theImageContextMustComeFromAlreadyReadLocal'))
             data = url.split(",", 1)[1]
             images += 1
         elif kind == "input_audio":
             if "audio" not in limits.modalities:
                 raise CapabilityUnsupported(
-                    "当前文字模型未声明音频理解能力；已有转写只能作为文字证据"
+                    msg('harness.theCurrentTextModelDoesNotDeclareAudioComprehension')
                 )
             value = part.get("input_audio", {})
             if not isinstance(value, dict) or value.get("format") != "wav":
-                raise CapabilityUnsupported("当前媒体上下文只支持已解码的 WAV 音频")
+                raise CapabilityUnsupported(msg('harness.theCurrentMediaContextOnlySupportsDecodedWavAudio'))
             data = value.get("data")
             audio += 1
         else:
             raise CapabilityUnsupported(
-                "此媒体输入格式尚不支持；视频须先读取选定范围的关键帧或音轨"
+                msg('harness.thisMediaInputFormatIsNotSupportedTheVideo')
             )
         if not isinstance(data, str) or len(data) > limits.max_media_bytes * 4 / 3 + 4:
-            raise CapabilityUnsupported("媒体上下文过大，请缩小选区或读取范围")
+            raise CapabilityUnsupported(msg('harness.theMediaContextIsTooLargePleaseReduceTheSelection'))
         try:
             raw = base64.b64decode(data, validate=True)
         except (ValueError, binascii.Error):
-            raise CapabilityUnsupported("媒体上下文编码无效") from None
+            raise CapabilityUnsupported(msg('harness.mediaContextEncodingIsInvalid')) from None
         if not raw:
-            raise CapabilityUnsupported("媒体上下文为空")
+            raise CapabilityUnsupported(msg('harness.theMediaContextIsEmpty'))
         size += len(raw)
         if kind == "input_audio":
             try:
                 with wave.open(io.BytesIO(raw), "rb") as source:
                     seconds = source.getnframes() / source.getframerate()
             except (wave.Error, EOFError, ZeroDivisionError):
-                raise CapabilityUnsupported("音频上下文不是有效的 WAV 文件") from None
+                raise CapabilityUnsupported(msg('harness.theAudioContextIsNotAValidWavFile')) from None
             if seconds > limits.max_audio_seconds:
-                raise CapabilityUnsupported("音频片段超过当前模型声明的时长上限")
+                raise CapabilityUnsupported(msg('harness.theAudioClipExceedsTheDurationLimitDeclaredByThe'))
     if (
         images > limits.max_images
         or audio > limits.max_audio_clips
         or size > limits.max_media_bytes
     ):
-        raise CapabilityUnsupported("媒体上下文超过当前模型声明的数量或大小上限")
+        raise CapabilityUnsupported(msg('harness.theMediaContextExceedsTheNumberOrSizeLimit'))
     return {"images": images, "audio_clips": audio, "media_bytes": size}

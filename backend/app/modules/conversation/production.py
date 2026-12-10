@@ -12,9 +12,11 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import AppError, Conflict, NotFound
+from app.core.localization import label_ref, msg
 from app.models.conversation import ConversationMessage
 from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
+from app.modules.conversation.reply_copy import assemble, media_reply
 from app.modules.harness import schemas, service
 from app.modules.tools.contracts import ToolContext
 
@@ -34,7 +36,7 @@ STATES = {
 def _owned_run(db, ctx, conversation_id, run_id, *, lock=False):
     run = service.get_run(db, ctx, run_id, lock)
     if run.conversation_id != conversation_id or run.created_by != ctx.user.id:
-        raise NotFound("制作任务不属于这段对话")
+        raise NotFound(msg('conversation.theProductionTaskIsNotPartOfThisConversation'))
     return run
 
 
@@ -96,7 +98,7 @@ def _direct_plan(db, ctx, conversation, data):
     )
     budget = max(1, math.ceil(quote["estimated_points"]))
     if budget > 1000000:
-        raise Conflict("本次生成估价超出单次制作预算上限，请调整生成参数")
+        raise Conflict(msg('conversation.thisGenerationExceedsTheSingleProductionBudgetLimitPlease'))
     label = "图片" if data.media.request_type == "image" else "视频"
     plan = schemas.Plan(
         summary=f"按本次要求生成{label}候选，保存后在对话中预览。",
@@ -147,7 +149,7 @@ def start(db, ctx, conversation, message, data, history):
         or conversation.created_by != ctx.user.id
         or conversation.archived_at
     ):
-        raise NotFound("对话不存在或已归档")
+        raise NotFound(msg('conversation.theDialogueDoesNotExistOrHasBeenArchived'))
     db.flush()
     key = uuid.uuid5(conversation.id, str(data.request_key))
     request = data.model_dump(mode="json")
@@ -190,7 +192,7 @@ def start(db, ctx, conversation, message, data, history):
             )
             if len(active) > 1:
                 raise Conflict(
-                    "这段对话有多个进行中的制作，请先选择要指导的任务",
+                    msg('conversation.thisDialogueInvolvesMultipleOngoingProductionsPleaseChooseThe'),
                     {
                         "run_ids": [str(run.id) for run in active],
                     },
@@ -228,7 +230,7 @@ def start(db, ctx, conversation, message, data, history):
 
             if guidance.action == "guidance":
                 if run.revision != guidance.expected_revision:
-                    raise Conflict("制作状态已变化，请刷新后继续指导")
+                    raise Conflict(msg('conversation.productionStatusHasChangedPleaseRefreshThePageAnd'))
                 received_guidance = inbox.receive(
                     db,
                     ctx,
@@ -239,7 +241,7 @@ def start(db, ctx, conversation, message, data, history):
                 )["guidance_id"]
             else:
                 if not guidance.guidance_id:
-                    raise Conflict("请选择需要确认的指导意见")
+                    raise Conflict(msg('conversation.selectTheGuidanceNeedsToBeConfirmed'))
                 inbox.confirm(
                     db, ctx, run.id, guidance.guidance_id, key, guidance.expected_revision
                 )
@@ -278,7 +280,7 @@ def start(db, ctx, conversation, message, data, history):
                 prior.conversation_id != conversation.id
                 or prior.context.get("conversation_request") != request
             ):
-                raise Conflict("同一消息标识不能用于不同创作要求")
+                raise Conflict(msg('conversation.theSameMessageIdentifierCannotBeUsedForDifferentCreative'))
             run = prior
         else:
             references, omitted = _history_references(db, ctx, history)
@@ -563,11 +565,14 @@ def _project(db, message, run):
         None,
     )
     outputs = _outputs(db, run, rows)
+    request_media = ((run.context or {}).get("conversation_request") or {}).get("media") or {}
+    system_media_reply = False
+    parts = []
     media_progress = _media_progress(db, run, rows, outputs)
     questions = [
         {
             "task_id": str(t.id),
-            "message": t.state.get("question", "需要补充信息"),
+            "message": t.state.get("question") or label_ref("conversation.moreInformation"),
             "guidance_id": t.state.get("guidance_id"),
             "requires_confirmation": bool(t.state.get("guidance_confirmation")),
         }
@@ -585,46 +590,40 @@ def _project(db, message, run):
             if t.status == "running" and not t.parent_id
         )
     if run.status == "needs_plan_approval":
-        content = run.plan.get("summary", "制作方案已准备好，请确认后继续。")
+        parts.append(run.plan.get("summary") or label_ref("conversation.planReady"))
         steps = [t["goal"] for t in run.plan.get("tasks", []) if t.get("role") != "impact"]
         if steps:
-            content += "\n\n" + "\n".join(f"{i + 1}. {goal}" for i, goal in enumerate(steps))
+            parts.append("\n\n" + "\n".join(f"{i + 1}. {goal}" for i, goal in enumerate(steps)))
         budget = run.policy.get("budget_points", 0)
-        content += (
-            f"\n\n本次生成预算上限为 {budget} 点。"
-            if budget
-            else "\n\n当前预算为 0，不会调用付费生成。"
-        )
-        content += "你可以直接回复确认，或告诉我想调整的地方。"
+        parts.extend(("\n\n", label_ref("conversation.budget", budget=budget) if budget else label_ref("conversation.noBudget"),
+                      label_ref("conversation.confirmPlan")))
     elif questions:
-        content = "\n\n".join(q["message"] for q in questions)
+        for question in questions:
+            if parts:
+                parts.append("\n\n")
+            parts.append(question["message"])
     elif any(t.status == "waiting_review" for t in rows):
         reviews = [t for t in rows if t.status == "waiting_review"]
-        content = "\n\n".join(
-            t.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
-            or "已准备好一份修改稿，请在执行详情中查看修改对比。"
-            for t in reviews
-        )
+        for task in reviews:
+            if parts:
+                parts.append("\n\n")
+            parts.append(task.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
+                         or label_ref("conversation.reviewReady"))
         simple_review = (
             len(reviews) == 1
             and reviews[0].state.get("review", {}).get("review", {}).get("tool")
             == "object.propose_edit"
         )
-        content += "\n\n" + (
-            "你可以回复采用、不采用，或继续提出修改意见。"
-            if simple_review
-            else "请在执行详情中预览并选择要采用的候选，也可以直接告诉我修改意见。"
-        )
+        parts.extend(("\n\n", label_ref("conversation.reviewDecision") if simple_review else label_ref("conversation.previewCandidates")))
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
-        label = "图片" if outputs[0]["type"] == "image" else "视频"
-        mock = (
-            run.context.get("conversation_request", {}).get("media", {}).get("provider") == "mock"
-        )
-        content = ("模拟测试：" if mock else "") + f"已生成{label}候选，可以预览或继续修改。"
+        system_media_reply = True
+        kind = "image" if outputs[0]["type"] == "image" else "video"
+        parts = media_reply(kind, "candidate", request_media.get("provider") == "mock")
     elif message.context.get("media") and run.status in {"queued", "running"} and not content:
-        kind = run.context.get("conversation_request", {}).get("media", {}).get("request_type")
-        label = "视频" if kind == "video" else "图片"
-        content = f"收到，我来按这些要求生成{label}。"
+        system_media_reply = True
+        kind = "video" if request_media.get("request_type") == "video" else "image"
+        parts = media_reply(kind, "queued")
+    content, system_spans = assemble(parts or [content])
     message.status = STATES.get(run.status, "failed")
     message.content = content
     message.error = error[:1000] if error else None
@@ -642,6 +641,9 @@ def _project(db, message, run):
         **(message.context or {}),
         "outputs": outputs,
         "media_progress": media_progress,
+        "simulated": request_media.get("provider") == "mock",
+        "system_media_reply": system_media_reply,
+        "system_copy": system_spans,
         "generation_brief": next(
             (
                 {k: v for k, v in t.state["generation_brief"].items() if k != "arguments"}
@@ -723,9 +725,9 @@ def read(db, ctx, message):
 def control(db, ctx, message, data):
     run = _owned_run(db, ctx, message.conversation_id, message.execution_id, lock=True)
     if message.context.get("production", {}).get("is_current") is False:
-        raise Conflict("这条消息后已有新的指导，请在最新制作进度中操作")
+        raise Conflict(msg('conversation.thisMessageHasBeenReplacedWithTheLatestGuidance'))
     if getattr(data, "additional_turns", 0):
-        raise Conflict("请直接发送新的指导来继续制作")
+        raise Conflict(msg('conversation.pleaseSendNewInstructionsToContinueTheProduction'))
     service.control(
         db,
         ctx,
@@ -743,7 +745,7 @@ def retry(db, ctx, message, data):
     """Retry only explicitly recoverable steps of the saved run, never resubmit media."""
     run = _owned_run(db, ctx, message.conversation_id, message.execution_id, lock=True)
     if message.context.get("production", {}).get("is_current") is False:
-        raise Conflict("请在最新制作进度中重试")
+        raise Conflict(msg('conversation.pleaseTryAgainDuringTheLatestProductionProgress'))
     service.control(
         db,
         ctx,

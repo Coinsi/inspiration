@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
@@ -5,11 +7,11 @@ import { ChevronDown, Clock3, SlidersHorizontal } from "lucide-react";
 import { parameterValueLabel } from "./mediaParameters";
 
 const labels: Record<string, string> = {
-  size: "画面尺寸",
-  aspect_ratio: "画面比例",
-  resolution: "清晰度",
-  duration: "时长",
-  quality: "质量",
+  get size() { return uiText("workbench:screenSize"); },
+  get aspect_ratio() { return uiText("wb.info.ratio"); },
+  get resolution() { return uiText("workbench:clarity"); },
+  get duration() { return uiText("sb.duration"); },
+  get quality() { return uiText("workbench:quality"); },
 };
 export function ComposerParameters({
   controls,
@@ -24,6 +26,7 @@ export function ComposerParameters({
   disabled: boolean;
   onChange: (key: string, value: string | number) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState<"picture" | "duration" | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -63,7 +66,7 @@ export function ComposerParameters({
   }, [open]);
   const picture = Object.keys(controls).filter((key) => key !== "duration");
   const pictureLabels = picture.map((key) => parameterValueLabel(key, controls[key]));
-  if (ratioFromImage) pictureLabels.push("沿用图片比例");
+  if (ratioFromImage) pictureLabels.push(uiText("workbench:adoptTheImageAspectRatio"));
   const selected = open === "duration" ? ["duration"] : picture;
   return (
     <div
@@ -85,7 +88,7 @@ export function ComposerParameters({
           type="button"
           data-parameter="picture"
           className="composer-control"
-          aria-label={`画面参数 · ${pictureLabels.join(" · ")}`}
+          aria-label={uiText("workbench:visualSettingsValue", { value: pictureLabels.join(" · ") })}
           aria-haspopup="dialog"
           aria-controls={open === "picture" ? id : undefined}
           aria-expanded={open === "picture"}
@@ -102,7 +105,7 @@ export function ComposerParameters({
           type="button"
           data-parameter="duration"
           className="composer-control"
-          aria-label={`视频时长 · ${controls.duration} 秒`}
+          aria-label={uiText("workbench:videoDurationDurationSeconds", { duration: controls.duration })}
           aria-haspopup="dialog"
           aria-controls={open === "duration" ? id : undefined}
           aria-expanded={open === "duration"}
@@ -110,7 +113,7 @@ export function ComposerParameters({
           onClick={() => setOpen(open === "duration" ? null : "duration")}
         >
           <Clock3 size={16} />
-          <span>{controls.duration} 秒</span>
+          <span>{uiText("workbench:durationSeconds", { duration: controls.duration })}</span>
           <ChevronDown size={13} />
         </button>
       )}
@@ -122,7 +125,7 @@ export function ComposerParameters({
           ref={menu}
           tabIndex={-1}
           role="dialog"
-          aria-label={open === "picture" ? "画面参数" : "视频时长"}
+          aria-label={open === "picture" ? uiText("workbench:imageParameters") : uiText("workbench:videoDuration")}
           onKeyDown={event => {
             if (event.key !== "Tab") return;
             const buttons = Array.from(event.currentTarget.querySelectorAll("button:not(:disabled)"));
@@ -134,7 +137,7 @@ export function ComposerParameters({
           }}
         >
           {open === "picture" && ratioFromImage && (
-            <small>画面比例沿用参考图</small>
+            <small>{uiText("workbench:aspectRatioFollowsTheImage")}</small>
           )}
           {selected
             .filter((key) => schema[key]?.enum?.length)
@@ -151,7 +154,7 @@ export function ComposerParameters({
                       onClick={() => onChange(key, value)}
                     >
                       {parameterValueLabel(key, value)}
-                      {key === "duration" ? " 秒" : ""}
+                      {key === "duration" ? uiText("workbench:s") : ""}
                     </button>
                   ))}
                 </div>

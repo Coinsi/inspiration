@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { Expand, FlaskConical, Sparkles } from "lucide-react";
 import { Modal } from "./ui/modal";
 import { ProviderReferenceField } from "./ProviderReferenceField";
@@ -40,6 +42,7 @@ export function ProviderMediaTest({
   purpose,
   disabled,
 }: Props) {
+  const { t: uiText } = useI18n();
   const [chosenProject, setChosenProject] = useState("");
   const [chosenModel, setChosenModel] = useState("");
   const { me } = useAuth();
@@ -65,17 +68,13 @@ export function ProviderMediaTest({
   return (
     <section className="provider-models provider-lab">
       <h3 className="provider-panel-title">
-        <FlaskConical size={17} />
-        测试{purpose === "image" ? "图片" : "视频"}生成
-      </h3>
+        <FlaskConical size={17} />{uiText("library:test")}{purpose === "image" ? uiText("common:image") : uiText("gen.video")}{uiText("gen.gen")}</h3>
       {pickProject && model && (
-        <label>
-          测试项目
-          <SelectField
-            label="测试项目"
+        <label>{uiText("library:testItem")}<SelectField
+            label={uiText("library:testItem")}
             value={chosenProject}
             options={[
-              { value: "", label: "选择项目" },
+              { value: "", label: uiText("shell.selectProject") },
               ...availableProjects.map((p) => ({
                 value: p.id,
                 label: p.name,
@@ -89,16 +88,14 @@ export function ProviderMediaTest({
         model &&
         projects.isSuccess &&
         !availableProjects.length && (
-          <small>需要一个有生成权限的项目来保存测试结果。</small>
+          <small>{uiText("library:aProjectWithGenerationPermissionsIsNeededToSaveTest")}</small>
         )}
       {projects.error && pickProject && (
         <small role="alert">{projects.error.message}</small>
       )}
       {models.length > 1 && (
-        <label>
-          测试模型
-          <SelectField
-            label="测试模型"
+        <label>{uiText("library:testingTheModel")}<SelectField
+            label={uiText("library:testingTheModel")}
             value={model.id}
             options={models.map((m) => ({
               value: m.id,
@@ -123,11 +120,11 @@ export function ProviderMediaTest({
 }
 
 const parameterLabels: Record<string, string> = {
-  duration: "时长（秒）",
-  size: "画面尺寸",
-  resolution: "清晰度",
-  aspect_ratio: "画面比例",
-  quality: "质量",
+  get duration() { return uiText("library:durationSeconds"); },
+  get size() { return uiText("library:screenSize"); },
+  get resolution() { return uiText("library:clarity"); },
+  get aspect_ratio() { return uiText("wb.info.ratio"); },
+  get quality() { return uiText("library:quality"); },
 };
 
 function TestForm({
@@ -145,6 +142,7 @@ function TestForm({
   purpose: string;
   disabled: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const { me } = useAuth();
   const qc = useQueryClient();
   const base = `/projects/${projectId}`;
@@ -208,8 +206,8 @@ function TestForm({
   const submit = useMutation({
     mutationFn: async () => {
       if (!model || !projectId || disabled)
-        throw new Error("请先完成模型配置。");
-      if (incompatible) throw new Error("已选素材超出此参考方式的范围。");
+        throw new Error(uiText("library:finishConfiguringTheModelFirst"));
+      if (incompatible) throw new Error(uiText("library:theSelectedMaterialsExceedTheScopeOfThisReferenceMethod"));
       const payload = {
         provider: model.provider_name,
         request_type: model.modality,
@@ -243,24 +241,22 @@ function TestForm({
     files.error;
   return (
     <>
-      <label>
-        描述想生成的内容
-        <textarea
+      <label>{uiText("library:describedContentToBeGenerated")}<textarea
           disabled={!model || !projectId || busy}
           value={prompt}
           rows={3}
           maxLength={6000}
           placeholder={
             purpose === "video"
-              ? "例如，镜头缓缓推近窗边的一盆绿植"
-              : "例如，一盆窗边的绿植，柔和的晨光"
+              ? uiText("library:theCameraApproachesAPotOfGreenPlantsBy")
+              : uiText("library:aPotOfGreenPlantsByTheWindowWith")
           }
           onChange={(e) => setPrompt(e.target.value)}
         />
       </label>
       <div className="provider-test-params">
         {!model &&
-          (purpose === "video" ? ["画面比例", "时长（秒）"] : ["画面比例"]).map(
+          (purpose === "video" ? [uiText("wb.info.ratio"), uiText("library:durationSeconds")] : [uiText("wb.info.ratio")]).map(
             (name) => (
               <label key={name}>
                 {name}
@@ -268,7 +264,7 @@ function TestForm({
                   label={name}
                   value=""
                   disabled
-                  options={[{ value: "", label: "模型默认" }]}
+                  options={[{ value: "", label: uiText("library:modelByDefault") }]}
                   onChange={() => {}}
                 />
               </label>
@@ -283,7 +279,7 @@ function TestForm({
                 label={parameterLabels[key] ?? key}
                 value={String(params[key] ?? "")}
                 options={[
-                  { value: "", label: "模型默认" },
+                  { value: "", label: uiText("library:modelByDefault") },
                   ...values.map((v) => ({
                     value: String(v),
                     label: parameterValueLabel(key, v),
@@ -302,10 +298,9 @@ function TestForm({
             </label>
           ))}
       </div>
-      {ratioFromFrame && <small>视频比例沿用参考图。</small>}
-      {multimodal && !!model?.max_reference_images && <label>参考方式
-        <SelectField label="参考方式" disabled={busy} value={referenceMode} onChange={setReferenceMode}
-          options={[{ value: "reference", label: "普通素材参考" }, { value: "frames", label: "首尾帧" }]} />
+      {ratioFromFrame && <small>{uiText("library:theVideoAspectRatioFollowsTheReferenceImage")}</small>}
+      {multimodal && !!model?.max_reference_images && <label>{uiText("library:referenceMethod")}<SelectField label={uiText("library:referenceMethod")} disabled={busy} value={referenceMode} onChange={setReferenceMode}
+          options={[{ value: "reference", label: uiText("library:normalMaterialReference") }, { value: "frames", label: uiText("library:startAndEndFrames") }]} />
       </label>}
       {(!model ||
         model.max_reference_images > 0 ||
@@ -322,28 +317,27 @@ function TestForm({
       {videoDeliveryIssue && !!model?.max_reference_videos && <small>{videoDeliveryIssue}</small>}
       <div className="provider-test-footer">
         {model && (
-          <div className="provider-run-model">
-            本次模型 <strong>{model.name}</strong>
+          <div className="provider-run-model">{uiText("library:thisModel")}<strong>{model.name}</strong>
             {model.model !== model.name && <code>{model.model}</code>}
           </div>
         )}
         <small>
           {!model
-            ? "保存连接并添加模型后即可试生成。"
+            ? uiText("library:saveTheConnectionAndAddTheModelThenTry")
             : !projectId
-              ? "选择保存测试结果的项目。"
+              ? uiText("library:selectTheItemToSaveTheTestResults")
               : personal
-                ? "本次生成使用你的个人密钥和供应商额度。"
-                : "本次生成将使用供应商额度。"}
+                ? uiText("library:thisGenerationUsesYourPersonalKeyAndTheSupplier")
+                : uiText("library:thisGenerationWillUseTheSupplierQuota")}
         </small>
         <Button
           disabled={disabled || busy || !prompt.trim() || !files.ready || incompatible}
           onClick={() => submit.mutate()}
         >
           <Sparkles size={15} />
-          {busy ? "生成中…" : "测试生成"}
+          {busy ? uiText("library:generating") : uiText("library:testGeneration")}
         </Button>
-        {incompatible && <small role="alert">请移除超出当前参考方式的素材，再开始测试。</small>}
+        {incompatible && <small role="alert">{uiText("library:removeAnyMaterialsThatExceedTheCurrentReferenceMethod")}</small>}
       </div>
       {job.data && (
         <small role="status">
@@ -359,32 +353,32 @@ function TestForm({
             <figure className="provider-result" key={g.id}>
               {g.output_type === "video" ? (
                 <MediaVideo src={blobUrl(projectId, g.output_blob_hash!, "playback")}
-                  label="测试生成的视频" presentation="studio"
+                  label={uiText("library:testingTheGeneratedVideo")} presentation="studio"
                   poster={blobUrl(projectId, g.output_blob_hash!, "thumbnail")} />
               ) : (
                 <button
                   type="button"
-                  aria-label="放大测试图片"
+                  aria-label={uiText("library:zoomInOnTheTestImage")}
                   onClick={() => setExpanded(url)}
                 >
-                  <MediaImage src={blobUrl(projectId, g.output_blob_hash!, "display")} alt="测试生成结果" />
+                  <MediaImage src={blobUrl(projectId, g.output_blob_hash!, "display")} alt={uiText("library:testGeneratedResult")} />
                   <span>
                     <Expand size={16} />
                   </span>
                 </button>
               )}
-              <figcaption>测试结果 · {model?.name}</figcaption>
+              <figcaption>{uiText("library:testResultsName", { name: model?.name })}</figcaption>
             </figure>
           );
         })}
       <Modal
         open={!!expanded}
         onClose={() => setExpanded("")}
-        title="测试生成结果"
+        title={uiText("library:testGeneratedResult")}
         width={960}
         bodyClassName="provider-result-expanded"
       >
-        <img src={expanded || undefined} alt="放大的测试生成结果" />
+        <img src={expanded || undefined} alt={uiText("library:magnifiedTestGenerationResults")} />
       </Modal>
     </>
   );

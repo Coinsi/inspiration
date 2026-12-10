@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { SelectField } from "./ui/select-field";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +28,7 @@ export function WorkPicker({
   disabled?: boolean;
   createOnly?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -60,18 +63,16 @@ export function WorkPicker({
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {!createOnly && (
-        <label className="flex items-center gap-2 text-muted-foreground">
-          作品
-          <SelectField
-            label="所属作品"
+        <label className="flex items-center gap-2 text-muted-foreground">{uiText("nav.works")}<SelectField
+            label={uiText("works:worksOfTheAuthor")}
             className="max-w-64"
             value={value}
             disabled={disabled || works.isPending || works.isError}
             onChange={onChange}
             options={[
-              { value: "", label: "自由探索 · 暂不关联作品" },
+              { value: "", label: uiText("works:freeExplorationNotCurrentlyAssociatedWithWorks") },
               ...(value && !chosen
-                ? [{ value, label: "已关联作品（暂不可用）" }]
+                ? [{ value, label: uiText("works:associatedWorksTemporarilyUnavailable") }]
                 : []),
               ...(works.data || []).map((w) => ({
                 value: w.id,
@@ -87,31 +88,24 @@ export function WorkPicker({
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
-        {createOnly && <Plus size={16} aria-hidden />}
-        新建作品
-      </Button>
+        {createOnly && <Plus size={16} aria-hidden />}{uiText("works:createANewProject")}</Button>
       {chosen && !createOnly && (
-        <Link className="text-primary" to={`${base}/works/${chosen.id}`}>
-          查看作品 ↗
-        </Link>
+        <Link className="text-primary" to={`${base}/works/${chosen.id}`}>{uiText("works:viewWorks")}</Link>
       )}
       {chosen?.script_id && !createOnly && (
         <Link
           className="text-primary"
           to={`${base}/scripts/${chosen.script_id}`}
-        >
-          查看关联剧本 ↗
-        </Link>
+        >{uiText("works:viewAssociatedScripts")}</Link>
       )}
       {works.isError && (
-        <p role="alert">
-          无法读取作品 <button onClick={() => works.refetch()}>重试</button>
+        <p role="alert">{uiText("works:unableToReadTheWork")}<button onClick={() => works.refetch()}>{uiText("common:retry")}</button>
         </p>
       )}
       <Modal
         open={open}
         onClose={() => !create.isPending && setOpen(false)}
-        title="新建作品"
+        title={uiText("works:createANewProject")}
         width={480}
       >
         <form
@@ -121,12 +115,8 @@ export function WorkPicker({
             create.mutate();
           }}
         >
-          <p className="text-sm text-muted-foreground">
-            同一作品可以关联多段对话。讨论和候选素材会保留，采用后才成为作品的画面。
-          </p>
-          <label className="block space-y-2">
-            作品名称
-            <input
+          <p className="text-sm text-muted-foreground">{uiText("works:theSameWorkCanBeAssociatedWithMultipleDialogues")}</p>
+          <label className="block space-y-2">{uiText("works:titleOfTheWork")}<input
               autoFocus
               required
               maxLength={120}
@@ -135,36 +125,31 @@ export function WorkPicker({
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
-          <label className="block space-y-2">
-            创作起点
-            <SelectField
-              label="创作起点"
+          <label className="block space-y-2">{uiText("works:creativeStartingPoint")}<SelectField
+              label={uiText("works:creativeStartingPoint")}
               className="w-full"
               value={script}
               onChange={setScript}
               disabled={create.isPending || scripts.isPending}
               options={[
-                { value: "", label: "从空白开始" },
+                { value: "", label: uiText("works:startingFromScratch") },
                 ...(scripts.data || [])
                   .filter((s) => !works.data?.some((w) => w.script_id === s.id))
                   .map((s) => ({
                     value: s.id,
-                    label: `使用已有剧本：${s.title}`,
+                    label: uiText("works:useTheExistingScriptTitle", { title: s.title }),
                   })),
               ]}
             />
           </label>
           {scripts.isError && (
-            <p role="alert">
-              已有剧本读取失败{" "}
-              <button type="button" onClick={() => scripts.refetch()}>
-                重试
-              </button>
+            <p role="alert">{uiText("works:scriptReadingFailed")}{" "}
+              <button type="button" onClick={() => scripts.refetch()}>{uiText("common:retry")}</button>
             </p>
           )}
           {create.error && <p role="alert">{create.error.message}</p>}
           <Button type="submit" disabled={!title.trim() || create.isPending}>
-            {create.isPending ? "创建中…" : "创建作品"}
+            {create.isPending ? uiText("works:creatingWorkpicker") : uiText("works:creatingWorks")}
           </Button>
         </form>
       </Modal>

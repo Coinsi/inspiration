@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale } from "@/lib/localization";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -9,7 +11,12 @@ import { PublicHeader, PublicFooter } from "./PublicNavigation";
 import "./landing.css";
 import "./blog.css";
 
+// Persisted category values are part of the public API and existing article URLs.
 export const categories = ["创作指南", "产品更新", "灵感笔记"] as const;
+export function categoryLabel(value: string) {
+  const keys: Record<string, string> = { "创作指南": "website:creativeGuides", "产品更新": "website:productUpdates", "灵感笔记": "website:studioNotes" };
+  return keys[value] ? uiText(keys[value]) : value;
+}
 export interface ArticleContent {
   title: string;
   excerpt: string;
@@ -17,6 +24,7 @@ export interface ArticleContent {
   category: string;
   author: string;
   cover_media_id: string | null;
+  translations?: Record<string, Pick<ArticleContent, "title" | "excerpt" | "body" | "author">>;
 }
 export interface PublicArticle extends ArticleContent {
   slug: string;
@@ -29,12 +37,12 @@ export interface BlogList {
 }
 export const articleDate = (value?: string | null) =>
   value
-    ? new Date(value).toLocaleDateString("zh-CN", {
+    ? new Date(value).toLocaleDateString(formatLocale(), {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
       })
-    : "草稿";
+    : uiText("website:draft");
 
 export function BlogCover({
   article,
@@ -43,6 +51,7 @@ export function BlogCover({
   article: ArticleContent;
   preview?: boolean;
 }) {
+  useI18n();
   if (article.cover_media_id)
     return (
       <SiteMedia
@@ -61,7 +70,7 @@ export function BlogCover({
         <i />
         <i />
         <i>
-          <small>{article.category}</small>
+          <small>{categoryLabel(article.category)}</small>
           <b>{article.title}</b>
           {article.author && <span>{article.author}</span>}
         </i>
@@ -77,6 +86,7 @@ export function BlogCard({
   article: PublicArticle;
   featured?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <Link
       className={`journal-card ${featured ? "journal-card-featured" : ""}`}
@@ -87,7 +97,7 @@ export function BlogCard({
       </div>
       <div className="journal-card-copy">
         <div className="journal-meta">
-          <span>{article.category}</span>
+          <span>{categoryLabel(article.category)}</span>
           <time dateTime={article.published_at}>
             {articleDate(article.published_at)}
           </time>
@@ -95,11 +105,8 @@ export function BlogCard({
         <h2>{article.title}</h2>
         <p>{article.excerpt}</p>
         <div className="journal-card-bottom">
-          <span>
-            {article.author} · 约 {article.reading_minutes} 分钟
-          </span>
-          <span>
-            阅读全文 <ArrowRight size={14} />
+          <span>{uiText("website:authorAboutReadingMinutesMin", { author: article.author, reading_minutes: article.reading_minutes })}</span>
+          <span>{uiText("website:readTheFullText")}<ArrowRight size={14} />
           </span>
         </div>
       </div>
@@ -108,9 +115,10 @@ export function BlogCard({
 }
 
 export function BlogFrame({ children }: { children: ReactNode }) {
+  const { lang } = useI18n();
   const { me } = useAuth();
   const { data } = useQuery({
-    queryKey: ["public-website"],
+    queryKey: ["public-website", lang],
     queryFn: () =>
       api.get<{ content: { brand: string; footer: string } }>("/website"),
   });
@@ -118,7 +126,7 @@ export function BlogFrame({ children }: { children: ReactNode }) {
   return (
     <div className="site-root journal-root">
       <PublicHeader brand={brand} active="blog" projectUrl={me ? "/projects" : "/login?next=%2Fprojects"}
-        accountUrl={me ? "/projects" : "/register"} accountLabel={me ? "进入工作台" : "开始创作"} mainId="journal-main" />
+        accountUrl={me ? "/projects" : "/register"} accountLabel={me ? uiText("website:enterYourStudio") : uiText("website:startCreating")} mainId="journal-main" />
       {children}
       <PublicFooter brand={brand} footer={data?.content.footer} />
     </div>
@@ -126,8 +134,9 @@ export function BlogFrame({ children }: { children: ReactNode }) {
 }
 
 export function JournalTeaser() {
+  const { lang } = useI18n();
   const query = useQuery({
-    queryKey: ["blog-home"],
+    queryKey: ["blog-home", lang],
     queryFn: () => api.get<BlogList>("/blog?limit=3"),
   });
   return (
@@ -137,15 +146,10 @@ export function JournalTeaser() {
     >
       <div className="site-section-heading">
         <div>
-          <p className="site-eyebrow">JOURNAL / NOTES FROM THE STUDIO</p>
-          <h2>
-            关于创作，
-            <br />
-            还有一些想与你分享。
-          </h2>
+          <p className="site-eyebrow">{uiText("website:journalKicker")}</p>
+          <h2>{uiText("website:regardingCreation")}<br />{uiText("website:thereSMoreIDLikeToShareWith")}</h2>
         </div>
-        <Link className="site-text-link" to="/blog">
-          阅读全部文章 <ArrowRight size={16} />
+        <Link className="site-text-link" to="/blog">{uiText("website:readTheEntireArticle")}<ArrowRight size={16} />
         </Link>
       </div>
       {query.data?.items.length ? (
@@ -159,11 +163,10 @@ export function JournalTeaser() {
           <BookOpen size={26} strokeWidth={1} />
           <p>
             {query.error
-              ? "文章暂时未能加载，可以前往博客重试。"
-              : "创作指南、产品进展与灵感笔记，将在这里陆续分享。"}
+              ? uiText("website:theArticleIsCurrentlyNotLoadedYouCanTry")
+              : uiText("website:creationGuideProductProgressAndInspirationNotesWillBe")}
           </p>
-          <Link to="/blog">
-            进入创作手记 <ArrowRight size={14} />
+          <Link to="/blog">{uiText("website:enteringTheCreativeNotes")}<ArrowRight size={14} />
           </Link>
         </div>
       )}

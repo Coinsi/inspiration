@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
+from app.core.localization import msg
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.generation import Generation
 from app.models.library import LibraryMedia, MediaUsage, MediaVersion
@@ -26,7 +27,7 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
         )
     )
     if not script:
-        raise NotFound("剧本不存在")
+        raise NotFound(msg('shot.theScriptDoesNotExist'))
 
     scenes = {
         row.id: {"id": row.id, "title": row.title, "shots": [], "items": {}}

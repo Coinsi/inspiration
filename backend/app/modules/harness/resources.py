@@ -3,6 +3,7 @@
 from sqlalchemy import func, select, text
 
 from app.core.errors import QuotaExceeded
+from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 
 LIMITS = {
@@ -18,13 +19,13 @@ def reserve_units(run, key, amounts, *, job_id=None):
         unit not in LIMITS or not isinstance(amount, int) or isinstance(amount, bool) or amount < 0
         for unit, amount in amounts.items()
     ):
-        raise QuotaExceeded("资源预留必须使用已知单位和非负整数")
+        raise QuotaExceeded(msg('harness.theResourceReservationMustUseKnownUnitsAndNon'))
     entries = dict(run.context.get("resource_reservations", {}))
     if key in entries:
         if entries[key]["reserved"] != amounts:
-            raise QuotaExceeded("同一资源预留不能用于不同操作")
+            raise QuotaExceeded(msg('harness.theSameResourceReservationCannotBeUsedForDifferentOperations'))
         if job_id and entries[key].get("job_id") not in {None, str(job_id)}:
-            raise QuotaExceeded("同一资源预留不能用于另一个任务")
+            raise QuotaExceeded(msg('harness.theSameResourceCannotBeReservedForAnotherTask'))
         if job_id and not entries[key].get("job_id"):
             entries[key] = {**entries[key], "job_id": str(job_id)}
             run.context = {**run.context, "resource_reservations": entries}
@@ -35,7 +36,7 @@ def reserve_units(run, key, amounts, *, job_id=None):
             e.get("actual", {}).get(unit, e["reserved"].get(unit, 0)) for e in entries.values()
         )
         if amount < 0 or used + amount > run.policy.get(field, default):
-            raise QuotaExceeded(f"本次制作的资源预算不足（{unit}），已有成果已保留")
+            raise QuotaExceeded(msg('harness.theBudgetForThisProductionIsInsufficientUnitThe', unit=unit))
     entries[key] = {
         "reserved": dict(amounts),
         "actual": {},
@@ -48,7 +49,7 @@ def reserve_units(run, key, amounts, *, job_id=None):
 def ensure_limits(run):
     for unit, state in summary(run).items():
         if state["measured"] + state["reserved_or_unknown"] > state["limit"]:
-            raise QuotaExceeded(f"本次制作已超过资源限额（{unit}），请调整限额或停止制作")
+            raise QuotaExceeded(msg('harness.thisProductionHasExceededTheResourceLimitUnitPlease', unit=unit))
 
 
 def settle_units(run, key, actual):
@@ -204,10 +205,10 @@ def reserve_preview(db, run, ticket, arguments):
         "output_id": arguments.get("output_id"),
     }
     if key in reservations and reservations[key] != selected:
-        raise QuotaExceeded("同一预览预留不能用于不同候选或输出")
+        raise QuotaExceeded(msg('harness.theSamePreviewReservationCannotBeUsedForDifferentCandidates'))
     if key not in reservations:
         if len(reservations) >= run.policy.get("max_preview_jobs", 12):
-            raise QuotaExceeded("本次制作的预览次数已达到上限，已有预览和候选仍保留")
+            raise QuotaExceeded(msg('harness.theNumberOfPreviewAttemptsForThisProductionHas'))
         reserve_units(
             run,
             "preview:" + key,

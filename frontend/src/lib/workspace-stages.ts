@@ -1,42 +1,39 @@
+import { message as uiText } from "./localization";
 import { WORKSPACE_DESTINATIONS } from "./workspace-navigation";
 
 // Full route catalog stays available to quick search. Sidebar shows stages and only related tools.
 export const WORKSPACE_STAGES = [
-  { id: "works", zh: "作品", en: "Works", routes: ["works"] },
-  { id: "home", zh: "创作", en: "Home", routes: ["workbench"] },
+  { id: "works", get label() { return uiText("nav.works"); }, routes: ["works"] },
+  { id: "home", get label() { return uiText("interface:home"); }, routes: ["workbench"] },
   {
     id: "story",
-    zh: "故事",
-    en: "Story",
+    get label() { return uiText("nar.title"); },
     routes: ["narrative", "scripts", "bible"],
   },
   {
     id: "media",
-    zh: "素材",
-    en: "Materials",
+    get label() { return uiText("interface:assets"); },
     routes: ["materials"],
   },
   {
     id: "shots",
-    zh: "镜头",
-    en: "Shots",
+    get label() { return uiText("interface:shot"); },
     routes: ["storyboard", "script-overview", "director"],
   },
-  { id: "canvas", zh: "画布", en: "Canvas", routes: ["canvas"] },
+  { id: "canvas", get label() { return uiText("interface:canvas"); }, routes: ["canvas"] },
   {
     id: "editing",
-    zh: "剪辑",
-    en: "Editing",
+    get label() { return uiText("interface:editing"); },
     routes: ["cuts", "transcriptions"],
   },
   {
     id: "tools",
-    zh: "工具",
-    en: "Creative tools",
+    get label() { return uiText("interface:creativeTools"); },
     routes: ["skills", "prompts"],
   },
 ].map((stage) => ({
   ...stage,
+  get label() { return stage.label; },
   items: stage.routes.map((route) =>
     WORKSPACE_DESTINATIONS.find((item) => item.to === route)!,
   ),

@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import display, msg
 from app.core.permissions import require
 from app.modules.engineering import documents, instances, native_v2, schemas, service
 from app.modules.engineering.native import Span, Time
@@ -35,13 +36,13 @@ class FeedbackArgs(schemas.Strict):
     @model_validator(mode="after")
     def coordinates(self):
         if self.time is not None and self.range is not None:
-            raise ValueError("反馈定位应使用时间点或区间其中一种")
+            raise ValueError(display('harness.feedbackShouldBeProvidedUsingEitherTimePointsOr'))
         if self.space == "source" and not self.instance_id:
-            raise ValueError("源时间反查需要明确使用实例")
+            raise ValueError(display('harness.theSourceTimeRecheckRequiresAClearUsageExample'))
         if self.instance_path and (
             self.instance_id or self.space != "document" or self.time is None
         ):
-            raise ValueError("嵌套实例路径只支持文档时间点，不能同时设置直接实例")
+            raise ValueError(display('harness.theNestedInstancePathOnlySupportsTheDocumentTime'))
         return self
 
 
@@ -75,7 +76,7 @@ def _native_usages(doc, revision):
             for layer in revision.payload["layers"]
         ]
     if doc.kind not in native_v2.MODELS or revision.schema_version not in {1, 2}:
-        raise CapabilityUnsupported("此文档格式没有注册精确反馈时间映射")
+        raise CapabilityUnsupported(msg('harness.thisDocumentFormatDoesNotHaveARegisteredPreciseFeedback'))
     payload = revision.payload
     if revision.schema_version == 1:
         _, payload = native_v2.migrate(doc.kind, revision.inputs, payload)
@@ -126,7 +127,7 @@ def _linear(identity, source_start, duration, *, still=False):
 
 def _sequence_usages(doc, revision):
     if revision.schema_version != 1:
-        raise CapabilityUnsupported("此剪辑文档版本没有注册反馈定位")
+        raise CapabilityUnsupported(msg('harness.thisClipDocumentVersionHasNoRegisteredFeedbackLocations'))
     frozen, editor = revision.payload["render_snapshot"], revision.payload["editor"]
     from app.modules.media.timing import duration
 
@@ -175,10 +176,10 @@ def _coordinates(usage, args):
     mapping, placement = usage["mapping"], usage["placement"]
     if mapping is None:
         if args.time is not None or args.range is not None:
-            raise CapabilityUnsupported("静态图片实例没有时间轴，请使用图层实例定位")
+            raise CapabilityUnsupported(msg('harness.staticImageInstancesDoNotHaveATimelinePleaseUse'))
         return [{"space": "static"}]
     if args.time is None and args.range is None:
-        raise CapabilityUnsupported("有时间轴的实例必须指定时间点或区间")
+        raise CapabilityUnsupported(msg('harness.forInstancesWithATimelineItIsNecessaryTo'))
     if args.space == "source":
         matches = (
             inverse(mapping, value(args.time))
@@ -267,7 +268,7 @@ def feedback(db, ctx, context, args):
                 }
             match = located["matches"][0]
             if "source_time" not in match:
-                raise CapabilityUnsupported("此实例路径无法继续映射时间坐标")
+                raise CapabilityUnsupported(msg('harness.thePathOfThisInstanceCannotContinueToMap'))
             steps.append(
                 {"document_id": str(identity), "revision": revision, "instance_id": str(instance)}
             )
@@ -292,7 +293,7 @@ def feedback(db, ctx, context, args):
     if args.instance_id:
         usages = [item for item in usages if item["id"] == str(args.instance_id)]
         if not usages:
-            raise NotFound("固定文档修订中不存在此使用实例")
+            raise NotFound(msg('harness.theFixedDocumentDoesNotHaveThisUsageExample'))
     matches, reads = [], [{"kind": "document", "id": str(doc.id), "revision": rev.revision}]
     for item in usages:
         coordinates = _coordinates(item, args)
@@ -370,7 +371,7 @@ def _references(db, work_id, ref):
     )
     if result is None:
         raise CapabilityUnsupported(
-            "选择性引用采用/撤销仅支持原生图片、音频及合成实例；剪辑参数需单独生成编辑候选"
+            msg('harness.selectiveReferenceSupportsOnlyNativeImagesAudioAndSynthetic')
         )
     return result
 
@@ -387,11 +388,11 @@ def selective_edit(db, ctx, context, args):
     service.work(db, ctx, args.work_id, lock=True)
     original = review.get_change(db, args.work_id, args.change_id)
     if original.fingerprint != args.fingerprint:
-        raise Conflict("待选择的候选内容已变化")
+        raise Conflict(msg('harness.theSelectedCandidateContentHasChanged'))
     if args.mode == "undo" and original.status != "accepted":
-        raise Conflict("只可撤销已经采用的变更")
+        raise Conflict(msg('harness.theChangesThatHaveBeenMadeCannotBeUndone'))
     if args.mode == "select" and original.status not in {"proposed", "accepted"}:
-        raise Conflict("此候选不可用于选择性修改")
+        raise Conflict(msg('harness.thisCandidateCannotBeUsedForSelectiveModification'))
     before = service.snapshot_at(db, args.work_id, original.base_revision)
     after = original.snapshot
     base = service.snapshot_at(db, args.work_id, args.base_revision)
@@ -399,23 +400,23 @@ def selective_edit(db, ctx, context, args):
     for item in args.selections:
         identity, slot = str(item.document_id), (str(item.instance_id), item.slot)
         if (identity, slot) in seen:
-            raise Conflict("同一使用位置只能选择一次")
+            raise Conflict(msg('harness.theSameUsageLocationCanOnlyBeSelectedOnce'))
         seen.add((identity, slot))
         old, new, current = [s.get("native_roots", {}).get(identity) for s in (before, after, base)]
         if not old or not new or not current:
             raise CapabilityUnsupported(
-                "此选择需要变更前后都存在的直接输出实例；新增删除及嵌套派生须另建明确候选"
+                msg('harness.thisSelectionRequiresTheExistenceOfDirectOutputInstances')
             )
         if current["revision"] != item.expected_revision:
-            raise Conflict("所选输出已变化，请读取当前固定修订后再修改")
+            raise Conflict(msg('harness.theSelectedOutputHasChangedPleaseReadTheCurrent'))
         old_ref, new_ref, now_ref = [
             _references(db, args.work_id, r).get(slot) for r in (old, new, current)
         ]
         if not old_ref or not new_ref or old_ref == new_ref:
-            raise CapabilityUnsupported("所选位置不是可独立采用或撤销的引用替换")
+            raise CapabilityUnsupported(msg('harness.theSelectedLocationIsNotAReferenceThatCanBe'))
         expected, target = (new_ref, old_ref) if args.mode == "undo" else (old_ref, new_ref)
         if now_ref != expected:
-            raise Conflict("所选位置已有其他修改，不能覆盖；请重新决定要保留的内容")
+            raise Conflict(msg('harness.theSelectedLocationHasAlreadyBeenModifiedAndCannotBe'))
         by_doc.setdefault(identity, (item.expected_revision, []))[1].append(
             schemas.ReplaceInstanceInput(
                 instance_id=item.instance_id, slot=item.slot, expected=expected, target=target

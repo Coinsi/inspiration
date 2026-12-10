@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload, Loader2, X } from "lucide-react";
@@ -19,6 +21,7 @@ export function CanvasMediaImport({
   onBusy: (busy: boolean) => void;
   onPick: (generation: Generation, label: string) => boolean;
 }) {
+  const { t: uiText } = useI18n();
   const cache = useQueryClient(),
     input = useRef<HTMLInputElement>(null),
     pending = useRef(false);
@@ -41,7 +44,7 @@ export function CanvasMediaImport({
     if (pending.current || !files?.length) return;
     setError("");
     if (files.length !== 1) {
-      setError("请一次导入一个文件");
+      setError(uiText("canvas:pleaseImportOneFileAtATime"));
       return;
     }
     const next = files[0];
@@ -50,11 +53,11 @@ export function CanvasMediaImport({
         next.type,
       )
     ) {
-      setError("请选择 PNG、JPG、WebP 图片或 MP4 视频");
+      setError(uiText("canvas:pleaseChooseAPngJpgWebpImageOrAn"));
       return;
     }
     if (!next.size || next.size > 100 * 1024 * 1024) {
-      setError("文件不能为空，单个文件最大 100 MB；大视频请从素材库导入");
+      setError(uiText("canvas:theFileCannotBeEmptyTheMaximumSizeOf"));
       return;
     }
     setFile(next);
@@ -80,7 +83,7 @@ export function CanvasMediaImport({
         queryKey: ["gens", targetType, targetId],
       });
       if (!onPick(result, file.name.replace(/\.[^.]+$/, "").slice(0, 120)))
-        setError("素材已保存，画布空间不足。整理节点后可从版本列表放入。");
+        setError(uiText("canvas:materialSavedInsufficientCanvasSpaceCanBePlacedIn"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -107,7 +110,7 @@ export function CanvasMediaImport({
         ref={input}
         type="file"
         className="sr-only"
-        aria-label="本地素材文件"
+        aria-label={uiText("canvas:localMaterialFiles")}
         accept="image/png,image/jpeg,image/webp,video/mp4"
         disabled={busy}
         onChange={(e) => {
@@ -122,19 +125,18 @@ export function CanvasMediaImport({
               (file.type === "video/mp4" ? (
                 <video src={url} muted controls preload="metadata" />
               ) : (
-                <img src={url} alt="待导入素材" />
+                <img src={url} alt={uiText("canvas:materialsToBeImported")} />
               ))}
             <div>
               <strong>{file.name}</strong>
               <small>
-                {(file.size / 1024 / 1024).toFixed(1)} MB · 保存到 {label}
-              </small>
+                {(file.size / 1024 / 1024).toFixed(1)}{uiText("canvas:mbSaveToLabel", { label })}</small>
             </div>
             <Button
               size="icon"
               variant="ghost"
               disabled={busy}
-              aria-label="移除待导入文件"
+              aria-label={uiText("canvas:removeTheFileToBeImported")}
               onClick={() => {
                 setFile(null);
                 setUploaded(null);
@@ -150,7 +152,7 @@ export function CanvasMediaImport({
             ) : (
               <Upload size={15} />
             )}
-            {busy ? "正在导入…" : uploaded ? "放入画布" : "导入并放入画布"}
+            {busy ? uiText("canvas:importing") : uploaded ? uiText("canvas:putItOnTheCanvas") : uiText("canvas:importAndPlaceOnTheCanvas")}
           </Button>
         </>
       ) : (
@@ -160,14 +162,8 @@ export function CanvasMediaImport({
             variant="outline"
             onClick={() => input.current?.click()}
           >
-            <Upload size={15} />
-            导入本地素材
-          </Button>
-          <p>
-            或拖放文件到这里 · 图片 / MP4，最大 100 MB
-            <br />
-            保存到「{label}」的版本中，不替换已采用的作品。
-          </p>
+            <Upload size={15} />{uiText("canvas:importLocalMaterials")}</Button>
+          <p>{uiText("canvas:orDragAndDropFilesHereImagesMp4")}<br />{uiText("canvas:saveInTheVersionOfLabelDoNotReplace", { label })}</p>
         </>
       )}
       {error && (

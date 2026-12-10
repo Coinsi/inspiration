@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { currentLanguage } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AffectedMedia, type ImpactResult } from "@/components/AssetContinuity";
@@ -24,6 +26,7 @@ export function SceneVisuals({ projectId, sceneId, sceneTitle, canEdit, onClose 
   canEdit: boolean;
   onClose: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const path = `${base}/scenes/${sceneId}/visuals`;
   const queryKey = ["scene-visuals", base, sceneId];
@@ -56,39 +59,37 @@ export function SceneVisuals({ projectId, sceneId, sceneTitle, canEdit, onClose 
   async function close() {
     if (save.isPending) return;
     if (dirty && !await confirm({
-      title: "放弃未保存的本场设定？", message: "关闭后将保留上次保存的版本。",
-      confirmText: "放弃草稿", cancelText: "继续编辑",
+      title: uiText("production:discardUnsavedSceneSettings"), message: uiText("production:closingWillPreserveTheVersionSavedLastTime"),
+      confirmText: uiText("production:abandonDraft"), cancelText: uiText("production:keepEditing"),
     })) return;
     onClose();
   }
-  return <Modal open onClose={() => void close()} title="本场光线与环境" width={660}>
-    {query.isLoading && <p role="status">正在读取本场设定…</p>}
+  return <Modal open onClose={() => void close()} title={uiText("production:sceneLightingAndEnvironment")} width={660}>
+    {query.isLoading && <p role="status">{uiText("production:loadingSceneSettings")}</p>}
     {query.data && <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {sceneTitle && <p className="text-sm font-medium">{sceneTitle}</p>}
         {canEdit && <ContextPromptAction projectId={projectId} targetType="scene" targetId={sceneId}
           mediaType="image" value={value} onApply={change} disabled={save.isPending || tooLong} />}
       </div>
-      <Textarea aria-label="本场光线与环境" rows={7} aria-invalid={tooLong} value={value}
+      <Textarea aria-label={uiText("production:sceneLightingAndEnvironment")} rows={7} aria-invalid={tooLong} value={value}
         readOnly={!canEdit || save.isPending}
-        placeholder="例如，临近黄昏，窗外的冷光落在人物右侧"
+        placeholder={uiText("production:inTheTwilightTheCoolLightFromOutsideThe")}
         onChange={e => change(e.target.value)} />
-      {tooLong && <p role="alert" className="text-sm text-danger">{promptLengthWarning(length, SCENE_BRIEF_LIMIT, true)}</p>}
+      {tooLong && <p role="alert" className="text-sm text-danger">{promptLengthWarning(length, SCENE_BRIEF_LIMIT, currentLanguage())}</p>}
       {changedElsewhere && <div role="alert" className="space-y-2 rounded-md border p-3 text-sm">
-        <p>其他人已更新本场设定。核对最新版本后，可继续保存你的草稿。</p>
-        <p className="whitespace-pre-wrap break-words text-muted-foreground">{saved || "（空白设定）"}</p>
-        <Button size="sm" variant="outline" onClick={() => { setEdit({ brief: value, previous: saved }); save.reset(); }}>已核对最新版本</Button>
+        <p>{uiText("production:otherPeopleHaveUpdatedThisSceneSettingPleaseCheck")}</p>
+        <p className="whitespace-pre-wrap break-words text-muted-foreground">{saved || uiText("production:blankSettings")}</p>
+        <Button size="sm" variant="outline" onClick={() => { setEdit({ brief: value, previous: saved }); save.reset(); }}>{uiText("production:latestVersionReviewed")}</Button>
       </div>}
       <details>
-        <summary>沿用此设定的镜头 · {query.data.shots.length}</summary>
+        <summary>{uiText("production:shotsUsingThisSettingLength", { length: query.data.shots.length })}</summary>
         <ul>{query.data.shots.map(s => <li key={s.id}>{s.title}</li>)}</ul>
       </details>
-      <p className="text-sm text-muted-foreground">
-        已记录关联的生成结果 {query.data.outputs.length} 个，剪辑片段 {query.data.clips.length} 个。保存后可选择镜头重新生成。
-      </p>
+      <p className="text-sm text-muted-foreground">{uiText("production:recordedAssociatedGenerationResultsLengthItemsEditedClipsLength", { length: query.data.outputs.length, length2: query.data.clips.length })}</p>
       <AffectedMedia base={base} outputs={query.data.outputs} clips={query.data.clips} untracked={query.data.untracked_outputs} />
       {canEdit && <Button disabled={!dirty || changedElsewhere || tooLong || save.isPending}
-        onClick={() => { if (edit) save.mutate(edit); }}>{save.isPending ? "保存中…" : "保存本场设定"}</Button>}
+        onClick={() => { if (edit) save.mutate(edit); }}>{save.isPending ? uiText("common:saving") : uiText("production:saveSceneSettings")}</Button>}
     </div>}
     {(query.error || (save.error && !changedElsewhere)) && <p role="alert" className="text-sm text-danger">{(query.error || save.error)?.message}</p>}
   </Modal>;

@@ -7,6 +7,7 @@ from sqlalchemy.orm import aliased
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.asset import Asset
 from app.models.attachment import Attachment
 from app.models.generation import Generation, GenerationJob
@@ -256,7 +257,7 @@ def state(db, ctx, source, item_id, *, restore=False):
         .with_for_update(of=Generation)
     ).first()
     if not row:
-        raise NotFound("生成素材不存在")
+        raise NotFound(msg('library.theMaterialDoesNotExist'))
     record = db.get(GeneratedMaterialState, item_id)
     if not record:
         record = GeneratedMaterialState(generation_id=item_id)
@@ -288,7 +289,7 @@ def update_profile(db, ctx, source, item_id, data, file=None):
                 .with_for_update()
             )
             if not version or version.media_type != "video" or version.status != "ready":
-                raise CapabilityUnsupported("仅能为已就绪的视频版本设置封面")
+                raise CapabilityUnsupported(msg('library.coverCanBeSetForVideoVersionsThatAre'))
     else:
         row = db.execute(
             generated.query_for(ctx.project.id)
@@ -296,17 +297,17 @@ def update_profile(db, ctx, source, item_id, data, file=None):
             .with_for_update(of=Generation)
         ).first()
         if not row:
-            raise NotFound("生成素材不存在")
+            raise NotFound(msg('library.theMaterialDoesNotExist'))
         record = db.get(GeneratedMaterialState, item_id)
         if record and record.deleted_at:
-            raise NotFound("素材已移入回收站")
+            raise NotFound(msg('library.mediaMovedToTrash'))
         if file and row[0].output_type != "video":
-            raise CapabilityUnsupported("仅视频素材支持选取封面")
+            raise CapabilityUnsupported(msg('library.onlyVideoMaterialsSupportSelectingCovers'))
         if not record:
             record = GeneratedMaterialState(generation_id=item_id, metadata_revision=1)
             db.add(record)
     if record.metadata_revision != data.revision:
-        raise Conflict("素材资料已被修改，请关闭后重新打开编辑")
+        raise Conflict(msg('library.theMaterialDataHasBeenUpdatedPleaseCloseThe'))
     record.name = data.name
     record.description = data.description
     record.tags = data.tags

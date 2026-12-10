@@ -19,6 +19,7 @@ from app.adapters.contracts import (
     generation_registry,
 )
 from app.core.errors import ProviderError
+from app.core.localization import msg
 
 
 @generation_registry.register("jimeng")
@@ -34,7 +35,7 @@ class JimengProvider(GenerationProvider):
 
     def _require(self):
         if not self.endpoint or not self.token:
-            raise ProviderError("即梦未配置端点/密钥(请在项目供应商配置中设置)")
+            raise ProviderError(msg('adapters.immingHasnTConfiguredEndpointsKeysPleaseConfigureThem'))
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
@@ -83,7 +84,7 @@ class JimengProvider(GenerationProvider):
                 data = json.loads(resp.read())
             return JobHandle(external_job_id=str(data.get("task_id", "")), raw=data)
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError(f"即梦提交失败:{exc}") from exc
+            raise ProviderError(msg('adapters.immSubmissionFailedExc', exc=exc)) from exc
 
     def poll(self, handle: JobHandle) -> GenerationResult:
         self._require()
@@ -96,7 +97,7 @@ class JimengProvider(GenerationProvider):
             with urllib.request.urlopen(request, timeout=60) as resp:  # noqa: S310
                 data = json.loads(resp.read())
         except Exception as exc:  # noqa: BLE001
-            raise ProviderError(f"即梦轮询失败:{exc}") from exc
+            raise ProviderError(msg('adapters.immInquiryFailedExc', exc=exc)) from exc
 
         status = data.get("status")
         if status in ("running", "pending"):
@@ -110,4 +111,4 @@ class JimengProvider(GenerationProvider):
             return GenerationResult.confirmed_failure("供应商已取消生成", kind="provider_canceled")
         if status == "failed" and not data.get("outputs"):
             return GenerationResult.confirmed_failure("供应商确认生成失败，请查看供应商任务记录")
-        raise ProviderError("供应商返回了无法确认的任务状态，请继续查询原任务")
+        raise ProviderError(msg('adapters.providerReturnedAnUnverifiableTaskStatusPleaseContinueTo'))

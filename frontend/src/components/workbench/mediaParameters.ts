@@ -1,3 +1,4 @@
+import { message as uiText, currentLanguage, type Lang } from "@/lib/localization";
 import type { ReferenceCapabilities } from "./referenceProblem";
 
 type RatioPolicy = {
@@ -19,8 +20,8 @@ export function ratioFollowsImage(policy: RatioPolicy | undefined, references: r
   );
 }
 
-export function parameterValueLabel(key: string, value: string | number, zh = true) {
-  if (key === "aspect_ratio" && value === "adaptive") return zh ? "自动比例" : "Auto aspect ratio";
+export function parameterValueLabel(key: string, value: string | number, locale: Lang = currentLanguage()) {
+  if (key === "aspect_ratio" && value === "adaptive") return uiText("workbench:autoAspectRatio", { lng: locale });
   return String(value);
 }
 

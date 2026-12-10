@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.agent import AgentRun
 from app.models.conversation import ConversationMessage
@@ -23,7 +24,7 @@ def get_run(db, ctx, run_id, lock=False):
         q = q.with_for_update().execution_options(populate_existing=True)
     r = db.scalar(q)
     if not r:
-        raise NotFound("Agent 任务不存在")
+        raise NotFound(msg('agent.theAgentTaskDoesNotExist'))
     linked = db.scalar(
         select(ConversationMessage.id)
         .where(
@@ -33,16 +34,16 @@ def get_run(db, ctx, run_id, lock=False):
         .limit(1)
     )
     if linked and r.created_by != ctx.user.id:
-        raise NotFound("Agent 任务不存在")
+        raise NotFound(msg('agent.theAgentTaskDoesNotExist'))
     return r
 
 
 def owner(ctx, run):
     require(ctx.role, "agent.run")
     if (run.model_provider or "").startswith("personal_") and ctx.user.id != run.created_by:
-        raise Forbidden("使用个人模型服务的任务只能由原提交者操作")
+        raise Forbidden(msg('agent.tasksThatUsePersonalModelServicesCanOnlyBeOperated'))
     if ctx.user.id != run.created_by and ctx.role.value not in ("admin", "director"):
-        raise Forbidden("只能操作自己发起的 Agent 任务")
+        raise Forbidden(msg('agent.youCanOnlyOperateTheAgentTasksInitiatedBy'))
 
 
 def context(db, run):
@@ -54,7 +55,7 @@ def context(db, run):
         )
     )
     if not project or project.deleted_at or not user or not user.is_active or not member:
-        raise Forbidden("项目或发起者已不可用")
+        raise Forbidden(msg('agent.theProjectOrInitiatorIsNoLongerAvailable'))
     ctx = ProjectContext(project, member, user)
     require(ctx.role, "agent.run")
     return ctx
@@ -107,7 +108,7 @@ def create(db, ctx, data):
         from app.modules.skill.service import selected_versions
 
         if {s.id for s in data.skill_versions} != set(data.skills):
-            raise Conflict("所选技能与版本不一致，请重新选择")
+            raise Conflict(msg('agent.theSelectedSkillDoesNotMatchTheVersionPlease'))
         selected_skills = selected_versions(db, ctx.project.id, data.skill_versions)
     else:
         selected_skills = snapshots(db, ctx, data.skills)
@@ -145,13 +146,13 @@ def review(db, ctx, run_id, step_id, data):
     steps = copy.deepcopy(r.steps)
     step = next((s for s in steps if s["id"] == step_id), None)
     if not step:
-        raise NotFound("步骤不存在")
+        raise NotFound(msg('agent.theStepDoesNotExist'))
     if step.get("decision"):
         if step["decision"] == data.action:
             return out(r)
-        raise Conflict("此提议已作出决定")
+        raise Conflict(msg('agent.thisProposalHasBeenFinalized'))
     if r.status != "waiting_review" or step["status"] != "review":
-        raise Conflict("此步骤不在等待审阅")
+        raise Conflict(msg('agent.thisStepDoesNotRequireReview'))
     job = None
     if data.action == "approve":
         result = tools.apply_review(db, ctx, r, step)
@@ -216,15 +217,15 @@ def control(db, ctx, run_id, data):
                 .limit(1)
             )
             if conversation.archived_at or newer:
-                raise Conflict("旧任务或归档对话不能继续执行，请回到对话发送新的需求")
+                raise Conflict(msg('agent.theOldTasksOrArchivedConversationsCannotBeContinued'))
     if data.action == "pause":
         if r.status not in ("queued", "thinking", "running", "waiting_job"):
-            raise Conflict("当前任务不能暂停")
+            raise Conflict(msg('agent.theCurrentTaskCannotBePaused'))
         r.status = "paused"
         r.claim_id = None
     elif data.action == "cancel":
         if r.status not in ACTIVE:
-            raise Conflict("任务已经结束")
+            raise Conflict(msg('agent.taskCompleted'))
         for step in r.steps:
             if step.get("job_id"):
                 from app.models.generation import GenerationJob
@@ -236,12 +237,12 @@ def control(db, ctx, run_id, data):
         r.claim_id = None
     else:
         if r.engine == "external":
-            raise Conflict("外部工具任务请从原客户端重新发起")
+            raise Conflict(msg('agent.pleaseReInitiateTheExternalToolTaskFromTheOriginal'))
         if r.status not in ("paused", "failed"):
-            raise Conflict("当前任务不能继续")
+            raise Conflict(msg('agent.theCurrentTaskCannotContinue'))
         if r.turns >= r.max_turns:
             if data.additional_turns < 1 or r.max_turns + data.additional_turns > 96:
-                raise Conflict("需要追加执行步数，单个任务最多96轮")
+                raise Conflict(msg('agent.additionalExecutionStepsAreRequiredASingleTaskCan'))
             r.max_turns += data.additional_turns
         last = r.steps[-1] if r.steps else {}
         r.status = (
@@ -274,7 +275,7 @@ def invoke_external(db, ctx, data):
 
     spec, args = tools.parse(data.tool, data.arguments)
     if data.tool in ("finish", "skill.load", "skill.read_file"):
-        raise CapabilityUnsupported("此工具仅用于在线任务内部，请通过技能目录读取技能")
+        raise CapabilityUnsupported(msg('agent.thisToolIsOnlyUsedWithinOnlineTasksPlease'))
     if not spec.review:
         result = tools.execute(
             db, ctx, SimpleNamespace(scope=[], skill_snapshot=[]), data.tool, data.arguments
@@ -289,7 +290,7 @@ def invoke_external(db, ctx, data):
         return {"kind": "result", "result": result}
     require(ctx.role, "agent.run")
     if not data.request_key:
-        raise CapabilityUnsupported("修改提议必须提供UUID请求编号，重试请使用同一编号")
+        raise CapabilityUnsupported(msg('agent.theModificationProposalMustIncludeAUuidRequestNumber'))
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     old = db.scalar(
         select(AgentRun).where(
@@ -304,7 +305,7 @@ def invoke_external(db, ctx, data):
             or old.steps[0]["tool"] != data.tool
             or old.steps[0]["arguments"] != data.arguments
         ):
-            raise Conflict("此请求编号已用于其他内容")
+            raise Conflict(msg('agent.thisRequestNumberHasBeenUsedForOtherContent'))
         return {"kind": "review", "run": out(old)}
     scope = [{"target_type": args.target_type, "target_id": str(args.target_id)}]
     r = AgentRun(

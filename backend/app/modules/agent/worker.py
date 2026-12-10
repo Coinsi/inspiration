@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from app.adapters.assist.cloud_llm import _chat
 from app.core.database import SessionLocal, engine
 from app.core.errors import AppError
+from app.core.localization import msg
 from app.models.agent import AgentRun
 from app.modules.agent import service, tools
 from app.modules.agent.schemas import ModelAction
@@ -92,7 +93,7 @@ def parse_response(raw):
     if raw.startswith("```") and raw.endswith("```"):
         raw = raw[3:-3].strip()
     if len(raw) > 64000:
-        raise AppError("模型返回内容过大，未执行工具")
+        raise AppError(msg('agent.theModelReturnedContentThatIsTooLargeTo'))
     actions = []
     try:
         decoder = json.JSONDecoder()
@@ -111,7 +112,7 @@ def parse_response(raw):
             raise ValueError("multiple different actions")
         return first
     except (ValueError, ValidationError) as exc:
-        raise AppError("模型未返回单个可执行的操作，已停止且未执行工具，请继续重试") from exc
+        raise AppError(msg('agent.theModelHasNotReturnedASingleExecutableAction')) from exc
 
 
 def commit_execution(db, run):

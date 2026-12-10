@@ -5,6 +5,7 @@ import uuid
 from pydantic import ValidationError
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.engineering import EngineeringChange
 from app.models.generation import GenerationJob
 
@@ -18,7 +19,7 @@ class ArtifactValidationRequired(Conflict):
 def job_result(db, ctx, job_id):
     job = db.get(GenerationJob, uuid.UUID(str(job_id)), populate_existing=True)
     if not job or job.project_id != ctx.project.id:
-        raise Conflict("生成任务不属于当前项目")
+        raise Conflict(msg('harness.theGenerationTaskDoesNotBelongToTheCurrentProject'))
     from app.modules.harness.media_tools import observe_job
 
     return observe_job(db, ctx, job, check_storage=False)
@@ -34,17 +35,17 @@ def _select_artifacts(available, requested):
         try:
             ref = ContextReference.model_validate(item.get("reference", item))
         except (ValidationError, AttributeError):
-            raise Conflict("交付选择必须包含固定生成记录 ID 和文件摘要") from None
+            raise Conflict(msg('harness.theDeliveryOptionsMustIncludeAFixedGeneratedRecordId')) from None
         if (
             ref.kind != "generation"
             or not ref.expected_blob_hash
             or ref.start_ms is not None
             or ref.region is not None
         ):
-            raise Conflict("交付选择必须引用完整固定生成文件，不能用未渲染的区间或区域代替")
+            raise Conflict(msg('harness.theDeliveryOptionsMustReferenceTheCompleteAndFinalized'))
         key = (str(ref.id), ref.expected_blob_hash)
         if key not in available:
-            raise Conflict("选中的交付产物不在当前任务及明确依赖的真实成果中")
+            raise Conflict(msg('harness.theSelectedDeliverableIsNotPartOfTheActual'))
         selected[key] = available[key]
     return list(selected.values())
 
@@ -66,7 +67,7 @@ def artifact_outputs(db, ctx, receipts, artifact_refs=None):
                     available[(ref["id"], ref["expected_blob_hash"])] = output
     selected = _select_artifacts(available, artifact_refs)
     if not selected:
-        raise Conflict("尚无通过实际产物检查的结果，提交任务或文字说明不能视为制作完成")
+        raise Conflict(msg('harness.thereAreNoResultsFromActualProductTestingSubmitting'))
     return selected
 
 
@@ -82,7 +83,7 @@ def verify_output(
     validation_receipts=None,
 ):
     if artifact_refs and expected != "artifact":
-        raise Conflict("只有实际产物交付步骤才能选择交付文件")
+        raise Conflict(msg('harness.onlyDuringTheActualProductDeliveryStepsCanYou'))
     if expected == "reply":
         return []
     verified = []
@@ -133,10 +134,10 @@ def verify_output(
                 missing = True
                 continue
             if check["status"] != "passed":
-                raise Conflict("所选交付文件尚未通过本步骤要求的完整技术检查")
+                raise Conflict(msg('harness.theSelectedDeliveryFileHasNotPassedTheComprehensive'))
             verified.append({**output, "technical_validation": check})
         if missing:
             raise ArtifactValidationRequired(outputs)
     if not verified:
-        raise Conflict("尚无通过实际产物检查的结果，提交任务或文字说明不能视为制作完成")
+        raise Conflict(msg('harness.thereAreNoResultsFromActualProductTestingSubmitting'))
     return verified

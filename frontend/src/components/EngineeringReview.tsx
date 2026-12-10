@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,6 +56,7 @@ export function EngineeringReview({
   disabled: boolean;
   onApplied: (doc: TimelineDocument) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [search] = useSearchParams();
   const [open, setOpen] = useState(search.get("review") === "1");
   const [workId, setWorkId] = usePersistentState(
@@ -216,21 +219,18 @@ export function EngineeringReview({
     <>
       <div className="flex items-center justify-end py-2">
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-          <Check className="h-4 w-4" /> 作品审阅
-        </Button>
+          <Check className="h-4 w-4" />{uiText("interface:workReview")}</Button>
       </div>
       <Modal
         open={open}
         onClose={() => {
           if (!busy) setOpen(false);
         }}
-        title="作品审阅"
+        title={uiText("interface:workReviewEngineeringreview")}
         width={1020}
       >
         <div className="space-y-5">
-          <p className="text-sm text-muted-foreground">
-            把当前剪辑保存为候选，预览满意后再采用。原时间线会保留历史版本。
-          </p>
+          <p className="text-sm text-muted-foreground">{uiText("interface:saveTheCurrentClipAsACandidateProceedOnly")}</p>
           <WorkPicker
             projectId={projectId}
             value={workId}
@@ -247,9 +247,7 @@ export function EngineeringReview({
               className="rounded-lg border border-danger/30 p-3 text-sm text-danger"
             >
               {error || (queryError as Error)?.message}
-              <Button size="sm" variant="ghost" onClick={() => void refresh()}>
-                重新读取
-              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void refresh()}>{uiText("interface:refresh")}</Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -257,16 +255,14 @@ export function EngineeringReview({
                 onClick={async () => {
                   if (
                     await confirm({
-                      title: "载入最新时间线",
+                      title: uiText("interface:loadTheLatestTimeline"),
                       message:
-                        "将替换当前未保存的剪辑草稿，已保存的候选仍会保留。",
+                        uiText("interface:itWillReplaceTheCurrentlyUnsavedDraftClipsWhile"),
                     })
                   )
                     reload.mutate();
                 }}
-              >
-                载入最新时间线
-              </Button>
+              >{uiText("interface:loadTheLatestTimeline")}</Button>
             </div>
           )}
           {workId && (
@@ -275,13 +271,11 @@ export function EngineeringReview({
                 <Link
                   to={`${base}/works/${workId}`}
                   className="text-sm text-primary"
-                >
-                  查看作品 →
-                </Link>
+                >{uiText("interface:viewWorks")}</Link>
                 <span className="text-sm text-muted-foreground">
                   {current.isPending
-                    ? "读取作品…"
-                    : `作品版本 ${current.data?.revision ?? "—"}`}
+                    ? uiText("interface:readingTheWork")
+                    : uiText("interface:versionValueOfTheWork", { value: current.data?.revision ?? "—" })}
                 </span>
                 <div className="flex gap-2">
                   <Button
@@ -289,24 +283,21 @@ export function EngineeringReview({
                     variant="ghost"
                     onClick={() => setShowHistory(!showHistory)}
                   >
-                    <History className="h-4 w-4" /> 历史版本
-                  </Button>
+                    <History className="h-4 w-4" />{uiText("interface:previousVersions")}</Button>
                   <Button
                     size="sm"
                     disabled={disabled || busy || !current.data}
                     onClick={() => propose.mutate(undefined)}
                   >
-                    {propose.isPending ? "保存候选…" : "将当前剪辑保存为候选"}
+                    {propose.isPending ? uiText("interface:saveCandidate") : uiText("interface:saveTheCurrentClipAsACandidate")}
                   </Button>
                 </div>
               </div>
               {showHistory && (
                 <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">
-                    恢复也会先生成候选，不会立即覆盖。最近 30 个工程版本。
-                  </p>
+                  <p className="text-xs text-muted-foreground">{uiText("interface:theRestorationWillFirstGenerateCandidatesWithoutImmediatelyOverwriting")}</p>
                   {history.isPending ? (
-                    <p>读取历史…</p>
+                    <p>{uiText("interface:loadingHistory")}</p>
                   ) : (
                     (history.data || [])
                       .filter((h) => h.snapshot.timeline_captures?.[timelineId])
@@ -315,18 +306,14 @@ export function EngineeringReview({
                           key={h.revision}
                           className="flex items-center justify-between gap-2 text-sm"
                         >
-                          <span>
-                            版本 {h.revision} ·{" "}
-                            {new Date(h.created_at).toLocaleString()}
+                          <span>{uiText("interface:versionRevision", { revision: h.revision })}{new Date(h.created_at).toLocaleString(formatLocale())}
                           </span>
                           <Button
                             size="sm"
                             variant="ghost"
                             disabled={busy}
                             onClick={() => propose.mutate(h.revision)}
-                          >
-                            恢复为候选
-                          </Button>
+                          >{uiText("interface:restoredToCandidates")}</Button>
                         </div>
                       ))
                   )}
@@ -334,14 +321,14 @@ export function EngineeringReview({
                     !(history.data || []).some(
                       (h) => h.snapshot.timeline_captures?.[timelineId],
                     ) && (
-                      <p className="text-sm">还没有这条时间线的工程版本。</p>
+                      <p className="text-sm">{uiText("interface:thereIsNoEngineeringVersionOfThisTimelineYet")}</p>
                     )}
                 </div>
               )}
               <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
                 <div className="max-h-96 space-y-2 overflow-y-auto">
-                  <h3 className="text-sm font-medium">剪辑候选</h3>
-                  {changes.isPending && <p className="text-sm">读取候选…</p>}
+                  <h3 className="text-sm font-medium">{uiText("interface:editingCandidates")}</h3>
+                  {changes.isPending && <p className="text-sm">{uiText("interface:readingCandidate")}</p>}
                   {candidates.map((c) => (
                     <button
                       key={c.id}
@@ -351,22 +338,17 @@ export function EngineeringReview({
                     >
                       <span className="block font-medium">
                         {c.status === "accepted"
-                          ? `已采用 · 版本 ${c.committed_revision}`
-                          : "待审阅"}
+                          ? uiText("interface:usedVersionCommittedRevision", { committed_revision: c.committed_revision })
+                          : uiText("interface:inReview")}
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
-                        {new Date(c.created_at).toLocaleString()}
+                        {new Date(c.created_at).toLocaleString(formatLocale())}
                       </span>
-                      <span className="mt-1 block text-xs text-muted-foreground">
-                        {c.timeline_update.document?.items.length ?? 0} 个片段 ·{" "}
-                        {c.timeline_update.document?.audio.length ?? 0} 条音轨
-                      </span>
+                      <span className="mt-1 block text-xs text-muted-foreground">{uiText("interface:valueSegmentsValue2Tracks", { value: c.timeline_update.document?.items.length ?? 0, value2: c.timeline_update.document?.audio.length ?? 0 })}</span>
                     </button>
                   ))}
                   {!changes.isPending && !candidates.length && (
-                    <p className="text-sm text-muted-foreground">
-                      保存候选后会出现在这里。
-                    </p>
+                    <p className="text-sm text-muted-foreground">{uiText("interface:theCandidateWillBeDisplayedHereAfterSaving")}</p>
                   )}
                 </div>
                 <div className="min-w-0 space-y-3">
@@ -375,7 +357,7 @@ export function EngineeringReview({
                       <MediaVideo
                         src={blobUrl(projectId, preview.blob_hash, "playback")}
                         poster={blobUrl(projectId, preview.blob_hash, "thumbnail")}
-                        label="候选预览"
+                        label={uiText("interface:candidate")}
                       />
                     ) : (
                       <div
@@ -384,19 +366,17 @@ export function EngineeringReview({
                       >
                         {preview && active.has(preview.status) ? (
                           <>
-                            <Loader2 className="h-7 w-7 animate-spin" />
-                            正在制作候选预览，可以关闭窗口稍后回来。
-                          </>
+                            <Loader2 className="h-7 w-7 animate-spin" />{uiText("interface:aCandidatePreviewIsBeingCreatedYouCanClose")}</>
                         ) : detail.isFetching ? (
-                          "读取候选…"
+                          uiText("interface:readingCandidate")
                         ) : selected ? (
                           preview?.status === "failed" ? (
-                            "预览失败，可在下方重试"
+                            uiText("interface:previewFailedYouCanTryAgainBelow")
                           ) : (
-                            "生成预览，检查本次修改的画面与声音"
+                            uiText("interface:generateAPreviewAndCheckTheImageAndSound")
                           )
                         ) : (
-                          "选择一个候选查看预览"
+                          uiText("interface:selectACandidateToViewThePreview")
                         )}
                       </div>
                     )}
@@ -422,13 +402,9 @@ export function EngineeringReview({
                           </p>
                         ),
                       )}
-                      <p className="text-xs text-muted-foreground">
-                        预览使用已保存的候选。之后对剪辑草稿的调整，需要另存一个候选。
-                      </p>
+                      <p className="text-xs text-muted-foreground">{uiText("interface:thePreviewUsesTheSavedCandidateAfterMakingAdjustments")}</p>
                       {stale && candidate?.status !== "accepted" && (
-                        <p className="text-sm text-danger">
-                          作品或时间线已有新版本，这个候选不能直接采用。请重新保存候选。
-                        </p>
+                        <p className="text-sm text-danger">{uiText("interface:theWorkOrTimelineAlreadyHasANewVersionThis")}</p>
                       )}
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button
@@ -444,8 +420,8 @@ export function EngineeringReview({
                           <Play className="h-4 w-4" />
                           {preview &&
                           ["failed", "canceled"].includes(preview.status)
-                            ? "重试预览"
-                            : "生成预览"}
+                            ? uiText("interface:retryPreview")
+                            : uiText("interface:generatePreview")}
                         </Button>
                         <Button
                           disabled={
@@ -458,19 +434,19 @@ export function EngineeringReview({
                           onClick={async () => {
                             if (
                               await confirm({
-                                title: "采用这个候选",
+                                title: uiText("interface:adoptThisCandidate"),
                                 message:
-                                  "将用此候选更新工作时间线和当前剪辑草稿，原时间线保留在历史记录中。",
+                                  uiText("interface:thisCandidateWillUpdateTheTimelineAndCurrentEditing"),
                               })
                             )
                               adopt.mutate();
                           }}
                         >
                           {adopt.isPending
-                            ? "正在采用…"
+                            ? uiText("interface:adopting")
                             : candidate?.status === "accepted"
-                              ? "已采用"
-                              : "确认采用"}
+                              ? uiText("gen.picked")
+                              : uiText("interface:confirmToUse")}
                         </Button>
                       </div>
                     </>

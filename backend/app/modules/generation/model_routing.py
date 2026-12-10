@@ -10,6 +10,7 @@ from app.adapters.contracts import GenerationProvider, JobHandle, generation_reg
 from app.adapters.generation.provider_media import MEDIA_ADAPTERS
 from app.core.crypto import decrypt
 from app.core.errors import CapabilityUnsupported, Conflict, ProviderError
+from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.modules.generation import model_catalog as catalog
 from app.modules.generation.minimax_models import H3_PROTOCOL
@@ -83,7 +84,7 @@ class RoutedProvider(GenerationProvider):
 
     def capabilities(self):
         if not self.row.enabled and not self.plan:
-            raise CapabilityUnsupported("创作模型已停用")
+            raise CapabilityUnsupported(msg('generation.theCreationModelHasBeenDiscontinued'))
         return catalog.aggregate(self.db, self.row)
 
     def estimate_cost(self, req):
@@ -98,7 +99,7 @@ class RoutedProvider(GenerationProvider):
 
     def _record(self, phase, route, message="", external_job_id=None):
         if not self.job_id:
-            raise Conflict("生成线路必须绑定持久化任务")
+            raise Conflict(msg('generation.theGeneratedRouteMustBeBoundToAPersistent'))
         job = self.db.scalar(
             select(GenerationJob)
             .where(GenerationJob.id == self.job_id)
@@ -147,10 +148,10 @@ class RoutedProvider(GenerationProvider):
             str(ch.id) != route["channel_id"]
             or hashlib.sha256(ch.endpoint.encode()).hexdigest() != route["endpoint_hash"]
         ):
-            raise CapabilityUnsupported("渠道地址已改变，请先核对原任务；不会向新地址重发旧任务")
+            raise CapabilityUnsupported(msg('generation.channelAddressHasChangedPleaseCheckTheOriginalTask'))
         config = route["model_profile"]
         if not resume and (p.config.get("revision", 1) != config.get("revision", 1)):
-            raise CapabilityUnsupported("线路模型配置已修改，请重新提交创作")
+            raise CapabilityUnsupported(msg('generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit'))
         return generation_registry.create(
             config["protocol"],
             endpoint=ch.endpoint,
@@ -164,12 +165,12 @@ class RoutedProvider(GenerationProvider):
             None,
         )
         if not route or not resumable_profile(route["model_profile"]):
-            raise Conflict("原视频线路无法继续接收结果")
+            raise Conflict(msg('generation.theOriginalVideoStreamCannotContinueReceivingTheResults'))
         self.active, self.actual_route = self._instance(route, resume=True), route
 
     def submit(self, req):
         if not self.plan or not self.job_id:
-            raise Conflict("缺少已冻结的模型路由")
+            raise Conflict(msg('generation.missingFrozenModelRoute'))
         job = self.db.get(GenerationJob, self.job_id)
         resume = (job.routing_state or {}).get("resume")
         self.db.commit()
@@ -185,7 +186,7 @@ class RoutedProvider(GenerationProvider):
             )
             return JobHandle(external_job_id=resume["external_job_id"])
         if not self.row.enabled:
-            raise CapabilityUnsupported("创作模型已停用，请重新选择模型")
+            raise CapabilityUnsupported(msg('generation.theCreationModelHasBeenDiscontinuedPleaseSelectA'))
         last_error = "没有可继续提交的线路，请检查渠道状态或参数"
         rejections = []
         for route in self.plan["candidates"]:
@@ -199,7 +200,7 @@ class RoutedProvider(GenerationProvider):
             try:
                 handle = self.active.submit(req)
                 if not handle.external_job_id:
-                    raise ProviderError("上游未返回任务编号，请先核对上游记录")
+                    raise ProviderError(msg('generation.taskNumberHasNotBeenReturnedFromUpstreamPlease'))
             except SubmissionRejected as exc:
                 self._record("rejected", route, exc.message)
                 last_error = exc.message
@@ -210,7 +211,7 @@ class RoutedProvider(GenerationProvider):
                     "submission_unknown", route, "无法确认上游是否创建任务，已停止自动切换"
                 )
                 raise ProviderError(
-                    "无法确认上游是否已创建任务；已停止重发，请检查上游记录后再决定是否重新创作"
+                    msg('generation.unableToConfirmWhetherTheUpstreamHasCreatedA')
                 ) from None
             self._record("accepted", route, "上游已接受，后续只查询此任务", handle.external_job_id)
             return handle

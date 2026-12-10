@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 
 from app.core import audit
 from app.core.errors import Conflict, NotFound
+from app.core.localization import msg
 from app.models.identity import Project
 from app.models.library import LibraryMedia, MediaFolder
 
@@ -22,7 +23,7 @@ def get(db, project_id, folder_id):
         select(MediaFolder).where(MediaFolder.id == folder_id, MediaFolder.project_id == project_id)
     )
     if item is None:
-        raise NotFound("素材目录不存在")
+        raise NotFound(msg('library.theMaterialDirectoryDoesNotExist'))
     return item
 
 
@@ -64,21 +65,21 @@ def save(db, ctx, data, folder_id=None):
     by_id = {f.id: f for f in tree}
     item = by_id.get(folder_id) if folder_id else None
     if folder_id and not item:
-        raise NotFound("素材目录不存在")
+        raise NotFound(msg('library.theMaterialDirectoryDoesNotExist'))
     if item and item.revision != data.revision:
-        raise Conflict("目录已被修改，请刷新后再试")
+        raise Conflict(msg('library.theMenuHasBeenChangedPleaseRefreshThePage'))
     if data.parent_id is not None and data.parent_id not in by_id:
-        raise NotFound("父目录不存在")
+        raise NotFound(msg('library.parentDirectoryDoesNotExist'))
     name = data.name.strip()
     if not name or name in (".", "..") or any(c in name for c in ("/", "\\", "\x00")):
-        raise Conflict("请输入有效目录名称，不包含斜杠")
+        raise Conflict(msg('library.enterAValidDirectoryNameWithoutSlashes'))
     if any(
         f.id != folder_id and f.parent_id == data.parent_id and f.name.casefold() == name.casefold()
         for f in tree
     ):
-        raise Conflict("同一层已有这个名称的目录")
+        raise Conflict(msg('library.thereIsAlreadyADirectoryWithThisNameOn'))
     if not item and len(tree) >= MAX_FOLDERS:
-        raise Conflict("单个项目最多1000个素材目录")
+        raise Conflict(msg('library.aSingleProjectCanHaveUpTo1000Material'))
     # Check ancestors and the whole moved subtree before changing a parent.
     parents = {f.id: f.parent_id for f in tree}
     current_id = folder_id or "new"
@@ -87,10 +88,10 @@ def save(db, ctx, data, folder_id=None):
         seen, current = set(), start
         while current is not None:
             if current in seen:
-                raise Conflict("不能将目录移入自己或自己的子目录")
+                raise Conflict(msg('library.youCannotMoveTheDirectoryIntoYourOwnDirectory'))
             seen.add(current)
             if len(seen) > MAX_DEPTH:
-                raise Conflict("素材目录最多8层")
+                raise Conflict(msg('library.materialDirectoryHasAMaximumOf8Levels'))
             current = parents.get(current)
     if item:
         item.name, item.parent_id = name, data.parent_id
@@ -121,11 +122,11 @@ def remove(db, ctx, folder_id, revision):
     item = get(db, ctx.project.id, folder_id)
     db.refresh(item)
     if item.revision != revision:
-        raise Conflict("目录已被修改，请刷新后再试")
+        raise Conflict(msg('library.theMenuHasBeenChangedPleaseRefreshThePage'))
     if db.scalar(
         select(MediaFolder.id).where(MediaFolder.parent_id == folder_id).limit(1)
     ) or db.scalar(select(LibraryMedia.id).where(LibraryMedia.folder_id == folder_id).limit(1)):
-        raise Conflict("目录内仍有子目录或素材（含回收站），请先移出，删除目录不会删除视频")
+        raise Conflict(msg('library.theDirectoryStillContainsSubDirectoriesOrMaterialsIncluding'))
     db.delete(item)
     audit.record(
         db,
@@ -142,7 +143,7 @@ def move_media(db, ctx, data):
     get(db, ctx.project.id, data.folder_id)
     expected = {i.media_id: i.expected_folder_id for i in data.items}
     if len(expected) != len(data.items):
-        raise Conflict("选择的素材重复，请重新选择")
+        raise Conflict(msg('library.theSelectedMaterialsAreDuplicatedPleaseSelectAgain'))
     items = list(
         db.scalars(
             select(LibraryMedia)
@@ -153,9 +154,9 @@ def move_media(db, ctx, data):
         )
     )
     if len(items) != len(expected):
-        raise NotFound("部分素材不存在或不属于当前项目，未移动任何素材")
+        raise NotFound(msg('library.someMaterialsDoNotExistOrDoNotBelongTo'))
     if any(i.folder_id not in (expected[i.id], data.folder_id) for i in items):
-        raise Conflict("部分素材已被移动，请刷新并重新选择；未移动任何素材")
+        raise Conflict(msg('library.someMaterialsHaveBeenMovedPleaseRefreshAndReselect'))
     for item in items:
         item.folder_id = data.folder_id
     audit.record(

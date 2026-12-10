@@ -56,4 +56,5 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
+"app" = ["locales/*.json", "locales/*/*.json", "modules/website/*.json"]
 "app.modules.tools" = ["generative-ui-schema.json"]

@@ -1,3 +1,4 @@
+
 import { useRef, useState, type InputHTMLAttributes } from "react";
 import { Search, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
@@ -34,7 +35,7 @@ export function SearchField({
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const [composition, setComposition] = useState<string | null>(null);
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const clear = () => {
     if (disabled) return;
     composing.current = false;
@@ -90,8 +91,8 @@ export function SearchField({
           <button
             type="button"
             onClick={clear}
-            aria-label={zh ? `清空${label}` : `Clear ${label}`}
-            title={zh ? "清空搜索" : "Clear search"}
+            aria-label={uiText("interface:clearLabel", { label })}
+            title={uiText("interface:clearSearch")}
           >
             <X size={14} aria-hidden="true" />
           </button>

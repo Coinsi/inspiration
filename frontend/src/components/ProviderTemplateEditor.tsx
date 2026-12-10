@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -20,14 +22,14 @@ import "./provider-template-editor.css";
 const capabilities = [
   {
     id: "text",
-    name: "文字与理解",
+    get name() { return uiText("models:textAndComprehension"); },
     icon: MessageSquare,
     protocol: "cloud_llm",
   },
-  { id: "image", name: "图片生成", icon: ImageIcon, protocol: "gpt_image" },
+  { id: "image", get name() { return uiText("models:imageGeneration"); }, icon: ImageIcon, protocol: "gpt_image" },
   {
     id: "video",
-    name: "视频生成",
+    get name() { return uiText("models:videoGeneration"); },
     icon: Clapperboard,
     protocol: "openai_video",
   },
@@ -42,11 +44,11 @@ const brandNames: Record<string, string> = {
   openrouter: "OpenRouter",
   byteplus: "BytePlus ModelArk",
   xai: "xAI",
-  volcengine: "火山方舟",
-  kling: "可灵",
-  zhipu: "智谱",
-  bailian: "阿里云百炼",
-  qwen: "通义千问",
+  get volcengine() { return uiText("models:volcanicArk"); },
+  get kling() { return uiText("models:kling"); },
+  get zhipu() { return uiText("models:intelligenceSpectrum"); },
+  get bailian() { return uiText("models:alibabaCloudBailian"); },
+  get qwen() { return uiText("models:tongyiQianwen"); },
   heygen: "HeyGen",
   bfl: "Black Forest Labs",
   vidu: "Vidu",
@@ -55,7 +57,7 @@ const brandNames: Record<string, string> = {
   runway: "Runway",
 };
 const brandOptions = [
-  { value: "", label: "名称首字" },
+  { value: "", get label() { return uiText("models:nameFirstLetter"); } },
   ...Object.entries(brandNames).map(([value, label]) => ({
     value,
     label,
@@ -63,11 +65,11 @@ const brandOptions = [
   })),
 ];
 const directoryOptions = [
-  { value: "openai", label: "OpenAI 兼容" },
+  { value: "openai", get label() { return uiText("models:openaiCompatible"); } },
   { value: "anthropic", label: "Anthropic" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "openrouter", label: "OpenRouter 分用途目录" },
-  { value: "manual", label: "手动填写模型 ID" },
+  { value: "openrouter", get label() { return uiText("models:openrouterClassificationDirectory"); } },
+  { value: "manual", get label() { return uiText("models:pleaseFillInTheModelIdManually"); } },
 ];
 
 export function ProviderTemplateEditor({
@@ -83,6 +85,7 @@ export function ProviderTemplateEditor({
   close: () => void;
   saved: () => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [id, setId] = useState(template?.id || "");
   const [purpose, setPurpose] = useState(initialPurpose);
   const current = capabilities.find((c) => c.id === purpose) ?? capabilities[0];
@@ -126,7 +129,7 @@ export function ProviderTemplateEditor({
   });
   return (
     <EditorFrame
-      title={template ? "编辑供应商模板" : "新增供应商模板"}
+      title={template ? uiText("models:editSupplierTemplate") : uiText("models:addSupplierTemplate")}
       close={close}
       dirty={dirty}
       busy={save.isPending}
@@ -148,30 +151,24 @@ export function ProviderTemplateEditor({
             }}
           >
             <section aria-labelledby="template-identity-heading">
-              <h3 id="template-identity-heading">供应商信息</h3>
+              <h3 id="template-identity-heading">{uiText("models:supplierInformation")}</h3>
               <div className="template-fields">
-                <label>
-                  显示名称
-                  <Input
+                <label>{uiText("models:displayName")}<Input
                     required
                     maxLength={100}
                     value={value.name}
                     onChange={(e) => update({ name: e.target.value })}
                   />
                 </label>
-                <label>
-                  供应商图标
-                  <SelectField
-                    label="供应商图标"
+                <label>{uiText("models:supplierIcon")}<SelectField
+                    label={uiText("models:supplierIcon")}
                     searchable
                     value={value.icon}
                     options={brandOptions}
                     onChange={(icon) => update({ icon })}
                   />
                 </label>
-                <label className="template-span">
-                  模板标识
-                  <Input
+                <label className="template-span">{uiText("models:templateIdentifier")}<Input
                     required
                     pattern="[a-z0-9][a-z0-9_\-]*"
                     maxLength={80}
@@ -181,27 +178,23 @@ export function ProviderTemplateEditor({
                       setId(e.target.value);
                       setDirty(true);
                     }}
-                    placeholder="例如 my-provider"
+                    placeholder={uiText("models:forExampleMyProvider")}
                   />
                 </label>
               </div>
             </section>
             <section aria-labelledby="template-connection-heading">
-              <h3 id="template-connection-heading">模型连接</h3>
+              <h3 id="template-connection-heading">{uiText("models:modelConnection")}</h3>
               <div className="template-fields">
-                <label>
-                  默认 Base URL
-                  <Input
+                <label>{uiText("models:defaultBaseUrl")}<Input
                     type="url"
                     value={value.endpoint}
                     onChange={(e) => update({ endpoint: e.target.value })}
                     placeholder="https://api.example.com/v1"
                   />
                 </label>
-                <label>
-                  模型列表读取方式
-                  <SelectField
-                    label="模型列表读取方式"
+                <label>{uiText("models:modelListReadingMethod")}<SelectField
+                    label={uiText("models:modelListReadingMethod")}
                     value={value.discovery_protocol}
                     options={directoryOptions}
                     onChange={(discovery_protocol) =>
@@ -212,11 +205,11 @@ export function ProviderTemplateEditor({
               </div>
             </section>
             <section aria-labelledby="template-capability-heading">
-              <h3 id="template-capability-heading">用途与协议</h3>
+              <h3 id="template-capability-heading">{uiText("models:purposeAndProtocol")}</h3>
               <div
                 className="template-capabilities"
                 role="group"
-                aria-label="配置用途"
+                aria-label={uiText("models:configurationPurpose")}
               >
                 {capabilities.map((cap) => (
                   <button
@@ -228,7 +221,7 @@ export function ProviderTemplateEditor({
                     <cap.icon size={15} aria-hidden="true" />
                     {cap.name}
                     {value.routes.some((r) => r.modality === cap.id) && (
-                      <Check size={13} aria-label="已启用" />
+                      <Check size={13} aria-label={uiText("models:enabled")} />
                     )}
                   </button>
                 ))}
@@ -249,15 +242,11 @@ export function ProviderTemplateEditor({
                           : null,
                       )
                     }
-                  />
-                  启用{current.name}
-                </label>
+                  />{uiText("models:enableName", { name: current.name })}</label>
                 {route && (
                   <div className="template-fields">
-                    <label>
-                      接入协议
-                      <SelectField
-                        label={current.name + "接入协议"}
+                    <label>{uiText("models:accessProtocol")}<SelectField
+                        label={current.name + uiText("models:accessProtocol")}
                         value={route.protocol}
                         options={protocolOptions}
                         onChange={(protocol) => {
@@ -273,10 +262,8 @@ export function ProviderTemplateEditor({
                       />
                     </label>
                     {sdkProviders && (
-                      <label>
-                        SDK 供应商
-                        <SelectField
-                          label={current.name + " SDK 供应商"}
+                      <label>{uiText("models:sdkSupplier")}<SelectField
+                          label={current.name + uiText("models:sdkSupplierProvidertemplateeditor")}
                           searchable={sdkProviders.length > 7}
                           value={route.sdk_provider}
                           options={sdkProviders.map((key) => ({
@@ -293,27 +280,21 @@ export function ProviderTemplateEditor({
                 )}
               </div>
               {!value.routes.length && (
-                <small role="status">请至少启用一种用途。</small>
+                <small role="status">{uiText("models:enableAtLeastOneUse")}</small>
               )}
             </section>
             <details className="template-guide">
               <summary>
-                <ChevronRight size={15} aria-hidden="true" />
-                密钥链接与接入说明
-              </summary>
-              <label>
-                密钥获取链接
-                <Input
+                <ChevronRight size={15} aria-hidden="true" />{uiText("models:keyLinkAndAccessInstructions")}</summary>
+              <label>{uiText("models:keyAcquisitionLink")}<Input
                   type="url"
                   value={value.key_url}
                   onChange={(e) => update({ key_url: e.target.value })}
-                  placeholder="https://供应商控制台地址"
+                  placeholder={uiText("models:httpsSupplierConsoleAddress")}
                 />
               </label>
-              <label>
-                接入说明
-                <textarea
-                  aria-label="接入说明"
+              <label>{uiText("models:accessInstructions")}<textarea
+                  aria-label={uiText("models:accessInstructions")}
                   rows={3}
                   maxLength={2000}
                   value={value.note}
@@ -330,14 +311,12 @@ export function ProviderTemplateEditor({
               checked={value.enabled}
               disabled={save.isPending}
               onChange={(e) => update({ enabled: e.target.checked })}
-            />
-            在供应商目录中显示
-          </label>
+            />{uiText("models:displayInSupplierCatalog")}</label>
           <Button
             type="submit"
             disabled={save.isPending || !value.routes.length}
           >
-            {save.isPending ? "保存中…" : "保存模板"}
+            {save.isPending ? uiText("common:saving") : uiText("models:saveTemplate")}
           </Button>
           {save.error && <p role="alert">{save.error.message}</p>}
         </footer>

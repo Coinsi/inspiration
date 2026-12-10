@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.core.database import SessionLocal
 from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden, QuotaExceeded
+from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
 from app.modules.tools import capabilities
@@ -241,7 +242,7 @@ def prepare(db, ticket):
             json.dumps([config, modalities], sort_keys=True).encode()
         ).hexdigest()
         if run.context.get("kernel_binding") not in {None, binding}:
-            raise Conflict("模型服务配置已变化，请暂停任务并确认切换内核后继续")
+            raise Conflict(msg('harness.modelServiceConfigurationHasChangedPleasePauseTheTask'))
         run.context = {
             **run.context,
             "kernel_binding": binding,
@@ -316,7 +317,7 @@ def apply_action(db, ticket, action):
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
     if impact and not isinstance(action, schemas.ToolAction):
-        raise Conflict("指导评估只能读取信息并提交结构化影响结论")
+        raise Conflict(msg('harness.guidanceEvaluationCanOnlyReadInformationAndSubmitStructuredImpact'))
     if run.status == "paused" and not impact:
         state["pending_action"] = action.model_dump(mode="json")
         service.finish_attempt(db, ticket, status="queued", state=state)
@@ -370,7 +371,7 @@ def apply_action(db, ticket, action):
             and action.tool not in allowed_tools
             and not receipt_control
         ):
-            raise Forbidden("工具不在当前子任务的授权范围内")
+            raise Forbidden(msg('harness.theToolIsNotWithinTheScopeOfAuthorization'))
         attempt.operation = {
             **attempt.operation,
             "phase": "tool",
@@ -381,14 +382,14 @@ def apply_action(db, ticket, action):
             from app.modules.harness.prompt_budget import MAX_TOOLS, brief
 
             if set(action.arguments) - {"group", "names"}:
-                raise Conflict("工具发现仅支持 group 和 names")
+                raise Conflict(msg('harness.theToolOnlySupportsGroupsAndNames'))
             requested = action.arguments.get("names")
             if requested is not None and (
                 not isinstance(requested, list)
                 or len(requested) > MAX_TOOLS
                 or any(not isinstance(n, str) for n in requested)
             ):
-                raise Conflict("每次最多按名称加载 4 个工具")
+                raise Conflict(msg('harness.youCanLoadUpTo4ToolsByName'))
             discovered = capabilities.catalogue(**action.arguments, ctx=ctx, context=context)
             discovered = [
                 tool for tool in discovered if tool["name"] not in {"generation.request", "finish"}
@@ -429,7 +430,7 @@ def apply_action(db, ticket, action):
                 and task.kind != "tool"
                 and not receipt_control
             ):
-                raise Conflict("请先发现工具并读取其输入契约")
+                raise Conflict(msg('harness.discoverTheToolAndReadItsInputContractFirst'))
             from app.modules.harness.plan_contracts import assert_frozen_tool
 
             frozen = state.get("contract") or task.specification.get("contract", {})
@@ -483,7 +484,7 @@ def apply_action(db, ticket, action):
                     if item not in reads:
                         reads = [*reads, item]
                 if len(reads) > 64:
-                    raise Conflict("工程读取依赖过多，请拆分任务")
+                    raise Conflict(msg('harness.theProjectHasTooManyDependenciesToBeProcessed'))
                 state["read_preconditions"] = reads
         state["steps"] = [
             *state.get("steps", []),
@@ -561,7 +562,7 @@ def apply_action(db, ticket, action):
             # Delegation only subdivides an explicitly approved production plan.
             approved = task.state.get("plan_grant") in run.context.get("plan_grants", [])
             if not approved:
-                raise Conflict("请先提交制作方案并等待确认")
+                raise Conflict(msg('harness.pleaseSubmitTheProductionPlanAndWaitForConfirmation'))
             service.add_plan(db, run, action.plan, task)
             new_state = copy.deepcopy(task.state)
             task.status = "running"  # completion fences the claim before marking children pending

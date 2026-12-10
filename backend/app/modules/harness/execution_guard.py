@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy import select
 
 from app.core.errors import Conflict, Forbidden
+from app.core.localization import msg
 from app.models.harness import ProductionRun, ProductionTask
 
 
@@ -19,7 +20,7 @@ def authorize(db, ctx, context):
             uuid.UUID(str(grant[key])) for key in ("run_id", "task_id", "lease_token")
         )
     except (ValueError, KeyError, TypeError) as exc:
-        raise Forbidden("任务执行凭据无效") from exc
+        raise Forbidden(msg('harness.theTaskExecutionCredentialsAreInvalid')) from exc
     run = db.scalar(
         select(ProductionRun)
         .where(ProductionRun.id == run_id)
@@ -34,7 +35,7 @@ def authorize(db, ctx, context):
         or run.created_by != ctx.user.id
         or run.project_id != ctx.project.id
     ):
-        raise Forbidden("任务执行凭据不属于当前用户和项目")
+        raise Forbidden(msg('harness.theTaskExecutionCredentialsDoNotBelongToTheCurrent'))
     if (
         run.status not in {"queued", "running"}
         or run.context.get("guidance_pending")
@@ -43,4 +44,4 @@ def authorize(db, ctx, context):
         or not task.lease_expires_at
         or task.lease_expires_at <= now()
     ):
-        raise Conflict("任务已暂停、收到新指导或执行租约失效，当前操作未开始")
+        raise Conflict(msg('harness.taskPausedReceivedNewInstructionsOrLeaseExpiredThe'))

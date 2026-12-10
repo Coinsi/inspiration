@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { DocumentToolbar, ProjectDocumentCards, type DocumentLayout, type DocumentSort } from "@/components/ProjectDocumentCards";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -22,7 +23,7 @@ export default function Cuts() {
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
   const { t: tr, lang } = useI18n();
-  const zh = lang === "zh";
+
   const selected = search.get("timeline");
   const [filter, setFilter] = useState("");
   const [layout, setLayout] = usePersistentState<DocumentLayout>("cuts-library-layout", "grid");
@@ -68,7 +69,7 @@ export default function Cuts() {
         setFilter("");
         setSearch(next);
       } else {
-        toast.push(zh ? `已创建时间线「${timeline.name}」` : `Created timeline: ${timeline.name}`);
+        toast.push(uiText("editing:createdTimelineName", { name: timeline.name }));
       }
       setTlName("");
       setCreateOpen(false);
@@ -104,7 +105,7 @@ export default function Cuts() {
     onSuccess: setDiff,
   });
 
-  const matches = timelines?.filter(t => t.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase())).sort((a, b) =>
+  const matches = timelines?.filter(t => t.name.toLocaleLowerCase(formatLocale()).includes(filter.trim().toLocaleLowerCase(formatLocale()))).sort((a, b) =>
     sort === "name" ? a.name.localeCompare(b.name, lang)
       : (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || ""));
   return (
@@ -112,12 +113,12 @@ export default function Cuts() {
       {selected ? <h1 className="sr-only">{tr("cuts.title")}</h1> : (
         <>
           <header className="writing-library-header">
-            <h1>{zh ? "剪辑时间线" : "Timelines"}</h1>
-            <Button onClick={() => setCreateOpen(true)}><Plus size={16} />{zh ? "新建时间线" : "New timeline"}</Button>
+            <h1>{uiText("editing:timelinesCuts")}</h1>
+            <Button onClick={() => setCreateOpen(true)}><Plus size={16} />{uiText("editing:newTimeline")}</Button>
           </header>
-          <DocumentToolbar layout={layout} onLayout={setLayout} label={zh ? "搜索时间线" : "Search timelines"} value={filter} onSearch={setFilter}
+          <DocumentToolbar layout={layout} onLayout={setLayout} label={uiText("editing:searchTimelines")} value={filter} onSearch={setFilter}
             sort={sort} onSort={setSort} count={timelineQuery.isSuccess
-              ? (zh ? `${matches?.length} 条时间线` : `${matches?.length} timelines`) : ""} />
+              ? (uiText("editing:lengthTimelines", { length: matches?.length })) : ""} />
         </>
       )}
       {createOpen && (
@@ -129,9 +130,9 @@ export default function Cuts() {
           }}
         >
           <label>
-            {zh ? "时间线名称" : "Timeline name"}
+            {uiText("cuts.tlName")}
             <Input
-              aria-label={zh ? "时间线名称" : "Timeline name"}
+              aria-label={uiText("cuts.tlName")}
               autoFocus
               placeholder={tr("cuts.tlName")}
               value={tlName}
@@ -142,9 +143,7 @@ export default function Cuts() {
           </label>
           <Button disabled={!tlName.trim() || createTl.isPending}>
             {createTl.isPending
-              ? zh
-                ? "创建中…"
-                : "Creating…"
+              ? uiText("editing:creating")
               : tr("common.new")}
           </Button>
           <Button
@@ -153,39 +152,39 @@ export default function Cuts() {
             disabled={createTl.isPending}
             onClick={() => setCreateOpen(false)}
           >
-            {zh ? "取消" : "Cancel"}
+            {uiText("common.cancel")}
           </Button>
         </form>
       )}
       {timelineQuery.isError && (
         <div role="alert" className="cuts-load-error">
-          {zh ? "时间线加载失败" : "Could not load timelines"}
+          {uiText("editing:couldNotLoadTimelines")}
           <Button variant="ghost" onClick={() => void timelineQuery.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </div>
       )}
       {timelineQuery.isLoading && (
-        <p role="status">{zh ? "正在读取时间线…" : "Loading timelines…"}</p>
+        <p role="status">{uiText("editing:loadingTimelines")}</p>
       )}
 
       {!selected && timelineQuery.isSuccess && (matches?.length ? (
-        <ProjectDocumentCards layout={layout} icon={Film} action={zh ? "继续剪辑" : "Open editor"} items={matches.map(t => ({
+        <ProjectDocumentCards layout={layout} icon={Film} action={uiText("editing:openEditor")} items={matches.map(t => ({
           id: t.id, name: t.name, to: `?timeline=${encodeURIComponent(t.id)}`,
           updated: t.updated_at,
-          summary: t.clip_count == null ? (zh ? "时间线" : "Timeline")
-            : t.clip_count ? (zh ? `${t.clip_count} 个画面片段` : `${t.clip_count} picture clips`)
-            : (zh ? "尚无画面片段" : "No picture clips"),
+          summary: t.clip_count == null ? (uiText("cuts.timeline"))
+            : t.clip_count ? (uiText("editing:clipCountPictureClips", { clip_count: t.clip_count }))
+            : (uiText("editing:noPictureClips")),
           poster: t.poster_hash ? blobUrl(projectId!, t.poster_hash, "thumbnail") : undefined,
         }))} />
       ) : <div className="writing-empty"><Film size={32} strokeWidth={1.5} />
-          <h2>{filter.trim() ? (zh ? "没有找到匹配的时间线" : "No matching timelines")
-            : (zh ? "还没有时间线" : "No timelines yet")}</h2>
-          {filter.trim() && <Button variant="outline" onClick={() => setFilter("")}>{zh ? "清除搜索" : "Clear search"}</Button>}
+          <h2>{filter.trim() ? (uiText("editing:noMatchingTimelines"))
+            : (uiText("editing:noTimelinesYet"))}</h2>
+          {filter.trim() && <Button variant="outline" onClick={() => setFilter("")}>{uiText("editing:clearSearch")}</Button>}
         </div>)}
       {selected && timelineQuery.isSuccess && !timelines?.some(t => t.id === selected) && (
-        <div className="studio-empty"><p>{zh ? "找不到这条时间线" : "Timeline not found"}</p>
-          <Button variant="outline" onClick={() => setSearch({})}>{zh ? "返回时间线列表" : "Back to timelines"}</Button>
+        <div className="studio-empty"><p>{uiText("editing:timelineNotFound")}</p>
+          <Button variant="outline" onClick={() => setSearch({})}>{uiText("editing:backToTimelines")}</Button>
         </div>
       )}
       {selected && timelines?.some(t => t.id === selected) && (
@@ -196,7 +195,7 @@ export default function Cuts() {
           headerAction={
             <Button variant="outline" size="sm" onClick={() => setCreateOpen(!createOpen)}>
               {createOpen ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-              {zh ? "新建时间线" : "New timeline"}
+              {uiText("editing:newTimeline")}
             </Button>
           }
         />
@@ -205,11 +204,9 @@ export default function Cuts() {
       {(!!timelines?.length || !!baselines?.length) && (
         <details className="cuts-delivery-management">
           <summary>
-            {zh ? "交付与版本对比" : "Delivery & version comparison"}
+            {uiText("editing:deliveryVersionComparison")}
             <span>
-              {zh
-                ? "冻结定剪、保留基线与比较差异"
-                : "Freeze cuts, preserve baselines and compare"}
+              {uiText("editing:freezeCutsPreserveBaselinesAndCompare")}
             </span>
           </summary>
           <div className="cuts-delivery-grid">

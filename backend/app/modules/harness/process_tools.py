@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun, ProductionTask
@@ -52,7 +53,7 @@ class ImageAdjust(Strict):
     def bounds(self):
         x, y, w, h = self.crop
         if min(x, y) < 0 or min(w, h) <= 0 or x + w > 1 or y + h > 1:
-            raise ValueError("裁剪区域必须在图片内")
+            raise ValueError(display('harness.theCroppingAreaMustBeWithinTheImage'))
         return self
 
 
@@ -175,9 +176,9 @@ def _execution(db, ctx, context, args):
     try:
         key = uuid.UUID(str(grant["request_key"]))
     except (KeyError, ValueError, TypeError) as exc:
-        raise Forbidden("媒体处理需要系统提供的稳定请求标识") from exc
+        raise Forbidden(msg('harness.mediaProcessingRequiresAStableRequestIdentifierProvidedByThe')) from exc
     if str(args.work_id) != str(context.work_id):
-        raise Forbidden("处理结果必须属于当前关联作品")
+        raise Forbidden(msg('harness.theProcessingResultMustBeRelatedToTheCurrent'))
     authorize(db, ctx, context)
     run, task = None, None
     if grant.get("run_id"):
@@ -186,12 +187,12 @@ def _execution(db, ctx, context, args):
         if str(run.work_id) != str(args.work_id) or "candidate" not in run.policy.get(
             "effects", []
         ):
-            raise Forbidden("当前任务没有该作品的候选处理权限")
+            raise Forbidden(msg('harness.theCurrentTaskDoesNotHaveThePermissionToProcess'))
     # Also serialize non-agent tool clients. This protects the same stable key
     # without a dependency on an AgentRun or its model implementation.
     work = db.scalar(select(CreativeWork).where(CreativeWork.id == args.work_id).with_for_update())
     if not work or work.project_id != ctx.project.id:
-        raise Forbidden("作品不属于当前项目")
+        raise Forbidden(msg('harness.theWorkDoesNotBelongToTheCurrentProject'))
     jobs.validate_target(db, ctx.project.id, "work", work.id)
     return key, run, task
 
@@ -199,11 +200,11 @@ def _execution(db, ctx, context, args):
 def _recipe(args, info):
     operation = args.operation
     if info["size_bytes"] > MAX_BYTES:
-        raise CapabilityUnsupported("源素材超过 256 MB 处理上限")
+        raise CapabilityUnsupported(msg('harness.sourceMaterialExceedsThe256MbProcessingLimit'))
     metadata = info["metadata"]
     if operation.mode == "image.adjust":
         if info["media_type"] != "image":
-            raise CapabilityUnsupported("图片调整需要固定图片素材")
+            raise CapabilityUnsupported(msg('harness.imageAdjustmentRequiresFixedImageMaterials'))
         options = schemas.RefineIn(**operation.model_dump(exclude={"mode"})).model_dump(mode="json")
         w, h = metadata.get("width"), metadata.get("height")
         if w and h:
@@ -211,13 +212,13 @@ def _recipe(args, info):
             width = round((round((x + cw) * w) - round(x * w)) * operation.scale)
             height = round((round((y + ch) * h) - round(y * h)) * operation.scale)
             if min(width, height) < 1 or max(width, height) > 8192 or width * height > 40_000_000:
-                raise CapabilityUnsupported("输出尺寸必须为 1–8192 像素且不超过 4000 万像素")
+                raise CapabilityUnsupported(msg('harness.theOutputSizeMustBeBetween18192PixelsAndMust'))
             cap = min(MAX_BYTES, width * height * 4 + 1024 * 1024)
         else:
             cap = MAX_BYTES
         return "refine", "image", options, cap
     if info["media_type"] != "video":
-        raise CapabilityUnsupported("视频处理需要固定视频素材")
+        raise CapabilityUnsupported(msg('harness.theVideoProcessingRequiresFixedVideoMaterials'))
     name = {"video.frames": "frames", "video.trim": "trim", "video.extract_audio": "audio"}[
         operation.mode
     ]
@@ -233,9 +234,9 @@ def _recipe(args, info):
         or (name == "frames" and max(options["times_ms"]) >= duration)
         or (name != "frames" and options["end_ms"] > duration)
     ):
-        raise CapabilityUnsupported("处理范围超出原视频时长或 30 分钟上限")
+        raise CapabilityUnsupported(msg('harness.theProcessingRangeExceedsTheOriginalVideoDurationOrThe'))
     if name == "audio" and metadata.get("has_audio") is False:
-        raise CapabilityUnsupported("该视频没有音轨")
+        raise CapabilityUnsupported(msg('harness.thisVideoDoesNotHaveAnAudioTrack'))
     count = len(options["times_ms"]) if name == "frames" else 1
     pixels = (metadata.get("width") or 8192) * (metadata.get("height") or 8192)
     cap = min(MAX_BYTES, pixels * 4 + 1024 * 1024) * count if name == "frames" else MAX_BYTES
@@ -252,7 +253,7 @@ def preflight(db, ctx, context, args):
     require(ctx.role, "generation.trigger")
     require(ctx.role, "engineering.edit")
     if str(args.work_id) != str(context.work_id):
-        raise Forbidden("处理结果必须属于当前关联作品")
+        raise Forbidden(msg('harness.theProcessingResultMustBeRelatedToTheCurrent'))
     jobs.validate_target(db, ctx.project.id, "work", args.work_id)
     info = describe_media(db, ctx, ContextReference(**args.source.model_dump()))
     operation, output, options, cap = _recipe(args, info)
@@ -293,7 +294,7 @@ def process(db, ctx, context, args):
     )
     if previous:
         if previous.input_snapshot.get("harness_origin") != origin:
-            raise Conflict("系统请求标识已用于其他处理参数或执行任务")
+            raise Conflict(msg('harness.theSystemRequestIdentifierHasBeenUsedForOtherProcessing'))
         return {**observe_job(db, ctx, previous), "operation": args.operation.mode, "reused": True}
     with db.begin_nested():
         job = jobs.local_job(

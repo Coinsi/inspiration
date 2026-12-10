@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale, type Lang } from "@/lib/localization";
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -26,39 +27,41 @@ export type Shot = {
 };
 export type Scene = { id: string; title: string | null; shots: Shot[]; items: Item[] };
 export type Selection = { kind: "shot" | "item"; id: string; name: string; visual?: string } | null;
-const kinds: Record<string, [string, string]> = {
-  character: ["角色", "Characters"], location: ["场景", "Locations"], prop: ["道具", "Props"],
-  costume: ["服装", "Costumes"], vehicle: ["载具", "Vehicles"], style: ["风格", "Styles"],
-  image: ["图片", "Images"], video: ["视频", "Videos"], audio: ["音频", "Audio"], model_lora: ["模型", "Models"],
+const kinds: Record<string, string> = {
+  get character() { return uiText("writing:characters"); }, get location() { return uiText("writing:locations"); }, get prop() { return uiText("writing:props"); },
+  get costume() { return uiText("writing:costumes"); }, get vehicle() { return uiText("writing:vehicles"); }, get style() { return uiText("writing:styles"); },
+  get image() { return uiText("common:images"); }, get video() { return uiText("common:videos"); }, get audio() { return uiText("common:audio"); }, get model_lora() { return uiText("common:models"); },
 };
 
 function clock(milliseconds: number) {
   const seconds = Math.floor(milliseconds / 1000);
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
 }
-function estimate(shots: Shot[], zh: boolean) {
+function estimate(shots: Shot[], locale: Lang) {
   const known = shots.map(s => Number(s.seconds)).filter(n => Number.isFinite(n) && n > 0);
   if (!known.length) return "";
   const total = Number(known.reduce((a, b) => a + b, 0).toFixed(2));
-  return (known.length < shots.length ? (zh ? "已知 " : "Known ") : "") + total + (zh ? " 秒" : " s");
+  return (known.length < shots.length ? (uiText("writing:known", { lng: locale })) : "") + total + (uiText("writing:s", { lng: locale }));
 }
 function Thumb({ project, item }: { project: string; item?: Item }) {
+  useI18n();
   const Icon = item?.kind === "character" ? UserRound : item?.kind === "video" ? Film : item ? ImageIcon : Clapperboard;
   return <>
     {item?.image ? <MediaImage src={blobUrl(project, item.image, "thumbnail")} alt="" className="bg-transparent" deferUntilVisible /> : <Icon className="overview-placeholder" aria-hidden />}
     {item?.kind === "video" && <span className="overview-video"><Play size={11} fill="currentColor" />{item.duration_ms ? clock(item.duration_ms) : null}</span>}
   </>;
 }
-function QueryMessage({ error, retry, zh }: { error: Error | null; retry: () => void; zh: boolean }) {
+function QueryMessage({ error, retry, locale }: { error: Error | null; retry: () => void; locale: Lang }) {
+  const { t: uiText } = useI18n();
   return <div className="overview-empty" role="status">{error ? <>
-    <span>{error.message}</span><Button variant="outline" size="sm" onClick={retry}>{zh ? "重新加载" : "Retry"}</Button>
-  </> : zh ? "正在读取剧本…" : "Loading screenplay…"}</div>;
+    <span>{error.message}</span><Button variant="outline" size="sm" onClick={retry}>{uiText("common:retryClipdetails", { lng: locale })}</Button>
+  </> : uiText("writing:loadingScreenplay", { lng: locale })}</div>;
 }
 
 export default function ScriptOverview() {
   const { projectId = "" } = useParams();
   const [params, setParams] = useSearchParams();
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const scripts = useQuery({
     queryKey: ["scripts", projectId], queryFn: () => api.get<Script[]>("/projects/" + projectId + "/scripts"),
   });
@@ -69,21 +72,22 @@ export default function ScriptOverview() {
   });
   return <section className="script-overview">
     <header className="overview-heading">
-      <h1>{zh ? "剧本总览" : "Script overview"}</h1>
-      {!!scripts.data?.length && <StudioSelect aria-label={zh ? "选择剧本" : "Select script"} value={id} onValueChange={script => setParams({ script })}>
+      <h1>{uiText("nav.scriptOverview")}</h1>
+      {!!scripts.data?.length && <StudioSelect aria-label={uiText("writing:selectScript")} value={id} onValueChange={script => setParams({ script })}>
         {scripts.data.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
       </StudioSelect>}
-      {board.data && <span>{board.data.length} {zh ? "场" : "scenes"} · {board.data.reduce((n, s) => n + s.shots.length, 0)} {zh ? "个镜头" : "shots"}</span>}
+      {board.data && <span>{board.data.length} {uiText("scripts.sceneUnit")} · {board.data.reduce((n, s) => n + s.shots.length, 0)} {uiText("writing:shots")}</span>}
     </header>
-    {scripts.isError || scripts.isPending ? <QueryMessage error={scripts.error} retry={scripts.refetch} zh={zh} /> :
-      !scripts.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{zh ? "项目还没有剧本" : "No scripts in this project"}</p><Link className="studio-link mt-1" to="../scripts">{zh ? "前往剧本" : "Open scripts"} →</Link></div> :
-      board.isError || !board.data ? <QueryMessage error={board.error} retry={board.refetch} zh={zh} /> :
-      !board.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{zh ? "这个剧本还没有场次" : "No scenes in this script"}</p><Link className="studio-link mt-1" to={"../scripts/" + id}>{zh ? "查看剧本" : "Open script"} →</Link></div> :
-      <Board key={projectId + id} project={projectId} scenes={board.data} zh={zh} />}
+    {scripts.isError || scripts.isPending ? <QueryMessage error={scripts.error} retry={scripts.refetch} locale={locale} /> :
+      !scripts.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{uiText("writing:noScriptsInThisProject")}</p><Link className="studio-link mt-1" to="../scripts">{uiText("writing:openScripts")} →</Link></div> :
+      board.isError || !board.data ? <QueryMessage error={board.error} retry={board.refetch} locale={locale} /> :
+      !board.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{uiText("writing:noScenesInThisScript")}</p><Link className="studio-link mt-1" to={"../scripts/" + id}>{uiText("writing:openScript")} →</Link></div> :
+      <Board key={projectId + id} project={projectId} scenes={board.data} locale={locale} />}
   </section>;
 }
 
-function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: boolean }) {
+function Board({ project, scenes, locale }: { project: string; scenes: Scene[]; locale: Lang }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(new Set([scenes[0].id]));
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [search, setSearch] = useState("");
@@ -111,15 +115,15 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
     }
     return { byScene, uses, types };
   }, [scenes]);
-  const term = search.trim().toLocaleLowerCase();
+  const term = search.trim().toLocaleLowerCase(formatLocale(locale));
   const filtering = !!(term || filter);
   const folders = scenes.map((s, index) => {
-    const title = s.title || (zh ? "第 " + (index + 1) + " 场" : "Scene " + (index + 1));
+    const title = s.title || (uiText("writing:chapterScriptoverview", { lng: locale }) + (index + 1) + uiText("writing:scenes", { lng: locale }));
     const items = s.items.filter(i => (!filter || filter === i.kind) &&
-      (!term || title.toLocaleLowerCase().includes(term) || i.name.toLocaleLowerCase().includes(term) ||
-        i.uses?.some(use => use.look.toLocaleLowerCase().includes(term))));
+      (!term || title.toLocaleLowerCase(formatLocale(locale)).includes(term) || i.name.toLocaleLowerCase(formatLocale(locale)).includes(term) ||
+        i.uses?.some(use => use.look.toLocaleLowerCase(formatLocale(locale)).includes(term))));
     return { ...s, title, items };
-  }).filter(s => !filtering || s.items.length || (!filter && s.title.toLocaleLowerCase().includes(term)));
+  }).filter(s => !filtering || s.items.length || (!filter && s.title.toLocaleLowerCase(formatLocale(locale)).includes(term)));
   const [searchCollapsed, setSearchCollapsed] = useState(new Set<string>());
   function toggle(id: string) {
     const state = filtering ? searchCollapsed : open;
@@ -163,35 +167,35 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
   }
   const hits = selection?.kind !== "item" ? undefined : selection.visual === undefined ? graph.uses.get(selection.id) :
     new Set(scenes.flatMap(scene => graph.byScene.get(scene.id)?.get(selection.id)?.uses?.filter(use => visualKey(use) === selection.visual).map(use => use.shot_id) ?? []));
-  const folderLabel = zh ? "场次素材" : "Scene materials";
+  const folderLabel = uiText("writing:sceneMaterials", { lng: locale });
   return <>
     <div className="overview-mobile-switch"><Button variant="outline" size="sm" aria-expanded={mobileFolders} onClick={() => setMobileFolders(!mobileFolders)}><Folder size={15} />{folderLabel}</Button></div>
     <div className="overview-layout" data-folders={mobileFolders}>
       <aside className="overview-folders" aria-label={folderLabel}>
         <div className="overview-tools">
-          <SearchField label={zh ? "搜索场次或素材" : "Search scenes or materials"} placeholder={zh ? "搜索场次或素材" : "Search materials"} value={search}
+          <SearchField label={uiText("writing:searchScenesOrMaterials", { lng: locale })} placeholder={uiText("writing:searchMaterials", { lng: locale })} value={search}
             onValueChange={v => { setSearch(v); setSearchCollapsed(new Set()); }} />
-          <ActionMenu label={zh ? "筛选素材" : "Filter materials"} trigger={<SlidersHorizontal size={16} />}>
+          <ActionMenu label={uiText("writing:filterMaterials", { lng: locale })} trigger={<SlidersHorizontal size={16} />}>
             {["", ...graph.types].map(kind => <ActionMenuItem key={kind} onSelect={() => { setFilter(kind); setSearchCollapsed(new Set()); }}>
-              {kind ? (kinds[kind]?.[zh ? 0 : 1] ?? kind) : zh ? "全部类型" : "All types"}{filter === kind && <Check />}
+              {kind ? (kinds[kind] ?? kind) : uiText("writing:allTypes", { lng: locale })}{filter === kind && <Check />}
             </ActionMenuItem>)}
           </ActionMenu>
-          <ActionMenu label={zh ? "布局与分组" : "Layout and groups"} trigger={layout === "grid" ? <Grid2X2 size={16} /> : <List size={16} />}>
-            <ActionMenuItem onSelect={() => setLayout("grid")}><Grid2X2 />{zh ? "宫格视图" : "Grid view"}{layout === "grid" && <Check />}</ActionMenuItem>
-            <ActionMenuItem onSelect={() => setLayout("list")}><List />{zh ? "列表视图" : "List view"}{layout === "list" && <Check />}</ActionMenuItem>
+          <ActionMenu label={uiText("writing:layoutAndGroups", { lng: locale })} trigger={layout === "grid" ? <Grid2X2 size={16} /> : <List size={16} />}>
+            <ActionMenuItem onSelect={() => setLayout("grid")}><Grid2X2 />{uiText("writing:gridView", { lng: locale })}{layout === "grid" && <Check />}</ActionMenuItem>
+            <ActionMenuItem onSelect={() => setLayout("list")}><List />{uiText("writing:listView", { lng: locale })}{layout === "list" && <Check />}</ActionMenuItem>
             <ActionMenuSeparator />
-            <ActionMenuItem onSelect={() => expandAll(true)}><ChevronsUpDown />{zh ? "展开全部场次" : "Expand all scenes"}</ActionMenuItem>
-            <ActionMenuItem onSelect={() => expandAll(false)}><ChevronsDownUp />{zh ? "收起全部场次" : "Collapse all scenes"}</ActionMenuItem>
+            <ActionMenuItem onSelect={() => expandAll(true)}><ChevronsUpDown />{uiText("writing:expandAllScenes", { lng: locale })}</ActionMenuItem>
+            <ActionMenuItem onSelect={() => expandAll(false)}><ChevronsDownUp />{uiText("writing:collapseAllScenes", { lng: locale })}</ActionMenuItem>
           </ActionMenu>
         </div>
         <div className="overview-tree">
-          {filter && <Button variant="ghost" size="sm" onClick={() => setFilter("")}>{kinds[filter]?.[zh ? 0 : 1] ?? filter}<X size={13} /></Button>}
-          {!folders.length && <p className="overview-note">{zh ? "没有匹配的场次或素材" : "No matching scenes or materials"}</p>}
+          {filter && <Button variant="ghost" size="sm" onClick={() => setFilter("")}>{kinds[filter] ?? filter}<X size={13} /></Button>}
+          {!folders.length && <p className="overview-note">{uiText("writing:noMatchingScenesOrMaterials", { lng: locale })}</p>}
           {folders.map(scene => {
             const expanded = filtering ? !searchCollapsed.has(scene.id) : open.has(scene.id);
             return <section key={scene.id} id={"folder-" + scene.id}>
               <div className="overview-folder-title" data-current={activeScene === scene.id}>
-                <button aria-expanded={expanded} aria-label={(expanded ? (zh ? "收起 " : "Collapse ") : (zh ? "展开 " : "Expand ")) + scene.title} onClick={() => toggle(scene.id)}><ChevronRight className={expanded ? "rotate-90" : ""} size={16} /></button>
+                <button aria-expanded={expanded} aria-label={(expanded ? (uiText("common:collapseScriptoverview", { lng: locale })) : (uiText("common:expand", { lng: locale }))) + scene.title} onClick={() => toggle(scene.id)}><ChevronRight className={expanded ? "rotate-90" : ""} size={16} /></button>
                 <button title={scene.title} onClick={() => { setActiveScene(scene.id); select(null); setMobileFolders(false);
                   if (mode === "relations") setFocus({ sceneId: scene.id }); else locate("scene-" + scene.id); }}>
                   {expanded ? <FolderOpen size={17} /> : <Folder size={17} />}<span>{scene.title}</span>
@@ -201,32 +205,32 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
                 {scene.items.map(item => <button key={item.key} title={item.name} className="overview-item"
                   aria-pressed={selection?.kind === "item" ? selection.id === item.key : !!selection && item.shot_ids.includes(selection.id)}
                   onClick={() => chooseItem(scene, item)}>
-                  <span className="overview-thumb" data-image={!!item.image}><Thumb project={project} item={item} />{item.selected && <span className="overview-chosen" title={zh ? "已选画面" : "Selected output"}><Check size={11} /></span>}</span><span>{item.name}</span>
+                  <span className="overview-thumb" data-image={!!item.image}><Thumb project={project} item={item} />{item.selected && <span className="overview-chosen" title={uiText("writing:selectedOutput", { lng: locale })}><Check size={11} /></span>}</span><span>{item.name}</span>
                 </button>)}
-                {!scene.items.length && <p className="overview-note">{zh ? "暂无关联素材" : "No linked materials"}</p>}
+                {!scene.items.length && <p className="overview-note">{uiText("writing:noLinkedMaterials", { lng: locale })}</p>}
               </div>}
             </section>;
           })}
         </div>
       </aside>
       <div className="overview-board">
-        <Tabs label={zh ? "剧本视图" : "Script view"} value={mode} onChange={value => {
+        <Tabs label={uiText("writing:scriptView", { lng: locale })} value={mode} onChange={value => {
           setMode(value); setFocus({ sceneId: activeScene });
           if (value === "shots") locate("scene-" + activeScene);
-        }} tabs={[{ key: "relations", label: zh ? "场内关系图" : "Scene relationships" }, { key: "shots", label: zh ? "镜头排列" : "Shot board" }]} />
+        }} tabs={[{ key: "relations", label: uiText("writing:sceneRelationshipMap", { lng: locale }) }, { key: "shots", label: uiText("writing:shotBoard", { lng: locale }) }]} />
         {selection && <div className="overview-selection" role="status">
-          <span>{selection.name}{hits && (zh ? " · 引用镜头 " : " · Linked shots: ") + hits.size}</span>
-          <button aria-label={zh ? "清除选择" : "Clear selection"} onClick={() => select(null)}><X size={15} /></button>
+          <span>{selection.name}{hits && (uiText("writing:linkedShots", { lng: locale })) + hits.size}</span>
+          <button aria-label={uiText("writing:clearSelection", { lng: locale })} onClick={() => select(null)}><X size={15} /></button>
         </div>}
-        {mode === "relations" ? <SceneRelationGraph project={project} scenes={scenes} selection={selection} focus={focus} zh={zh}
+        {mode === "relations" ? <SceneRelationGraph project={project} scenes={scenes} selection={selection} focus={focus} locale={locale}
           onItem={(s, item, visual) => chooseItem(s, item, true, visual)} onShot={(s, shot) => chooseShot(s, shot)} onClear={() => select(null)}
           onPreview={setPreview} /> : <div className="overview-columns">
           {scenes.map((scene, index) => <section className="overview-scene" key={scene.id} id={"scene-" + scene.id} aria-label={scene.title || String(index + 1)}>
-            <header><span>{zh ? "第 " + (index + 1) + " 场" : "Scene " + (index + 1)}</span><h2><button title={folderLabel} onClick={() => {
+            <header><span>{uiText("writing:chapterScriptoverview", { lng: locale }) + (index + 1) + uiText("writing:scenes", { lng: locale })}</span><h2><button title={folderLabel} onClick={() => {
               setActiveScene(scene.id); setOpen(prev => new Set(prev).add(scene.id)); setSearch(""); setFilter("");
               setMobileFolders(true); locate("folder-" + scene.id);
-            }}>{scene.title || (zh ? "未命名场次" : "Untitled scene")}</button></h2>
-              <small>{[scene.shots.length + (zh ? " 个镜头" : " shots"), estimate(scene.shots, zh)].filter(Boolean).join(" · ")}</small></header>
+            }}>{scene.title || (uiText("writing:untitledScene", { lng: locale }))}</button></h2>
+              <small>{[scene.shots.length + (uiText("writing:shotsScriptoverview", { lng: locale })), estimate(scene.shots, locale)].filter(Boolean).join(" · ")}</small></header>
             <div className="overview-sequence">
               {scene.shots.map(shot => {
                 const frame = graph.byScene.get(scene.id)?.get(shot.selected_key || "");
@@ -234,15 +238,15 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
                 return <article id={"shot-" + shot.id} key={shot.id} data-linked={selected} className="overview-shot">
                   <button className="overview-shot-select" onClick={() => { chooseShot(scene, shot); if (frame?.kind === "video") setPreview(frame); }} aria-pressed={selected}>
                     <span className="overview-frame"><Thumb project={project} item={frame} /></span>
-                    <strong><small>{String(shot.ordinal).padStart(2, "0")}</small>{shot.title || (zh ? "未命名镜头" : "Untitled shot")}</strong>
+                    <strong><small>{String(shot.ordinal).padStart(2, "0")}</small>{shot.title || (uiText("writing:untitledShot", { lng: locale }))}</strong>
                     {shot.description && <span className="overview-description">{shot.description}</span>}
                   </button>
-                  <footer>{frame && <button onClick={() => setPreview(frame)}>{zh ? "预览" : "Preview"}</button>}
-                    <Link to={base + "/shots?shot=" + shot.id + "&tab=gen&return=" + encodeURIComponent(returnPath)}>{zh ? "制作镜头" : "Open shot"}<ArrowUpRight size={13} /></Link>
+                  <footer>{frame && <button onClick={() => setPreview(frame)}>{uiText("common:previewScenerelationgraph", { lng: locale })}</button>}
+                    <Link to={base + "/shots?shot=" + shot.id + "&tab=gen&return=" + encodeURIComponent(returnPath)}>{uiText("writing:openShot", { lng: locale })}<ArrowUpRight size={13} /></Link>
                   </footer>
                 </article>;
               })}
-              {!scene.shots.length && <div className="overview-empty"><Clapperboard size={22} />{zh ? "本场暂无镜头" : "No shots yet"}<Link to={base + "/storyboard?scene=" + scene.id}>{zh ? "打开分镜" : "Open storyboard"} →</Link></div>}
+              {!scene.shots.length && <div className="overview-empty"><Clapperboard size={22} />{uiText("writing:noShotsYet", { lng: locale })}<Link to={base + "/storyboard?scene=" + scene.id}>{uiText("writing:openStoryboard", { lng: locale })} →</Link></div>}
             </div>
           </section>)}
         </div>}
@@ -250,7 +254,7 @@ function Board({ project, scenes, zh }: { project: string; scenes: Scene[]; zh: 
     </div>
     {preview?.blob && <Modal open title={preview.name} onClose={() => setPreview(null)} width={900}>
       {preview.kind === "video" ? <ClipDetails key={preview.key} project={project} clip={preview}
-        scene={scenes.find(s => s.items.some(i => i.key === preview.key))} zh={zh} /> :
+        scene={scenes.find(s => s.items.some(i => i.key === preview.key))} locale={locale} /> :
         <div className="overview-player"><MediaImage alt={preview.name} className="bg-transparent [&_img]:object-contain" src={blobUrl(project, preview.blob, "display")} /></div>}
     </Modal>}
   </>;

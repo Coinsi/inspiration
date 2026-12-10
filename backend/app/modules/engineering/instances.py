@@ -4,6 +4,7 @@ import copy
 import uuid
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.engineering import documents, schemas
 
 _ADAPTERS = {}
@@ -61,22 +62,22 @@ def retarget(db, work_id, command):
     )
     enumerate_instances = _ADAPTERS.get((doc.kind, fixed.schema_version))
     if not enumerate_instances:
-        raise CapabilityUnsupported("此文档类型尚未注册使用实例编辑适配器")
+        raise CapabilityUnsupported(msg('engineering.thisDocumentTypeIsNotYetRegisteredForInstance'))
     inputs, payload = copy.deepcopy(fixed.inputs), copy.deepcopy(fixed.payload)
     instances = {str(item["id"]): (item, slots) for item, slots in enumerate_instances(payload)}
     seen = set()
     for replacement in command.instances:
         identity, slot = str(replacement.instance_id), replacement.slot
         if (identity, slot) in seen:
-            raise Conflict("一次变更不能重复修改同一个实例输入")
+            raise Conflict(msg('engineering.oneChangeCannotModifyTheSameInstanceInputRepeatedly'))
         seen.add((identity, slot))
         selected = instances.get(identity)
         if not selected or slot not in selected[1]:
-            raise Conflict("指定实例或输入位置不存在")
+            raise Conflict(msg('engineering.theSpecifiedInstanceOrInputLocationDoesNotExist'))
         item = selected[0]
         old = inputs.get(item.get(slot))
         if not old or old["target"] != replacement.expected.model_dump(mode="json"):
-            raise Conflict("实例原引用已变化，请重新读取后修改")
+            raise Conflict(msg('engineering.theOriginalReferenceInTheExampleHasChangedPlease'))
         # A fresh port affects only this instance/slot. Leave original inputs in
         # place: another instance or extension may still reference them.
         alias = "usage_" + uuid.uuid4().hex

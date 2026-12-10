@@ -3,6 +3,7 @@ import re
 from typing import BinaryIO
 
 from app.adapters.contracts import Chapter, NovelDocument, NovelParser, parser_registry
+from app.core.localization import msg
 
 # 匹配常见章节标题:第1章/第一章/第1回/Chapter 1/卷X 等
 CHAPTER_RE = re.compile(
@@ -19,7 +20,7 @@ def _decode(raw: bytes) -> str:
             return raw.decode("utf-16")
         except UnicodeDecodeError as exc:
             from app.core.errors import CapabilityUnsupported
-            raise CapabilityUnsupported("文本编码不完整，请重新导出 UTF-8 文件") from exc
+            raise CapabilityUnsupported(msg('adapters.theTextEncodingIsIncompletePleaseReExportTheUtf')) from exc
     for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk", "big5"):
         try:
             return raw.decode(enc)

@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale, currentLanguage } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useEffect, useRef, useState } from "react";
@@ -43,13 +44,14 @@ import { ActivityDetail } from "@/components/ActivityDetail";
 import "./tasks.css";
 
 export default function Tasks() {
+  useI18n();
   const { projectId } = useParams();
   return <TaskPage key={projectId} projectId={projectId!} />;
 }
 
 function TaskPage({ projectId }: { projectId: string }) {
   const [search, setSearch] = useSearchParams(),
-    zh = useI18n().lang === "zh";
+    locale = useI18n().lang;
   const status = search.get("status") || "",
     operation = search.get("operation") || "",
     category = search.get("category") || (operation ? operationCategory(operation) : ""),
@@ -107,7 +109,7 @@ function TaskPage({ projectId }: { projectId: string }) {
       kind: taskKind !== "generation" ? taskKind : "",
     });
   const query = useQuery({
-    queryKey: ["jobs", projectId, "catalog", status, category, operation, term, page],
+    queryKey: ["jobs", projectId, "catalog", status, category, operation, term, page, currentLanguage()],
     queryFn: () =>
       api.get<TaskCatalog>(
         `${base}/activity?${new URLSearchParams({ status, category, operation, search: term, offset: String(page * 24), limit: "24" })}`,
@@ -142,10 +144,8 @@ function TaskPage({ projectId }: { projectId: string }) {
     if (
       kind === "cancel" &&
       !(await confirm({
-        title: zh ? "取消任务" : "Cancel task",
-        message: zh
-          ? "停止本地执行或接收结果。已发送给云端的请求可能仍会运行和计费。"
-          : "Stop local execution or receiving results. Cloud requests may still run and incur charges.",
+        title: uiText("tasks:cancelTask"),
+        message: uiText("tasks:stopLocalExecutionOrReceivingResultsCloudRequestsMayStill"),
       }))
     )
       return;
@@ -153,10 +153,8 @@ function TaskPage({ projectId }: { projectId: string }) {
       kind === "retry" &&
       !["local", "mock"].includes(j.provider) &&
       !(await confirm({
-        title: zh ? "重试任务" : "Retry task",
-        message: zh
-          ? "按原始输入重新请求，可能再次产生供应商费用。"
-          : "Retry the original input; provider charges may apply again.",
+        title: uiText("tasks:retryTask"),
+        message: uiText("tasks:retryTheOriginalInputProviderChargesMayApplyAgain"),
       }))
     )
       return;
@@ -167,10 +165,10 @@ function TaskPage({ projectId }: { projectId: string }) {
   const hasFilters = Boolean(term || category || operation || status);
   const resetFilters = () => navigate({ search: "", category: "", operation: "", status: "", page: "" });
   const filters = [
-    { key: "", label: zh ? "全部" : "All", count: all },
+    { key: "", label: uiText("bible.all"), count: all },
     {
       key: "attention",
-      label: zh ? "需要处理" : "Needs attention",
+      label: uiText("tasks:needsAttention"),
       count: counts
         ? (counts.failed || 0) +
           (counts.paused || 0) +
@@ -180,24 +178,24 @@ function TaskPage({ projectId }: { projectId: string }) {
     },
     {
       key: "active",
-      label: zh ? "进行中" : "In progress",
+      label: uiText("tasks:inProgress"),
       count: counts
         ? Array.from(ACTIVE_JOBS).reduce((n, s) => n + (counts[s] || 0), 0)
         : undefined,
     },
     {
       key: "failed",
-      label: zh ? "失败" : "Failed",
+      label: uiText("tasks:failed"),
       count: counts ? counts.failed || 0 : undefined,
     },
     {
       key: "succeeded",
-      label: zh ? "已完成" : "Completed",
+      label: uiText("tasks:completed"),
       count: counts ? counts.succeeded || 0 : undefined,
     },
     {
       key: "canceled",
-      label: zh ? "已取消" : "Canceled",
+      label: uiText("tasks:canceled"),
       count: counts ? counts.canceled || 0 : undefined,
     },
   ];
@@ -207,11 +205,9 @@ function TaskPage({ projectId }: { projectId: string }) {
         <div className="task-return-bar">
           <Link to={returnTo}>
             <ArrowLeft size={16} />
-            {zh
-              ? fromConversation
-                ? "返回对话"
-                : "返回创作"
-              : "Back to creation"}
+            {fromConversation
+                ? uiText("tasks:backToConversations")
+                : uiText("tasks:returnToCreation")}
           </Link>
         </div>
       )}
@@ -219,12 +215,10 @@ function TaskPage({ projectId }: { projectId: string }) {
         <div>
           <h1>
             <Activity size={22} />
-            {zh ? "任务中心" : "Task center"}
+            {uiText("nav.tasks")}
           </h1>
           <p>
-            {zh
-              ? "查看创作进度、结果与需要处理的任务。"
-              : "Track generation and exports, find results, and continue creating."}
+            {uiText("tasks:trackGenerationAndExportsFindResultsAndContinueCreating")}
           </p>
         </div>
         <Button
@@ -242,7 +236,7 @@ function TaskPage({ projectId }: { projectId: string }) {
             size={14}
             className={query.isFetching ? "animate-spin" : ""}
           />
-          {zh ? "刷新任务" : "Refresh tasks"}
+          {uiText("tasks:refreshTasks")}
         </Button>
       </header>
       <div className="task-toolbar">
@@ -253,11 +247,9 @@ function TaskPage({ projectId }: { projectId: string }) {
           }}
         >
           <SearchField
-            label={zh ? "搜索任务" : "Search tasks"}
+            label={uiText("tasks:searchTasks")}
             placeholder={
-              zh
-                ? "搜索创作、素材或任务编号"
-                : "Search source names or task IDs"
+              uiText("tasks:searchSourceNamesOrTaskIds")
             }
             value={draft}
             maxLength={200}
@@ -266,29 +258,29 @@ function TaskPage({ projectId }: { projectId: string }) {
             className="flex-1"
           />
           <Button type="submit" variant="outline">
-            {zh ? "搜索" : "Search"}
+            {uiText("common:search")}
           </Button>
         </form>
         <StudioSelect
-          aria-label={zh ? "任务分类" : "Task category"}
+          aria-label={uiText("tasks:taskCategory")}
           value={category}
           onValueChange={(value) => navigate({ category: value, operation: "", page: "" })}
         >
-          <option value="">{zh ? "全部分类" : "All categories"}</option>
+          <option value="">{uiText("tasks:allCategories")}</option>
           {Object.entries(TASK_CATEGORIES).map(([key, label]) =>
-            <option key={key} value={key}>{label[zh ? 0 : 1]}</option>)}
+            <option key={key} value={key}>{label}</option>)}
         </StudioSelect>
         <StudioSelect
-          aria-label={zh ? "任务类型" : "Task type"}
+          aria-label={uiText("tasks:taskType")}
           value={operation}
           onValueChange={(selectedValue) =>
             navigate({ category, operation: selectedValue, page: "" })
           }
         >
-          <option value="">{zh ? "全部任务类型" : "All task types"}</option>
+          <option value="">{uiText("tasks:allTaskTypes")}</option>
           {Object.entries(OPERATIONS).filter(([key]) => !category || operationCategory(key) === category).map(([key, label]) => (
             <option key={key} value={key}>
-              {label[zh ? 0 : 1]}
+              {label}
             </option>
           ))}
         </StudioSelect>
@@ -297,14 +289,14 @@ function TaskPage({ projectId }: { projectId: string }) {
             className="task-reset"
             onClick={resetFilters}
           >
-            {zh ? "清除筛选" : "Clear filters"}
+            {uiText("tasks:clearFilters")}
           </button>
         )}
       </div>
       <div
         className="task-status-filters"
         role="group"
-        aria-label={zh ? "任务状态" : "Task status"}
+        aria-label={uiText("tasks:taskStatus")}
       >
         {filters.map((f) => (
           <button
@@ -326,60 +318,54 @@ function TaskPage({ projectId }: { projectId: string }) {
         )}
       </div>
       <p className="task-count-hint">
-        {zh
-          ? "数量按当前类型和搜索范围统计；每 5 秒更新。"
-          : "Counts reflect type/search filters; refreshed every 5 seconds."}
+        {uiText("tasks:countsReflectTypeSearchFiltersRefreshedEvery5Seconds")}
       </p>
       <div className={`task-workspace ${open ? "has-detail" : ""}`}>
         <section
           className="task-list"
-          aria-label={zh ? "任务列表" : "Task list"}
+          aria-label={uiText("tasks:taskList")}
         >
           {query.error && (
             <div role="alert" className="task-error">
               {(query.error as Error).message}
               <button onClick={() => void query.refetch()}>
-                {zh ? "重新读取" : "Try again"}
+                {uiText("tasks:tryAgain")}
               </button>
             </div>
           )}
           {query.isLoading && (
             <div className="task-empty">
               <Clock3 />
-              {zh ? "正在读取创作记录…" : "Loading creative activity…"}
+              {uiText("tasks:loadingCreativeActivity")}
             </div>
           )}
           {!query.isError && query.data?.items.length === 0 && (
             <div className="task-empty">
               <Activity />
               <h2>
-                {zh
-                  ? hasFilters
-                    ? "没有符合条件的任务"
-                    : "从一次创作开始"
-                  : "No tasks found"}
+                {hasFilters
+                    ? uiText("tasks:noTasksThatMatchTheCriteria")
+                    : uiText("tasks:fromASingleCreation")}
               </h2>
               <p>
-                {zh
-                  ? hasFilters
-                    ? "调整搜索或筛选条件后再试。"
-                    : "对话、生成、画布、素材处理与导出记录都会保留在这里。"
-                  : "Generate media or adjust your filters."}
+                {hasFilters
+                    ? uiText("tasks:pleaseAdjustYourSearchOrFilterCriteriaBeforeTrying")
+                    : uiText("tasks:dialoguesGenerationCanvasMaterialProcessingAndExportRecordsWill")}
               </p>
               {page > 0 ? (
                 <Button
                   variant="outline"
                   onClick={() => navigate({ page: "" })}
                 >
-                  {zh ? "返回第一页" : "First page"}
+                  {uiText("tasks:firstPage")}
                 </Button>
               ) : hasFilters ? (
                 <Button variant="outline" onClick={resetFilters}>
-                  {zh ? "重置筛选并查看全部" : "Reset and view all tasks"}
+                  {uiText("tasks:resetAndViewAllTasks")}
                 </Button>
               ) : (
                 <Link to={`${base}/shots`}>
-                  {zh ? "进入镜头创作" : "Open shots"} →
+                  {uiText("tasks:openShots")} →
                 </Link>
               )}
             </div>
@@ -411,54 +397,44 @@ function TaskPage({ projectId }: { projectId: string }) {
               </span>
               <div className="task-row-content">
                 <div>
-                  <strong>{taskLabel(j.operation, j.request_type, zh)}</strong>
+                  <strong>{taskLabel(j.operation, j.request_type, locale)}</strong>
                   <span className={`task-status status-${j.status}`}>
-                    {zh ? JOB_LABEL[j.status] : j.status}
+                    {JOB_LABEL[j.status]}
                   </span>
                 </div>
                 <h3>
-                  {j.target_name || (zh ? "未命名来源" : "Untitled source")}
+                  {j.target_name || (uiText("tasks:untitledSource"))}
                   {!j.target_available && (
-                    <small>{zh ? " · 来源已移除" : " · Source removed"}</small>
+                    <small>{uiText("tasks:sourceRemoved")}</small>
                   )}
                 </h3>
-                {!!j.scene_progress?.total && <p>{sceneProgressLabel(j.scene_progress, zh)}
-                  {j.status === "running" && j.scene_progress.current && (zh
-                    ? ` · 正在拆第 ${j.scene_progress.current} ${j.scene_progress.unit === "shot" ? "镜" : "场"}`
-                    : ` · Working on ${j.scene_progress.unit === "shot" ? "shot" : "scene"} ${j.scene_progress.current}`)}
+                {!!j.scene_progress?.total && <p>{sceneProgressLabel(j.scene_progress, locale)}
+                  {j.status === "running" && j.scene_progress.current && (uiText("tasks:workingOnCurrentValue", { current: j.scene_progress.current, value: j.scene_progress.unit === "shot" ? uiText("assets.shotUnit") : uiText("scripts.sceneUnit") }))}
                 </p>}
                 {(j.error || j.has_warnings || j.last_event) && <p className={j.error ? "text-danger" : ""}>
-                  {(j.error ? taskError(j.error, zh) : null) ||
+                  {(j.error ? taskError(j.error, locale) : null) ||
                     (j.has_warnings
-                      ? zh
-                        ? "结果参数有差异，查看详情"
-                        : "Result parameters differ; view details"
+                      ? uiText("tasks:resultParametersDifferViewDetails")
                       : j.last_event) ||
-                    (zh
-                      ? "查看结果、影响范围与恢复方式"
-                      : "View results, scope and recovery")}
+                    (uiText("tasks:viewResultsScopeAndRecovery"))}
                 </p>}
                 <footer>
                   <span>
                     {j.provider === "local"
-                      ? zh
-                        ? "本地处理"
-                        : "Local"
+                      ? uiText("tasks:local")
                       : j.provider === "mock"
-                        ? zh
-                          ? "Mock · 测试"
-                          : "Mock · Test"
+                        ? uiText("tasks:mockTest")
                         : j.model_name || j.provider}
                   </span>
                   <time>
                     {new Date(j.kind === "creative" || j.kind === "adaptation" ? j.updated_at : j.created_at).toLocaleString(
-                      zh ? "zh-CN" : "en-US",
+                      formatLocale(),
                     )}
                   </time>
                   {j.result_count > 0 && (
                     <span>
                       {j.result_count}
-                      {zh ? " 个结果" : " results"}
+                      {uiText("tasks:results")}
                     </span>
                   )}
                   <span>#{j.id.slice(0, 8)}</span>
@@ -477,11 +453,11 @@ function TaskPage({ projectId }: { projectId: string }) {
                   navigate({ page: page === 1 ? "" : String(page - 1) })
                 }
               >
-                {zh ? "上一页" : "Previous"}
+                {uiText("common:previous")}
               </Button>
               <span>
                 {page + 1} · {query.isError ? "—" : (query.data?.total ?? "…")}{" "}
-                {zh ? "条记录" : "tasks"}
+                {uiText("tasks:tasks")}
               </span>
               <Button
                 size="sm"
@@ -491,7 +467,7 @@ function TaskPage({ projectId }: { projectId: string }) {
                 }
                 onClick={() => navigate({ page: String(page + 1) })}
               >
-                {zh ? "下一页" : "Next"}
+                {uiText("common:next")}
               </Button>
             </footer>
           )}
@@ -501,13 +477,13 @@ function TaskPage({ projectId }: { projectId: string }) {
           ref={detailRef}
           tabIndex={-1}
           className={`task-detail ${open ? "is-open" : ""}`}
-          aria-label={zh ? "任务详情" : "Task details"}
+          aria-label={uiText("tasks:taskDetails")}
         >
           <header>
-            <h2>{zh ? "任务详情" : "Task details"}</h2>
+            <h2>{uiText("tasks:taskDetails")}</h2>
             {open && (
               <button
-                aria-label={zh ? "关闭任务详情" : "Close task details"}
+                aria-label={uiText("tasks:closeTaskDetails")}
                 onClick={() => {
                   select("");
                   rowOpener.current?.focus();
@@ -522,9 +498,7 @@ function TaskPage({ projectId }: { projectId: string }) {
             <div className="task-empty">
               <Activity />
               <p>
-                {zh
-                  ? "选择一条任务，查看结果和执行过程。"
-                  : "Choose a task to inspect its results and activity."}
+                {uiText("tasks:chooseATaskToInspectItsResultsAndActivity")}
               </p>
             </div>
           ) : kind !== "generation" ? (
@@ -538,12 +512,12 @@ function TaskPage({ projectId }: { projectId: string }) {
             <div role="alert" className="task-error">
               {(detail.error as Error).message}
               <button onClick={() => void detail.refetch()}>
-                {zh ? "重新读取详情" : "Retry details"}
+                {uiText("tasks:retryDetails")}
               </button>
             </div>
           ) : detail.isLoading ? (
             <div className="task-empty">
-              {zh ? "读取任务详情…" : "Loading task…"}
+              {uiText("tasks:loadingTask")}
             </div>
           ) : (
             detail.data && (
@@ -576,11 +550,11 @@ function TaskDetail({
   onAction: (kind: "retry" | "cancel") => void;
   busy: boolean;
 }) {
-  const zh = useI18n().lang === "zh",
+  const locale = useI18n().lang,
     { summary: s, job: j } = data,
     [index, setIndex] = useState(0),
     toast = useToast();
-  const creditNotice = generationCreditNotice(j, zh);
+  const creditNotice = generationCreditNotice(j, locale);
   const [originParams] = useSearchParams();
   const conversationOrigin = originParams.get("return");
   const materialReturn = conversationOrigin?.startsWith(
@@ -606,39 +580,35 @@ function TaskDetail({
     <div className="task-detail-body">
       <div className="task-detail-title">
         <span className={`task-status status-${j.status}`}>
-          {zh ? JOB_LABEL[j.status] : j.status}
+          {JOB_LABEL[j.status]}
         </span>
-        <h3>{taskLabel(s.operation, j.request_type, zh)}</h3>
+        <h3>{taskLabel(s.operation, j.request_type, locale)}</h3>
         <p>{s.target_name}</p>
       </div>
       {source ? (
         <Link className="task-source-link" to={source}>
-          {zh ? "回到创作位置" : "Return to creation"}
+          {uiText("tasks:returnToCreationTasks")}
           <ArrowUpRight size={14} />
         </Link>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {zh
-            ? "来源已移除，保留任务记录与已有结果。"
-            : "Source removed; task history and existing results remain."}
+          {uiText("tasks:sourceRemovedTaskHistoryAndExistingResultsRemain")}
         </p>
       )}
       {result ? (
         <section
           className="task-output"
-          aria-label={zh ? "任务结果" : "Task results"}
+          aria-label={uiText("tasks:taskResults")}
         >
           <div className="task-output-screen">
             {result.provider === "mock" ? (
-              <p className="task-result-empty">
-                离线测试占位内容，不是真实模型生成结果。
-              </p>
+              <p className="task-result-empty">{uiText("tasks:offlineTestingOfPlaceholderContentNotTheActualModel")}</p>
             ) : result.output_type === "video" ? (
               <MediaVideo
                 presentation="studio"
                 src={blobUrl(projectId, result.output_blob_hash!, "playback")}
                 poster={blobUrl(projectId, result.output_blob_hash!, "thumbnail")}
-                label={zh ? "任务视频结果" : "Task video result"}
+                label={uiText("tasks:taskVideoResult")}
               />
             ) : result.output_type === "audio" ? (
               <MediaAudio
@@ -649,7 +619,7 @@ function TaskDetail({
               <MediaPreview
                 key={result.id}
                 filename={`result-${result.id.slice(0, 8)}`}
-                label={zh ? "任务图片结果" : "Task image result"}
+                label={uiText("tasks:taskImageResult")}
                 src={blobUrl(projectId, result.output_blob_hash!)}
                 displaySrc={blobUrl(projectId, result.output_blob_hash!, "display")}
               />
@@ -659,22 +629,20 @@ function TaskDetail({
             <span>
               {index + 1} / {data.outputs.length}
               {s.result_count > data.outputs.length
-                ? zh
-                  ? "（前100个）"
-                  : " (first 100)"
+                ? uiText("tasks:first100")
                 : ""}
             </span>
             <div>
               <button
                 disabled={index === 0}
-                aria-label={zh ? "上一个结果" : "Previous result"}
+                aria-label={uiText("tasks:previousResult")}
                 onClick={() => setIndex((i) => i - 1)}
               >
                 ←
               </button>
               <button
                 disabled={index >= data.outputs.length - 1}
-                aria-label={zh ? "下一个结果" : "Next result"}
+                aria-label={uiText("tasks:nextResult")}
                 onClick={() => setIndex((i) => i + 1)}
               >
                 →
@@ -686,7 +654,7 @@ function TaskDetail({
                 onClick={() => download.mutate()}
               >
                 <Download size={13} />
-                {zh ? "下载结果" : "Download"}
+                {uiText("tasks:download")}
               </Button>
             </div>
           </div>
@@ -695,11 +663,9 @@ function TaskDetail({
         <div className="task-result-empty">
           <Clock3 />
           <span>
-            {zh
-              ? ACTIVE_JOBS.has(j.status)
-                ? "任务仍在运行，完成后在这里查看结果。"
-                : "这个任务还没有可预览的结果。"
-              : "Results will appear here when available."}
+            {ACTIVE_JOBS.has(j.status)
+                ? uiText("tasks:taskIsStillOngoingCheckTheResultHereWhen")
+                : uiText("tasks:thisTaskCurrentlyHasNoPreviewResults")}
           </span>
         </div>
       )}
@@ -708,52 +674,48 @@ function TaskDetail({
       result.output_type !== "audio" &&
       !["upload", "local", "library"].includes(result.provider) ? (
         <section className="activity-section">
-          <h4>结果与采用</h4>
-          <p>结果已保存到素材库。生成与重试不会自动替换作品中已采用的画面。</p>
+          <h4>{uiText("tasks:theResultIsAsFollows")}</h4>
+          <p>{uiText("tasks:theResultHasBeenSavedToTheMaterialLibrary")}</p>
           <Link
             className="task-source-link"
             to={`/projects/${projectId}/materials?generation=${result.id}&return=${encodeURIComponent(materialReturn)}`}
-          >
-            查看素材与采用位置
-            <ArrowUpRight size={14} />
+          >{uiText("tasks:viewMaterialsAndUsage")}<ArrowUpRight size={14} />
           </Link>
         </section>
       ) : result ? (
-        <p className="text-sm text-muted-foreground">
-          结果保留在当前任务，可下载或回到创作位置继续使用。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiText("tasks:theResultIsSavedWithThisTaskDownloadIt")}</p>
       ) : null}
       {!!data.changes?.length && (
         <section className="activity-section">
-          <h4>采用修改记录</h4>
+          <h4>{uiText("tasks:adoptingModificationRecords")}</h4>
           <ol className="activity-history">
             {data.changes.map((change) => (
               <li key={change.id}>
                 <span>
-                  {change.replaced ? "替换采用画面" : "采用画面"} ·{" "}
+                  {change.replaced ? uiText("tasks:replaceWithTheImage") : uiText("gen.pick")} ·{" "}
                   {change.target.path ? (
                     <Link to={change.target.path}>{change.target.label} ↗</Link>
                   ) : (
                     change.target.label
                   )}
                 </span>
-                <time>{new Date(change.at).toLocaleString()}</time>
+                <time>{new Date(change.at).toLocaleString(formatLocale())}</time>
               </li>
             ))}
           </ol>
-          {data.more_changes && <p>显示最近 30 条修改。</p>}
+          {data.more_changes && <p>{uiText("tasks:showTheLast30Modifications")}</p>}
         </section>
       )}
       {!!j.routing_state?.attempts?.length && (
         <section className="rounded-xl border border-border p-4 space-y-3">
-          <h4 className="text-sm font-medium">模型调用记录</h4>
+          <h4 className="text-sm font-medium">{uiText("tasks:modelCallRecord")}</h4>
           {j.routing_state.attempts.map((a, i) => (
             <div key={i} className="text-xs space-y-1">
               <strong>{a.channel_name}</strong>
               <p className="text-muted-foreground">{a.message}</p>
               {a.at && (
                 <time className="text-muted-foreground">
-                  {new Date(a.at).toLocaleString()}
+                  {new Date(a.at).toLocaleString(formatLocale())}
                 </time>
               )}
             </div>
@@ -761,20 +723,16 @@ function TaskDetail({
           {["dispatching", "submission_unknown"].includes(
             j.routing_state.phase || "",
           ) && (
-            <p className="text-xs text-danger">
-              上游是否已接单尚不明确，已阻止自动换渠道和重发，请先核对上游任务。
-            </p>
+            <p className="text-xs text-danger">{uiText("tasks:itIsStillUnclearWhetherTheUpstreamHasReceived")}</p>
           )}
         </section>
       )}
       {!!j.input_snapshot.skills?.length && (
         <section className="rounded-xl border border-border p-4 space-y-3">
-          <h4 className="text-sm font-medium">本次使用的技能</h4>
+          <h4 className="text-sm font-medium">{uiText("tasks:theSkillsUsedInThisProject")}</h4>
           {j.input_snapshot.skills.map((s) => (
             <details key={s.id} className="text-xs">
-              <summary className="cursor-pointer">
-                {s.name} · 版本 {s.revision}
-              </summary>
+              <summary className="cursor-pointer">{uiText("tasks:nameVersionRevision", { name: s.name, revision: s.revision })}</summary>
               <div className="mt-2 space-y-1 text-muted-foreground">
                 {s.files.map((f) => (
                   <p key={f.path} className="break-all">
@@ -788,7 +746,7 @@ function TaskDetail({
       )}
       {j.error && (
         <p role="alert" className="task-error">
-          {taskError(j.error, zh)}
+          {taskError(j.error, locale)}
         </p>
       )}
       {creditNotice && <p className="text-sm text-muted-foreground">{creditNotice}</p>}
@@ -805,7 +763,7 @@ function TaskDetail({
               disabled={busy}
               onClick={() => onAction("cancel")}
             >
-              {zh ? "取消任务" : "Cancel task"}
+              {uiText("tasks:cancelTask")}
             </Button>
           )}
           {data.can_retry && (
@@ -813,42 +771,36 @@ function TaskDetail({
               <RefreshCw size={14} />
               {j.routing_state &&
               ["accepted", "generated"].includes(j.routing_state.phase || "")
-                ? zh
-                  ? "恢复原任务结果"
-                  : "Recover original result"
-                : zh
-                  ? "按原始输入重试"
-                  : "Retry original input"}
+                ? uiText("tasks:recoverOriginalResult")
+                : uiText("tasks:retryOriginalInput")}
             </Button>
           )}
         </div>
       )}
       {(data.retry_parent || data.retries.length > 0) && (
         <section className="task-retries">
-          <h4>{zh ? "重试记录" : "Retry history"}</h4>
+          <h4>{uiText("tasks:retryHistory")}</h4>
           {data.retry_parent && (
             <button onClick={() => onSelect(data.retry_parent!.id)}>
-              {zh ? "查看原任务" : "Original task"} · #
+              {uiText("tasks:originalTask")} · #
               {data.retry_parent.id.slice(0, 8)} →
             </button>
           )}
           {data.retries.map((r) => (
             <button key={r.id} onClick={() => onSelect(r.id)}>
-              {zh ? "重试任务" : "Retry"} · #{r.id.slice(0, 8)}
-              <span>{zh ? JOB_LABEL[r.status] : r.status} →</span>
+              {uiText("tasks:retry")} · #{r.id.slice(0, 8)}
+              <span>{JOB_LABEL[r.status]} →</span>
             </button>
           ))}
           {data.more_retries && (
             <p>
-              {zh
-                ? "显示最近20次重试。其余记录可通过任务列表查找。"
-                : "Showing the latest 20 retries."}
+              {uiText("tasks:showingTheLatest20Retries")}
             </p>
           )}
         </section>
       )}
       <section className="task-events">
-        <h4>{zh ? "执行过程" : "Activity"}</h4>
+        <h4>{uiText("tasks:activity")}</h4>
         {j.cost_raw?.events?.length ? (
           <ol>
             {j.cost_raw.events.map((e, i) => (
@@ -857,7 +809,7 @@ function TaskDetail({
                 <div>
                   <p>{e.message}</p>
                   <time>
-                    {new Date(e.at).toLocaleString(zh ? "zh-CN" : "en-US")}
+                    {new Date(e.at).toLocaleString(formatLocale())}
                   </time>
                 </div>
               </li>
@@ -865,31 +817,29 @@ function TaskDetail({
           </ol>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {zh
-              ? "早期任务未记录执行日志。"
-              : "No event log for this older task."}
+            {uiText("tasks:noEventLogForThisOlderTask")}
           </p>
         )}
       </section>
       <details className="task-metadata">
         <summary>
-          {zh ? "任务信息与原始输入" : "Task information & original input"}
+          {uiText("tasks:taskInformationOriginalInput")}
         </summary>
         <dl>
           {j.error && (
             <>
-              <dt>{zh ? "原始错误" : "Original error"}</dt>
+              <dt>{uiText("tasks:originalError")}</dt>
               <dd>{j.error}</dd>
             </>
           )}
-          <dt>{zh ? "任务编号" : "Task ID"}</dt>
+          <dt>{uiText("tasks:taskId")}</dt>
           <dd>{j.id}</dd>
-          <dt>{zh ? "预估 / 记录点数" : "Estimated / recorded points"}</dt>
+          <dt>{uiText("tasks:estimatedRecordedPoints")}</dt>
           <dd>
             {j.estimated_cost ?? "—"} / {j.actual_cost ?? "—"}
           </dd>
-          <dt>{zh ? "最后更新" : "Last updated"}</dt>
-          <dd>{new Date(j.updated_at).toLocaleString()}</dd>
+          <dt>{uiText("tasks:lastUpdated")}</dt>
+          <dd>{new Date(j.updated_at).toLocaleString(formatLocale())}</dd>
         </dl>
         <pre>{JSON.stringify(j.input_snapshot, null, 2)}</pre>
       </details>

@@ -9,6 +9,7 @@ from app.core import audit
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.asset import Asset
 from app.models.evidence import EvidenceRevision, IdentityEvidence, StoryIdentity
 from app.models.library import LibraryMedia, MediaVersion
@@ -30,7 +31,7 @@ def identity(db, ctx, id):
         )
     )
     if not r:
-        raise NotFound("角色身份不存在")
+        raise NotFound(msg('evidence.theCharacterIdentityDoesNotExist'))
     return r
 
 
@@ -43,7 +44,7 @@ def asset(db, ctx, id):
             Asset.type == "character",
         )
     ):
-        raise NotFound("关联角色资产不存在")
+        raise NotFound(msg('evidence.associatedRoleAssetsDoNotExist'))
 
 
 def identout(i):
@@ -102,7 +103,7 @@ def get(db, ctx, id):
         )
     )
     if not r:
-        raise NotFound("证据不存在")
+        raise NotFound(msg('evidence.theEvidenceDoesNotExist'))
     return r
 
 
@@ -156,7 +157,7 @@ def save_identity(
     i = identity(db, ctx, identity_id)
     db.refresh(i, with_for_update=True)
     if i.revision != data.revision:
-        raise Conflict("角色身份已有新版本")
+        raise Conflict(msg('evidence.theCharacterIdentitiesHaveBeenUpdatedToANew'))
     asset(db, ctx, data.asset_id)
     before = identout(i)
     for k, v in data.model_dump(exclude={"revision"}).items():
@@ -224,7 +225,7 @@ def listing(
     if with_identity:
         identity(db, ctx, with_identity)
         if not identity_id or with_identity == identity_id:
-            raise CapabilityUnsupported("同框检索需要两个不同身份")
+            raise CapabilityUnsupported(msg('evidence.crossFrameRetrievalRequiresTwoDifferentIdentities'))
         other = aliased(IdentityEvidence)
         where.extend(
             [
@@ -275,11 +276,11 @@ def listing(
 def create(data: schemas.Create, ctx: ProjectContext = EDIT, db: Session = DB):
     _, v = library.version(db, ctx.project.id, data.version_id, lock=True)
     if v.status != "ready" or data.end_ms > (v.duration_ms or 0):
-        raise CapabilityUnsupported("证据范围必须位于已处理的视频版本内")
+        raise CapabilityUnsupported(msg('evidence.theEvidenceRangeMustBeWithinTheProcessedVideo'))
     if data.identity_id:
         identity(db, ctx, data.identity_id)
     if not data.observation.strip():
-        raise CapabilityUnsupported("请记录实际观察内容")
+        raise CapabilityUnsupported(msg('evidence.pleaseRecordTheActualObservations'))
     e = IdentityEvidence(
         project_id=ctx.project.id,
         created_by=ctx.user.id,
@@ -301,11 +302,11 @@ def correct(
     library.version(db, ctx.project.id, e.version_id, lock=True)
     db.refresh(e, with_for_update=True)
     if e.revision != data.revision:
-        raise Conflict("证据已被其他人修正，请重新载入")
+        raise Conflict(msg('evidence.theEvidenceHasBeenRevisedByOthersPleaseReload'))
     if data.identity_id:
         identity(db, ctx, data.identity_id)
     if not data.observation.strip():
-        raise CapabilityUnsupported("请记录实际观察内容")
+        raise CapabilityUnsupported(msg('evidence.pleaseRecordTheActualObservations'))
     for k, v in data.model_dump(exclude={"revision"}).items():
         setattr(e, k, v)
     e.revision += 1
@@ -348,7 +349,7 @@ def restore(
         )
     )
     if not r:
-        raise NotFound("证据历史版本不存在")
+        raise NotFound(msg('evidence.theEvidenceHistoricalVersionDoesNotExist'))
     return correct(
         evidence_id,
         schemas.Save(

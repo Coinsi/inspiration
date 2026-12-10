@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.models.asset import Asset
 from app.models.generation import Generation, GenerationJob
 from app.models.identity import Project
@@ -91,21 +92,21 @@ def freeze_timeline_sources(db, ctx, shot_id, previous):
 def select_output(db, ctx, g, expected=None, check_expected=False):
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     if g.target_type not in ("shot", "asset"):
-        raise CapabilityUnsupported("请先选择要采用到的镜头或角色与场景")
+        raise CapabilityUnsupported(msg('generation.pleaseFirstSelectTheShotsCharactersAndScenesYou'))
     target = jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
     db.refresh(target, with_for_update=g.target_type == "shot")
     if not g.output_blob_hash or g.output_type not in ("image", "video"):
-        raise CapabilityUnsupported("请选择已生成完成的图片或视频")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectTheCompletedImageOrVideo'))
     if g.target_type == "asset" and g.output_type != "image":
-        raise CapabilityUnsupported("角色与场景的代表图只能采用图片")
+        raise CapabilityUnsupported(msg('generation.theRepresentativeImagesOfCharactersAndScenesCanOnly'))
     job = db.get(GenerationJob, g.job_id)
     if not job or job.status != "succeeded":
-        raise CapabilityUnsupported("请等待生成任务成功后再采用")
+        raise CapabilityUnsupported(msg('generation.waitForTheGenerationTaskToSucceedBeforeUsing'))
     previous = current(db, g.target_type, target)
     if previous == g.id:
         return g
     if check_expected and previous != expected:
-        raise Conflict("此位置的采用版本已变化，请刷新后确认再采用")
+        raise Conflict(msg('generation.theVersionUsedHereHasChangedPleaseRefreshThe'))
     if g.target_type == "shot":
         freeze_timeline_sources(db, ctx, target.id, previous)
         target.selected_generation_id = g.id
@@ -145,7 +146,7 @@ def adopt(db, ctx, generation_id, data):
     source = jobs.source(db, ctx.project.id, generation_id)
     hidden = db.get(GeneratedMaterialState, source.id)
     if hidden and hidden.deleted_at:
-        raise Conflict("请先从回收站恢复这份素材")
+        raise Conflict(msg('generation.restoreThisAssetFromTheTrashFirst'))
     target = jobs.validate_target(db, ctx.project.id, data.target_type, data.target_id)
     db.refresh(target)
     if source.target_type == data.target_type and source.target_id == target.id:

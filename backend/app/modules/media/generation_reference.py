@@ -19,6 +19,7 @@ from starlette.requests import Request
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import Forbidden, NotFound
+from app.core.localization import msg
 from app.models.storage import Blob
 from app.storage import cas
 
@@ -111,7 +112,7 @@ def get_reference(
         or not now < expires <= now + TTL
         or not hmac.compare_digest(signature, _signature(blob_hash, expires))
     ):
-        raise Forbidden("参考素材链接无效或已过期")
+        raise Forbidden(msg('media.referenceMaterialLinkIsInvalidOrHasExpired'))
     blob = db.get(Blob, blob_hash)
     if blob is None or blob.mime not in {
         "image/png",
@@ -121,7 +122,7 @@ def get_reference(
         "video/webm",
         "video/quicktime",
     }:
-        raise NotFound("参考素材不存在或格式不支持")
+        raise NotFound(msg('media.theReferenceMaterialDoesNotExistOrIsNot'))
     if blob.mime.startswith("video/"):
         return stream_reference(blob, range, request.method == "HEAD")
     return Response(
@@ -165,7 +166,7 @@ def stream_reference(blob, range_header, head=False):
     try:
         stream = manager.__enter__()
     except Exception as exc:
-        raise NotFound("参考视频不可读取") from exc
+        raise NotFound(msg('media.theReferenceVideoCouldNotBeRead')) from exc
     closed = False
 
     def close():

@@ -16,6 +16,7 @@ from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_action
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.generation import GenerationJob, ProviderConfig
 from app.models.identity import User
 from app.models.personal_model import PersonalModelService
@@ -58,7 +59,7 @@ def owned(db, user_id, ident, lock=False):
     )
     row = db.scalar(query.with_for_update() if lock else query)
     if not row:
-        raise NotFound("个人模型服务不存在或不属于当前账号")
+        raise NotFound(msg('generation.thePersonalModelServiceDoesNotExistOrDoesNot'))
     return row
 
 
@@ -125,17 +126,17 @@ def save(preset_id: str, data: Save, user=USER, db: Session = DB):
     preset = presets.PRESETS.get(preset_id)
     if not preset and preset_id.startswith("custom-"):
         if not row:
-            raise NotFound("个人模型服务不存在或不属于当前账号")
+            raise NotFound(msg('generation.thePersonalModelServiceDoesNotExistOrDoesNot'))
         preset = {"name": row.name, "endpoint": row.endpoint, "models": row.models}
     existing_models = row.models if row and row.enabled else {}
     catalog = {**(preset or {}).get("models", {}), **existing_models}
     if not preset or data.preset_id != preset_id or any(k not in catalog for k in data.models):
-        raise CapabilityUnsupported("请选择目录中支持的模型")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectTheModelSupportedInTheCatalog'))
     token = data.token.get_secret_value().strip() if data.token else ""
     if row and row.enabled and data.revision != row.revision:
-        raise Conflict("服务已更新，请重新打开后保存")
+        raise Conflict(msg('generation.theServiceHasChangedReopenItBeforeSaving'))
     if (not row or not row.enabled) and not token:
-        raise CapabilityUnsupported("首次连接需要填写 API Key")
+        raise CapabilityUnsupported(msg('generation.initialConnectionRequiresFillingInTheApiKey'))
     if not row:
         row = PersonalModelService(
             id=ident,
@@ -184,12 +185,12 @@ def save_input_capabilities(
 ):
     row = owned(db, user.id, service_id, lock=True)
     if row.revision != data.revision:
-        raise Conflict("服务配置已变化，请重新读取后保存")
+        raise Conflict(msg('generation.serviceConfigurationHasChangedPleaseReadTheInformationAgain'))
     spec = row.models.get(model_key)
     if not row.enabled or not spec or not spec.get("enabled", True):
-        raise NotFound("个人模型已不存在或停用")
+        raise NotFound(msg('generation.theIndividualModelNoLongerExistsOrHasBeen'))
     if spec.get("modality") != "text":
-        raise CapabilityUnsupported("输入理解能力仅用于文字模型")
+        raise CapabilityUnsupported(msg('generation.inputUnderstandingAbilityIsOnlyForTextModels'))
     row.models = {
         **row.models,
         model_key: {**spec, "input_capabilities": data.input_capabilities.model_dump(mode="json")},
@@ -217,7 +218,7 @@ def require_idle(db, row):
         .limit(1)
     )
     if active:
-        raise Conflict("此服务仍有生成任务正在执行，请在任务结束后重试")
+        raise Conflict(msg('generation.thisServiceIsStillGeneratingTasksPleaseTryAgain'))
 
 
 @router.delete("/me/model-services/{service_id}", status_code=204)
@@ -227,7 +228,7 @@ def remove_service(service_id: uuid.UUID, revision: int = Query(ge=1), user=USER
     if not row.enabled:
         return
     if row.revision != revision:
-        raise Conflict("服务已更新，请刷新后重新删除")
+        raise Conflict(msg('generation.theServiceHasChangedRefreshBeforeDeletingIt'))
     require_idle(db, row)
     # Retain only the identity/revision: reconnecting must never validate an old task snapshot.
     row.enabled = False
@@ -254,7 +255,7 @@ def adopt(channel_id: uuid.UUID, ctx=MANAGE, db: Session = DB):
         None,
     )
     if not source.credentials_encrypted:
-        raise CapabilityUnsupported("请先为项目服务保存密钥")
+        raise CapabilityUnsupported(msg('generation.pleaseSaveTheKeyForTheProjectServiceFirst'))
     preset_id = preset_id or "custom-" + source.id.hex
     ident = uuid.uuid5(ctx.user.id, "personal-model-service:" + preset_id)
     db.scalar(select(User).where(User.id == ctx.user.id).with_for_update())
@@ -284,7 +285,7 @@ def adopt(channel_id: uuid.UUID, ctx=MANAGE, db: Session = DB):
             if k not in ("id", "provider_name", "revision", "is_default")
         }
     if not selected:
-        raise CapabilityUnsupported("这个项目服务尚未启用目录中的模型")
+        raise CapabilityUnsupported(msg('generation.thisProjectServiceHasNotEnabledTheModelsIn'))
     row = existing or PersonalModelService(id=ident, user_id=ctx.user.id, revision=0)
     values = dict(
         name=presets.PRESETS.get(preset_id, {}).get("name", source.name),
@@ -346,7 +347,7 @@ def text_config(db, name, user_id, *, for_request):
     row, key = resolve(db, name, user_id)
     spec = row.models[key]
     if spec["modality"] != "text":
-        raise CapabilityUnsupported("请选择文字模型")
+        raise CapabilityUnsupported(msg('generation.selectTextModel'))
     if for_request:
         validate_endpoint(db, row.endpoint, row, resolve=True)
     return SimpleNamespace(
@@ -362,16 +363,16 @@ def resolve(db, name, user_id, snapshot=None):
         ident, key = name.removeprefix(PREFIX).split("_", 1)
         row = owned(db, user_id, uuid.UUID(ident), lock=True)
     except (ValueError, AttributeError):
-        raise NotFound("个人模型不存在") from None
+        raise NotFound(msg('generation.theIndividualModelDoesNotExist')) from None
     if key not in row.models:
         key = next((k for k in row.models if provider_name(row.id, k) == name), None)
     if not row.enabled or key not in row.models or not row.models[key].get("enabled", True):
-        raise CapabilityUnsupported("个人服务或模型已停用，请重新选择")
+        raise CapabilityUnsupported(msg('generation.thisPersonalServiceOrModelHasBeenDeactivatedPlease'))
     if not row.endpoint or not row.credentials_encrypted:
-        raise CapabilityUnsupported("个人模型连接待配置，请先保存地址和密钥")
+        raise CapabilityUnsupported(msg('generation.personalModelConnectionIsPendingConfigurationPleaseSaveThe'))
     frozen = (snapshot or {}).get("personal_service")
     if frozen and (frozen.get("id") != str(row.id) or frozen.get("revision") != row.revision):
-        raise Conflict("个人模型配置已变更，请核对原任务后重新创作")
+        raise Conflict(msg('generation.personalModelConfigurationHasChangedPleaseVerifyTheOriginal'))
     return row, key
 
 

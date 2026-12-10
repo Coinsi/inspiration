@@ -2,6 +2,8 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.localization import display
+
 
 class UploadIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -16,7 +18,7 @@ class UploadIn(BaseModel):
         # File names are labels, never paths. Normalize pasted OS file names.
         value = value.replace("\\", "/").rsplit("/", 1)[-1].strip()
         if not value or any(ord(char) < 32 for char in value):
-            raise ValueError("文件名无效")
+            raise ValueError(display('attachments.invalidFileName'))
         return value
 
 
@@ -32,7 +34,7 @@ class UpdateIn(BaseModel):
     @classmethod
     def clean_title(cls, value):
         if value is not None and not value.strip():
-            raise ValueError("名称不能为空")
+            raise ValueError(display('attachments.nameCannotBeEmpty'))
         return value.strip() if value is not None else None
 
     @field_validator("tags")
@@ -44,7 +46,7 @@ class UpdateIn(BaseModel):
         for value in values:
             value = value.strip()
             if not value or len(value) > 40:
-                raise ValueError("标签须为 1 至 40 个字符")
+                raise ValueError(display('attachments.theTagMustBe1To40CharactersLong'))
             if value not in result:
                 result.append(value)
         return result
@@ -53,5 +55,5 @@ class UpdateIn(BaseModel):
     def require_revision(self):
         if any(value is not None for value in (self.title, self.description, self.tags)):
             if self.expected_revision is None:
-                raise ValueError("修改附件信息需要当前版本号")
+                raise ValueError(display('attachments.toModifyTheAttachmentInformationYouNeedTheCurrent'))
         return self

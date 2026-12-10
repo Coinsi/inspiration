@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale, currentLanguage, type Lang } from "./localization";
 export interface CreditPack {
   id: string;
   name: string;
@@ -172,12 +173,12 @@ export const billingCurrencies = [
 ];
 export const currencyDecimals = (currency: string) =>
   currency.toLowerCase() === "jpy" ? 0 : 2;
-export const points = (hundredths: number, zh = true) =>
-  (hundredths / 100).toLocaleString(zh ? "zh-CN" : "en-US", {
+export const points = (hundredths: number, locale: Lang = currentLanguage()) =>
+  (hundredths / 100).toLocaleString(formatLocale(locale), {
     maximumFractionDigits: 2,
   });
-export function money(minor: number, currency: string, zh = true) {
-  return new Intl.NumberFormat(zh ? "zh-CN" : "en-US", {
+export function money(minor: number, currency: string, locale: Lang = currentLanguage()) {
+  return new Intl.NumberFormat(formatLocale(locale), {
     style: "currency",
     currency: currency.toUpperCase(),
     minimumFractionDigits: currencyDecimals(currency),
@@ -217,8 +218,8 @@ export function qrImage(value?: string | null): string | null {
     : null;
 }
 
-export const billingDate = (value: string, zh = true) =>
-  new Date(value).toLocaleString(zh ? "zh-CN" : "en-US", {
+export const billingDate = (value: string, locale: Lang = currentLanguage()) =>
+  new Date(value).toLocaleString(formatLocale(locale), {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -227,42 +228,41 @@ export const billingDate = (value: string, zh = true) =>
     hour12: false,
   });
 
-export const orderLabel = (status: PaymentOrder["status"], zh = true) =>
+export const orderLabel = (status: PaymentOrder["status"], locale: Lang = currentLanguage()) =>
   ({
-    pending: zh ? "待付款" : "Awaiting payment",
-    paid: zh ? "已付款 · 到账处理中" : "Paid · crediting points",
-    completed: zh ? "积分已到账" : "Points credited",
-    expired: zh ? "已过期" : "Expired",
-    cancelled: zh ? "已取消" : "Cancelled",
-    failed: zh ? "处理失败" : "Failed",
+    pending: uiText("billing:awaitingPayment", { lng: locale }),
+    paid: uiText("billing:paidCreditingPoints", { lng: locale }),
+    completed: uiText("billing:pointsCredited", { lng: locale }),
+    expired: uiText("billing:expired", { lng: locale }),
+    cancelled: uiText("billing:cancelled", { lng: locale }),
+    failed: uiText("billing:failed", { lng: locale }),
   })[status] || status;
 
-export const refundLabel = (status: PaymentRefund["status"], zh = true) =>
+export const refundLabel = (status: PaymentRefund["status"], locale: Lang = currentLanguage()) =>
   ({
-    requested: zh ? "退款待审核" : "Refund awaiting review",
-    pending: zh ? "退款处理中" : "Refund processing",
-    succeeded: zh ? "已退款" : "Refunded",
-    failed: zh ? "退款失败" : "Refund failed",
-    rejected: zh ? "退款申请已拒绝" : "Refund request declined",
+    requested: uiText("billing:refundAwaitingReview", { lng: locale }),
+    pending: uiText("billing:refundProcessing", { lng: locale }),
+    succeeded: uiText("billing:refunded", { lng: locale }),
+    failed: uiText("billing:refundFailed", { lng: locale }),
+    rejected: uiText("billing:refundRequestDeclined", { lng: locale }),
   })[status] || status;
 
-export const membershipLabel = (status: MembershipTerm["status"], zh = true) =>
+export const membershipLabel = (status: MembershipTerm["status"], locale: Lang = currentLanguage()) =>
   ({
-    active: zh ? "生效中" : "Active",
-    scheduled: zh ? "待生效" : "Scheduled",
-    expired: zh ? "已到期" : "Expired",
-    refund_pending: zh ? "退款处理中" : "Refund processing",
-    refunded: zh ? "已退款" : "Refunded",
+    active: uiText("billing:active", { lng: locale }),
+    scheduled: uiText("billing:scheduled", { lng: locale }),
+    expired: uiText("billing:expiredBilling", { lng: locale }),
+    refund_pending: uiText("billing:refundProcessing", { lng: locale }),
+    refunded: uiText("billing:refunded", { lng: locale }),
   })[status] || status;
 
 export function membershipDuration(
   plan: Pick<MembershipPlan, "duration" | "duration_unit">,
-  zh = true,
+  locale: Lang = currentLanguage(),
 ) {
   const { duration, duration_unit: unit } = plan;
-  if (zh)
-    return `${duration} ${{ day: "天", week: "周", month: "个月" }[unit]}`;
-  return `${duration} ${unit}${duration === 1 ? "" : "s"}`;
+  const keys = { day: "billing:durationDays", week: "billing:durationWeeks", month: "billing:durationMonths" };
+  return uiText(keys[unit], { lng: locale, count: duration });
 }
 
 export function membershipTermDays(plan: Pick<MembershipPlan, "duration" | "duration_unit">) {
@@ -278,10 +278,10 @@ export function membershipPeriod(plan: Pick<MembershipPlan, "duration" | "durati
 
 export function membershipPurchaseDuration(
   plan: Pick<MembershipPlan, "duration" | "duration_unit">,
-  zh = true,
+  locale: Lang = currentLanguage(),
 ) {
-  if (membershipPeriod(plan) === "monthly") return zh ? "30 天" : "30 days";
-  return membershipDuration(plan, zh);
+  if (membershipPeriod(plan) === "monthly") return uiText("billing:label30Days", { lng: locale });
+  return membershipDuration(plan, locale);
 }
 
 export function membershipAnnualPricing(
@@ -307,18 +307,16 @@ export function membershipAnnualPricing(
   };
 }
 
-export function paymentOrderLabel(order: PaymentOrder, zh = true) {
-  if (order.type !== "membership") return orderLabel(order.status, zh);
+export function paymentOrderLabel(order: PaymentOrder, locale: Lang = currentLanguage()) {
+  if (order.type !== "membership") return orderLabel(order.status, locale);
   if (order.status === "paid")
-    return zh ? "已付款 · 权益开通中" : "Paid · activating membership";
+    return uiText("billing:paidActivatingMembership", { lng: locale });
   if (order.status === "completed") {
     if (order.membership?.status === "active")
-      return zh ? "会员已生效" : "Membership active";
+      return uiText("billing:membershipActive", { lng: locale });
     return order.membership
-      ? membershipLabel(order.membership.status, zh)
-      : zh
-        ? "会员已开通"
-        : "Membership purchased";
+      ? membershipLabel(order.membership.status, locale)
+      : uiText("billing:membershipPurchased", { lng: locale });
   }
-  return orderLabel(order.status, zh);
+  return orderLabel(order.status, locale);
 }

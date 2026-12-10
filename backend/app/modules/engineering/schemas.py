@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.localization import display
 from app.modules.engineering.native import Time
 from app.modules.timeline.schemas import TimelineDocumentIn
 
@@ -22,7 +23,7 @@ class Add(Strict):
     @classmethod
     def nonblank(cls, v):
         if not v.strip():
-            raise ValueError("请填写名称")
+            raise ValueError(display('engineering.pleaseFillInTheName'))
         return v.strip()
 
 

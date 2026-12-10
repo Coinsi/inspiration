@@ -1,3 +1,4 @@
+
 import { Input } from "@/components/ui/input";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ export function VideoTools({
   onClose: () => void;
   onJob: (id: string) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const toast = useToast();
   const base = `/projects/${projectId}/generations/${generation.id}`;
   const video = useRef<HTMLVideoElement>(null);
@@ -79,24 +80,16 @@ export function VideoTools({
     },
     onError: (e) => toast.push((e as Error).message, "error"),
   });
-  const labels = zh
-    ? { frames: "抽取画面", audio: "提取音轨", trim: "导出片段" }
-    : {
-        frames: "Extract frames",
-        audio: "Extract audio",
-        trim: "Export segment",
-      };
+  const labels = ({ frames: uiText("assets:extractFrames"), audio: uiText("assets:extractAudio"), trim: uiText("assets:exportSegment") });
   return (
     <Modal
       open
       onClose={onClose}
-      title={zh ? "视频工具" : "Video tools"}
+      title={uiText("assets:videoTools")}
       width={820}
     >
       <p className="mb-4 text-sm text-muted-foreground">
-        {zh
-          ? "处理结果保存为新素材，原视频保留。支持 30 分钟、256 MB 以内的视频。"
-          : "Save results as new media. Supports videos up to 30 minutes and 256 MB."}
+        {uiText("assets:saveResultsAsNewMediaSupportsVideosUpTo30")}
       </p>
       <div className="grid gap-5 md:grid-cols-2">
         <div className="min-w-0 space-y-3">
@@ -105,20 +98,18 @@ export function VideoTools({
             src={blobUrl(projectId, generation.output_blob_hash!)}
             controls
             preload="metadata"
-            aria-label={zh ? "源视频" : "Source video"}
+            aria-label={uiText("assets:sourceVideo")}
             onError={() => setFailed(true)}
             className="aspect-video w-full rounded-lg bg-black"
           />
           {failed && (
             <p role="alert" className="text-sm text-danger">
-              {zh
-                ? "浏览器无法预览此视频，可尝试导出兼容片段。"
-                : "Browser preview unavailable. Try exporting a compatible segment."}
+              {uiText("assets:browserPreviewUnavailableTryExportingACompatibleSegment")}
             </p>
           )}
           {info.isPending && (
             <p className="text-sm">
-              {zh ? "正在读取视频信息…" : "Reading video information…"}
+              {uiText("assets:readingVideoInformation")}
             </p>
           )}
           {info.error && (
@@ -129,14 +120,10 @@ export function VideoTools({
           {info.data && (
             <p className="text-xs text-muted-foreground">
               {info.data.width} × {info.data.height} ·{" "}
-              {(duration / 1000).toFixed(2)} {zh ? "秒" : "s"} ·{" "}
+              {(duration / 1000).toFixed(2)} {uiText("sb.sec")} ·{" "}
               {info.data.has_audio
-                ? zh
-                  ? "含音轨"
-                  : "Has audio"
-                : zh
-                  ? "无音轨"
-                  : "No audio"}
+                ? uiText("assets:hasAudio")
+                : uiText("assets:noAudio")}
             </p>
           )}
         </div>
@@ -157,9 +144,7 @@ export function VideoTools({
             <>
               <label className="block space-y-2 text-sm">
                 <span>
-                  {zh
-                    ? "抽帧时间（秒，用逗号分隔）"
-                    : "Frame times (seconds, comma separated)"}
+                  {uiText("assets:frameTimesSecondsCommaSeparated")}
                 </span>
                 <input
                   className="mt-1 h-9 w-full rounded-md border border-border bg-bg px-2 text-foreground"
@@ -183,19 +168,17 @@ export function VideoTools({
                     );
                 }}
               >
-                {zh ? "加入当前画面" : "Add current frame"}
+                {uiText("assets:addCurrentFrame")}
               </Button>
               <p className="text-xs text-muted-foreground">
-                {zh
-                  ? "可拖动视频进度后加入时间点。每次 1–12 张，保存为 PNG。"
-                  : "Seek the video to choose a frame. Extract 1–12 PNG images per task."}
+                {uiText("assets:seekTheVideoToChooseAFrameExtract112Png")}
               </p>
             </>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-2 text-sm">
-                  <span>{zh ? "开始（秒）" : "Start (s)"}</span>
+                  <span>{uiText("assets:startS")}</span>
                   <Input unstyled
                     type="number"
                     min="0"
@@ -206,7 +189,7 @@ export function VideoTools({
                   />
                 </label>
                 <label className="space-y-2 text-sm">
-                  <span>{zh ? "结束（秒）" : "End (s)"}</span>
+                  <span>{uiText("assets:endS")}</span>
                   <Input unstyled
                     type="number"
                     min="0.1"
@@ -219,27 +202,19 @@ export function VideoTools({
               </div>
               <p className="text-xs text-muted-foreground">
                 {operation === "audio"
-                  ? zh
-                    ? "保存为 M4A 音频，可试听、下载；后续配音轨道将在下一阶段接入。"
-                    : "Save as M4A for preview and download. Timeline audio tracks are planned separately."
-                  : zh
-                    ? "保存为 MP4，保留原有声音，可作为新的剪辑素材。"
-                    : "Save as MP4 with original audio, ready for editing."}
+                  ? uiText("assets:saveAsM4AForPreviewAndDownloadTimeline")
+                  : uiText("assets:saveAsMp4WithOriginalAudioReadyForEditing")}
               </p>
               {operation === "audio" && info.data && !info.data.has_audio && (
                 <p role="alert" className="text-sm text-danger">
-                  {zh
-                    ? "这个视频没有音轨，无法提取音频。"
-                    : "This video has no audio track to extract."}
+                  {uiText("assets:thisVideoHasNoAudioTrackToExtract")}
                 </p>
               )}
             </>
           )}
           {!valid && info.data && (
             <p className="text-xs text-muted-foreground">
-              {zh
-                ? "请填写视频范围内的有效时间；片段至少 0.1 秒，抽帧时间不能重复。"
-                : "Use valid times within the video; segments need 0.1 s minimum and frame times must be unique."}
+              {uiText("assets:useValidTimesWithinTheVideoSegmentsNeed01")}
             </p>
           )}
           <Button
@@ -247,12 +222,8 @@ export function VideoTools({
             onClick={() => save.mutate()}
           >
             {save.isPending
-              ? zh
-                ? "正在提交…"
-                : "Submitting…"
-              : zh
-                ? "开始处理"
-                : "Start processing"}
+              ? uiText("assets:submitting")
+              : uiText("assets:startProcessing")}
           </Button>
         </div>
       </div>

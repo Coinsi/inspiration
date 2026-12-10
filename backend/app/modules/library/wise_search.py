@@ -13,6 +13,7 @@ from sqlalchemy import and_, or_, select
 
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import msg
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_processing import MediaProcessingRun
 from app.modules.library import indexing
@@ -91,19 +92,19 @@ def visible_versions(db, project_id, target):
 
 def search(db, ctx, data):
     if not settings.library_processing_enabled or not settings.library_wise_url:
-        raise CapabilityUnsupported("多模态检索服务尚未启用")
+        raise CapabilityUnsupported(msg('library.theMultiModalRetrievalServiceIsNotYetEnabled'))
     if data.target not in enabled_capabilities("wise"):
-        raise CapabilityUnsupported("此类检索尚未启用，请先完成对应模型的部署与验证")
+        raise CapabilityUnsupported(msg('library.thisTypeOfRetrievalHasNotBeenEnabledYet'))
     from app.modules.library.optional_capabilities import require_optional
 
     require_optional([data.target])
     audio = getattr(data, "audio", None)
     if sum(bool(value) for value in (data.image, audio, data.query.strip())) > 1:
-        raise CapabilityUnsupported("请单独使用参考图、参考音频或文字描述进行检索")
+        raise CapabilityUnsupported(msg('library.retrievalIsPerformedUsingReferenceImagesReferenceAudioOr'))
     if audio and data.target != "audio":
-        raise CapabilityUnsupported("参考音频仅用于声音检索")
+        raise CapabilityUnsupported(msg('library.referenceAudioCanOnlyBeUsedForAudioSearch'))
     if data.image and data.target == "audio":
-        raise CapabilityUnsupported("声音检索请使用参考音频或文字描述")
+        raise CapabilityUnsupported(msg('library.pleaseUseTheReferenceAudioOrTextDescriptionFor'))
     versions, accepted_runs, coverage = visible_versions(db, ctx.project.id, data.target)
     if not versions or data.offset >= 100:
         return {"items": [], "coverage": coverage, "has_more": False}
@@ -130,7 +131,7 @@ def search(db, ctx, data):
                 buf = io.BytesIO()
                 image.convert("RGB").save(buf, format="JPEG")
         except Exception as exc:
-            raise CapabilityUnsupported("参考图无法读取") from exc
+            raise CapabilityUnsupported(msg('library.theReferenceImageCannotBeRead')) from exc
         result = client.search_media(
             ctx.project.id,
             buf.getvalue(),
@@ -141,9 +142,9 @@ def search(db, ctx, data):
         )
     else:
         if not data.query.strip():
-            raise CapabilityUnsupported("请输入搜索描述或添加参考素材")
+            raise CapabilityUnsupported(msg('library.pleaseEnterASearchDescriptionOrAddReferenceMaterials'))
         if data.target == "face":
-            raise CapabilityUnsupported("人物检索需要提供人脸参考图")
+            raise CapabilityUnsupported(msg('library.faceReferenceImagesAreRequiredForCharacterRetrieval'))
         result = client.search(
             ctx.project.id,
             {
@@ -155,7 +156,7 @@ def search(db, ctx, data):
         )
     hits = result.get("items")
     if not isinstance(hits, list):
-        raise ProviderError("检索服务返回格式无效")
+        raise ProviderError(msg('library.invalidRetrievalServiceReturnFormat'))
     # The outbox may not yet have delivered a concurrent local trash to WISE.
     # Refresh after the remote wait; a restore/new ready run must not authorize
     # an old in-flight result from a previous processing generation either.
@@ -303,4 +304,4 @@ def reference_audio(value):
                 raise ValueError("Decoded reference exceeds limit")
             return output.read_bytes()
     except Exception as exc:
-        raise CapabilityUnsupported("参考音频无法读取，请选择 4 MB、30 秒以内的音频文件") from exc
+        raise CapabilityUnsupported(msg('library.theReferenceAudioCannotBeReadPleaseSelectAn')) from exc

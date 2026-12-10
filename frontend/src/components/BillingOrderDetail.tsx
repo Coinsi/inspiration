@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { currentLanguage, type Lang } from "@/lib/localization";
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, Clock3, ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,19 +16,20 @@ import {
 
 export function BillingOrderDetail({
   order,
-  zh = true,
+  locale = currentLanguage(),
   busy,
   onCheck,
   children,
   checkout = false,
 }: {
   order: PaymentOrder;
-  zh?: boolean;
+  locale?: Lang;
   busy?: boolean;
   onCheck: () => void;
   children?: ReactNode;
   checkout?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const link = checkoutLink(order.checkout_url);
   const qr = qrImage(order.qr_image_url);
   const pending = order.status === "pending";
@@ -43,14 +46,12 @@ export function BillingOrderDetail({
   );
   const label =
     order.refunded_minor >= order.amount_minor
-      ? zh
-        ? "已全额退款"
-        : "Fully refunded"
-      : paymentOrderLabel(order, zh);
+      ? uiText("billing:fullyRefunded", { lng: locale })
+      : paymentOrderLabel(order, locale);
   const retryEntry = checkout && pending && remaining > 0 && !qr && !link;
-  let checkLabel = zh ? "查询付款结果" : "Check payment";
-  if (retryEntry) checkLabel = zh ? "重试获取付款入口" : "Retry payment entry";
-  if (busy) checkLabel = zh ? "查询中…" : "Checking…";
+  let checkLabel = uiText("billing:checkPayment", { lng: locale });
+  if (retryEntry) checkLabel = uiText("billing:retryPaymentEntry", { lng: locale });
+  if (busy) checkLabel = uiText("billing:checking", { lng: locale });
   const checkAction = (
     <Button variant="outline" disabled={busy} onClick={onCheck}>
       <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
@@ -70,44 +71,30 @@ export function BillingOrderDetail({
           {order.status === "paid" && (
             <p>
               {membership
-                ? zh
-                  ? "付款已确认，会员权益开通后会自动更新。请勿重复付款。"
-                  : "Payment confirmed. Membership activation will update automatically. Do not pay again."
-                : zh
-                  ? "付款已确认，积分到账后会自动更新。请勿重复付款。"
-                  : "Payment confirmed. Points will update automatically. Do not pay again."}
+                ? uiText("billing:paymentConfirmedMembershipActivationWillUpdateAutomaticallyDoNotPay", { lng: locale })
+                : uiText("billing:paymentConfirmedPointsWillUpdateAutomaticallyDoNotPayAgain", { lng: locale })}
             </p>
           )}
           {pending && (
             <p>
               {checkout
-                ? zh
-                  ? "付款完成后会自动更新，也可手动查询。"
-                  : "The status updates after payment. You can also check manually."
-                : zh
-                  ? "付款人完成付款后，可查询最新状态。"
-                  : "Check the latest status after the buyer completes payment."}
+                ? uiText("billing:theStatusUpdatesAfterPaymentYouCanAlsoCheckManually", { lng: locale })
+                : uiText("billing:checkTheLatestStatusAfterTheBuyerCompletesPayment", { lng: locale })}
             </p>
           )}
           {order.status === "failed" && (
             <p>
-              {zh
-                ? "请先查询订单状态；如已扣款，请保留订单号联系管理员。"
-                : "Check the order first. If charged, contact the administrator with this order ID."}
+              {uiText("billing:checkTheOrderFirstIfChargedContactTheAdministratorWith", { lng: locale })}
             </p>
           )}
           {order.status === "expired" && (
             <p>
-              {zh
-                ? "请勿继续支付此订单。如已扣款，请查询付款结果。"
-                : "Do not pay this expired order. If charged, check its payment status."}
+              {uiText("billing:doNotPayThisExpiredOrderIfChargedCheckIts", { lng: locale })}
             </p>
           )}
           {order.status === "cancelled" && order.cancel_mode === "local" && (
             <p>
-              {zh
-                ? "已停止在本站继续付款。已有支付链接可能仍有效，请勿继续支付；已扣款请查询付款结果。"
-                : "Payment on this site has stopped for this order. Existing payment links may still work; do not use them. If charged, check the payment status."}
+              {uiText("billing:paymentOnThisSiteHasStoppedForThisOrderExisting", { lng: locale })}
             </p>
           )}
         </div>
@@ -118,11 +105,11 @@ export function BillingOrderDetail({
             <img
               className="billing-qr"
               src={qr}
-              alt={zh ? "此订单的付款二维码" : "Payment QR code for this order"}
+              alt={uiText("billing:paymentQrCodeForThisOrder", { lng: locale })}
             />
           )}
           <p>
-            {zh ? "剩余付款时间 " : "Time remaining "}
+            {uiText("billing:timeRemaining", { lng: locale })}
             {Math.floor(remaining / 60)}:
             {String(remaining % 60).padStart(2, "0")}
           </p>
@@ -133,16 +120,14 @@ export function BillingOrderDetail({
               target="_blank"
               rel="noopener noreferrer"
             >
-              {zh ? "打开收银台" : "Open checkout"}
+              {uiText("billing:openCheckout", { lng: locale })}
               <ExternalLink size={16} />
             </a>
           )}
           {retryEntry && (
             <>
               <p>
-                {zh
-                  ? "暂未获取到付款入口，可重试获取原订单的付款入口。已扣款请先查询付款结果。"
-                  : "The payment link or QR code is not available yet. Retry this order; if you have been charged, check its payment status first."}
+                {uiText("billing:thePaymentLinkOrQrCodeIsNotAvailableYet", { lng: locale })}
               </p>
               <div className="billing-actions">
                 {checkAction}
@@ -152,51 +137,43 @@ export function BillingOrderDetail({
           )}
           {qr && (
             <p>
-              {zh
-                ? "使用对应支付应用扫描二维码"
-                : "Scan with the selected payment app"}
+              {uiText("billing:scanWithTheSelectedPaymentApp", { lng: locale })}
             </p>
           )}
         </div>
       )}
       {checkout && pending && remaining === 0 && (
         <p className="billing-notice">
-          {zh
-            ? "付款时间已结束，请勿继续支付。可查询订单确认最终结果。"
-            : "The payment window has ended. Do not pay this order; check its final status."}
+          {uiText("billing:thePaymentWindowHasEndedDoNotPayThisOrder", { lng: locale })}
         </p>
       )}
       <dl className="billing-details">
         <div>
           <dt>
             {membership
-              ? zh
-                ? "会员套餐"
-                : "Membership plan"
-              : zh
-                ? "积分包"
-                : "Points pack"}
+              ? uiText("billing:membershipPlan", { lng: locale })
+              : uiText("billing:pointsPack", { lng: locale })}
           </dt>
           <dd>{order.pack_name}</dd>
         </div>
         <div>
-          <dt>{zh ? "付款金额" : "Payment"}</dt>
-          <dd>{money(order.amount_minor, order.currency, zh)}</dd>
+          <dt>{uiText("billing:payment", { lng: locale })}</dt>
+          <dd>{money(order.amount_minor, order.currency, locale)}</dd>
         </div>
         {order.conversion && (
           <>
             <div>
-              <dt>{zh ? "套餐标价" : "Plan list price"}</dt>
+              <dt>{uiText("billing:planListPrice", { lng: locale })}</dt>
               <dd>
                 {money(
                   order.conversion.original_amount_minor,
                   order.conversion.original_currency,
-                  zh,
+                  locale,
                 )}
               </dd>
             </div>
             <div>
-              <dt>{zh ? "下单时换算比例" : "Rate at checkout"}</dt>
+              <dt>{uiText("billing:rateAtCheckout", { lng: locale })}</dt>
               <dd>1 USD = {order.conversion.rate} CNY</dd>
             </div>
           </>
@@ -204,71 +181,67 @@ export function BillingOrderDetail({
         <div>
           <dt>
             {membership
-              ? zh
-                ? "期内积分额度"
-                : "Term allowance"
-              : zh
-                ? "购买积分"
-                : "Points purchased"}
+              ? uiText("billing:termAllowanceBillingorderdetail", { lng: locale })
+              : uiText("billing:pointsPurchased", { lng: locale })}
           </dt>
-          <dd>{points(order.credits, zh)}</dd>
+          <dd>{points(order.credits, locale)}</dd>
         </div>
         {membership && order.membership_days != null && (
           <div>
-            <dt>{zh ? "购买期限" : "Purchased term"}</dt>
+            <dt>{uiText("billing:purchasedTerm", { lng: locale })}</dt>
             <dd>
-              {order.membership_days} {zh ? "天" : "days"}
+              {order.membership_days} {uiText("billing:days", { lng: locale })}
             </dd>
           </div>
         )}
         {membership && order.membership && (
           <>
             <div>
-              <dt>{zh ? "生效时间" : "Starts"}</dt>
-              <dd>{billingDate(order.membership.starts_at, zh)}</dd>
+              <dt>{uiText("billing:startsBillingorderdetail", { lng: locale })}</dt>
+              <dd>{billingDate(order.membership.starts_at, locale)}</dd>
             </div>
             <div>
-              <dt>{zh ? "到期时间" : "Expires"}</dt>
-              <dd>{billingDate(order.membership.expires_at, zh)}</dd>
+              <dt>{uiText("billing:expiresBillingorderdetail", { lng: locale })}</dt>
+              <dd>{billingDate(order.membership.expires_at, locale)}</dd>
             </div>
           </>
         )}
         <div>
-          <dt>{zh ? "支付方式" : "Payment method"}</dt>
+          <dt>{uiText("billing:paymentMethod", { lng: locale })}</dt>
           <dd>{order.provider_name}</dd>
         </div>
         <div>
-          <dt>{zh ? "创建时间" : "Created"}</dt>
-          <dd>{billingDate(order.created_at, zh)}</dd>
+          <dt>{uiText("billing:created", { lng: locale })}</dt>
+          <dd>{billingDate(order.created_at, locale)}</dd>
         </div>
         {pending && (
           <div>
-            <dt>{zh ? "付款截止" : "Pay before"}</dt>
-            <dd>{billingDate(order.expires_at, zh)}</dd>
+            <dt>{uiText("billing:payBefore", { lng: locale })}</dt>
+            <dd>{billingDate(order.expires_at, locale)}</dd>
           </div>
         )}
         <div className="billing-details-wide">
-          <dt>{zh ? "订单号" : "Order ID"}</dt>
+          <dt>{uiText("billing:orderId", { lng: locale })}</dt>
           <dd className="billing-id">{order.id}</dd>
         </div>
       </dl>
       {!!order.refunded_minor && (
         <p className="billing-muted">
-          {zh ? "累计已退款：" : "Total refunded: "}
-          {money(order.refunded_minor, order.currency, zh)}
+          {uiText("billing:totalRefunded", { lng: locale })}
+          {money(order.refunded_minor, order.currency, locale)}
         </p>
       )}
       {!!order.refunds.length && (
         <section className="billing-refund-history">
-          <h3>{zh ? "退款记录" : "Refund history"}</h3>
+          <h3>{uiText("billing:refundHistory", { lng: locale })}</h3>
           {order.refunds.map((refund) => (
             <div key={refund.id}>
               <div className="billing-row">
-                <strong>{refundLabel(refund.status, zh)}</strong>
-                <span>{money(refund.amount_minor, order.currency, zh)}</span>
+                <strong>{refundLabel(refund.status, locale)}</strong>
+                <span>{money(refund.amount_minor, order.currency, locale)}</span>
               </div>
               <p>{refund.reason}</p>
-              <small>{billingDate(refund.created_at, zh)}</small>
+              <small>{billingDate(refund.created_at, locale)}</small>
             </div>
           ))}
         </section>

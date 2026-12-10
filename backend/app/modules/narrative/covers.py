@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import NotFound
+from app.core.localization import msg
 from app.models.narrative import Novel, Script
 from app.modules.identity.covers import read_cover, store
 
@@ -20,7 +21,7 @@ def change(db, ctx, kind, target_id, file=None):
         .with_for_update()
     )
     if target is None:
-        raise NotFound("故事或剧本不存在")
+        raise NotFound(msg('narrative.theStoryOrScriptDoesNotExist'))
     target.cover_blob_hash = store(db, read_cover(file))
     audit.record(
         db,

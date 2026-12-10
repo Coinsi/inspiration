@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
@@ -32,7 +33,7 @@ export function WorkbenchGallery({
   novels: UseQueryResult<Novel[], Error>;
 }) {
   const { lang, t } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const base = `/projects/${projectId}`;
   const [tab, setTab] = useState<"shots" | "assets">("shots");
   const [query, setQuery] = useState("");
@@ -69,15 +70,15 @@ export function WorkbenchGallery({
   const galleryAssets = chapter ? scopedAssets : assets;
   const galleryShots = chapter ? scopedShots : shots;
   const gallery = tab === "shots" ? galleryShots : galleryAssets;
-  const search = query.trim().toLocaleLowerCase();
+  const search = query.trim().toLocaleLowerCase(formatLocale());
   const visibleShots = (galleryShots.data ?? []).filter((s) =>
     `${s.title ?? ""} ${s.code} ${s.description}`
-      .toLocaleLowerCase()
+      .toLocaleLowerCase(formatLocale())
       .includes(search),
   );
   const visibleAssets = (galleryAssets.data ?? []).filter((a) =>
     `${a.name} ${a.code} ${a.summary ?? ""} ${a.tags.join(" ")}`
-      .toLocaleLowerCase()
+      .toLocaleLowerCase(formatLocale())
       .includes(search),
   );
   const viewAll = (path: string) => (
@@ -85,20 +86,20 @@ export function WorkbenchGallery({
       to={`${base}/${path}`}
       className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
     >
-      {zh ? "查看全部" : "View all"}
+      {uiText("workbench:viewAll")}
       <ArrowUpRight className="h-3.5 w-3.5" />
     </Link>
   );
   return (
     <section
       className="min-w-0"
-      aria-label={zh ? "项目内容" : "Project content"}
+      aria-label={uiText("workbench:projectContent")}
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b pb-3">
         <div
           className="flex gap-4"
           role="group"
-          aria-label={zh ? "内容类型" : "Content type"}
+          aria-label={uiText("workbench:contentType")}
         >
           {(["shots", "assets"] as const).map((value) => (
             <button
@@ -116,12 +117,8 @@ export function WorkbenchGallery({
               )}
             >
               {value === "shots"
-                ? zh
-                  ? "镜头画面"
-                  : "Shot gallery"
-                : zh
-                  ? "角色与资产"
-                  : "Assets"}
+                ? uiText("workbench:shotGallery")
+                : uiText("workbench:assets")}
             </button>
           ))}
         </div>
@@ -130,16 +127,16 @@ export function WorkbenchGallery({
       <div className="mb-4 flex flex-wrap gap-2">
         <SearchField
           className="min-w-[160px] flex-1"
-          label={zh ? "筛选当前内容" : "Filter current content"}
+          label={uiText("workbench:filterCurrentContent")}
           value={query}
           onValueChange={(value) => setQuery(value)}
           placeholder={
-            zh ? "按名称或描述筛选…" : "Filter by name or description…"
+            uiText("workbench:filterByNameOrDescription")
           }
         />
         {!!novels.data?.length && (
           <StudioSelect
-            aria-label={zh ? "选择作品" : "Choose story"}
+            aria-label={uiText("workbench:chooseStory")}
             value={currentNovel?.id ?? ""}
             onValueChange={(selectedValue) => {
               setNovelId(selectedValue);
@@ -156,7 +153,7 @@ export function WorkbenchGallery({
         )}
         {!!currentNovel && (
           <StudioSelect
-            aria-label={zh ? "章节范围" : "Chapter scope"}
+            aria-label={uiText("workbench:chapterScope")}
             disabled={!novel.isSuccess || novel.isError}
             value={chapter?.id ?? ""}
             onValueChange={(selectedValue) => setChapterId(selectedValue)}
@@ -164,21 +161,15 @@ export function WorkbenchGallery({
           >
             <option value="">
               {novel.isError
-                ? zh
-                  ? "章节加载失败"
-                  : "Chapters unavailable"
+                ? uiText("workbench:chaptersUnavailable")
                 : novel.isPending
-                  ? zh
-                    ? "加载章节…"
-                    : "Loading chapters…"
-                  : zh
-                    ? "整个项目"
-                    : "Entire project"}
+                  ? uiText("workbench:loadingChapters")
+                  : uiText("workbench:entireProject")}
             </option>
             {chapters.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.ordinal}.{" "}
-                {c.title || (zh ? "未命名章节" : "Untitled chapter")}
+                {c.title || (uiText("workbench:untitledChapter"))}
               </option>
             ))}
           </StudioSelect>
@@ -186,11 +177,9 @@ export function WorkbenchGallery({
       </div>
       {novel.isError && (
         <p role="alert" className="mb-3 text-xs text-danger">
-          {zh
-            ? "章节筛选暂不可用，当前展示整个项目。"
-            : "Chapter filtering is unavailable. Showing the entire project."}{" "}
+          {uiText("workbench:chapterFilteringIsUnavailableShowingTheEntireProject")}{" "}
           <button className="underline" onClick={() => void novel.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </button>
         </p>
       )}
@@ -214,7 +203,7 @@ export function WorkbenchGallery({
                       <div className="p-3.5">
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <span className="min-w-0 truncate text-xs text-faint">
-                            {shotChoice(shot, zh).description}
+                            {shotChoice(shot, locale).description}
                           </span>
                           <Badge
                             variant={
@@ -225,20 +214,18 @@ export function WorkbenchGallery({
                                 : "outline"
                             }
                           >
-                            {shotProgressLabel(shot, zh)}
+                            {shotProgressLabel(shot, locale)}
                           </Badge>
                         </div>
                         <Link
                           className="line-clamp-1 text-sm font-medium hover:text-primary"
                           to={`${base}/shots?shot=${shot.id}`}
                         >
-                          {shotName(shot, zh)}
+                          {shotName(shot, locale)}
                         </Link>
                         <p className="mt-1 line-clamp-2 min-h-10 text-xs leading-5 text-muted-foreground">
                           {shot.description ||
-                            (zh
-                              ? "继续补充镜头描述"
-                              : "Add a shot description")}
+                            (uiText("workbench:addAShotDescription"))}
                         </p>
                       </div>
                     </article>
@@ -278,9 +265,7 @@ export function WorkbenchGallery({
                   ))}
             </div>
             <p className="mt-3 text-xs text-faint">
-              {zh
-                ? `当前范围共 ${tab === "shots" ? visibleShots.length : visibleAssets.length} 项，工作台最多预览 6 项。`
-                : `${tab === "shots" ? visibleShots.length : visibleAssets.length} matches in this scope. Up to 6 previews shown.`}
+              {uiText("workbench:valueMatchesInThisScopeUpTo6PreviewsShown", { value: tab === "shots" ? visibleShots.length : visibleAssets.length })}
             </p>
           </>
         ) : (
@@ -288,31 +273,23 @@ export function WorkbenchGallery({
             <Images className="h-7 w-7" strokeWidth={1.5} />
             <p>
               {search
-                ? zh
-                  ? "没有匹配的内容"
-                  : "No matching content"
+                ? uiText("workbench:noMatchingContent")
                 : chapter
-                  ? zh
-                    ? "这一章还没有关联内容"
-                    : "No content linked to this chapter"
+                  ? uiText("workbench:noContentLinkedToThisChapter")
                   : tab === "shots"
-                    ? zh
-                      ? "从第一个分镜开始，把故事变成画面。"
-                      : "Create your first shot and bring the story to life."
-                    : zh
-                      ? "把角色、场景和参考整理到项目中。"
-                      : "Bring characters, locations and references into your project."}
+                    ? uiText("workbench:createYourFirstShotAndBringTheStoryToLife")
+                    : uiText("workbench:bringCharactersLocationsAndReferencesIntoYourProject")}
             </p>
             {search ? (
               <button className="studio-link" onClick={() => setQuery("")}>
-                {zh ? "清除筛选" : "Clear filter"}
+                {uiText("wb.clearFilter")}
               </button>
             ) : (
               <Link
                 className="studio-link"
                 to={`${base}/${tab === "shots" ? "storyboard" : "assets"}`}
               >
-                {zh ? "前往创作" : "Start creating"}
+                {uiText("workbench:startCreating")}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             )}

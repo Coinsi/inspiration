@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { EffectCoverEditor } from "@/components/EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,10 +16,12 @@ import { PromptLibrary, PROMPT_CATEGORIES } from "@/components/PromptLibrary";
 import { api, ApiError, type Prompt, type Fragment } from "@/lib/api";
 
 export default function Prompts() {
+  useI18n();
   const { projectId } = useParams();
   return <PromptWorkspace key={projectId} projectId={projectId!} />;
 }
 function PromptWorkspace({ projectId }: { projectId: string }) {
+  const { t: uiText } = useI18n();
   const [editing, setEditing] = useState<Prompt | Fragment | "new" | null>(
       null,
     ),
@@ -88,7 +92,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
         qc.invalidateQueries({ queryKey: ["fragments", projectId] }),
       ]);
       setEditing(null);
-      toast.push("提示词已保存", "success");
+      toast.push(uiText("models:hintSaved"), "success");
     },
   });
   function open(p: Prompt | Fragment | "new") {
@@ -103,14 +107,14 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
   }
   async function reloadFragment() {
     if (!editing || editing === "new" || !("text" in editing)) return;
-    if (!(await confirm({ message: "读取最新片段会替换当前输入，继续吗？" })))
+    if (!(await confirm({ message: uiText("models:readingTheLatestClipWillReplaceTheCurrentInputContinue") })))
       return;
     setReloading(true);
     try {
       const latest = await api.get<Fragment[]>(`${base}/prompt-fragments`);
       const item = latest.find((f) => f.id === editing.id);
       if (!item)
-        throw new Error("片段已被删除，当前输入仍然保留，可复制后另存。");
+        throw new Error(uiText("models:theClipHasBeenDeletedTheInputIsStill"));
       qc.setQueryData(["fragments", projectId], latest);
       open(item);
     } catch (e) {
@@ -126,7 +130,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
       ),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["fragments", projectId] });
-      toast.push("片段已删除", "success");
+      toast.push(uiText("models:theClipHasBeenDeleted"), "success");
     },
     onError: (e) => toast.push(e.message, "error"),
   });
@@ -134,7 +138,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
     if (save.isPending || reloading || coverBusy) return;
     if (
       dirty &&
-      !(await confirm({ message: "放弃这次尚未保存的提示词修改？" }))
+      !(await confirm({ message: uiText("models:doYouWantToAbandonThisModificationForTerms") }))
     )
       return;
     setEditing(null);
@@ -146,15 +150,11 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
         listHeader={
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-semibold">提示词库</h1>
-              <p className="text-sm text-muted-foreground mt-2">
-                收藏好用的表达，让下一次创作更轻松。
-              </p>
+              <h1 className="text-2xl font-semibold">{uiText("models:promptLibraryPrompts")}</h1>
+              <p className="text-sm text-muted-foreground mt-2">{uiText("models:saveUsefulExpressionsSoThatTheNextCreationWill")}</p>
             </div>
             <Button onClick={() => open("new")}>
-              <Plus size={16} />
-              新建提示词
-            </Button>
+              <Plus size={16} />{uiText("prompts.new")}</Button>
           </header>
         }
         onEdit={open}
@@ -163,7 +163,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
         onDeleteFragment={async (f) => {
           if (
             await confirm({
-              message: `删除「${f.name}」？已有生成结果与已经插入的指令不受影响。`,
+              message: uiText("models:deleteNameTheGeneratedResultDoesNotAffectThe", { name: f.name }),
               danger: true,
             })
           )
@@ -173,7 +173,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
       <Modal
         open={!!editing}
         onClose={() => void close()}
-        title={editing === "new" ? "保存一条创作灵感" : "编辑提示词"}
+        title={editing === "new" ? uiText("models:saveACreativeIdea") : uiText("models:editTipWords")}
       >
         <form
           className="space-y-4"
@@ -188,24 +188,20 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
             className="space-y-4"
           >
             {editing === "new" && (
-              <label className="block text-sm">
-                保存为
-                <StudioSelect
-                  aria-label="提示词类型"
+              <label className="block text-sm">{uiText("models:saveAs")}<StudioSelect
+                  aria-label={uiText("models:typeOfPromptWord")}
                   className="block w-full mt-2 rounded-lg border bg-bg p-2"
                   value={kind}
                   onValueChange={(selectedValue) => setKind(selectedValue)}
                 >
-                  <option value="prompt">完整提示词</option>
-                  <option value="fragment">可组合的片段</option>
+                  <option value="prompt">{uiText("models:completePrompt")}</option>
+                  <option value="fragment">{uiText("models:composableFragments")}</option>
                 </StudioSelect>
               </label>
             )}
             {kind === "fragment" && (
-              <label className="block text-sm">
-                分类
-                <StudioSelect
-                  aria-label="片段分类"
+              <label className="block text-sm">{uiText("models:category")}<StudioSelect
+                  aria-label={uiText("models:fragmentClassification")}
                   className="block w-full mt-2 rounded-lg border bg-bg p-2"
                   value={category}
                   onValueChange={(selectedValue) => setCategory(selectedValue)}
@@ -218,36 +214,30 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
                 </StudioSelect>
               </label>
             )}
-            <label className="block text-sm">
-              名称
-              <Input
-                aria-label="提示词名称"
+            <label className="block text-sm">{uiText("prompts.namePh")}<Input
+                aria-label={uiText("models:promptName")}
                 className="mt-2"
                 maxLength={255}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="例如：雨夜霓虹街景"
+                placeholder={uiText("models:neonStreetInARainyNight")}
               />
             </label>
-            <label className="block text-sm">
-              内容
-              <Textarea
-                aria-label="提示词内容"
+            <label className="block text-sm">{uiText("models:content")}<Textarea
+                aria-label={uiText("models:promptContent")}
                 className="mt-2"
                 rows={7}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="记录画面、光线、镜头或风格描述…"
+                placeholder={uiText("models:documentScenesLightingShotsOrStyleDescriptions")}
               />
             </label>
             <EffectCoverEditor value={cover} previewLayout="original" onChange={setCover} onBusyChange={setCoverBusy} />
             {kind === "prompt" && (
               <details open={!!negative || undefined}>
-                <summary className="text-sm text-muted-foreground cursor-pointer">
-                  反向提示词（可选）
-                </summary>
+                <summary className="text-sm text-muted-foreground cursor-pointer">{uiText("models:reversePromptOptional")}</summary>
                 <Textarea
-                  aria-label="反向提示词"
+                  aria-label={uiText("models:reversePromptWords")}
                   className="mt-2"
                   rows={3}
                   value={negative}
@@ -258,7 +248,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
           </fieldset>
           {save.error && (
             <div role="alert" className="space-y-2 text-sm text-danger">
-              <p>保存失败：{save.error.message}。当前输入已保留。</p>
+              <p>{uiText("models:saveFailedMessageTheInputIsRetained", { message: save.error.message })}</p>
               {save.error instanceof ApiError &&
                 save.error.code === "VERSION_CONFLICT" &&
                 editing &&
@@ -270,7 +260,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
                     disabled={reloading}
                     onClick={() => void reloadFragment()}
                   >
-                    {reloading ? "正在读取…" : "重新读取最新片段"}
+                    {reloading ? uiText("models:loading") : uiText("models:pleaseReloadTheLatestClip")}
                   </Button>
                 )}
             </div>
@@ -281,16 +271,14 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
               variant="ghost"
               disabled={save.isPending || reloading || coverBusy}
               onClick={() => void close()}
-            >
-              取消
-            </Button>
+            >{uiText("common.cancel")}</Button>
             <Button
               type="submit"
               disabled={
                 !name.trim() || !text.trim() || save.isPending || reloading || coverBusy
               }
             >
-              {save.isPending ? "正在保存…" : "保存提示词"}
+              {save.isPending ? uiText("models:saving") : uiText("models:savePrompt")}
             </Button>
           </div>
         </form>

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import and_, func, or_, select
 
 from app.core.errors import NotFound
+from app.core.localization import msg
 from app.kernel.graph import active_asset_shot_refs
 from app.models.generation import Generation
 from app.models.library import LibraryMedia, MediaUsage, MediaVersion
@@ -66,7 +67,7 @@ def source_row(db, project_id, data, scene_id):
         _source_query(project_id, data).where(Scene.id == scene_id)
     ).one_or_none()
     if row is None:
-        raise NotFound("场次与当前来源不匹配，请重新选择场次")
+        raise NotFound(msg('generation.theSceneSelectedDoesNotMatchTheCurrentSource'))
     return row
 
 
@@ -111,7 +112,7 @@ def scoped_asset(db, project_id, asset, data):
         scope = scope.where(or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)))
     matches = db.execute(scope.order_by(Scene.id).limit(2)).all()
     if not matches:
-        raise NotFound("此素材未关联当前来源，请重新选择章节或场次")
+        raise NotFound(msg('generation.thisAssetIsNotAssociatedWithTheCurrentSourcePlease'))
     row = matches[0]
     if len(matches) > 1:
         # A chapter/script may contain several distinct looks. Never silently pick the first.

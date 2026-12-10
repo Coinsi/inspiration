@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob
 from app.models.storage import Blob
 from app.modules.generation import jobs
@@ -28,12 +29,12 @@ def upload(db, ctx, timeline_id, file):
     service._get_timeline(db, ctx.project.id, timeline_id)
     fmt = FORMATS.get(Path(file.filename or "").suffix.lower())
     if not fmt:
-        raise CapabilityUnsupported("支持 WAV、MP3、M4A、OGG、FLAC 音频")
+        raise CapabilityUnsupported(msg('timeline.supportsWavMp3M4AOggFlac'))
     file.file.seek(0, 2)
     size = file.file.tell()
     file.file.seek(0)
     if not 0 < size <= 100 * 1024 * 1024:
-        raise CapabilityUnsupported("音频须在100 MB以内")
+        raise CapabilityUnsupported(msg('timeline.audioMustBeUnder100Mb'))
     with tempfile.TemporaryDirectory(prefix="inspiration-audio-") as tmp:
         path = Path(tmp) / "source"
         with path.open("wb") as output:
@@ -43,7 +44,7 @@ def upload(db, ctx, timeline_id, file):
             if not info["has_audio"]:
                 raise ValueError("文件中没有可解码音频")
         except ValueError as exc:
-            raise CapabilityUnsupported("无法读取音频，请检查文件格式与时长（最长30分钟）") from exc
+            raise CapabilityUnsupported(msg('timeline.unableToReadAudioPleaseCheckTheFileFormat')) from exc
         blob = cas.put_file(db, path, fmt[1], duration_ms=info["duration_ms"])
     name = Path(file.filename or "音频").name[:255]
     job = GenerationJob(

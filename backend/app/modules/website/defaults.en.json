@@ -1,0 +1,109 @@
+{
+  "brand": "Inspiration",
+  "announcement": "From the first line of a story to its final frame, create in one place.",
+  "eyebrow": "A HOME FOR YOUR NEXT STORY",
+  "title": "Give your ideas a home.\nTurn your story into a film.",
+  "subtitle": "Keep stories, characters, assets and shots together.\nWork with AI to bring the images in your head to the screen.",
+  "cta": "Start creating",
+  "hero_media_id": null,
+  "workflow_title": "Follow a story from idea to edit.",
+  "workflow_description": "Write a premise, gather references, connect shots and assemble your edit. Every step stays connected to your project.",
+  "features_title": "A place for every detail.",
+  "features": [
+    {
+      "key": "story",
+      "title": "Start with the story",
+      "description": "Build character, scene and world references from your story and script to guide the storyboard.",
+      "media_id": null
+    },
+    {
+      "key": "canvas",
+      "title": "Arrange images like ideas",
+      "description": "Place text, references and generation nodes on a canvas and connect them to explore the next idea.",
+      "media_id": null
+    },
+    {
+      "key": "library",
+      "title": "Keep creating with every asset",
+      "description": "Organize footage, images and reference versions. Bring assets into projects and track where they are used.",
+      "media_id": null
+    },
+    {
+      "key": "edit",
+      "title": "Give your shots a rhythm",
+      "description": "Move shots into the timeline, adjust their order and duration, then preview and export your edit.",
+      "media_id": null
+    }
+  ],
+  "case_title": "Follow the making of The Last Light.",
+  "case_description": "A lighthouse about to close and someone coming home after years away. Explore the views above to see how a fictional story connects characters, references and shots.",
+  "case_media_id": null,
+  "faq": [
+    {
+      "question": "What can I create here?",
+      "answer": "Organize stories, characters, references and shots. Start with a script or explore visuals on the canvas and build a project around them."
+    },
+    {
+      "question": "Do I need to configure a model to generate images or videos?",
+      "answer": "Configure an available model service and credentials in your project. Supported features, cost and output vary by provider. The demo does not enable a model for your account."
+    },
+    {
+      "question": "Will my assets appear on the public site?",
+      "answer": "Project assets stay private. The public site only shows content a platform administrator uploads and publishes specifically for it."
+    },
+    {
+      "question": "Can I work on a project with other people?",
+      "answer": "Add registered users to your project and assign roles such as director, writer or artist. Permissions vary by role. Real-time co-editing of a single document is not currently supported."
+    },
+    {
+      "question": "Can I start now?",
+      "answer": "Register an account, create a project and explore the available tools. Model availability depends on your workspace configuration."
+    }
+  ],
+  "closing_title": "The next story worth telling\nstarts with you.",
+  "footer": "A space for creators to grow their ideas.",
+  "sections": [
+    {
+      "key": "workflow",
+      "enabled": true
+    },
+    {
+      "key": "features",
+      "enabled": true
+    },
+    {
+      "key": "case",
+      "enabled": true
+    },
+    {
+      "key": "faq",
+      "enabled": true
+    }
+  ],
+  "banners": [
+    {
+      "id": "canvas",
+      "title": "Bring ideas together on the canvas",
+      "description": "Organize stories, characters and shots.",
+      "href": "/projects"
+    },
+    {
+      "id": "journal",
+      "title": "Every story has a beginning",
+      "description": "Creative guides, product updates and notes.",
+      "href": "/blog"
+    },
+    {
+      "id": "studio",
+      "title": "From opening scene to final shot",
+      "description": "Shape your story in one workspace.",
+      "href": "/projects"
+    },
+    {
+      "id": "ideas",
+      "title": "Save an idea for your next project",
+      "description": "Find your next story in your assets.",
+      "href": "/projects"
+    }
+  ]
+}

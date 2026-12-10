@@ -1,20 +1,21 @@
+import { message as uiText, type Lang } from "./localization";
 import type { AssetLook } from "@/lib/api";
 
-export function assetLookLabel(look: AssetLook, zh: boolean) {
+export function assetLookLabel(look: AssetLook, locale: Lang) {
   switch (look.kind) {
     case "scene":
-      return look.name || (zh ? "本场参考图" : "Scene reference");
+      return look.name || (uiText("assets:sceneReferenceImage", { lng: locale }));
     case "named":
-      return look.name || (zh ? "镜头造型" : "Shot look");
+      return look.name || (uiText("assets:shotLook", { lng: locale }));
     case "pinned":
-      return [zh ? "指定版本" : "Pinned version", look.name].filter(Boolean).join(" ");
+      return [uiText("assets:pinnedVersion", { lng: locale }), look.name].filter(Boolean).join(" ");
     case "shared":
       if (look.direction) {
         return look.reference_hash
-          ? (zh ? "本场造型 · 通用参考图" : "Scene look · Shared image")
-          : (zh ? "本场造型 · 暂无参考图" : "Scene look · No image");
+          ? (uiText("assets:sceneLookGeneralReferenceImage", { lng: locale }))
+          : (uiText("assets:sceneLookNoReferenceImage", { lng: locale }));
       }
-      return look.reference_hash ? (zh ? "通用参考图" : "Shared reference")
-        : (zh ? "通用形象 · 暂无参考图" : "Shared look · No image");
+      return look.reference_hash ? (uiText("assets:sharedReference", { lng: locale }))
+        : (uiText("assets:sharedLookNoImage", { lng: locale }));
   }
 }

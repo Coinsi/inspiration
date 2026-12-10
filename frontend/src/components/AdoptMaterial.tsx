@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
@@ -23,6 +25,7 @@ export function AdoptMaterial({
   generationId: string;
   kind: string;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`,
     qc = useQueryClient();
   const [open, setOpen] = useState(false),
@@ -70,19 +73,19 @@ export function AdoptMaterial({
   return (
     <section
       className="my-4 space-y-3 rounded-xl border p-4"
-      aria-label="素材采用位置"
+      aria-label={uiText("library:materialsAreLocatedAt")}
     >
       {usage.isPending ? (
-        <p role="status">正在读取采用位置…</p>
+        <p role="status">{uiText("library:readingTheInterfaceUsingThePosition")}</p>
       ) : usage.isError ? (
         <p role="alert">
           {usage.error.message}{" "}
-          <button onClick={() => usage.refetch()}>重试</button>
+          <button onClick={() => usage.refetch()}>{uiText("common:retry")}</button>
         </p>
       ) : (
         <>
           <p className="text-sm font-medium">
-            {usage.data?.uses.length ? "当前已采用" : "候选素材 · 尚未采用"}
+            {usage.data?.uses.length ? uiText("library:currentlyInUse") : uiText("library:candidateMaterialsNotYetUsed")}
           </p>
           {usage.data?.uses.map((t) => (
             <p
@@ -112,20 +115,18 @@ export function AdoptMaterial({
             setOpen(true);
             adopt.reset();
           }}
-        >
-          采用到镜头或角色
-        </Button>
+        >{uiText("library:adoptToShotOrCharacter")}</Button>
       ) : (
         <div className="space-y-3">
           <SearchField
             className="w-full"
-            label="查找采用位置"
-            placeholder="搜索作品、镜头或角色…"
+            label={uiText("library:findUsingLocation")}
+            placeholder={uiText("library:searchForWorksShotsOrCharacters")}
             value={search}
             onValueChange={(value) => setSearch(value)}
           />
           <StudioSelect
-            aria-label="采用位置"
+            aria-label={uiText("library:adoptALocation")}
             className="w-full rounded-lg border bg-background p-2 text-sm"
             value={target}
             onValueChange={(selectedValue) => {
@@ -133,7 +134,7 @@ export function AdoptMaterial({
               adopt.reset();
             }}
           >
-            <option value="">选择具体位置</option>
+            <option value="">{uiText("library:selectASpecificLocation")}</option>
             {options
               .filter((t) =>
                 `${t.path} ${t.name}`
@@ -146,29 +147,25 @@ export function AdoptMaterial({
                   value={`${t.target_type}:${t.target_id}`}
                 >
                   {t.path} / {t.name}
-                  {t.current_generation_id ? "（已有采用版本）" : ""}
+                  {t.current_generation_id ? uiText("library:existingVersionUsed") : ""}
                 </option>
               ))}
           </StudioSelect>
-          {targets.isPending && <p role="status">正在读取位置…</p>}
+          {targets.isPending && <p role="status">{uiText("library:readingPosition")}</p>}
           {targets.isError && (
             <p role="alert">
               {targets.error.message}{" "}
-              <button onClick={() => targets.refetch()}>重试</button>
+              <button onClick={() => targets.refetch()}>{uiText("common:retry")}</button>
             </p>
           )}
           {targets.isSuccess && !options.length && (
-            <p className="text-sm text-muted-foreground">
-              请先在作品中添加镜头，或创建角色与场景。
-            </p>
+            <p className="text-sm text-muted-foreground">{uiText("library:addAShotToTheWorkOrCreateA")}</p>
           )}
           {chosen && (
             <p className="text-xs leading-6 text-muted-foreground">
               {chosen.current_generation_id
-                ? "将替换此位置当前的采用版本，旧版本仍可重新选择。"
-                : "将把这份候选设为此位置的采用版本。"}{" "}
-              已有剪辑保留原画面。
-            </p>
+                ? uiText("library:thisPositionWillBeReplacedWithTheCurrentAdopted")
+                : uiText("library:useThisCandidateAsTheSelectedVersionForThis")}{" "}{uiText("library:existingEditsRetainTheOriginalFootage")}</p>
           )}
           {adopt.error && (
             <p role="alert" className="text-sm">
@@ -179,9 +176,7 @@ export function AdoptMaterial({
                   adopt.reset();
                   void targets.refetch();
                 }}
-              >
-                刷新位置
-              </button>
+              >{uiText("library:refreshPosition")}</button>
             </p>
           )}
           <div className="flex gap-2">
@@ -190,23 +185,19 @@ export function AdoptMaterial({
               disabled={!chosen || adopt.isPending}
               onClick={() => adopt.mutate()}
             >
-              {adopt.isPending ? "正在采用…" : "确认采用"}
+              {adopt.isPending ? uiText("library:adopting") : uiText("library:confirmToUse")}
             </Button>
             <Button
               size="sm"
               variant="ghost"
               disabled={adopt.isPending}
               onClick={() => setOpen(false)}
-            >
-              取消
-            </Button>
+            >{uiText("common.cancel")}</Button>
           </div>
         </div>
       )}
       {adopt.isSuccess && (
-        <p role="status" className="text-sm text-primary">
-          已采用，原素材和其他候选仍保留。
-        </p>
+        <p role="status" className="text-sm text-primary">{uiText("library:acceptedTheOriginalMaterialAndOtherCandidatesAreStill")}</p>
       )}
     </section>
   );

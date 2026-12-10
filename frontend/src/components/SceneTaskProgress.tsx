@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n";
 import { sceneSaveEffectLabel, type SceneSaveEffect } from "@/lib/scene-adoption";
@@ -27,7 +28,7 @@ export function SceneTaskProgress({
   status: string;
   progress?: SceneProgress | null;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const queued = status === "queued" || status === "pending";
   const running = status === "running";
   const retry = (progress?.attempt ?? 1) > 1;
@@ -35,24 +36,16 @@ export function SceneTaskProgress({
   let note = "";
   if (queued) {
     note = retry
-      ? zh
-        ? "重试已排队"
-        : "Retry queued"
-      : zh
-        ? "已排队，等待开始拆镜"
-        : "Queued for breakdown";
+      ? uiText("production:retryQueued")
+      : uiText("production:queuedForBreakdown");
   } else if (running && progress?.current) {
-    note = zh
-      ? `${retry ? "正在重试" : "正在拆解"}第 ${progress.current} ${shot ? "镜" : "场"}`
-      : `${retry ? "Retrying" : "Working on"} ${shot ? "shot" : "scene"} ${progress.current}`;
+    note = uiText("production:valueCurrentValue2", { value: retry ? uiText("production:retrying") : uiText("production:breakingDown"), current: progress.current, value2: shot ? uiText("assets.shotUnit") : uiText("scripts.sceneUnit") });
     if (progress.current_title) note += " · " + progress.current_title;
   } else if (running) {
-    note = zh ? "正在整理场次" : "Preparing scenes";
+    note = uiText("production:preparingScenes");
   } else if (retry && progress) {
     const added = Math.max(0, progress.completed - (progress.preserved ?? 0));
-    note = zh
-      ? `本次重试完成了 ${added} 场`
-      : `${added} scenes recovered in this retry`;
+    note = uiText("production:addedScenesRecoveredInThisRetry", { added });
   }
   return (
     <div
@@ -65,11 +58,11 @@ export function SceneTaskProgress({
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
             <strong className="font-medium">
-              {sceneProgressLabel(progress, zh)}
+              {sceneProgressLabel(progress, locale)}
             </strong>
             {progress.shots != null && (
               <span className="text-xs text-muted-foreground">
-                {zh ? `${progress.shots} 个镜头` : `${progress.shots} shots`}
+                {uiText("production:shotsShots", { shots: progress.shots })}
               </span>
             )}
           </div>
@@ -79,12 +72,8 @@ export function SceneTaskProgress({
             value={progress.completed}
             aria-label={
               shot
-                ? zh
-                  ? "已完成镜头"
-                  : "Completed shots"
-                : zh
-                  ? "已完成场次"
-                  : "Completed scenes"
+                ? uiText("production:completedShots")
+                : uiText("production:completedScenes")
             }
           />
         </>
@@ -106,7 +95,7 @@ export function SceneTaskRows({
   unit?: SceneProgress["unit"];
 }) {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+
   return (
     <ol className="divide-y divide-border">
       {rows.map((row, i) => {
@@ -115,18 +104,14 @@ export function SceneTaskRows({
         const status = unfinished ? "unfinished" : row.state;
         const addsContent = row.saveEffect?.effect === "fill" || row.saveEffect?.effect === "create";
         const labels = {
-          unfinished: zh ? "未完成" : "Unfinished",
-          pending: zh ? "等待中" : "Waiting",
-          running: zh ? "拆镜中" : "In progress",
-          failed: zh ? "失败" : "Failed",
+          unfinished: uiText("production:unfinished"),
+          pending: uiText("production:waiting"),
+          running: uiText("production:inProgress"),
+          failed: uiText("production:failed"),
           succeeded:
             unit === "shot"
-              ? zh
-                ? "已完成"
-                : "Completed"
-              : zh
-                ? `${row.shots} 个镜头`
-                : `${row.shots} shots`,
+              ? uiText("production:completed")
+              : uiText("production:shotsShots", { shots: row.shots }),
         };
         return (
           <li key={i} className="flex items-start gap-3 py-3">
@@ -151,8 +136,8 @@ export function SceneTaskRows({
                 <details className="mt-1.5 text-xs text-muted-foreground">
                   <summary className="w-fit cursor-pointer">
                     {row.saveEffect
-                      ? (zh ? `查看 ${row.shots} 个建议镜头` : `View suggested shots (${row.shots})`)
-                      : (zh ? "查看镜头" : "Show shots")}
+                      ? (uiText("production:viewSuggestedShotsShots", { shots: row.shots }))
+                      : (uiText("production:showShots"))}
                   </summary>
                   <p className="mt-1.5 leading-relaxed">
                     {row.shotTitles.join(" · ")}

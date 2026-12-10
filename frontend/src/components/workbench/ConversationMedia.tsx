@@ -1,3 +1,6 @@
+import { currentLanguage } from "@/lib/localization";
+import { useI18n } from "@/lib/i18n";
+
 import { Input } from "@/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -60,6 +63,7 @@ export function useConversationMedia(
   providers: ProviderConfig[],
   attachments: ReadonlyArray<{ kind?: string; role?: string }>,
 ) {
+  useI18n();
   const [choices, setChoices] = usePersistentState<Record<string, string>>(
     `${key}.mediaModels`,
     {},
@@ -86,7 +90,7 @@ export function useConversationMedia(
   const provider = selected?.provider_name ?? "";
   const needsModelSelection = !!savedChoice && !selected && models.length > 0;
   const caps = useQuery({
-    queryKey: ["capabilities", projectId, provider],
+    queryKey: ["capabilities", projectId, provider, currentLanguage()],
     queryFn: () =>
       api.get<MediaCapabilities>(
         `/projects/${projectId}/providers/${provider}/capabilities`,
@@ -161,6 +165,7 @@ export function ConversationMediaControls({
   disabled: boolean;
   showReferences?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -177,14 +182,13 @@ export function ConversationMediaControls({
         onClick={() => setOpen(true)}
       >
         <ImagePlus size={17} />
-        <span>
-          参考素材{media.refs.length ? ` · ${media.refs.length}` : ""}
+        <span>{uiText("workbench:references")}{media.refs.length ? ` · ${media.refs.length}` : ""}
         </span>
       </button>}
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="选择参考素材"
+        title={uiText("workbench:chooseReferences")}
         width={760}
       >
         {media.refs.length > 0 && (
@@ -192,9 +196,9 @@ export function ConversationMediaControls({
             {media.refs.map((r) => (
               <div key={r.id}>
                 <ReferencePreview projectId={projectId} item={r} />
-                {r.kind === "video" && <span>参考视频</span>}
+                {r.kind === "video" && <span>{uiText("workbench:referenceVideo")}</span>}
                 <button
-                  aria-label={`移除参考 ${r.title}`}
+                  aria-label={uiText("workbench:removeReferenceTitle", { title: r.title })}
                   onClick={() =>
                     media.setRefs((v) => v.filter((x) => x.id !== r.id))
                   }
@@ -203,12 +207,12 @@ export function ConversationMediaControls({
                 </button>
                 {mode === "video" && r.kind !== "video" && (
                   <SelectField
-                    label="参考用途"
+                    label={uiText("workbench:referencePurpose")}
                     value={r.role}
                     options={[
-                      { value: "reference", label: "参考图" },
-                      { value: "first_frame", label: "首帧" },
-                      { value: "last_frame", label: "尾帧" },
+                      { value: "reference", label: uiText("detail.ref") },
+                      { value: "first_frame", label: uiText("workbench:firstFrame") },
+                      { value: "last_frame", label: uiText("workbench:lastFrame") },
                     ]}
                     onChange={(value) =>
                       media.setRefs((v) =>
@@ -263,6 +267,7 @@ export function ConversationMediaResults({
   returnTo?: string;
   simulated?: boolean;
 } & ResultActions) {
+  const { t: uiText } = useI18n();
   const [comparing, setComparing] = useState(false);
   const canCompare = outputs.length === 2 && outputs[0].type === outputs[1].type;
   const leaveComparison = (action: () => void) => {
@@ -273,7 +278,7 @@ export function ConversationMediaResults({
   return (
     <>
     {canCompare && <div className="conversation-results-toolbar">
-      <button type="button" onClick={() => setComparing(true)}><Columns2 size={15} />对比这两个结果</button>
+      <button type="button" onClick={() => setComparing(true)}><Columns2 size={15} />{uiText("workbench:comparisonOfTheseTwoResults")}</button>
     </div>}
     <div className="conversation-media-results" data-multiple={outputs.length > 1 || undefined}>
       {outputs.map((output, index) => (
@@ -296,7 +301,7 @@ export function ConversationMediaResults({
         />
       ))}
     </div>
-    {canCompare && <Modal open={comparing} onClose={() => setComparing(false)} title="对比本轮结果" width={1180}>
+    {canCompare && <Modal open={comparing} onClose={() => setComparing(false)} title={uiText("workbench:compareThisRoundSResults")} width={1180}>
       <div className="conversation-result-comparison">
         {outputs.map((output, index) => <ConversationMediaCard key={output.id}
           projectId={projectId} output={output} index={index} multiple outputCount={outputs.length}
@@ -341,6 +346,7 @@ export function ConversationMediaCard({
   src: string;
   poster?: string;
 } & ResultActions) {
+  const { t: uiText } = useI18n();
   const [ratio, setRatio] = useState(16 / 9);
   const [preview, setPreview] = useState(false);
   const figure = useRef<HTMLElement>(null);
@@ -350,7 +356,7 @@ export function ConversationMediaCard({
   const [rangeStart, setRangeStart] = useState("0");
   const [rangeEnd, setRangeEnd] = useState("");
   const isImage = output.type === "image";
-  const resultLabel = `${isImage ? "图片" : "视频"} ${index + 1}${outputCount && multiple ? ` / ${outputCount}` : ""}`;
+  const resultLabel = `${isImage ? uiText("common:image") : uiText("gen.video")} ${index + 1}${outputCount && multiple ? ` / ${outputCount}` : ""}`;
   const validRange = rangeStart.trim() !== "" && rangeEnd.trim() !== "" && Number.isFinite(Number(rangeStart))
     && Number.isFinite(Number(rangeEnd)) && Number(rangeStart) >= 0 && Number(rangeEnd) > Number(rangeStart)
     && Number(rangeEnd) <= duration;
@@ -383,48 +389,44 @@ export function ConversationMediaCard({
         <button
           className="conversation-image-preview"
           onClick={() => setPreview(true)}
-          aria-label="放大查看图片"
+          aria-label={uiText("workbench:zoomInToSeeTheImage")}
         >
           <MediaImage
             src={projectId ? blobUrl(projectId, output.blob_hash, "display") : src}
-            alt={`本轮生成的${resultLabel}`}
+            alt={uiText("workbench:theResultlabelGeneratedInThisRound", { resultLabel })}
             onDimensions={dimensions}
           />
           <span className="conversation-media-expand">
-            <Maximize2 size={14} />
-            查看原图
-          </span>
+            <Maximize2 size={14} />{uiText("workbench:viewImage")}</span>
         </button>
       ) : (
         <MediaVideo
           src={src}
           poster={poster}
-          label={`本轮生成的${resultLabel}`}
+          label={uiText("workbench:theResultlabelGeneratedInThisRound", { resultLabel })}
           presentation="studio"
           onDimensions={dimensions}
         />
       )}
       <figcaption className="conversation-media-actions">
-        <span className="conversation-result-caption">{simulated ? `模拟${resultLabel}` : resultLabel}</span>
+        <span className="conversation-result-caption">{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>
         <div className="conversation-media-next">
           {onReference && <button type="button" disabled={disabled} onClick={() => onReference(output, { index })}>
-            <MessageSquare size={14} />{isImage ? "讨论这张" : "讨论这段"}
+            <MessageSquare size={14} />{isImage ? uiText("workbench:discussThisImage") : uiText("workbench:letSDiscussThisSection")}
           </button>}
           {isImage && <button type="button" disabled={disabled} onClick={() => reuse(output, "image")}>
-              <WandSparkles size={14} />
-              继续改图
-          </button>}
-          {!isImage && !onReference && <button type="button" disabled={disabled} onClick={() => reuse(output, "video")}><Film size={14} />用作视频参考</button>}
+              <WandSparkles size={14} />{uiText("workbench:continueEditingTheImage")}</button>}
+          {!isImage && !onReference && <button type="button" disabled={disabled} onClick={() => reuse(output, "video")}><Film size={14} />{uiText("workbench:useAsAVideoReference")}</button>}
         </div>
         <details className="conversation-result-more">
-          <summary>更多<ChevronDown size={13} /></summary>
+          <summary>{uiText("workbench:more")}<ChevronDown size={13} /></summary>
           <div className="conversation-result-options">
           {(isImage || onReference) && <button type="button" disabled={disabled} onClick={() => reuse(output, "video")}>
-            <Film size={14} />{isImage ? "生成视频" : "用作视频参考"}
+            <Film size={14} />{isImage ? uiText("workbench:generateVideo") : uiText("workbench:useAsAVideoReference")}
           </button>}
-          {onRecreate && <button type="button" disabled={disabled} title="将原要求放回输入框，调整后再发送" onClick={() => onRecreate(output)}><RotateCcw size={14} />调整原要求</button>}
+          {onRecreate && <button type="button" disabled={disabled} title={uiText("workbench:restoreTheOriginalRequestToTheInputBoxAnd")} onClick={() => onRecreate(output)}><RotateCcw size={14} />{uiText("workbench:adjustTheOriginalRequirement")}</button>}
           {!isImage && onReference && <button type="button" disabled={disabled}
-            title="选择时间范围，带回对话讨论"
+            title={uiText("workbench:selectTheTimeRangeToBringBackTheDialogue")}
             onClick={() => {
               if (!duration) {
                 const player = figure.current?.querySelector("video");
@@ -432,18 +434,14 @@ export function ConversationMediaCard({
               }
               setRangeOpen(true); setRangeStart(String(Math.floor(position * 100) / 100));
             }}>
-            <Scissors size={14} />选择片段讨论
-          </button>}
+            <Scissors size={14} />{uiText("workbench:selectSegmentForDiscussion")}</button>}
           {projectId && <Link
             to={`/projects/${projectId}/materials?generation=${output.id}${returnTo ? `&return=${encodeURIComponent(returnTo)}` : ""}`}
-          >
-            素材详情
-            <ArrowUpRight size={14} />
+          >{uiText("workbench:assetDetails")}<ArrowUpRight size={14} />
           </Link>}
           {taskHref && (
-            <Link to={taskHref} aria-label="查看生成任务" title="查看生成任务">
-              <History size={15} />生成任务
-            </Link>
+            <Link to={taskHref} aria-label={uiText("workbench:viewGeneratedTask")} title={uiText("workbench:viewGeneratedTask")}>
+              <History size={15} />{uiText("workbench:generationTask")}</Link>
           )}
           </div>
         </details>
@@ -455,21 +453,21 @@ export function ConversationMediaCard({
         setRangeOpen(false);
       }}>
         <div className="conversation-video-range">
-          <label>开始（秒）<Input unstyled aria-label={`${resultLabel}讨论开始秒数`} type="number" min="0" max={duration} step="0.01" value={rangeStart} onChange={event => setRangeStart(event.target.value)} /></label>
-          <label>结束（秒）<Input unstyled aria-label={`${resultLabel}讨论结束秒数`} type="number" min="0" max={duration} step="0.01" value={rangeEnd} onChange={event => setRangeEnd(event.target.value)} /></label>
+          <label>{uiText("workbench:startS")}<Input unstyled aria-label={uiText("workbench:resultlabelSecondsSinceTheDiscussionStarted", { resultLabel })} type="number" min="0" max={duration} step="0.01" value={rangeStart} onChange={event => setRangeStart(event.target.value)} /></label>
+          <label>{uiText("workbench:endS")}<Input unstyled aria-label={uiText("workbench:resultlabelDiscussionEndedInSeconds", { resultLabel })} type="number" min="0" max={duration} step="0.01" value={rangeEnd} onChange={event => setRangeEnd(event.target.value)} /></label>
         </div>
-        <p>只标记讨论范围，视频文件保持原样。</p>
+        <p>{uiText("workbench:markOnlyTheDiscussionScopeKeepTheVideoFile")}</p>
         <div className="conversation-video-range-actions">
-          <button type="submit" disabled={disabled || !validRange}>带入对话</button>
-          <button type="button" onClick={() => setRangeOpen(false)}>取消</button>
+          <button type="submit" disabled={disabled || !validRange}>{uiText("workbench:bringIntoTheConversation")}</button>
+          <button type="button" onClick={() => setRangeOpen(false)}>{uiText("common.cancel")}</button>
         </div>
       </form>}
       {preview && (
         <Lightbox
           src={src}
           previewSrc={projectId ? blobUrl(projectId, output.blob_hash, "display") : undefined}
-          alt="生成图片预览"
-          filename="生成图片"
+          alt={uiText("workbench:generateImagePreview")}
+          filename={uiText("workbench:generateImage")}
           onClose={() => setPreview(false)}
         />
       )}

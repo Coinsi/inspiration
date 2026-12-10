@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 import {
   useQueries,
   useQueryClient,
@@ -63,13 +64,13 @@ export function timelineBoundQuery(
           if (!page.has_more) break;
         }
       }
-      if (!g.output_blob_hash) throw new Error("素材尚未就绪");
+      if (!g.output_blob_hash) throw new Error(uiText("editing:theMaterialsAreNotReadyYet"));
       const duration = await new Promise<number>((resolve, reject) => {
         const media = document.createElement(
           g.output_type === "audio" ? "audio" : "video",
         );
         const timer = window.setTimeout(
-          () => finish(new Error("素材时长读取超时")),
+          () => finish(new Error(uiText("editing:timedOutWhileReadingTheAssetDuration"))),
           15000,
         );
         const finish = (error?: Error) => {
@@ -80,12 +81,12 @@ export function timelineBoundQuery(
           media.removeAttribute("src");
           media.load();
           if (error || !Number.isFinite(value) || value <= 0)
-            reject(error || new Error("无法读取素材时长"));
+            reject(error || new Error(uiText("editing:unableToReadMaterialDuration")));
           else resolve(value);
         };
         media.preload = "metadata";
         media.onloadedmetadata = () => finish();
-        media.onerror = () => finish(new Error("无法读取素材"));
+        media.onerror = () => finish(new Error(uiText("editing:unableToReadTheMaterial")));
         media.src = blobUrl(projectId, g.output_blob_hash!);
       });
       return { image: false, duration_ms: duration };

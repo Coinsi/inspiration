@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { ProjectDialog } from "@/components/ProjectDialog";
 
 function ProjectCover({ project, label }: { project: Project; label: string }) {
+  useI18n();
   const [failed, setFailed] = useState(false);
   return (
     <div className="project-card-cover project-jacket" data-tone={project.id.charCodeAt(project.id.length - 1) % 3}>
@@ -67,16 +69,16 @@ export default function Projects() {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("newest");
-  const zh = lang === "zh";
+
   const newestFirst = useMemo(() => [...(projects ?? [])].sort(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
   ), [projects]);
   const ordered = useMemo(() => sort === "name"
     ? [...newestFirst].sort((a, b) => a.name.localeCompare(b.name, lang))
     : newestFirst, [newestFirst, sort, lang]);
-  const term = search.trim().toLocaleLowerCase();
+  const term = search.trim().toLocaleLowerCase(formatLocale());
   const visible = term ? ordered.filter(p =>
-    `${p.name} ${p.code} ${p.description ?? ""}`.toLocaleLowerCase().includes(term),
+    `${p.name} ${p.code} ${p.description ?? ""}`.toLocaleLowerCase(formatLocale()).includes(term),
   ) : ordered;
   const editable = useMemo(() => new Set(
     me?.memberships.filter(m => m.role === "admin").map(m => m.project_id),
@@ -93,11 +95,9 @@ export default function Projects() {
     try {
       if (
         !(await confirm({
-          title: zh ? "删除项目？" : "Delete project?",
-          message: zh
-            ? `将「${p.name}」移入回收站。项目成员将无法打开它，内容和素材保留，可以恢复。其他项目复用的素材不受影响。已提交的后台任务不会因此自动取消。`
-            : `Move “${p.name}” to trash? Members will lose access until it is restored. Content and reused media are kept. Submitted background jobs are not automatically canceled.`,
-          confirmText: zh ? "移入回收站" : "Move to trash",
+          title: uiText("account:deleteProject"),
+          message: uiText("account:moveNameToTrashMembersWillLoseAccessUntilIt", { name: p.name }),
+          confirmText: uiText("account:moveToTrash"),
           danger: true,
         }))
       )
@@ -108,7 +108,7 @@ export default function Projects() {
       );
       void qc.invalidateQueries({ queryKey: ["projects"] });
       void qc.invalidateQueries({ queryKey: ["project-trash"] });
-      toast.push(zh ? "项目已移入回收站" : "Project moved to trash", "success");
+      toast.push(uiText("account:projectMovedToTrash"), "success");
     } catch (e) {
       toast.push((e as Error).message, "error");
     } finally {
@@ -138,7 +138,7 @@ export default function Projects() {
         <button
           type="button"
           tabIndex={-1}
-          aria-label={zh ? "关闭导航" : "Close navigation"}
+          aria-label={uiText("account:closeNavigation")}
           onClick={() => setNavOpen(false)}
           className="fixed inset-0 z-40 bg-black/60 lg:hidden"
         />
@@ -148,7 +148,7 @@ export default function Projects() {
         ref={navRef}
         role={navOpen && narrowNav ? "dialog" : undefined}
         aria-modal={navOpen && narrowNav ? true : undefined}
-        aria-label={zh ? "首页导航" : "Home navigation"}
+        aria-label={uiText("account:homeNavigation")}
         className={`home-sidebar ${navOpen ? "is-mobile-open" : ""}`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -157,13 +157,13 @@ export default function Projects() {
               <Clapperboard size={22} />
             </span>
             <span>
-              Inspiration<small>{zh ? "创作工作台" : "Creative studio"}</small>
+              Inspiration<small>{uiText("account:creativeStudio")}</small>
             </span>
           </Link>
           <button
             type="button"
             className="studio-icon-button lg:hidden"
-            aria-label={zh ? "关闭导航" : "Close navigation"}
+            aria-label={uiText("account:closeNavigation")}
             onClick={() => setNavOpen(false)}
           >
             <X size={18} />
@@ -177,16 +177,16 @@ export default function Projects() {
           }}
         >
           <Search size={17} />
-          {zh ? "查找项目" : "Find a project"}
+          {uiText("account:findAProject")}
         </button>
-        <nav aria-label={zh ? "首页导航" : "Home navigation"}>
+        <nav aria-label={uiText("account:homeNavigation")}>
           <Link to="/projects" className="home-nav active" onClick={() => setNavOpen(false)}>
             <Home size={18} />
-            {zh ? "首页" : "Home"}
+            {uiText("account:home")}
           </Link>
           <a href="#project-list" className="home-nav" onClick={() => setNavOpen(false)}>
             <FolderOpen size={18} />
-            {zh ? "我的项目" : "My projects"}
+            {uiText("account:myProjects")}
             <span className="ml-auto text-xs text-faint">
               {projects?.length ?? "—"}
             </span>
@@ -203,7 +203,7 @@ export default function Projects() {
           </button>
         </nav>
         <p className="mt-10 px-3 text-[11px] text-faint">
-          {zh ? "最近创建" : "RECENT PROJECTS"}
+          {uiText("account:recentProjects")}
         </p>
         <div className="mt-3 space-y-1 overflow-y-auto">
           {newestFirst.slice(0, 5)
@@ -227,7 +227,7 @@ export default function Projects() {
               type="button"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-elevated lg:hidden"
               onClick={() => setNavOpen(true)}
-              aria-label={zh ? "打开导航" : "Open navigation"}
+              aria-label={uiText("account:openNavigation")}
               aria-controls="home-sidebar"
               aria-expanded={navOpen}
             >
@@ -238,9 +238,9 @@ export default function Projects() {
             </span>
             <span className="text-sm text-muted-foreground">
               <span className="lg:hidden">Inspiration · </span>
-              {zh ? "创作工作台" : "Creative studio"}
+              {uiText("account:creativeStudio")}
               <span className="mx-3 text-faint">/</span>
-              <span className="text-foreground">{zh ? "首页" : "Home"}</span>
+              <span className="text-foreground">{uiText("account:home")}</span>
             </span>
           </div>
           <AccountMenu />
@@ -267,7 +267,7 @@ export default function Projects() {
                 onClose={() => setTrashOpen(false)}
                 onRestored={() => {
                   void qc.invalidateQueries({ queryKey: ["projects"] });
-                  toast.push(zh ? "项目已恢复" : "Project restored", "success");
+                  toast.push(uiText("account:projectRestored"), "success");
                 }}
               />
             )}
@@ -282,41 +282,39 @@ export default function Projects() {
             <div className="home-project-toolbar flex flex-wrap items-center gap-2 border-b pb-4">
               <SearchField
                 id="project-search"
-                label={zh ? "搜索项目" : "Search projects"}
+                label={uiText("account:searchProjects")}
                 value={search}
                 onValueChange={setSearch}
                 placeholder={
-                  zh ? "搜索项目名称或编号" : "Search name or code"
+                  uiText("account:searchNameOrCode")
                 }
                 className="home-project-search w-full sm:w-64"
               />
               <StudioSelect
-                aria-label={zh ? "项目排序" : "Sort projects"}
+                aria-label={uiText("account:sortProjects")}
                 value={sort}
                 onValueChange={(selectedValue) => setSort(selectedValue)}
                 className="home-project-sort rounded-lg border bg-card px-3 py-2 text-xs"
               >
                 <option value="newest">
-                  {zh ? "最新创建" : "Newest created"}
+                  {uiText("account:newestCreated")}
                 </option>
-                <option value="name">{zh ? "按名称" : "By name"}</option>
+                <option value="name">{uiText("account:byName")}</option>
               </StudioSelect>
-              <Button className="home-project-trash ml-auto" variant="ghost" title={zh ? "回收站" : "Trash"} onClick={() => setTrashOpen(true)}>
+              <Button className="home-project-trash ml-auto" variant="ghost" title={uiText("trash.title")} onClick={() => setTrashOpen(true)}>
                 <Trash2 size={15} />
-                <span>{zh ? "回收站" : "Trash"}</span>
+                <span>{uiText("trash.title")}</span>
               </Button>
             </div>
 
             {isError ? (
               <div role="alert" className="studio-empty">
                 <p>
-                  {zh
-                    ? "项目暂时无法加载，请重试。"
-                    : "Unable to load your projects. Please try again."}
+                  {uiText("account:unableToLoadYourProjectsPleaseTryAgain")}
                 </p>
                 <Button variant="outline" onClick={() => void refetch()}>
                   <RefreshCw className="mr-2 h-4 w-4" />
-                  {zh ? "重试" : "Retry"}
+                  {uiText("common:retry")}
                 </Button>
               </div>
             ) : isLoading ? (
@@ -330,17 +328,17 @@ export default function Projects() {
                     data-project-id={p.id}
                   >
                     <div className="flex h-full flex-col">
-                      <ProjectCover key={p.cover_blob_hash || "jacket"} project={p} label={`${p.name} · ${zh ? "项目封面" : "Project cover"}`} />
+                      <ProjectCover key={p.cover_blob_hash || "jacket"} project={p} label={`${p.name} · ${uiText("account:projectCover")}`} />
                       <div className="flex flex-1 flex-col gap-2 p-5">
                         <h2 className="line-clamp-2 break-words text-lg font-semibold [font-family:var(--font-editorial)]">
                           <Link className="project-card-link" title={p.name} to={`/projects/${p.id}/${launchRoute}`}>{p.name}</Link>
                         </h2>
                         {p.description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{p.description}</p>}
                         <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
-                          <span className="font-medium text-foreground">{zh ? "进入创作 →" : "Open project →"}</span>
+                          <span className="font-medium text-foreground">{uiText("account:openProject")}</span>
                           <span>
                             {new Date(p.created_at).toLocaleDateString(
-                              zh ? "zh-CN" : "en-US",
+                              formatLocale(),
                             )}
                           </span>
                         </div>
@@ -348,13 +346,13 @@ export default function Projects() {
                     </div>
                     {editable.has(p.id) && (
                       <div className="project-card-actions">
-                        <ActionMenu label={zh ? `${p.name}的更多操作` : `More actions for ${p.name}`}>
+                        <ActionMenu label={uiText("account:moreActionsForName", { name: p.name })}>
                           <ActionMenuItem onSelect={() => setCoverProject(p)}>
-                            <Pencil />{zh ? "编辑项目" : "Edit project"}
+                            <Pencil />{uiText("account:editProject")}
                           </ActionMenuItem>
                           <ActionMenuSeparator />
                           <ActionMenuItem danger disabled={!!deleting} onSelect={() => void removeProject(p)}>
-                            <Trash2 />{zh ? "删除项目" : "Delete project"}
+                            <Trash2 />{uiText("account:deleteProjectProjects")}
                           </ActionMenuItem>
                         </ActionMenu>
                       </div>
@@ -366,14 +364,12 @@ export default function Projects() {
                     <FolderOpen className="h-8 w-8" strokeWidth={1.5} />
                     <p>
                       {projects?.length
-                        ? zh
-                          ? "没有匹配的项目"
-                          : "No matching projects"
+                        ? uiText("account:noMatchingProjects")
                         : tr("proj.empty")}
                     </p>
                     {projects?.length ? (
                       <Button variant="outline" onClick={() => setSearch("")}>
-                        {zh ? "清除搜索" : "Clear search"}
+                        {uiText("account:clearSearch")}
                       </Button>
                     ) : (
                       <Button onClick={() => setOpen(true)}>

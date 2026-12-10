@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -27,8 +28,8 @@ type ProductionReference = {
 export function ShotProductionReferences({ projectId, shot, onManage }: {
   projectId: string; shot: Shot; onManage: () => void;
 }) {
-  const { lang, t } = useI18n();
-  const zh = lang === "zh";
+  const { t } = useI18n();
+
   const canEdit = useCanEditShots(projectId);
   const location = useLocation();
   const [editing, setEditing] = useState<ProductionReference | null>(null);
@@ -45,12 +46,12 @@ export function ShotProductionReferences({ projectId, shot, onManage }: {
   function row(item: ProductionReference) {
     const Icon = item.role === "character" ? UserRound : item.role === "location" ? MapPin : Shapes;
     const role = t("asset." + item.role);
-    const kind = role.startsWith("asset.") ? (zh ? "素材" : "Asset") : role;
-    const source = item.ref_mode === "pinned" ? (zh ? "固定版本" : "Pinned version") :
-      item.scene_reference ? (zh ? "本场参考图" : "Scene reference") :
-      item.look || (item.scene_element_id ? (zh ? "本场形象" : "Scene appearance") : (zh ? "素材设定" : "Asset appearance"));
-    const note = item.unavailable ? (zh ? "已移入回收站，重新选择" : "Removed · replace reference") :
-      [source, !item.reference_hash ? (zh ? "暂无参考图" : "No reference image") : ""].filter(Boolean).join(" · ");
+    const kind = role.startsWith("asset.") ? (uiText("production:assets")) : role;
+    const source = item.ref_mode === "pinned" ? (uiText("production:pinnedVersion")) :
+      item.scene_reference ? (uiText("production:sceneReferenceImage")) :
+      item.look || (item.scene_element_id ? (uiText("production:appearanceInThisScene")) : (uiText("production:assetAppearance")));
+    const note = item.unavailable ? (uiText("production:removedReplaceReference")) :
+      [source, !item.reference_hash ? (uiText("production:noReferenceImage")) : ""].filter(Boolean).join(" · ");
     const content = <>
       <span className="shot-ref-thumb">{item.reference_hash
         ? <MediaImage src={blobUrl(projectId, item.reference_hash, "thumbnail")} alt="" deferUntilVisible />
@@ -69,21 +70,21 @@ export function ShotProductionReferences({ projectId, shot, onManage }: {
     return <Link key={key} className="shot-ref-row" to={assetPath(projectId, item.asset_id, origin, "ref", { scene_id: shot.scene_id })}>{content}</Link>;
   }
 
-  return <section className="shot-ref-summary" aria-label={zh ? "本镜头参考" : "Shot references"}>
+  return <section className="shot-ref-summary" aria-label={uiText("production:shotReferences")}>
     <header className="shot-panel-heading">
-      <h3>{zh ? "本镜头参考" : "Shot references"}</h3>
-      <Button variant="ghost" size="sm" onClick={onManage}>{zh ? "选择参考素材" : "Choose references"}</Button>
+      <h3>{uiText("production:shotReferences")}</h3>
+      <Button variant="ghost" size="sm" onClick={onManage}>{uiText("production:chooseReferences")}</Button>
     </header>
-    {refs.isError ? <div role="alert" className="shot-ref-note">{zh ? "参考素材读取失败" : "Could not load references"}
-      <Button variant="ghost" size="sm" onClick={() => void refs.refetch()}>{zh ? "重试" : "Retry"}</Button></div> :
-      refs.isPending ? <p className="shot-ref-note" role="status">{zh ? "正在读取参考…" : "Loading references…"}</p> :
+    {refs.isError ? <div role="alert" className="shot-ref-note">{uiText("production:couldNotLoadReferences")}
+      <Button variant="ghost" size="sm" onClick={() => void refs.refetch()}>{uiText("common:retry")}</Button></div> :
+      refs.isPending ? <p className="shot-ref-note" role="status">{uiText("production:loadingReferences")}</p> :
       rows.length ? <div className="shot-ref-list">{(expanded ? rows : rows.slice(0, 4)).map(row)}</div> :
-      <p className="shot-ref-note">{zh ? "尚未关联角色、场景或道具。" : "No characters, locations or props linked yet."}</p>}
+      <p className="shot-ref-note">{uiText("production:noCharactersLocationsOrPropsLinkedYet")}</p>}
     {rows.length > 4 && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? (zh ? "收起" : "Show less") : (zh ? `查看全部 ${rows.length} 项` : `View all ${rows.length}`)}
+      {expanded ? (uiText("common:showLess")) : (uiText("production:viewAllLength", { length: rows.length }))}
     </Button>}
     {pending > 0 && <Button variant="outline" size="sm" onClick={onManage}>
-      {zh ? `查看 ${pending} 项镜内描述` : `View ${pending} shot details`}
+      {uiText("production:viewPendingShotDetails", { pending })}
     </Button>}
     {editing?.scene_element_id && <SceneLook projectId={projectId} sceneId={shot.scene_id}
       memberId={editing.scene_element_id} memberName={editing.name}

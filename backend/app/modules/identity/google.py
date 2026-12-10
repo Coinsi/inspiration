@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.auth_controls import token_hash
 from app.core.config import settings
 from app.core.errors import AppError, Forbidden
+from app.core.localization import msg
 from app.models.auth import OAuthTransaction, RevokedToken
 from app.models.identity import User, UserIdentity
 
@@ -41,19 +42,19 @@ _jwks_cache: dict = {}
 _jwks_expires_at = 0.0
 
 ERROR_MESSAGES = {
-    "google_unavailable": "Google 登录尚未配置，请使用其他登录方式",
-    "google_cancelled": "已取消 Google 授权",
-    "google_state_invalid": "Google 登录请求已过期或不属于当前浏览器，请重新开始",
-    "google_token_invalid": "Google 身份验证失败，请重新尝试",
-    "google_network_error": "暂时无法连接 Google，请稍后重试",
-    "google_registration_disabled": "暂未开放 Google 注册，请先登录已有账户并绑定",
-    "google_email_unverified": "请先验证 Google 账户邮箱后再尝试",
-    "google_email_conflict": "该邮箱已有账户，请先用原账号登录，再在账户安全中绑定 Google",
-    "google_identity_conflict": "此 Google 身份已绑定其他账户",
-    "google_account_disabled": "此账户已禁用，无法登录",
-    "google_session_expired": "账户登录状态已变化，请重新登录后绑定 Google",
-    "google_exchange_invalid": "Google 登录结果已过期或已使用，请重新登录",
-    "google_internal_error": "Google 登录暂时失败，请重新尝试",
+    "google_unavailable": msg("auth.google_unavailable"),
+    "google_cancelled": msg("auth.google_cancelled"),
+    "google_state_invalid": msg("auth.google_state_invalid"),
+    "google_token_invalid": msg("auth.google_token_invalid"),
+    "google_network_error": msg("auth.google_network_error"),
+    "google_registration_disabled": msg("auth.google_registration_disabled"),
+    "google_email_unverified": msg("auth.google_email_unverified"),
+    "google_email_conflict": msg("auth.google_email_conflict"),
+    "google_identity_conflict": msg("auth.google_identity_conflict"),
+    "google_account_disabled": msg("auth.google_account_disabled"),
+    "google_session_expired": msg("auth.google_session_expired"),
+    "google_exchange_invalid": msg("auth.google_exchange_invalid"),
+    "google_internal_error": msg("auth.google_internal_error"),
 }
 
 
@@ -128,7 +129,7 @@ def require_enabled():
 
 def require_origin(request):
     if request.headers.get("origin") != frontend_origin():
-        raise Forbidden("登录请求来源无效，请从本站页面发起")
+        raise Forbidden(msg('identity.theLoginRequestSourceIsInvalidPleaseInitiateItFrom'))
 
 
 def secure_cookie() -> bool:

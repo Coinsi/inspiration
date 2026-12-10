@@ -8,6 +8,7 @@ from sqlalchemy import exists, func, or_, select
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.identity import Project, User
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_processing import MediaProcessingRun
@@ -109,7 +110,7 @@ def run_out(run):
 def get_run(db, ctx, run_id, *, lock=False):
     run = db.get(MediaProcessingRun, run_id)
     if run is None:
-        raise NotFound("素材处理任务不存在")
+        raise NotFound(msg('library.theMaterialProcessingTaskDoesNotExist'))
     version = db.get(MediaVersion, run.version_id)
     service.media(
         db, ctx.project.id, version.media_id, lock=lock, include_deleted=run.operation == "delete"
@@ -123,7 +124,7 @@ def listing(db, ctx, *, version_id=None, offset=0, limit=30):
     if version_id:
         version = db.get(MediaVersion, version_id)
         if version is None:
-            raise NotFound("素材版本不存在")
+            raise NotFound(msg('library.theMaterialVersionDoesNotExist'))
         service.media(db, ctx.project.id, version.media_id, include_deleted=True)
     query = (
         select(MediaProcessingRun, MediaVersion, LibraryMedia)
@@ -159,26 +160,26 @@ def listing(db, ctx, *, version_id=None, offset=0, limit=30):
 def submit(db, ctx, version_id, data):
     _, version = service.version(db, ctx.project.id, version_id, lock=True)
     if version.status != "ready":
-        raise Conflict("原片和预览准备完成后才能启动内容处理")
+        raise Conflict(msg('library.theContentProcessingCanOnlyBeStartedAfterThe'))
     if not settings.library_processing_enabled:
-        raise CapabilityUnsupported("素材处理服务尚未启用")
+        raise CapabilityUnsupported(msg('library.theMaterialProcessingServiceIsNotEnabledYet'))
     if not (
         getattr(settings, f"library_{data.provider}_url")
         and getattr(settings, f"library_{data.provider}_token")
     ):
-        raise CapabilityUnsupported("素材处理服务尚未配置连接和访问凭证")
+        raise CapabilityUnsupported(msg('library.materialProcessingServiceHasNotBeenConfiguredWithConnection'))
     capabilities = sorted(set(data.capabilities))
     if not capabilities or not set(capabilities).issubset(enabled_capabilities(data.provider)):
-        raise CapabilityUnsupported("该服务未启用所选处理能力，请先完成对应模型的部署与验证")
+        raise CapabilityUnsupported(msg('library.theServiceHasNotEnabledTheSelectedProcessingCapabilities'))
     if not set(capabilities).issubset(capabilities_for_media(data.provider, version.media_type)):
         raise CapabilityUnsupported(
-            "图片已在入库时生成预览，无需 MediaCMS 转码"
+            msg('library.theImageHasAPreviewGeneratedDuringStorageAndNo')
             if data.provider == "mediacms" and version.media_type == "image"
-            else "所选处理能力不适用于此素材类型"
+            else msg('library.theSelectedProcessingCapabilitiesAreNotSuitableForThis')
         )
     if not set(capabilities).issubset(capabilities_for_version(data.provider, version)):
         raise CapabilityUnsupported(
-            "此视频没有音轨，无法进行声音索引或字幕识别；请选择画面索引或视频预览。",
+            msg('library.thisVideoDoesNotHaveAnAudioTrackSo'),
             {"reason": "no_audio_track", "retryable": False},
         )
     if data.provider == "wise":
@@ -196,7 +197,7 @@ def submit(db, ctx, version_id, data):
         .limit(1)
     )
     if latest_cleanup is not None and latest_cleanup.status != "ready":
-        raise Conflict("此素材的旧索引或临时文件尚未清理完成，请先重试或等待清理任务完成")
+        raise Conflict(msg('library.theOldIndexOrTemporaryFilesForThisMaterialHave'))
     # One job per version/provider, including tasks waiting for the upstream worker.
     current = db.scalar(
         select(MediaProcessingRun).where(
@@ -207,7 +208,7 @@ def submit(db, ctx, version_id, data):
     )
     if current:
         if not set(capabilities).issubset(current.capabilities):
-            raise Conflict("此素材正在处理，请等待完成后再添加其他能力")
+            raise Conflict(msg('library.thisMaterialIsBeingProcessedPleaseWaitForCompletion'))
         return run_out(current)
     if (
         db.scalar(
@@ -219,7 +220,7 @@ def submit(db, ctx, version_id, data):
         )
         or 0
     ) >= 100:
-        raise Conflict("素材处理队列已满，请等待当前任务完成后再提交")
+        raise Conflict(msg('library.materialProcessingQueueIsFullPleaseWaitForThe'))
     source = version.proxy_hash if data.provider == "wise" else version.original_hash
     if data.provider == "wise":
         # A later preview transcode must not mutate WISE's immutable source identity.
@@ -236,7 +237,7 @@ def submit(db, ctx, version_id, data):
             or source
         )
     if not source:
-        raise Conflict("处理所需的素材文件尚未准备好")
+        raise Conflict(msg('library.theMaterialFilesRequiredForProcessingAreNotReadyYet'))
     run = MediaProcessingRun(
         id=uuid.uuid4(),
         version_id=version.id,
@@ -264,7 +265,7 @@ def submit(db, ctx, version_id, data):
 def cancel(db, ctx, run_id):
     run = get_run(db, ctx, run_id, lock=True)
     if run.operation == "delete":
-        raise Conflict("清理任务用于同步回收站状态，不能停止；失败后可以重试")
+        raise Conflict(msg('library.theCleanupTaskIsUsedToSynchronizeTheRecycle'))
     if run.status in ACTIVE:
         run.cancel_requested = True
         run.next_poll_at = None
@@ -284,7 +285,7 @@ def cancel(db, ctx, run_id):
 def retry(db, ctx, run_id):
     run = get_run(db, ctx, run_id, lock=True)
     if run.status != "failed":
-        raise Conflict("只有失败的任务可以重试；已停止任务请重新提交")
+        raise Conflict(msg('library.onlyFailedTasksCanBeRetriedPleaseResubmitStoppedTasks'))
     if run.operation == "process" and db.scalar(
         select(MediaProcessingRun.id)
         .where(
@@ -295,7 +296,7 @@ def retry(db, ctx, run_id):
         )
         .limit(1)
     ):
-        raise Conflict("这次任务的远端数据已经安排清理，请为恢复后的素材重新开始处理")
+        raise Conflict(msg('library.theRemoteDataForThisTaskHasBeenScheduled'))
     if db.scalar(
         select(MediaProcessingRun.id).where(
             MediaProcessingRun.version_id == run.version_id,
@@ -303,7 +304,7 @@ def retry(db, ctx, run_id):
             MediaProcessingRun.status.in_(ACTIVE),
         )
     ):
-        raise Conflict("此素材已有正在进行的处理任务")
+        raise Conflict(msg('library.thisMaterialIsCurrentlyBeingProcessed'))
     run.status, run.error, run.cancel_requested = "queued", None, False
     run.next_poll_at = None
     # Preserve remote identity. A timeout is not proof that the upstream submission failed.

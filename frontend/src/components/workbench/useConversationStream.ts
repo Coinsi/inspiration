@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getToken } from "@/lib/api";
+import { fetchApi, getToken } from "@/lib/api";
 
 export function useConversationStream(projectId: string, conversationId: string | null) {
   const client = useQueryClient();
@@ -15,7 +15,7 @@ export function useConversationStream(projectId: string, conversationId: string 
       const token = getToken();
       if (!token || controller.signal.aborted) return;
       try {
-        const response = await fetch(
+        const response = await fetchApi(
           `/api/v1/projects/${projectId}/conversations/${conversationId}/events`,
           { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal },
         );

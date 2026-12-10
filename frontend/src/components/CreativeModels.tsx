@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { modelConfigRoot, modelConfigQueryKey } from "@/lib/model-config-scope";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
@@ -62,9 +64,9 @@ type Channel = {
   models: Profile[];
 };
 const names: Record<string, string> = {
-  image: "图片",
-  video: "视频",
-  text: "文字",
+  get image() { return uiText("common:image"); },
+  get video() { return uiText("gen.video"); },
+  get text() { return uiText("models:text"); },
 };
 const emptyPrice: ModelPrice = { mode: "unconfigured", amount: "0" };
 
@@ -77,25 +79,24 @@ export function PriceFields({
   onChange: (p: ModelPrice) => void;
   video: boolean;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <div className="model-form-grid">
-      <label>
-        积分计价
-        <StudioSelect
+      <label>{uiText("models:creditsCreativemodels")}<StudioSelect
           className="creative-select"
           value={value.mode}
           onValueChange={(selectedValue) =>
             onChange({ ...value, mode: selectedValue as ModelPrice["mode"] })
           }
         >
-          <option value="unconfigured">暂未配置</option>
-          <option value="per_request">按结果数量</option>
-          {video && <option value="per_second">按视频秒数</option>}
+          <option value="unconfigured">{uiText("models:currentlyNotConfigured")}</option>
+          <option value="per_request">{uiText("models:numberOfResults")}</option>
+          {video && <option value="per_second">{uiText("models:inTermsOfVideoSeconds")}</option>}
         </StudioSelect>
       </label>
       {value.mode !== "unconfigured" && (
         <label>
-          {value.mode === "per_second" ? "每秒积分" : "每个结果积分"}
+          {value.mode === "per_second" ? uiText("models:creditsPerSecond") : uiText("models:eachResultEarnsPoints")}
           <Input
             required
             type="number"
@@ -107,9 +108,7 @@ export function PriceFields({
           />
         </label>
       )}
-      <small className="creative-price-note">
-        用于项目内部配额。供应商实际费用以其账单为准；未配置不代表免费。
-      </small>
+      <small className="creative-price-note">{uiText("models:usedForInternalProjectQuotasTheActualCostsForSuppliers")}</small>
     </div>
   );
 }
@@ -123,6 +122,7 @@ export function CreativeModels({
   openChannels: () => void;
   connectService: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const root = `${modelConfigRoot(projectId)}`,
     qc = useQueryClient();
   const query = useQuery({
@@ -130,7 +130,7 @@ export function CreativeModels({
     queryFn: () => api.get<CreativeModel[]>(`${root}/creative-models`),
   });
   const channels = useQuery({
-    queryKey: ["model-channels", projectId],
+    queryKey: ["model-channels", projectId, currentLanguage()],
     queryFn: () => api.get<{ channels: Channel[] }>(`${root}/model-channels`),
   });
   const [edit, setEdit] = useState<CreativeModel | null | undefined>();
@@ -147,7 +147,7 @@ export function CreativeModels({
       api.post<{ imported: number }>(`${root}/creative-models/import-profiles`),
     onSuccess: async (r) => {
       setNotice(
-        `已整理 ${r.imported} 个模型；相同名称不会自动合并，可编辑模型绑定更多线路。`,
+        uiText("models:organizedImportedModelsModelsWithTheSameNameRemain", { imported: r.imported }),
       );
       await refresh();
     },
@@ -169,11 +169,9 @@ export function CreativeModels({
     <section className="model-center creative-center">
       <header className="model-center-heading">
         <div>
-          <span className="model-eyebrow">创作设置 / MODEL LIBRARY</span>
-          <h1>高级模型管理</h1>
-          <p>
-            为同一模型配置备用渠道、分配权重与内部积分。日常默认选择在“模型选择”中完成。
-          </p>
+          <span className="model-eyebrow">{uiText("models:creatingSettingModelLibrary")}</span>
+          <h1>{uiText("models:advancedModelManagement")}</h1>
+          <p>{uiText("models:configureBackupChannelsAssignWeightsAndInternalCreditsFor")}</p>
         </div>
         <div className="model-heading-actions">
           <Button
@@ -181,13 +179,9 @@ export function CreativeModels({
             onClick={() => setEdit(null)}
             disabled={!available.some((c) => c.models.length)}
           >
-            <Plus size={16} />
-            自定义模型
-          </Button>
+            <Plus size={16} />{uiText("models:customModel")}</Button>
           <Button onClick={connectService}>
-            <Plus size={16} />
-            连接模型服务
-          </Button>
+            <Plus size={16} />{uiText("models:connectModelService")}</Button>
         </div>
       </header>
       {(query.error || channels.error) && (
@@ -199,9 +193,7 @@ export function CreativeModels({
               void query.refetch();
               void channels.refetch();
             }}
-          >
-            重新读取
-          </Button>
+          >{uiText("models:refresh")}</Button>
         </div>
       )}
       {(notice || adopt.error) && (
@@ -212,42 +204,40 @@ export function CreativeModels({
       {unbound.length > 0 && (
         <div className="model-legacy">
           <div>
-            <strong>{unbound.length} 个渠道模型尚未加入创作目录</strong>
-            <p>
-              一键整理为独立创作模型，再按需要绑定备用渠道。已有配置和历史结果保留。
-            </p>
+            <strong>{uiText("models:lengthChannelModelsHaveNotYetBeenAddedToThe", { length: unbound.length })}</strong>
+            <p>{uiText("models:organizeTheseConfigurationsAsSeparateCreativeModelsThenAdd")}</p>
           </div>
           <Button
             variant="outline"
             disabled={adopt.isPending}
             onClick={() => adopt.mutate()}
           >
-            {adopt.isPending ? "整理中…" : "整理已有模型"}
+            {adopt.isPending ? uiText("models:processing") : uiText("models:organizeExistingModels")}
           </Button>
         </div>
       )}
       <div className="creative-toolbar">
-        <div className="creative-tabs" aria-label="模型类型">
+        <div className="creative-tabs" aria-label={uiText("models:modelType")}>
           {["all", "image", "video", "text"].map((k) => (
             <button
               key={k}
               aria-pressed={filter === k}
               onClick={() => setFilter(k)}
             >
-              {k === "all" ? "全部" : names[k]}
+              {k === "all" ? uiText("bible.all") : names[k]}
             </button>
           ))}
         </div>
         <SearchField
           className="w-full sm:w-72"
-          label="搜索创作模型"
-          placeholder="搜索模型名称或介绍"
+          label={uiText("models:searchCreativeModel")}
+          placeholder={uiText("models:searchForModelNameOrDescription")}
           value={search}
           onValueChange={(value) => setSearch(value)}
         />
       </div>
       {query.isPending ? (
-        <p role="status">正在读取模型…</p>
+        <p role="status">{uiText("models:readingTheModel")}</p>
       ) : (
         <div className="creative-model-grid">
           {visible.map((m) => {
@@ -267,25 +257,23 @@ export function CreativeModels({
                     className={`creative-status ${m.enabled && m.available_routes ? "is-ready" : ""}`}
                   >
                     {!m.enabled
-                      ? "已停用"
+                      ? uiText("models:discontinued")
                       : m.available_routes
-                        ? "已配置"
-                        : "待配置渠道"}
+                        ? uiText("models:configured")
+                        : uiText("models:configuredChannels")}
                   </span>
                 </div>
                 <h2>
                   {m.name}
-                  {m.is_default && <small>默认</small>}
+                  {m.is_default && <small>{uiText("models:default")}</small>}
                 </h2>
                 <p>
                   {m.description ||
-                    `${names[m.modality]}创作模型，可绑定多个服务渠道。`}
+                    uiText("models:valueCreativeModelYouCanConnectMultipleServiceChannels", { value: names[m.modality] })}
                 </p>
                 <div className="creative-route-summary">
                   <Network size={15} />
-                  <span>
-                    {m.available_routes} / {m.route_count} 条线路可用
-                  </span>
+                  <span>{uiText("models:availableRoutesRouteCountAvailableRoutes", { available_routes: m.available_routes, route_count: m.route_count })}</span>
                 </div>
                 <div className="creative-card-channels">
                   {m.routes.slice(0, 3).map((r) => (
@@ -298,22 +286,22 @@ export function CreativeModels({
                 <footer>
                   <span>
                     {m.price_policy === "channel"
-                      ? "按实际渠道计积分"
+                      ? uiText("models:pointsAreCalculatedBasedOnActualChannels")
                       : m.price.mode === "unconfigured"
-                        ? "积分未配置"
-                        : `${m.price.amount} 积分/${m.price.mode === "per_second" ? "秒" : "结果"}`}
+                        ? uiText("models:credits")
+                        : uiText("models:amountPointsValue", { amount: m.price.amount, value: m.price.mode === "per_second" ? uiText("sb.sec") : uiText("models:result") })}
                   </span>
                   <div>
                     {m.modality !== "text" && (
                       <button
-                        aria-label={`检查 ${m.name} 的线路`}
+                        aria-label={uiText("models:checkTheCircuitOfName", { name: m.name })}
                         onClick={() => setSimulation(m)}
                       >
                         <FlaskConical size={16} />
                       </button>
                     )}
                     <button
-                      aria-label={`编辑 ${m.name}`}
+                      aria-label={uiText("models:editingName", { name: m.name })}
                       onClick={() => setEdit(m)}
                     >
                       <Pencil size={16} />
@@ -329,29 +317,23 @@ export function CreativeModels({
         <div className="creative-empty">
           <Network size={36} />
           <h2>
-            {models.length ? "没有找到匹配的模型" : "先连接服务，再开始创作"}
+            {models.length ? uiText("models:noMatchingModelFound") : uiText("models:connectToTheServiceFirstThenStartCreating")}
           </h2>
           <p>
             {models.length
-              ? "试试其他名称或模型类型。"
-              : "选择服务、填入密钥，勾选需要的模型；我们会自动完成配置与关联。"}
+              ? uiText("models:tryOtherNamesOrModelTypes")
+              : uiText("models:selectTheServiceEnterTheKeySelectTheRequiredModel")}
           </p>
           {!models.length && (
             <div className="model-heading-actions">
-              <Button onClick={connectService}>
-                选择模型服务
-                <ArrowRight size={16} />
+              <Button onClick={connectService}>{uiText("models:chooseModelService")}<ArrowRight size={16} />
               </Button>
-              <Button variant="outline" onClick={openChannels}>
-                管理已有渠道
-              </Button>
+              <Button variant="outline" onClick={openChannels}>{uiText("models:manageExistingChannels")}</Button>
             </div>
           )}
         </div>
       )}
-      <p className="creative-footnote">
-        “已配置”表示存在可用配置，真实生成能力仍需验证。相同模型的不同渠道可配置不同优先级与分配权重。
-      </p>
+      <p className="creative-footnote">{uiText("models:configuredIndicatesThatAvailableConfigurationsExistButTheActual")}</p>
       {edit !== undefined && (
         <CreativeEditor
           root={root}
@@ -389,6 +371,7 @@ function CreativeEditor({
   close: () => void;
   saved: () => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(model?.name || ""),
     [description, setDescription] = useState(model?.description || "");
   const [modality, setModality] = useState(model?.modality || "video"),
@@ -439,7 +422,7 @@ function CreativeEditor({
   });
   return (
     <EditorFrame
-      title={model ? "编辑创作模型" : "添加创作模型"}
+      title={model ? uiText("models:editCreativeModel") : uiText("models:addCreativeModel")}
       close={close}
       dirty={dirty}
       busy={save.isPending}
@@ -453,20 +436,16 @@ function CreativeEditor({
       >
         <fieldset className="model-form" disabled={save.isPending}>
           <div className="model-form-grid">
-            <label>
-              创作模型名称
-              <Input
+            <label>{uiText("models:createModelName")}<Input
                 autoFocus
                 required
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="例如：我的视频模型"
+                placeholder={uiText("models:myVideoModel")}
               />
             </label>
-            <label>
-              创作类型
-              <StudioSelect
+            <label>{uiText("models:creationTypes")}<StudioSelect
                 className="creative-select"
                 value={modality}
                 disabled={!!model}
@@ -484,22 +463,18 @@ function CreativeEditor({
               </StudioSelect>
             </label>
           </div>
-          <label>
-            模型介绍
-            <Input
+          <label>{uiText("models:modelIntroduction")}<Input
               maxLength={500}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="适合什么创作，有哪些特色"
+              placeholder={uiText("models:whatKindOfCreationsAreSuitableAndWhatAre")}
             />
           </label>
           <div className="creative-editor-heading">
-            <h3>供应商线路</h3>
-            <span>{routes.length} 条已绑定</span>
+            <h3>{uiText("models:supplierLine")}</h3>
+            <span>{uiText("models:lengthItemsHaveBeenBound", { length: routes.length })}</span>
           </div>
-          <p className="creative-help">
-            优先选择数值更高的优先级；同一优先级按权重分配。系统会先排除不支持本次输入和参数的线路。
-          </p>
+          <p className="creative-help">{uiText("models:prioritizeThoseWithHigherValuesWithinTheSamePriority")}</p>
           <div className="creative-route-list">
             {options.map((p) => {
               const r = routes.find((r) => r.profile_id === p.id);
@@ -534,16 +509,14 @@ function CreativeEditor({
                       </strong>
                       <small>
                         {p.model}
-                        {!p.channel.enabled || !p.enabled ? " · 已停用" : ""}
+                        {!p.channel.enabled || !p.enabled ? uiText("models:disabledCreativemodels") : ""}
                       </small>
                     </span>
                   </label>
                   {r && (
                     <div className="creative-route-options">
-                      <label>
-                        优先级
-                        <Input
-                          aria-label={`${p.channel.name} 优先级`}
+                      <label>{uiText("models:priority")}<Input
+                          aria-label={uiText("models:namePriority", { name: p.channel.name })}
                           required
                           type="number"
                           min={0}
@@ -554,10 +527,8 @@ function CreativeEditor({
                           }
                         />
                       </label>
-                      <label>
-                        权重
-                        <Input
-                          aria-label={`${p.channel.name} 权重`}
+                      <label>{uiText("models:weight")}<Input
+                          aria-label={uiText("models:nameWeight", { name: p.channel.name })}
                           required
                           type="number"
                           min={1}
@@ -575,9 +546,7 @@ function CreativeEditor({
                           onChange={(e) =>
                             update(p.id, { enabled: e.target.checked })
                           }
-                        />
-                        启用线路
-                      </label>
+                        />{uiText("models:enableTheRoute")}</label>
                     </div>
                   )}
                 </div>
@@ -585,21 +554,17 @@ function CreativeEditor({
             })}
           </div>
           {!options.length && (
-            <p className="model-notice">
-              还没有此类型的渠道模型，请先在供应商渠道中添加。
-            </p>
+            <p className="model-notice">{uiText("models:thereIsNoChannelModelOfThisTypeYet")}</p>
           )}
           {modality !== "text" && (
             <>
-              <label>
-                积分规则
-                <StudioSelect
+              <label>{uiText("models:pointsRules")}<StudioSelect
                   className="creative-select"
                   value={policy}
                   onValueChange={(selectedValue) => setPolicy(selectedValue)}
                 >
-                  <option value="channel">使用实际渠道的积分规则</option>
-                  <option value="unified">为这个创作模型统一设置</option>
+                  <option value="channel">{uiText("models:pointsRulesForUsingActualChannels")}</option>
+                  <option value="unified">{uiText("models:setAUnifiedSettingForThisCreativeModel")}</option>
                 </StudioSelect>
               </label>
               {policy === "unified" && (
@@ -617,27 +582,23 @@ function CreativeEditor({
                 type="checkbox"
                 checked={enabled}
                 onChange={(e) => setEnabled(e.target.checked)}
-              />
-              启用创作模型
-            </label>
+              />{uiText("models:enableCreationModel")}</label>
             <label className="model-check">
               <input
                 type="checkbox"
                 checked={isDefault}
                 disabled={!enabled}
                 onChange={(e) => setDefault(e.target.checked)}
-              />
-              设为此类型默认模型
-            </label>
+              />{uiText("models:setAsTheDefaultModelOfThisType")}</label>
           </div>
-          <small>保存会产生新版本；已提交任务保留原来的输入与线路配置。</small>
+          <small>{uiText("models:savingWillCreateANewVersionTheSubmittedTasks")}</small>
           {save.error && (
             <p role="alert" className="text-danger">
               {save.error.message}
             </p>
           )}
           <Button type="submit" disabled={!name.trim() || !routes.length}>
-            {save.isPending ? "保存中…" : "保存创作模型"}
+            {save.isPending ? uiText("common:saving") : uiText("models:saveTheCreationModel")}
           </Button>
         </fieldset>
       </form>
@@ -656,6 +617,7 @@ function Simulation({
   channels: Channel[];
   close: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [params, setParams] = useState<Record<string, string | number>>({});
   const fields: Record<string, (string | number)[]> = {};
   channels
@@ -687,23 +649,21 @@ function Simulation({
       }),
   });
   const labels: Record<string, string> = {
-    duration: "时长",
-    size: "画面尺寸",
-    aspect_ratio: "画幅比例",
-    resolution: "清晰度",
-    quality: "图片质量",
+    duration: uiText("sb.duration"),
+    size: uiText("models:screenSize"),
+    aspect_ratio: uiText("models:aspectRatio"),
+    resolution: uiText("models:clarity"),
+    quality: uiText("models:imageQuality"),
   };
   return (
     <EditorFrame
-      title={`检查线路 · ${model.name}`}
+      title={uiText("models:checkRouteName", { name: model.name })}
       close={close}
       dirty={false}
       busy={probe.isPending}
     >
       <div className="model-form">
-        <p className="creative-help">
-          检查哪些线路支持这一组参数，不会向供应商发起生成，也不会扣费。
-        </p>
+        <p className="creative-help">{uiText("models:checkWhichRoutesSupportThisSetOfParametersNo")}</p>
         {Object.entries(fields).map(([k, vs]) => (
           <label key={k}>
             {labels[k] || k}
@@ -721,7 +681,7 @@ function Simulation({
                 probe.reset();
               }}
             >
-              <option value="">不指定</option>
+              <option value="">{uiText("models:none")}</option>
               {vs.map((v) => (
                 <option key={v} value={String(v)}>
                   {v}
@@ -731,7 +691,7 @@ function Simulation({
           </label>
         ))}
         <Button onClick={() => probe.mutate()} disabled={probe.isPending}>
-          {probe.isPending ? "检查中…" : "检查可用线路"}
+          {probe.isPending ? uiText("models:checking") : uiText("models:checkAvailableRoutes")}
         </Button>
         {probe.error && (
           <p role="alert" className="text-danger">
@@ -746,17 +706,15 @@ function Simulation({
                 <strong>
                   {i + 1}. {c.channel_name}
                 </strong>
-                <span>
-                  优先级 {c.priority} · 权重 {c.weight} ·{" "}
-                  {c.cost_points === null
-                    ? "积分未配置"
-                    : `${c.cost_points} 积分`}
+                <span>{uiText("models:priorityPriorityWeightWeight", { priority: c.priority, weight: c.weight })}{c.cost_points === null
+                    ? uiText("models:credits")
+                    : uiText("models:costPointsPoints", { cost_points: c.cost_points })}
                 </span>
               </div>
             ))}
             <small>{probe.data.estimate.detail.message}</small>
             {probe.data.rejected.map((r, i) => (
-              <p key={i}>排除线路：{r.reason}</p>
+              <p key={i}>{uiText("models:excludingLinesReason", { reason: r.reason })}</p>
             ))}
           </div>
         )}

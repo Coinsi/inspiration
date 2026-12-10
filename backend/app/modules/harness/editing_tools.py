@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.engineering import EngineeringDocument
 from app.models.harness import ProductionRun, ProductionTask
@@ -118,7 +119,7 @@ class Overlay(SequenceClip):
     @model_validator(mode="after")
     def no_transition(self):
         if self.transition:
-            raise ValueError("叠加画面不支持序列转场")
+            raise ValueError(display('harness.theOverlayDoesNotSupportSequenceTransitions'))
         return self
 
 
@@ -143,7 +144,7 @@ class SequenceRecipe(Strict):
     @model_validator(mode="after")
     def new_timeline(self):
         if self.timeline_id is None and self.timeline_revision:
-            raise ValueError("新剪辑的时间线基线必须为零")
+            raise ValueError(display('harness.theNewEditingTimelineBaselineMustBeSetTo'))
         return self
 
 
@@ -158,11 +159,11 @@ class ComposeArgs(Strict):
     @model_validator(mode="after")
     def target(self):
         if not self.title.strip():
-            raise ValueError("请填写输出名称")
+            raise ValueError(display('harness.enterYourOutputName'))
         if self.document_id is None and self.document_revision:
-            raise ValueError("新文档的基线必须为零")
+            raise ValueError(display('harness.theBaselineOfTheNewDocumentMustBeSet'))
         if self.recipe.mode == "sequence" and (self.document_id or self.document_revision):
-            raise ValueError("剪辑使用 timeline_id 与 timeline_revision 定位")
+            raise ValueError(display('harness.identifyTheEditUsingTimelineIdAndTimelineRevision'))
         return self
 
 
@@ -171,13 +172,13 @@ def _execution(db, ctx, context):
     try:
         key = uuid.UUID(str(grant["request_key"]))
     except (KeyError, TypeError, ValueError) as exc:
-        raise Forbidden("制作候选需要系统注入的稳定请求标识") from exc
+        raise Forbidden(msg('harness.theCandidateForProductionRequiresAStableRequestIdentifier')) from exc
     provenance = schemas.Provenance()
     if grant.get("run_id") or grant.get("task_id"):
         try:
             run_id, task_id = (uuid.UUID(str(grant[k])) for k in ("run_id", "task_id"))
         except (KeyError, TypeError, ValueError) as exc:
-            raise Forbidden("制作任务上下文不完整") from exc
+            raise Forbidden(msg('harness.theProductionTaskContextIsIncomplete')) from exc
         run = db.scalar(
             select(ProductionRun)
             .where(ProductionRun.id == run_id)
@@ -194,7 +195,7 @@ def _execution(db, ctx, context):
             or str(run.work_id) != str(context.work_id)
             or "candidate" not in run.policy.get("effects", [])
         ):
-            raise Forbidden("当前制作任务没有此作品的候选修改权限")
+            raise Forbidden(msg('harness.theCurrentProductionTaskDoesNotHaveThePermissionTo'))
         if (
             run.status not in {"running", "queued"}
             or run.context.get("guidance_pending")
@@ -203,7 +204,7 @@ def _execution(db, ctx, context):
             or not task.lease_expires_at
             or task.lease_expires_at <= datetime.now(UTC)
         ):
-            raise Conflict("制作任务已暂停或执行租约已过期")
+            raise Conflict(msg('harness.productionTaskHasBeenPausedOrTheLeaseHas'))
         provenance = schemas.Provenance(run_id=run.id, task_id=task.id, attempt_id=key)
     return key, provenance
 
@@ -212,16 +213,16 @@ def _resolve(db, ctx, source, allowed, *, start=0, duration=None):
     info = describe_media(db, ctx, ContextReference(**source.model_dump()))
     kind = info["media_type"]
     if kind not in allowed:
-        raise CapabilityUnsupported("此编辑位置不支持该素材类型")
+        raise CapabilityUnsupported(msg('harness.thisEditingPositionDoesNotSupportThisMaterialType'))
     if kind == "image":
         if start:
-            raise CapabilityUnsupported("静态图片的源起点必须为零")
+            raise CapabilityUnsupported(msg('harness.theSourcePointOfTheStaticImageMustBe'))
     elif duration is not None:
         length = info["metadata"].get("duration_ms")
         if length is None:
-            raise CapabilityUnsupported("源素材缺少时长，请先完成媒体入库检查")
+            raise CapabilityUnsupported(msg('harness.theSourceMaterialLacksDurationPleaseCompleteTheMediaStorage'))
         if start + duration > length:
-            raise CapabilityUnsupported("编辑范围超出固定源素材时长")
+            raise CapabilityUnsupported(msg('harness.theEditingRangeExceedsTheFixedSourceMaterialDuration'))
     blob = db.get(Blob, source.expected_blob_hash)
     from app.storage import cas
 
@@ -230,7 +231,7 @@ def _resolve(db, ctx, source, allowed, *, start=0, duration=None):
             if not stream.read(1):
                 raise ValueError("empty source")
     except (OSError, ValueError) as exc:
-        raise CapabilityUnsupported("固定源素材文件不可读取") from exc
+        raise CapabilityUnsupported(msg('harness.theFixedSourceMaterialFileIsUnreadable')) from exc
     return info
 
 
@@ -263,7 +264,7 @@ def _native(db, ctx, args, key, base):
                 previous["source_id"] != str(ref.id)
                 or previous["blob_hash"] != ref.expected_blob_hash
             ):
-                raise Conflict("作品资源使用与固定素材不一致")
+                raise Conflict(msg('harness.theUsageOfWorkResourcesDoesNotMatchThe'))
         # The engineering snapshot writer uses this stable leaf identity and pins
         # the immutable source. The leaf is materialized before closure validation.
         resource_id = uuid.uuid5(args.work_id, f"resource:{origin}:{ref.id}")
@@ -299,7 +300,7 @@ def _native(db, ctx, args, key, base):
         kind, version = "image.document", 1
     else:
         if sum(len(t.clips) for t in recipe.tracks) > 64:
-            raise CapabilityUnsupported("当前音频执行器最多支持 64 个片段")
+            raise CapabilityUnsupported(msg('harness.theCurrentAudioExecutorSupportsUpTo64Clips'))
         tracks = []
         for ti, track in enumerate(recipe.tracks):
             clips = []
@@ -375,14 +376,14 @@ def _sequence(db, ctx, args, key):
     recipe = args.recipe
     if recipe.timeline_id:
         if recipe.timeline_id not in works.timeline_ids(db, args.work_id):
-            raise Forbidden("请先将目标剪辑关联到当前作品")
+            raise Forbidden(msg('harness.pleaseAssociateTheTargetClipWithTheCurrentProjectFirst'))
         tid = recipe.timeline_id
     else:
         tid = uuid.uuid5(key, "timeline")
         existing = db.get(Timeline, tid)
         if existing:
             if existing.project_id != ctx.project.id or existing.created_by != ctx.user.id:
-                raise Conflict("剪辑身份不属于当前任务")
+                raise Conflict(msg('harness.theEditingRoleIsNotPartOfTheCurrent'))
         else:
             db.add(
                 Timeline(
@@ -406,7 +407,7 @@ def _sequence(db, ctx, args, key):
 
         result = db.get(Generation, uuid.UUID(linked["id"]))
         if result.output_blob_hash != item.source.expected_blob_hash:
-            raise Conflict("剪辑素材连接与固定版本不一致")
+            raise Conflict(msg('harness.theConnectionOfEditingMaterialsDoesNotMatchThe'))
         return result.id
 
     def identity(item, label):

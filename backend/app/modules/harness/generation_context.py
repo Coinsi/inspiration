@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 
+from app.core.localization import display, msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -48,11 +49,11 @@ class Brief(BaseModel):
         self.prompt, self.question = self.prompt.strip(), self.question.strip()
         if self.question:
             if self.prompt or self.reference_keys or self.summary:
-                raise ValueError("澄清不能同时提交生成请求")
+                raise ValueError(display('harness.aClarificationCannotSubmitAGenerationRequestAtThe'))
         elif not self.prompt:
-            raise ValueError("完整生成要求不能为空")
+            raise ValueError(display('harness.theCompleteGenerationInstructionsCannotBeEmpty'))
         if len(set(self.reference_keys)) != len(self.reference_keys):
-            raise ValueError("参考素材不能重复")
+            raise ValueError(display('harness.referenceMaterialsCannotBeDuplicated'))
         return self
 
 
@@ -179,7 +180,7 @@ def decide(config, value, base_arguments, media_parts=()):
             message=brief.summary,
         ), usage
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        raise ProviderError("未能可靠整理生成要求，尚未提交生成，请重试") from exc
+        raise ProviderError(msg('harness.unableToReliablyOrganizeAndGenerateTheRequiredContent')) from exc
 
 
 def freeze(db, ctx, run, task, action):
@@ -190,18 +191,18 @@ def freeze(db, ctx, run, task, action):
     if isinstance(action, schemas.QuestionAction):
         return None
     if not isinstance(action, schemas.ToolAction) or action.tool != "media.generate":
-        raise Conflict("连续创作准备只能整理本次生成要求或提出澄清")
+        raise Conflict(msg('harness.continuousCreationPreparationCanOnlyBeUsedToOrganize'))
     args, base = GenerateArgs.model_validate(action.arguments), _args(task)
     if args.model_dump(exclude={"prompt", "references"}) != base.model_dump(
         exclude={"prompt", "references"}
     ):
-        raise Conflict("整理上下文不能改变模型、参数、次数或作品")
+        raise Conflict(msg('harness.organizingTheContextDoesNotChangeTheModelParameters'))
     refs = {f"{r.source_type}:{r.source_id}": r for r in args.references}
     if len(refs) != len(args.references):
-        raise Conflict("生成参考素材不能重复")
+        raise Conflict(msg('harness.generateReferenceMaterialsWithoutRepetition'))
     for ref in base.references:
         if refs.get(f"{ref.source_type}:{ref.source_id}") != ref:
-            raise Conflict("不能丢弃或改变本轮显式参考素材")
+            raise Conflict(msg('harness.youCannotDiscardOrAlterTheExplicitReferenceMaterials'))
     allowed = {key(ref): ref for ref in run.context.get("references", [])}
     pinned = []
     for ref_key, ref in refs.items():
@@ -212,13 +213,13 @@ def freeze(db, ctx, run, task, action):
             or source.get("start_ms") is not None
             or source.get("end_ms") is not None
         ):
-            raise Conflict("生成参考不属于本轮固定上下文或需要先处理选区")
+            raise Conflict(msg('harness.thisGenerationReferenceIsOutsideTheFixedContextOf'))
         if ref not in base.references and ref.role != "reference":
-            raise Conflict("不能自动更改首尾帧设置")
+            raise Conflict(msg('harness.unableToAutomaticallyChangeTheStartAndEndFrame'))
         pinned.append(resolve_reference(db, ctx, source)["reference"])
     saved = task.state.get("generation_brief")
     if saved and saved["arguments"] != action.arguments:
-        raise Conflict("重试必须复用已整理的生成要求")
+        raise Conflict(msg('harness.retryUsingThePreviouslyPreparedGenerationInstructions'))
     return saved or {
         "version": 1,
         "prompt": args.prompt,

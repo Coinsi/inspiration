@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { ResponseMarkdown } from "../ui/response-markdown";
@@ -9,6 +11,7 @@ export function ConversationText({
   content: string;
   user: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const collapsible =
     user && (content.length > 600 || content.split("\n").length > 10);
@@ -25,7 +28,7 @@ export function ConversationText({
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "收起" : "展开完整描述"}
+          {expanded ? uiText("common:close") : uiText("workbench:expandFullDescription")}
           {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
       )}

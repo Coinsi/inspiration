@@ -7,6 +7,7 @@ from sqlalchemy import func, select, text
 
 from app.core.config import settings
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.attachment import Attachment
 from app.models.library import MediaVersion
 
@@ -17,7 +18,7 @@ def check_space(additional_bytes):
     folder = Path(settings.library_staging_dir).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(folder).free < additional_bytes + settings.library_staging_reserve_bytes:
-        raise Conflict("素材暂存空间不足，上传进度已保留，请释放空间后继续")
+        raise Conflict(msg('library.storageSpaceIsInsufficientTheUploadProgressHasBeen'))
 
 
 def reserve(db, size_bytes):
@@ -39,5 +40,5 @@ def reserve(db, size_bytes):
     reserved += attachment_reserved
     remaining += attachment_remaining
     if reserved + size_bytes > settings.library_staging_max_bytes:
-        raise Conflict("上传暂存队列容量已满，请等待处理完成或取消不需要的上传")
+        raise Conflict(msg('library.theUploadQueueCapacityIsFullPleaseWaitForThe'))
     check_space(remaining + size_bytes)

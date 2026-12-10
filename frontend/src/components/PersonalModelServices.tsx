@@ -1,3 +1,6 @@
+import { currentLanguage } from "@/lib/localization";
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
@@ -16,6 +19,7 @@ export function PersonalModelServices({
   inProjectSettings = false,
   initialPurpose,
 }: Props) {
+  const { t: uiText } = useI18n();
   const { me } = useAuth();
   const canImport =
     projectId &&
@@ -23,12 +27,10 @@ export function PersonalModelServices({
       (m) => m.project_id === projectId && m.role === "admin",
     );
   return (
-    <section className="personal-services" aria-label="我的模型服务">
+    <section className="personal-services" aria-label={uiText("models:myModelService")}>
       <header className="personal-scope">
         <KeyRound size={16} aria-hidden="true" />
-        <p>
-          个人连接仅你可用，所有项目共用。试生成使用你的密钥，结果保存在所选项目。
-        </p>
+        <p>{uiText("models:personalConnectionIsOnlyAvailableToYouAllProjects")}</p>
       </header>
       {canImport && me && (
         <ProjectImports projectId={projectId} userId={me.user.id} />
@@ -50,14 +52,15 @@ function ProjectImports({
   projectId: string;
   userId: string;
 }) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const [message, setMessage] = useState("");
   const project = useQuery({
-    queryKey: ["model-channels", projectId],
+    queryKey: ["model-channels", projectId, currentLanguage()],
     queryFn: () => api.get<Catalog>(`/projects/${projectId}/model-channels`),
   });
   const personal = useQuery({
-    queryKey: ["personal-model-channels", userId],
+    queryKey: ["personal-model-channels", userId, currentLanguage()],
     queryFn: () => api.get<Catalog>("/me/model-channels"),
   });
   const adopt = useMutation({
@@ -75,7 +78,7 @@ function ProjectImports({
           "capabilities",
         ].map((key) => qc.invalidateQueries({ queryKey: [key] })),
       );
-      setMessage("已存为个人连接，可在其他项目选用。");
+      setMessage(uiText("models:storedAsAPersonalLinkCanBeUsedIn"));
     },
   });
   const eligible = personal.data
@@ -97,7 +100,7 @@ function ProjectImports({
     <>
       {eligible.length > 0 && (
         <details className="personal-imports">
-          <summary>复用当前项目的连接</summary>
+          <summary>{uiText("models:reuseTheConnectionOfTheCurrentProject")}</summary>
           <div>
             {eligible.map((channel) => (
               <Button
@@ -109,9 +112,7 @@ function ProjectImports({
                   setMessage("");
                   adopt.mutate(channel.id);
                 }}
-              >
-                复用 {channel.name}
-              </Button>
+              >{uiText("models:reuseName", { name: channel.name })}</Button>
             ))}
           </div>
         </details>

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { useSearchParams } from "react-router-dom";
 import { findChannelTemplate, ProviderWorkspace, useProviderTemplates } from "./ProviderWorkspace";
 import {
@@ -93,33 +95,33 @@ export type Catalog = {
   >;
 };
 const kinds: Record<string, string> = {
-  image: "图片",
-  video: "视频",
-  text: "文字",
+  get image() { return uiText("common:image"); },
+  get video() { return uiText("gen.video"); },
+  get text() { return uiText("models:text"); },
 };
 const paramNames: Record<string, string> = {
-  size: "画面尺寸",
-  quality: "图片质量",
-  duration: "时长（秒）",
-  aspect_ratio: "画面比例",
-  resolution: "清晰度",
+  get size() { return uiText("models:screenSize"); },
+  get quality() { return uiText("models:imageQuality"); },
+  get duration() { return uiText("models:durationSeconds"); },
+  get aspect_ratio() { return uiText("wb.info.ratio"); },
+  get resolution() { return uiText("models:clarity"); },
 };
 
 function parameterHint(key: string, inherited: (string | number)[] | undefined, maxSeconds: number) {
   if (!inherited?.length) {
-    if (key === "duration") return "如：4, 8, 12";
-    if (key === "size") return "如：1280x720, 720x1280";
-    return "多个选项用逗号分隔";
+    if (key === "duration") return uiText("models:label4812");
+    if (key === "size") return uiText("models:forExample1280X720720X1280");
+    return uiText("models:multipleOptionsSeparatedByCommas");
   }
   if (key === "duration") {
     const durations = inherited.map(Number).filter(n => n <= maxSeconds).sort((a, b) => a - b);
-    if (!durations.length) return "当前时长上限内没有可选值";
+    if (!durations.length) return uiText("models:noOptionsAvailableWithinTheCurrentDurationLimit");
     const last = durations[durations.length - 1];
     if (durations.length > 1 && last - durations[0] === durations.length - 1)
-      return `沿用 ${durations[0]}–${last} 秒`;
-    return `沿用 ${durations.join(", ")} 秒`;
+      return uiText("models:followThroughForValueLastSeconds", { value: durations[0], last });
+    return uiText("models:followThroughForValueSeconds", { value: durations.join(", ") });
   }
-  return `沿用 ${inherited.join(", ")}`;
+  return uiText("models:followingValue", { value: inherited.join(", ") });
 }
 
 export function ModelChannels({
@@ -129,6 +131,7 @@ export function ModelChannels({
   projectId: string;
   initialTab?: "defaults" | "services";
 }) {
+  const { t: uiText } = useI18n();
   const platform = projectId === "platform";
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get("tab");
@@ -145,33 +148,29 @@ export function ModelChannels({
   }
   return (
     <div className="model-config-workspace">
-      <nav className="model-settings-nav" aria-label="模型设置分区">
+      <nav className="model-settings-nav" aria-label={uiText("models:modelSettingsPartition")}>
         {!platform && (
           <button
             aria-pressed={tab === "personal"}
             onClick={() => setTab("personal")}
-          >
-            我的模型服务
-          </button>
+          >{uiText("models:myModelService")}</button>
         )}
         <button
           aria-pressed={tab === "defaults"}
           onClick={() => setTab("defaults")}
         >
-          {platform ? "全局默认模型" : "默认模型"}
+          {platform ? uiText("models:globalDefaultModel") : uiText("models:defaultModelModelchannels")}
         </button>
         <button
           aria-pressed={tab === "services"}
           onClick={() => setTab("services")}
         >
-          {platform ? "全局模型服务" : "项目专用服务"}
+          {platform ? uiText("models:globalModelService") : uiText("models:projectSpecificServices")}
         </button>
         <button
           aria-pressed={tab === "advanced"}
           onClick={() => setTab("advanced")}
-        >
-          高级路由
-        </button>
+        >{uiText("models:advancedRouting")}</button>
       </nav>
 
       {tab === "personal" ? (
@@ -196,7 +195,7 @@ export function ModelChannels({
             }}
           />
           <details className="mt-6">
-            <summary>高级连接管理与旧配置导入</summary>
+            <summary>{uiText("models:advancedConnectionManagementAndImportOfOldConfigurations")}</summary>
             <ChannelsPane
               projectId={projectId}
               connectService={() => setTab("services")}
@@ -221,11 +220,12 @@ export function ChannelsPane({
   manualRequest: boolean;
   manualHandled: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const confirm = useConfirm();
   const base = `${modelConfigRoot(projectId)}/model-channels`,
     qc = useQueryClient();
   const query = useQuery({
-    queryKey: ["model-channels", projectId],
+    queryKey: ["model-channels", projectId, currentLanguage()],
     queryFn: () => api.get<Catalog>(base),
   });
   const templates = useProviderTemplates(projectId === "platform");
@@ -268,16 +268,16 @@ export function ChannelsPane({
     onSuccess: async () => {
       setSelected("");
       setDirectory(null);
-      setNotice("服务及其模型已删除，作品和历史记录保留。请重新检查默认模型。");
+      setNotice(uiText("models:theServiceAndItsModelHaveBeenDeletedBut"));
       await refresh();
     },
   });
   async function confirmRemove(channel: Channel) {
     if (
       await confirm({
-        title: `删除「${channel.name}」？`,
-        message: `将移除此范围内的服务连接、保存的密钥和 ${channel.models.length} 个模型。使用者将无法继续使用它；已生成作品保留。默认模型若来自此服务，需要重新选择。`,
-        confirmText: "删除服务",
+        title: uiText("models:deleteName", { name: channel.name }),
+        message: uiText("models:thisServiceHasRemovedAllServiceConnectionsSavedKeys", { length: channel.models.length }),
+        confirmText: uiText("models:deleteService"),
         danger: true,
       })
     )
@@ -326,27 +326,25 @@ export function ChannelsPane({
     onSuccess: async () => {
       await refresh();
       setDirectoryOpen(false);
-      setNotice("模型已添加，可在创作中选择；实际生成能力尚未验证。");
+      setNotice(uiText("models:theModelHasBeenAddedAndCanBeSelected"));
     },
   });
   const migrate = useMutation({
     mutationFn: () => api.post<{ imported: number }>(`${base}/import-legacy`),
     onSuccess: async (r) => {
-      setNotice(`已迁移 ${r.imported} 套原配置，原有任务和模型标识保持可用`);
+      setNotice(uiText("models:migratedImportedSetsOfOriginalConfigurationsOriginalTasksAnd", { imported: r.imported }));
       await refresh();
     },
   });
   if (query.isPending)
     return (
-      <p className="p-6" role="status">
-        正在读取渠道与模型…
-      </p>
+      <p className="p-6" role="status">{uiText("models:readingChannelsAndModels")}</p>
     );
   if (query.error)
     return (
       <div className="p-6 space-y-3" role="alert">
         <p>{query.error.message}</p>
-        <Button onClick={() => void query.refetch()}>重新读取</Button>
+        <Button onClick={() => void query.refetch()}>{uiText("models:refresh")}</Button>
       </div>
     );
   const data = query.data!;
@@ -354,17 +352,15 @@ export function ChannelsPane({
     <section>
       <header className="model-settings-heading">
         <div>
-          <h2>服务连接</h2>
+          <h2>{uiText("models:serviceConnection")}</h2>
           <p>
             {projectId === "platform"
-              ? "供所有用户使用的模型服务。一份连接可以提供多个模型。"
-              : "管理当前项目使用的模型服务。一份连接可以提供多个模型。"}
+              ? uiText("models:modelServiceForAllUsersAConnectionCanProvide")
+              : uiText("models:manageTheModelServicesUsedInTheCurrentProjectOne")}
           </p>
         </div>
         <Button onClick={connectService}>
-          <Plus size={15} />
-          添加服务
-        </Button>
+          <Plus size={15} />{uiText("models:addServices")}</Button>
       </header>
       {(notice || migrate.error || discover.error || remove.error) && (
         <p role="status" className="model-settings-notice">
@@ -377,19 +373,14 @@ export function ChannelsPane({
       {data.legacy_count > 0 && (
         <div className="model-legacy">
           <div>
-            <strong>已有连接可以沿用</strong>
-            <p>
-              将 {data.legacy_count}{" "}
-              套旧配置整理到此处，密钥和历史任务保持不变。
-            </p>
+            <strong>{uiText("models:existingConnectionsCanBeUsed")}</strong>
+            <p>{uiText("models:organizeLegacyCountOlderConfigurationsHereTheirKeysAnd", { legacy_count: data.legacy_count })}</p>
           </div>
           <Button
             variant="outline"
             disabled={migrate.isPending}
             onClick={() => migrate.mutate()}
-          >
-            整理已有连接
-          </Button>
+          >{uiText("models:organizeExistingConnections")}</Button>
         </div>
       )}
       <div className="service-list">
@@ -399,15 +390,13 @@ export function ChannelsPane({
               <Server size={18} />
               <div className="service-item-copy">
                 <strong>{channel.name}</strong>
-                <small>
-                  {channel.models.length} 个模型 ·{" "}
-                  {!channel.enabled
-                    ? "已停用"
+                <small>{uiText("models:lengthModelsModelchannels", { length: channel.models.length })}{!channel.enabled
+                    ? uiText("models:discontinued")
                     : channel.has_token ||
                         (channel.models.every((m) => m.protocol === "mock") &&
                           channel.models.length)
-                      ? "已保存连接"
-                      : "待填写密钥"}
+                      ? uiText("models:connectionSaved")
+                      : uiText("models:pleaseFillInTheKey")}
                 </small>
               </div>
               <div className="service-item-actions">
@@ -415,29 +404,23 @@ export function ChannelsPane({
                   variant="ghost"
                   className="text-danger"
                   disabled={remove.isPending}
-                  aria-label={`删除服务 ${channel.name}`}
+                  aria-label={uiText("models:deleteServiceName", { name: channel.name })}
                   onClick={() => void confirmRemove(channel)}
                 >
-                  <Trash2 size={14} />
-                  删除
-                </Button>
+                  <Trash2 size={14} />{uiText("detail.del")}</Button>
 
                 <Button
                   variant="outline"
                   onClick={() => setChannelEdit(channel)}
                 >
-                  <Pencil size={13} />
-                  编辑连接
-                </Button>
+                  <Pencil size={13} />{uiText("models:editingConnection")}</Button>
                 <Button
                   variant="ghost"
                   aria-expanded={selected === channel.id}
                   onClick={() =>
                     setSelected(selected === channel.id ? "" : channel.id)
                   }
-                >
-                  管理模型
-                </Button>
+                >{uiText("models:managementModel")}</Button>
               </div>
             </header>
             {selected !== channel.id && (
@@ -447,7 +430,7 @@ export function ChannelsPane({
                     .slice(0, 8)
                     .map((m) => <span key={m.id}>{m.name}</span>)
                 ) : (
-                  <span>添加模型后即可用于创作</span>
+                  <span>{uiText("models:addedToTheModelForCreativeUse")}</span>
                 )}
                 {channel.models.length > 8 && (
                   <span>+{channel.models.length - 8}</span>
@@ -457,7 +440,7 @@ export function ChannelsPane({
             {selected === channel.id && (
               <div className="service-expanded">
                 <div className="service-tools">
-                  <h3>此服务提供的模型</h3>
+                  <h3>{uiText("models:theModelProvidedByThisService")}</h3>
                   <div>
                     <Button
                       variant="outline"
@@ -469,26 +452,20 @@ export function ChannelsPane({
                       onClick={() => discover.mutate(channel.id)}
                     >
                       <RefreshCw size={13} />
-                      {discover.isPending ? "读取中…" : "读取模型"}
+                      {discover.isPending ? uiText("models:reading") : uiText("models:readingModelModelchannels")}
                     </Button>
                     <Button
                       variant="outline"
                       onClick={() => setModelEdit({ channel, model: null })}
                     >
-                      <Plus size={13} />
-                      手动添加
-                    </Button>
+                      <Plus size={13} />{uiText("models:manuallyAdded")}</Button>
                   </div>
                 </div>
                 {directory?.channel === channel.id && (
-                  <p className="model-settings-footnote">
-                    共 {directory.models.length} 个候选模型。
-                    <button
+                  <p className="model-settings-footnote">{uiText("models:thereAreLengthCandidateModelsInTotal", { length: directory.models.length })}<button
                       className="text-primary"
                       onClick={() => setDirectoryOpen(true)}
-                    >
-                      打开模型列表
-                    </button>
+                    >{uiText("models:openTheModelList")}</button>
                   </p>
                 )}
                 {channel.models.map((model) => (
@@ -505,20 +482,16 @@ export function ChannelsPane({
                       <p>{model.model}</p>
                     </div>
                     <span>
-                      {model.enabled ? kinds[model.modality] : "已停用"}
+                      {model.enabled ? kinds[model.modality] : uiText("models:discontinued")}
                     </span>
                     <button
                       onClick={() => setModelEdit({ channel, model })}
-                      aria-label={`编辑模型 ${model.name}`}
-                    >
-                      编辑
-                    </button>
+                      aria-label={uiText("models:editModelName", { name: model.name })}
+                    >{uiText("assets.edit")}</button>
                   </div>
                 ))}
                 {!channel.models.length && (
-                  <p className="model-settings-footnote">
-                    从服务读取并选择模型，或手动填写已开通的模型编号。
-                  </p>
+                  <p className="model-settings-footnote">{uiText("models:readAndSelectAModelFromTheServiceOrManually")}</p>
                 )}
               </div>
             )}
@@ -528,13 +501,11 @@ export function ChannelsPane({
       {!data.channels.length && (
         <div className="model-settings-empty">
           <Server size={28} />
-          <p>还没有连接模型服务</p>
-          <Button onClick={connectService}>添加第一个服务</Button>
+          <p>{uiText("models:modelServiceNotConnectedYet")}</p>
+          <Button onClick={connectService}>{uiText("models:addTheFirstService")}</Button>
         </div>
       )}
-      <p className="model-settings-footnote">
-        连接在当前配置范围内共享。密钥仅保存在服务端；修改连接不会改写已有作品。
-      </p>
+      <p className="model-settings-footnote">{uiText("models:connectionIsSharedWithinTheCurrentConfigurationRangeThe")}</p>
       {channelEdit !== undefined && (
         <ChannelEditor
           key={channelEdit?.id || "new"}
@@ -545,7 +516,7 @@ export function ChannelsPane({
             setSelected(id);
             await refresh();
             setChannelEdit(undefined);
-            setNotice("连接已保存");
+            setNotice(uiText("models:connectionSavedModelchannels"));
             if (readModels) discover.mutate(id);
           }}
         />
@@ -605,7 +576,7 @@ export function ChannelsPane({
             await refresh();
             setDirectoryOpen(!!modelEdit.code);
             setModelEdit(null);
-            setNotice("模型已保存，可在创作时选择，或在默认模型中设为默认。");
+            setNotice(uiText("models:theModelHasBeenSavedAndCanBeSelected"));
           }}
         />
       )}
@@ -624,6 +595,7 @@ export function ChannelEditor({
   close: () => void;
   saved: (id: string, readModels: boolean) => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const [name, setName] = useState(channel?.name || ""),
     [endpoint, setEndpoint] = useState(channel?.endpoint || ""),
@@ -638,7 +610,7 @@ export function ChannelEditor({
       api.post<{ message: string }>(
         `${base}/check${channel ? `?channel_id=${channel.id}` : ""}`,
         {
-          name: name || "连接检测",
+          name: name || uiText("models:connectionCheck"),
           endpoint,
           token: token || null,
           clear_token: clear,
@@ -671,7 +643,7 @@ export function ChannelEditor({
   });
   return (
     <EditorFrame
-      title={channel ? "编辑服务连接" : "添加模型服务"}
+      title={channel ? uiText("models:editingServiceConnection") : uiText("models:addModelService")}
       close={close}
       dirty={dirty}
       busy={save.isPending || check.isPending}
@@ -690,32 +662,26 @@ export function ChannelEditor({
           disabled={save.isPending || check.isPending}
           className="model-form"
         >
-          <label>
-            服务名称
-            <Input
+          <label>{uiText("models:serviceName")}<Input
               autoFocus
               required
               maxLength={100}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如：创作服务 / 自建网关"
+              placeholder={uiText("models:creativeServicesSelfBuiltGateways")}
             />
           </label>
-          <label>
-            服务地址
-            <Input
+          <label>{uiText("models:serviceAddress")}<Input
               type="url"
               maxLength={512}
               value={endpoint}
               onChange={(e) => setEndpoint(e.target.value)}
-              placeholder="https://你的服务地址/v1"
+              placeholder={uiText("models:httpsYourServiceAddressV1")}
             />
-            <small>
-              填写服务提供的 API 基础地址，例如 https://example.com/v1。
-            </small>
+            <small>{uiText("models:pleaseFillInTheApiBaseAddressProvidedBy")}</small>
           </label>
           <label>
-            API Key
+            {uiText("models:apiKey")}
             <Input
               type="password"
               autoComplete="new-password"
@@ -723,7 +689,7 @@ export function ChannelEditor({
               disabled={clear}
               onChange={(e) => setToken(e.target.value)}
               placeholder={
-                channel?.has_token ? "已保存，留空保留" : "输入服务密钥"
+                channel?.has_token ? uiText("models:savedLeaveEmptyForRetention") : uiText("models:enterTheServiceKey")
               }
             />
           </label>
@@ -736,19 +702,15 @@ export function ChannelEditor({
                   setClear(e.target.checked);
                   setToken("");
                 }}
-              />
-              清除已保存的密钥
-            </label>
+              />{uiText("models:clearSavedKeys")}</label>
           )}
           <label className="model-check">
             <input
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-            />
-            启用服务
-          </label>
-          <small>停用服务会暂停旗下模型的新调用，已有结果仍保留。</small>
+            />{uiText("models:enableService")}</label>
+          <small>{uiText("models:theServiceWillBeDisabledAndNewCallsTo")}</small>
           {save.error && (
             <p role="alert" className="text-danger">
               {save.error.message}
@@ -769,16 +731,14 @@ export function ChannelEditor({
               }
               onClick={() => check.mutate()}
             >
-              {check.isPending ? "检测中…" : "检测连接"}
+              {check.isPending ? uiText("models:detectionInProgress") : uiText("models:detectConnection")}
             </Button>
             <Button
               type="submit"
               variant="outline"
               disabled={!name.trim()}
               onClick={() => setReadModels(false)}
-            >
-              保存连接
-            </Button>
+            >{uiText("models:saveConnection")}</Button>
             <Button
               type="submit"
               disabled={
@@ -788,12 +748,10 @@ export function ChannelEditor({
               }
               onClick={() => setReadModels(true)}
             >
-              {save.isPending ? "保存中…" : "保存并读取模型"}
+              {save.isPending ? uiText("common:saving") : uiText("models:saveAndLoadModel")}
             </Button>
           </div>
-          <small>
-            检测只检查地址、鉴权与模型目录，不发起付费生成。无法读取目录时，也可以保存连接后手动添加模型。
-          </small>
+          <small>{uiText("models:theDetectionOnlyChecksTheAddressAuthenticationAndModel")}</small>
         </fieldset>
       </form>
     </EditorFrame>
@@ -827,6 +785,7 @@ export function ModelEditor({
   close: () => void;
   saved: () => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const [price, setPrice] = useState<ModelPrice>(
     model?.price || { mode: "unconfigured", amount: "0" },
@@ -979,7 +938,7 @@ export function ModelEditor({
   });
   return (
     <EditorFrame
-      title={model ? "编辑模型" : "添加模型"}
+      title={model ? uiText("models:editingTheModel") : uiText("models:addModel")}
       close={close}
       dirty={dirty}
       busy={save.isPending}
@@ -992,24 +951,18 @@ export function ModelEditor({
         }}
       >
         <fieldset className="model-form" disabled={save.isPending}>
-          <p className="text-sm text-muted-foreground">
-            使用「{channel.name}」的地址和密钥
-          </p>
+          <p className="text-sm text-muted-foreground">{uiText("models:useTheAddressAndKeyOfName", { name: channel.name })}</p>
           <div className="model-form-grid">
-            <label>
-              显示名称
-              <Input
+            <label>{uiText("models:displayName")}<Input
                 autoFocus
                 required
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="创作时看到的名称"
+                placeholder={uiText("models:nameShownWhenCreating")}
               />
             </label>
-            <label>
-              模型编号
-              <Input
+            <label>{uiText("models:modelNumber")}<Input
                 required
                 maxLength={128}
                 value={code}
@@ -1029,16 +982,16 @@ export function ModelEditor({
                     setPrice({ mode: "unconfigured", amount: "0" });
                   }
                 }}
-                placeholder="服务提供的准确模型 ID"
+                placeholder={uiText("models:theAccurateModelIdProvidedByTheService")}
               />
             </label>
           </div>
-          <span className="text-sm text-muted-foreground">模型用途</span>
+          <span className="text-sm text-muted-foreground">{uiText("models:modelPurpose")}</span>
           <SelectField
-            label="模型用途"
+            label={uiText("models:modelPurpose")}
             value={modality}
             options={[
-              { value: "", label: "请选择模型用途", disabled: true },
+              { value: "", label: uiText("models:selectModelPurpose"), disabled: true },
               ...Object.entries(kinds).map(([value, label]) => ({
                 value,
                 label,
@@ -1060,18 +1013,18 @@ export function ModelEditor({
             configured={{ images: modality === "text" ? inputCapabilities.max_images : refs, videos: videoRefs,
               audioClips: modality === "text" ? inputCapabilities.max_audio_clips : 0 }} />}
           <details className="model-optional-settings">
-            <summary>高级连接设置</summary>
+            <summary>{uiText("models:advancedConnectionSettings")}</summary>
             {modality && (
               <SelectField
-                label="接口协议"
+                label={uiText("models:apiProtocol")}
                 value={protocol}
                 options={[
-                  { value: "", label: "请选择接入方式", disabled: true },
+                  { value: "", label: uiText("models:selectTheAccessMethod"), disabled: true },
                   ...Object.entries(protocols)
                     .filter(([, p]) => p.types.includes(modality))
                     .map(([value, p]) => ({
                       value,
-                      label: value === "litellm" ? "其他供应商接口" : p.name,
+                      label: value === "litellm" ? uiText("models:otherSupplierInterfaces") : p.name,
                     })),
                 ]}
                 onChange={(value) => {
@@ -1086,14 +1039,14 @@ export function ModelEditor({
             {(protocol === "litellm" || protocol === "cloud_llm") && (
               <>
                 <SelectField
-                  label="服务接口类型"
+                  label={uiText("models:serviceInterfaceType")}
                   value={sdkProvider}
                   options={(
                     protocols[protocol]?.sdk_providers?.[modality] || ["openai"]
                   ).map((value) => ({
                     value,
                     label:
-                      value === "openai" ? "OpenAI / OpenAI 兼容服务" : value,
+                      value === "openai" ? uiText("models:openaiCompatibleWithOpenaiServices") : value,
                   }))}
                   onChange={(value) => {
                     setSdkProvider(value);
@@ -1101,42 +1054,25 @@ export function ModelEditor({
                     setDirty(true);
                   }}
                 />
-                <p className="text-xs text-muted-foreground">
-                  选择服务实际使用的接口。修改接口后，上方会更新可用的参考方式。
-                </p>
+                <p className="text-xs text-muted-foreground">{uiText("models:selectTheInterfaceThatTheServiceActuallyUsesAfter")}</p>
               </>
             )}
             {!model && !protocolChosen && modelSuggestion(code).modality && (
-              <p className="text-xs text-muted-foreground">
-                用途按模型名称建议，接口按服务地址配置；请以服务说明为准。
-              </p>
+              <p className="text-xs text-muted-foreground">{uiText("models:thePurposeIsSuggestedBasedOnTheModelName")}</p>
             )}
             {protocol === "jimeng" && (
-              <p className="model-notice">
-                这是旧版自定义任务接口，不是火山即梦官方签名协议。仅适用于实现
-                /submit 和 /status 的服务。
-              </p>
+              <p className="model-notice">{uiText("models:thisIsAnOlderVersionOfTheCustomTask")}</p>
             )}
             {protocol === "openai_video" && (
-              <p className="model-notice">
-                使用 /videos
-                创建、查询和下载视频。每次一个视频；停止本地等待不保证上游停止计费。
-              </p>
+              <p className="model-notice">{uiText("models:useVideosToCreateQueryAndDownloadVideosOne")}</p>
             )}
             {protocol === "video_v1" && (
-              <p className="model-notice">
-                使用 video.v1 JSON 格式创建视频，参考素材需提供临时公网链接。
-                公网 HTTPS
-                部署可自动生成；本地使用需由管理员配置可访问当前素材的 HTTPS
-                入口。
-                请按渠道能力设置图片和视频参考上限，可混合引用；不支持首尾帧角色。
-                请按服务商文档填写时长选项，提示词中的秒数不能代替时长设置。
-              </p>
+              <p className="model-notice">{uiText("models:pleaseSetTheUpperLimitsForImagesAndVideos")}</p>
             )}
           </details>
           {modality === "text" && protocol && (
             <details className="model-optional-settings">
-              <summary>输入理解能力 · 图片与音频</summary>
+              <summary>{uiText("models:inputComprehensionAbilityImageAndAudio")}</summary>
               <ModelInputCapabilitiesFields
                 value={inputCapabilities}
                 allowedInputs={guide?.inputs_source === "sdk" ? undefined : guide?.inputs}
@@ -1147,7 +1083,7 @@ export function ModelEditor({
           )}
           {modality && protocol && modality !== "text" && (
             <details className="model-optional-settings">
-              <summary>{personal ? "高级选项 · 参考图与生成参数" : "高级选项 · 参考图、生成参数与费用"}</summary>
+              <summary>{personal ? uiText("models:advancedOptionsReferenceImagesAndGenerationParameters") : uiText("models:advancedOptionsReferenceImagesGenerationParametersAndFees")}</summary>
               <div className="model-form">
                 {!personal && <PriceFields
                   value={price}
@@ -1161,9 +1097,7 @@ export function ModelEditor({
                     value={videoRefs} onChange={(videos) => updateLimits({ videos })} />}
                   {(refs !== guide.suggested_images || videoRefs !== guide.suggested_videos) &&
                     <Button type="button" variant="ghost" size="sm" className="justify-self-start"
-                      onClick={() => updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos })}>
-                      使用型号建议值
-                    </Button>}
+                      onClick={() => updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos })}>{uiText("models:useRecommendedModelValues")}</Button>}
                 </>}
                 {(protocol === "gpt_image" ||
                   (protocol === "litellm" &&
@@ -1175,14 +1109,10 @@ export function ModelEditor({
                         type="checkbox"
                         checked={mask}
                         onChange={(e) => setMask(e.target.checked)}
-                      />
-                      支持蒙版局部重绘
-                    </label>
+                      />{uiText("models:supportsPartialRepaintingOfMasks")}</label>
                   )}
                 {modality === "video" && (
-                  <label>
-                    本连接的生成时长上限（秒）
-                    <Input
+                  <label>{uiText("models:maximumGenerationTimeForThisConnectionSeconds")}<Input
                       type="number"
                       min={minimumSeconds}
                       max={guide?.max_output_seconds ?? 120}
@@ -1207,8 +1137,8 @@ export function ModelEditor({
                 </div>
                 <small>
                   {inheritsParameters
-                    ? "留空使用型号支持的选项。要限制此连接可选的范围，请用逗号分隔填写。"
-                    : "多个选项用逗号分隔，留空使用服务商默认设置。"}
+                    ? uiText("models:leaveTheFieldEmptyToUseTheOptionsSupported")
+                    : uiText("models:multipleOptionsAreSeparatedByCommasLeaveTheField")}
                 </small>
               </div>
             </details>
@@ -1218,18 +1148,14 @@ export function ModelEditor({
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-            />
-            启用模型
-          </label>
+            />{uiText("models:enableModelModelchannels")}</label>
           {!personal && modality === "text" && (
             <label className="model-check">
               <input
                 type="checkbox"
                 checked={isDefault}
                 onChange={(e) => setDefault(e.target.checked)}
-              />
-              设为默认文字模型（故事、助手与 Agent）
-            </label>
+              />{uiText("models:setAsTheDefaultTextModelStoryAssistantAndAgent")}</label>
           )}
           {save.error && (
             <p role="alert" className="text-danger">
@@ -1237,16 +1163,16 @@ export function ModelEditor({
             </p>
           )}
           {duplicate && (
-            <p role="status">这个模型已配置到当前用途，请编辑已有配置。</p>
+            <p role="status">{uiText("models:thisModelHasBeenConfiguredForTheCurrentPurposePlease")}</p>
           )}
           {wrongPurpose && (
-            <p role="status">型号资料列出的输出不包含当前用途，请重新选择用途。</p>
+            <p role="status">{uiText("models:theOutputListedInTheModelDataDoesNot")}</p>
           )}
           <Button
             type="submit"
             disabled={!canSave}
           >
-            {save.isPending ? "保存中…" : "保存模型"}
+            {save.isPending ? uiText("common:saving") : uiText("models:saveModel")}
           </Button>
         </fieldset>
       </form>

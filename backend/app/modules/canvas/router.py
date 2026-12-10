@@ -11,6 +11,7 @@ from starlette.background import BackgroundTask
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import NotFound
+from app.core.localization import msg
 from app.models.canvas import Canvas, CanvasRevision, CanvasRun
 from app.modules.canvas import schemas, service
 
@@ -118,7 +119,7 @@ def restore(
         )
     )
     if not old:
-        raise NotFound("历史版本不存在")
+        raise NotFound(msg('canvas.historicalVersionsDoNotExist'))
     return service.save(
         db,
         ctx,

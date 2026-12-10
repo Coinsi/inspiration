@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.models.billing import BillingOrder, MembershipAllocation, MembershipTerm
 
 MAX_MEMBERSHIP_DAYS = 3650
@@ -31,22 +32,22 @@ def duration_days(duration: int, duration_unit: str) -> int:
         else None
     )
     if type(duration) is not int or duration <= 0 or multiplier is None:
-        raise CapabilityUnsupported("会员有效期格式无效")
+        raise CapabilityUnsupported(msg('billing.invalidMembershipValidityFormat'))
     days = duration * multiplier
     if days > MAX_MEMBERSHIP_DAYS:
-        raise CapabilityUnsupported("会员单期有效期不能超过3650天")
+        raise CapabilityUnsupported(msg('billing.theValidityPeriodOfAMembershipPeriodCannotExceed3650'))
     return days
 
 
 def _moment(value: datetime) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise Conflict("会员有效期需要明确的时区")
+        raise Conflict(msg('billing.theMembershipValidityPeriodNeedsToBeSpecifiedIn'))
     return value.astimezone(UTC)
 
 
 def _units(value: int) -> int:
     if type(value) is not int or value < 0:
-        raise Conflict("会员额度无效")
+        raise Conflict(msg('billing.theMembershipQuotaIsInvalid'))
     return value
 
 
@@ -61,7 +62,7 @@ def _term(db: Session, order: BillingOrder) -> MembershipTerm | None:
         or term.plan_id != order.plan_id
         or term.credits != order.credits
     ):
-        raise Conflict("会员权益与原订单不一致")
+        raise Conflict(msg('billing.theMembershipBenefitsDoNotMatchTheOriginalOrder'))
     return term
 
 
@@ -75,7 +76,7 @@ def fulfill(db: Session, order: BillingOrder, moment: datetime) -> MembershipTer
         or not 0 < order.membership_days <= MAX_MEMBERSHIP_DAYS
         or _units(order.credits) == 0
     ):
-        raise Conflict("会员订单快照无效")
+        raise Conflict(msg('billing.theMembershipOrderSnapshotIsInvalid'))
     existing = _term(db, order)
     if existing is not None:
         return existing
@@ -90,7 +91,7 @@ def fulfill(db: Session, order: BillingOrder, moment: datetime) -> MembershipTer
     try:
         expires_at = starts_at + timedelta(days=order.membership_days)
     except OverflowError:
-        raise Conflict("会员累计有效期超出可处理范围，请联系管理员") from None
+        raise Conflict(msg('billing.theCumulativeValidityPeriodOfAMembershipExceedsTheAllowable')) from None
     term = MembershipTerm(
         order_id=order.id,
         user_id=order.user_id,
@@ -140,7 +141,7 @@ def for_user(
     offset: int = 0,
 ) -> list[dict]:
     if type(limit) is not int or not 1 <= limit <= 1000 or type(offset) is not int or offset < 0:
-        raise CapabilityUnsupported("会员列表分页参数无效")
+        raise CapabilityUnsupported(msg('billing.invalidPaginationParameterForMembershipList'))
     rows = db.execute(
         select(MembershipTerm, BillingOrder)
         .join(BillingOrder, BillingOrder.id == MembershipTerm.order_id)
@@ -181,7 +182,7 @@ def hold_refund(db: Session, order: BillingOrder) -> MembershipTerm:
     if term is not None and term.status == "refund_pending":
         return term
     if not can_refund(db, order):
-        raise Conflict("会员仅支持整期未使用且无预留额度时全额退款")
+        raise Conflict(msg('billing.membersCanOnlyGetFullRefundsIfTheEntire'))
     term.status = "refund_pending"
     db.flush()
     return term
@@ -192,12 +193,12 @@ def finalize_refund(
 ) -> MembershipTerm:
     term = _term(db, order)
     if term is None or outcome not in ("succeeded", "failed"):
-        raise Conflict("会员退款记录无效")
+        raise Conflict(msg('billing.membershipRefundRecordsAreInvalid'))
     target = "refunded" if outcome == "succeeded" else "granted"
     if term.status == target:
         return term
     if term.status != "refund_pending" or term.reserved != 0 or term.available != term.credits:
-        raise Conflict("会员退款冻结状态与原记录不一致")
+        raise Conflict(msg('billing.theFreezingStatusOfMembershipRefundsDoesNotMatchThe'))
     if outcome == "succeeded":
         term.available = 0
     term.status = target
@@ -261,21 +262,21 @@ def settle(db: Session, job_id: uuid.UUID, used_units: int) -> None:
     remaining = _units(used_units)
     rows = allocations(db, job_id)
     if remaining > sum(allocation.units for _, allocation in rows):
-        raise Conflict("会员结算额度超过原预留")
+        raise Conflict(msg('billing.membershipBalanceExceededTheOriginalReservation'))
     completed = [allocation.settled_units is not None for _, allocation in rows]
     if any(completed):
         if (
             not all(completed)
             or sum(allocation.settled_units for _, allocation in rows) != remaining
         ):
-            raise Conflict("会员预留已按不同额度结算")
+            raise Conflict(msg('billing.membershipReservationsHaveBeenSettledAccordingToDifferentQuotas'))
         return
     # Check every source before mutating any one of them. Refunds cannot freeze
     # a reserved term; expiry, however, is allowed while a task is in flight.
     if any(
         term.status != "granted" or term.reserved < allocation.units for term, allocation in rows
     ):
-        raise Conflict("会员预留额度与原记录不一致")
+        raise Conflict(msg('billing.theReservedMembershipQuotaDoesNotMatchTheOriginal'))
     for term, allocation in rows:
         spent = min(remaining, allocation.units)
         term.reserved -= allocation.units

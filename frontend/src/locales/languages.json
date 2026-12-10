@@ -1,0 +1,16 @@
+{
+  "zh": {
+    "name": "简体中文",
+    "short": "中文",
+    "tag": "zh-CN",
+    "dir": "ltr",
+    "sentenceSeparator": ""
+  },
+  "en": {
+    "name": "English",
+    "short": "EN",
+    "tag": "en-US",
+    "dir": "ltr",
+    "sentenceSeparator": " "
+  }
+}

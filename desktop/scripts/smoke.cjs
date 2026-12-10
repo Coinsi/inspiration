@@ -249,14 +249,24 @@ async function main() {
       console.log('PASS: checking for updates offers the official installer after confirmation.');
     }
     await page.goto(`http://127.0.0.1:${port}/projects`);
+    await page.evaluate(() => { document.documentElement.dataset.appLanguage = 'en-US'; });
+    await client.evaluate(async ({ Menu }) => {
+      const end = Date.now() + 5000;
+      while (!Menu.getApplicationMenu().items.some(item => item.label === 'File')) {
+        if (Date.now() > end) throw new Error('Native menu language did not update');
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    });
+    assert.equal(JSON.parse(await fs.readFile(path.join(profile, 'language.json'), 'utf8')), 'en');
     await new Promise(resolve => server.close(resolve));
     await page.reload().catch(() => {});
     await page.waitForURL('**/offline.html');
-    assert.match(await page.locator('h1').innerText(), /暂时无法打开/);
+    await page.getByRole('heading', { name: 'Your workspace is unavailable' }).waitFor();
     await fs.mkdir(path.join(__dirname, '../test-results'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../test-results/offline.png') });
     await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
-    await page.getByRole('link', { name: '重新连接' }).click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
+    await page.getByRole('link', { name: 'Reconnect' }).click();
     await page.waitForURL(`http://127.0.0.1:${port}/projects`);
     assert.equal(await page.title(), 'Desktop fixture');
     console.log('PASS: sandbox, cloud-relative API, session storage, upload, blocked navigation, blob export, offline recovery.');

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { currentLanguage } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
@@ -23,6 +25,7 @@ export function ShotVideoPicker({
   projectId: string;
   shotId: string;
 }) {
+  const { t: uiText } = useI18n();
   const [query, setQuery] = useState(""),
     [mediaType, setMediaType] = useState<MediaType | "all">("all"),
     [offset, setOffset] = useState(0),
@@ -86,8 +89,8 @@ export function ShotVideoPicker({
             <SearchField
               className="flex-1"
 
-              label="搜索参考素材"
-              placeholder="搜索图片、音频或视频…"
+              label={uiText("production:searchForReferenceMaterials")}
+              placeholder={uiText("production:searchForImagesAudioOrVideos")}
               value={query}
               onValueChange={(value) => {
                 setQuery(value);
@@ -95,25 +98,24 @@ export function ShotVideoPicker({
               }}
             />
             <StudioSelect
-              aria-label="引用素材类型"
+              aria-label={uiText("production:referenceMaterialType")}
               value={mediaType}
               onValueChange={(selectedValue) => {
                 setMediaType(selectedValue as MediaType | "all");
                 setOffset(0);
               }}
             >
-              <option value="all">全部类型</option>
-              <option value="video">视频</option>
-              <option value="image">图片</option>
-              <option value="audio">音频</option>
+              <option value="all">{uiText("production:allTypes")}</option>
+              <option value="video">{uiText("gen.video")}</option>
+              <option value="image">{uiText("common:image")}</option>
+              <option value="audio">{uiText("common:audio")}</option>
             </StudioSelect>
           </div>
           {catalog.isPending ? (
-            <p role="status">正在读取素材…</p>
+            <p role="status">{uiText("production:readingMaterials")}</p>
           ) : catalog.isError ? (
-            <p role="alert">
-              素材读取失败{" "}
-              <Button onClick={() => void catalog.refetch()}>重试</Button>
+            <p role="alert">{uiText("production:materialLoadingFailed")}{" "}
+              <Button onClick={() => void catalog.refetch()}>{uiText("common:retry")}</Button>
             </p>
           ) : (
             <>
@@ -122,7 +124,7 @@ export function ShotVideoPicker({
                   <button
                     key={v.id}
                     className="reference-card"
-                    aria-label={`选择${mediaTypeName(v.media_type, true)} ${v.name} 版本 ${v.ordinal}`}
+                    aria-label={uiText("production:chooseTheValueNameVersionOrdinal", { value: mediaTypeName(v.media_type, currentLanguage()), name: v.name, ordinal: v.ordinal })}
                     onClick={() => {
                       save.reset();
                       setSelected(v);
@@ -147,10 +149,8 @@ export function ShotVideoPicker({
                       )}
                     </div>
                     <strong>{v.name}</strong>
-                    <small>
-                      版本 {v.ordinal} ·{" "}
-                      {v.media_type === "image"
-                        ? "完整图片"
+                    <small>{uiText("production:versionOrdinal", { ordinal: v.ordinal })}{v.media_type === "image"
+                        ? uiText("production:wholeImage")
                         : mediaTime(v.duration_ms ?? 0)}
                     </small>
                   </button>
@@ -159,8 +159,8 @@ export function ShotVideoPicker({
               {!catalog.data.total && (
                 <p className="py-7 text-center text-sm text-muted-foreground">
                   {query
-                    ? "没有匹配的素材"
-                    : "还没有可用素材，请先在素材库导入。"}
+                    ? uiText("production:noMatchingMedia")
+                    : uiText("production:noMaterialsAvailableYetPleaseImportThemFromThe")}
                 </p>
               )}
               {catalog.data.total > 12 && (
@@ -169,16 +169,12 @@ export function ShotVideoPicker({
                     variant="ghost"
                     disabled={!offset}
                     onClick={() => setOffset(offset - 12)}
-                  >
-                    上一页
-                  </Button>
+                  >{uiText("common:previous")}</Button>
                   <Button
                     variant="ghost"
                     disabled={offset + 12 >= catalog.data.total}
                     onClick={() => setOffset(offset + 12)}
-                  >
-                    下一页
-                  </Button>
+                  >{uiText("common:next")}</Button>
                 </div>
               )}
             </>
@@ -187,16 +183,12 @@ export function ShotVideoPicker({
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <strong>
-              {selected.name} · 版本 {selected.ordinal}
-            </strong>
+            <strong>{uiText("production:nameVersionOrdinal", { name: selected.name, ordinal: selected.ordinal })}</strong>
             <Button
               variant="ghost"
               disabled={save.isPending}
               onClick={() => setSelected(null)}
-            >
-              重新选择素材
-            </Button>
+            >{uiText("production:reSelectMaterials")}</Button>
           </div>
           <div className="max-w-xl mx-auto">
             {selected.proxy_hash && (
@@ -213,10 +205,8 @@ export function ShotVideoPicker({
           <fieldset disabled={save.isPending} className="reference-tools">
             {selected.media_type !== "image" && (
               <>
-                <label className="text-sm">
-                  起点（秒）
-                  <Input unstyled
-                    aria-label="引用起点秒"
+                <label className="text-sm">{uiText("production:timeLeftSeconds")}<Input unstyled
+                    aria-label={uiText("production:referenceStartSecond")}
                     type="number"
                     min="0"
                     step="0.1"
@@ -225,10 +215,8 @@ export function ShotVideoPicker({
                     className="block w-32 mt-1"
                   />
                 </label>
-                <label className="text-sm">
-                  终点（秒）
-                  <Input unstyled
-                    aria-label="引用终点秒"
+                <label className="text-sm">{uiText("production:endPointSeconds")}<Input unstyled
+                    aria-label={uiText("production:referenceEndSecond")}
                     type="number"
                     min="0"
                     step="0.1"
@@ -239,29 +227,25 @@ export function ShotVideoPicker({
                 </label>
               </>
             )}
-            <label className="text-sm">
-              用途
-              <StudioSelect
-                aria-label="片段引用用途"
+            <label className="text-sm">{uiText("production:purpose")}<StudioSelect
+                aria-label={uiText("production:useForFragmentReferencePurposes")}
                 className="block mt-1"
                 value={purpose}
                 onValueChange={(selectedValue) => setPurpose(selectedValue)}
               >
-                <option value="visual_reference">创作参考</option>
-                <option value="editing_source">剪辑备选</option>
+                <option value="visual_reference">{uiText("production:creativeReference")}</option>
+                <option value="editing_source">{uiText("production:editingSource")}</option>
               </StudioSelect>
             </label>
           </fieldset>
           {!valid && (
-            <p className="text-sm text-danger">
-              请在音视频时长内选择至少 0.1 秒的片段。
-            </p>
+            <p className="text-sm text-danger">{uiText("production:pleaseSelectAClipOfAtLeast01Seconds")}</p>
           )}
           <Button
             disabled={!valid || save.isPending}
             onClick={() => save.mutate()}
           >
-            {save.isPending ? "正在添加…" : "添加到当前镜头"}
+            {save.isPending ? uiText("production:addingShotvideopicker") : uiText("production:addToCurrentShot")}
           </Button>
         </div>
       )}
@@ -271,9 +255,7 @@ export function ShotVideoPicker({
         </p>
       )}
       {save.isSuccess && (
-        <p role="status" className="text-sm text-primary mt-3">
-          素材已加入当前镜头，原版本与所选内容已保留。
-        </p>
+        <p role="status" className="text-sm text-primary mt-3">{uiText("production:theMaterialHasBeenAddedToTheCurrentShot")}</p>
       )}
     </section>
   );

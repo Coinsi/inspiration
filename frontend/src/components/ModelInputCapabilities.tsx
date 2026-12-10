@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { Input } from "./ui/input";
 
 export type ModelInputCapabilities = {
@@ -28,6 +30,7 @@ export function ModelInputCapabilitiesFields({
   allowedInputs?: string[];
   maxImages?: number;
 }) {
+  const { t: uiText } = useI18n();
   const image = value.modalities.includes("image");
   const audio = value.modalities.includes("audio");
   function toggle(kind: "image" | "audio", checked: boolean) {
@@ -47,33 +50,25 @@ export function ModelInputCapabilitiesFields({
   }
   return (
     <div className="model-form grid gap-4">
-      <p className="text-sm text-muted-foreground">
-        按当前模型及服务文档选择可理解的内容。未启用时只发送文字；保存能力声明不会调用模型或产生费用。
-      </p>
+      <p className="text-sm text-muted-foreground">{uiText("models:selectTheComprehensibleContentBasedOnTheCurrentModel")}</p>
       <label className="model-check flex items-center gap-2">
         <input
           type="checkbox"
           checked={image}
           disabled={!image && (maxImages === 0 || (allowedInputs && !allowedInputs.includes("image")))}
           onChange={(event) => toggle("image", event.target.checked)}
-        />
-        可以理解图片与视频抽帧
-      </label>
+        />{uiText("models:supportsImagesAndFramesExtractedFromVideo")}</label>
       <label className="model-check flex items-center gap-2">
         <input
           type="checkbox"
           checked={audio}
           disabled={!audio && allowedInputs && !allowedInputs.includes("audio")}
           onChange={(event) => toggle("audio", event.target.checked)}
-        />
-        可以理解音频片段（WAV）
-      </label>
+        />{uiText("models:itIsUnderstandableToUnderstandAudioClipsWav")}</label>
       {(image || audio) && (
         <div className="model-form-grid grid gap-3 sm:grid-cols-2">
           {image && (
-            <label>
-              每次最多图片数
-              <Input
+            <label>{uiText("models:maximumNumberOfImagesPerTime")}<Input
                 type="number"
                 required
                 min={1}
@@ -87,9 +82,7 @@ export function ModelInputCapabilitiesFields({
           )}
           {audio && (
             <>
-              <label>
-                每次最多音频片段
-                <Input
+              <label>{uiText("models:eachTimeUpToOneAudioClip")}<Input
                   type="number"
                   required
                   min={1}
@@ -103,9 +96,7 @@ export function ModelInputCapabilitiesFields({
                   }
                 />
               </label>
-              <label>
-                每段音频最多秒数
-                <Input
+              <label>{uiText("models:eachAudioClipCanLastUpToSeconds")}<Input
                   type="number"
                   required
                   min={0.1}
@@ -122,9 +113,7 @@ export function ModelInputCapabilitiesFields({
               </label>
             </>
           )}
-          <label>
-            媒体总大小上限（MB）
-            <Input
+          <label>{uiText("models:maximumTotalMediaSizeMb")}<Input
               type="number"
               required
               min={1}
@@ -141,9 +130,7 @@ export function ModelInputCapabilitiesFields({
           </label>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        视频会按所选区间读取关键帧与音轨；抽帧不代表理解整段视频，文字转写也不等于听过原音频。
-      </p>
+      <p className="text-xs text-muted-foreground">{uiText("models:theVideoWillReadKeyFramesAndAudioTracksAccording")}</p>
     </div>
   );
 }

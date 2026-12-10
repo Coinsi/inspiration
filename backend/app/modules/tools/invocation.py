@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.deps import get_project_context
 from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import msg
 from app.core.permissions import require
 from app.modules.assist.targets import OpError, get_adapter
 from app.modules.tools import capabilities, registry
@@ -108,15 +109,15 @@ def invoke(
     )
     try:
         if not isinstance(context, ToolContext):
-            raise CapabilityUnsupported("工具调用需要独立 ToolContext 上下文")
+            raise CapabilityUnsupported(msg('tools.theToolCallRequiresASeparateToolcontextContext'))
         if not isinstance(arguments, dict):
-            raise CapabilityUnsupported("工具参数必须是对象")
+            raise CapabilityUnsupported(msg('tools.theToolParametersMustBeObjects'))
         # Background calls must recheck membership: saved role/context is not a grant.
         live_ctx = get_project_context(project_id=ctx.project.id, user=ctx.user, db=db)
         capability = capabilities.get_capability(name, ctx=live_ctx, context=context)
         result.version, result.effect = capability.version, capability.effect
         if expected_version is not None and capability.version != expected_version:
-            raise Conflict("工具版本已变化，请重新检查计划和参数")
+            raise Conflict(msg('tools.theToolVersionHasChangedPleaseRecheckThePlanAnd'))
         if capability.policy:
             for permission in capability.policy.permissions:
                 require(live_ctx.role, permission)
@@ -128,7 +129,7 @@ def invoke(
             else {"read", "candidate", "generate", "preview"}
         )
         if capability.effect not in allowed or capability.effect == "adopt":
-            raise Forbidden("此任务没有授权该类工具副作用")
+            raise Forbidden(msg('tools.thisTaskDoesNotAuthorizeSuchToolsSideEffects'))
         if capability.effect != "read" and context.input_context.get("execution", {}).get("run_id"):
             from app.modules.harness.execution_guard import authorize
 
@@ -138,15 +139,15 @@ def invoke(
         tool, parsed = registry.parse(name, arguments)
         policy = capability.policy
         if policy.charges_on_invoke and not allow_charges:
-            raise Forbidden("计费工具需要任务执行授权与预算预留")
+            raise Forbidden(msg('tools.theBillingToolRequiresTaskExecutionAuthorizationAndBudget'))
         if policy.scope == "target":
             registry.scoped(context, parsed)
             if name == "object.propose_edit":
                 require(live_ctx.role, get_adapter(parsed.target_type).edit_action)
         if policy.scope == "work" and str(parsed.work_id) != str(context.work_id):
-            raise Forbidden("工具目标不属于任务关联的作品")
+            raise Forbidden(msg('tools.theToolTargetsAreNotAssociatedWithAnyTasks'))
         if policy.idempotency == "request_key" and not getattr(parsed, "request_key", None):
-            raise CapabilityUnsupported("写入候选需要稳定的 request_key")
+            raise CapabilityUnsupported(msg('tools.writingACandidateRequiresAStableRequestKey'))
         result.recovery = {
             "strategy": policy.recovery,
             "idempotency": policy.idempotency,

@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import { useState } from "react";
@@ -38,7 +39,7 @@ export function PromptOptimizer({
   onClose: () => void;
   onApply: (value: string) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const [original, setOriginal] = useState(initial),
     [mode, setMode] = useState("refine"),
     [style, setStyle] = useState("");
@@ -71,18 +72,16 @@ export function PromptOptimizer({
     <Modal
       open
       onClose={onClose}
-      title={zh ? "提示词优化" : "Optimize prompt"}
+      title={uiText("models:optimizePrompt")}
       width={800}
     >
       <p className="mb-3 text-xs text-muted-foreground">
-        {zh
-          ? "先预览文字模型的建议，再决定是否采用。"
-          : "Preview the text model’s suggestions before applying them."}
+        {uiText("models:previewTheTextModelsSuggestionsBeforeApplyingThem")}
       </p>
       <label className="block text-xs">
-        {zh ? "原始想法" : "Original idea"}
+        {uiText("models:originalIdea")}
         <Textarea
-          aria-label={zh ? "原始想法" : "Original idea"}
+          aria-label={uiText("models:originalIdea")}
           className="mt-1"
           rows={5}
           aria-invalid={originalLength > GENERATION_PROMPT_LIMIT}
@@ -94,14 +93,14 @@ export function PromptOptimizer({
           }}
         />
       </label>
-      {originalLength > GENERATION_PROMPT_LIMIT && <p role="alert" className="mt-1 text-xs text-danger">{promptLengthWarning(originalLength, GENERATION_PROMPT_LIMIT, zh)}</p>}
+      {originalLength > GENERATION_PROMPT_LIMIT && <p role="alert" className="mt-1 text-xs text-danger">{promptLengthWarning(originalLength, GENERATION_PROMPT_LIMIT, locale)}</p>}
       <div className="my-3 flex flex-wrap gap-2">
         {[
-          ["refine", zh ? "精修表达" : "Refine"],
-          ["expand", zh ? "扩展想法" : "Expand"],
-          ["style", zh ? "强化风格" : "Style"],
-          ["reference", zh ? "结合参考" : "Use references"],
-          ["model-adapt", zh ? "适配生成能力" : "Adapt to provider"],
+          ["refine", uiText("models:refine")],
+          ["expand", uiText("models:expand")],
+          ["style", uiText("models:style")],
+          ["reference", uiText("models:useReferences")],
+          ["model-adapt", uiText("models:adaptToProvider")],
         ].map(([value, label]) => (
           <Button
             key={value}
@@ -132,22 +131,18 @@ export function PromptOptimizer({
             }}
           />
           <p className="mt-2 text-xs text-muted-foreground">
-            {zh
-              ? "需要项目文本模型支持看图。仅用于理解提示词，不会自动添加为生成参考图。"
-              : "The project text model must support vision. These images inform the prompt; they are not automatically added as generation references."}
+            {uiText("models:theProjectTextModelMustSupportVisionTheseImagesInform")}
           </p>
         </div>
       )}
       {mode === "model-adapt" && (
         <p className="mb-3 rounded-lg border bg-surface p-3 text-xs text-muted-foreground">
-          {zh
-            ? `目标：${provider} · ${mediaType === "video" ? "视频" : "图片"}。依据已声明能力整理表达，不自动改变参数，也不保证提高生成质量。`
-            : `Target: ${provider} · ${mediaType}. Uses declared capabilities; settings remain unchanged and quality improvements are not guaranteed.`}
+          {uiText("models:targetProviderValueUsesDeclaredCapabilitiesSettingsRemainUnchangedAnd", { provider, value: mediaType === "video" ? uiText("gen.video") : uiText("common:image") })}
         </p>
       )}
       {mode === "style" && (
         <input
-          aria-label={zh ? "目标风格" : "Target style"}
+          aria-label={uiText("models:targetStyle")}
           value={style}
           maxLength={1000}
           disabled={optimize.isPending}
@@ -156,14 +151,12 @@ export function PromptOptimizer({
             setResult(null);
           }}
           placeholder={
-            zh
-              ? "例如：水墨动画、低饱和电影摄影"
-              : "Describe the desired visual style"
+            uiText("models:describeTheDesiredVisualStyle")
           }
           className="mb-3 h-9 w-full rounded-md border bg-bg px-2 text-sm"
         />
       )}
-      <GenerationModelSelect {...textModel} disabled={optimize.isPending} label={zh ? "选择提示词模型" : "Choose prompt model"}>
+      <GenerationModelSelect {...textModel} disabled={optimize.isPending} label={uiText("models:choosePromptModel")}>
         <Button
           disabled={
             optimize.isPending || originalLength > GENERATION_PROMPT_LIMIT ||
@@ -176,12 +169,8 @@ export function PromptOptimizer({
           }}
         >
           {optimize.isPending
-            ? zh
-              ? "优化中…"
-              : "Optimizing…"
-            : zh
-              ? "生成优化建议"
-              : "Optimize"}
+            ? uiText("models:optimizing")
+            : uiText("models:optimize")}
         </Button>
       </GenerationModelSelect>
       {optimize.error && (
@@ -192,13 +181,13 @@ export function PromptOptimizer({
       {result && (
         <div className="mt-4 space-y-3 border-t pt-4">
           <p className="text-xs text-muted-foreground">
-            {zh ? "优化模型" : "Optimizer"} · {result.optimizer_model}
+            {uiText("models:optimizer")} · {result.optimizer_model}
           </p>
           <PromptEvidence result={result} />
           <label className="block text-sm">
-            {zh ? "优化结果（可编辑）" : "Result (editable)"}
+            {uiText("models:resultEditable")}
             <Textarea
-              aria-label={zh ? "优化结果" : "Optimized prompt"}
+              aria-label={uiText("models:optimizedPrompt")}
               rows={10}
               aria-invalid={resultLength > GENERATION_PROMPT_LIMIT}
               value={result.prompt}
@@ -206,10 +195,10 @@ export function PromptOptimizer({
               className="mt-1"
             />
           </label>
-          {resultLength > GENERATION_PROMPT_LIMIT && <p role="alert" className="text-xs text-danger">{promptLengthWarning(resultLength, GENERATION_PROMPT_LIMIT, zh)}</p>}
+          {resultLength > GENERATION_PROMPT_LIMIT && <p role="alert" className="text-xs text-danger">{promptLengthWarning(resultLength, GENERATION_PROMPT_LIMIT, locale)}</p>}
           {result.avoid && (
             <p className="text-xs text-muted-foreground">
-              {zh ? "建议规避：" : "Avoid: "}
+              {uiText("models:avoid")}
               {result.avoid}
             </p>
           )}
@@ -222,7 +211,7 @@ export function PromptOptimizer({
                 onClose();
               }}
             >
-              {zh ? "采用到生成指令" : "Apply to prompt"}
+              {uiText("models:applyToPrompt")}
             </Button>
           </div>
         </div>

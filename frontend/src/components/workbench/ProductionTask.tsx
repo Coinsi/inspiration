@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -120,22 +122,23 @@ type ProductionRequest = ProductionControl & {
 };
 
 const resourceFields = [
-  {key:"max_model_tokens",label:"文字模型用量上限（tokens）",value:4000000,min:0,max:100000000,factor:1},
-  {key:"max_output_storage_bytes",label:"生成文件存储上限（GiB）",value:2,min:0,max:100,factor:1073741824},
-  {key:"max_media_transfer_bytes",label:"媒体传输上限（GiB）",value:4,min:0,max:200,factor:1073741824},
-  {key:"max_total_actions",label:"总执行步数上限",value:240,min:1,max:2000,factor:1},
-  {key:"max_actions",label:"单个步骤的执行次数上限",value:40,min:1,max:200,factor:1},
-  {key:"max_active_seconds",label:"累计执行时间上限（分钟）",value:120,min:1,max:1440,factor:60},
-  {key:"max_preview_jobs",label:"预览渲染次数上限",value:12,min:0,max:100,factor:1},
+  {key:"max_model_tokens",get label() { return uiText("workbench:maximumTokensUsedForTextModels"); },value:4000000,min:0,max:100000000,factor:1},
+  {key:"max_output_storage_bytes",get label() { return uiText("workbench:maximumFileStorageLimitGib"); },value:2,min:0,max:100,factor:1073741824},
+  {key:"max_media_transfer_bytes",get label() { return uiText("workbench:maximumMediaTransferCapacityGib"); },value:4,min:0,max:200,factor:1073741824},
+  {key:"max_total_actions",get label() { return uiText("workbench:maximumNumberOfTotalExecutionSteps"); },value:240,min:1,max:2000,factor:1},
+  {key:"max_actions",get label() { return uiText("workbench:maximumNumberOfExecutionsPerStep"); },value:40,min:1,max:200,factor:1},
+  {key:"max_active_seconds",get label() { return uiText("workbench:maximumCumulativeExecutionTimeMinutes"); },value:120,min:1,max:1440,factor:60},
+  {key:"max_preview_jobs",get label() { return uiText("workbench:maximumNumberOfPreviewRenderings"); },value:12,min:0,max:100,factor:1},
 ];
 function resourceNumber(value:number, unit:string) {
-  if(unit === "model_tokens") return value.toLocaleString();
+  if(unit === "model_tokens") return value.toLocaleString(formatLocale());
   if(value >= 1073741824) return `${(value/1073741824).toFixed(2)} GiB`;
   if(value >= 1048576) return `${(value/1048576).toFixed(1)} MiB`;
   if(value >= 1024) return `${(value/1024).toFixed(1)} KiB`;
   return `${value} B`;
 }
 function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boolean;onApply:(limits:Record<string,number>)=>void}) {
+  const { t: uiText } = useI18n();
   const [open,setOpen] = useState(false);
   const [values,setValues] = useState<Record<string,string>>({});
   const policyKey = JSON.stringify(resourceFields.map(field=>run.policy[field.key]));
@@ -149,46 +152,45 @@ function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boole
   });
   return <div className="production-resources">
     <button type="button" className="production-text-button" aria-expanded={open} onClick={()=>setOpen(!open)}>
-      {open?<ChevronUp size={14}/>:<ChevronDown size={14}/>}用量与资源设置
-    </button>
+      {open?<ChevronUp size={14}/>:<ChevronDown size={14}/>}{uiText("workbench:usageAndResourceSettings")}</button>
     {open && <div className="production-resource-body">
       <div className="production-resource-summary">
         {Object.entries(run.resources||{}).map(([unit,state])=><div key={unit}>
-          <strong>{{model_tokens:"文字模型",output_storage_bytes:"生成文件",media_transfer_bytes:"媒体传输"}[unit] || unit}</strong>
-          <span>已测得 {resourceNumber(state.measured,unit)} / 上限 {resourceNumber(state.limit,unit)}</span>
-          <small>预留或尚未计量 {resourceNumber(state.reserved_or_unknown,unit)}</small>
+          <strong>{{model_tokens:uiText("workbench:writingModel"),output_storage_bytes:uiText("workbench:generatedFiles"),media_transfer_bytes:uiText("workbench:mediaTransmission")}[unit] || unit}</strong>
+          <span>{uiText("workbench:measuredAs")}{resourceNumber(state.measured,unit)}{uiText("workbench:upperLimit")}{resourceNumber(state.limit,unit)}</span>
+          <small>{uiText("workbench:reservedOrNotYetMeasured")}{resourceNumber(state.reserved_or_unknown,unit)}</small>
         </div>)}
       </div>
-      <p>预留用量待结算。生成预算：{run.policy.budget_points || 0} 点。</p>
+      <p>{uiText("workbench:reservedUsageRemainsToBeSettledGenerateBudget")}{run.policy.budget_points || 0}{uiText("workbench:point")}</p>
       {allowed ? <form onSubmit={event=>{event.preventDefault();if(valid&&!pending)onApply(Object.fromEntries(resourceFields.map(field=>[field.key,Number(values[field.key])*field.factor])));}}>
         <div className="production-resource-fields">{resourceFields.map(field=><label key={field.key}>{field.label}
           <Input unstyled type="number" min={field.min} max={field.max} step={field.factor===1?1:"any"} value={values[field.key]||""} disabled={pending}
             onChange={event=>setValues({...values,[field.key]:event.target.value})}/>
         </label>)}</div>
-        <small>仅调整本次制作的资源上限，付费生成预算与采用权限保持不变。暂停中的任务需要点击「继续」。</small>
-        <button type="submit" disabled={pending||!valid}>保存资源上限</button>
-      </form> : !["succeeded","canceled"].includes(run.status) && <small>暂停后可调整资源上限。</small>}
+        <small>{uiText("workbench:theResourceLimitForThisProductionIsAdjustedOnly")}</small>
+        <button type="submit" disabled={pending||!valid}>{uiText("workbench:maximumNumberOfSavedResources")}</button>
+      </form> : !["succeeded","canceled"].includes(run.status) && <small>{uiText("workbench:afterPausingTheMaximumNumberOfResourcesCanBe")}</small>}
     </div>}
   </div>;
 }
 
 const fieldLabels: Record<string, string> = {
-  fields: "内容",
-  title: "名称",
-  name: "名称",
-  description: "描述",
-  summary: "简介",
-  content: "正文",
-  text: "文字",
-  blocks: "剧本段落",
-  content_blocks: "剧本段落",
-  prompt: "画面描述",
-  dialogue: "对白",
-  action: "动作",
-  notes: "备注",
-  setting: "设定",
-  visual_description: "画面描述",
-  negative_prompt: "排除内容",
+  get fields() { return uiText("workbench:content"); },
+  get title() { return uiText("prompts.namePh"); },
+  get name() { return uiText("prompts.namePh"); },
+  get description() { return uiText("workbench:description"); },
+  get summary() { return uiText("detail.summary"); },
+  get content() { return uiText("workbench:mainText"); },
+  get text() { return uiText("workbench:text"); },
+  get blocks() { return uiText("workbench:scriptParagraphs"); },
+  get content_blocks() { return uiText("workbench:scriptParagraphs"); },
+  get prompt() { return uiText("sb.visual"); },
+  get dialogue() { return uiText("se.bt.dialogue"); },
+  get action() { return uiText("se.bt.action"); },
+  get notes() { return uiText("workbench:notes"); },
+  get setting() { return uiText("bible.title"); },
+  get visual_description() { return uiText("sb.visual"); },
+  get negative_prompt() { return uiText("workbench:excludeContent"); },
 };
 
 function differences(
@@ -213,16 +215,16 @@ function differences(
       differences(a[key], b[key], [
         ...path,
         fieldLabels[key] ||
-          (/^\d+$/.test(key) ? `第 ${Number(key) + 1} 项` : key),
+          (/^\d+$/.test(key) ? uiText("workbench:itemValue", { value: Number(key) + 1 }) : key),
       ]),
     );
   }
-  return [{ path: path.join(" · ") || "内容", before, after }];
+  return [{ path: path.join(" · ") || uiText("workbench:content"), before, after }];
 }
 
 function readable(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "未填写";
-  if (typeof value === "boolean") return value ? "是" : "否";
+  if (value === null || value === undefined || value === "") return uiText("workbench:notFilledIn");
+  if (typeof value === "boolean") return value ? uiText("common:yes") : uiText("common:no");
   if (Array.isArray(value)) return value.map(readable).join("\n");
   if (typeof value === "object")
     return Object.entries(value)
@@ -244,6 +246,7 @@ function ProposalReview({
   pending: boolean;
   onDecide: (action: "approve_tool" | "reject_tool", id: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(6);
   // Task.result retains the complete review even when the context receipt was trimmed.
@@ -255,15 +258,13 @@ function ProposalReview({
   if (review?.tool !== "object.propose_edit")
     return (
       <div className="production-review-link">
-        <p>工程候选已保留，可以在作品中预览和审阅。</p>
+        <p>{uiText("workbench:theProjectCandidatesAreSavedAndCanBePreviewed")}</p>
         {workId && (
           <a
             href={`/projects/${projectId}/works/${workId}`}
             target="_blank"
             rel="noopener noreferrer"
-          >
-            打开作品审阅 ↗
-          </a>
+          >{uiText("workbench:openReviewMode")}</a>
         )}
       </div>
     );
@@ -276,25 +277,25 @@ function ProposalReview({
         onClick={() => setOpen(!open)}
       >
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        {open ? "收起修改对比" : "查看这次修改"}
+        {open ? uiText("workbench:hideShowComparison") : uiText("workbench:viewThisModification")}
       </button>
       {open && (
         <>
           <p>
             {review.result?.summary ||
               review.arguments?.summary ||
-              "请确认以下修改后再采用。"}
+              uiText("workbench:pleaseConfirmTheFollowingChangesBeforeProceeding")}
           </p>
           <div className="production-diff-list">
             {changes.slice(0, count).map((change, index) => (
               <div className="production-diff" key={`${change.path}-${index}`}>
                 <strong>{change.path}</strong>
                 <div>
-                  <span>原内容</span>
+                  <span>{uiText("workbench:originalContent")}</span>
                   <p>{readable(change.before)}</p>
                 </div>
                 <div>
-                  <span>修改后</span>
+                  <span>{uiText("workbench:afterChanges")}</span>
                   <p>{readable(change.after)}</p>
                 </div>
               </div>
@@ -305,11 +306,9 @@ function ProposalReview({
               type="button"
               className="production-text-button"
               onClick={() => setCount(count + 12)}
-            >
-              继续查看 {changes.length - count} 处修改
-            </button>
+            >{uiText("workbench:continueToCheckValueForModifications", { value: changes.length - count })}</button>
           )}
-          {!changes.length && <p>暂时无法展示修改差异，请先核对任务记录。</p>}
+          {!changes.length && <p>{uiText("workbench:unableToDisplayTheModificationDifferencesForNowPlease")}</p>}
           <div className="production-review-actions">
             <button
               type="button"
@@ -320,9 +319,7 @@ function ProposalReview({
                 onDecide("approve_tool", task.state.review_id)
               }
             >
-              <Check size={14} />
-              采用这次修改
-            </button>
+              <Check size={14} />{uiText("workbench:applyTheseChanges")}</button>
             <button
               type="button"
               disabled={pending || !task.state?.review_id}
@@ -330,9 +327,7 @@ function ProposalReview({
                 task.state?.review_id &&
                 onDecide("reject_tool", task.state.review_id)
               }
-            >
-              不采用
-            </button>
+            >{uiText("workbench:doNotAdopt")}</button>
           </div>
         </>
       )}
@@ -341,54 +336,55 @@ function ProposalReview({
 }
 
 const labels: Record<string, string> = {
-  queued: "准备中",
-  running: "制作中",
-  paused: "已暂停",
-  succeeded: "已完成",
-  failed: "需要处理",
-  canceled: "已停止",
-  needs_plan_approval: "等待确认方案",
-  needs_attention: "需要你的意见",
-  waiting_input: "等待回复",
-  waiting_review: "等待审阅",
-  waiting_candidate: "等待采用候选",
-  waiting_children: "协同制作中",
-  waiting_plan: "等待确认",
-  waiting_job: "等待生成结果",
-  waiting_transcription: "正在转写音轨",
-  validating_job: "检查媒体文件",
-  uncertain: "待核对执行结果",
-  blocked: "等待前序步骤",
-  superseded: "已调整",
+  get queued() { return uiText("workbench:preparingProductiontask"); },
+  get running() { return uiText("workbench:inProgressProductiontask"); },
+  get paused() { return uiText("workbench:paused"); },
+  get succeeded() { return uiText("workbench:completed"); },
+  get failed() { return uiText("workbench:needsAttention"); },
+  get canceled() { return uiText("workbench:stopped"); },
+  get needs_plan_approval() { return uiText("workbench:pleaseConfirmThePlan"); },
+  get needs_attention() { return uiText("workbench:yourFeedbackIsNeeded"); },
+  get waiting_input() { return uiText("workbench:waitingForAReply"); },
+  get waiting_review() { return uiText("workbench:awaitingReview"); },
+  get waiting_candidate() { return uiText("workbench:waitingToAdoptTheCandidate"); },
+  get waiting_children() { return uiText("workbench:collaborativeProduction"); },
+  get waiting_plan() { return uiText("workbench:awaitingConfirmation"); },
+  get waiting_job() { return uiText("workbench:waitingForGenerationResults"); },
+  get waiting_transcription() { return uiText("workbench:transcribingTheAudioTrack"); },
+  get validating_job() { return uiText("workbench:checkTheMediaFile"); },
+  get uncertain() { return uiText("workbench:runResultNeedsVerification"); },
+  get blocked() { return uiText("workbench:waitForPreviousStepsToComplete"); },
+  get superseded() { return uiText("workbench:adjusted"); },
 };
 
 export function productionBriefStatus(run: ProductionRun): { status: string; label: string } {
   const tasks = run.tasks.filter(task => task.status !== "superseded");
-  if (run.status === "succeeded") return { status: run.status, label: "执行记录" };
+  if (run.status === "succeeded") return { status: run.status, label: uiText("workbench:executionRecord") };
   if (run.status === "needs_attention") {
     if (tasks.some(task => ["failed", "uncertain"].includes(task.status)))
-      return { status: "needs_attention", label: "执行遇到问题" };
+      return { status: "needs_attention", label: uiText("workbench:theRunEncounteredAProblem") };
     if (tasks.some(task => ["waiting_review", "waiting_candidate"].includes(task.status)))
-      return { status: "waiting_review", label: "等待你确认结果" };
-    return { status: "waiting_input", label: "等待你的回复" };
+      return { status: "waiting_review", label: uiText("workbench:pleaseConfirmTheResult") };
+    return { status: "waiting_input", label: uiText("workbench:awaitingYourReply") };
   }
   if (!["running", "queued"].includes(run.status))
-    return { status: run.status, label: labels[run.status] || "执行进展" };
+    return { status: run.status, label: labels[run.status] || uiText("workbench:progressOfExecution") };
   if (tasks.some(task => task.role === "impact" && ["running", "queued"].includes(task.status)))
-    return { status: "running", label: "正在处理你的补充" };
+    return { status: "running", label: uiText("workbench:processingYourSubmission") };
   for (const [status, label] of [
-    ["validating_job", "正在检查生成结果"],
-    ["waiting_job", "正在等待生成结果"],
-    ["waiting_transcription", "正在转写音轨"],
-    ["running", "正在创作"],
+    ["validating_job", uiText("workbench:checkingTheGeneratedResults")],
+    ["waiting_job", uiText("workbench:waitingForResultGeneration")],
+    ["waiting_transcription", uiText("workbench:transcribingTheAudioTrack")],
+    ["running", uiText("workbench:iMCreatingAnAnimation")],
   ]) {
     if (tasks.some(task => task.role !== "impact" && task.status === status))
       return { status, label };
   }
-  return { status: "queued", label: "已提交，等待开始" };
+  return { status: "queued", label: uiText("workbench:submittedWaitingToStart") };
 }
 
 function StatusIcon({ status }: { status: string }) {
+  useI18n();
   if (status === "succeeded") return <Check size={16} />;
   if (status === "running" || status === "validating_job")
     return <Loader2 size={16} className="production-spin" />;
@@ -410,7 +406,7 @@ export function ProductionTask({
   hasMediaProgress = false,
   detailsOpen = false,
   onDetailsChange,
-  detailTitle = "任务详情",
+  detailTitle = uiText("workbench:taskDetails"),
   detailIntro,
 }: {
   projectId: string;
@@ -427,6 +423,7 @@ export function ProductionTask({
   /** The adjacent media placeholder already explains the current waiting stage. */
   hasMediaProgress?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const key = ["production-run", projectId, runId];
   const base = `/projects/${projectId}/production/runs/${runId}`;
@@ -517,11 +514,11 @@ export function ProductionTask({
       qc.setQueryData(key, result);
       lastRequest.current = null;
       if (control.action === "update_limits") {
-        setResourceNotice("资源上限已更新，已有成果保留。暂停中的任务可点击「继续」。");
+        setResourceNotice(uiText("workbench:theResourceLimitHasBeenUpdatedAndTheExisting"));
       }
       if (control.endpoint === "kernel") {
         setModelNotice(
-          "模型配置已更新，已完成的步骤和成果保留。点击「继续」后使用新配置。",
+          uiText("workbench:theModelConfigurationHasBeenUpdatedCompletedStepsAnd"),
         );
         setModelSettingsOpen(false);
       }
@@ -644,21 +641,17 @@ export function ProductionTask({
 
   if (!run)
     return (
-      <section className={`production-task${compact ? " production-task-compact" : ""}`} aria-label="制作进度">
+      <section className={`production-task${compact ? " production-task-compact" : ""}`} aria-label={uiText("workbench:productionProgress")}>
         {query.isError ? (
           <div className="production-notice" role="alert">
             <AlertCircle size={17} />
-            <span>{query.error.message || "制作进度读取失败"}</span>
+            <span>{query.error.message || uiText("workbench:productionProgressReadingFailed")}</span>
             <button type="button" onClick={() => void query.refetch()}>
-              <RotateCcw size={14} />
-              重新加载
-            </button>
+              <RotateCcw size={14} />{uiText("common:retryClipdetails")}</button>
           </div>
         ) : (
           <div className="production-heading" role="status">
-            <Loader2 size={18} className="production-spin" />
-            正在读取制作进度…
-          </div>
+            <Loader2 size={18} className="production-spin" />{uiText("workbench:readingProductionProgress")}</div>
         )}
       </section>
     );
@@ -672,7 +665,7 @@ export function ProductionTask({
           <StatusIcon status={run.status} />
         </span>
         <div>
-          <strong>{labels[run.status] || "制作任务"}</strong>
+          <strong>{labels[run.status] || uiText("workbench:productionTask")}</strong>
           {!compact && <p>{run.goal}</p>}
         </div>
         <div className="production-controls">
@@ -682,9 +675,7 @@ export function ProductionTask({
               disabled={update.isPending}
               onClick={() => send("resume")}
             >
-              <Play size={14} />
-              继续
-            </button>
+              <Play size={14} />{uiText("workbench:continue")}</button>
           ) : (
             !ended &&
             run.status !== "failed" && (
@@ -693,9 +684,7 @@ export function ProductionTask({
                 disabled={update.isPending}
                 onClick={() => send("pause")}
               >
-                <Pause size={14} />
-                暂停
-              </button>
+                <Pause size={14} />{uiText("workbench:pause")}</button>
             )
           )}
           {!ended && (
@@ -704,9 +693,7 @@ export function ProductionTask({
               disabled={update.isPending}
               onClick={() => send("cancel")}
             >
-              <Square size={13} />
-              停止
-            </button>
+              <Square size={13} />{uiText("workbench:stop")}</button>
           )}
         </div>
       </header>
@@ -721,31 +708,23 @@ export function ProductionTask({
                 aria-expanded={modelSettingsOpen}
                 onClick={() => setModelSettingsOpen(!modelSettingsOpen)}
               >
-                <Settings2 size={14} />
-                模型设置
-              </button>
+                <Settings2 size={14} />{uiText("workbench:modelSettings")}</button>
               {modelSettingsOpen && (
                 <>
                   <GenerationModelSelect
-                    label="后续步骤使用的文字模型"
+                    label={uiText("workbench:textModelUsedInSubsequentSteps")}
                     models={textModels}
                     defaultProvider={defaultProvider}
                     value={nextProvider}
                     disabled={update.isPending || providers.isPending}
                     onChange={setNextProvider}
                   />
-                  <p>
-                    可以应用刚保存的模型能力，或更换后续步骤使用的模型。已完成步骤和成果会保留；应用后仍保持暂停。
-                  </p>
+                  <p>{uiText("workbench:youCanApplyTheModelCapabilitiesJustSavedOr")}</p>
                   {providers.error && (
-                    <p role="alert" className="production-error">
-                      模型列表读取失败。
-                      <button
+                    <p role="alert" className="production-error">{uiText("workbench:modelListReadingFailed")}<button
                         type="button"
                         onClick={() => void providers.refetch()}
-                      >
-                        重新读取
-                      </button>
+                      >{uiText("workbench:refresh")}</button>
                     </p>
                   )}
                   <button
@@ -761,16 +740,12 @@ export function ProductionTask({
                         ))
                     }
                     onClick={applyModel}
-                  >
-                    应用最新模型配置
-                  </button>
+                  >{uiText("workbench:applyingTheLatestModelConfiguration")}</button>
                 </>
               )}
             </>
           ) : (
-            <p>
-              当前任务使用独立执行器，暂停期间会保留原配置和已完成的步骤，继续时不会自动更换。
-            </p>
+            <p>{uiText("workbench:theCurrentTaskUsesAnIndependentExecutorDuringPauses")}</p>
           )}
           {modelNotice && <p role="status">{modelNotice}</p>}
         </div>
@@ -786,7 +761,7 @@ export function ProductionTask({
 
       {run.status === "needs_plan_approval" && run.plan && (
         <div className="production-plan">
-          <h4>这次的制作方案</h4>
+          <h4>{uiText("workbench:thisProductionPlan")}</h4>
           <p>{run.plan.summary}</p>
           <ol>
             {(run.plan.tasks || [])
@@ -802,15 +777,13 @@ export function ProductionTask({
               onClick={() => setPlanExpanded(!planExpanded)}
             >
               {planExpanded
-                ? "收起方案"
-                : `查看完整方案（${run.plan.tasks?.length} 步）`}
+                ? uiText("workbench:hidePlan")
+                : uiText("workbench:viewFullPlanLengthSteps", { length: run.plan.tasks?.length })}
             </button>
           )}
           <div className="production-approval">
-            <label>
-              本次生成预算上限（点）
-              <Input unstyled
-                aria-label="本次生成预算上限"
+            <label>{uiText("workbench:thisGenerationHasAMaximumBudgetLimitOfPoints")}<Input unstyled
+                aria-label={uiText("workbench:thisTimeSGeneratedBudgetLimit")}
                 type="number"
                 min="0"
                 max="1000000"
@@ -826,19 +799,15 @@ export function ProductionTask({
               disabled={update.isPending || !validBudget}
               onClick={() => send("approve_plan")}
             >
-              <Play size={15} />
-              确认方案，开始制作
-            </button>
+              <Play size={15} />{uiText("workbench:confirmThePlanStartProduction")}</button>
           </div>
           <small>
             {budgetValue > 0
-              ? "确认后在这份预算内连续执行；需要替换已采用内容时仍会交给你确认。"
-              : "预算为 0 时，只整理信息和制作无需计费的候选，不调用付费生成。"}
+              ? uiText("workbench:pleaseConfirmAndExecuteContinuouslyWithinThisBudgetWhen")
+              : uiText("workbench:whenTheBudgetIs0OnlyOrganizeInformationAnd")}
           </small>
           {!validBudget && (
-            <small className="production-error" role="alert">
-              请输入 0 到 1,000,000 之间的整数。
-            </small>
+            <small className="production-error" role="alert">{uiText("workbench:enterAWholeNumberBetween0And1000")}</small>
           )}
         </div>
       )}
@@ -847,13 +816,11 @@ export function ProductionTask({
         <>
           <div className="production-progress" aria-live="polite">
             <span>
-              {business.length > 1 && <>已完成 <b>{completed}</b> / {business.length} 步</>}
+              {business.length > 1 && <>{uiText("workbench:completedProductiontask")}<b>{completed}</b>{uiText("workbench:lengthSteps", { length: business.length })}</>}
             </span>
-            {running > 0 && <span>{running} 个步骤正在处理</span>}
+            {running > 0 && <span>{uiText("workbench:runningStepsAreInProcess", { running })}</span>}
             {actionable.length > 0 && (
-              <span className="production-attention">
-                {actionable.length} 项需要关注
-              </span>
+              <span className="production-attention">{uiText("workbench:lengthItemsNeedAttention", { length: actionable.length })}</span>
             )}
             <button
               type="button"
@@ -862,7 +829,7 @@ export function ProductionTask({
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              {expanded ? "收起步骤" : "查看步骤"}
+              {expanded ? uiText("workbench:hideSteps") : uiText("workbench:viewSteps")}
             </button>
           </div>
           <ul className="production-steps">
@@ -873,7 +840,7 @@ export function ProductionTask({
                 </span>
                 <div className="production-step-main">
                   <span className="production-step-goal" title={task.role === "impact" ? undefined : task.goal}>
-                    {task.role === "impact" ? "处理补充意见" : task.goal}
+                    {task.role === "impact" ? uiText("workbench:processingSupplementaryComments") : task.goal}
                   </span>
                   <span className="production-step-status">
                     {labels[task.status] || task.status}
@@ -884,11 +851,7 @@ export function ProductionTask({
                   {task.status === "waiting_input" &&
                     task.state?.guidance_confirmation && (
                       <div className="production-review-link">
-                        <p>
-                          这次会调整{" "}
-                          {task.state.guidance_confirmation.task_ids.length}{" "}
-                          个步骤。已有成果和已采用版本会保留，新的修改先成为候选。
-                        </p>
+                        <p>{uiText("workbench:thisTimeWeWillMakeLengthAdjustmentsTheExisting", { length: task.state.guidance_confirmation.task_ids.length })}</p>
                         <button
                           type="button"
                           className="production-primary"
@@ -902,16 +865,14 @@ export function ProductionTask({
                               task.state!.guidance_confirmation!.guidance_id,
                             )
                           }
-                        >
-                          确认整体调整
-                        </button>
+                        >{uiText("workbench:confirmTheOverallAdjustment")}</button>
                       </div>
                     )}
                   {task.error?.message && (
                     <p className="production-error">{task.error.message}</p>
                   )}
                   {task.status === "uncertain" && (
-                    <p>执行结果尚未核实，暂不重复提交，避免重复生成或计费。</p>
+                    <p>{uiText("workbench:theResultHasNotBeenVerifiedResubmissionIsOn")}</p>
                   )}
                   {task.status === "waiting_review" && (
                     <ProposalReview
@@ -927,15 +888,13 @@ export function ProductionTask({
                       <div className="production-review-link">
                         <p>
                           {task.state.waiting_candidate.message ||
-                            "候选已准备好，预览确认后继续后续步骤。"}
+                            uiText("workbench:candidateIsReadyProceedToTheNextStepAfter")}
                         </p>
                         <a
                           href={`/projects/${projectId}/works/${task.state.waiting_candidate.work_id}?view=candidates&change=${task.state.waiting_candidate.change_id}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                        >
-                          预览并审阅候选 ↗
-                        </a>
+                        >{uiText("workbench:previewAndReviewTheCandidate")}</a>
                       </div>
                     )}
                 </div>
@@ -943,8 +902,7 @@ export function ProductionTask({
                   {task.status === "failed" && task.error?.recovery === "resume_receipt" && run.status !== "canceled" && (
                     <button type="button" disabled={update.isPending}
                       onClick={() => send("resume_receipt", [task.id])}>
-                      <RotateCcw size={14} />重新接收结果
-                    </button>
+                      <RotateCcw size={14} />{uiText("workbench:reReceiveResults")}</button>
                   )}
                   {task.status === "waiting_input" && (
                     <button
@@ -952,9 +910,7 @@ export function ProductionTask({
                       disabled={update.isPending}
                       onClick={() => openForm("reply", task)}
                     >
-                      <MessageSquare size={14} />
-                      回复
-                    </button>
+                      <MessageSquare size={14} />{uiText("workbench:reply")}</button>
                   )}
                   {task.status === "failed" &&
                     !ended && task.error?.retryable === true && task.error?.recovery !== "resume_receipt" && (
@@ -962,15 +918,13 @@ export function ProductionTask({
                         type="button"
                         disabled={update.isPending}
                         onClick={() => send("retry", [task.id])}
-                        title="使用原来的提示词、附件和参数重试此步骤"
+                        title={uiText("workbench:retryThisStepUsingTheOriginalPromptAttachmentsAnd")}
                       >
-                        <RotateCcw size={14} />
-                        重试
-                      </button>
+                        <RotateCcw size={14} />{uiText("common:retry")}</button>
                     )}
                   {task.status === "failed" && task.error?.code === "QUOTA_EXCEEDED" && (
                     <a className="production-credit-link" href={`/billing?section=memberships&project=${encodeURIComponent(projectId)}`}>
-                      {task.error.detail?.reason === "insufficient_personal_credits" ? "补充积分" : "查看积分与额度"}
+                      {task.error.detail?.reason === "insufficient_personal_credits" ? uiText("workbench:additionalPoints") : uiText("workbench:viewCreditsAndQuotas")}
                     </a>
                   )}
                   {run.status !== "canceled" && (
@@ -978,10 +932,10 @@ export function ProductionTask({
                       type="button"
                       disabled={update.isPending}
                       onClick={() => openForm("steer", task)}
-                      aria-label={`调整：${task.goal}`}
+                      aria-label={uiText("workbench:adjustmentGoal", { goal: task.goal })}
                     >
                       <Pencil size={14} />
-                      <span>调整</span>
+                      <span>{uiText("workbench:adjustTheInterface")}</span>
                     </button>
                   )}
                 </div>
@@ -996,9 +950,7 @@ export function ProductionTask({
                 setExpanded(true);
                 setVisibleCount((count) => (expanded ? count + 24 : count));
               }}
-            >
-              还有 {(expanded ? ordered.length : actionable.length) - displayed.length} 个步骤，展开查看
-            </button>
+            >{uiText("workbench:thereAreStillValueStepsLeftExpandToViewDetails", { value: (expanded ? ordered.length : actionable.length) - displayed.length })}</button>
           )}
         </>
       )}
@@ -1019,14 +971,14 @@ export function ProductionTask({
           <div>
             <strong>
               {form.action === "reply"
-                ? "回复这一步的问题"
+                ? uiText("workbench:respondingToThisStepSQuestion")
                 : form.task
-                  ? "调整这一部分"
-                  : "调整制作方向"}
+                  ? uiText("workbench:adjustThisSection")
+                  : uiText("workbench:adjustProductionDirection")}
             </strong>
             <button
               type="button"
-              aria-label="收起指导输入"
+              aria-label={uiText("workbench:hideInstructions")}
               disabled={update.isPending}
               onClick={() => setForm(null)}
             >
@@ -1038,11 +990,11 @@ export function ProductionTask({
             autoFocus
             rows={3}
             maxLength={8000}
-            aria-label={form.action === "reply" ? "回复内容" : "指导意见"}
+            aria-label={form.action === "reply" ? uiText("workbench:replyContent") : uiText("workbench:guidance")}
             placeholder={
               form.task
-                ? "说说哪里需要调整，以及哪些内容要保留…"
-                : "说说接下来想怎么做…"
+                ? uiText("workbench:letSTalkAboutWhereThereAreAreasThat")
+                : uiText("workbench:letSTalkAboutWhatWeWantToDoNext")
             }
             value={message}
             disabled={update.isPending}
@@ -1051,8 +1003,8 @@ export function ProductionTask({
           <div className="production-guidance-footer">
             <small>
               {run.status === "paused"
-                ? "意见会保存，等你点击继续后执行。"
-                : "已完成的成果会保留，受影响的部分会重新规划。"}
+                ? uiText("workbench:theFeedbackWillBeSavedAndItWillBe")
+                : uiText("workbench:theCompletedResultsWillBeRetainedAndTheAffectedParts")}
             </small>
             <button
               className="production-primary"
@@ -1060,10 +1012,10 @@ export function ProductionTask({
               disabled={update.isPending || !message.trim()}
             >
               {update.isPending
-                ? "正在保存…"
+                ? uiText("workbench:saving")
                 : form.action === "reply"
-                  ? "发送回复"
-                  : "提交指导"}
+                  ? uiText("workbench:pleaseSendYourReply")
+                  : uiText("workbench:submitGuide")}
             </button>
           </div>
         </form>
@@ -1080,19 +1032,15 @@ export function ProductionTask({
               onClick={() =>
                 lastRequest.current && dispatch(lastRequest.current)
               }
-            >
-              重试操作
-            </button>
+            >{uiText("workbench:retryOperation")}</button>
           )}
         </div>
       )}
       {query.isError && (
         <div className="production-notice" role="alert">
           <AlertCircle size={15} />
-          <span>进度更新暂时中断，当前展示上一次读取的状态。</span>
-          <button type="button" onClick={() => void query.refetch()}>
-            重新连接
-          </button>
+          <span>{uiText("workbench:theProgressUpdateIsTemporarilyInterruptedCurrentlyTheStatus")}</span>
+          <button type="button" onClick={() => void query.refetch()}>{uiText("workbench:reconnect")}</button>
         </div>
       )}
       {run.error?.message && (
@@ -1103,8 +1051,8 @@ export function ProductionTask({
       <footer className="production-footer">
         {["paused", "canceled"].includes(run.status) && <span>
           {run.status === "paused"
-            ? "已停止派发后续步骤；已提交的生成结果仍会保留。"
-            : "已停止后续制作，已提交的生成可能仍在执行。"}
+            ? uiText("workbench:theSubsequentStepsHaveBeenStoppedTheSubmittedGeneration")
+            : uiText("workbench:productionHasBeenHaltedTheGeneratedContentThatHas")}
         </span>}
         {run.status !== "canceled" && !form && (
           <button
@@ -1113,16 +1061,14 @@ export function ProductionTask({
             disabled={update.isPending}
             onClick={() => openForm("steer")}
           >
-            <Pencil size={14} />
-            补充指导
-          </button>
+            <Pencil size={14} />{uiText("workbench:supplementaryGuidance")}</button>
         )}
       </footer>
   </div>;
   return (
     <section
       className={`production-task${compact ? " production-task-compact" : ""}`}
-      aria-label="制作进度"
+      aria-label={uiText("workbench:productionProgress")}
       data-status={run.status}
       aria-busy={update.isPending}
     >
@@ -1134,13 +1080,13 @@ export function ProductionTask({
           {business.length > 1 && ["running", "queued"].includes(run.status) && <small>{completed}/{business.length}</small>}
           <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
         </button>
-        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("resume")}>继续</button>}
-        {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>重试失败的 {retryable.length} 项</button>}
-        {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? "重新接收结果" : "重试"}</button>}
+        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("resume")}>{uiText("workbench:continue")}</button>}
+        {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>{uiText("workbench:retryFailedForLengthItems", { length: retryable.length })}</button>}
+        {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? uiText("workbench:reReceiveResults") : uiText("common:retry")}</button>}
       </div>}
       {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
-      {compact && !detailsOpen && query.isError && <p className="production-brief-note" role="status">进度更新中断。</p>}
-      {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || "操作失败"}</p>}
+      {compact && !detailsOpen && query.isError && <p className="production-brief-note" role="status">{uiText("workbench:progressUpdateInterrupted")}</p>}
+      {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || uiText("workbench:actionFailed")}</p>}
       {compact ? <Modal open={detailsOpen} title={detailTitle} onClose={() => onDetailsChange?.(false)}>
         <div className="production-task">{body}</div>
       </Modal> : body}

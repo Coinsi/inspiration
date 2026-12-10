@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "@/lib/localization";
 import { useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ import "./conversation-attachments.css";
 
 type PreviewItem = { title: string; kind?: string; blob_hash?: string | null; thumbnail_hash?: string | null; preview_url?: string };
 export function AttachmentPreview({ projectId, item }: { projectId: string; item: PreviewItem }) {
+  useI18n();
   const url = item.preview_url || (item.blob_hash ? blobUrl(projectId, item.blob_hash, item.kind === "video" ? "playback" : undefined) : "");
   const cover = item.thumbnail_hash || item.blob_hash;
   return <div className="attachment-preview-stage">{item.kind === "audio" ? <><FileAudio size={54} /><audio src={url} controls /></> : item.kind === "video" ? <MediaVideo src={url} label={item.title} poster={cover ? blobUrl(projectId, cover, "thumbnail") : undefined} /> : <img src={url} alt={item.title} />}</div>;
@@ -27,6 +29,7 @@ function Thumbnail({ projectId, item, onDimensions }: {
   item: PreviewItem;
   onDimensions?: (width: number, height: number) => void;
 }) {
+  useI18n();
   if (item.kind === "audio") return <FileAudio size={28} />;
   if (item.preview_url?.startsWith("blob:"))
     return item.kind === "video" ? <video src={item.preview_url} muted playsInline preload="metadata" /> : <img src={item.preview_url} alt="" />;
@@ -34,55 +37,54 @@ function Thumbnail({ projectId, item, onDimensions }: {
   if (cover) return <MediaImage src={blobUrl(projectId, cover, "thumbnail")} alt="" onDimensions={onDimensions} />;
   return item.kind === "video" ? <Film size={28} /> : <ImagePlus size={28} />;
 }
-const stateLabel = (item: AttachmentDraft) => item.state === "ready" ? null : item.state === "paused" ? "重新选择原文件续传" : item.state === "failed" ? "上传失败，可重试" : item.state === "processing" ? "正在准备附件…" : item.state === "preparing" ? "准备上传…" : `上传中 ${Math.round((item.attachment?.uploaded_bytes || 0) / Math.max(1, item.size_bytes) * 100)}%`;
+const stateLabel = (item: AttachmentDraft) => item.state === "ready" ? null : item.state === "paused" ? uiText("workbench:reSelectTheOriginalFileForResending") : item.state === "failed" ? uiText("workbench:uploadFailedTryAgain") : item.state === "processing" ? uiText("workbench:preparingAttachment") : item.state === "preparing" ? uiText("workbench:readyToUpload") : uiText("workbench:uploadingValue", { value: Math.round((item.attachment?.uploaded_bytes || 0) / Math.max(1, item.size_bytes) * 100) });
 
 export function ComposerAttachmentTray({ projectId, uploads, references, setReferences, disabled, frameRoles = [] }: {
   projectId: string; uploads: ReturnType<typeof useConversationAttachments>; references: ComposerReference[];
   setReferences: (fn: (items: ComposerReference[]) => ComposerReference[]) => void; disabled: boolean; frameRoles?: string[];
 }) {
+  const { t: uiText } = useI18n();
   const [preview, setPreview] = useState<PreviewItem | null>(null);
   const [resume, setResume] = useState<AttachmentDraft | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const rolePicker = (item: { kind?: string; role: ReferenceRole }, onChange: (role: ReferenceRole) => void) => item.kind !== "audio" && item.kind !== "video" && frameRoles.length > 0 && <SelectField label="参考用途" value={item.role} disabled={disabled} options={[{ value: "reference", label: "参考图" }, ...frameRoles.map(role => ({ value: role, label: role === "first_frame" ? "首帧" : "尾帧" }))]} onChange={value => onChange(value as ReferenceRole)} />;
+  const rolePicker = (item: { kind?: string; role: ReferenceRole }, onChange: (role: ReferenceRole) => void) => item.kind !== "audio" && item.kind !== "video" && frameRoles.length > 0 && <SelectField label={uiText("workbench:referencePurpose")} value={item.role} disabled={disabled} options={[{ value: "reference", label: uiText("detail.ref") }, ...frameRoles.map(role => ({ value: role, label: role === "first_frame" ? uiText("workbench:firstFrame") : uiText("workbench:lastFrame") }))]} onChange={value => onChange(value as ReferenceRole)} />;
   return <>
-    {(uploads.items.length > 0 || references.length > 0) && <div className="conversation-attachment-tray" aria-label="本次发送的内容">
+    {(uploads.items.length > 0 || references.length > 0) && <div className="conversation-attachment-tray" aria-label={uiText("workbench:theContentSentThisTimeIs")}>
       {uploads.items.map(item => {
         const label = item.attachment?.saved_at ? item.attachment.title : item.filename;
         const visual = { ...item.attachment, title: label, kind: item.kind, preview_url: item.preview_url };
         return <div className={`conversation-attachment-card is-${item.state}`} key={item.client_id}>
-          <button type="button" className="attachment-thumbnail" title={label} aria-label={`预览 ${label}`} disabled={!item.preview_url && !item.attachment?.blob_hash} onClick={() => setPreview(visual)}><Thumbnail projectId={projectId} item={visual} />{["uploading", "preparing", "processing"].includes(item.state) && <span className="attachment-busy"><Loader2 size={18} className="animate-spin" /></span>}</button>
+          <button type="button" className="attachment-thumbnail" title={label} aria-label={uiText("workbench:previewLabel", { label })} disabled={!item.preview_url && !item.attachment?.blob_hash} onClick={() => setPreview(visual)}><Thumbnail projectId={projectId} item={visual} />{["uploading", "preparing", "processing"].includes(item.state) && <span className="attachment-busy"><Loader2 size={18} className="animate-spin" /></span>}</button>
           {(item.kind === "audio" || item.state !== "ready") && (
             <div className="attachment-caption">
               {item.kind === "audio" && <strong title={label}>{label}</strong>}
               {item.state !== "ready" && <span>{stateLabel(item)}</span>}
             </div>
           )}
-          {item.state === "uploading" && <progress max={item.size_bytes} value={item.attachment?.uploaded_bytes || 0} aria-label={`${item.filename} 上传进度`} />}
+          {item.state === "uploading" && <progress max={item.size_bytes} value={item.attachment?.uploaded_bytes || 0} aria-label={uiText("workbench:filenameUploadProgress", { filename: item.filename })} />}
           {item.error && <p className="attachment-error" role="alert">{item.error}</p>}
-          {(item.state === "failed" || item.state === "paused") && <button type="button" className="attachment-retry" disabled={disabled} onClick={() => { if (!uploads.retry(item)) { setResume(item); input.current?.click(); } }}><RotateCcw size={13} />{item.state === "paused" ? "继续上传" : "重试"}</button>}
+          {(item.state === "failed" || item.state === "paused") && <button type="button" className="attachment-retry" disabled={disabled} onClick={() => { if (!uploads.retry(item)) { setResume(item); input.current?.click(); } }}><RotateCcw size={13} />{item.state === "paused" ? uiText("workbench:resumeUpload") : uiText("common:retry")}</button>}
           {rolePicker(item, role => uploads.role(item.client_id, role))}
-          <button type="button" className="attachment-remove" disabled={disabled} aria-label={`移除 ${label}`} onClick={() => uploads.remove(item)}><X size={13} /></button>
+          <button type="button" className="attachment-remove" disabled={disabled} aria-label={uiText("workbench:removeLabel", { label })} onClick={() => uploads.remove(item)}><X size={13} /></button>
         </div>;
       })}
       {references.map(item => <div className="conversation-attachment-card is-ready" key={`${item.source_type}:${item.id}`}>
-        <button type="button" className="attachment-thumbnail" title={item.title} aria-label={`预览 ${item.title}`} onClick={() => setPreview(item)}><Thumbnail projectId={projectId} item={item} /></button>
+        <button type="button" className="attachment-thumbnail" title={item.title} aria-label={uiText("workbench:previewTitle", { title: item.title })} onClick={() => setPreview(item)}><Thumbnail projectId={projectId} item={item} /></button>
         {item.kind === "audio" && <div className="attachment-caption"><strong title={item.title}>{item.title}</strong></div>}
         {rolePicker(item, role => setReferences(list => list.map(value => value.id === item.id && value.source_type === item.source_type ? { ...value, role } : value)))}
-        <button type="button" className="attachment-remove" disabled={disabled} aria-label={`移除 ${item.title}`} onClick={() => setReferences(list => list.filter(value => !(value.id === item.id && value.source_type === item.source_type)))}><X size={13} /></button>
+        <button type="button" className="attachment-remove" disabled={disabled} aria-label={uiText("workbench:removeTitle", { title: item.title })} onClick={() => setReferences(list => list.filter(value => !(value.id === item.id && value.source_type === item.source_type)))}><X size={13} /></button>
       </div>)}
     </div>}
     <input ref={input} type="file" accept={attachmentAccept} hidden onChange={event => { const file = event.target.files?.[0]; if (resume && file) uploads.retry(resume, file); event.target.value = ""; setResume(null); }} />
-    <Modal open={!!preview} title={preview?.title || "预览附件"} onClose={() => setPreview(null)} width={900}>{preview && <AttachmentPreview projectId={projectId} item={preview} />}</Modal>
+    <Modal open={!!preview} title={preview?.title || uiText("workbench:previewTheAttachment")} onClose={() => setPreview(null)} width={900}>{preview && <AttachmentPreview projectId={projectId} item={preview} />}</Modal>
   </>;
 }
 
 export type MessageAttachmentItem = ConversationAttachment | ComposerReference;
 
-function messageAttachmentLabel(item: MessageAttachmentItem, zh: boolean) {
+function messageAttachmentLabel(item: MessageAttachmentItem, locale: Lang) {
   const kind = item.kind || "image";
-  return zh
-    ? ({ image: "图片", video: "视频", audio: "音频" }[kind] || "附件")
-    : ({ image: "Image", video: "Video", audio: "Audio" }[kind] || "Attachment");
+  return ({ image: uiText("common:image", { lng: locale }), video: uiText("gen.video", { lng: locale }), audio: uiText("common:audio", { lng: locale }) }[kind] || uiText("workbench:attachment", { lng: locale }));
 }
 
 export function MessageAttachments({ projectId, attachments = [], references = [], onReuse, reuseDisabled = false }: {
@@ -90,16 +92,16 @@ export function MessageAttachments({ projectId, attachments = [], references = [
   onReuse?: (item: MessageAttachmentItem) => void; reuseDisabled?: boolean;
 }) {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const [preview, setPreview] = useState<PreviewItem | null>(null);
   const [coverRatios, setCoverRatios] = useState<Record<string, number>>({});
   const items: MessageAttachmentItem[] = [...attachments.map(item => ({ ...item, source_type: "attachment" as const, title: item.title || item.filename })), ...references];
   if (!items.length) return null;
   const multiple = items.length > 1;
   return <>
-    <div className="message-attachments" data-multiple={multiple || undefined} role="group" aria-label={zh ? "消息附件" : "Message attachments"}>
+    <div className="message-attachments" data-multiple={multiple || undefined} role="group" aria-label={uiText("workbench:messageAttachments")}>
       {items.map((item, i) => {
-        const label = messageAttachmentLabel(item, zh);
+        const label = messageAttachmentLabel(item, locale);
         const title = multiple ? `${label} ${i + 1}` : label;
         const cover = item.thumbnail_hash || item.blob_hash;
         const visual = !!cover && item.kind !== "audio";
@@ -115,7 +117,7 @@ export function MessageAttachments({ projectId, attachments = [], references = [
               className="message-attachment-preview"
               disabled={!item.blob_hash}
               onClick={() => setPreview({ ...item, title })}
-              aria-label={`${zh ? "预览" : "Preview"} ${title}`}
+              aria-label={`${uiText("common:previewScenerelationgraph")} ${title}`}
             >
               <span className="message-attachment-visual" style={{ aspectRatio: ratio }}>
                 {visual ? (
@@ -131,7 +133,7 @@ export function MessageAttachments({ projectId, attachments = [], references = [
                 ) : (
                   <span className="message-attachment-fallback">
                     {item.kind === "audio" ? <FileAudio size={24} /> : item.kind === "video" ? <Film size={24} /> : <ImageOff size={24} />}
-                    <span>{item.kind === "audio" && item.blob_hash ? label : zh ? "暂无预览" : "Preview unavailable"}</span>
+                    <span>{item.kind === "audio" && item.blob_hash ? label : uiText("workbench:previewUnavailable")}</span>
                   </span>
                 )}
                 {item.kind === "video" && item.blob_hash && (
@@ -144,28 +146,29 @@ export function MessageAttachments({ projectId, attachments = [], references = [
                 type="button"
                 className="message-attachment-reuse"
                 disabled={reuseDisabled}
-                aria-label={`${zh ? "再次引用" : "Reuse"} ${title}`}
+                aria-label={`${uiText("workbench:reuse")} ${title}`}
                 onClick={() => onReuse(item)}
               >
-                {zh ? "引用" : "Reuse"}
+                {uiText("workbench:reuseConversationattachments")}
               </button>
             )}
           </div>
         );
       })}
     </div>
-    <Modal open={!!preview} title={preview?.title || (zh ? "附件" : "Attachment")} onClose={() => setPreview(null)} width={900}>{preview && <AttachmentPreview projectId={projectId} item={preview} />}</Modal>
+    <Modal open={!!preview} title={preview?.title || (uiText("workbench:attachment"))} onClose={() => setPreview(null)} width={900}>{preview && <AttachmentPreview projectId={projectId} item={preview} />}</Modal>
   </>;
 }
 
 export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }: { disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void; onObjects: () => void }) {
+  const { t: uiText } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="conversation-add-menu">
       <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
           <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled}>
-            <Paperclip size={17} /><span>添加内容</span>
+            <Paperclip size={17} /><span>{uiText("workbench:addContent")}</span>
           </button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -176,13 +179,13 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }:
             }}
           >
             <DropdownMenu.Item onSelect={() => input.current?.click()}>
-              <Upload size={16} aria-hidden="true" /><span>上传</span><small>本地文件</small>
+              <Upload size={16} aria-hidden="true" /><span>{uiText("common:upload")}</span><small>{uiText("workbench:localFiles")}</small>
             </DropdownMenu.Item>
             <DropdownMenu.Item onSelect={onLibrary}>
-              <ImagePlus size={16} aria-hidden="true" /><span>选取</span><small>素材与对话附件</small>
+              <ImagePlus size={16} aria-hidden="true" /><span>{uiText("workbench:select")}</span><small>{uiText("workbench:materialsAndDialogueAttachments")}</small>
             </DropdownMenu.Item>
             <DropdownMenu.Item onSelect={onObjects}>
-              <FolderOpen size={16} aria-hidden="true" /><span>引用</span><small>剧本、镜头与设定</small>
+              <FolderOpen size={16} aria-hidden="true" /><span>{uiText("sref.add")}</span><small>{uiText("workbench:scriptShotsAndSettings")}</small>
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -197,37 +200,38 @@ export function ConversationAttachmentPicker({ projectId, open, onClose, referen
   pickReference: (item: ComposerReference) => void; uploads: ReturnType<typeof useConversationAttachments>;
   capabilities?: ReferenceCapabilities; capabilitiesLoading?: boolean; capabilitiesError?: string | null; onRetryCapabilities?: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [tab, setTab] = useState("library");
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const saved = useQuery({ queryKey: ["saved-conversation-attachments", projectId, query, offset], enabled: open && tab === "attachments", queryFn: () => api.get<{ items: ConversationAttachment[]; has_more: boolean }>(`/projects/${projectId}/attachments?query=${encodeURIComponent(query)}&offset=${offset}&limit=24`) });
   const selection: ReferenceSelection = { mode, capabilities, capabilitiesLoading, capabilitiesError, references: [...references, ...uploads.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })) };
-  return <Modal open={open} onClose={onClose} title="添加已有内容" width={800}>
-    <div className="attachment-picker-tabs"><button type="button" aria-pressed={tab === "library"} onClick={() => setTab("library")}>素材库</button><button type="button" aria-pressed={tab === "attachments"} onClick={() => setTab("attachments")}>对话附件</button></div>
+  return <Modal open={open} onClose={onClose} title={uiText("workbench:addExistingContent")} width={800}>
+    <div className="attachment-picker-tabs"><button type="button" aria-pressed={tab === "library"} onClick={() => setTab("library")}>{uiText("nav.materials")}</button><button type="button" aria-pressed={tab === "attachments"} onClick={() => setTab("attachments")}>{uiText("workbench:chatAttachment")}</button></div>
     <p className="attachment-picker-capabilities" role={mode !== "text" && capabilitiesError ? "alert" : "status"}>
       {referenceSelectionHint(selection)}
-      {mode !== "text" && capabilitiesError && onRetryCapabilities && <button type="button" onClick={onRetryCapabilities}>重新读取</button>}
+      {mode !== "text" && capabilitiesError && onRetryCapabilities && <button type="button" onClick={onRetryCapabilities}>{uiText("workbench:refresh")}</button>}
     </p>
     {tab === "library" ? <ComposerReferences projectId={projectId} includeVideos includeAudio maxSelected={referenceItemLimit(mode) - uploads.items.length} selected={references} pick={pickReference} selection={selection} /> : <>
-      <p className="attachment-picker-hint">发送过的附件会自动保留在这里，可在后续对话中继续使用。</p>
-      <SearchField label="搜索对话附件" placeholder="搜索附件名称" value={query} onValueChange={value => { setQuery(value); setOffset(0); }} />
-      {saved.isPending ? <p role="status">正在读取附件…</p> : saved.error ? <p role="alert">{saved.error.message}<button type="button" onClick={() => void saved.refetch()}>重试</button></p> : <div className="composer-reference-grid">{saved.data.items.map(item => {
+      <p className="attachment-picker-hint">{uiText("workbench:theAttachmentsThatHaveBeenSentWillBeRetained")}</p>
+      <SearchField label={uiText("workbench:searchForConversationAttachments")} placeholder={uiText("workbench:searchForAttachmentNames")} value={query} onValueChange={value => { setQuery(value); setOffset(0); }} />
+      {saved.isPending ? <p role="status">{uiText("workbench:readingTheAttachment")}</p> : saved.error ? <p role="alert">{saved.error.message}<button type="button" onClick={() => void saved.refetch()}>{uiText("common:retry")}</button></p> : <div className="composer-reference-grid">{saved.data.items.map(item => {
         const selected = uploads.items.find(value => value.attachment?.id === item.id);
         const selectedReference = references.find(value => value.source_type === "attachment" && value.id === item.id);
         const isSelected = !!selected || !!selectedReference;
         const state = referencePickState(selection, { ...item, role: item.role || "reference" });
         const problem = isSelected ? "" : state.problem;
-        return <button type="button" key={item.id} aria-label={item.title || item.filename} aria-pressed={isSelected} disabled={!!problem} title={problem || (isSelected ? "已选择，点击移除" : undefined)} onClick={() => selected ? uploads.remove(selected) : selectedReference ? pickReference(selectedReference) : uploads.addSaved({ ...item, role: state.role }, references.length)}>
+        return <button type="button" key={item.id} aria-label={item.title || item.filename} aria-pressed={isSelected} disabled={!!problem} title={problem || (isSelected ? uiText("workbench:selectedClickToRemove") : undefined)} onClick={() => selected ? uploads.remove(selected) : selectedReference ? pickReference(selectedReference) : uploads.addSaved({ ...item, role: state.role }, references.length)}>
           <div className="saved-attachment-visual"><Thumbnail projectId={projectId} item={item} /></div>
           <span>{isSelected && <Check size={14} />}{item.title || item.filename}</span>
           {problem && <small className="reference-selection-reason">{problem}</small>}
-          {isSelected && <small className="reference-selection-status">已选择 · 点击移除</small>}
-          {!problem && !isSelected && state.role !== "reference" && <small className="reference-selection-status">将用作{state.role === "first_frame" ? "首帧" : "尾帧"}</small>}
+          {isSelected && <small className="reference-selection-status">{uiText("workbench:selectedClickToRemoveComposerreferences")}</small>}
+          {!problem && !isSelected && state.role !== "reference" && <small className="reference-selection-status">{uiText("workbench:willBeUsedAs")}{state.role === "first_frame" ? uiText("workbench:firstFrame") : uiText("workbench:lastFrame")}</small>}
         </button>;
       })}</div>}
-      {saved.data?.items.length === 0 && <p>还没有匹配的对话附件。直接上传并发送后，就会出现在这里。</p>}
-      <div className="attachment-picker-pages"><button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 24))}>上一页</button><button type="button" disabled={!saved.data?.has_more} onClick={() => setOffset(offset + 24)}>下一页</button></div>
+      {saved.data?.items.length === 0 && <p>{uiText("workbench:noDialogueAttachmentsHaveBeenMatchedYetOnceUploaded")}</p>}
+      <div className="attachment-picker-pages"><button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 24))}>{uiText("common:previous")}</button><button type="button" disabled={!saved.data?.has_more} onClick={() => setOffset(offset + 24)}>{uiText("common:next")}</button></div>
     </>}
-    <div className="attachment-picker-done"><span>已添加 {uploads.items.length + references.length} / {referenceItemLimit(mode)} 项</span><button type="button" onClick={onClose}>完成</button></div>
+    <div className="attachment-picker-done"><span>{uiText("workbench:addedValue", { value: uploads.items.length + references.length })}{referenceItemLimit(mode)}{uiText("workbench:item")}</span><button type="button" onClick={onClose}>{uiText("common:done")}</button></div>
   </Modal>;
 }

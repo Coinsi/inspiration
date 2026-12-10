@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +20,7 @@ export default function SkillPicker({
   disabled?: boolean;
   max?: number;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false),
     [q, setQ] = useState(""),
     [offset, setOffset] = useState(0);
@@ -36,10 +39,9 @@ export default function SkillPicker({
         className="text-muted-foreground hover:text-foreground"
         disabled={disabled}
         onClick={() => setOpen(!open)}
-      >
-        ✦ 创作技能{" "}
-        {value.length ? `· 已选 ${value.length}/${max}` : "· 按需添加"}{" "}
-        {open ? "收起" : "+"}
+      >{uiText("tasks:creativitySkills")}{" "}
+        {value.length ? uiText("tasks:selectedLengthMax", { length: value.length, max }) : uiText("tasks:addAsNeeded")}{" "}
+        {open ? uiText("common:close") : "+"}
       </button>
       {!!value.length && (
         <div className="flex flex-wrap gap-2">
@@ -50,9 +52,9 @@ export default function SkillPicker({
               disabled={disabled}
               className="rounded-full border border-border px-2 py-1"
               onClick={() => onChange(value.filter((v) => v.id !== s.id))}
-              aria-label={`移除技能 ${s.name ?? s.id}`}
+              aria-label={uiText("tasks:removeSkillValue", { value: s.name ?? s.id })}
             >
-              {s.name ?? "技能"} · v{s.revision} ×
+              {s.name ?? uiText("tasks:skills")} · v{s.revision} ×
             </button>
           ))}
         </div>
@@ -61,8 +63,8 @@ export default function SkillPicker({
         <div className="rounded-lg border border-border bg-background p-3 space-y-2">
           <SearchField
             className="w-full"
-            label="搜索创作技能"
-            placeholder="搜索本项目技能"
+            label={uiText("tasks:searchCreationSkills")}
+            placeholder={uiText("tasks:searchForSkillsRelatedToThisProject")}
             value={q}
             disabled={disabled}
             maxLength={200}
@@ -71,17 +73,13 @@ export default function SkillPicker({
               setOffset(0);
             }}
           />
-          <p className="text-muted-foreground">
-            选定版本用于本次创作，最多 {max} 项。包内脚本不会自动执行。
-          </p>
-          {list.isLoading && <p>正在读取…</p>}
+          <p className="text-muted-foreground">{uiText("tasks:theSelectedVersionIsUsedForThisCreationWith", { max })}</p>
+          {list.isLoading && <p>{uiText("tasks:loading")}</p>}
           {list.error && (
             <p role="alert">
               {list.error.message}
               <button type="button" onClick={() => void list.refetch()}>
-                {" "}
-                重试
-              </button>
+                {" "}{uiText("common:retry")}</button>
             </p>
           )}
           {list.data?.items.map((s) => (
@@ -113,7 +111,7 @@ export default function SkillPicker({
             </label>
           ))}
           {list.data?.total === 0 && (
-            <p>暂无匹配技能，请到技能库创建或导入。</p>
+            <p>{uiText("tasks:noMatchingSkillsFoundPleaseCreateOrImportFromThe")}</p>
           )}
           {!!list.data && list.data.total > 24 && (
             <div className="flex gap-2">
@@ -123,18 +121,14 @@ export default function SkillPicker({
                 variant="ghost"
                 disabled={!offset}
                 onClick={() => setOffset(offset - 24)}
-              >
-                上一页
-              </Button>
+              >{uiText("common:previous")}</Button>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 disabled={offset + 24 >= list.data.total}
                 onClick={() => setOffset(offset + 24)}
-              >
-                下一页
-              </Button>
+              >{uiText("common:next")}</Button>
             </div>
           )}
         </div>

@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import display, msg
 from app.models.identity import Membership, Project, User
 
 
@@ -32,7 +33,7 @@ class Region(Strict):
     @model_validator(mode="after")
     def inside(self):
         if self.x + self.width > 1 or self.y + self.height > 1:
-            raise ValueError("选择区域必须位于画面内")
+            raise ValueError(display('harness.theSelectedAreaMustBeWithinTheFrame'))
         return self
 
 
@@ -53,15 +54,15 @@ class ContextReference(Strict):
     def fixed(self):
         if self.kind == "document":
             if self.work_id is None or self.revision is None:
-                raise ValueError("工程文档必须指定作品和固定修订")
+                raise ValueError(display('harness.theEngineeringDocumentMustSpecifyTheWorkAndA'))
             if self.expected_blob_hash or self.region or self.start_ms is not None:
-                raise ValueError("文档定位请使用固定文档及实例，媒体范围请引用媒体版本")
+                raise ValueError(display('harness.pleaseUseFixedDocumentsAndExamplesForDocumentPositioning'))
         elif self.work_id is not None or self.revision is not None:
-            raise ValueError("媒体引用使用不可变记录 ID，不接受最新版本或文档修订")
+            raise ValueError(display('harness.theMediaCitationUsesANonModifiableRecordId'))
         if (self.start_ms is None) != (self.end_ms is None):
-            raise ValueError("时间范围必须同时包含开始和结束")
+            raise ValueError(display('harness.theTimeRangeMustIncludeBothTheStartAnd'))
         if self.start_ms is not None and self.end_ms <= self.start_ms:
-            raise ValueError("时间范围必须大于零")
+            raise ValueError(display('harness.theTimeRangeMustBeGreaterThanZero'))
         return self
 
 
@@ -97,7 +98,7 @@ def revalidate_context(db, ctx):
         .execution_options(populate_existing=True)
     )
     if not project or project.deleted_at or not user or not user.is_active or not member:
-        raise Forbidden("项目或成员权限已变化，不能继续读取任务上下文")
+        raise Forbidden(msg('harness.projectOrMemberPermissionsHaveChangedTaskContextCannot'))
     return ProjectContext(project=project, membership=member, user=user)
 
 
@@ -105,7 +106,7 @@ def effective_facts(facts, *, scopes=None):
     """Resolve supersession before relevance/budgeting; stale summaries stay stale."""
     records = [f if isinstance(f, ContextFact) else ContextFact.model_validate(f) for f in facts]
     if len({f.id for f in records}) != len(records):
-        raise Conflict("上下文事实 ID 重复")
+        raise Conflict(msg('harness.contextFactIdDuplication'))
     by_id = {f.id: f for f in records}
     invalid = {f.id for f in records if f.status != "active"}
     # Explicit retractions/supersession remain effective even if the replacing
@@ -114,9 +115,9 @@ def effective_facts(facts, *, scopes=None):
         for old in fact.supersedes:
             previous = by_id.get(old)
             if previous and (previous.sequence >= fact.sequence or previous.kind != fact.kind):
-                raise Conflict("替代关系必须指向更早的同类记录")
+                raise Conflict(msg('harness.theSubstitutionRelationshipMustPointToAnEarlierRecordOf'))
             if previous and previous.scope != fact.scope:
-                raise Conflict("局部要求不能直接撤销其他范围的要求")
+                raise Conflict(msg('harness.theLocalRequirementsCannotOverrideTheRequirementsForOther'))
             invalid.add(old)
     latest = {}
     for fact in records:
@@ -125,7 +126,7 @@ def effective_facts(facts, *, scopes=None):
         slot = (fact.scope, fact.key)
         old = latest.get(slot)
         if old and old.sequence == fact.sequence:
-            raise Conflict("同一要求出现相同序号的不同决定")
+            raise Conflict(msg('harness.theSameDecisionWithTheSameSerialNumberAppears'))
         if old is None or fact.sequence > old.sequence:
             latest[slot] = fact
     for fact in records:
@@ -205,9 +206,9 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         budget if isinstance(budget, ContextBudget) else ContextBudget.model_validate(budget or {})
     )
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 16000:
-        raise CapabilityUnsupported("任务目标必须是 1–16000 字符的非空文本")
+        raise CapabilityUnsupported(msg('harness.theTaskObjectiveMustBeANonEmptyTextOf'))
     if len(facts) > 2000 or len(references) > 64 or len(history) > 200:
-        raise CapabilityUnsupported("任务上下文过大，请先按任务范围筛选")
+        raise CapabilityUnsupported(msg('harness.taskContextIsTooBroadPleaseFilterByTask'))
     active, omitted = effective_facts(facts, scopes=scopes)
     packet = {
         "schema_version": "harness.context.v1",
@@ -226,7 +227,7 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
     # Reserve the fixed content_hash field; diagnostics are outside the input budget.
     content_limit = budget.max_chars - 84
     if _size(packet) > content_limit:
-        raise CapabilityUnsupported("任务目标已超过上下文预算")
+        raise CapabilityUnsupported(msg('harness.taskObjectivesHaveExceededTheContextBudget'))
     # Decisions outrank optional observations. Within each class retain recency.
     ordered = sorted(
         active, key=lambda f: (not (f.required or f.kind == "user_decision"), -f.sequence)
@@ -237,7 +238,7 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         if _size(packet) + _size(item) + 1 > content_limit:
             if fact.required or fact.kind == "user_decision":
                 raise CapabilityUnsupported(
-                    "已确认要求超过上下文预算，请缩小任务范围；不能静默丢弃"
+                    msg('harness.confirmedThatTheRequirementsExceedTheContextBudgetPlease')
                 )
             omitted.append({"id": fact.id, "reason": "context_budget"})
             return
@@ -258,7 +259,7 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         )
         if not fits:
             if ref.required:
-                raise CapabilityUnsupported("必需素材或文档超过上下文预算，请缩小任务")
+                raise CapabilityUnsupported(msg('harness.theRequiredMaterialsOrDocumentsExceedTheContextBudget'))
             omitted.append({"id": str(ref.id), "reason": "context_budget"})
             return
         packet["references"].append(item)
@@ -280,7 +281,7 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
     )
     for message in reversed(selected):
         if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
-            raise CapabilityUnsupported("历史消息只能是带来源的用户或助手消息")
+            raise CapabilityUnsupported(msg('harness.historicalMessagesCanOnlyBeFromTheSourceUserOr'))
         item = {
             "id": str(message.get("id", "")),
             "role": message["role"],

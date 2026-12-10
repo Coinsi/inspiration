@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Shot } from "@/lib/api";
@@ -18,6 +20,7 @@ export function ShotNameDialog({
   onClose: () => void;
   onSaved?: (shot: Shot) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(shot?.title ?? "");
   const submitting = useRef(false);
   const composing = useRef(false);
@@ -36,7 +39,7 @@ export function ShotNameDialog({
           (old: Record<string, unknown> | undefined) =>
             old ? { ...old, title: result.title } : old,
         );
-        toast.push("镜头已重命名", "success");
+        toast.push(uiText("production:theShotHasBeenRenamed"), "success");
       }
       onClose();
       onSaved?.(result);
@@ -50,7 +53,7 @@ export function ShotNameDialog({
   return (
     <Modal
       open
-      title="重命名镜头"
+      title={uiText("production:renameShot")}
       width={460}
       onClose={() => {
         if (!submitting.current) onClose();
@@ -70,16 +73,14 @@ export function ShotNameDialog({
         }}
       >
         <div className="space-y-2">
-          <label htmlFor="shot-name" className="block text-sm font-medium">
-            镜头名称
-          </label>
+          <label htmlFor="shot-name" className="block text-sm font-medium">{uiText("production:shotName")}</label>
           <Input
             id="shot-name"
             autoFocus
             data-autofocus
             value={name}
             maxLength={255}
-            placeholder="例如：雨夜来信"
+            placeholder={uiText("production:aLetterFromARainyNight")}
             disabled={save.isPending}
             onChange={(e) => setName(e.target.value)}
             onCompositionStart={() => {
@@ -96,9 +97,7 @@ export function ShotNameDialog({
                 e.preventDefault();
             }}
           />
-          <p className="text-xs text-muted-foreground">
-            只修改名称，已有画面、生成记录与素材引用都会保留。
-          </p>
+          <p className="text-xs text-muted-foreground">{uiText("production:onlyTheNameChangesExistingVisualsGenerationHistoryAnd")}</p>
         </div>
         {save.error && (
           <p role="alert" className="text-sm text-danger">
@@ -111,11 +110,9 @@ export function ShotNameDialog({
             variant="ghost"
             disabled={save.isPending}
             onClick={onClose}
-          >
-            取消
-          </Button>
+          >{uiText("common.cancel")}</Button>
           <Button type="submit" disabled={!valid || save.isPending}>
-            {save.isPending ? "保存中…" : "保存名称"}
+            {save.isPending ? uiText("common:saving") : uiText("production:saveName")}
           </Button>
         </div>
       </form>

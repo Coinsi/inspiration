@@ -1,14 +1,17 @@
+import { useI18n } from "@/lib/i18n";
+
 import { ModelChannels } from "@/components/ModelChannels";
 import { Heading } from "./admin/shared";
 import { useAuth } from "@/lib/auth";
 export default function ModelAdmin() {
+  const { t: uiText } = useI18n();
   const { me } = useAuth();
-  if (!me?.user.is_platform_admin) return <h1>仅平台管理员可管理全局模型</h1>;
+  if (!me?.user.is_platform_admin) return <h1>{uiText("administration:onlyPlatformAdministratorsCanManageGlobalModels")}</h1>;
   return (
     <>
       <Heading
-        title="全局模型配置"
-        description="统一配置平台提供的文字、图片与视频模型。个人服务和项目专用连接仍保持独立。"
+        title={uiText("administration:globalModelConfiguration")}
+        description={uiText("administration:theUnifiedConfigurationPlatformProvidesTextImageAndVideo")}
       />
       <ModelChannels projectId="platform" />
     </>

@@ -3,6 +3,7 @@
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob
 from app.models.storage import Blob
 from app.modules.attachments import service as attachments
@@ -31,9 +32,9 @@ def attach_source(db, ctx, timeline_id, source_type, source_id):
     if source_type == "attachment":
         item = attachments.get(db, ctx, source_id, lock=True)
         if not item.saved_at or item.hidden_at:
-            raise NotFound("此附件未保存在素材库中")
+            raise NotFound(msg('timeline.thisAttachmentIsNotSavedInTheMaterialLibrary'))
         if item.status != "ready" or not item.blob_hash:
-            raise Conflict("请等待附件上传完成后再添加")
+            raise Conflict(msg('timeline.pleaseWaitForTheAttachmentToBeUploadedBeforeProceeding'))
         refs = {
             "operation": "timeline_attachment_source",
             "attachment_id": str(item.id),
@@ -56,7 +57,7 @@ def attach_source(db, ctx, timeline_id, source_type, source_id):
 def _attach_version(db, ctx, timeline_id, version_id):
     item, version = library.version(db, ctx.project.id, version_id, lock=True)
     if version.status != "ready" or not version.original_hash:
-        raise Conflict("请等待素材处理完成后再添加")
+        raise Conflict(msg('timeline.waitForTheAssetToFinishProcessingBeforeAdding'))
     refs = {
         "operation": "timeline_library_source",
         "filename": item.name,
@@ -85,7 +86,7 @@ def _attach_version(db, ctx, timeline_id, version_id):
 
 def _duration(blob, kind, known):
     if not blob or not blob.mime.startswith(kind + "/"):
-        raise Conflict("素材原文件不可用，请检查后重新选择")
+        raise Conflict(msg('timeline.theOriginalMaterialFileIsUnavailablePleaseCheckAnd'))
     if kind == "image":
         return None
     if not blob.duration_ms:
@@ -97,7 +98,7 @@ def _duration(blob, kind, known):
                 with cas.local_file(blob) as path:
                     known = probe_media(path, kind)["duration_ms"]
             except (ValueError, OSError) as exc:
-                raise CapabilityUnsupported("读不到这份素材的时长，请检查原文件") from exc
+                raise CapabilityUnsupported(msg('timeline.theDurationOfThisMaterialIsUnreadablePleaseCheckThe')) from exc
         blob.duration_ms = known
     return known or blob.duration_ms
 

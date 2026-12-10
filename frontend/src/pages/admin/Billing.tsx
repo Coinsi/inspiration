@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, localizedData, currentLanguage } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -42,16 +44,17 @@ type Tab =
   | "providers"
   | "settings"
   | "reservations";
-const tabs: [Tab, string][] = [
-  ["orders", "订单与退款"],
-  ["plans", "会员套餐"],
-  ["packs", "积分包"],
-  ["providers", "支付渠道"],
-  ["settings", "收款设置"],
-  ["reservations", "积分预留"],
-];
+const getTabs = localizedData((): [Tab, string][] => ([
+  ["orders", uiText("administration:orderAndRefunds")],
+  ["plans", uiText("administration:membershipPlan")],
+  ["packs", uiText("administration:pointsPack")],
+  ["providers", uiText("administration:paymentChannels")],
+  ["settings", uiText("administration:paymentSettings")],
+  ["reservations", uiText("administration:pointsReservation")],
+]));
 
 export default function AdminBilling() {
+  const { t: uiText } = useI18n();
   const { me } = useAuth();
   const allowed =
     me?.user.is_platform_admin &&
@@ -60,14 +63,15 @@ export default function AdminBilling() {
     return (
       <div className="admin-denied">
         <ShieldCheck size={32} />
-        <h1>支付管理仅供超级管理员使用</h1>
-        <Link to="/admin">返回管理概览</Link>
+        <h1>{uiText("administration:paymentManagementIsAvailableOnlyToSuperAdministrators")}</h1>
+        <Link to="/admin">{uiText("administration:returnToManagementOverview")}</Link>
       </div>
     );
   return <BillingManager viewerId={me.user.id} />;
 }
 
 function BillingManager({ viewerId }: { viewerId: string }) {
+  const { t: uiText } = useI18n();
   const [tab, setTab] = useState<Tab>("orders");
   const [editPack, setEditPack] = useState<CreditPack | "new" | null>(null);
   const [editProvider, setEditProvider] = useState<
@@ -119,14 +123,14 @@ function BillingManager({ viewerId }: { viewerId: string }) {
     enabled: tab === "providers",
   });
   const types = useQuery({
-    queryKey: ["admin", "billing", "types"],
+    queryKey: ["admin", "billing", "types", currentLanguage()],
     queryFn: ({ signal }) =>
       api.get<PaymentProviderType[]>("/admin/billing/provider-types", {
         signal,
       }),
     select: (catalog) =>
       catalog.map((type) =>
-        type.kind === "easypay" ? { ...type, name: "易支付" } : type,
+        type.kind === "easypay" ? { ...type, name: uiText("administration:easyPay") } : type,
       ),
     enabled: tab === "providers",
   });
@@ -156,12 +160,12 @@ function BillingManager({ viewerId }: { viewerId: string }) {
         title: confirmation,
         message:
           message ??
-          (confirmation.startsWith("拒绝")
-            ? "拒绝后不会向支付渠道发起退款，申请人可在订单中查看结果。"
+          (path.endsWith("/reject")
+            ? uiText("administration:ifYouRefuseNoRefundWillBeInitiatedTo")
             : order?.type === "membership"
-              ? "批准后将向支付渠道提交全额退款，并收回该订单的会员权益。"
-              : "批准后将向支付渠道提交退款并扣回对应积分。"),
-        confirmText: "确认执行",
+              ? uiText("administration:uponApprovalAFullRefundWillBeSubmittedTo")
+              : uiText("administration:afterApprovalARefundWillBeSubmittedToThePayment")),
+        confirmText: uiText("administration:confirmExecution"),
         danger: true,
       }))
     )
@@ -201,9 +205,9 @@ function BillingManager({ viewerId }: { viewerId: string }) {
     if (
       settingsDirty &&
       !(await confirm({
-        title: "放弃未保存的设置？",
-        message: "当前收款设置尚未保存。",
-        confirmText: "放弃修改",
+        title: uiText("administration:areYouSureYouWantToAbandonTheUnsaved"),
+        message: uiText("administration:theCurrentPaymentSettingsHaveNotBeenSaved"),
+        confirmText: uiText("administration:discard"),
         danger: true,
       }))
     )
@@ -215,16 +219,14 @@ function BillingManager({ viewerId }: { viewerId: string }) {
   return (
     <div className="billing-admin">
       <Heading
-        title="支付与积分"
-        description="管理会员套餐、积分包、收款渠道，以及付款和退款记录。"
+        title={uiText("administration:paymentAndCredits")}
+        description={uiText("administration:manageMembershipPackagesPointsPackagesPaymentChannelsAsWellAs")}
       >
         <Button variant="outline" onClick={() => void refresh()}>
-          <RefreshCw size={15} />
-          刷新
-        </Button>
+          <RefreshCw size={15} />{uiText("common:refresh")}</Button>
       </Heading>
-      <nav className="billing-tabs" aria-label="支付管理分类">
-        {tabs.map(([key, label]) => (
+      <nav className="billing-tabs" aria-label={uiText("administration:paymentManagementCategory")}>
+        {getTabs().map(([key, label]) => (
           <button
             key={key}
             aria-current={tab === key ? "page" : undefined}
@@ -250,21 +252,21 @@ function BillingManager({ viewerId }: { viewerId: string }) {
         <section className="admin-panel">
           <div className="billing-toolbar">
             <Input
-              aria-label="搜索订单号或用户"
-              placeholder="订单号、用户邮箱或用户 ID"
+              aria-label={uiText("administration:searchForOrderNumberOrUser")}
+              placeholder={uiText("administration:orderNumberUserEmailOrUserId")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             <StudioSelect
-              aria-label="订单状态"
+              aria-label={uiText("administration:orderStatus")}
               value={filter}
               onValueChange={(value) => {
                 setFilter(value);
                 setOffset(0);
               }}
             >
-              <option value="">全部状态</option>
-              <option value="refund">退款需处理</option>
+              <option value="">{uiText("administration:allStates")}</option>
+              <option value="refund">{uiText("administration:refundProcessingRequired")}</option>
               {(
                 [
                   "pending",
@@ -277,9 +279,9 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               ).map((status) => (
                 <option key={status} value={status}>
                   {status === "completed"
-                    ? "已完成"
+                    ? uiText("administration:completed")
                     : status === "paid"
-                      ? "已付款 · 处理中"
+                      ? uiText("administration:paidProcessing")
                       : orderLabel(status)}
                 </option>
               ))}
@@ -287,16 +289,16 @@ function BillingManager({ viewerId }: { viewerId: string }) {
           </div>
           {filtered.length ? (
             <div className="admin-table-scroll">
-              <table className="admin-resource-table" role="table" aria-label="付款订单">
+              <table className="admin-resource-table" role="table" aria-label={uiText("administration:paymentOrders")}>
                 <thead>
                   <tr>
-                    <th>订单 / 用户</th>
-                    <th>套餐</th>
-                    <th>付款金额</th>
-                    <th>状态</th>
-                    <th>创建时间</th>
+                    <th>{uiText("administration:orderUser")}</th>
+                    <th>{uiText("administration:plan")}</th>
+                    <th>{uiText("administration:payment")}</th>
+                    <th>{uiText("common:status")}</th>
+                    <th>{uiText("administration:created")}</th>
                     <th>
-                      <span className="sr-only">操作</span>
+                      <span className="sr-only">{uiText("common:actions")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -312,24 +314,23 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                         </small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">套餐</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:plan")}</span>
                         {item.pack_name}
                         <small className="billing-table-note">
                           {item.type === "membership"
-                            ? "会员 · 期内 "
-                            : "永久 "}
-                          {points(item.credits)} 积分
-                        </small>
+                            ? uiText("administration:memberDuringThePeriod")
+                            : uiText("administration:permanent")}
+                          {points(item.credits)}{uiText("administration:credits")}</small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">付款金额</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:payment")}</span>
                         {money(item.amount_minor, item.currency)}
                         <small className="billing-table-note">
                           {item.provider_name}
                         </small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">状态</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("common:status")}</span>
                         <span className={`billing-status is-${item.status}`}>
                           {paymentOrderLabel(item)}
                         </span>
@@ -340,7 +341,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                         )}
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">创建时间</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:created")}</span>
                         {billingDate(item.created_at)}
                       </td>
                       <td className="admin-resource-actions">
@@ -350,9 +351,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                             select(item.id);
                             setError(null);
                           }}
-                        >
-                          查看订单
-                        </Button>
+                        >{uiText("administration:viewOrder")}</Button>
                       </td>
                     </tr>
                   ))}
@@ -360,47 +359,41 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               </table>
             </div>
           ) : (
-            <Empty>没有符合条件的付款订单</Empty>
+            <Empty>{uiText("administration:noPaymentOrdersMatchingTheCriteriaFound")}</Empty>
           )}
           <div className="billing-pagination">
             <Button
               variant="outline"
               disabled={offset === 0 || orders.isFetching}
               onClick={() => setOffset(Math.max(0, offset - 50))}
-            >
-              上一页
-            </Button>
-            <span>第 {Math.floor(offset / 50) + 1} 页</span>
+            >{uiText("common:previous")}</Button>
+            <span>{uiText("administration:pageValue", { value: Math.floor(offset / 50) + 1 })}</span>
             <Button
               variant="outline"
               disabled={filtered.length < 50 || orders.isFetching}
               onClick={() => setOffset(offset + 50)}
-            >
-              下一页
-            </Button>
+            >{uiText("common:next")}</Button>
           </div>
         </section>
       )}
       {tab === "packs" && packs.data && (
         <section className="admin-panel">
           <div className="billing-toolbar">
-            <p>积分包的价格、积分和币种会在下单时固定。</p>
+            <p>{uiText("administration:thePriceOfThePointsPackageAsWellAs")}</p>
             <Button onClick={() => setEditPack("new")}>
-              <Plus size={16} />
-              新建积分包
-            </Button>
+              <Plus size={16} />{uiText("administration:createANewCreditsPackage")}</Button>
           </div>
           {packs.data.length ? (
             <div className="admin-table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>积分包</th>
-                    <th>积分</th>
-                    <th>售价</th>
-                    <th>状态</th>
+                    <th>{uiText("administration:pointsPack")}</th>
+                    <th>{uiText("administration:creditsBilling")}</th>
+                    <th>{uiText("administration:priceOfSale")}</th>
+                    <th>{uiText("common:status")}</th>
                     <th>
-                      <span className="sr-only">操作</span>
+                      <span className="sr-only">{uiText("common:actions")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -415,14 +408,12 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                       </td>
                       <td>{points(item.credits)}</td>
                       <td>{money(item.amount_minor, item.currency)}</td>
-                      <td>{item.active ? "在售" : "已下架"}</td>
+                      <td>{item.active ? uiText("administration:forSale") : uiText("administration:discontinued")}</td>
                       <td>
                         <Button
                           variant="ghost"
                           onClick={() => setEditPack(item)}
-                        >
-                          编辑
-                        </Button>
+                        >{uiText("assets.edit")}</Button>
                       </td>
                     </tr>
                   ))}
@@ -430,21 +421,19 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               </table>
             </div>
           ) : (
-            <Empty>新建积分包后，用户才能选择购买。</Empty>
+            <Empty>{uiText("administration:onlyAfterCreatingANewCreditsPackageCanUsers")}</Empty>
           )}
         </section>
       )}
       {tab === "providers" && providers.data && (
         <section className="admin-panel">
           <div className="billing-toolbar">
-            <p>密钥仅在创建时填写，不会显示在渠道列表中。</p>
+            <p>{uiText("administration:enterTheKeyWhenCreatingTheChannelItIs")}</p>
             <Button
               disabled={!types.data?.length || !settings.data?.public_origin}
               onClick={() => setEditProvider("new")}
             >
-              <Plus size={16} />
-              添加支付渠道
-            </Button>
+              <Plus size={16} />{uiText("administration:addPaymentChannels")}</Button>
           </div>
           {types.error && (
             <ErrorNotice
@@ -460,14 +449,12 @@ function BillingManager({ viewerId }: { viewerId: string }) {
           )}
           {settings.data && !settings.data.public_origin && (
             <div className="billing-notice flex flex-wrap items-center gap-x-4 gap-y-2">
-              <p>请先保存网站公开地址。「开放套餐购买」关闭时也可以添加渠道。</p>
+              <p>{uiText("administration:pleaseSaveTheWebsitePublicAddressFirstChannelsCan")}</p>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => void changeTab("settings")}
-              >
-                去收款设置
-              </Button>
+              >{uiText("administration:goToPaymentSettings")}</Button>
             </div>
           )}
           {providers.data.length ? (
@@ -475,13 +462,13 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               <table>
                 <thead>
                   <tr>
-                    <th>渠道</th>
-                    <th>服务商</th>
-                    <th>币种</th>
-                    <th>状态</th>
-                    <th>退款</th>
+                    <th>{uiText("administration:channel")}</th>
+                    <th>{uiText("administration:provider")}</th>
+                    <th>{uiText("administration:currency")}</th>
+                    <th>{uiText("common:status")}</th>
+                    <th>{uiText("administration:refund")}</th>
                     <th>
-                      <span className="sr-only">操作</span>
+                      <span className="sr-only">{uiText("common:actions")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -494,17 +481,15 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                           item.kind}
                       </td>
                       <td>{item.currency.toUpperCase()}</td>
-                      <td>{item.active ? "已启用" : "已停用"}</td>
+                      <td>{item.active ? uiText("administration:enabled") : uiText("administration:discontinuedBilling")}</td>
                       <td>
-                        {item.allow_refunds === false ? "已关闭" : "允许申请"}
+                        {item.allow_refunds === false ? uiText("administration:closed") : uiText("administration:permittedApplications")}
                       </td>
                       <td>
                         <Button
                           variant="ghost"
                           onClick={() => setEditProvider(item)}
-                        >
-                          管理
-                        </Button>
+                        >{uiText("nav.admin")}</Button>
                       </td>
                     </tr>
                   ))}
@@ -512,7 +497,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               </table>
             </div>
           ) : (
-            <Empty>还没有支付渠道。</Empty>
+            <Empty>{uiText("administration:noPaymentChannelsAvailableYet")}</Empty>
           )}
         </section>
       )}
@@ -526,7 +511,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       <Modal
         open={!!editPack}
         onClose={() => setEditPack(null)}
-        title={editPack === "new" ? "新建积分包" : "编辑积分包"}
+        title={editPack === "new" ? uiText("administration:createANewCreditsPackage") : uiText("administration:editTheCreditsPackage")}
         width={560}
       >
         {editPack && (
@@ -542,7 +527,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       <Modal
         open={!!editProvider}
         onClose={() => setEditProvider(null)}
-        title={editProvider === "new" ? "添加支付渠道" : "管理支付渠道"}
+        title={editProvider === "new" ? uiText("administration:addPaymentChannels") : uiText("administration:managePaymentChannels")}
         width={600}
       >
         {editProvider && (
@@ -560,30 +545,27 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       <Modal
         open={!!selected}
         onClose={() => select(null)}
-        title="付款订单"
+        title={uiText("administration:paymentOrders")}
         width={680}
       >
         {error != null && <ErrorNotice error={error} />}
         {order && (
           <>
-            <p className="billing-muted billing-order-user">
-              用户：{order.user_email || order.user_id}
+            <p className="billing-muted billing-order-user">{uiText("administration:user")}{order.user_email || order.user_id}
             </p>
             {order.status === "pending" &&
               Date.parse(order.expires_at) > Date.now() && (
                 <div className="billing-notice mb-4 flex flex-wrap items-center justify-between gap-3">
                   {order.user_id === viewerId ? (
                     <>
-                      <p>请在个人订单页完成付款。</p>
+                      <p>{uiText("administration:pleaseCompleteThePaymentOnThePersonalOrderPage")}</p>
                       <Link
                         className="billing-checkout-link"
                         to={`/billing?section=orders&order=${encodeURIComponent(order.id)}`}
-                      >
-                        前往付款
-                      </Link>
+                      >{uiText("administration:goToPay")}</Link>
                     </>
                   ) : (
-                    <p>请让下单用户在「我的积分 → 订单记录」打开此订单并付款。</p>
+                    <p>{uiText("administration:pleaseHaveTheOrderingUserOpenThisOrderIn")}</p>
                   )}
                 </div>
               )}
@@ -612,24 +594,20 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                           onClick={() =>
                             void action(
                               `/admin/billing/refunds/${refund.id}/approve`,
-                              "批准这笔退款？",
+                              uiText("administration:approveThisRefund"),
                             )
                           }
-                        >
-                          批准退款
-                        </Button>
+                        >{uiText("administration:approvalForRefund")}</Button>
                         <Button
                           variant="outline"
                           disabled={busy}
                           onClick={() =>
                             void action(
                               `/admin/billing/refunds/${refund.id}/reject`,
-                              "拒绝这笔退款申请？",
+                              uiText("administration:rejectThisRefundRequest"),
                             )
                           }
-                        >
-                          拒绝申请
-                        </Button>
+                        >{uiText("administration:rejectionOfApplication")}</Button>
                       </>
                     )}
                     {(refund.status === "pending" ||
@@ -642,9 +620,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                             `/admin/billing/refunds/${refund.id}/check`,
                           )
                         }
-                      >
-                        查询退款结果
-                      </Button>
+                      >{uiText("administration:pleaseCheckTheRefundDetails")}</Button>
                     )}
                   </div>
                   {refund.status === "pending" &&
@@ -659,16 +635,16 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                           action(
                             `/admin/billing/refunds/${refund.id}/resolve`,
                             outcome === "succeeded"
-                              ? "确认商户已退款成功？"
-                              : "确认商户未发生退款？",
+                              ? uiText("administration:confirmThatTheMerchantHasSuccessfullyRefundedThePayment")
+                              : uiText("administration:confirmThatThereAreNoRefundsForTheMerchant"),
                             { outcome, reason },
                             outcome === "succeeded"
                               ? order.type === "membership"
-                                ? "将收回这笔订单的会员权益，并记录退款成功，不会再次向渠道发起退款。请确认已有商户后台或退款凭证支持。"
-                                : "将结算这笔已实际退款的积分，并记录退款成功，不会再次向渠道发起退款。请确认已有商户后台或退款凭证支持。"
+                                ? uiText("administration:theMemberBenefitsRelatedToTheWithdrawalOfThis")
+                                : uiText("administration:pleaseSettleTheCreditsThatHaveBeenRefundedAnd")
                               : order.type === "membership"
-                                ? "将标记退款失败并解除该会员权益的退款冻结。只有商户已明确确认未发生退款时才能操作。无法确认时请保留处理中。"
-                                : "将标记退款失败并释放退款预留积分。只有商户已明确确认未发生退款时才能操作。无法确认时请保留处理中。",
+                                ? uiText("administration:theRefundFreezeForRefundsThatResultInRefund")
+                                : uiText("administration:ifARefundFailureIsConfirmedAndTheRefund"),
                           )
                         }
                       />
@@ -706,18 +682,15 @@ function ManualRefundResolution({
     reason: string,
   ) => Promise<boolean>;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<"" | "succeeded" | "failed">("");
   const [reason, setReason] = useState("");
   if (!open)
     return (
       <div className="billing-refund-operation">
-        <p>
-          渠道尚未确认退款最终结果。可先核实商户后台或退款凭证；无法确认时保留处理中。
-        </p>
-        <Button variant="outline" disabled={busy} onClick={() => setOpen(true)}>
-          核实商户退款结果
-        </Button>
+        <p>{uiText("administration:theChannelHasNotYetConfirmedTheFinalOutcome")}</p>
+        <Button variant="outline" disabled={busy} onClick={() => setOpen(true)}>{uiText("administration:verifyMerchantRefundResults")}</Button>
       </div>
     );
   return (
@@ -729,45 +702,37 @@ function ManualRefundResolution({
         if (await onResolve(outcome, reason.trim())) setOpen(false);
       }}
     >
-      <h3>记录已核实的退款结果</h3>
-      <p>
-        核对商户退款 {money(refund.amount_minor, currency)} 的实际结果。
-        {membership
-          ? "此操作只更新退款记录和会员权益状态，不会重新发起退款。"
-          : "此操作只更新退款记录和预留积分，不会重新发起退款。"}
+      <h3>{uiText("administration:recordTheVerifiedRefundResults")}</h3>
+      <p>{uiText("administration:checkMerchantRefund")}{money(refund.amount_minor, currency)}{uiText("administration:theActualResultOfTheProcess")}{membership
+          ? uiText("administration:thisOperationOnlyUpdatesTheRefundRecordsAndMembership")
+          : uiText("administration:thisOperationOnlyUpdatesTheRefundRecordsAndReserved")}
       </p>
-      <label>
-        商户实际退款结果
-        <StudioSelect
-          aria-label="商户实际退款结果"
+      <label>{uiText("administration:actualMerchantRefundResult")}<StudioSelect
+          aria-label={uiText("administration:actualMerchantRefundResult")}
           value={outcome}
           disabled={busy}
           onValueChange={(value) =>
             setOutcome(value as "" | "succeeded" | "failed")
           }
         >
-          <option value="" disabled>
-            请选择已核实的结果
-          </option>
-          <option value="succeeded">已核实退款成功</option>
-          <option value="failed">已核实未发生退款</option>
+          <option value="" disabled>{uiText("administration:selectTheVerifiedResult")}</option>
+          <option value="succeeded">{uiText("administration:verifiedRefundSuccessful")}</option>
+          <option value="failed">{uiText("administration:noRefundsWillBeGiven")}</option>
         </StudioSelect>
       </label>
-      <label>
-        核实依据
-        <textarea
-          aria-label="核实依据"
+      <label>{uiText("administration:verificationBasis")}<textarea
+          aria-label={uiText("administration:verificationBasis")}
           value={reason}
           required
           maxLength={500}
           disabled={busy}
-          placeholder="填写商户退款记录、退款凭证或确认结果的依据"
+          placeholder={uiText("administration:fillInTheMerchantSRefundRecordsRefundVouchers")}
           onChange={(event) => setReason(event.target.value)}
         />
       </label>
       {error != null && (
         <div className="billing-error">
-          {error instanceof Error ? error.message : "核实结果未保存，请重试。"}
+          {error instanceof Error ? error.message : uiText("administration:verificationResultNotSavedPleaseTryAgain")}
         </div>
       )}
       <div className="billing-actions">
@@ -776,11 +741,9 @@ function ManualRefundResolution({
           variant="ghost"
           disabled={busy}
           onClick={() => setOpen(false)}
-        >
-          暂不处理
-        </Button>
+        >{uiText("administration:defer")}</Button>
         <Button disabled={busy || !outcome || !reason.trim()}>
-          {busy ? "记录中…" : "确认核实结果"}
+          {busy ? uiText("administration:recordingInProgress") : uiText("administration:pleaseConfirmAndVerifyTheResults")}
         </Button>
       </div>
     </form>
@@ -796,6 +759,7 @@ function SettingsForm({
   onSaved: () => Promise<void>;
   onDirty: (value: boolean) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -832,10 +796,8 @@ function SettingsForm({
         void save();
       }}
     >
-      <h2>收款设置</h2>
-      <label>
-        网站公开地址
-        <Input
+      <h2>{uiText("administration:paymentSettings")}</h2>
+      <label>{uiText("administration:publicWebsiteAddress")}<Input
           type="url"
           required={form.enabled}
           value={form.public_origin}
@@ -845,26 +807,20 @@ function SettingsForm({
             setSaved(false);
           }}
         />
-        <small>
-          用于付款返回和接收通知。首次配置时，填写 HTTPS 地址，保持「开放套餐购买」关闭，点击「保存设置」。
-        </small>
+        <small>{uiText("administration:thisIsForPaymentRefundAndNotificationPurposesWhen")}</small>
       </label>
-      <label>
-        订阅美元兑人民币汇率
-        <Input
+      <label>{uiText("administration:subscribeToTheUsDollarToChineseYuanExchange")}<Input
           type="text"
           inputMode="decimal"
           pattern="[0-9]{1,6}([.][0-9]{1,6})?"
           value={form.subscription_usd_to_cny_rate ?? ""}
-          placeholder="例如 7.20"
+          placeholder={uiText("administration:forExample720")}
           onChange={(e) => {
             setForm({ ...form, subscription_usd_to_cny_rate: e.target.value || null });
             setSaved(false);
           }}
         />
-        <small>
-          填写 1 美元折合多少元人民币。美元会员套餐使用人民币渠道付款时按此换算，留空或填 0 关闭换算。
-        </small>
+        <small>{uiText("administration:pleaseFillInTheAmountOfRmbEquivalentTo")}</small>
       </label>
       <label className="billing-toggle">
         <input
@@ -876,10 +832,8 @@ function SettingsForm({
           }}
         />
         <span>
-          <strong>开放套餐购买</strong>
-          <small>
-            启用支付渠道并上架可用该渠道付款的会员套餐或积分包后，再开启购买。关闭后不接受新订单。
-          </small>
+          <strong>{uiText("administration:openPackagePurchase")}</strong>
+          <small>{uiText("administration:enableThePaymentChannelAndLaunchMembershipPackagesOr")}</small>
         </span>
       </label>
       <label className="billing-toggle">
@@ -892,15 +846,11 @@ function SettingsForm({
           }}
         />
         <span>
-          <strong>启用积分付费检查</strong>
-          <small>
-            开启后，适用任务需要满足积分要求。请确认积分规则与账户余额已准备好。
-          </small>
+          <strong>{uiText("administration:enablePointBasedPaymentChecking")}</strong>
+          <small>{uiText("administration:afterActivationTheTaskIsApplicableOnlyIfThe")}</small>
         </span>
       </label>
-      <label>
-        付款有效期（分钟）
-        <Input
+      <label>{uiText("administration:paymentValidityPeriodMinutes")}<Input
           type="number"
           min={35}
           max={120}
@@ -913,13 +863,11 @@ function SettingsForm({
       </label>
       {error != null && <ErrorNotice error={error} />}
       {saved && !dirty && (
-        <p role="status" className="billing-notice">
-          收款设置已保存
-        </p>
+        <p role="status" className="billing-notice">{uiText("administration:paymentSettingsSaved")}</p>
       )}
       <div className="billing-actions">
         <Button disabled={busy || !dirty}>
-          {busy ? "保存中…" : "保存设置"}
+          {busy ? uiText("common:saving") : uiText("administration:saveSettings")}
         </Button>
       </div>
     </form>
@@ -935,9 +883,10 @@ function CurrencyInput({
   change: (v: string) => void;
   disabled?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <StudioSelect
-      aria-label="币种"
+      aria-label={uiText("administration:currency")}
       value={value}
       disabled={disabled}
       onValueChange={change}
@@ -958,6 +907,7 @@ function PackForm({
   initial: CreditPack | null;
   onSaved: () => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [currency, setCurrency] = useState(initial?.currency ?? "cny");
@@ -978,7 +928,7 @@ function PackForm({
     if (!amountMinor || !creditsMinor) {
       setError(
         new Error(
-          "请输入有效的正数；日元仅支持整数，积分及其他币种最多两位小数。",
+          uiText("administration:pleaseEnterAValidPositiveNumberTheJapaneseSystem"),
         ),
       );
       return;
@@ -1012,31 +962,23 @@ function PackForm({
         void save();
       }}
     >
-      <label>
-        积分包名称
-        <Input
+      <label>{uiText("administration:pointsPackageName")}<Input
           value={name}
           required
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <label>
-        说明
-        <textarea
+      <label>{uiText("common:description")}<textarea
           value={description}
           maxLength={500}
           onChange={(e) => setDescription(e.target.value)}
         />
       </label>
       <div className="billing-form-grid">
-        <label>
-          币种
-          <CurrencyInput value={currency} change={setCurrency} />
+        <label>{uiText("administration:currency")}<CurrencyInput value={currency} change={setCurrency} />
         </label>
-        <label>
-          售价
-          <Input
+        <label>{uiText("administration:priceOfSale")}<Input
             inputMode="decimal"
             required
             value={amount}
@@ -1044,9 +986,7 @@ function PackForm({
           />
         </label>
       </div>
-      <label>
-        到账积分
-        <Input
+      <label>{uiText("administration:receivedPoints")}<Input
           inputMode="decimal"
           required
           value={credits}
@@ -1059,12 +999,12 @@ function PackForm({
           checked={active}
           onChange={(e) => setActive(e.target.checked)}
         />
-        <span>上架出售</span>
+        <span>{uiText("administration:listForSale")}</span>
       </label>
       {error != null && <ErrorNotice error={error} />}
       <div className="billing-actions">
         <Button disabled={busy || !name.trim()}>
-          {busy ? "保存中…" : "保存积分包"}
+          {busy ? uiText("common:saving") : uiText("administration:saveTheCreditsPackage")}
         </Button>
       </div>
     </form>
@@ -1082,6 +1022,7 @@ function ProviderForm({
   onSaved: () => Promise<void>;
   publicOrigin: string;
 }) {
+  const { t: uiText } = useI18n();
   const [providerId] = useState(() => initial?.id ?? crypto.randomUUID());
   const [copyNotice, setCopyNotice] = useState("");
   const callbackUrl = publicOrigin
@@ -1111,7 +1052,7 @@ function ProviderForm({
         (field) => field.required && !config[field.key]?.trim(),
       );
       if (missing) {
-        setError(new Error(`请填写${missing.label}`));
+        setError(new Error(uiText("administration:enterLabel", { label: missing.label })));
         return;
       }
       const invalid = providerType?.fields.find(
@@ -1121,7 +1062,7 @@ function ProviderForm({
           !field.options.some((option) => option.value === config[field.key]),
       );
       if (invalid) {
-        setError(new Error(`请选择有效的${invalid.label}`));
+        setError(new Error(uiText("administration:selectAValidLabel", { label: invalid.label })));
         return;
       }
     }
@@ -1161,9 +1102,7 @@ function ProviderForm({
         void save();
       }}
     >
-      <label>
-        渠道名称
-        <Input
+      <label>{uiText("administration:channelName")}<Input
           required
           value={name}
           maxLength={100}
@@ -1172,10 +1111,8 @@ function ProviderForm({
       </label>
       {!initial && (
         <>
-          <label>
-            支付服务商
-            <StudioSelect
-              aria-label="支付服务商"
+          <label>{uiText("administration:paymentServiceProvider")}<StudioSelect
+              aria-label={uiText("administration:paymentServiceProvider")}
               value={kind}
               onValueChange={(v) => {
                 setKind(v);
@@ -1194,22 +1131,16 @@ function ProviderForm({
             </StudioSelect>
           </label>
           {kind === "easypay" && (
-            <p className="billing-muted">
-              一个渠道选择一种支付方式。如需同时提供微信和支付宝，请使用同一商户配置分别创建两个渠道，并用渠道名称区分。
-            </p>
+            <p className="billing-muted">{uiText("administration:chooseAPaymentMethodForTheChannelIfYou")}</p>
           )}
-          <label>
-            收款币种
-            <CurrencyInput
+          <label>{uiText("administration:paymentCurrency")}<CurrencyInput
               value={cnyOnly ? "cny" : currency}
               change={setCurrency}
               disabled={cnyOnly}
             />
           </label>
           <div className="billing-callback">
-            <label>
-              支付通知地址
-              <Input
+            <label>{uiText("administration:paymentNotificationAddress")}<Input
                 readOnly
                 value={callbackUrl}
                 onFocus={(e) => e.currentTarget.select()}
@@ -1217,8 +1148,8 @@ function ProviderForm({
             </label>
             <p className="billing-muted">
               {kind === "stripe"
-                ? "先在 Stripe 后台使用此地址创建 Webhook，订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed 和 checkout.session.expired 事件，再将签名密钥填入下方。"
-                : "此地址用于接收支付平台的付款通知。"}
+                ? uiText("administration:firstUseThisUrlInTheStripeBackendTo")
+                : uiText("administration:thisAddressIsUsedToReceivePaymentNotificationFrom")}
             </p>
             <Button
               type="button"
@@ -1226,13 +1157,11 @@ function ProviderForm({
               disabled={!callbackUrl}
               onClick={() =>
                 void navigator.clipboard.writeText(callbackUrl).then(
-                  () => setCopyNotice("通知地址已复制"),
-                  () => setCopyNotice("请选中上方地址后手动复制"),
+                  () => setCopyNotice(uiText("administration:notificationAddressHasBeenCopied")),
+                  () => setCopyNotice(uiText("administration:pleaseSelectTheAddressAboveAndCopyItManually")),
                 )
               }
-            >
-              复制通知地址
-            </Button>
+            >{uiText("administration:copyNotificationLink")}</Button>
             {copyNotice && (
               <p role="status" className="billing-muted">
                 {copyNotice}
@@ -1253,7 +1182,7 @@ function ProviderForm({
                   }
                 >
                   {!field.required && field.default == null && (
-                    <option value="">未指定</option>
+                    <option value="">{uiText("administration:noSpecificationProvided")}</option>
                   )}
                   {field.options.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1293,12 +1222,8 @@ function ProviderForm({
         <>
           <p className="billing-muted">
             {providerType?.name ?? initial.kind} ·{" "}
-            {initial.currency.toUpperCase()}
-            。已有密钥不会返回；更换配置请创建新渠道并停用旧渠道。
-          </p>
-          <label>
-            支付通知地址
-            <Input
+            {initial.currency.toUpperCase()}{uiText("administration:existingKeysWillNotBeReturnedToChangeTheConfiguration")}</p>
+          <label>{uiText("administration:paymentNotificationAddress")}<Input
               readOnly
               value={callbackUrl}
               onFocus={(e) => e.currentTarget.select()}
@@ -1312,7 +1237,7 @@ function ProviderForm({
           checked={active}
           onChange={(e) => setActive(e.target.checked)}
         />
-        <span>启用此渠道</span>
+        <span>{uiText("administration:enableThisChannel")}</span>
       </label>
       <label className="billing-toggle">
         <input
@@ -1320,12 +1245,12 @@ function ProviderForm({
           checked={allowRefunds}
           onChange={(e) => setAllowRefunds(e.target.checked)}
         />
-        <span>允许用户申请退款</span>
+        <span>{uiText("administration:allowUsersToRequestRefunds")}</span>
       </label>
       {error != null && <ErrorNotice error={error} />}
       <div className="billing-actions">
         <Button disabled={busy || !name.trim() || !kind}>
-          {busy ? "保存中…" : "保存支付渠道"}
+          {busy ? uiText("common:saving") : uiText("administration:savePaymentChannel")}
         </Button>
       </div>
     </form>
@@ -1339,6 +1264,7 @@ function AdminRefundForm({
   order: PaymentOrder;
   onSaved: () => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -1353,17 +1279,17 @@ function AdminRefundForm({
       ? order.amount_minor
       : parseMinor(amount, currencyDecimals(order.currency));
     if (!minor || minor > remaining) {
-      setError(new Error("退款金额必须大于零，且不能超过未退款金额。"));
+      setError(new Error(uiText("administration:theRefundAmountMustBeGreaterThanZeroAndCannot")));
       return;
     }
     if (busy || !reason.trim()) return;
     if (
       !(await confirm({
-        title: "确认发起退款？",
+        title: uiText("administration:areYouSureYouWantToInitiateARefund"),
         message: membership
-          ? `将全额退款 ${money(minor, order.currency)}，并收回该订单的会员权益。请核对原因。`
-          : `将退款 ${money(minor, order.currency)}，并扣回对应积分。请核对金额与原因。`,
-        confirmText: "确认退款",
+          ? uiText("administration:aFullRefundOfValueWillBeProvidedAnd", { value: money(minor, order.currency) })
+          : uiText("administration:refundValueWillBeAppliedAndTheCorrespondingCredits", { value: money(minor, order.currency) }),
+        confirmText: uiText("administration:confirmRefund"),
         danger: true,
       }))
     )
@@ -1401,9 +1327,7 @@ function AdminRefundForm({
               decimalAmount(remaining, currencyDecimals(order.currency)),
             );
           }}
-        >
-          发起退款
-        </Button>
+        >{uiText("administration:initiatingARefund")}</Button>
       </div>
     );
   return (
@@ -1414,15 +1338,14 @@ function AdminRefundForm({
         void refund();
       }}
     >
-      <h3>发起退款</h3>
+      <h3>{uiText("administration:initiatingARefund")}</h3>
       <p>
         {membership
-          ? `会员仅支持未使用时全额退款 ${money(order.amount_minor, order.currency)}，退款将收回该笔订单的会员权益。`
-          : `最多可退 ${money(remaining, order.currency)}。退款将扣回对应积分。`}
+          ? uiText("administration:membersOnlySupportFullRefundOfValueIfNot", { value: money(order.amount_minor, order.currency) })
+          : uiText("administration:youCanGetAMaximumRefundOfValueThe", { value: money(remaining, order.currency) })}
       </p>
       {!membership && (
-        <label>
-          退款金额（{order.currency.toUpperCase()}）
+        <label>{uiText("administration:refundAmount")}{order.currency.toUpperCase()}）
           <Input
             inputMode="decimal"
             required
@@ -1432,9 +1355,7 @@ function AdminRefundForm({
           />
         </label>
       )}
-      <label>
-        退款原因
-        <textarea
+      <label>{uiText("administration:reasonBilling")}<textarea
           required
           disabled={busy}
           maxLength={500}
@@ -1449,11 +1370,9 @@ function AdminRefundForm({
           variant="ghost"
           disabled={busy}
           onClick={() => setOpen(false)}
-        >
-          取消
-        </Button>
+        >{uiText("common.cancel")}</Button>
         <Button disabled={busy || !reason.trim()}>
-          {busy ? "提交中…" : "核对并退款"}
+          {busy ? uiText("administration:submitting") : uiText("administration:verifyAndRefund")}
         </Button>
       </div>
     </form>

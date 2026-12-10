@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.deps import ProjectContext
 from app.core.errors import AppError, Conflict, Forbidden
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.identity import Project, User, Membership
 from app.models.narrative import Chapter, ScriptGenerationTask
@@ -37,7 +38,7 @@ def submit(db, ctx, data, retry_task_id=None):
     previous = latest(db, ctx.project.id, data.chapter_id)
     if previous and not (previous.status == "failed" and previous.id == retry_task_id):
         if previous.status in {"queued", "running"} and previous.model_provider != data.model_provider:
-            raise Conflict("本章已使用另一模型开始生成，可在任务中心查看进度")
+            raise Conflict(msg('narrative.thisChapterHasAlreadyStartedGeneratingUsingAnotherModel'))
         return previous
     task = ScriptGenerationTask(
         project_id=ctx.project.id,
@@ -90,7 +91,7 @@ def run_once():
                 )
             )
             if not user or not user.is_active or not membership or project.deleted_at:
-                raise Forbidden("账号或项目权限已变更，请检查后重试")
+                raise Forbidden(msg('narrative.accountOrProjectPermissionsHaveChangedPleaseCheckAndTry'))
             ctx = ProjectContext(project, membership, user)
             require(ctx.role, "narrative.edit")
             script = service.generate_script_from_chapter(

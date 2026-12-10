@@ -1,3 +1,4 @@
+import { useI18n } from "@/lib/i18n";
 import { useRef, type RefObject, type ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
@@ -29,6 +30,7 @@ export function HeaderMenu({
   className?: string;
   triggerClassName?: string;
 }) {
+  useI18n();
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu.Root modal={false}>
@@ -61,6 +63,7 @@ export function ActionMenu({ label, children, trigger }: {
   children: ReactNode;
   trigger?: ReactNode;
 }) {
+  useI18n();
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <DropdownMenu.Root modal={false}>

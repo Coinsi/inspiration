@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { EffectCover, EffectCoverEditor } from "@/components/EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
@@ -40,11 +42,12 @@ const blank: Skill = {
   description: "",
   instructions: "",
   required_tools: [],
-  source: "手动编写",
+  get source() { return uiText("tasks:manualScript"); },
 };
 const field =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary";
 export default function Skills() {
+  useI18n();
   const { projectId } = useParams();
   const user = useAuth().me?.user.id;
   return (
@@ -62,6 +65,7 @@ function SkillWorkspace({
   projectId: string;
   userId: string;
 }) {
+  const { t: uiText } = useI18n();
   const role = useAuth().me?.memberships.find(
     (m) => m.project_id === projectId,
   )?.role;
@@ -122,10 +126,10 @@ function SkillWorkspace({
   const dirty =
     !!draft && JSON.stringify(draft) !== JSON.stringify(baseline ?? blank);
   const editorTabs = [
-    ["content", "创作方法"],
-    ["files", "配套文件"],
-    ["tools", "工具依赖"],
-    ...(draft?.id ? [["history", "版本历史"]] : []),
+    ["content", uiText("tasks:creationMethod")],
+    ["files", uiText("tasks:supportingFiles")],
+    ["tools", uiText("tasks:requiredTools")],
+    ...(draft?.id ? [["history", uiText("tasks:versionHistory")]] : []),
   ];
   useEffect(() => {
     try {
@@ -160,7 +164,7 @@ function SkillWorkspace({
     if (
       dirty &&
       !(await confirm({
-        message: "切换会替换当前未保存的技能草稿。确定继续？",
+        message: uiText("tasks:switchingWillReplaceTheCurrentlyUnsavedSkillDraftsAreYou"),
       }))
     )
       return;
@@ -186,11 +190,11 @@ function SkillWorkspace({
       ),
   });
   const templates = useQuery({
-    queryKey: ["skill-templates", projectId],
+    queryKey: ["skill-templates", projectId, currentLanguage()],
     queryFn: () => api.get<Skill[]>(`${base}/skills/templates`),
   });
   const tools = useQuery({
-    queryKey: ["agent-tools", projectId],
+    queryKey: ["agent-tools", projectId, currentLanguage()],
     queryFn: () =>
       api.get<
         { name: string; description: string; requires_review: boolean }[]
@@ -228,7 +232,7 @@ function SkillWorkspace({
       ? await api.put<Skill>(`${base}/skills/${id}`, { ...body, revision })
       : await api.post<Skill>(`${base}/skills`, body);
     acceptDraft(result);
-    setMessage(`已保存版本 ${result.revision}`);
+    setMessage(uiText("tasks:savedVersionRevision", { revision: result.revision }));
   }
   function edit(change: Partial<Skill>) {
     setDraft((d) => (d ? { ...d, ...change } : d));
@@ -240,11 +244,7 @@ function SkillWorkspace({
             (s) =>
               ({
                 ...s,
-                category: s.name.includes("镜头")
-                  ? "shot"
-                  : s.name.includes("角色")
-                    ? "character"
-                    : "general",
+                category: s.category || "general",
                 project_id: projectId,
                 file_count: 1,
               }) as SkillCard,
@@ -276,10 +276,10 @@ function SkillWorkspace({
     edit: Scissors,
   };
   const scopes = [
-    { id: "project", label: "项目技能", icon: Library },
-    { id: "mine", label: "我创建的", icon: UserRound },
-    { id: "favorites", label: "我的收藏", icon: Heart },
-    { id: "templates", label: "方法模板", icon: Sparkles },
+    { id: "project", label: uiText("tasks:projectSkills"), icon: Library },
+    { id: "mine", label: uiText("tasks:createdByMe"), icon: UserRound },
+    { id: "favorites", label: uiText("tasks:myFavorites"), icon: Heart },
+    { id: "templates", label: uiText("tasks:methodTemplates"), icon: Sparkles },
   ];
   const hasFilters = !!search || !!category || archived;
   function resetFilters() {
@@ -293,7 +293,7 @@ function SkillWorkspace({
     if (
       dirty &&
       !(await confirm({
-        message: "关闭编辑会放弃当前未保存的修改。确定继续？",
+        message: uiText("tasks:closingTheEditWillAbandonAnyUnsavedChangesAre"),
       }))
     )
       return;
@@ -341,7 +341,7 @@ function SkillWorkspace({
       setCategory("");
       setSearch("");
       setOffset(0);
-      setMessage(`已将「${result.name}」复制到当前项目`);
+      setMessage(uiText("tasks:copiedNameToTheCurrentProject", { name: result.name }));
     });
   }
   const notices = (
@@ -357,25 +357,21 @@ function SkillWorkspace({
         </p>
       )}
       {recoveredNotice && (
-        <p role="status" className="knowledge-notice">
-          已恢复本机未保存的技能草稿，核对后即可继续保存。
-        </p>
+        <p role="status" className="knowledge-notice">{uiText("tasks:restoredTheUnsavedSkillDraftsOnThisDevicePlease")}</p>
       )}
       {storageError && (
-        <p role="alert" className="knowledge-notice is-error">
-          本机草稿暂时无法保存，请及时保存技能。
-        </p>
+        <p role="alert" className="knowledge-notice is-error">{uiText("tasks:thisDeviceSDraftCannotBeSavedTemporarilyPlease")}</p>
       )}
     </>
   );
   return (
     <div className="knowledge-page">
       <header className="knowledge-hero">
-        <h1 id="knowledge-title">技能库</h1>
-        <p>管理项目技能，或从方法模板中选择适合当前作品的创作方法。</p>
+        <h1 id="knowledge-title">{uiText("nav.skills")}</h1>
+        <p>{uiText("tasks:manageProjectSkillsOrChooseTheCreativeApproachSuitable")}</p>
       </header>
       <div className="knowledge-toolbar">
-        <div className="knowledge-tabs" role="tablist" aria-label="技能库范围">
+        <div className="knowledge-tabs" role="tablist" aria-label={uiText("tasks:skillLibraryRange")}>
           {scopes.map((s, i) => {
             const Icon = s.icon;
             return (
@@ -422,10 +418,10 @@ function SkillWorkspace({
         </div>
         <div className="knowledge-toolbar-actions">
           <SearchField
-            label="搜索技能"
+            label={uiText("tasks:searchSkills")}
             value={search}
             maxLength={200}
-            placeholder="搜索技能名称或创作方法"
+            placeholder={uiText("tasks:searchForSkillNamesOrCreativeMethods")}
             onValueChange={(value) => {
               setSearch(value);
               setOffset(0);
@@ -437,21 +433,17 @@ function SkillWorkspace({
             disabled={busy || !canEdit}
             onClick={() => setInstallOpen(true)}
           >
-            <FileUp size={16} />
-            安装技能
-          </Button>
+            <FileUp size={16} />{uiText("tasks:installationSkills")}</Button>
           <Button
             disabled={busy || !canEdit}
             onClick={() => void choose({ ...blank })}
           >
-            <Plus size={16} />
-            新建技能
-          </Button>
+            <Plus size={16} />{uiText("tasks:createSkill")}</Button>
         </div>
       </div>
       <div className="knowledge-filterbar">
-        <div className="knowledge-categories" aria-label="技能分类">
-          {[["", "全部分类"], ...Object.entries(categories)].map(([k, v]) => (
+        <div className="knowledge-categories" aria-label={uiText("tasks:skillCategories")}>
+          {[["", uiText("tasks:allCategories")], ...Object.entries(categories)].map(([k, v]) => (
             <button
               key={k}
               aria-pressed={category === k}
@@ -468,7 +460,7 @@ function SkillWorkspace({
           {scope !== "templates" && (
             <>
               <button
-                aria-label="查看归档技能"
+                aria-label={uiText("tasks:viewArchivedSkills")}
                 aria-pressed={archived}
                 className={archived ? "is-active" : ""}
                 onClick={() => {
@@ -477,25 +469,25 @@ function SkillWorkspace({
                 }}
               >
                 <Archive size={14} />
-                {archived ? "已归档" : "归档"}
+                {archived ? uiText("tasks:archived") : uiText("tasks:archive")}
               </button>
               <StudioSelect
-                aria-label="技能排序"
+                aria-label={uiText("tasks:skillSorting")}
                 value={sort}
                 onValueChange={(selectedValue) => {
                   setSort(selectedValue);
                   setOffset(0);
                 }}
               >
-                <option value="updated">最近更新</option>
-                <option value="name">名称排序</option>
+                <option value="updated">{uiText("tasks:latestUpdate")}</option>
+                <option value="name">{uiText("tasks:nameSorting")}</option>
               </StudioSelect>
             </>
           )}
           {hasFilters && (
             <button
-              title="清除筛选"
-              aria-label="清除筛选"
+              title={uiText("shots.clearFilter")}
+              aria-label={uiText("shots.clearFilter")}
               onClick={resetFilters}
             >
               <RotateCcw size={14} />
@@ -514,16 +506,14 @@ function SkillWorkspace({
         {(scope === "templates" ? templates.error : list.error) ? (
           <div className="knowledge-empty">
             <BookOpen />
-            <h2>技能暂时未能载入</h2>
-            <p>你的内容仍保留在项目中，请稍后重试。</p>
+            <h2>{uiText("tasks:theSkillIsCurrentlyUnavailable")}</h2>
+            <p>{uiText("tasks:yourContentRemainsInTheProjectPleaseTryAgainLater")}</p>
             <Button
               variant="outline"
               onClick={() =>
                 void (scope === "templates" ? templates : list).refetch()
               }
-            >
-              重新读取技能
-            </Button>
+            >{uiText("tasks:reReadTheSkill")}</Button>
           </div>
         ) : loading ? (
           <div className="knowledge-grid">
@@ -546,7 +536,7 @@ function SkillWorkspace({
                     <Icon size={17} />
                     {g.label}
                   </h2>
-                  <span>{g.items.length} 项</span>
+                  <span>{uiText("tasks:lengthItems", { length: g.items.length })}</span>
                 </div>
                 <div className="knowledge-grid">
                   {g.items.map((s) => (
@@ -555,18 +545,18 @@ function SkillWorkspace({
                       data-skill-id={s.id}
                       key={s.id ?? s.name}
                     >
-                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={`预览技能 ${s.name}`}><EffectCover src={s.cover_image} name={s.name} /></button>
+                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}><EffectCover src={s.cover_image} name={s.name} /></button>
                       <div className="knowledge-card-top">
                         <span className={`knowledge-tile tone-${g.key}`}>
                           <Icon size={23} />
                         </span>
                         <div className="knowledge-card-meta">
-                          <span>{s.id ? `v${s.revision}` : "内置模板"}</span>
+                          <span>{s.id ? `v${s.revision}` : uiText("tasks:builtInTemplate")}</span>
                           {s.id && (
                             <button
                               className={`knowledge-icon-button ${s.favorite ? "is-liked" : ""}`}
-                              aria-label={`${s.favorite ? "取消收藏" : "收藏"} ${s.name}`}
-                              title={s.favorite ? "取消收藏" : "收藏"}
+                              aria-label={`${s.favorite ? uiText("tasks:cancelFavorites") : uiText("gen.favorite")} ${s.name}`}
+                              title={s.favorite ? uiText("tasks:cancelFavorites") : uiText("gen.favorite")}
                               disabled={busy}
                               onClick={() => void favorite(s)}
                             >
@@ -582,7 +572,7 @@ function SkillWorkspace({
                         className="knowledge-card-main"
                         disabled={busy}
                         onClick={() => void openDetail(s)}
-                        aria-label={`查看技能 ${s.name}`}
+                        aria-label={uiText("tasks:viewSkillsName", { name: s.name })}
                       >
                         <h3>{s.name}</h3>
                         <p>{s.description}</p>
@@ -590,16 +580,15 @@ function SkillWorkspace({
                       <div className="knowledge-card-footer">
                         <span title={s.source}>
                           {s.source_metadata?.kind === "github"
-                            ? "GitHub 技能"
+                            ? uiText("tasks:githubSkills")
                             : s.source_metadata?.kind === "copy"
-                              ? "项目复用"
+                              ? uiText("tasks:projectReuse")
                               : !s.id
                                 ? "Inspiration"
                                 : s.source_metadata?.kind === "file"
-                                  ? "文件导入"
-                                  : "项目方法"}
-                          <i /> {s.file_count} 个文件
-                        </span>
+                                  ? uiText("tasks:fileImport")
+                                  : uiText("tasks:projectMethods")}
+                          <i />{uiText("tasks:fileCountFiles", { file_count: s.file_count })}</span>
                         {!s.id ? (
                           <button
                             disabled={busy || !canEdit}
@@ -614,13 +603,11 @@ function SkillWorkspace({
                                 category: s.category,
                               })
                             }
-                          >
-                            使用模板
-                            <ArrowUpRight size={13} />
+                          >{uiText("tasks:useTemplate")}<ArrowUpRight size={13} />
                           </button>
                         ) : s.project_id === projectId ? (
                           <button
-                            aria-label={`编辑技能 ${s.name}`}
+                            aria-label={uiText("tasks:editSkillName", { name: s.name })}
                             disabled={busy || !canEdit}
                             onClick={() =>
                               void perform(async () =>
@@ -633,15 +620,13 @@ function SkillWorkspace({
                             }
                           >
                             <Pencil size={13} />
-                            <span>编辑</span>
+                            <span>{uiText("assets.edit")}</span>
                           </button>
                         ) : (
                           <button
                             disabled={busy || !canEdit}
                             onClick={() => void copy(s)}
-                          >
-                            加入项目
-                            <Plus size={13} />
+                          >{uiText("tasks:joinTheProject")}<Plus size={13} />
                           </button>
                         )}
                       </div>
@@ -669,17 +654,17 @@ function SkillWorkspace({
               </span>
               <h2>
                 {hasFilters
-                  ? "没有找到匹配的技能"
+                  ? uiText("tasks:noMatchingSkillsFound")
                   : scope === "favorites"
-                    ? "收藏你常用的创作方法"
-                    : "从第一个创作技能开始"}
+                    ? uiText("tasks:saveYourFavoriteCreativeMethods")
+                    : uiText("tasks:startingWithTheFirstCreativeSkill")}
               </h2>
               <p>
                 {hasFilters
-                  ? "换个关键词，或试试其他分类。"
+                  ? uiText("tasks:tryAnotherKeywordOrCategory")
                   : scope === "favorites"
-                    ? "在技能卡片上点一下爱心，下次在这里快速找到。"
-                    : "安装已有技能，或从内置方法模板中获得灵感。"}
+                    ? uiText("tasks:clickTheHeartOnTheSkillCardToQuicklyFind")
+                    : uiText("tasks:installExistingSkillsOrDrawInspirationFromBuiltIn")}
               </p>
               <Button
                 variant="outline"
@@ -691,17 +676,16 @@ function SkillWorkspace({
                   }
                 }}
               >
-                {hasFilters ? "清除筛选" : "浏览方法模板"}
+                {hasFilters ? uiText("shots.clearFilter") : uiText("tasks:browsingMethodTemplate")}
               </Button>
             </div>
           </div>
         )}
         {!loading && total > 0 && (
           <div className="knowledge-pagination">
-            <span>
-              共 {total} 项{archived ? "归档技能" : "技能"}
+            <span>{uiText("tasks:totalResults", { total })}{archived ? uiText("tasks:archiveSkills") : uiText("tasks:skills")}
               {total > 24 && scope !== "templates"
-                ? ` · 第 ${offset / 24 + 1} / ${Math.ceil(total / 24)} 页`
+                ? uiText("tasks:pageValueValue2", { value: offset / 24 + 1, value2: Math.ceil(total / 24) })
                 : ""}
             </span>
             {scope !== "templates" && total > 24 && (
@@ -711,17 +695,13 @@ function SkillWorkspace({
                   size="sm"
                   disabled={!offset}
                   onClick={() => setOffset(Math.max(0, offset - 24))}
-                >
-                  上一页
-                </Button>
+                >{uiText("common:previous")}</Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={offset + 24 >= total}
                   onClick={() => setOffset(offset + 24)}
-                >
-                  下一页
-                </Button>
+                >{uiText("common:next")}</Button>
               </div>
             )}
           </div>
@@ -729,18 +709,12 @@ function SkillWorkspace({
       </div>
       <footer className="knowledge-page-footer">
         <span>
-          <BookOpen size={14} />
-          让好方法留在项目里。
-        </span>
+          <BookOpen size={14} />{uiText("tasks:letGoodPracticesStayWithTheProject")}</span>
         <div>
-          <Link to={`${base}/agent`}>
-            去创作助理
-            <ArrowUpRight size={12} />
+          <Link to={`${base}/agent`}>{uiText("tasks:goToTheCreationAssistant")}<ArrowUpRight size={12} />
           </Link>
-          <Link to={`${base}/assets/import`}>导入外部目录 ↗</Link>
-          <Link to={`${base}/settings?section=connections`}>
-            外部 AI 连接 ↗
-          </Link>
+          <Link to={`${base}/assets/import`}>{uiText("tasks:importExternalDirectory")}</Link>
+          <Link to={`${base}/settings?section=connections`}>{uiText("tasks:externalAiConnection")}</Link>
         </div>
       </footer>
       {installOpen && (
@@ -755,7 +729,7 @@ function SkillWorkspace({
             setInstallOpen(false);
             setScope("project");
             resetFilters();
-            setMessage(`「${skill.name}」已安装，可在创作中选用`);
+            setMessage(uiText("tasks:nameHasBeenInstalledAvailableForUseInCreation", { name: skill.name }));
             setReading({ ...skill, project_id: projectId, favorite: false });
             void qc.invalidateQueries({ queryKey: ["skills"] });
           }}
@@ -765,16 +739,16 @@ function SkillWorkspace({
         open={!!draft}
         className="knowledge-editor"
         dismissDisabled={busy || coverBusy}
-        title={draft?.id ? `编辑技能 · 版本 ${draft.revision}` : "创建技能"}
-        subtitle="把常用的创作方法，整理成可复用的技能"
+        title={draft?.id ? uiText("tasks:editingSkillVersionRevision", { revision: draft.revision }) : uiText("tasks:createSkills")}
+        subtitle={uiText("tasks:commonCreativeMethodsOrganizedIntoReusableSkills")}
         onClose={() => void closeEditor()}
       >
         <div className="knowledge-editor-notices">{notices}</div>
         <div className="knowledge-editor-options">
           <span>
             {editorAdvanced
-              ? "按需补充文件和工具，正文始终保留"
-              : "先写清楚：何时使用，以及怎么做"}
+              ? uiText("tasks:addFilesAndToolsAsNeededTheMainInstructions")
+              : uiText("tasks:whenToUseItAndHowToDoIt")}
           </span>
           <button
             type="button"
@@ -784,14 +758,14 @@ function SkillWorkspace({
               setEditorTab("content");
             }}
           >
-            {editorAdvanced ? "收起高级设置" : "配套文件与高级设置"}
+            {editorAdvanced ? uiText("tasks:hideAdvancedSettings") : uiText("tasks:supportingFilesAndAdvancedSettings")}
           </button>
         </div>
         {editorAdvanced && (
           <div
             className="knowledge-editor-tabs"
             role="tablist"
-            aria-label="技能编辑分区"
+            aria-label={uiText("tasks:skillEditingSection")}
           >
             {editorTabs.map(([k, v]) => (
               <button
@@ -846,35 +820,33 @@ function SkillWorkspace({
               aria-labelledby={
                 editorAdvanced ? "skill-editor-tab-content" : undefined
               }
-              aria-label={editorAdvanced ? undefined : "创作方法"}
+              aria-label={editorAdvanced ? undefined : uiText("tasks:creationMethod")}
               className="knowledge-editor-section"
             >
               <div className="knowledge-editor-section-top">
-                <h3>技能内容</h3>
+                <h3>{uiText("tasks:skillContent")}</h3>
                 <label className="studio-link cursor-pointer text-xs">
-                  <FileUp size={14} />
-                  导入 Markdown
-                  <input
+                  <FileUp size={14} />{uiText("tasks:importMarkdown")}<input
                     className="sr-only"
                     type="file"
                     accept=".md,.txt,text/plain,text/markdown"
-                    aria-label="导入技能文件"
+                    aria-label={uiText("tasks:importSkillFile")}
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       e.target.value = "";
                       if (!file) return;
                       void perform(async () => {
                         if (file.size > 80000)
-                          throw new Error("技能文件最大80KB");
+                          throw new Error(uiText("tasks:skillFileUpTo80KbInSize"));
                         const text = await file.text();
                         if (text.length > 20000)
-                          throw new Error("技能说明最多20000字");
+                          throw new Error(uiText("tasks:skillDescriptionUpTo20000Words"));
                         edit({
                           instructions: text,
                           name:
                             draft.name ||
                             file.name.replace(/\.(md|txt)$/i, "").slice(0, 120),
-                          source: `文件导入：${file.name}`,
+                          source: uiText("tasks:fileImportName", { name: file.name }),
                         });
                       });
                     }}
@@ -883,51 +855,50 @@ function SkillWorkspace({
               </div>
               <div className="knowledge-editor-basics">
                 <label className="block text-xs space-y-2">
-                  <span>技能名称</span>
+                  <span>{uiText("tasks:skillName")}</span>
                   <input
                     className={field}
                     value={draft.name}
                     maxLength={120}
-                    placeholder="例如：电影感分镜设计"
+                    placeholder={uiText("tasks:movieLikeStoryboardDesign")}
                     data-autofocus
                     onChange={(e) => edit({ name: e.target.value })}
                   />
                 </label>
                 <EffectCoverEditor value={draft.cover_image ?? ""} onChange={(cover_image) => edit({ cover_image })} onBusyChange={setCoverBusy} />
                 <label className="block text-xs space-y-2">
-                  <span>适用任务</span>
+                  <span>{uiText("tasks:applicableTasks")}</span>
                   <textarea
-                    aria-label="适用任务"
+                    aria-label={uiText("tasks:applicableTasks")}
                     disabled={busy}
                     className={field}
                     value={draft.description}
                     maxLength={1000}
                     rows={2}
-                    placeholder="例如：把一段故事改写成有节奏、有画面感的分镜"
+                    placeholder={uiText("tasks:forExampleRewritingAStoryIntoARhythmicVisual")}
                     onChange={(e) => edit({ description: e.target.value })}
                   />
                 </label>
               </div>
               <label className="block text-xs space-y-2">
-                <span>方法与步骤</span>
+                <span>{uiText("tasks:methodsAndSteps")}</span>
                 <textarea
-                  aria-label="方法与步骤"
+                  aria-label={uiText("tasks:methodsAndSteps")}
                   disabled={busy}
                   className={`${field} knowledge-instructions resize-y leading-7`}
                   value={draft.instructions}
                   maxLength={20000}
                   placeholder={
-                    "写下你希望 AI 遵循的方法，例如：\n1. 先确定情绪、人物目标与关键转折。\n2. 为每个镜头写清景别、动作和镜头运动。\n3. 按镜头顺序输出，并检查前后衔接。"
+                    uiText("tasks:pleaseWriteDownTheApproachYouWishTheAi")
                   }
                   onChange={(e) => edit({ instructions: e.target.value })}
                 />
               </label>
               <details className="knowledge-editor-source">
-                <summary>
-                  来源与作者 <span>选填</span>
+                <summary>{uiText("tasks:sourceAndAuthor")}<span>{uiText("tasks:optional")}</span>
                 </summary>
                 <label className="block text-xs space-y-2">
-                  <span>来源与作者</span>
+                  <span>{uiText("tasks:sourceAndAuthorSkills")}</span>
                   <input
                     className={field}
                     value={draft.source}
@@ -951,18 +922,14 @@ function SkillWorkspace({
                 onChange={edit}
               />
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setReading(draft)}>
-                  阅读技能包
-                </Button>
+                <Button variant="outline" onClick={() => setReading(draft)}>{uiText("tasks:readingSkillsKit")}</Button>
                 {draft.id && (
                   <Button
                     variant="ghost"
                     onClick={() =>
                       void perform(() => exportSkill(base, draft.id!))
                     }
-                  >
-                    下载已保存技能包
-                  </Button>
+                  >{uiText("tasks:downloadSavedSkillPack")}</Button>
                 )}
                 {draft.id && draft.source_metadata?.kind === "github" && (
                   <Button
@@ -976,13 +943,11 @@ function SkillWorkspace({
                         );
                         setDraft(incoming);
                         setMessage(
-                          "已读取来源最新内容，请核对正文和文件后保存为新版本。",
+                          uiText("tasks:theLatestSourceContentIsReadyReviewTheText"),
                         );
                       })
                     }
-                  >
-                    检查来源更新
-                  </Button>
+                  >{uiText("tasks:checkSourceUpdates")}</Button>
                 )}
               </div>
             </div>
@@ -994,7 +959,7 @@ function SkillWorkspace({
               className="knowledge-editor-section"
             >
               <fieldset className="space-y-2">
-                <legend className="mb-2 text-xs">依赖工具</legend>
+                <legend className="mb-2 text-xs">{uiText("tasks:dependencyTools")}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {tools.data
                     ?.filter(
@@ -1023,15 +988,13 @@ function SkillWorkspace({
                         />
                         <span title={t.description}>
                           {t.name}
-                          {t.requires_review ? " · 需审阅" : ""}
+                          {t.requires_review ? uiText("tasks:needReview") : ""}
                         </span>
                       </label>
                     ))}
                 </div>
               </fieldset>
-              <p className="text-xs leading-5 text-muted-foreground">
-                技能提供方法，不扩大修改范围。任务启动时固定所选版本，后续更新或归档不会改变已启动任务。
-              </p>
+              <p className="text-xs leading-5 text-muted-foreground">{uiText("tasks:skillProvisionMethodWithoutExpandingTheScopeOfModification")}</p>
             </div>
             <div
               hidden={editorTab !== "history"}
@@ -1042,11 +1005,9 @@ function SkillWorkspace({
             >
               {draft.id && (
                 <details open className="knowledge-history">
-                  <summary className="cursor-pointer text-sm">
-                    版本与来源历史
-                  </summary>
+                  <summary className="cursor-pointer text-sm">{uiText("tasks:versionAndSourceHistory")}</summary>
                   {history.error && (
-                    <p className="text-danger text-xs">历史读取失败</p>
+                    <p className="text-danger text-xs">{uiText("tasks:historicalDataRetrievalFailed")}</p>
                   )}
                   {history.data?.map((h) => (
                     <div
@@ -1054,9 +1015,7 @@ function SkillWorkspace({
                       className="flex items-center justify-between gap-2 border-b border-border py-3"
                     >
                       <div className="text-xs">
-                        <div>
-                          版本 {h.revision} · {h.document.name}
-                        </div>
+                        <div>{uiText("tasks:versionRevisionName", { revision: h.revision, name: h.document.name })}</div>
                         <div className="mt-1 text-muted-foreground">
                           {h.document.source}
                         </div>
@@ -1071,9 +1030,7 @@ function SkillWorkspace({
                             revision: h.revision,
                           })
                         }
-                      >
-                        查看内容
-                      </Button>
+                      >{uiText("tasks:viewContent")}</Button>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1082,7 +1039,7 @@ function SkillWorkspace({
                           void perform(async () => {
                             if (
                               !(await confirm({
-                                message: `恢复版本 ${h.revision}？这会创建新版本，替换编辑区草稿。`,
+                                message: uiText("tasks:restoreVersionRevisionThisWillCreateANewVersion", { revision: h.revision }),
                               }))
                             )
                               return;
@@ -1094,9 +1051,7 @@ function SkillWorkspace({
                             );
                           })
                         }
-                      >
-                        恢复
-                      </Button>
+                      >{uiText("nar.restore")}</Button>
                     </div>
                   ))}
                   <div className="mt-2 flex gap-2">
@@ -1107,35 +1062,29 @@ function SkillWorkspace({
                       onClick={() =>
                         setHistoryOffset((x) => Math.max(0, x - 20))
                       }
-                    >
-                      较新版本
-                    </Button>
+                    >{uiText("tasks:latestVersion")}</Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       disabled={history.data?.length !== 20}
                       onClick={() => setHistoryOffset((x) => x + 20)}
-                    >
-                      较早版本
-                    </Button>
+                    >{uiText("tasks:earlierVersions")}</Button>
                   </div>
                 </details>
               )}
               {!draft.id && (
-                <p className="knowledge-empty-note">
-                  保存技能后，版本记录会显示在这里。
-                </p>
+                <p className="knowledge-empty-note">{uiText("tasks:afterSavingTheSkillTheVersionRecordWillBe")}</p>
               )}
             </div>
             <div className="knowledge-editor-footer">
               <span role="status">
                 {dirty
                   ? storageError
-                    ? "有未保存修改 · 本机草稿保存失败"
-                    : "未保存 · 草稿已保留在本机"
+                    ? uiText("tasks:unsavedChangesFailedToSaveLocalDraft")
+                    : uiText("tasks:notSavedDraftRetainedOnThisDevice")
                   : draft.id
-                    ? `已保存 · 版本 ${draft.revision ?? 1}`
-                    : "填写名称、适用任务和方法后即可保存"}
+                    ? uiText("tasks:savedVersionValue", { value: draft.revision ?? 1 })
+                    : uiText("tasks:fillInTheNameApplicableTasksAndMethodsThen")}
               </span>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -1149,9 +1098,7 @@ function SkillWorkspace({
                   }
                   onClick={() => void perform(save)}
                 >
-                  <Save size={15} />
-                  保存技能
-                </Button>
+                  <Save size={15} />{uiText("tasks:saveSkill")}</Button>
                 {draft.id && (
                   <Button
                     variant="outline"
@@ -1170,7 +1117,7 @@ function SkillWorkspace({
                       })
                     }
                   >
-                    {draft.archived ? "重新启用" : "归档技能"}
+                    {draft.archived ? uiText("tasks:reEnabling") : uiText("tasks:archiveSkills")}
                   </Button>
                 )}
                 {draft.id && (
@@ -1182,7 +1129,7 @@ function SkillWorkspace({
                         if (
                           dirty &&
                           !(await confirm({
-                            message: "载入服务器版本会替换当前草稿，确定继续？",
+                            message: uiText("tasks:loadingTheServerVersionWillReplaceTheCurrentDraft"),
                           }))
                         )
                           return;
@@ -1191,9 +1138,7 @@ function SkillWorkspace({
                         );
                       })
                     }
-                  >
-                    载入服务器版本
-                  </Button>
+                  >{uiText("tasks:loadServerVersion")}</Button>
                 )}
               </div>
             </div>
@@ -1220,7 +1165,7 @@ function SkillWorkspace({
                   }
                 >
                   <Heart size={15} />
-                  {reading.favorite ? "已收藏" : "收藏"}
+                  {reading.favorite ? uiText("tasks:favorited") : uiText("gen.favorite")}
                 </button>
               )}
               {canEdit &&
@@ -1234,7 +1179,7 @@ function SkillWorkspace({
                   }}
                 >
                   <Pencil size={14} />
-                  {reading.id ? "编辑技能" : "使用模板"}
+                  {reading.id ? uiText("tasks:editingSkills") : uiText("tasks:useTemplate")}
                 </Button>
               ) : (
                 canEdit && (
@@ -1249,9 +1194,7 @@ function SkillWorkspace({
                       })
                     }
                   >
-                    <Plus size={14} />
-                    加入项目
-                  </Button>
+                    <Plus size={14} />{uiText("tasks:joinTheProject")}</Button>
                 )
               )}
             </>

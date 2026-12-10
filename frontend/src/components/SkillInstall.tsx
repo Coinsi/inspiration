@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useRef, useState } from "react";
 import {
@@ -17,7 +19,7 @@ import { SkillOverlay } from "@/components/SkillOverlay";
 
 const modes = [
   { id: "markdown", label: "Markdown", icon: FileText },
-  { id: "zip", label: "ZIP 技能包", icon: FileArchive },
+  { id: "zip", get label() { return uiText("tasks:zipSkillPack"); }, icon: FileArchive },
   { id: "github", label: "GitHub", icon: Github },
 ] as const;
 type Mode = (typeof modes)[number]["id"];
@@ -29,6 +31,7 @@ export function SkillInstallCard({
   disabled: boolean;
   onClick: () => void;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <button
       className="knowledge-import-card"
@@ -38,8 +41,8 @@ export function SkillInstallCard({
       <span>
         <Plus size={28} strokeWidth={1.4} />
       </span>
-      <strong>安装技能</strong>
-      <p>Markdown、ZIP 技能包或 GitHub</p>
+      <strong>{uiText("tasks:installationSkills")}</strong>
+      <p>{uiText("tasks:markdownZipSkillPackOrGithub")}</p>
     </button>
   );
 }
@@ -56,6 +59,7 @@ export function SkillInstall({
   onInstalled: (skill: Skill) => void;
   onManualCreate: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [mode, setMode] = useState<Mode>("markdown");
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState(""),
@@ -90,12 +94,12 @@ export function SkillInstall({
       !(mode === "zip" ? /\.zip$/i : /\.(md|markdown|txt)$/i).test(next.name)
     ) {
       setError(
-        mode === "zip" ? "请选择 ZIP 技能包" : "请选择 Markdown 或 TXT 文件",
+        mode === "zip" ? uiText("tasks:selectZipSkillPack") : uiText("tasks:selectAMarkdownOrTxtFile"),
       );
       return;
     }
     if (next.size > 32_000_000) {
-      setError("技能文件不能超过 32MB");
+      setError(uiText("tasks:theSkillFileCannotExceed32Mb"));
       return;
     }
     setFile(next);
@@ -114,7 +118,7 @@ export function SkillInstall({
           directory: directory.trim(),
         });
       else {
-        if (!file) throw new Error("请先选择技能文件");
+        if (!file) throw new Error(uiText("tasks:pleaseSelectASkillFileFirst"));
         const body = new FormData();
         body.append("file", file);
         doc = await apiUpload<Skill>(`${base}/skills/import-preview`, body);
@@ -149,7 +153,7 @@ export function SkillInstall({
       onInstalled(result);
     } catch (e) {
       setError(
-        `${(e as Error).message}。可以重试安装，同一次操作不会重复添加。`,
+        uiText("tasks:messageYouCanTryTheInstallationAgainTheSameOperation", { message: (e as Error).message }),
       );
     } finally {
       busyRef.current = false;
@@ -163,20 +167,17 @@ export function SkillInstall({
       <SkillOverlay
         className="knowledge-install"
         open
-        title="安装技能"
-        subtitle="让好方法成为你的创作工具"
+        title={uiText("tasks:installationSkills")}
+        subtitle={uiText("tasks:letGoodMethodsBecomeYourCreativeTools")}
         onClose={onClose}
         dismissDisabled={busy}
       >
         <div className="knowledge-install-body">
-          <p className="knowledge-install-lead">
-            上传技能文件或连接
-            GitHub，自动读取名称、简介和配套文件，确认后即可在创作中使用。
-          </p>
+          <p className="knowledge-install-lead">{uiText("tasks:uploadYourSkillFileOrConnectToGithubTo")}</p>
           <div
             className="knowledge-install-modes"
             role="tablist"
-            aria-label="技能安装方式"
+            aria-label={uiText("tasks:skillInstallationMethod")}
           >
             {modes.map(({ id, label, icon: Icon }, i) => (
               <button
@@ -214,13 +215,11 @@ export function SkillInstall({
           <fieldset disabled={locked} className="knowledge-install-source">
             {mode === "github" ? (
               <>
-                <label>
-                  GitHub 地址
-                  <input
+                <label>{uiText("tasks:githubAddress")}<input
                     type="url"
-                    aria-label="GitHub 地址"
+                    aria-label={uiText("tasks:githubAddress")}
                     value={url}
-                    placeholder="https://github.com/作者/仓库"
+                    placeholder={uiText("tasks:httpsGithubComAuthorRepository")}
                     maxLength={1000}
                     onChange={(e) => {
                       setUrl(e.target.value);
@@ -229,21 +228,17 @@ export function SkillInstall({
                   />
                 </label>
                 <div className="knowledge-install-fields">
-                  <label>
-                    分支或标签
-                    <input
+                  <label>{uiText("tasks:branchOrTag")}<input
                       value={ref}
                       maxLength={200}
-                      placeholder="默认分支"
+                      placeholder={uiText("tasks:defaultBranch")}
                       onChange={(e) => {
                         setRef(e.target.value);
                         resetPreview();
                       }}
                     />
                   </label>
-                  <label>
-                    技能子目录
-                    <input
+                  <label>{uiText("tasks:skillSubdirectory")}<input
                       value={directory}
                       maxLength={240}
                       placeholder="skills/ai-director"
@@ -254,9 +249,7 @@ export function SkillInstall({
                     />
                   </label>
                 </div>
-                <p className="knowledge-install-hint">
-                  支持公开仓库；仓库只有一个技能时，子目录可留空。
-                </p>
+                <p className="knowledge-install-hint">{uiText("tasks:supportsPublicRepositoriesWhenThereIsOnlyOneSkill")}</p>
               </>
             ) : (
               <>
@@ -265,7 +258,7 @@ export function SkillInstall({
                   className="sr-only"
                   tabIndex={-1}
                   type="file"
-                  aria-label="选择技能安装文件"
+                  aria-label={uiText("tasks:selectSkillInstallationFile")}
                   accept={mode === "zip" ? ".zip" : ".md,.markdown,.txt"}
                   onChange={(e) => {
                     const next = e.target.files?.[0];
@@ -286,7 +279,7 @@ export function SkillInstall({
                     e.preventDefault();
                     setDragging(false);
                     if (e.dataTransfer.files.length !== 1) {
-                      setError("每次请选择一个技能文件");
+                      setError(uiText("tasks:pleaseSelectASkillFileAtATime"));
                       return;
                     }
                     chooseFile(e.dataTransfer.files[0]);
@@ -300,14 +293,14 @@ export function SkillInstall({
                   <strong>
                     {file
                       ? file.name
-                      : `拖入或选择 ${mode === "zip" ? "ZIP 技能包" : "Markdown 文件"}`}
+                      : uiText("tasks:dragAndDropOrSelectValue", { value: mode === "zip" ? uiText("tasks:zipSkillPack") : uiText("tasks:markdownFile") })}
                   </strong>
                   <span>
                     {file
-                      ? `${(file.size / 1024).toFixed(1)} KB · 点击重新选择`
+                      ? uiText("tasks:valueKbClickToReselect", { value: (file.size / 1024).toFixed(1) })
                       : mode === "zip"
-                        ? "包含 SKILL.md 及 references、assets 等配套文件"
-                        : "支持 SKILL.md 和普通 Markdown 文件"}
+                        ? uiText("tasks:includeSkillMdAndSupportingFilesSuchAsReferences")
+                        : uiText("tasks:supportsSkillMdAndStandardMarkdownFiles")}
                   </span>
                 </button>
                 {file && (
@@ -318,9 +311,7 @@ export function SkillInstall({
                       resetPreview();
                     }}
                   >
-                    <X size={12} />
-                    移除文件
-                  </button>
+                    <X size={12} />{uiText("tasks:removeFile")}</button>
                 )}
               </>
             )}
@@ -328,17 +319,13 @@ export function SkillInstall({
           {preview && (
             <section
               className="knowledge-install-preview"
-              aria-label="待安装技能"
+              aria-label={uiText("tasks:toInstallTheSkill")}
             >
               <div className="knowledge-install-ready">
-                <Check size={15} />
-                已识别技能 · {1 + (preview.files?.length ?? 0)} 个文件
-              </div>
+                <Check size={15} />{uiText("tasks:recognizedSkillsValueFiles", { value: 1 + (preview.files?.length ?? 0) })}</div>
               <fieldset disabled={locked} className="knowledge-install-fields">
-                <label>
-                  技能名称
-                  <input
-                    aria-label="安装技能名称"
+                <label>{uiText("tasks:skillName")}<input
+                    aria-label={uiText("tasks:installSkillName")}
                     value={preview.name}
                     maxLength={120}
                     onChange={(e) =>
@@ -346,10 +333,8 @@ export function SkillInstall({
                     }
                   />
                 </label>
-                <label>
-                  技能分类
-                  <StudioSelect
-                    aria-label="技能分类"
+                <label>{uiText("tasks:skillCategories")}<StudioSelect
+                    aria-label={uiText("tasks:skillCategories")}
                     value={preview.category ?? "general"}
                     onValueChange={(selectedValue) =>
                       setPreview({ ...preview, category: selectedValue })
@@ -362,10 +347,8 @@ export function SkillInstall({
                     ))}
                   </StudioSelect>
                 </label>
-                <label className="is-wide">
-                  技能简介
-                  <textarea
-                    aria-label="安装技能简介"
+                <label className="is-wide">{uiText("tasks:skillIntroduction")}<textarea
+                    aria-label={uiText("tasks:installationSkillIntroduction")}
                     value={preview.description}
                     rows={2}
                     maxLength={1000}
@@ -376,7 +359,7 @@ export function SkillInstall({
                 </label>
               </fieldset>
               <details>
-                <summary>查看技能内容与文件</summary>
+                <summary>{uiText("tasks:viewSkillContentAndFiles")}</summary>
                 <pre>{preview.instructions}</pre>
                 <ul>
                   <li>SKILL.md</li>
@@ -386,10 +369,7 @@ export function SkillInstall({
                 </ul>
               </details>
               {preview.source_metadata?.commit && (
-                <p className="knowledge-install-hint">
-                  来源版本 {preview.source_metadata.commit.slice(0, 12)} ·
-                  安装后可手动检查更新
-                </p>
+                <p className="knowledge-install-hint">{uiText("tasks:sourceVersion")}{preview.source_metadata.commit.slice(0, 12)}{uiText("tasks:afterInstallationYouCanManuallyCheckForUpdates")}</p>
               )}
             </section>
           )}
@@ -398,22 +378,16 @@ export function SkillInstall({
               {error}
             </p>
           )}
-          <p className="knowledge-install-hint">
-            安装到当前项目，项目成员可在创作中选用。配套文件会一并保存。
-          </p>
+          <p className="knowledge-install-hint">{uiText("tasks:installIntoTheCurrentProjectProjectMembersCanChoose")}</p>
         </div>
         <footer className="knowledge-install-footer">
           <button
             className="knowledge-install-manual"
             disabled={busy}
             onClick={onManualCreate}
-          >
-            从空白创建技能
-          </button>
+          >{uiText("tasks:creatingSkillsFromBlank")}</button>
           <div>
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
-              取消
-            </Button>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>{uiText("common.cancel")}</Button>
             {preview ? (
               <Button
                 disabled={
@@ -427,10 +401,10 @@ export function SkillInstall({
                   <Plus size={15} />
                 )}
                 {installing
-                  ? "正在安装…"
+                  ? uiText("tasks:installing")
                   : pending.current
-                    ? "重试安装"
-                    : "确认安装"}
+                    ? uiText("tasks:tryTheInstallationAgain")
+                    : uiText("tasks:confirmInstallation")}
               </Button>
             ) : (
               <Button
@@ -438,7 +412,7 @@ export function SkillInstall({
                 onClick={() => void readPackage()}
               >
                 {busy && <LoaderCircle size={15} className="animate-spin" />}
-                {busy ? "正在识别…" : "读取技能"}
+                {busy ? uiText("tasks:identifying") : uiText("tasks:readingSkills")}
               </Button>
             )}
           </div>

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,10 +9,10 @@ import { SelectField } from "./ui/select-field";
 import { DocumentChangeReview } from "./WorkPackage";
 
 const names: Record<string, string> = {
-  "image.document": "图像",
-  "audio.document": "音频",
-  "composition.document": "合成",
-  "sync.document": "同步规则",
+  get "image.document"() { return uiText("gen.image"); },
+  get "audio.document"() { return uiText("common:audio"); },
+  get "composition.document"() { return uiText("interface:synthesizer"); },
+  get "sync.document"() { return uiText("interface:synchronizationRules"); },
 };
 type Doc = {
   id: string;
@@ -52,6 +54,7 @@ export function NativeDocuments({
   workId: string;
   documents: Doc[];
 }) {
+  const { t: uiText } = useI18n();
   const [selected, setSelected] = useState("");
   const [revision, setRevision] = useState("");
   const [candidate, setCandidate] = useState("");
@@ -85,7 +88,7 @@ export function NativeDocuments({
   }
   const save = useMutation({
     mutationFn: async () => {
-      if (!basis) throw new Error("请重新读取工程后修改");
+      if (!basis) throw new Error(uiText("interface:pleaseReReadTheProjectAndMakeTheModifications"));
       return api.post<{ id: string }>(`${path}/changes`, {
         request_key: crypto.randomUUID(),
         base_revision: basis.revision,
@@ -121,13 +124,11 @@ export function NativeDocuments({
   const content = supported ? draft || detail.data?.payload : undefined;
   return (
     <section className="space-y-4 rounded-2xl border p-5">
-      <h3 className="font-medium">工程文档</h3>
-      <p className="text-sm text-muted-foreground">
-        这里保留可编辑结构。图像、音频与合成候选可按已支持的能力生成预览；保存不会自动生成媒体，不支持的效果会在执行前提示。
-      </p>
+      <h3 className="font-medium">{uiText("interface:engineeringDocumentation")}</h3>
+      <p className="text-sm text-muted-foreground">{uiText("interface:theEditableStructureIsSavedHereGeneratePreviewsFor")}</p>
       <div className="flex flex-wrap gap-3">
         <SelectField
-          label="编辑文档"
+          label={uiText("interface:editDocument")}
           value={doc.id}
           options={native.map((d) => ({
             value: d.id,
@@ -142,11 +143,11 @@ export function NativeDocuments({
           }}
         />
         <SelectField
-          label="内容修订"
+          label={uiText("interface:contentRevision")}
           value={String(version)}
           options={doc.revisions.map((r) => ({
             value: String(r.revision),
-            label: `修订 ${r.revision}`,
+            label: uiText("interface:reviseRevision", { revision: r.revision }),
           }))}
           onChange={(v) => {
             setRevision(v);
@@ -155,7 +156,7 @@ export function NativeDocuments({
           }}
         />
       </div>
-      {detail.isPending && <p role="status">正在读取文档…</p>}
+      {detail.isPending && <p role="status">{uiText("interface:readingTheDocument")}</p>}
       {(detail.error || head.error || save.error) && (
         <p role="alert" className="text-sm text-danger">
           {(detail.error || head.error || save.error)?.message}
@@ -164,7 +165,7 @@ export function NativeDocuments({
       {content?.constraints?.map((rule, index) => (
         <div key={rule.id} className="space-y-3 rounded-xl border p-4">
           <label className="block space-y-1 text-sm">
-            <span>同步规则名称</span>
+            <span>{uiText("interface:synchronizationRuleName")}</span>
             <input
               className="w-full rounded-lg border bg-transparent p-2"
               value={rule.name}
@@ -187,16 +188,16 @@ export function NativeDocuments({
                 const title =
                   documents.find((item) => item.id === ref?.id)?.title ||
                   member.document_input;
-                return `${title} · 修订 ${ref?.revision ?? "—"}`;
+                return uiText("interface:titleRevisedByValue", { title, value: ref?.revision ?? "—" });
               })
               .join(" / ")}
           </p>
           <SelectField
-            label="同步要求"
+            label={uiText("interface:synchronizationRequirements")}
             value={rule.policy}
             options={[
-              { value: "hard", label: "必须保持同步" },
-              { value: "review", label: "变化后需要人工复核" },
+              { value: "hard", label: uiText("interface:keepInSync") },
+              { value: "review", label: uiText("interface:changesRequireManualReview") },
             ]}
             onChange={(value) =>
               edit({
@@ -211,19 +212,17 @@ export function NativeDocuments({
           />
           <p className="text-xs text-muted-foreground">
             {{
-              offset: "对齐指定时间点",
-              shared_map: "保持共同时间映射",
-              semantic_alignment: "固定来源与对齐证据",
-            }[rule.relation] || rule.relation}
-            。修改规则会先生成候选，原规则在采用前继续生效。
-          </p>
+              offset: uiText("interface:alignAtTheSpecifiedTimePoint"),
+              shared_map: uiText("interface:keepASharedTimeMapping"),
+              semantic_alignment: uiText("interface:fixedSourceAndAlignedEvidence"),
+            }[rule.relation] || rule.relation}{uiText("interface:theModificationRulesWillFirstGenerateCandidateRulesAnd")}</p>
         </div>
       ))}
       {content?.canvas && (
         <div className="flex flex-wrap gap-4">
           {(["width", "height"] as const).map((key) => (
             <label key={key} className="text-sm">
-              {key === "width" ? "画布宽度" : "画布高度"}
+              {key === "width" ? uiText("interface:canvasWidth") : uiText("interface:canvasHeight")}
               <Input unstyled
                 type="number"
                 min={1}
@@ -245,19 +244,15 @@ export function NativeDocuments({
         </div>
       )}
       {content?.layers?.map((layer) => (
-        <div key={layer.id} className="rounded-lg bg-muted p-3 text-sm">
-          {layer.name} · 引用 {layer.source}
-        </div>
+        <div key={layer.id} className="rounded-lg bg-muted p-3 text-sm">{uiText("interface:nameQuotedFromSource", { name: layer.name, source: layer.source })}</div>
       ))}
       {content?.tracks?.map((track, index) => (
         <label
           key={track.id}
           className="flex flex-wrap items-center gap-3 rounded-lg bg-muted p-3 text-sm"
         >
-          <span>
-            {track.name} · {track.clips.length} 个片段
-          </span>
-          <span>音量（dB）</span>
+          <span>{uiText("interface:nameLengthSegments", { name: track.name, length: track.clips.length })}</span>
+          <span>{uiText("interface:volumeDb")}</span>
           <Input unstyled
             type="number"
             min={-120}
@@ -278,11 +273,9 @@ export function NativeDocuments({
       ))}
       {detail.data && !supported && (
         <div className="space-y-2 rounded-lg border p-3 text-sm">
-          <p>
-            该文档已完整保留。当前页面尚不支持此格式的编辑，请安装对应适配器后继续；导出工程会保留原内容。
-          </p>
+          <p>{uiText("interface:thisDocumentHasBeenFullyPreservedTheCurrentPageDoes")}</p>
           <details>
-            <summary>查看保存的扩展内容</summary>
+            <summary>{uiText("interface:viewSavedExtendedContent")}</summary>
             <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
               {JSON.stringify(detail.data.payload, null, 2)}
             </pre>
@@ -294,7 +287,7 @@ export function NativeDocuments({
           disabled={save.isPending || !draft}
           onClick={() => save.mutate()}
         >
-          {save.isPending ? "正在保存…" : "保存修改候选"}
+          {save.isPending ? uiText("interface:saving") : uiText("interface:saveModificationCandidate")}
         </Button>
       )}
       {candidate && (

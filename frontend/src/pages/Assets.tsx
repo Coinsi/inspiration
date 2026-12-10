@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckSquare,
@@ -43,6 +44,7 @@ type SortDir = "asc" | "desc";
 type View = "cards" | "list" | "graph";
 
 export default function Assets() {
+  useI18n();
   const { projectId } = useParams();
   return <AssetsContent key={projectId} projectId={projectId!} />;
 }
@@ -57,7 +59,6 @@ function AssetsContent({ projectId }: { projectId: string }) {
   const inScene = scope.has("scene_id");
   const toast = useToast(),
     { t, lang } = useI18n();
-  const zh = lang === "zh";
   const { canEdit } = useAssetPermissions(projectId);
   const base = `/projects/${projectId}`;
   const here = location.pathname + location.search;
@@ -188,7 +189,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
       qc.setQueryData(["asset", asset.id, projectId], asset);
       navigate(assetPath(projectId, asset.id, here, "info"));
       invalidateAssetLists(qc, projectId);
-      toast.push(zh ? `已创建「${asset.name}」` : `Created “${asset.name}”`, "success");
+      toast.push(uiText("assets:createdName", { name: asset.name }), "success");
     },
     onError: (error) => toast.push(error.message, "error"),
   });
@@ -228,29 +229,29 @@ function AssetsContent({ projectId }: { projectId: string }) {
   const otherTypes = ASSET_TYPES.filter((k) => !commonTypes.includes(k));
   const choices: [View, typeof List, string][] = [
     ["list", List, t("assets.viewList")],
-    ["cards", LayoutGrid, filter === "character" ? (zh ? "角色图册" : "Character gallery") : (zh ? "图览" : "Gallery")],
+    ["cards", LayoutGrid, filter === "character" ? (uiText("assets:characterGallery")) : (uiText("assets:gallery"))],
     ["graph", Share2, t("assets.viewGraph")],
   ];
   const sortOptions = [
-    ["shot_count.desc", zh ? "镜头使用最多" : "Most used in shots"],
-    ["shot_count.asc", zh ? "镜头使用最少" : "Least used in shots"],
-    ["scene_count.desc", zh ? "出现场次最多" : "Most scenes"],
-    ["scene_count.asc", zh ? "出现场次最少" : "Fewest scenes"],
-    ["gen_count.desc", zh ? "生成版本最多" : "Most generations"],
-    ["gen_count.asc", zh ? "生成版本最少" : "Fewest generations"],
-    ["ref_count.desc", zh ? "参考图片最多" : "Most references"],
-    ["ref_count.asc", zh ? "参考图片最少" : "Fewest references"],
-    ["name.asc", zh ? "名称 A → Z" : "Name A → Z"],
-    ["name.desc", zh ? "名称 Z → A" : "Name Z → A"],
-    ["type.asc", zh ? "类型 A → Z" : "Type A → Z"],
-    ["type.desc", zh ? "类型 Z → A" : "Type Z → A"],
+    ["shot_count.desc", uiText("assets:mostUsedInShots")],
+    ["shot_count.asc", uiText("assets:leastUsedInShots")],
+    ["scene_count.desc", uiText("assets:mostScenes")],
+    ["scene_count.asc", uiText("assets:fewestScenes")],
+    ["gen_count.desc", uiText("assets:mostGenerations")],
+    ["gen_count.asc", uiText("assets:fewestGenerations")],
+    ["ref_count.desc", uiText("assets:mostReferences")],
+    ["ref_count.asc", uiText("assets:fewestReferences")],
+    ["name.asc", uiText("assets:nameAZ")],
+    ["name.desc", uiText("assets:nameZA")],
+    ["type.asc", uiText("assets:typeAZ")],
+    ["type.desc", uiText("assets:typeZA")],
   ];
   const activeFilterCount = Number(!!filter) + Number(!!tag) + scope.size;
   const resultCount = list.isError
-    ? (zh ? "素材数量暂不可用" : "Count unavailable")
+    ? (uiText("assets:countUnavailable"))
     : !ready
-      ? (zh ? "正在查找素材…" : "Finding assets…")
-      : (zh ? `${sorted.length} 项` : `${sorted.length} results`);
+      ? (uiText("assets:findingAssets"))
+      : (uiText("assets:lengthItems", { length: sorted.length }));
   const oldPreview = params.get("preview");
   if (oldPreview) {
     const from = new URLSearchParams(params);
@@ -276,7 +277,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
               className="inline-flex min-h-11 items-center gap-1.5"
             >
               <Upload size={15} />
-              {zh ? "导入目录" : "Import catalog"}
+              {uiText("assets:importCatalog")}
             </Link>
             <Button
               onClick={() => {
@@ -309,7 +310,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
         <div className="order-1 flex flex-wrap items-center gap-2 sm:order-2">
           <SearchField
             label={t("assets.search")}
-            placeholder={zh ? "搜索角色、场景或道具" : "Search characters, scenes or props"}
+            placeholder={uiText("assets:searchCharactersScenesOrProps")}
             value={q}
             onValueChange={(value) => changeFilter(setQ, value)}
             className="min-w-0 flex-1 sm:mr-auto sm:w-72 sm:flex-initial"
@@ -322,13 +323,13 @@ function AssetsContent({ projectId }: { projectId: string }) {
             onClick={() => setShowFilters(!showFilters)}
           >
             <SlidersHorizontal size={15} />
-            {zh ? "筛选" : "Filters"}{activeFilterCount > 0 && ` · ${activeFilterCount}`}
+            {uiText("assets:filters")}{activeFilterCount > 0 && ` · ${activeFilterCount}`}
           </Button>
           <div className="flex w-full flex-wrap items-center gap-2 sm:contents">
             <div
               className="inline-flex rounded-lg border bg-card p-0.5"
               role="group"
-              aria-label={zh ? "显示方式" : "View"}
+              aria-label={uiText("assets:viewAssets")}
             >
               {choices.map(([key, Icon, label]) => (
                 <button
@@ -354,7 +355,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
               }}
             >
               <CheckSquare size={15} />
-              {selectingItems ? (zh ? "退出选择" : "Done") : zh ? "选择" : "Select"}
+              {selectingItems ? (uiText("assets:done")) : uiText("common:selectRemovedshotsdialog")}
             </Button>
             <span role="status" className="ml-auto text-xs text-muted-foreground sm:hidden">{resultCount}</span>
           </div>
@@ -375,11 +376,11 @@ function AssetsContent({ projectId }: { projectId: string }) {
               ))}
             </div>
             <SelectField
-              label={zh ? "更多类型" : "More types"}
+              label={uiText("assets:moreTypes")}
               value={commonTypes.includes(filter) ? "" : filter}
               onChange={(value) => changeFilter(setFilter, value)}
               options={[
-                { value: "", label: zh ? "更多类型" : "More types" },
+                { value: "", label: uiText("assets:moreTypes") },
                 ...otherTypes.map((value) => ({ value, label: t(`asset.${value}`) })),
               ]}
             />
@@ -391,7 +392,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
               onChange={(value) => changeFilter(setFilter, value)}
               className="!px-2"
               options={[
-                { value: "", label: zh ? "全部类型" : "All types" },
+                { value: "", label: uiText("assets:allTypes") },
                 ...ASSET_TYPES.map((value) => ({ value, label: t(`asset.${value}`) })),
               ]}
             />
@@ -404,7 +405,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
               className="!px-2 sm:!px-3"
               searchable
               options={[
-                { value: "", label: zh ? "全部标签" : "All tags" },
+                { value: "", label: uiText("assets:allTags") },
                 ...availableTags.map((value) => ({ value, label: value })),
               ]}
             />
@@ -419,15 +420,15 @@ function AssetsContent({ projectId }: { projectId: string }) {
                 changeFilter(setQ, "");
               }}
             >
-              {zh ? "清除筛选" : "Clear filters"}
+              {uiText("assets:clearFilters")}
             </button>
           )}
           <span role="status" className="ml-auto hidden whitespace-nowrap sm:inline">
-            {zh && ready && !list.isError && "当前结果 "}{resultCount}
+            {ready && !list.isError ? uiText("assets:totalResults", { count: sorted.length }) : resultCount}
           </span>
           {view !== "graph" && (
             <SelectField
-              label={zh ? "素材排序" : "Sort assets"}
+              label={uiText("assets:sortAssets")}
               className="!px-2 sm:!px-3"
               value={`${sortKey}.${sortDir}`}
               onChange={(value) => {
@@ -443,7 +444,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
       {selectingItems && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border bg-surface p-2.5 text-sm">
           <strong role="status" className="px-1 font-medium">
-            {t("assets.selected").replace("{n}", String(selectedItems.length))}
+            {t("assets.selected", { n: String(selectedItems.length) })}
           </strong>
           <Button
             variant="outline"
@@ -452,12 +453,8 @@ function AssetsContent({ projectId }: { projectId: string }) {
             onClick={togglePage}
           >
             {pageSelected
-              ? zh
-                ? "取消本页选择"
-                : "Deselect page"
-              : zh
-                ? "选择本页"
-                : "Select page"}
+              ? uiText("assets:deselectPage")
+              : uiText("assets:selectPage")}
           </Button>
           {selectable.length > pageSelectable.length &&
             selectedItems.length < selectable.length && (
@@ -467,9 +464,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
                 disabled={!readyToSelect}
                 onClick={() => setSelected(new Set(selectable.map((a) => a.id)))}
               >
-                {zh
-                  ? `选择全部匹配（${selectable.length}）`
-                  : `Select all matching (${selectable.length})`}
+                {uiText("assets:selectAllMatchingLength", { length: selectable.length })}
               </Button>
             )}
           {!!selectedItems.length && (
@@ -479,7 +474,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
               disabled={trash.isPending}
               onClick={() => setSelected(new Set())}
             >
-              {zh ? "清除选择" : "Clear selection"}
+              {uiText("assets:clearSelection")}
             </Button>
           )}
           <Button
@@ -490,7 +485,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
             onClick={() => trash.mutate(selectedItems)}
           >
             <Trash2 size={15} />
-            {zh ? "移入回收站" : "Move to trash"}
+            {uiText("assets:moveToTrash")}
           </Button>
         </div>
       )}
@@ -499,7 +494,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
         <div role="alert" className="studio-empty">
           <p>{t("common.loadFailed")}</p>
           <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </div>
       ) : list.isPending ? (
@@ -513,12 +508,8 @@ function AssetsContent({ projectId }: { projectId: string }) {
           <ImageOff size={28} />
           <p>
             {q || tag || filter || scopeKey
-              ? zh
-                ? "没有符合筛选的素材"
-                : "No matching assets"
-              : zh
-                ? "还没有角色与场景"
-                : "No characters or scenes yet"}
+              ? uiText("assets:noMatchingAssets")
+              : uiText("assets:noCharactersOrScenesYet")}
           </p>
         </div>
       ) : view === "graph" ? (
@@ -558,7 +549,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
             disabled={pageIndex === 0}
             onClick={() => setPage(pageIndex - 1)}
           >
-            {zh ? "上一页" : "Previous"}
+            {uiText("common:previous")}
           </Button>
           <span className="text-sm">
             {pageIndex + 1} / {pages}
@@ -568,7 +559,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
             disabled={pageIndex + 1 >= pages}
             onClick={() => setPage(pageIndex + 1)}
           >
-            {zh ? "下一页" : "Next"}
+            {uiText("common:next")}
           </Button>
         </div>
       )}

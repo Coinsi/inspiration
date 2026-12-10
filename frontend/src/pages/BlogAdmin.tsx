@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { defaultLanguage, languages, type Lang, message as uiText, formatLocale } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -21,7 +23,7 @@ import { ArticleBody } from "@/components/website/ArticleBody";
 import { SiteMedia } from "@/components/website/SiteMedia";
 import {
   articleDate,
-  categories,
+  categories, categoryLabel,
   type ArticleContent,
 } from "@/components/website/BlogShared";
 import type { SiteAsset } from "@/components/website/types";
@@ -54,40 +56,41 @@ const blank: ArticleContent = {
   title: "",
   excerpt: "",
   body: "",
-  category: "创作指南",
-  author: "Inspiration 编辑部",
+  category: categories[0],
+  get author() { return uiText("administration:inspirationEditorialDepartment"); },
   cover_media_id: null,
 };
 
 export default function BlogAdmin() {
+  const { t: uiText } = useI18n();
   const { me, loading } = useAuth(),
     { postId } = useParams();
-  if (loading) return <div className="website-denied">正在检查管理权限…</div>;
+  if (loading) return <div className="website-denied">{uiText("administration:checkingAdministrativePrivileges")}</div>;
   if (!me?.user.is_platform_admin)
     return (
       <div className="website-denied">
-        <h1>博客由平台管理员维护</h1>
-        <Link to="/projects">返回工作台</Link>
+        <h1>{uiText("administration:theBlogIsMaintainedByThePlatformAdministrator")}</h1>
+        <Link to="/projects">{uiText("common:returnToTheWorkbench")}</Link>
       </div>
     );
   return postId ? <Editor key={postId} id={postId} /> : <PostList />;
 }
 
 function AdminHeader({ children }: { children?: React.ReactNode }) {
+  const { t: uiText } = useI18n();
   return (
     <header className="website-admin-header blog-local-header">
       <div>
         <BookOpen size={20} />
         <strong>
-          Inspiration <span>博客管理</span>
+          Inspiration <span>{uiText("administration:blogManagement")}</span>
         </strong>
       </div>
       <nav>
         {children || (
           <>
-            <Link to="/admin/website">官网管理</Link>
-            <Link to="/blog">
-              查看博客 <ArrowUpRight size={14} />
+            <Link to="/admin/website">{uiText("administration:officialWebsiteManagement")}</Link>
+            <Link to="/blog">{uiText("administration:viewBlog")}<ArrowUpRight size={14} />
             </Link>
           </>
         )}
@@ -97,6 +100,7 @@ function AdminHeader({ children }: { children?: React.ReactNode }) {
 }
 
 function PostList() {
+  const { t: uiText } = useI18n();
   const [archived, setArchived] = useState(false),
     [offset, setOffset] = useState(0),
     [error, setError] = useState("");
@@ -120,11 +124,9 @@ function PostList() {
     <div className="website-admin">
       <AdminHeader />
       <main className="blog-admin-list">
-        <Heading title="博客文章" description="撰写文章、预览草稿，并管理官网博客的发布状态。">
+        <Heading title={uiText("administration:blogPost")} description={uiText("administration:writeArticlesPreviewDraftsAndManageThePublishingStatusOf")}>
           <Link to="/admin/blog/new" className={buttonVariants()}>
-            <Plus size={16} />
-            写新文章
-          </Link>
+            <Plus size={16} />{uiText("administration:writingANewArticle")}</Link>
         </Heading>
         <div className="blog-admin-filters">
           <button
@@ -133,34 +135,30 @@ function PostList() {
               setArchived(false);
               setOffset(0);
             }}
-          >
-            文章
-          </button>
+          >{uiText("administration:article")}</button>
           <button
             aria-pressed={archived}
             onClick={() => {
               setArchived(true);
               setOffset(0);
             }}
-          >
-            已归档
-          </button>
-          {list.data && <span>{list.data.total} 篇</span>}
+          >{uiText("administration:archived")}</button>
+          {list.data && <span>{uiText("administration:totalArticles", { total: list.data.total })}</span>}
         </div>
         {error && <p role="alert">{error}</p>}
         {list.isLoading ? (
-          <p className="website-empty">正在加载文章…</p>
+          <p className="website-empty">{uiText("administration:loadingArticle")}</p>
         ) : list.error ? (
           <div role="alert" className="website-empty">
             <p>{list.error.message}</p>
-            <button onClick={() => void list.refetch()}>重试</button>
+            <button onClick={() => void list.refetch()}>{uiText("common:retry")}</button>
           </div>
         ) : !list.data?.items.length ? (
           <div className="blog-admin-empty">
             <BookOpen size={35} strokeWidth={1} />
-            <h2>{archived ? "没有归档文章" : "从第一篇创作手记开始"}</h2>
-            <p>保存为草稿不会出现在官网，确认后再发布。</p>
-            {!archived && <Link to="/admin/blog/new">写一篇文章 →</Link>}
+            <h2>{archived ? uiText("administration:noArticlesAreArchived") : uiText("administration:startingFromTheFirstCreativeJournalEntry")}</h2>
+            <p>{uiText("administration:savingAsADraftWillNotAppearOnTheOfficial")}</p>
+            {!archived && <Link to="/admin/blog/new">{uiText("administration:writeAnArticle")}</Link>}
           </div>
         ) : (
           list.data.items.map((row) => (
@@ -169,8 +167,7 @@ function PostList() {
                 <BookOpen size={21} strokeWidth={1.2} />
               </div>
               <div>
-                <span>
-                  {row.category} · 更新于 {articleDate(row.updated_at)}
+                <span>{uiText("administration:categoryUpdateDate", { category: categoryLabel(row.category) })}{articleDate(row.updated_at)}
                 </span>
                 <Link to={`/admin/blog/${row.id}`}>
                   <h2>{row.title}</h2>
@@ -179,21 +176,17 @@ function PostList() {
               </div>
               <span className={`blog-status ${row.live ? "live" : ""}`}>
                 {row.archived
-                  ? "已归档"
+                  ? uiText("administration:archived")
                   : row.live
                     ? row.has_changes
-                      ? "已发布 · 草稿有修改"
-                      : "已发布"
-                    : "草稿"}
+                      ? uiText("administration:releasedDraftSubjectToChanges")
+                      : uiText("administration:published")
+                    : uiText("administration:draft")}
               </span>
               {row.archived ? (
-                <Button variant="outline" onClick={() => void restore(row)}>
-                  恢复为草稿
-                </Button>
+                <Button variant="outline" onClick={() => void restore(row)}>{uiText("administration:restoredToDraft")}</Button>
               ) : (
-                <Link className="blog-edit-link" to={`/admin/blog/${row.id}`}>
-                  编辑文章 →
-                </Link>
+                <Link className="blog-edit-link" to={`/admin/blog/${row.id}`}>{uiText("administration:editArticle")}</Link>
               )}
             </article>
           ))
@@ -203,16 +196,12 @@ function PostList() {
             variant="ghost"
             disabled={!offset}
             onClick={() => setOffset(Math.max(0, offset - 20))}
-          >
-            上一页
-          </Button>
+          >{uiText("common:previous")}</Button>
           <Button
             variant="ghost"
             disabled={!list.data || offset + 20 >= list.data.total}
             onClick={() => setOffset(offset + 20)}
-          >
-            下一页
-          </Button>
+          >{uiText("common:next")}</Button>
         </div>
       </main>
     </div>
@@ -220,12 +209,23 @@ function PostList() {
 }
 
 function Editor({ id }: { id: string }) {
+  const { t: uiText } = useI18n();
   const navigate = useNavigate(),
     qc = useQueryClient(),
     confirm = useConfirm();
   const [post, setPost] = useState<Post | null>(null),
-    [content, setContent] = useState<ArticleContent>(blank),
+    [draft, setDraft] = useState<ArticleContent>(blank),
     [slug, setSlug] = useState("");
+  const [edition, setEdition] = useState<Lang>(defaultLanguage);
+  const content = { ...draft, ...draft.translations?.[edition] };
+  function setContent(next: ArticleContent) {
+    if (edition === defaultLanguage) setDraft(next);
+    else {
+      const { title, excerpt, body, author, category, cover_media_id } = next;
+      setDraft(previous => ({ ...previous, category, cover_media_id,
+        translations: { ...previous.translations, [edition]: { title, excerpt, body, author } } }));
+    }
+  }
   const [preview, setPreview] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -247,12 +247,12 @@ function Editor({ id }: { id: string }) {
     enabled: picker,
   });
   const dirty =
-    JSON.stringify(content) !== JSON.stringify(post?.draft || blank) ||
+    JSON.stringify(draft) !== JSON.stringify(post?.draft || blank) ||
     (!post && !!slug);
   const readonly = busy || !!post?.archived;
   function adopt(next: Post) {
     setPost(next);
-    setContent(next.draft);
+    setDraft(next.draft);
     setSlug(next.slug);
     qc.setQueryData(["admin-blog-post", next.id], next);
   }
@@ -288,9 +288,9 @@ function Editor({ id }: { id: string }) {
     const target = e.currentTarget.getAttribute("href") || "/admin/blog";
     if (
       await confirm({
-        title: "离开文章编辑？",
-        message: "未保存的修改会丢失，可以先保存草稿。",
-        confirmText: "放弃修改并离开",
+        title: uiText("administration:leavingTheArticleEditing"),
+        message: uiText("administration:unsavedChangesWillBeLostYouCanSaveA"),
+        confirmText: uiText("administration:abandonModificationAndLeave"),
       })
     )
       navigate(target);
@@ -300,34 +300,34 @@ function Editor({ id }: { id: string }) {
       const next = post
         ? await api.put<Post>(`/admin/blog/${post.id}`, {
             version: post.version,
-            content,
+            content: draft,
           })
         : await api.post<Post>("/admin/blog", {
             slug: slug.trim() || `note-${crypto.randomUUID().slice(0, 8)}`,
-            content,
+            content: draft,
           });
       adopt(next);
       await qc.invalidateQueries({ queryKey: ["admin-blog"] });
       if (!post) navigate(`/admin/blog/${next.id}`, { replace: true });
-    }, "草稿已保存，公开文章未改变");
+    }, uiText("administration:draftSavedPublicArticleUnchanged"));
   }
   async function change(action: string) {
     if (!post) return;
     const messages: Record<string, [string, string]> = {
-      publish: ["发布这篇文章？", "已保存的正文和封面将公开展示在博客和官网。"],
-      unpublish: ["将文章下线？", "访客将无法再读取文章，草稿会保留。"],
+      publish: [uiText("administration:publishThisArticle"), uiText("administration:theSavedTextAndCoverArtWillBePublicly")],
+      unpublish: [uiText("administration:deleteTheArticle"), uiText("administration:visitorsWillNoLongerBeAbleToReadThe")],
       archive: [
-        "归档这篇文章？",
-        "文章会从前台下线，之后可以从已归档列表恢复。",
+        uiText("administration:archiveThisArticle"),
+        uiText("administration:theArticleWillBeDeactivatedFromTheFrontEndAnd"),
       ],
-      restore: ["恢复为草稿？", "恢复不会自动发布文章。"],
+      restore: [uiText("administration:areYouRestoringToDraft"), uiText("administration:theRestorationWillNotAutomaticallyPublishTheArticle")],
     };
     const [title, message] = messages[action];
     if (
       !(await confirm({
         title,
         message,
-        confirmText: action === "publish" ? "确认发布" : "确认",
+        confirmText: action === "publish" ? uiText("administration:confirmRelease") : uiText("common:confirm"),
       }))
     )
       return;
@@ -345,22 +345,22 @@ function Editor({ id }: { id: string }) {
           qc.invalidateQueries({ queryKey: ["blog-article"] }),
         ]);
       },
-      action === "publish" ? "文章已发布，可在博客查看" : "文章状态已更新",
+      action === "publish" ? uiText("administration:theArticleHasBeenPublishedAndCanBeViewed") : uiText("administration:theArticleStatusHasBeenUpdated"),
     );
   }
   async function reload() {
     if (
       dirty &&
       !(await confirm({
-        title: "重新载入草稿？",
-        message: "这会覆盖本窗口未保存的修改。",
-        confirmText: "重新载入",
+        title: uiText("administration:reloadTheDraftBlogadmin"),
+        message: uiText("administration:thisWillOverwriteTheChangesThatHaveNotBeen"),
+        confirmText: uiText("administration:reload"),
       }))
     )
       return;
     await run(
       async () => adopt(await api.get<Post>(`/admin/blog/${id}`)),
-      "已载入最新草稿",
+      uiText("administration:loadedWithTheLatestDraft"),
     );
   }
   function insert(before: string, after = "") {
@@ -368,7 +368,7 @@ function Editor({ id }: { id: string }) {
     if (!area) return;
     const start = area.selectionStart,
       end = area.selectionEnd;
-    const chosen = content.body.slice(start, end) || "文字";
+    const chosen = content.body.slice(start, end) || uiText("administration:text");
     setContent({
       ...content,
       body:
@@ -388,7 +388,7 @@ function Editor({ id }: { id: string }) {
   }
   async function upload(file: File) {
     if (file.size > 80 * 1024 * 1024) {
-      setError("封面图片不能超过80 MB");
+      setError(uiText("administration:theCoverImageShouldNotExceed80Mb"));
       return;
     }
     await run(async () => {
@@ -396,22 +396,22 @@ function Editor({ id }: { id: string }) {
       form.append("file", file);
       const asset = await apiUpload<SiteAsset>("/admin/website/media", form);
       if (!asset.mime.startsWith("image/"))
-        throw Error("请选择静态图片作为封面");
+        throw Error(uiText("administration:pleaseSelectAStaticImageAsTheCover"));
       setContent({ ...content, cover_media_id: asset.id });
       setPicker(false);
       void qc.invalidateQueries({ queryKey: ["blog-cover-media"] });
-    }, "封面已选择，保存并发布文章后才会公开");
+    }, uiText("administration:theCoverHasBeenSelectedTheArticleWillOnly"));
   }
   if (id !== "new" && !post)
     return (
       <div className="website-admin">
         <AdminHeader />
         <div className="website-denied">
-          <p>{query.error ? query.error.message : "正在载入文章…"}</p>
+          <p>{query.error ? query.error.message : uiText("administration:loadingArticleBlogadmin")}</p>
           {query.error && (
-            <button onClick={() => void query.refetch()}>重试</button>
+            <button onClick={() => void query.refetch()}>{uiText("common:retry")}</button>
           )}
-          <Link to="/admin/blog">返回文章列表</Link>
+          <Link to="/admin/blog">{uiText("administration:returnToArticleList")}</Link>
         </div>
       </div>
     );
@@ -419,25 +419,26 @@ function Editor({ id }: { id: string }) {
     <div className="website-admin">
       <AdminHeader>
         <Link to="/admin/blog" onClick={(e) => void leave(e)}>
-          <ArrowLeft size={14} />
-          文章列表
-        </Link>
+          <ArrowLeft size={14} />{uiText("administration:articleList")}</Link>
         {post?.published && (
-          <Link to={`/blog/${post.slug}`} onClick={(e) => void leave(e)}>
-            查看线上文章 <ArrowUpRight size={14} />
+          <Link to={`/blog/${post.slug}`} onClick={(e) => void leave(e)}>{uiText("administration:viewOnlineArticle")}<ArrowUpRight size={14} />
           </Link>
         )}
       </AdminHeader>
       <div className="website-admin-bar">
+        <label>{uiText("core:contentLanguage")} <select value={edition} disabled={busy}
+          onChange={e => setEdition(e.target.value as Lang)}>
+          {Object.entries(languages).map(([code, info]) => <option key={code} value={code}>{info.name}</option>)}
+        </select></label>
         <div>
           <span className={dirty ? "website-state dirty" : "website-state"} role="status">
             {dirty
-              ? "有未保存的修改"
+              ? uiText("administration:thereAreUnsavedChanges")
               : post?.published
-                ? "线上版本已保留"
-                : "草稿"}
+                ? uiText("administration:onlineVersionHasBeenRetained")
+                : uiText("administration:draft")}
           </span>
-          <small>内容保存后，需单独发布</small>
+          <small>{uiText("administration:afterTheContentIsSavedItNeedsToBe")}</small>
         </div>
         <div>
           <Button
@@ -446,31 +447,25 @@ function Editor({ id }: { id: string }) {
             onClick={() => setPreview(!preview)}
           >
             <Eye size={15} />
-            {preview ? "返回编辑" : "预览文章"}
+            {preview ? uiText("administration:returnToEdit") : uiText("administration:previewArticle")}
           </Button>
           <Button
             variant="outline"
             disabled={readonly || !content.title.trim() || (!dirty && !!post)}
             onClick={() => void save()}
           >
-            <Save size={15} />
-            保存草稿
-          </Button>
+            <Save size={15} />{uiText("administration:saveTheDraft")}</Button>
           <Button
             disabled={readonly || !post || dirty}
             onClick={() => void change("publish")}
-          >
-            发布文章
-          </Button>
+          >{uiText("administration:publishArticle")}</Button>
         </div>
       </div>
       {error && (
         <div className="website-feedback error" role="alert">
           {error}
           {post && (
-            <button disabled={busy} onClick={() => void reload()}>
-              重新载入草稿
-            </button>
+            <button disabled={busy} onClick={() => void reload()}>{uiText("administration:reloadTheDraft")}</button>
           )}
         </div>
       )}
@@ -488,15 +483,13 @@ function Editor({ id }: { id: string }) {
       ) : (
         <main className="blog-editor-layout">
           <section className="blog-editor-paper">
-            <h1 className="sr-only">{post ? "编辑博客文章" : "撰写博客文章"}</h1>
-            <label className="blog-editor-label" htmlFor="article-title">
-              文章标题
-            </label>
+            <h1 className="sr-only">{post ? uiText("administration:editingBlogPost") : uiText("administration:creatingABlogPost")}</h1>
+            <label className="blog-editor-label" htmlFor="article-title">{uiText("administration:articleTitle")}</label>
             <textarea
               id="article-title"
               className="blog-title-input"
               rows={2}
-              placeholder="为这篇文章写一个标题…"
+              placeholder={uiText("administration:writeATitleForThisArticle")}
               maxLength={120}
               value={content.title}
               disabled={readonly}
@@ -504,44 +497,30 @@ function Editor({ id }: { id: string }) {
                 setContent({ ...content, title: e.target.value })
               }
             />
-            <label className="website-field">
-              文章摘要
-              <textarea
-                aria-label="文章摘要"
+            <label className="website-field">{uiText("administration:summaryOfTheArticle")}<textarea
+                aria-label={uiText("administration:summaryOfTheArticle")}
                 rows={3}
                 value={content.excerpt}
                 maxLength={300}
-                placeholder="用两三句话，告诉读者为什么值得读下去。"
+                placeholder={uiText("administration:inJustTwoOrThreeSentencesExplainToThe")}
                 disabled={readonly}
                 onChange={(e) =>
                   setContent({ ...content, excerpt: e.target.value })
                 }
               />
             </label>
-            <div className="blog-format-toolbar" role="group" aria-label="正文格式">
-              <button disabled={readonly} onClick={() => insert("\n## ", "\n")}>
-                标题
-              </button>
-              <button disabled={readonly} onClick={() => insert("**", "**")}>
-                加粗
-              </button>
-              <button disabled={readonly} onClick={() => insert("\n> ", "\n")}>
-                引用
-              </button>
-              <button disabled={readonly} onClick={() => insert("\n- ", "\n")}>
-                列表
-              </button>
+            <div className="blog-format-toolbar" role="group" aria-label={uiText("administration:textFormat")}>
+              <button disabled={readonly} onClick={() => insert("\n## ", "\n")}>{uiText("common:title")}</button>
+              <button disabled={readonly} onClick={() => insert("**", "**")}>{uiText("administration:bolded")}</button>
+              <button disabled={readonly} onClick={() => insert("\n> ", "\n")}>{uiText("sref.add")}</button>
+              <button disabled={readonly} onClick={() => insert("\n- ", "\n")}>{uiText("assets.viewList")}</button>
               <button
                 disabled={readonly}
                 onClick={() => insert("[", "](https://example.com)")}
-              >
-                链接
-              </button>
-              <span>{content.body.length.toLocaleString()} 字符</span>
+              >{uiText("administration:link")}</button>
+              <span>{content.body.length.toLocaleString(formatLocale())}{uiText("administration:character")}</span>
             </div>
-            <label className="sr-only" htmlFor="article-body">
-              文章正文
-            </label>
+            <label className="sr-only" htmlFor="article-body">{uiText("administration:articleBody")}</label>
             <textarea
               ref={bodyRef}
               id="article-body"
@@ -550,19 +529,14 @@ function Editor({ id }: { id: string }) {
               maxLength={100000}
               disabled={readonly}
               onChange={(e) => setContent({ ...content, body: e.target.value })}
-              placeholder={"## 从一个想法开始\n\n写下你想与创作者分享的内容…"}
+              placeholder={uiText("administration:startingFromAnIdeaWriteDownWhatYouWantTo")}
             />
-            <p className="blog-editor-tip">
-              支持 Markdown
-              标题、列表、引用、链接和表格。图片请通过右侧封面上传，正文不加载外链图片。
-            </p>
+            <p className="blog-editor-tip">{uiText("administration:supportForMarkdownHeadingsListsQuotesLinksAndTables")}</p>
           </section>
           <aside className="blog-editor-settings">
             <section>
-              <h2>文章设置</h2>
-              <label className="website-field">
-                文章分类
-                <StudioSelect
+              <h2>{uiText("administration:articleSettings")}</h2>
+              <label className="website-field">{uiText("administration:articleCategory")}<StudioSelect
                   value={content.category}
                   disabled={readonly}
                   onValueChange={(selectedValue) =>
@@ -570,13 +544,11 @@ function Editor({ id }: { id: string }) {
                   }
                 >
                   {categories.map((c) => (
-                    <option key={c}>{c}</option>
+                    <option key={c}>{categoryLabel(c)}</option>
                   ))}
                 </StudioSelect>
               </label>
-              <label className="website-field">
-                作者署名
-                <input
+              <label className="website-field">{uiText("administration:authorSSignature")}<input
                   value={content.author}
                   maxLength={80}
                   disabled={readonly}
@@ -585,24 +557,20 @@ function Editor({ id }: { id: string }) {
                   }
                 />
               </label>
-              <label className="website-field">
-                文章地址
-                <input
-                  aria-label="文章地址"
+              <label className="website-field">{uiText("administration:articleUrl")}<input
+                  aria-label={uiText("administration:articleUrl")}
                   value={slug}
                   maxLength={120}
                   disabled={readonly || !!post}
-                  placeholder="留空则自动生成"
+                  placeholder={uiText("administration:leaveBlankToGenerateAutomatically")}
                   pattern="[a-z0-9]+(-[a-z0-9]+)*"
                   onChange={(e) => setSlug(e.target.value)}
                 />
               </label>
-              <p className="blog-editor-tip">
-                使用小写英文、数字和短横线。首次保存后固定，避免已有链接失效。
-              </p>
+              <p className="blog-editor-tip">{uiText("administration:useLowercaseLettersNumbersAndHyphensTheSlugIs")}</p>
             </section>
             <section>
-              <h2>文章封面</h2>
+              <h2>{uiText("administration:articleCover")}</h2>
               {content.cover_media_id ? (
                 <div className="blog-selected-cover">
                   <ArticleCover id={content.cover_media_id} />
@@ -611,18 +579,12 @@ function Editor({ id }: { id: string }) {
                     onClick={() =>
                       setContent({ ...content, cover_media_id: null })
                     }
-                  >
-                    移除封面
-                  </button>
+                  >{uiText("administration:removeCover")}</button>
                 </div>
               ) : (
                 <div className="blog-cover-placeholder">
                   <ImagePlus size={26} strokeWidth={1} />
-                  <span>
-                    没有封面也可以发布，
-                    <br />
-                    我们会使用统一的手记插画。
-                  </span>
+                  <span>{uiText("administration:itCanBeReleasedEvenWithoutACover")}<br />{uiText("administration:weWillUseAUnifiedNotationForIllustrations")}</span>
                 </div>
               )}
               <Button
@@ -633,44 +595,36 @@ function Editor({ id }: { id: string }) {
                   setPicker(true);
                 }}
               >
-                <ImagePlus size={15} />
-                选择或上传封面
-              </Button>
+                <ImagePlus size={15} />{uiText("administration:selectOrUploadTheCover")}</Button>
             </section>
             {post && (
               <section>
-                <h2>发布状态</h2>
+                <h2>{uiText("administration:releaseStatus")}</h2>
                 <p className="blog-editor-tip">
                   {post.archived
-                    ? "已归档，访客不可见。"
+                    ? uiText("administration:archivedNotVisibleToVisitors")
                     : post.published
-                      ? `已发布于 ${articleDate(post.published_at)}`
-                      : "尚未发布，只有平台管理员可见。"}
+                      ? uiText("administration:releasedInValue", { value: articleDate(post.published_at) })
+                      : uiText("administration:notYetReleasedVisibleOnlyToPlatformAdministrators")}
                 </p>
                 {post.archived ? (
                   <Button
                     variant="outline"
                     disabled={busy}
                     onClick={() => void change("restore")}
-                  >
-                    恢复为草稿
-                  </Button>
+                  >{uiText("administration:restoredToDraft")}</Button>
                 ) : (
                   <div className="blog-state-actions">
                     {post.published && (
                       <button
                         disabled={busy || dirty}
                         onClick={() => void change("unpublish")}
-                      >
-                        下线文章
-                      </button>
+                      >{uiText("administration:offlineArticle")}</button>
                     )}
                     <button
                       disabled={busy || dirty}
                       onClick={() => void change("archive")}
-                    >
-                      归档文章
-                    </button>
+                    >{uiText("administration:archiveArticles")}</button>
                   </div>
                 )}
               </section>
@@ -683,23 +637,19 @@ function Editor({ id }: { id: string }) {
         onClose={() => {
           if (!busy) setPicker(false);
         }}
-        title="选择文章封面"
+        title={uiText("administration:selectArticleCover")}
         width={660}
       >
-        <p className="website-editor-hint">
-          选择官网素材库中的图片，或上传新的封面。发布前不会公开。
-        </p>
+        <p className="website-editor-hint">{uiText("administration:selectAnImageFromTheOfficialWebsiteMaterialLibrary")}</p>
         {error && <p role="alert">{error}</p>}
         <Button disabled={busy} onClick={() => fileRef.current?.click()}>
-          <Upload size={15} />
-          上传图片
-        </Button>
+          <Upload size={15} />{uiText("administration:uploadImages")}</Button>
         <input
           ref={fileRef}
           type="file"
           className="sr-only"
           accept="image/jpeg,image/png,image/webp"
-          aria-label="上传文章封面"
+          aria-label={uiText("administration:uploadingArticleCover")}
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
@@ -726,26 +676,22 @@ function Editor({ id }: { id: string }) {
               </button>
             ))}
         </div>
-        {media.isLoading && <p>正在加载…</p>}
+        {media.isLoading && <p>{uiText("administration:loading")}</p>}
         {media.error && <p role="alert">{media.error.message}</p>}
         {media.data && !media.data.some((a) => a.mime.startsWith("image/")) && (
-          <p className="website-empty">这一页没有图片，可上传或翻页查找。</p>
+          <p className="website-empty">{uiText("administration:thisPageHasNoImagesYouCanUploadMore")}</p>
         )}
         <div className="website-pagination">
           <Button
             variant="ghost"
             disabled={!mediaOffset || busy}
             onClick={() => setMediaOffset(Math.max(0, mediaOffset - 30))}
-          >
-            上一页
-          </Button>
+          >{uiText("common:previous")}</Button>
           <Button
             variant="ghost"
             disabled={media.data?.length !== 30 || busy}
             onClick={() => setMediaOffset(mediaOffset + 30)}
-          >
-            下一页
-          </Button>
+          >{uiText("common:next")}</Button>
         </div>
       </Modal>
     </div>
@@ -753,5 +699,6 @@ function Editor({ id }: { id: string }) {
 }
 
 function ArticleCover({ id }: { id: string }) {
-  return <SiteMedia id={id} mime="image/jpeg" alt="文章封面预览" preview />;
+  const { t: uiText } = useI18n();
+  return <SiteMedia id={id} mime="image/jpeg" alt={uiText("administration:articleCoverPreview")} preview />;
 }

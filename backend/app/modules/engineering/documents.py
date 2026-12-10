@@ -12,6 +12,7 @@ import uuid
 from sqlalchemy import func, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.engineering import EngineeringDocument as Document
 from app.models.engineering import EngineeringDocumentRevision as Revision
 from app.models.timeline import Timeline
@@ -46,7 +47,7 @@ def append(
     preserve_unknown=False,
 ):
     if kind not in SUPPORTED and not preserve_unknown:
-        raise CapabilityUnsupported("没有注册该编辑文档的校验器和执行适配器")
+        raise CapabilityUnsupported(msg('engineering.noVerifierOrExecutionAdapterRegisteredForThisEditing'))
     schema_version = schema_version or SUPPORTED.get(kind)
     try:
         if preserve_unknown:
@@ -54,12 +55,12 @@ def append(
         else:
             document_types.adapter(kind, schema_version).validate(inputs, payload)
     except ValueError as exc:
-        raise CapabilityUnsupported("工程文档结构不合法", {"reason": str(exc)}) from exc
+        raise CapabilityUnsupported(msg('engineering.invalidProjectDocumentStructure'), {"reason": str(exc)}) from exc
     doc = db.get(Document, document_id)
     if doc and (
         doc.work_id != work_id or doc.kind != kind or doc.source_timeline_id != timeline_id
     ):
-        raise Conflict("文档身份与类型或归属不一致")
+        raise Conflict(msg('engineering.theDocumentIdentityDoesNotMatchTheTypeOrAffiliation'))
     if not doc:
         doc = Document(
             id=document_id, work_id=work_id, kind=kind, title=title, source_timeline_id=timeline_id
@@ -99,13 +100,13 @@ def append(
 def read_revision(db, work_id, document_id, revision):
     doc = db.get(Document, document_id)
     if not doc or doc.work_id != work_id:
-        raise NotFound("工程文档不存在或不属于此作品")
+        raise NotFound(msg('engineering.theProjectDocumentDoesNotExistOrDoesNotBelong'))
     row = db.get(Revision, (document_id, revision))
     if not row:
-        raise NotFound("文档修订不存在")
+        raise NotFound(msg('engineering.noDocumentRevisionsExist'))
     document_types.validate_stored(doc.kind, row.schema_version, row.inputs, row.payload)
     if digest(row.inputs, row.payload) != row.content_hash:
-        raise Conflict("工程文档内容校验失败")
+        raise Conflict(msg('engineering.engineeringDocumentContentVerificationFailed'))
     return doc, row
 
 
@@ -210,7 +211,7 @@ def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
 def compile_sequence(db, work_id, reference):
     doc, row = read_revision(db, work_id, uuid.UUID(reference["id"]), reference["revision"])
     if doc.kind != "sequence.timeline":
-        raise CapabilityUnsupported("此文档不支持剪辑渲染")
+        raise CapabilityUnsupported(msg('engineering.thisDocumentDoesNotSupportEditingAndRendering'))
     frozen = copy.deepcopy(row.payload["render_snapshot"])
     leaves = [*frozen["clips"], *frozen["tracks"]["audio"], *frozen["tracks"]["visuals"]]
     used = set()
@@ -218,20 +219,20 @@ def compile_sequence(db, work_id, reference):
         usage = item.get("usage_id")
         link = row.inputs.get(usage)
         if not link:
-            raise Conflict("工程文档缺少固定素材引用")
+            raise Conflict(msg('engineering.theEngineeringDocumentLacksReferencesToFixedMaterials'))
         child, resource = read_revision(
             db, work_id, uuid.UUID(link["target"]["id"]), link["target"]["revision"]
         )
         if child.kind != "resource" or resource.inputs:
-            raise CapabilityUnsupported("当前剪辑适配器只接受固定媒体资源输入")
+            raise CapabilityUnsupported(msg('engineering.theCurrentEditingAdapterOnlyAcceptsInputFromFixed'))
         if (
             item["blob_hash"] != resource.payload["blob_hash"]
             or link["media_type"] != resource.payload["media_type"]
         ):
-            raise Conflict("资源类型或文件与文档输入不一致")
+            raise Conflict(msg('engineering.theResourceTypeOrFileDoesNotMatchTheDocument'))
         used.add(usage)
     if used != set(row.inputs):
-        raise Conflict("文档存在未声明用途的媒体依赖")
+        raise Conflict(msg('engineering.theDocumentContainsMediaDependenciesThatAreNotDeclared'))
     return frozen, row.payload["aspect_ratio"]
 
 
@@ -311,7 +312,7 @@ def sync_working(db, ctx, work_id, timeline_id):
         )
     else:
         if document["audio"] or document["visuals"] or document["subtitles"]:
-            raise CapabilityUnsupported("当前序列适配器尚不支持没有画面的音频或字幕工程")
+            raise CapabilityUnsupported(msg('engineering.theCurrentSequenceAdapterDoesNotSupportAudioOr'))
         frozen = {"clips": [], "tracks": {"audio": [], "visuals": [], "subtitles": []}}
     snapshot = {"resources": []}
     timeline.store(snapshot, timeline_id, document, frozen)
@@ -326,7 +327,7 @@ def sync_working(db, ctx, work_id, timeline_id):
             ),
         )
         if src.blob_hash != item["blob_hash"]:
-            raise Conflict("工作文档媒体源发生变化")
+            raise Conflict(msg('engineering.theWorkingDocumentMediaSourceHasChanged'))
         item.update(resource_id=str(src.id), blob_hash=src.blob_hash, media_type=src.media_type)
     # Keep output profile from the prior working revision when saving the editor.
     link = db.get(WorkTimeline, (work_id, timeline_id))
@@ -379,11 +380,11 @@ def closure(db, work_id, reference):
     def visit(ref):
         key = (ref["id"], ref["revision"])
         if key in active:
-            raise Conflict("工程依赖存在循环")
+            raise Conflict(msg('engineering.theProjectDependenciesHaveLoops'))
         if key in seen:
             return
         if len(seen) >= 2000 or len(active) >= 32:
-            raise CapabilityUnsupported("工程依赖超过当前读取上限")
+            raise CapabilityUnsupported(msg('engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable'))
         active.add(key)
         doc, row = read_revision(db, work_id, uuid.UUID(ref["id"]), ref["revision"])
         for link in row.inputs.values():
@@ -391,7 +392,7 @@ def closure(db, work_id, reference):
                 db, work_id, uuid.UUID(link["target"]["id"]), link["target"]["revision"]
             )
             if link.get("accepts") and child.kind != link["accepts"]:
-                raise Conflict("工程依赖类型不匹配")
+                raise Conflict(msg('engineering.theProjectDependencyTypeDoesNotMatch'))
             if child.kind == "resource" and doc.kind in {
                 "image.document",
                 "audio.document",
@@ -404,7 +405,7 @@ def closure(db, work_id, reference):
                     "composition.document": {"image", "video"},
                 }[doc.kind]
                 if resource.payload["media_type"] not in allowed:
-                    raise Conflict("媒体流类型不适用于此文档")
+                    raise Conflict(msg('engineering.theMediaStreamTypeIsNotApplicableToThis'))
             visit(link["target"])
         active.remove(key)
         seen.add(key)

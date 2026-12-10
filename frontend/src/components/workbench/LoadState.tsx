@@ -1,3 +1,4 @@
+
 import { type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,7 +15,7 @@ export function LoadState({
   retry: () => void;
   children: ReactNode;
 }) {
-  const { lang } = useI18n();
+  const { t: uiText } = useI18n();
   if (error)
     return (
       <div
@@ -22,13 +23,11 @@ export function LoadState({
         className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-5 text-sm text-muted-foreground"
       >
         <p>
-          {lang === "zh"
-            ? "暂时无法加载，请重试。"
-            : "Unable to load. Please try again."}
+          {uiText("workbench:unableToLoadPleaseTryAgain")}
         </p>
         <button className="studio-link" onClick={retry}>
           <RefreshCw className="h-3.5 w-3.5" />
-          {lang === "zh" ? "重新加载" : "Retry"}
+          {uiText("common:retryClipdetails")}
         </button>
       </div>
     );
@@ -36,7 +35,7 @@ export function LoadState({
     return (
       <div
         role="status"
-        aria-label={lang === "zh" ? "加载中" : "Loading"}
+        aria-label={uiText("workbench:loading")}
         className="grid grid-cols-2 gap-4"
       >
         <Skeleton className="h-36 rounded-xl" />

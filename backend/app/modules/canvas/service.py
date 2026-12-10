@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.canvas import Canvas, CanvasRevision, CanvasRun
 from app.models.generation import GenerationJob
 from app.modules.canvas.schemas import Document
@@ -23,7 +24,7 @@ def get_canvas(db, project_id, canvas_id, lock=False):
         q = q.with_for_update().execution_options(populate_existing=True)
     c = db.scalar(q)
     if not c:
-        raise NotFound("画布不存在")
+        raise NotFound(msg('canvas.theCanvasDoesNotExist'))
     return c
 
 
@@ -40,7 +41,7 @@ def out(c):
 def graph_order(document):
     nodes = {n["id"]: n for n in document["nodes"]}
     if len(nodes) != len(document["nodes"]):
-        raise CapabilityUnsupported("节点编号重复")
+        raise CapabilityUnsupported(msg('canvas.duplicateNodeNumbers'))
     seen = set()
     connections = set()
     degree = {k: 0 for k in nodes}
@@ -53,28 +54,28 @@ def graph_order(document):
             or parent == n["id"]
             or nodes[parent].get("parentId")
         ):
-            raise CapabilityUnsupported("分组无效；暂不支持嵌套分组")
+            raise CapabilityUnsupported(msg('canvas.groupingIsNotSupportedNestedGroupsAreNotCurrently'))
     for e in document["edges"]:
         a, b = e["source"], e["target"]
         key = (a, b, e["targetHandle"])
         if e["id"] in seen or key in connections:
-            raise CapabilityUnsupported("连线重复")
+            raise CapabilityUnsupported(msg('canvas.connectionDuplication'))
         seen.add(e["id"])
         connections.add(key)
         if a not in nodes or b not in nodes or a == b:
-            raise CapabilityUnsupported("连线端点无效")
+            raise CapabilityUnsupported(msg('canvas.theConnectionEndpointsAreInvalid'))
         source = nodes[a]["data"]
         target = nodes[b]["data"]
         if source["kind"] == "group" or target["kind"] != "generate":
-            raise CapabilityUnsupported("输入只能连接到生成节点")
+            raise CapabilityUnsupported(msg('canvas.enterToConnectToTheGenerationNodeOnly'))
         expected = "prompt" if e["sourceHandle"] == "text" else "reference"
         if e["targetHandle"] != expected:
-            raise CapabilityUnsupported("文字和图片端口类型不匹配")
+            raise CapabilityUnsupported(msg('canvas.theTextAndImagePortTypesDoNotMatch'))
         if e["sourceHandle"] == "image" and (
             source["kind"] == "text"
             or (source["kind"] == "generate" and source["generate"]["request_type"] != "image")
         ):
-            raise CapabilityUnsupported("此节点不输出参考图片")
+            raise CapabilityUnsupported(msg('canvas.thisNodeDoesNotOutputReferenceImages'))
         degree[b] += 1
         children[a].append(b)
     ready = [k for k, v in degree.items() if v == 0]
@@ -87,7 +88,7 @@ def graph_order(document):
             if degree[child] == 0:
                 ready.append(child)
     if len(result) != len(nodes):
-        raise CapabilityUnsupported("存在循环依赖，请移除形成回路的连线")
+        raise CapabilityUnsupported(msg('canvas.thereAreCircularDependenciesPleaseRemoveTheConnectionsThat'))
     return result
 
 
@@ -100,7 +101,7 @@ def resolve(db, project_id, node, strict=False):
     target_id = d.get("target_id")
     if not target_id:
         if strict:
-            raise CapabilityUnsupported(f"节点「{d['label']}」尚未选择角色或镜头")
+            raise CapabilityUnsupported(msg('canvas.nodeValueHasNotYetSelectedAnyCharactersOr', value=d['label']))
         return result
     target_type = kind if kind in ("shot", "asset") else d["target_type"]
     target = jobs.validate_target(db, project_id, target_type, uuid.UUID(target_id))
@@ -123,7 +124,7 @@ def resolve(db, project_id, node, strict=False):
     if generation_id:
         g = jobs.source(db, project_id, uuid.UUID(generation_id))
         if g.target_type != target_type or g.target_id != target.id:
-            raise CapabilityUnsupported("候选结果不属于该节点引用的对象")
+            raise CapabilityUnsupported(msg('canvas.thisCandidateDoesNotBelongToTheItemReferenced'))
         if g.output_type == "image":
             result.update(blob_hash=g.output_blob_hash, generation_id=str(g.id))
     elif kind == "asset":
@@ -134,7 +135,7 @@ def resolve(db, project_id, node, strict=False):
 def validate(db, project_id, document, strict=False):
     data = Document.model_validate(document).model_dump(mode="json")
     if len(json.dumps(data, ensure_ascii=False)) > 4_000_000:
-        raise CapabilityUnsupported("画布内容过大，请分成多张画布")
+        raise CapabilityUnsupported(msg('canvas.theCanvasContentIsTooLargeSplitItIntoMultiple'))
     graph_order(data)
     for n in data["nodes"]:
         aliases = set()
@@ -142,7 +143,7 @@ def validate(db, project_id, document, strict=False):
             if mention["alias"] in aliases or not any(
                 e["source"] == mention["node_id"] and e["target"] == n["id"] for e in data["edges"]
             ):
-                raise CapabilityUnsupported("智能引用必须对应唯一名称和有效输入连线")
+                raise CapabilityUnsupported(msg('canvas.theIntelligentCitationMustCorrespondToAUniqueName'))
             aliases.add(mention["alias"])
         resolve(db, project_id, n, strict)
     return data
@@ -151,7 +152,7 @@ def validate(db, project_id, document, strict=False):
 def save(db, ctx, canvas_id, data):
     c = get_canvas(db, ctx.project.id, canvas_id, True)
     if c.revision != data.revision:
-        raise Conflict("画布已在其他窗口修改，请先重新载入；当前草稿仍保留")
+        raise Conflict(msg('canvas.theCanvasHasBeenModifiedInAnotherWindowReloadIt'))
     doc = validate(db, ctx.project.id, data.document.model_dump(mode="json"))
     if c.document == doc and c.name == data.name:
         return out(c)
@@ -214,17 +215,17 @@ def start_run(db, ctx, canvas_id, data):
             or prior.snapshot.get("target_node_id") != data.target_node_id
             or prior.snapshot.get("reuse_unchanged", False) != data.reuse_unchanged
         ):
-            raise Conflict("此运行请求已用于其他版本或节点，请重新发起")
+            raise Conflict(msg('canvas.thisRuntimeRequestHasBeenUsedForOtherVersions'))
         return run_out(prior)
     if c.revision != data.revision:
-        raise Conflict("请保存并重新载入最新画布后运行")
+        raise Conflict(msg('canvas.saveAndReloadTheLatestCanvasBeforeRunningIt'))
     active = db.scalar(
         select(CanvasRun).where(
             CanvasRun.canvas_id == c.id, CanvasRun.status.in_(["running", "paused"])
         )
     )
     if active:
-        raise Conflict("此画布已有未结束批次，请先继续或取消")
+        raise Conflict(msg('canvas.thisCanvasHasUnfinishedBatchesPleaseContinueOrCancel'))
     document = c.document
     if data.target_node_id:
         # Only the target and its upstream dependencies execute. Group containers
@@ -232,7 +233,7 @@ def start_run(db, ctx, canvas_id, data):
         nodes = {n["id"]: n for n in document["nodes"]}
         target = nodes.get(data.target_node_id)
         if not target or target["data"]["kind"] != "generate":
-            raise CapabilityUnsupported("请选择当前画布中的生成节点")
+            raise CapabilityUnsupported(msg('canvas.pleaseSelectTheGenerationNodeInTheCurrentCanvas'))
         included = {data.target_node_id}
         pending = [data.target_node_id]
         while pending:
@@ -253,7 +254,7 @@ def start_run(db, ctx, canvas_id, data):
         }
     doc = validate(db, ctx.project.id, document, True)
     if not any(n["data"]["kind"] == "generate" for n in doc["nodes"]):
-        raise CapabilityUnsupported("请先添加生成节点")
+        raise CapabilityUnsupported(msg('canvas.addAGenerationNodeFirst'))
     frozen = {n["id"]: resolve(db, ctx.project.id, n, True) for n in doc["nodes"]}
     for e in doc["edges"]:
         source = next(n for n in doc["nodes"] if n["id"] == e["source"])
@@ -262,7 +263,7 @@ def start_run(db, ctx, canvas_id, data):
             and source["data"]["kind"] != "generate"
             and not frozen[e["source"]]["blob_hash"]
         ):
-            raise CapabilityUnsupported("参考节点没有图片，请先在对象中选择图片结果")
+            raise CapabilityUnsupported(msg('canvas.theReferenceNodeHasNoImagesPleaseSelectAn'))
     from app.modules.skill.service import selected_versions, compose_documents
     from app.modules.skill.schemas import SkillUse
     from app.modules.identity.preferences import read as read_preferences
@@ -278,7 +279,7 @@ def start_run(db, ctx, canvas_id, data):
                     defaults = _canvas_default_providers(db, ctx)
                 generation["provider"] = defaults.get(generation["request_type"])
                 if not generation["provider"]:
-                    raise CapabilityUnsupported("请为画布节点选择模型或配置此类型的默认模型")
+                    raise CapabilityUnsupported(msg('canvas.selectAModelForTheCanvasNodeOrConfigure'))
             chosen = [SkillUse(**s) for s in generation.get("skills", [])]
             skill_snapshots[node["id"]] = selected_versions(db, ctx.project.id, chosen)
             compose_documents(skill_snapshots[node["id"]], "")
@@ -403,7 +404,7 @@ def control(db, ctx, canvas_id, run_id, action):
         .with_for_update()
     )
     if not r:
-        raise NotFound("批次不存在")
+        raise NotFound(msg('canvas.theBatchDoesNotExist'))
     allowed = {
         "pause": ("running",),
         "resume": ("paused",),
@@ -411,7 +412,7 @@ def control(db, ctx, canvas_id, run_id, action):
         "retry": ("failed",),
     }
     if r.status not in allowed[action]:
-        raise Conflict("批次状态已改变，请刷新后操作")
+        raise Conflict(msg('canvas.batchStatusHasChangedPleaseRefreshThePageBefore'))
     if action == "retry":
         other = db.scalar(
             select(CanvasRun.id).where(
@@ -419,7 +420,7 @@ def control(db, ctx, canvas_id, run_id, action):
             )
         )
         if other:
-            raise Conflict("已有活动批次，请先完成或取消")
+            raise Conflict(msg('canvas.thereAreAlreadyActiveBatchesPleaseCompleteOrCancelThem'))
         steps = copy.deepcopy(r.steps)
         for step in steps.values():
             if step["status"] == "failed":

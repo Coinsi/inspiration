@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
+from app.core.localization import display, msg
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
 
 
@@ -31,7 +32,7 @@ class Evidence(Strict):
     @model_validator(mode="after")
     def target(self):
         if (self.task_id is None) == (self.decision_id is None):
-            raise ValueError("影响证据必须指向一个步骤或一条既有决定")
+            raise ValueError(display('harness.theInfluencingEvidenceMustPointToAStepOr'))
         return self
 
 
@@ -66,7 +67,7 @@ def _entry(run, guidance_id):
         None,
     )
     if value is None:
-        raise NotFound("指导意见不存在")
+        raise NotFound(msg('harness.guidanceNotFound'))
     return copy.deepcopy(value)
 
 
@@ -120,7 +121,7 @@ def _impact_references(run, anchor_references):
             prior["required"] = True
     required = [ref for ref in unique.values() if ref["required"]]
     if len(required) > 32:
-        raise CapabilityUnsupported("指导引用过多，请缩小本次需要评估的素材范围")
+        raise CapabilityUnsupported(msg('harness.thisGuidanceHasTooManyReferencesReduceTheNumber'))
     optional = [ref for ref in unique.values() if not ref["required"]]
     return [*required, *optional[: 32 - len(required)]]
 
@@ -134,11 +135,11 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
     run = service.get_run(db, ctx, run_id, True)
     service.execution_context(db, run)
     if run.created_by != ctx.user.id:
-        raise Forbidden("只能指导自己发起的制作任务")
+        raise Forbidden(msg('harness.iCanOnlyGuideMyselfToInitiateTheProduction'))
     location = Anchor.model_validate(anchor or {})
     text = text.strip()
     if not text or len(text) > 8000:
-        raise Conflict("指导意见需要包含 1 至 8000 个字符")
+        raise Conflict(msg('harness.guidanceNeedsToContain1To8000Characters'))
     request = {"text": text, "anchor": location.model_dump(mode="json")}
     prior = db.scalar(
         select(ProductionEvent).where(
@@ -147,14 +148,14 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
     )
     if prior:
         if prior.kind != "user.guidance_received" or prior.payload.get("request") != request:
-            raise Conflict("同一消息标识不能用于不同指导意见")
+            raise Conflict(msg('harness.theSameMessageIdentifierCannotBeUsedForDifferentGuidance'))
         return {
             "run_id": str(run.id),
             "guidance_id": prior.payload["guidance_id"],
             "revision": run.revision,
         }
     if run.status == "canceled":
-        raise Conflict("已取消任务不能接收指导，请创建新制作任务")
+        raise Conflict(msg('harness.theTaskHasBeenCanceledAndNoGuidanceIs'))
     rows = service.tasks(db, run)
     business = [t for t in rows if not is_impact(t) and t.status != "superseded"]
     previous = _entry(run, pending(run)) if pending(run) else None
@@ -163,13 +164,13 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
             task_ids=previous["anchor"]["task_ids"], references=previous["anchor"]["references"]
         )
     if not set(location.task_ids) <= {t.id for t in business}:
-        raise Conflict("指导定位已失效，请重新选择当前步骤")
+        raise Conflict(msg('harness.theGuidanceLocationHasBecomeInvalidPleaseSelectTheCurrent'))
     fixed_refs = [resolve_reference(db, ctx, ref)["reference"] for ref in location.references]
     impact_refs = _impact_references(run, fixed_refs)
     messages = previous["messages"] if previous else []
     messages = [*messages, {"sequence": run.event_sequence + 1, "text": text}]
     if sum(len(m["text"]) for m in messages) > 24000:
-        raise Conflict("待澄清的指导过长，请先处理当前问题")
+        raise Conflict(msg('harness.pleaseClarifyTheGuidanceThatHasBeenExtendedFirst'))
     if previous:
         previous["status"] = "superseded"
         _store(run, previous)
@@ -249,7 +250,7 @@ def prepare(db, run, task):
     from app.modules.harness.context import effective_facts
 
     if not is_impact(task) or pending(run) != task.state["guidance_id"]:
-        raise Conflict("这次指导已被更新，请使用最新的影响评估")
+        raise Conflict(msg('harness.thisGuidanceHasBeenUpdatedPleaseUseTheLatestImpact'))
     entry = _entry(run, task.state["guidance_id"])
     return {
         "guidance_id": entry["id"],
@@ -279,17 +280,17 @@ def _validate(db, run, entry, decision):
 
     ids = [str(v) for v in decision.task_ids]
     if len(set(ids)) != len(ids) or len(set(decision.supersedes)) != len(decision.supersedes):
-        raise Conflict("影响步骤或替代决定不能重复")
+        raise Conflict(msg('harness.theStepsThatAffectOrReplaceDecisionsShouldNot'))
     anchored = {t["id"] for t in entry["tasks"]}
     if not set(ids) <= anchored:
-        raise Conflict("影响评估引用了快照以外的步骤")
+        raise Conflict(msg('harness.theImpactAssessmentRefersToStepsOtherThanSnapshots'))
     text = "\n".join(m["text"] for m in entry["messages"])
     for evidence in decision.evidence:
         if evidence.quote not in text:
-            raise Conflict("影响证据必须引用本次用户指导的原文")
+            raise Conflict(msg('harness.theEvidenceThatAffectsTheOutcomeMustQuoteThe'))
     if decision.action in {"discussion", "question"}:
         if ids or decision.supersedes or decision.operation != "steer":
-            raise Conflict("讨论或澄清不能包含修改范围")
+            raise Conflict(msg('harness.discussionOrClarificationCannotIncludeModifications'))
         return [], []
     # A new user control or engineering edit makes the frozen assessment stale.
     intervening = db.scalar(
@@ -310,17 +311,17 @@ def _validate(db, run, entry, decision):
         )
     )
     if intervening or _work_revision(db, run) != entry["anchor"]["work_revision"]:
-        raise Conflict("指导之后工程或用户决定已变化，请重新评估影响")
+        raise Conflict(msg('harness.afterGuidanceTheProjectOrUserHasDecidedTo'))
     current = {str(t.id): t for t in service.tasks(db, run) if not is_impact(t)}
     if any(current[t].status == "superseded" for t in ids):
-        raise Conflict("目标步骤已被替代，请重新评估影响")
+        raise Conflict(msg('harness.theTargetStepHasBeenReplacedPleaseReEvaluate'))
     facts = {
         f.id: f.model_dump(mode="json")
         for f in effective_facts(run.context.get("facts", []))[0]
         if f.kind == "user_decision"
     }
     if not set(decision.supersedes) <= facts.keys():
-        raise Conflict("只能替代当前仍有效的用户决定")
+        raise Conflict(msg('harness.canOnlyReplaceTheCurrentValidUserDecision'))
     replacing = [facts[key] for key in decision.supersedes]
     if decision.operation == "reply":
         if (
@@ -328,17 +329,17 @@ def _validate(db, run, entry, decision):
             or replacing
             or any(current[t].status != "waiting_input" for t in ids)
         ):
-            raise Conflict("只有仍在等待回答的明确步骤可以接收回复")
+            raise Conflict(msg('harness.onlyClearStepsThatAreStillWaitingForA'))
     if decision.action == "local":
         evidence_ids = {str(e.task_id) for e in decision.evidence if e.task_id}
         if not ids or not set(ids) <= evidence_ids:
-            raise Conflict("局部修改必须逐项提供目标步骤和用户原话证据")
+            raise Conflict(msg('harness.localModificationsMustProvideTheTargetStepsAndEvidence'))
         allowed = set(entry["anchor"]["task_ids"])
         if allowed and not set(ids) <= allowed:
-            raise Conflict("影响范围不能超出用户明确选中的步骤")
+            raise Conflict(msg('harness.theScopeOfInfluenceCannotExceedTheStepsExplicitly'))
     elif decision.action == "global":
         if decision.operation != "steer" or not decision.evidence:
-            raise Conflict("整体调整需要原话证据和人工确认")
+            raise Conflict(msg('harness.overallAdjustmentRequiresOriginalEvidenceAndManualConfirmation'))
         ids = list(anchored)
     elif decision.action == "retract":
         evidence_ids = {e.decision_id for e in decision.evidence if e.decision_id}
@@ -347,7 +348,7 @@ def _validate(db, run, entry, decision):
             or not set(decision.supersedes) <= evidence_ids
             or decision.operation != "steer"
         ):
-            raise Conflict("撤回必须指向有效决定并附用户原话证据")
+            raise Conflict(msg('harness.theWithdrawalMustBeDirectedTowardsAValidDecision'))
         # Replan actual descendants of the withdrawn decisions, never arbitrary siblings.
         affected = {t for f in replacing for t in f.get("evidence", {}).get("task_ids", [])}
         changed = True
@@ -361,12 +362,12 @@ def _validate(db, run, entry, decision):
         if any(f["scope"] == "project" for f in replacing):
             ids = list(anchored)
         if not ids:
-            raise Conflict("无法定位撤回决定影响的当前步骤，请先澄清范围")
+            raise Conflict(msg('harness.unableToLocateTheCurrentStepAffectedByThe'))
     expected_scope = "project" if decision.action == "global" else "selected_tasks"
     if decision.action == "global" and any(f["scope"] != expected_scope for f in replacing):
-        raise Conflict("不同范围的决定应分别撤回，不能在全局决定里隐式替代局部决定")
+        raise Conflict(msg('harness.decisionsForDifferentScopesShouldBeWithdrawnSeparatelyThey'))
     if decision.action == "retract" and len({f["scope"] for f in replacing}) > 1:
-        raise Conflict("请分别撤回全局决定和局部决定")
+        raise Conflict(msg('harness.pleaseWithdrawTheGlobalDecisionAndTheLocalDecision'))
     lineage = set(ids)
     changed = True
     while changed:
@@ -380,12 +381,12 @@ def _validate(db, run, entry, decision):
         or not set(f.get("evidence", {}).get("task_ids", [])) <= lineage
         for f in replacing
     ):
-        raise Conflict("局部指导不能撤销其他步骤或全局的决定")
+        raise Conflict(msg('harness.localGuidanceCannotOverrideOtherStepsOrGlobalDecisions'))
     for evidence in decision.evidence:
         if evidence.task_id and str(evidence.task_id) not in anchored:
-            raise Conflict("证据引用的步骤不在指导快照中")
+            raise Conflict(msg('harness.theStepOfEvidenceCitationIsNotIncludedIn'))
         if evidence.decision_id and evidence.decision_id not in facts:
-            raise Conflict("证据引用的决定已失效")
+            raise Conflict(msg('harness.theDecisionRegardingCitationOfEvidenceHasBecomeInvalid'))
     return ids, replacing
 
 
@@ -405,7 +406,7 @@ def _apply(db, ctx, run, entry, decision, ids, replacing):
     # explanation is UI context, not a replacement user instruction.
     user_text = "\n".join(m["text"] for m in entry["messages"])
     if len(user_text) > 8000:
-        raise Conflict("待执行指导过长，请整理后重新发送")
+        raise Conflict(msg('harness.thePendingGuidanceIsTooLongShortenItAnd'))
     key = uuid.uuid5(uuid.UUID(entry["id"]), "apply")
     service.control(
         db,
@@ -459,13 +460,13 @@ def resolve(db, ticket, decision):
     task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
     attempt = db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"]))
     if not run or not task or not attempt or task.run_id != run.id or attempt.task_id != task.id:
-        raise NotFound("影响评估执行凭据不存在")
+        raise NotFound(msg('harness.impactAssessmentExecutionCredentialsDoNotExist'))
     if (
         not is_impact(task)
         or task.state["guidance_id"] != str(decision.guidance_id)
         or attempt.lease_token != uuid.UUID(ticket["lease_token"])
     ):
-        raise Conflict("指导评估不属于当前执行步骤")
+        raise Conflict(msg('harness.theGuidanceEvaluationDoesNotBelongToTheCurrent'))
     if (
         pending(run) != str(decision.guidance_id)
         or task.lease_token != attempt.lease_token
@@ -519,7 +520,7 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision):
     run = service.get_run(db, ctx, run_id, True)
     service.execution_context(db, run)
     if run.created_by != ctx.user.id:
-        raise Forbidden("只能确认自己发起的制作任务")
+        raise Forbidden(msg('harness.onlyTheProductionTasksInitiatedByMeCanBe'))
     request = {"guidance_id": str(guidance_id), "expected_revision": expected_revision}
     prior = db.scalar(
         select(ProductionEvent).where(
@@ -529,7 +530,7 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision):
     )
     if prior:
         if prior.kind != "user.guidance_confirmed" or prior.payload.get("request") != request:
-            raise Conflict("同一确认标识不能用于不同指导")
+            raise Conflict(msg('harness.theSameConfirmationMarkCannotBeUsedForDifferent'))
         return service.out(db, run)
     entry = _entry(run, guidance_id)
     if (
@@ -537,7 +538,7 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision):
         or pending(run) != str(guidance_id)
         or entry["status"] != "awaiting_confirmation"
     ):
-        raise Conflict("待确认的影响方案已变化，请刷新后确认")
+        raise Conflict(msg('harness.confirmedImpactPlanHasChangedPleaseRefreshThePage'))
     decision = Decision.model_validate(entry["decision"])
     ids, replacing = _validate(db, run, entry, decision)
     _apply(db, ctx, run, entry, decision, ids, replacing)

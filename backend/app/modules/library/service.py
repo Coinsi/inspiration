@@ -11,6 +11,7 @@ from sqlalchemy import String, cast, func, or_, select
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.library import LibraryMedia, MediaUsage, MediaVersion
 from app.models.media_index import MediaIndex
 from app.models.shot import Shot
@@ -34,14 +35,14 @@ def media(db, project_id, media_id, *, lock=False, include_deleted=False):
         stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt
     )
     if not item or (item.deleted_at and not include_deleted):
-        raise NotFound("素材不存在")
+        raise NotFound(msg('library.theMaterialIsNotFound'))
     return item
 
 
 def version(db, project_id, version_id, *, lock=False):
     v = db.get(MediaVersion, version_id)
     if not v:
-        raise NotFound("素材版本不存在")
+        raise NotFound(msg('library.theMaterialVersionDoesNotExist'))
     item = media(db, project_id, v.media_id, lock=lock)
     if lock:
         db.refresh(v)
@@ -250,11 +251,11 @@ def begin_upload(db, ctx, data):
 
     if data.size_bytes > settings.library_max_upload_bytes:
         raise CapabilityUnsupported(
-            f"单个素材最多 {settings.library_max_upload_bytes // (1024**3)} GB"
+            msg('library.individualMaterialsCanBeUpToValueGb', value=settings.library_max_upload_bytes // (1024**3))
         )
     media_type = media_types.for_filename(data.filename)
     if media_type == "image" and data.size_bytes > media_types.MAX_IMAGE_BYTES:
-        raise CapabilityUnsupported("单张图片最多 64 MB")
+        raise CapabilityUnsupported(msg('library.singleImageCanBeUpTo64Mb'))
     if data.media_id:
         item = media(db, ctx.project.id, data.media_id, lock=True)
         original_type = db.scalar(
@@ -264,13 +265,13 @@ def begin_upload(db, ctx, data):
             .limit(1)
         )
         if original_type and original_type != media_type:
-            raise Conflict("新版本必须与原素材类型一致，请将不同类型的文件作为新素材导入")
+            raise Conflict(msg('library.theNewVersionMustBeOfTheSameTypeAs'))
         if db.scalar(
             select(MediaVersion.id).where(
                 MediaVersion.media_id == item.id, MediaVersion.status.in_(ACTIVE)
             )
         ):
-            raise Conflict("该素材已有上传或处理任务，请先完成或取消")
+            raise Conflict(msg('library.thisMaterialHasAlreadyBeenUploadedOrProcessedPlease'))
     else:
         if data.folder_id:
             folders.lock_project(db, ctx.project.id)
@@ -311,15 +312,15 @@ def begin_upload(db, ctx, data):
 def append_chunk(db, ctx, version_id, offset, upload):
     _, v = version(db, ctx.project.id, version_id, lock=True)
     if v.status != "uploading":
-        raise Conflict("该上传已结束或已取消")
+        raise Conflict(msg('library.theUploadHasEndedOrBeenCancelled'))
     if offset != v.uploaded_bytes:
-        raise Conflict("上传位置已变化，请同步进度后继续", {"uploaded_bytes": v.uploaded_bytes})
+        raise Conflict(msg('library.uploadLocationHasChangedPleaseSynchronizeTheProgressBefore'), {"uploaded_bytes": v.uploaded_bytes})
     data = upload.file.read(CHUNK_SIZE + 1)
     if len(data) != min(CHUNK_SIZE, v.size_bytes - offset) or not data:
-        raise CapabilityUnsupported("分块大小或上传范围无效")
+        raise CapabilityUnsupported(msg('library.invalidBlockSizeOrUploadRange'))
     path = staging_path(v.id)
     if offset and (not path.exists() or path.stat().st_size < offset):
-        raise Conflict("服务器暂存文件缺失，请取消后重新上传")
+        raise Conflict(msg('library.theFileStoredOnTheServerIsMissingPlease'))
     from app.modules.library import upload_budget
 
     upload_budget.check_space(len(data))
@@ -341,10 +342,10 @@ def complete_upload(db, ctx, version_id):
     if v.status in ("queued", "processing", "ready"):
         return version_out(v)
     if v.status != "uploading" or v.uploaded_bytes != v.size_bytes:
-        raise Conflict("素材尚未上传完成")
+        raise Conflict(msg('library.theMaterialsHaveNotYetBeenUploaded'))
     path = staging_path(v.id)
     if not path.exists() or path.stat().st_size != v.size_bytes:
-        raise Conflict("暂存文件不完整，请重新上传")
+        raise Conflict(msg('library.theUploadedFileIsIncompletePleaseUploadItAgain'))
     v.status, v.error = "queued", None
     db.flush()
     return version_out(v)
@@ -353,9 +354,9 @@ def complete_upload(db, ctx, version_id):
 def retry(db, ctx, version_id):
     _, v = version(db, ctx.project.id, version_id, lock=True)
     if v.status != "failed":
-        raise Conflict("仅失败任务可重试")
+        raise Conflict(msg('library.failedTasksCanBeRetried'))
     if not v.original_hash and not staging_path(v.id).is_file():
-        raise Conflict("源文件不可用，请重新上传")
+        raise Conflict(msg('library.sourceFileIsUnavailablePleaseReUpload'))
     v.status, v.error = "queued", None
     audit.record(db, action="library.retry", user_id=ctx.user.id,
                  project_id=ctx.project.id, target_id=v.id)
@@ -366,7 +367,7 @@ def retry(db, ctx, version_id):
 def cancel_upload(db, ctx, version_id):
     _, v = version(db, ctx.project.id, version_id, lock=True)
     if v.status not in ("uploading", "failed", "canceled"):
-        raise Conflict("处理中的素材不能取消，请等待任务结束")
+        raise Conflict(msg('library.theMaterialsBeingProcessedCannotBeCanceledPleaseWait'))
     v.status = "canceled"
     db.commit()
     staging_path(v.id).unlink(missing_ok=True)
@@ -416,12 +417,12 @@ def create_usage(db, ctx, data):
     # Same root lock as trash/new-version operations. A version never follows latest implicitly.
     shot = db.scalar(select(Shot).where(Shot.id == data.shot_id).with_for_update())
     if not shot or shot.project_id != ctx.project.id or shot.deleted_at:
-        raise NotFound("目标镜头不存在")
+        raise NotFound(msg('library.theTargetShotDoesNotExist'))
     if v.status != "ready":
-        raise Conflict("请等待素材处理完成")
+        raise Conflict(msg('library.waitForAssetProcessingToFinish'))
     if v.media_type == "image":
         if data.start_ms is not None or data.end_ms is not None:
-            raise CapabilityUnsupported("图片按完整画面引用，不支持时间范围")
+            raise CapabilityUnsupported(msg('library.theImageIsCitedAsAFullPictureAnd'))
     elif (
         not v.duration_ms
         or data.start_ms is None
@@ -429,7 +430,7 @@ def create_usage(db, ctx, data):
         or data.end_ms - data.start_ms < 100
         or data.end_ms > v.duration_ms
     ):
-        raise CapabilityUnsupported("音视频引用需指定至少0.1秒且不超过素材时长的片段")
+        raise CapabilityUnsupported(msg('library.pleaseSpecifyAClipOfAtLeast01'))
     existing = db.scalar(
         select(MediaUsage).where(
             MediaUsage.version_id == v.id,
@@ -458,7 +459,7 @@ def create_usage(db, ctx, data):
 def remove_usage(db, ctx, usage_id):
     u = db.get(MediaUsage, usage_id)
     if not u:
-        raise NotFound("引用不存在")
+        raise NotFound(msg('library.thisReferenceDoesNotExist'))
     item, _ = version(db, ctx.project.id, u.version_id, lock=True)
     db.delete(u)
     audit.record(
@@ -558,7 +559,7 @@ def trash(db, ctx, media_id, restore=False):
     info = impact(db, ctx.project.id, media_id)
     if not restore and not info["can_trash"]:
         raise Conflict(
-            "仍有工程保留、镜头引用、跨项目复用、身份判断证据或上传/处理任务，无法移入回收站",
+            msg('library.thisAssetIsStillUsedByAProjectShot'),
             {
                 "reference_count": len(info["references"]),
                 "active_count": len(info["active_versions"]),

@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.models.storage import Blob
 from app.modules.engineering import packages
 from app.storage import cas
@@ -46,7 +47,7 @@ def _build(
     for digest in package["external_media"]:
         blob = db.get(Blob, digest)
         if not blob:
-            raise Conflict("工程媒体已不可用")
+            raise Conflict(msg('engineering.theEngineeringMediaIsNoLongerAvailable'))
         media.append(
             {
                 "hash": digest,
@@ -58,7 +59,7 @@ def _build(
             }
         )
     if sum(m["size"] for m in media) > MAX_BYTES:
-        raise CapabilityUnsupported("单次工程归档目前最多支持 100 GiB 媒体")
+        raise CapabilityUnsupported(msg('engineering.singleProjectArchivingCurrentlySupportsUpTo100Gib'))
     from app.modules.engineering import archive_transfer
 
     envelope = {"format": FORMAT, "package": package, "media": media}
@@ -107,7 +108,7 @@ def _build(
                         archive_transfer.check(canceled)
                         size += len(chunk)
                         if size > entry["size"]:
-                            raise Conflict("媒体大小与固定版本不一致")
+                            raise Conflict(msg('engineering.theMediaSizeDoesNotMatchTheFixedVersion'))
                         digest.update(chunk)
                         target.write(chunk)
                         progress(
@@ -118,7 +119,7 @@ def _build(
                             }
                         )
                 if size != entry["size"] or digest.hexdigest() != entry["hash"]:
-                    raise Conflict("媒体内容与固定版本不一致")
+                    raise Conflict(msg('engineering.theMediaContentDoesNotMatchTheFixedVersion'))
                 completed += size
         archive_transfer.check(canceled)
         return path
@@ -191,7 +192,7 @@ def inspect(path, *, canceled=lambda: False, progress=lambda event: None):
             check(canceled)
             return envelope
     except (ValueError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError) as exc:
-        raise CapabilityUnsupported("工程归档校验失败", {"reason": str(exc)}) from exc
+        raise CapabilityUnsupported(msg('engineering.projectArchivingVerificationFailed'), {"reason": str(exc)}) from exc
 
 
 def restore(
@@ -242,14 +243,14 @@ def restore(
     )
     if prior:
         if prior.snapshot.get("archive_hash") != archive_hash:
-            raise Conflict("请求标识已用于不同的工程导入")
+            raise Conflict(msg('engineering.theRequestIdentifierHasBeenUsedInDifferentProjects'))
         return service.change_out(prior)
     if work.engineering_revision or db.scalar(
         select(EngineeringDocument.id)
         .where(EngineeringDocument.work_id == work_id, EngineeringDocument.kind != "work.manifest")
         .limit(1)
     ):
-        raise Conflict("请将完整归档导入空作品")
+        raise Conflict(msg('engineering.importTheCompleteArchiveIntoAnEmptyWork'))
     envelope = inspect(path, canceled=canceled, progress=progress)
     package = copy.deepcopy(envelope["package"])
     media = {m["hash"]: m for m in envelope["media"]}
@@ -258,7 +259,7 @@ def restore(
     resources = [node for node in order if node.kind == "resource"]
     for node in resources:
         if media[node.payload["blob_hash"]]["mime"] not in MEDIA_MIMES[node.payload["media_type"]]:
-            raise CapabilityUnsupported("媒体格式与工程声明不一致")
+            raise CapabilityUnsupported(msg('engineering.theMediaFormatDoesNotMatchTheProjectStatement'))
     # Validate the whole archive before writing any source records. Files are CAS
     # objects; a later DB rollback may leave unreferenced bytes. Physical GC is
     # intentionally not enabled yet; never infer deletability from this import alone.
@@ -281,7 +282,7 @@ def restore(
                 **{k: entry[k] for k in ("width", "height", "duration_ms")},
             )
             if blob.hash != digest:
-                raise Conflict("恢复媒体校验失败")
+                raise Conflict(msg('engineering.mediaRestorationFailed'))
             local.unlink()
             progress({"phase": "restoring", "blob_hash": digest})
     rebound = {}
@@ -329,7 +330,7 @@ def restore(
                 for item in editor[collection]:
                     replacement = rebound.get(("generation", item["generation_id"]))
                     if not replacement:
-                        raise Conflict("剪辑缺少固定媒体依赖")
+                        raise Conflict(msg('engineering.theEditingProcessLacksFixedMediaDependencies'))
                     item["generation_id"] = replacement
                     if collection == "items":
                         item["shot_id"] = None

@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale, currentLanguage } from "@/lib/localization";
 import { CanvasModelSelect } from "./CanvasModelSelect";
 import { defaultCreationProvider, creationProviderLabel } from "@/lib/model-selection";
 import { SearchField } from "@/components/ui/search-field";
@@ -87,6 +89,7 @@ export function useCanvasVersions(
   type: string,
   id: string | null,
 ) {
+  useI18n();
   return useQuery({
     queryKey: ["gens", type, id],
     queryFn: () =>
@@ -110,6 +113,7 @@ export function CanvasMedia({
   kind: string;
   label: string;
 }) {
+  useI18n();
   if (!hash && !fallbackSrc) return null;
   const url = (view?: MediaView) => hash ? blobUrl(projectId, hash, view) : fallbackSrc;
   if (kind === "video") {
@@ -119,6 +123,7 @@ export function CanvasMedia({
   return <MediaImage src={url("thumbnail")} alt={label} />;
 }
 export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
+  const { t: uiText } = useI18n();
   const actions = useContext(CanvasActions),
     [large, setLarge] = useState(false),
     [originalOpen, setOriginalOpen] = useState(false);
@@ -157,7 +162,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
   const references = actions.references(id);
   const provider = data.generate.provider || (actions.providers ? defaultCreationProvider(actions.providers, data.generate.request_type) : "");
   const capabilities = useQuery({
-    queryKey: ["capabilities", actions.projectId, provider],
+    queryKey: ["capabilities", actions.projectId, provider, currentLanguage()],
     queryFn: () =>
       api.get<{ features: string[]; max_reference_images: number; reference_unavailable_reason?: string }>(
         `/projects/${actions.projectId}/providers/${provider}/capabilities`,
@@ -170,9 +175,9 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
   let referenceProblem = "";
   if (referenceCount && caps) {
     if (!caps.features.some(feature => feature === "reference" || feature === "img2img") || caps.max_reference_images === 0) {
-      referenceProblem = caps.reference_unavailable_reason || "当前模型不支持普通参考图，请切换模型或移除参考连线。";
+      referenceProblem = caps.reference_unavailable_reason || uiText("canvas:theCurrentModelDoesNotSupportOrdinaryReferenceDiagrams");
     } else if (referenceCount > caps.max_reference_images) {
-      referenceProblem = `当前模型最多支持 ${caps.max_reference_images} 张参考图，已连接 ${referenceCount} 张。`;
+      referenceProblem = uiText("canvas:theCurrentModelSupportsUpToMaxReferenceImages", { max_reference_images: caps.max_reference_images, referenceCount });
     }
   }
   const updateInternals = useUpdateNodeInternals();
@@ -199,18 +204,14 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
           disabled={actions.busy}
           onClick={() => actions.settings(id)}
         >
-          <SlidersHorizontal size={14} />
-          设置
-        </Button>
+          <SlidersHorizontal size={14} />{uiText("nav.settings")}</Button>
         {data.target_id && (
           <Button
             size="sm"
             variant="ghost"
             onClick={() => actions.versions(id)}
           >
-            <Images size={14} />
-            版本与编辑
-          </Button>
+            <Images size={14} />{uiText("canvas:versionAndEditing")}</Button>
         )}
         {(data.kind === "text" || (kind === "image" && src)) && (
           <Button
@@ -222,7 +223,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             }
           >
             <Sparkles size={14} />
-            {src ? "参考创作" : "延伸创作"}
+            {src ? uiText("canvas:referToCreation") : uiText("canvas:continueCreating")}
           </Button>
         )}
         {kind === "image" && version?.output_blob_hash && (
@@ -232,9 +233,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             disabled={actions.busy}
             onClick={() => actions.split(id, version)}
           >
-            <Grid2X2 size={14} />
-            拆分图片
-          </Button>
+            <Grid2X2 size={14} />{uiText("canvas:splitTheImage")}</Button>
         )}
         {["grid_split", "canvas_edit"].includes(
           version?.input_refs?.operation ?? "",
@@ -244,9 +243,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               size="sm"
               variant="ghost"
               onClick={() => setOriginalOpen(true)}
-            >
-              来源原图
-            </Button>
+            >{uiText("canvas:sourceOriginalImage")}</Button>
           )}
         {kind === "image" && version?.output_blob_hash && (
           <Button
@@ -254,9 +251,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             variant="ghost"
             disabled={actions.busy}
             onClick={() => actions.editImage(version)}
-          >
-            绘图与裁切
-          </Button>
+          >{uiText("canvas:drawingAndCutting")}</Button>
         )}
       </NodeToolbar>
       <div
@@ -274,13 +269,13 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               <ImagePlus size={13} />
             )}{" "}
             {data.kind === "generate"
-              ? "生成 · " +
-                ({ image: "图片", video: "视频", audio: "声音" }[kind] || kind)
+              ? uiText("canvas:generate") +
+                ({ image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("canvas:sound") }[kind] || kind)
               : labels[data.kind]}
           </span>
           {data.status && (
             <span className={`canvas-status status-${data.status}`}>
-              {data.reused ? "已复用" : (statuses[data.status] ?? data.status)}
+              {data.reused ? uiText("canvas:reused") : (statuses[data.status] ?? data.status)}
             </span>
           )}
         </div>
@@ -292,7 +287,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             {kind === "image" ? (
               <button
                 className="canvas-image-open"
-                aria-label={`放大 ${data.label}`}
+                aria-label={uiText("canvas:zoomInOnLabel", { label: data.label })}
                 onClick={() => setLarge(true)}
               >
                 <CanvasMedia {...cardMedia} />
@@ -306,15 +301,15 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             {editing ? (
               <textarea
                 className="nodrag nopan nowheel"
-                aria-label="节点正文"
-                placeholder="写下故事、镜头或灵感…"
+                aria-label={uiText("canvas:nodeText")}
+                placeholder={uiText("canvas:writeStoriesShotsOrInspirations")}
                 maxLength={10000}
                 value={data.text}
                 disabled={actions.busy}
                 onChange={(e) => actions.update(id, { text: e.target.value })}
               />
             ) : (
-              <p>{data.text || "选中这里，写下第一个想法。"}</p>
+              <p>{data.text || uiText("canvas:selectThisOptionAndWriteDownYourFirstIdea")}</p>
             )}
           </div>
         ) : (
@@ -331,37 +326,37 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             )}
             <span>
               {versions.isFetching
-                ? "正在读取素材版本…"
+                ? uiText("canvas:loadingMediaVersions")
                 : versions.error
-                  ? "素材读取失败，点击重试或选择版本"
+                  ? uiText("canvas:materialReadingFailedClickToRetryOrSelectA")
                   : versionId
-                    ? "固定版本暂不可用，点击检查"
+                    ? uiText("canvas:theFixedVersionIsCurrentlyUnavailableClickToCheck")
                     : data.kind === "generate"
-                      ? "等待下一幅画面"
-                      : "选择一份创作素材"}
+                      ? uiText("canvas:nextFrame")
+                      : uiText("canvas:selectACreativeMaterial")}
             </span>
             <small>
               {data.kind === "generate"
-                ? "选中后填写提示词，设置归属与模型"
-                : "从项目中引用图片、视频或声音"}
+                ? uiText("canvas:selectAndFillInThePromptWordsToSetThe")
+                : uiText("canvas:referenceImagesVideosOrSoundsFromTheProject")}
             </small>
           </button>
         )}
         <div className="canvas-ports">
           <span>
             {version?.input_refs?.operation === "grid_split"
-              ? `原图分格 ${(version.input_refs.cell_index ?? 0) + 1}`
+              ? uiText("canvas:originalImageGridValue", { value: (version.input_refs.cell_index ?? 0) + 1 })
               : versionId
-                ? "固定版本"
+                ? uiText("canvas:pinnedVersion")
                 : src
-                  ? "跟随已采用版本"
+                  ? uiText("canvas:followingTheAdoptedVersion")
                   : data.kind === "text"
-                    ? "创意文字"
+                    ? uiText("canvas:creativeText")
                     : data.target_id
-                      ? "项目引用"
-                      : "尚未设置"}
+                      ? uiText("canvas:projectReference")
+                      : uiText("canvas:notSet")}
           </span>
-          <span>{kind === "image" && src ? "图片参考 ↗" : "文字 ↗"}</span>
+          <span>{kind === "image" && src ? uiText("canvas:imageReference") : uiText("canvas:text")}</span>
         </div>
       </div>
       {editing && data.kind === "generate" && (
@@ -372,8 +367,8 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
                 <button
                   key={ref.id}
                   disabled={actions.busy}
-                  title="移除这条输入连线"
-                  aria-label={`移除参考 ${ref.label}`}
+                  title={uiText("canvas:removeThisInputConnection")}
+                  aria-label={uiText("canvas:removeReferenceLabel", { label: ref.label })}
                   onClick={() => actions.disconnect(ref.id)}
                 >
                   {ref.image ? <ImagePlus size={12} /> : <FileText size={12} />}
@@ -382,9 +377,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               ))}
             </div>
           )}
-          <label>
-            这一镜，想拍什么？
-            <CanvasMentionInput
+          <label>{uiText("canvas:thisShotWhatDoYouWantToCapture")}<CanvasMentionInput
               value={data.text}
               disabled={actions.busy}
               options={actions.mentionOptions(id)}
@@ -407,16 +400,12 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
           />
           <div>
             <span>
-              {provider ? creationProviderLabel(actions.providers, provider) : "尚未选择模型"} ·{" "}
-              {data.generate.count} 个候选
-            </span>
+              {provider ? creationProviderLabel(actions.providers, provider) : uiText("canvas:theModelHasNotBeenSelectedYet")}{uiText("canvas:countCandidate", { count: data.generate.count })}</span>
             <Button
               size="sm"
               variant="ghost"
               onClick={() => actions.settings(id)}
-            >
-              参数与归属
-            </Button>
+            >{uiText("canvas:parametersAndOwnership")}</Button>
           </div>
           <CanvasModelSelect providers={actions.providers} generate={data.generate} update={patch => actions.update(id, patch)} disabled={actions.busy || actions.running}>
             <Button
@@ -430,12 +419,10 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               }
               onClick={() => actions.run(id)}
             >
-              <Sparkles size={14} />
-              生成这一节点
-            </Button>
+              <Sparkles size={14} />{uiText("canvas:generateThisNode")}</Button>
           </CanvasModelSelect>
           {!provider && actions.providers && (
-            <p className="mt-2 text-xs text-muted-foreground">请选择可用模型，或在模型服务中设置默认模型。</p>
+            <p className="mt-2 text-xs text-muted-foreground">{uiText("canvas:selectAnAvailableModelOrSetTheDefaultModel")}</p>
           )}
           {referenceProblem && (
             <p className="text-xs text-amber-500 mt-2">
@@ -446,16 +433,14 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             <button
               className="text-xs text-danger"
               onClick={() => void capabilities.refetch()}
-            >
-              服务能力读取失败，点击重试
-            </button>
+            >{uiText("canvas:serviceCapabilityReadingFailedClickToTryAgain")}</button>
           )}
           <small>
             {!data.target_id
-              ? "先在参数中选择结果所属的镜头或资产。"
+              ? uiText("canvas:firstSelectTheShotOrAssetToWhichTheResult")
               : actions.reuse
-                ? "未变化的上游会复用已有结果；本节点重新生成。"
-                : "包含此节点的上游依赖；上游生成节点也会重新生成。"}
+                ? uiText("canvas:theUnchangedUpstreamResultsWillBeReusedThisNode")
+                : uiText("canvas:thisNodeHasUpstreamDependenciesTheUpstreamGenerationNodes")}
           </small>
         </div>
       )}
@@ -466,7 +451,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             position={Position.Left}
             id="prompt"
             style={{ top: "36%" }}
-            title="文字输入"
+            title={uiText("canvas:textInput")}
           />
           <Handle
             type="target"
@@ -474,7 +459,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             id="reference"
             className="image-port"
             style={{ top: "68%" }}
-            title="图片输入"
+            title={uiText("canvas:imageInput")}
           />
         </>
       )}
@@ -483,7 +468,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
         position={Position.Right}
         id="text"
         style={{ top: "36%" }}
-        title="文字输出"
+        title={uiText("canvas:exactTextOutput")}
       />
       {data.kind !== "text" &&
         kind === "image" &&
@@ -494,13 +479,13 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             id="image"
             className="image-port"
             style={{ top: "68%" }}
-            title="图片输出"
+            title={uiText("canvas:imageOutput")}
           />
         )}
       {originalOpen && original?.output_blob_hash && (
         <Lightbox
           src={blobUrl(actions.projectId, original.output_blob_hash)}
-          alt="拆分来源原图"
+          alt={uiText("canvas:splitTheOriginalSourceImage")}
           filename="source-image.png"
           onClose={() => setOriginalOpen(false)}
         />
@@ -539,6 +524,7 @@ export function CanvasMaterialPicker({
   onClose: () => void;
   onPick: (g: Generation, label: string) => boolean;
 }) {
+  const { t: uiText } = useI18n();
   const [importBusy, setImportBusy] = useState(false);
   const [type, setType] = useState<"asset" | "shot">("asset"),
     [query, setQuery] = useState(""),
@@ -550,22 +536,18 @@ export function CanvasMaterialPicker({
   return (
     <Modal
       open
-      title="把素材放进画布"
+      title={uiText("canvas:placeTheMaterialOnTheCanvas")}
       onClose={() => {
         if (!importBusy) onClose();
       }}
       width={980}
     >
-      <p className="text-sm text-muted-foreground mb-4">
-        引用项目资产或镜头中已有的作品版本，原素材保持不变。
-      </p>
-      {loading && <p role="status">正在读取项目素材目录…</p>}
+      <p className="text-sm text-muted-foreground mb-4">{uiText("canvas:referToTheExistingWorkVersionsInTheReferenced")}</p>
+      {loading && <p role="status">{uiText("canvas:readingProjectMaterialDirectory")}</p>}
       {loadError && (
         <div role="alert" className="text-danger mb-4">
           {loadError}
-          <Button variant="ghost" onClick={onRetry}>
-            重试目录
-          </Button>
+          <Button variant="ghost" onClick={onRetry}>{uiText("canvas:retryCatalog")}</Button>
         </div>
       )}
       <div className="canvas-picker">
@@ -582,14 +564,14 @@ export function CanvasMaterialPicker({
                   setTarget("");
                 }}
               >
-                {t === "asset" ? "角色与资产" : "镜头作品"}
+                {t === "asset" ? uiText("canvas:assets") : uiText("canvas:shotOutputs")}
               </Button>
             ))}
           </div>
           <SearchField
             className="w-full"
-            label="搜索素材对象"
-            placeholder="搜索名称、场景或描述"
+            label={uiText("canvas:searchForMaterialObjects")}
+            placeholder={uiText("canvas:searchByNameSceneOrDescription")}
             value={query}
             onValueChange={(value) => setQuery(value)}
           />
@@ -610,9 +592,7 @@ export function CanvasMaterialPicker({
                 </button>
               ))}
             {!loading && !loadError && !objects.length && (
-              <p className="text-sm text-muted-foreground py-6">
-                还没有{type === "asset" ? "资产" : "镜头"}，可先到项目中创建。
-              </p>
+              <p className="text-sm text-muted-foreground py-6">{uiText("canvas:noneYet")}{type === "asset" ? uiText("nav.assets") : uiText("canvas:shot")}{uiText("canvas:youCanCreateItInTheProjectFirst")}</p>
             )}
           </div>
         </section>
@@ -638,7 +618,7 @@ export function CanvasMaterialPicker({
                 onClick={() => setFilter(f)}
               >
                 {
-                  { all: "全部", image: "图片", video: "视频", audio: "声音" }[
+                  { all: uiText("bible.all"), image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("canvas:sound") }[
                     f
                   ]
                 }
@@ -648,14 +628,14 @@ export function CanvasMaterialPicker({
           {!target ? (
             <div className="canvas-picker-empty">
               <Images size={32} />
-              <p>选择一个对象，浏览它的创作版本</p>
+              <p>{uiText("canvas:selectAnObjectAndBrowseItsCreativeVersion")}</p>
             </div>
           ) : versions.isPending ? (
-            <p>正在读取版本…</p>
+            <p>{uiText("canvas:readingVersion")}</p>
           ) : versions.error ? (
             <div role="alert">
-              <p>版本读取失败</p>
-              <Button onClick={() => void versions.refetch()}>重试</Button>
+              <p>{uiText("canvas:versionReadingFailed")}</p>
+              <Button onClick={() => void versions.refetch()}>{uiText("common:retry")}</Button>
             </div>
           ) : (
             <div className="canvas-picker-grid">
@@ -672,22 +652,20 @@ export function CanvasMaterialPicker({
                         projectId={projectId}
                         hash={g.output_blob_hash}
                         kind={g.output_type}
-                        label={current?.selectedLabel || "作品"}
+                        label={current?.selectedLabel || uiText("nav.works")}
                       />
                     </div>
                     <div className="p-3">
                       <p className="text-xs text-muted-foreground mb-2">
-                        {g.is_selected ? "已采用 · " : ""}
-                        {new Date(g.created_at).toLocaleString()}
+                        {g.is_selected ? uiText("canvas:used") : ""}
+                        {new Date(g.created_at).toLocaleString(formatLocale())}
                       </p>
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={importBusy}
-                        onClick={() => onPick(g, current?.selectedLabel || "素材")}
-                      >
-                        放入画布
-                      </Button>
+                        onClick={() => onPick(g, current?.selectedLabel || uiText("canvas:assetsCanvasmedia"))}
+                      >{uiText("canvas:putItOnTheCanvas")}</Button>
                     </div>
                   </article>
                 ))}
@@ -696,9 +674,7 @@ export function CanvasMaterialPicker({
                   g.output_blob_hash &&
                   (filter === "all" || g.output_type === filter),
               ) && (
-                <p className="text-sm text-muted-foreground">
-                  没有此类可用版本，可切换筛选或选择其他对象。
-                </p>
+                <p className="text-sm text-muted-foreground">{uiText("canvas:noAvailableVersionYouCanSwitchTheFilterOr")}</p>
               )}
             </div>
           )}
@@ -721,6 +697,7 @@ export function CanvasVersionDialog({
   onClose: () => void;
   onPin: (g: Generation) => void;
 }) {
+  const { t: uiText } = useI18n();
   const [tab, setTab] = useState<"versions" | "edit">("versions");
   const versions = useCanvasVersions(
     projectId,
@@ -730,7 +707,7 @@ export function CanvasVersionDialog({
   return (
     <Modal
       open
-      title={node.data.label + " · 版本与编辑"}
+      title={node.data.label + uiText("canvas:versionAndEditingCanvasmedia")}
       onClose={onClose}
       width={1080}
     >
@@ -741,15 +718,11 @@ export function CanvasVersionDialog({
             setTab("versions");
             void versions.refetch();
           }}
-        >
-          选择画布版本
-        </Button>
+        >{uiText("canvas:chooseTheCanvasVersion")}</Button>
         <Button
           variant={tab === "edit" ? "default" : "ghost"}
           onClick={() => setTab("edit")}
-        >
-          生成与编辑工具
-        </Button>
+        >{uiText("canvas:generationAndEditingTools")}</Button>
       </div>
       {tab === "edit" && node.data.target_id ? (
         <GenerationPanel
@@ -759,15 +732,11 @@ export function CanvasVersionDialog({
         />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground mb-4">
-            固定到此节点，不改变项目中已采用的版本。编辑产生的新版本也会出现在这里。
-          </p>
+          <p className="text-sm text-muted-foreground mb-4">{uiText("canvas:fixAtThisNodeWithoutChangingTheVersionsAlready")}</p>
           {versions.isPending ? (
-            <p>正在读取版本…</p>
+            <p>{uiText("canvas:readingVersion")}</p>
           ) : versions.error ? (
-            <div role="alert">
-              读取失败
-              <Button onClick={() => void versions.refetch()}>重试</Button>
+            <div role="alert">{uiText("canvas:readingFailed")}<Button onClick={() => void versions.refetch()}>{uiText("common:retry")}</Button>
             </div>
           ) : (
             <div className="canvas-picker-grid">
@@ -785,10 +754,10 @@ export function CanvasVersionDialog({
                     </div>
                     <div className="p-3 space-y-2">
                       <p className="text-xs text-muted-foreground">
-                        {new Date(g.created_at).toLocaleString()} ·{" "}
-                        {g.is_selected ? "项目已采用" : "候选版本"}
+                        {new Date(g.created_at).toLocaleString(formatLocale())} ·{" "}
+                        {g.is_selected ? uiText("canvas:projectHasBeenAdopted") : uiText("canvas:candidateVersions")}
                         {g.input_refs?.operation === "grid_split" &&
-                          ` · 原图分格 ${(g.input_refs.cell_index ?? 0) + 1} / ${(g.input_refs.rows ?? 1) * (g.input_refs.columns ?? 1)}`}
+                          uiText("canvas:originalImageSegmentsValueValue2", { value: (g.input_refs.cell_index ?? 0) + 1, value2: (g.input_refs.rows ?? 1) * (g.input_refs.columns ?? 1) })}
                       </p>
                       <Button
                         size="sm"
@@ -801,24 +770,20 @@ export function CanvasVersionDialog({
                         onClick={() => onPin(g)}
                       >
                         {node.data.generation_id === g.id
-                          ? "当前固定版本"
-                          : "固定到此节点"}
+                          ? uiText("canvas:currentFixedVersion")
+                          : uiText("canvas:fixAtThisNode")}
                       </Button>
                       {requiresImage && g.output_type !== "image" && (
-                        <p className="text-xs text-muted-foreground">
-                          此节点正在提供图片参考，请先移除图片连线再切换类型。
-                        </p>
+                        <p className="text-xs text-muted-foreground">{uiText("canvas:thisNodeSuppliesAnImageReferenceRemoveItsImage")}</p>
                       )}
                       {node.data.kind === "generate" && (
-                        <p className="text-xs text-muted-foreground">
-                          生成节点展示批次结果；固定引用请从「项目素材」添加。
-                        </p>
+                        <p className="text-xs text-muted-foreground">{uiText("canvas:generationNodesShowBatchResultsAddAFixedReference")}</p>
                       )}
                     </div>
                   </article>
                 ))}
               {!versions.data?.length && (
-                <p>还没有作品，可切换到生成与编辑工具。</p>
+                <p>{uiText("canvas:noProjectsAvailableYetYouCanSwitchToThe")}</p>
               )}
             </div>
           )}
@@ -839,6 +804,7 @@ export function CanvasRunMedia({
   generationId?: string;
   hash: string;
 }) {
+  const { t: uiText } = useI18n();
   const versions = useCanvasVersions(
     projectId,
     node?.data.target_type || "shot",
@@ -848,7 +814,7 @@ export function CanvasRunMedia({
   if (generationId && !g)
     return (
       <p className="text-xs text-muted-foreground">
-        {versions.isFetching ? "读取结果…" : "在任务详情中查看原始结果"}
+        {versions.isFetching ? uiText("canvas:readingResults") : uiText("canvas:viewOriginalResultsInTaskDetails")}
       </p>
     );
   return (
@@ -856,7 +822,7 @@ export function CanvasRunMedia({
       projectId={projectId}
       hash={hash}
       kind={g?.output_type || "image"}
-      label={node?.data.label || "画布生成结果"}
+      label={node?.data.label || uiText("canvas:canvasGenerationResults")}
     />
   );
 }

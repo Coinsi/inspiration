@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, blobUrl } from "@/lib/api";
@@ -15,11 +17,11 @@ export type SavedArtifact = {
 };
 
 const documentNames: Record<string, string> = {
-  "image.document": "图像",
-  "audio.document": "音频",
-  "composition.document": "动态合成",
-  "sequence.timeline": "剪辑",
-  "sync.document": "跨文档同步规则",
+  get "image.document"() { return uiText("gen.image"); },
+  get "audio.document"() { return uiText("common:audio"); },
+  get "composition.document"() { return uiText("works:dynamicComposition"); },
+  get "sequence.timeline"() { return uiText("works:editing"); },
+  get "sync.document"() { return uiText("works:crossDocumentSynchronizationRules"); },
 };
 
 function FixedOutput({
@@ -35,6 +37,7 @@ function FixedOutput({
   revision: number;
   savedArtifact?: SavedArtifact;
 }) {
+  const { t: uiText } = useI18n();
   const detail = useQuery({
     queryKey: ["fixed-work-output", path, identity, revision],
     queryFn: () =>
@@ -63,31 +66,27 @@ function FixedOutput({
             <img
               src={blobUrl(projectId, artifact.blob_hash, "display")}
               loading="lazy"
-              alt={`${detail.data?.title} · 已采用修订预览`}
+              alt={uiText("works:titleRevisedPreviewUsed", { title: detail.data?.title })}
               className="max-h-64 w-full object-contain"
             />
           ) : artifact.output_type === "video" ? (
             <MediaVideo
               src={blobUrl(projectId, artifact.blob_hash, "playback")}
               poster={blobUrl(projectId, artifact.blob_hash, "thumbnail")}
-              label={`${detail.data?.title} · 已采用修订预览`}
+              label={uiText("works:titleRevisedPreviewUsed", { title: detail.data?.title })}
             />
           ) : (
             <MediaAudio src={blobUrl(projectId, artifact.blob_hash)} />
           )}
         </div>
       )}
-      <p className="font-medium">{detail.data?.title || "读取输出…"}</p>
+      <p className="font-medium">{detail.data?.title || uiText("works:readingTheOutput")}</p>
       <p className="mt-1 text-sm text-muted-foreground">
         {detail.data
-          ? documentNames[detail.data.kind] || "扩展文档"
-          : "工程文档"}{" "}
-        · 固定修订 {revision}
-      </p>
+          ? documentNames[detail.data.kind] || uiText("works:expandDocumentation")
+          : uiText("works:engineeringDocumentation")}{uiText("works:fixedRevisionRevision", { revision })}</p>
       {detail.data?.adapter_available === false && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          扩展内容已保留，当前不可执行
-        </p>
+        <p className="mt-2 text-xs text-muted-foreground">{uiText("works:extendedContentHasBeenPreservedAndIsNotCurrently")}</p>
       )}
       {detail.error && (
         <p role="alert" className="text-sm text-danger">
@@ -109,10 +108,11 @@ export function WorkSavedOutputs({
   roots: Record<string, { id: string; revision: number }>;
   artifacts?: Record<string, SavedArtifact>;
 }) {
+  const { t: uiText } = useI18n();
   const path = `/projects/${projectId}/works/${workId}/engineering`;
   return (
     <section className="space-y-3">
-      <h2 className="font-medium">固定工程输出</h2>
+      <h2 className="font-medium">{uiText("works:fixedProjectOutput")}</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         {Object.entries(roots).map(([key, ref]) => (
           <FixedOutput
@@ -138,6 +138,7 @@ export function RestoreWorkVersion({
   workId: string;
   revision: number;
 }) {
+  const { t: uiText } = useI18n();
   const [candidate, setCandidate] = useState("");
   const path = `/projects/${projectId}/works/${workId}/engineering`;
   const restore = useMutation({
@@ -153,15 +154,13 @@ export function RestoreWorkVersion({
   });
   return (
     <section className="space-y-3 rounded-xl border p-4">
-      <p className="text-sm text-muted-foreground">
-        恢复作品采用的固定版本，保留后续历史。工作剪辑中的未采用修改不会被覆盖；如需继续编辑旧剪辑，请使用对应的审阅与恢复入口。
-      </p>
+      <p className="text-sm text-muted-foreground">{uiText("works:theFixedVersionAdoptedForTheRestorationOfThe")}</p>
       <Button
         variant="outline"
         disabled={restore.isPending || !!candidate}
         onClick={() => restore.mutate()}
       >
-        {restore.isPending ? "正在准备…" : "从此版本创建恢复候选"}
+        {restore.isPending ? uiText("works:preparingWorksavedoutputs") : uiText("works:creatingRecoveryCandidatesFromThisVersion")}
       </Button>
       {restore.error && (
         <p role="alert" className="text-danger">

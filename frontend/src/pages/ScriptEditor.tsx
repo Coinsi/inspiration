@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { StoryAssetMatch, assetMatch, type AssetMatch } from "@/components/StoryAssetMatch";
 import { SceneTaskProgress, SceneTaskRows } from "@/components/SceneTaskProgress";
 import { SceneSaveReview } from "@/components/SceneSaveReview";
@@ -48,7 +49,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/lib/i18n";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { cn } from "@/lib/utils";
-import {
+import { fetchApi,
   api,
   getToken,
   SCRIPT_BLOCK_TYPES,
@@ -69,6 +70,7 @@ const stripKeys = (blocks: EditBlock[]): ScriptBlock[] =>
   blocks.map(({ key: _key, ...b }) => b).filter((b) => b.text.trim());
 
 export default function ScriptEditor() {
+  useI18n();
   const { projectId, scriptId } = useParams();
   return <ScriptEditorWorkspace key={`${projectId}:${scriptId}`} />;
 }
@@ -93,10 +95,8 @@ function ScriptEditorWorkspace() {
   const [params] = useSearchParams();
   const reader = getReaderReturn(projectId!, params);
   const backLabel = reader
-    ? (lang === "zh"
-      ? (reader.ordinal ? `返回第 ${reader.ordinal} 章` : "返回原章")
-      : (reader.ordinal ? `Back to chapter ${reader.ordinal}` : "Back to chapter"))
-    : (lang === "zh" ? "返回剧本库" : "Back to scripts");
+    ? ((reader.ordinal ? uiText("writing:backToChapterOrdinal", { ordinal: reader.ordinal }) : uiText("writing:backToChapter")))
+    : (uiText("writing:backToScripts"));
   useRememberCreativeLocation(projectId, script && script.id === scriptId && !loadError && !loadingScript
     ? { kind: "script", id: script.id, title: script.title } : null);
   const [assistOpen, setAssistOpen] = usePersistentState<boolean>(
@@ -172,7 +172,7 @@ function ScriptEditorWorkspace() {
         else if (!recovery) localStorage.removeItem(draftKey);
         setDraftError("");
       } catch {
-        setDraftError("本地草稿保存失败，请及时保存到项目或复制正文。");
+        setDraftError(uiText("writing:localDraftSavingFailedPleaseSaveToTheProject"));
       }
     }, 250);
     return () => clearTimeout(timer);
@@ -254,11 +254,11 @@ function ScriptEditorWorkspace() {
   }, [baseline, blocks, dirty, save, serverChanged]);
 
   const exportFountain = async () => {
-    const res = await fetch(`/api/v1${base}/scripts/${scriptId}/fountain`, {
+    const res = await fetchApi(`/api/v1${base}/scripts/${scriptId}/fountain`, {
       headers: { Authorization: `Bearer ${getToken() ?? ""}` },
     });
     if (!res.ok) {
-      toast.push("剧本导出失败，请重试", "error");
+      toast.push(uiText("writing:scriptExportFailedPleaseTryAgain"), "error");
       return;
     }
     const text = await res.text();
@@ -349,7 +349,7 @@ function ScriptEditorWorkspace() {
       setDrafts(task.result.output.map(item => ({ ...item, checked: true })));
       setRequestedExtraction(null);
     } else if (task.status === "failed") {
-      toast.push(task.error || (lang === "zh" ? "素材整理失败，请重试" : "Asset extraction failed"), "error");
+      toast.push(task.error || (uiText("writing:assetExtractionFailed")), "error");
       setRequestedExtraction(null);
     }
   }, [extraction.task, requestedExtraction, toast, lang]);
@@ -427,16 +427,16 @@ function ScriptEditorWorkspace() {
     activeBlock && singleRange
       ? Array.from(activeBlock.text).slice(singleRange.start, singleRange.end).join("")
       : "";
-  const sceneLabel = sceneHeading ? `第 ${stats.sceneNumbers.get(sceneHeading.key)} 场` : "剧本";
+  const sceneLabel = sceneHeading ? uiText("writing:sceneValue", { value: stats.sceneNumbers.get(sceneHeading.key) }) : uiText("scripts.title");
   const endIndex = paragraphs ? blocks.findIndex((b) => b.id === paragraphs.to) : -1;
   const rangeCount = paragraphs ? Math.abs(endIndex - focusedIndex) + 1 : 0;
   const focusLabel = paragraphs
-    ? `${sceneLabel} · 已选 ${rangeCount} 段`
+    ? uiText("writing:scenelabelRangecountSegmentsSelected", { sceneLabel, rangeCount })
     : selectionText
-      ? `${sceneLabel} · 选中文字`
+      ? uiText("writing:scenelabelSelectedText", { sceneLabel })
       : sceneHeading
         ? `${sceneLabel} · ${sceneHeading.text}`
-        : "整份剧本";
+        : uiText("writing:theEntireScript");
   const selectParagraphs = (id: string) => {
     if (!paragraphs || paragraphs.from !== paragraphs.to || paragraphs.from === id)
       setParagraphs(paragraphs?.from === id ? null : { from: id, to: id });
@@ -448,7 +448,7 @@ function ScriptEditorWorkspace() {
       if (
         blocks.slice(bounds[0] + 1, bounds[1] + 1).some((b) => b.block_type === "scene_heading")
       ) {
-        toast.push("请选择同一场内的段落", "error");
+        toast.push(uiText("writing:selectAParagraphWithinTheSameEvent"), "error");
         return;
       }
       setParagraphs({ ...paragraphs, to: id });
@@ -457,18 +457,18 @@ function ScriptEditorWorkspace() {
   };
   const scopeForAssistant = async (whole?: boolean): Promise<WritingFocus> => {
     if (!baseline || serverChanged || recovery || save.isPending)
-      throw new Error("请先核对并保存剧本草稿");
+      throw new Error(uiText("writing:reviewAndSaveTheScriptDraftFirst"));
     let revision = baseline.content_revision;
     if (dirty) {
       const submitted = stripKeys(blocks);
       const saved = await save.mutateAsync({ blocks: submitted, expected_revision: revision });
       if (JSON.stringify(stripKeys(blocksRef.current)) !== JSON.stringify(submitted))
-        throw new Error("输入内容已变化，请重新发送");
+        throw new Error(uiText("writing:yourInputHasChangedSendItAgain"));
       revision = saved.content_revision;
     }
     if (whole || !activeBlock) return { mode: "document", revision };
     if (!activeBlock.id || !activeBlock.text.trim())
-      throw new Error("请先输入段落正文，或选择一个已有段落");
+      throw new Error(uiText("writing:enterTheParagraphTextOrSelectAnExistingParagraph"));
     if (paragraphs)
       return { mode: "paragraphs", block_id: paragraphs.from, through_id: paragraphs.to, revision };
     if (selectionText && singleRange)
@@ -565,9 +565,7 @@ function ScriptEditorWorkspace() {
     return (
       <div role="alert" className="studio-empty m-6">
         <p>{loadError.message}</p>
-        <Button variant="outline" onClick={() => void refetch()}>
-          重新读取剧本
-        </Button>
+        <Button variant="outline" onClick={() => void refetch()}>{uiText("writing:letSRereadTheScript")}</Button>
       </div>
     );
   if (!script)
@@ -602,8 +600,8 @@ function ScriptEditorWorkspace() {
               <h1 title={script.title}>{script.title}</h1>
               <button
                 type="button"
-                aria-label="重命名剧本"
-                title="重命名剧本"
+                aria-label={uiText("writing:renameTheScript")}
+                title={uiText("writing:renameTheScript")}
                 onClick={() => setRenameOpen(true)}
                 className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-elevated hover:text-foreground"
               >
@@ -612,10 +610,10 @@ function ScriptEditorWorkspace() {
             </div>
             <div className="writing-save-state flex flex-wrap items-center gap-x-2">
               <span aria-live="polite">{save.isPending
-                ? "保存中…"
+                ? uiText("common:saving")
                 : dirty
-                  ? "草稿待保存"
-                  : "已保存到项目"}</span>
+                  ? uiText("writing:draftToBeSaved")
+                  : uiText("writing:savedToProject")}</span>
               <span aria-hidden>·</span>
               <ScriptProduction projectId={projectId!} scriptId={scriptId!} />
             </div>
@@ -627,38 +625,36 @@ function ScriptEditorWorkspace() {
             size="sm"
             variant="ghost"
             className="writing-view-button"
-            title={focusMode ? "退出专注" : "专注写作"}
-            aria-label={focusMode ? "退出专注" : "专注写作"}
+            title={focusMode ? uiText("writing:exitFocus") : uiText("writing:focusOnWriting")}
+            aria-label={focusMode ? uiText("writing:exitFocus") : uiText("writing:focusOnWriting")}
             aria-pressed={focusMode}
             onClick={() => setFocusMode(!focusMode)}
           >
             {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            <span>{focusMode ? "退出专注" : "专注写作"}</span>
+            <span>{focusMode ? uiText("writing:exitFocus") : uiText("writing:focusOnWriting")}</span>
           </Button>
           <Button
             size="sm"
             variant="ghost"
             className="writing-view-button"
-            title="场次大纲"
-            aria-label="场次大纲"
+            title={uiText("writing:sceneOutline")}
+            aria-label={uiText("writing:sceneOutline")}
             aria-pressed={outlineOpen}
             onClick={() => setOutlineOpen(!outlineOpen)}
           >
             <List className="h-4 w-4" />
-            <span>场次大纲</span>
+            <span>{uiText("writing:sceneOutline")}</span>
           </Button>
-          <GenerationModelSelect {...textModel} label={lang === "zh" ? "选择制作工具的文字模型" : "Choose model for production tools"}>
-            <ActionMenu label={lang === "zh" ? "制作工具" : "Production tools"}
-              trigger={<><Clapperboard size={15} />{lang === "zh" ? "制作工具" : "Production tools"}</>}>
+          <GenerationModelSelect {...textModel} label={uiText("writing:chooseModelForProductionTools")}>
+            <ActionMenu label={uiText("writing:productionTools")}
+              trigger={<><Clapperboard size={15} />{uiText("writing:productionTools")}</>}>
                 {(decomposition.query.isError || extraction.query.isError) && (
                   <ActionMenuItem
                     onSelect={() => {
                       void decomposition.query.refetch();
                       void extraction.query.refetch();
                     }}
-                  >
-                    重新读取任务状态
-                  </ActionMenuItem>
+                  >{uiText("writing:refreshTaskStatus")}</ActionMenuItem>
                 )}
                 <ActionMenuItem
                   onSelect={showSceneTask}
@@ -673,9 +669,9 @@ function ScriptEditorWorkspace() {
                   ) : (
                     <Clapperboard className="mr-1 h-4 w-4" />
                   )}
-                  {sceneActive ? (lang === "zh" ? "查看拆镜进度" : "View breakdown progress")
-                    : reviewSceneTask && sceneTask?.status === "failed" ? (lang === "zh" ? "查看拆镜结果" : "View breakdown result")
-                    : reviewSceneTask && dec ? (lang === "zh" ? `查看 ${dec.scenes.length} 场分镜建议` : `Review ${dec.scenes.length} scenes`)
+                  {sceneActive ? (uiText("writing:viewBreakdownProgress"))
+                    : reviewSceneTask && sceneTask?.status === "failed" ? (uiText("writing:viewBreakdownResult"))
+                    : reviewSceneTask && dec ? (uiText("writing:reviewLengthScenes", { length: dec.scenes.length }))
                     : tr("se.decompose")}
                 </ActionMenuItem>
                 <ActionMenuItem
@@ -693,9 +689,9 @@ function ScriptEditorWorkspace() {
                   ) : (
                     <Users className="mr-1 h-4 w-4" />
                   )}
-                  {extraction.busy ? (lang === "zh" ? "正在整理素材…" : "Identifying assets…")
+                  {extraction.busy ? (uiText("writing:identifyingAssets"))
                     : extraction.task?.status === "succeeded" && (extraction.task.payload?.model_provider ?? "") === textModel.value
-                    ? (lang === "zh" ? `查看 ${extraction.task.result?.output.length ?? 0} 项素材建议` : "Review asset suggestions")
+                    ? (uiText("writing:reviewValueAssetSuggestions", { value: extraction.task.result?.output.length ?? 0 }))
                     : tr("se.extract")}
                 </ActionMenuItem>
                 <ActionMenuSeparator />
@@ -703,7 +699,7 @@ function ScriptEditorWorkspace() {
                   onSelect={() => void exportFountain()}
                   disabled={dirty || save.isPending || serverChanged}
                 >
-                  <Download className="h-4 w-4" /> {lang === "zh" ? "导出 Fountain" : "Export Fountain"}
+                  <Download className="h-4 w-4" /> {uiText("writing:exportFountain")}
                 </ActionMenuItem>
             </ActionMenu>
           </GenerationModelSelect>
@@ -729,13 +725,13 @@ function ScriptEditorWorkspace() {
             size="sm"
             variant="ghost"
             className="writing-view-button"
-            title="写作助手"
-            aria-label="写作助手"
+            title={uiText("writing:writingAssistant")}
+            aria-label={uiText("writing:writingAssistant")}
             aria-pressed={assistOpen}
             onClick={() => setAssistOpen(!assistOpen)}
           >
             <MessageCircle className="h-4 w-4" />
-            <span>写作助手</span>
+            <span>{uiText("writing:writingAssistant")}</span>
           </Button>
         </div>
       </div>
@@ -745,7 +741,7 @@ function ScriptEditorWorkspace() {
           role="status"
           className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm"
         >
-          <span>发现未保存的剧本草稿</span>
+          <span>{uiText("writing:foundAnUnsavedScriptDraft")}</span>
           <Button
             size="sm"
             onClick={() => {
@@ -757,9 +753,7 @@ function ScriptEditorWorkspace() {
                 });
               setRecovery(null);
             }}
-          >
-            恢复剧本草稿
-          </Button>
+          >{uiText("writing:restoringTheScriptDraft")}</Button>
           <Button
             size="sm"
             variant="ghost"
@@ -769,9 +763,7 @@ function ScriptEditorWorkspace() {
                 localStorage.removeItem(draftKey);
               } catch {}
             }}
-          >
-            忽略草稿
-          </Button>
+          >{uiText("writing:discardDraft")}</Button>
         </div>
       )}
       {serverChanged && (
@@ -779,9 +771,7 @@ function ScriptEditorWorkspace() {
           role="alert"
           className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 p-3 text-sm"
         >
-          <span>
-            剧本已有新版本，当前草稿保留。请先备份或复制需要保留的文字，再载入新版本。
-          </span>
+          <span>{uiText("writing:theScriptHasANewVersionTheCurrentDraft")}</span>
           <Button
             size="sm"
             variant="outline"
@@ -790,7 +780,7 @@ function ScriptEditorWorkspace() {
                 !dirty ||
                 (await confirm({
                   message:
-                    "载入服务器新版本将替换当前编辑内容。请先保留需要的草稿文字。",
+                    uiText("writing:theNewVersionOfTheServerWillReplaceThe"),
                 }))
               ) {
                 setBaseline(script!);
@@ -798,9 +788,7 @@ function ScriptEditorWorkspace() {
                 setRecovery(null);
               }
             }}
-          >
-            载入新版本
-          </Button>
+          >{uiText("writing:loadNewVersion")}</Button>
         </div>
       )}
       {draftError && (
@@ -819,15 +807,15 @@ function ScriptEditorWorkspace() {
           <div className="writing-editor-body">
             {/* 大纲:场景头列表,点击跳转 */}
             {outlineOpen && !focusMode && (
-              <nav aria-label="剧本场次大纲" className="writing-outline">
+              <nav aria-label={uiText("writing:scriptSceneOutline")} className="writing-outline">
                 <div className="writing-outline-heading">
-                  <span>场次大纲</span>
+                  <span>{uiText("writing:sceneOutline")}</span>
                   <span>{stats.scenes.length}</span>
                 </div>
                 <SearchField
                   className="mb-2.5 w-full"
-                  label="搜索场次"
-                  placeholder="搜索场次…"
+                  label={uiText("writing:searchScenes")}
+                  placeholder={uiText("writing:searchForScenesScripteditor")}
                   value={outlineQuery}
                   onValueChange={(value) => setOutlineQuery(value)}
                 />
@@ -840,8 +828,8 @@ function ScriptEditorWorkspace() {
                     .map((s, i) => ({ s, i }))
                     .filter(({ s }) =>
                       s.text
-                        .toLocaleLowerCase()
-                        .includes(outlineQuery.trim().toLocaleLowerCase()),
+                        .toLocaleLowerCase(formatLocale())
+                        .includes(outlineQuery.trim().toLocaleLowerCase(formatLocale())),
                     )
                     .map(({ s, i }) => (
                       <button
@@ -863,12 +851,10 @@ function ScriptEditorWorkspace() {
                 {stats.scenes.length > 0 &&
                   !stats.scenes.some((s) =>
                     s.text
-                      .toLocaleLowerCase()
-                      .includes(outlineQuery.trim().toLocaleLowerCase()),
+                      .toLocaleLowerCase(formatLocale())
+                      .includes(outlineQuery.trim().toLocaleLowerCase(formatLocale())),
                   ) && (
-                    <p className="p-2 text-xs text-muted-foreground">
-                      没有匹配的场次
-                    </p>
+                    <p className="p-2 text-xs text-muted-foreground">{uiText("writing:noMatchingScenes")}</p>
                   )}
               </nav>
             )}
@@ -878,20 +864,20 @@ function ScriptEditorWorkspace() {
                 <div
                   className="writing-block-toolbar"
                   role="group"
-                  aria-label="插入剧本段落"
+                  aria-label={uiText("writing:insertScriptParagraph")}
                 >
                   {(
                     [
                       {
                         bt: "scene_heading",
                         icon: Clapperboard,
-                        label: "场次",
+                        label: uiText("se.bt.scene_heading"),
                       },
-                      { bt: "action", icon: Activity, label: "动作" },
-                      { bt: "character", icon: UserRound, label: "角色" },
-                      { bt: "dialogue", icon: MessageCircle, label: "对白" },
-                      { bt: "parenthetical", icon: Parentheses, label: "括号" },
-                      { bt: "transition", icon: ArrowLeftRight, label: "转场" },
+                      { bt: "action", icon: Activity, label: uiText("se.bt.action") },
+                      { bt: "character", icon: UserRound, label: uiText("se.bt.character") },
+                      { bt: "dialogue", icon: MessageCircle, label: uiText("se.bt.dialogue") },
+                      { bt: "parenthetical", icon: Parentheses, label: uiText("writing:parentheses") },
+                      { bt: "transition", icon: ArrowLeftRight, label: uiText("se.bt.transition") },
                     ] as const
                   ).map((item) => (
                     <button
@@ -906,15 +892,15 @@ function ScriptEditorWorkspace() {
                   ))}
                 </div>
                 <StudioSelect
-                  aria-label="正文字体"
+                  aria-label={uiText("writing:bodyFont")}
                   value={readingFont}
                   onValueChange={(value) =>
                     setReadingFont(value as "serif" | "sans")
                   }
                   className="writing-font-select"
                 >
-                  <option value="serif">宋体</option>
-                  <option value="sans">黑体</option>
+                  <option value="serif">{uiText("writing:songTypeface")}</option>
+                  <option value="sans">{uiText("writing:bold")}</option>
                 </StudioSelect>
               </div>
               <div className="writing-paper-scroll">
@@ -943,7 +929,7 @@ function ScriptEditorWorkspace() {
                         onInsertAfter={() => insertAfter(b.key)}
                         onFocus={() => {setFocusedKey(b.key);if(b.id && !paragraphs)setTextFocus(v=>v?.id===b.id ? v : {id:b.id!,start:0,end:0});}}
                         onTextRange={r=>{if(b.id){setTextFocus({id:b.id,...r});if(r.end>r.start)setParagraphs(null);}}}
-                        rangeLabel={paragraphs?.from===b.id ? "清除段落选择" : paragraphs?.from===paragraphs?.to && paragraphs ? "选至此段" : "从此段选取"}
+                        rangeLabel={paragraphs?.from===b.id ? uiText("writing:clearSegmentSelection") : paragraphs?.from===paragraphs?.to && paragraphs ? uiText("writing:selectThisSection") : uiText("writing:fromThisSegment")}
                         onRange={()=>b.id && selectParagraphs(b.id)}
                         selected={!!paragraphs && blockIndex>=Math.min(focusedIndex,endIndex) && blockIndex<=Math.max(focusedIndex,endIndex)}
                       />
@@ -960,17 +946,16 @@ function ScriptEditorWorkspace() {
                 )}
               </div>
               <footer className="writing-document-status">
-                <span>{stats.scenes.length} 个场次标题</span>
-                <span>{stats.characters} 个发言角色</span>
-                <span>{stats.dialogues} 对白</span>
+                <span>{uiText("writing:lengthSessionTitles", { length: stats.scenes.length })}</span>
+                <span>{uiText("writing:charactersSpeakingCharacters", { characters: stats.characters })}</span>
+                <span>{uiText("writing:dialoguesDialogue", { dialogues: stats.dialogues })}</span>
                 <span className="writing-word-count">
-                  {stats.words.toLocaleString()} 字
-                </span>
+                  {stats.words.toLocaleString(formatLocale())}{uiText("writing:characters2")}</span>
                 <span
                   className="writing-save-hint"
-                  title="Ctrl / ⌘ + S 保存正文"
+                  title={uiText("writing:ctrlSToSaveTheText")}
                 >
-                  {dirty ? "草稿保留在当前浏览器" : "Ctrl / ⌘ + S 保存"}
+                  {dirty ? uiText("writing:draftIsRetainedInTheCurrentBrowser") : uiText("writing:ctrlSSave")}
                 </span>
               </footer>
             </div>
@@ -1002,9 +987,9 @@ function ScriptEditorWorkspace() {
               dirty,
               blockReason:
                 serverChanged || recovery
-                  ? "请先在编辑器核对新版本或恢复草稿"
+                  ? uiText("writing:pleaseCheckTheNewVersionInTheEditorOrRestore")
                   : save.isPending || !baseline
-                    ? "正在同步正文…"
+                    ? uiText("writing:syncingBodyText")
                     : undefined,
             }}
           />
@@ -1017,7 +1002,7 @@ function ScriptEditorWorkspace() {
           open
           width={580}
           bodyClassName="flex min-h-0 flex-col"
-          title={lang === "zh" ? "确认分镜建议" : "Review storyboard suggestions"}
+          title={uiText("writing:reviewStoryboardSuggestions")}
           onClose={() => setScenePreviewOpen(false)}
         >
           {(sceneTask || sceneActive) && (
@@ -1031,7 +1016,7 @@ function ScriptEditorWorkspace() {
                   className="studio-link text-xs"
                   to={`${base}/tasks?category=story&kind=creative&task=${sceneTask.id}`}
                 >
-                  {lang === "zh" ? "在任务中心查看" : "View in task center"} →
+                  {uiText("writing:viewInTaskCenter")} →
                 </Link>
               )}
             </div>
@@ -1039,19 +1024,17 @@ function ScriptEditorWorkspace() {
           <div className="min-h-0 flex-1 overflow-auto px-4">
             {!sceneTask && !sceneActive && decomposition.query.isPending && (
               <p className="py-4 text-sm text-muted-foreground" role="status">
-                {lang === "zh" ? "正在读取任务进度…" : "Loading task progress…"}
+                {uiText("writing:loadingTaskProgress")}
               </p>
             )}
             {decomposition.query.isError && (
               <p role="alert" className="py-2 text-sm text-danger">
-                {lang === "zh"
-                  ? "暂时无法刷新进度"
-                  : "Progress could not be refreshed"}
+                {uiText("writing:progressCouldNotBeRefreshed")}
                 <button
                   className="studio-link ml-2"
                   onClick={() => void decomposition.query.refetch()}
                 >
-                  {lang === "zh" ? "重新读取" : "Refresh"}
+                  {uiText("writing:refresh")}
                 </button>
               </p>
             )}
@@ -1079,7 +1062,7 @@ function ScriptEditorWorkspace() {
               !decomposition.query.isError &&
               !dec?.scenes.length && (
                 <p className="py-4 text-sm text-muted-foreground">
-                  {lang === "zh" ? "暂无场次建议" : "No scene suggestions yet"}
+                  {uiText("writing:noSceneSuggestionsYet")}
                 </p>
               )}
           </div>
@@ -1101,17 +1084,13 @@ function ScriptEditorWorkspace() {
                   }
                 >
                   {unfinished > 0
-                    ? lang === "zh"
-                      ? `重试 ${unfinished} 个未完成场次`
-                      : `Retry ${unfinished} unfinished scenes`
-                    : lang === "zh"
-                      ? "恢复已完成结果"
-                      : "Recover completed scenes"}
+                    ? uiText("writing:retryUnfinishedUnfinishedScenes", { unfinished })
+                    : uiText("writing:recoverCompletedScenes")}
                 </Button>
               )}
             {sceneActive && (
               <Button variant="outline" onClick={() => setScenePreviewOpen(false)}>
-                {lang === "zh" ? "在后台继续" : "Continue in background"}
+                {uiText("writing:continueInBackground")}
               </Button>
             )}
             {!sceneActive &&
@@ -1121,7 +1100,7 @@ function ScriptEditorWorkspace() {
                   disabled={dirty || save.isPending || serverChanged}
                   onClick={startSceneTask}
                 >
-                  {lang === "zh" ? "重新拆镜" : "Retry breakdown"}
+                  {uiText("writing:retryBreakdown")}
                 </Button>
               )}
             {!sceneTask && !sceneActive && decomposition.ready && (
@@ -1204,9 +1183,9 @@ function ScriptEditorWorkspace() {
                 >
                   {i in matches
                     ? matches[i]
-                      ? "已指定资产"
-                      : "单独新建"
-                    : "关联已有资产"}
+                      ? uiText("writing:assetsSpecified")
+                      : uiText("writing:createANewOneSeparately")
+                    : uiText("writing:associateExistingAssets")}
                 </Button>
               </li>
             ))}
@@ -1222,9 +1201,7 @@ function ScriptEditorWorkspace() {
               {applyEntities.isPending && (
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" />
               )}
-              {lang === "zh"
-                ? `保存选中的 ${drafts.filter(d => d.checked).length} 项素材建议`
-                : `Save ${drafts.filter(d => d.checked).length} selected suggestions`}
+              {uiText("writing:saveLengthSelectedSuggestions", { length: drafts.filter(d => d.checked).length })}
             </Button>
           </div>
         </Modal>
@@ -1270,7 +1247,7 @@ function BlockRow({
           }
         }}
       >
-        <summary aria-label="段落操作" title="段落操作">
+        <summary aria-label={uiText("writing:paragraphOperation")} title={uiText("writing:paragraphOperation")}>
           <Ellipsis size={17} />
         </summary>
         <div className="writing-block-actions">
@@ -1298,18 +1275,14 @@ function BlockRow({
             title={tr("se.addBlock")}
             className="writing-block-action"
           >
-            <Plus size={15} />
-            在下方添加段落
-          </button>
+            <Plus size={15} />{uiText("writing:pleaseAddTheFollowingParagraphBelow")}</button>
           <button className="writing-block-action" onClick={e=>{const d=e.currentTarget.closest("details");if(d)d.open=false;onRange();}}><List size={15}/>{rangeLabel}</button>
           <button
             onClick={onRemove}
             title={tr("common.delete")}
             className="writing-block-action is-destructive"
           >
-            <Trash2 size={15} />
-            删除段落
-          </button>
+            <Trash2 size={15} />{uiText("writing:deleteTheParagraph")}</button>
         </div>
       </details>
       {sceneNumber && (
@@ -1348,6 +1321,7 @@ function AutoTextarea({
   layoutKey: string;
   onTextRange:(range:{start:number;end:number})=>void;
 }) {
+  useI18n();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const input = textareaRef.current;

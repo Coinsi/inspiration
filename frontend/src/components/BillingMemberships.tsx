@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { currentLanguage, type Lang } from "@/lib/localization";
 import {
   billingDate,
   membershipLabel,
@@ -7,13 +9,14 @@ import {
 
 export function BillingMemberships({
   terms,
-  zh = true,
+  locale = currentLanguage(),
   admin = false,
 }: {
   terms: MembershipTerm[];
-  zh?: boolean;
+  locale?: Lang;
   admin?: boolean;
 }) {
+  const { t: uiText } = useI18n();
   return (
     <div className="billing-memberships">
       {terms.map((term) => (
@@ -21,7 +24,7 @@ export function BillingMemberships({
           <div className="billing-row">
             <h3>{term.plan_name}</h3>
             <span className={`billing-status is-${term.status}`}>
-              {membershipLabel(term.status, zh)}
+              {membershipLabel(term.status, locale)}
             </span>
           </div>
           {admin && (
@@ -32,31 +35,29 @@ export function BillingMemberships({
           )}
           <p className="billing-membership-dates">
             <span>
-              {zh ? "生效" : "Starts"} {billingDate(term.starts_at, zh)}
+              {uiText("billing:starts", { lng: locale })} {billingDate(term.starts_at, locale)}
             </span>
             <span>
-              {zh ? "到期" : "Expires"} {billingDate(term.expires_at, zh)}
+              {uiText("billing:expires", { lng: locale })} {billingDate(term.expires_at, locale)}
             </span>
           </p>
           <dl className="billing-membership-balances">
             <div>
-              <dt>{zh ? "期内额度" : "Term allowance"}</dt>
-              <dd>{points(term.credits, zh)}</dd>
+              <dt>{uiText("billing:termAllowance", { lng: locale })}</dt>
+              <dd>{points(term.credits, locale)}</dd>
             </div>
             <div>
-              <dt>{zh ? "当前可用" : "Available now"}</dt>
-              <dd>{points(term.available, zh)}</dd>
+              <dt>{uiText("billing:availableNow", { lng: locale })}</dt>
+              <dd>{points(term.available, locale)}</dd>
             </div>
             <div>
-              <dt>{zh ? "预留额度" : "Reserved"}</dt>
-              <dd>{points(term.reserved, zh)}</dd>
+              <dt>{uiText("billing:reserved", { lng: locale })}</dt>
+              <dd>{points(term.reserved, locale)}</dd>
             </div>
           </dl>
           {term.status !== "active" && (
             <p className="billing-muted">
-              {zh
-                ? "仅生效中的会员额度可用于创作。"
-                : "Only an active membership allowance can be used."}
+              {uiText("billing:onlyAnActiveMembershipAllowanceCanBeUsed", { lng: locale })}
             </p>
           )}
           {admin && <p className="billing-muted billing-id">{term.order_id}</p>}

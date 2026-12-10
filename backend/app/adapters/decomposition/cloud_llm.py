@@ -23,6 +23,7 @@ from app.adapters.contracts import (
 )
 from app.core.config import settings
 from app.core.errors import ProviderError
+from app.core.localization import msg
 
 _SHOT_SIZES = [
     "extreme_long",
@@ -74,16 +75,16 @@ def _parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
     except (ValueError, TypeError) as exc:
-        raise ProviderError("模型返回的内容无法解析，请重试该条目") from exc
+        raise ProviderError(msg('adapters.theContentReturnedByTheModelIsUnparseablePlease')) from exc
     if not isinstance(data, dict):
-        raise ProviderError("模型返回的数据格式有误，请重试该条目")
+        raise ProviderError(msg('adapters.theDataFormatReturnedByTheModelIsIncorrect'))
     return data
 
 
 def _rows(text, key):
     rows = _parse_json(text).get(key)
     if not isinstance(rows, list):
-        raise ProviderError("模型回复中缺少请求的列表，请重试该条目")
+        raise ProviderError(msg('adapters.theModelResponseIsMissingTheRequestedListRetry'))
     return rows
 
 
@@ -118,7 +119,7 @@ class CloudLLMDecomposer(DecompositionStrategy):
         )
         scenes = [SceneSuggestion(**s) for s in _rows(out, "scenes")]
         if not scenes and chapter_text.strip():
-            raise ProviderError("模型没有返回场次，请重试该章")
+            raise ProviderError(msg('adapters.theModelDidNotReturnAnyScenesPleaseTry'))
         return scenes
 
     def suggest_shots(self, scene_text: str) -> list[ShotSuggestion]:
@@ -325,5 +326,5 @@ class CloudLLMDecomposer(DecompositionStrategy):
                         break
             res.append(ScriptBlock(block_type=t, text=text, scene_elements=elements))
         if not res:
-            raise ProviderError("模型没有返回有效的剧本内容，请重试该章")
+            raise ProviderError(msg('adapters.theModelDidNotReturnValidScriptContentPlease'))
         return res

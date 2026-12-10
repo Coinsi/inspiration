@@ -1,3 +1,4 @@
+
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
@@ -21,8 +22,8 @@ export function ShotMediaReferences({
   shotId: string;
   allowChoose?: boolean;
 }) {
-  const zh = useI18n().lang === "zh",
-    base = `/projects/${projectId}/library`,
+  const { t: uiText } = useI18n();
+  const base = `/projects/${projectId}/library`,
     qc = useQueryClient(),
     confirm = useConfirm();
   const [results, setResults] = useState<Record<string, string>>({});
@@ -66,31 +67,29 @@ export function ShotMediaReferences({
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">
-          {zh ? "已引用素材" : "Referenced media"}
+          {uiText("library:referencedMedia")}
         </h3>
         {canEdit && <Link
           to={`/projects/${projectId}/library?shot=${shotId}`}
           className="studio-link text-xs"
         >
-          {zh ? "从素材库选择" : "Choose from media library"} →
+          {uiText("library:chooseFromMediaLibrary")} →
         </Link>}
       </div>
       {usages.isPending ? (
         <p className="text-xs text-muted-foreground">
-          {zh ? "加载引用…" : "Loading…"}
+          {uiText("library:loadingShotmediareferences")}
         </p>
       ) : usages.isError ? (
         <button
           className="studio-link text-xs"
           onClick={() => void usages.refetch()}
         >
-          {zh ? "引用加载失败，重试" : "Failed to load. Retry"}
+          {uiText("library:failedToLoadRetry")}
         </button>
       ) : !usages.data.length ? (
         <p className="text-xs text-muted-foreground">
-          {zh
-            ? "尚未引用素材。图片保留整张画面，音视频保留所选时间范围，均关联原版本。"
-            : "No references yet. Images retain the whole picture; audio and video retain the selected range. All references link to their source version."}
+          {uiText("library:noReferencesYetImagesRetainTheWholePictureAudioAnd")}
         </p>
       ) : (
         usages.data.map((u) => {
@@ -102,18 +101,12 @@ export function ShotMediaReferences({
             </p>
             <p className="text-xs text-muted-foreground">
               {u.media_type === "image"
-                ? zh
-                  ? "完整图片"
-                  : "Whole image"
+                ? uiText("library:wholeImageShotmediareferences")
                 : `${mediaTime(u.start_ms ?? 0)} — ${mediaTime(u.end_ms ?? 0)}`}{" "}
               ·{" "}
               {u.purpose === "visual_reference"
-                ? zh
-                  ? "创作参考"
-                  : "Creative reference"
-                : zh
-                  ? "剪辑备选"
-                  : "Editing source"}
+                ? uiText("library:creativeReference")
+                : uiText("library:editingSource")}
             </p>
             {preview ? <LibraryMediaPreview
               mediaType={u.media_type}
@@ -122,7 +115,7 @@ export function ShotMediaReferences({
               start={u.start_ms}
               end={u.end_ms}
               label={u.name}
-            /> : <p className="text-xs text-muted-foreground">{zh ? "此版本暂无预览" : "No preview for this version"}</p>}
+            /> : <p className="text-xs text-muted-foreground">{uiText("library:noPreviewForThisVersion")}</p>}
             {u.note && <p className="break-words text-xs">{u.note}</p>}
             {canEdit && <div className="flex flex-wrap gap-2">
               {(
@@ -130,23 +123,15 @@ export function ShotMediaReferences({
                   [
                     "image",
                     u.media_type === "image"
-                      ? zh
-                        ? "保存为镜头参考图"
-                        : "Save as shot image"
-                      : zh
-                        ? "提取中间参考帧"
-                        : "Extract middle frame",
+                      ? uiText("library:saveAsShotImage")
+                      : uiText("library:extractMiddleFrame"),
                   ],
-                  ["video", zh ? "制作剪辑片段" : "Create video clip"],
+                  ["video", uiText("library:createVideoClip")],
                   [
                     "audio",
                     u.media_type === "audio"
-                      ? zh
-                        ? "提取音频片段"
-                        : "Extract audio clip"
-                      : zh
-                        ? "提取音轨"
-                        : "Extract audio track",
+                      ? uiText("library:extractAudioClip")
+                      : uiText("library:extractAudioTrack"),
                   ],
                 ] as const
               )
@@ -177,16 +162,10 @@ export function ShotMediaReferences({
             </div>}
             <p className="text-xs leading-5 text-muted-foreground">
               {u.media_type === "image"
-                ? zh
-                  ? "保存完整参考图到本镜头，保留原素材版本与来源。"
-                  : "Save the whole image to this shot with source provenance."
+                ? uiText("library:saveTheWholeImageToThisShotWithSourceProvenance")
                 : u.media_type === "audio"
-                  ? zh
-                    ? "从原音频提取所选片段并保存到本镜头，可用于声音参考或剪辑。每段限 60 秒，保留原素材版本与来源。"
-                    : "Save the selected audio range to this shot for sound references or editing. Clips are limited to 60 seconds and retain source provenance."
-                  : zh
-                    ? "从原视频提取参考帧、剪辑片段或音轨，并保存到本镜头。视频和音轨每段限 60 秒，画面最高 1920 × 1080，保留来源。"
-                    : "Save frames, video clips or audio tracks from the source video to this shot. Clips and audio are limited to 60 seconds; picture fits within 1920 × 1080. Source provenance is retained."}
+                  ? uiText("library:saveTheSelectedAudioRangeToThisShotForSound")
+                  : uiText("library:saveFramesVideoClipsOrAudioTracksFromTheSource")}
             </p>
             {results[u.id] && (
               <JobStatus projectId={projectId} jobId={results[u.id]} />
@@ -197,15 +176,13 @@ export function ShotMediaReferences({
               onClick={async () => {
                 if (
                   await confirm({
-                    message: zh
-                      ? "解除此镜头的素材引用？原素材会保留。"
-                      : "Remove this reference? The source media is retained.",
+                    message: uiText("library:removeThisReferenceTheSourceMediaIsRetained"),
                   })
                 )
                   remove.mutate(u.id);
               }}
             >
-              {zh ? "解除此引用" : "Remove reference"}
+              {uiText("library:removeReference")}
             </button>}
           </div>
         )})
@@ -221,7 +198,7 @@ export function ShotMediaReferences({
         </p>
       )}
       {allowChoose && canEdit && <section className="border-t pt-4">
-        <h3 className="text-sm font-medium">{zh ? "添加参考素材" : "Add a reference"}</h3>
+        <h3 className="text-sm font-medium">{uiText("library:addAReference")}</h3>
         <ShotVideoPicker projectId={projectId} shotId={shotId} />
       </section>}
     </section>

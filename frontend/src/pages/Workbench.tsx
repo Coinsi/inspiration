@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "@/lib/localization";
 import { LoadState } from "@/components/workbench/LoadState";
 import { WorkbenchGallery } from "@/components/workbench/WorkbenchGallery";
 import { WorkbenchActivity } from "@/components/workbench/WorkbenchActivity";
@@ -33,6 +34,7 @@ import { navigateTabs } from "@/lib/tab-navigation";
 import { ConversationWorkspace } from "@/components/workbench/ConversationWorkspace";
 
 export default function Workbench() {
+  useI18n();
   const { projectId } = useParams();
   return <ProjectWorkbench key={projectId} projectId={projectId!} />;
 }
@@ -41,41 +43,41 @@ export default function Workbench() {
 // deleted chapters, and removed shots must be reflected in the overview.
 function resumeTitle(location: CreativeLocation, data: {
   book?: NovelDirectory; scripts?: Script[]; scenes?: SceneListItem[]; shots?: Shot[]; assets?: Asset[]; timelines?: Timeline[];
-}, zh: boolean) {
+}, locale: Lang) {
   switch (location.kind) {
     case "chapter": {
       const chapter = data.book?.chapters.find(item => item.id === location.id);
       if (!data.book || data.book.id !== location.novelId || !chapter) return null;
-      return { title: chapter.title || (zh ? `第 ${chapter.ordinal} 章` : `Chapter ${chapter.ordinal}`), context: data.book.title };
+      return { title: chapter.title || (uiText("workbench:chapterOrdinal", { ordinal: chapter.ordinal, lng: locale })), context: data.book.title };
     }
     case "script": {
       const script = data.scripts?.find(item => item.id === location.id);
-      return script && { title: script.title, context: zh ? "剧本" : "Script" };
+      return script && { title: script.title, context: uiText("workbench:script", { lng: locale }) };
     }
     case "scene": {
       const scene = data.scenes?.find(item => item.id === location.id);
       if (!scene) return null;
-      return { title: scene.title || (zh ? `场次 ${scene.ordinal}` : `Scene ${scene.ordinal}`), context: scene.script_title || (zh ? "分镜" : "Storyboard") };
+      return { title: scene.title || (uiText("workbench:sceneOrdinal", { ordinal: scene.ordinal, lng: locale })), context: scene.script_title || (uiText("nav.storyboard", { lng: locale })) };
     }
     case "shot": {
       const shot = data.shots?.find(item => item.id === location.id);
       if (!shot) return null;
-      return { title: shot.title || (zh ? `镜头 ${shot.ordinal}` : `Shot ${shot.ordinal}`), context: shot.scene_title || (zh ? "镜头" : "Shot") };
+      return { title: shot.title || (uiText("workbench:shotOrdinal", { ordinal: shot.ordinal, lng: locale })), context: shot.scene_title || (uiText("workbench:shot", { lng: locale })) };
     }
     case "asset": {
       const asset = data.assets?.find(item => item.id === location.id);
-      return asset && { title: asset.name, context: zh ? "角色与场景" : "Project assets" };
+      return asset && { title: asset.name, context: uiText("workbench:projectAssets", { lng: locale }) };
     }
     case "timeline": {
       const timeline = data.timelines?.find(item => item.id === location.id);
-      return timeline && { title: timeline.name, context: zh ? "剪辑时间线" : "Editing timeline" };
+      return timeline && { title: timeline.name, context: uiText("workbench:editingTimeline", { lng: locale }) };
     }
   }
 }
 
 function ProjectWorkbench({ projectId }: { projectId: string }) {
   const { lang } = useI18n();
-  const zh = lang === "zh";
+  const locale = lang;
   const base = `/projects/${projectId}`;
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "overview" ? "overview" : "chat";
@@ -142,7 +144,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
     shots: shots.isSuccess ? shots.data : undefined,
     assets: assets.isSuccess ? assets.data : undefined,
     timelines: timelines.isSuccess ? timelines.data : undefined,
-  }, zh);
+  }, locale);
   const resumeHref = resume && recent ? creativeLocationPath(projectId, recent) : null;
   const selected =
     shots.data?.filter((s) => s.selected_generation_id).length ?? 0;
@@ -163,86 +165,80 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
   const stages = [
     {
       to: "narrative",
-      label: zh ? "小说章节" : "Chapters",
-      detail: zh ? "导入小说，整理创作起点" : "Import and develop your story",
+      label: uiText("workbench:chapters"),
+      detail: uiText("workbench:importAndDevelopYourStory"),
       icon: BookOpen,
       query: novels,
       count: novels.data?.length,
-      unit: zh ? "部小说" : "novels",
+      unit: uiText("workbench:novels"),
     },
     {
       to: "scripts",
-      label: zh ? "剧本正文" : "Script",
-      detail: zh ? "改编内容，打磨动作与对白" : "Shape action and dialogue",
+      label: uiText("workbench:scriptWorkbench"),
+      detail: uiText("workbench:shapeActionAndDialogue"),
       icon: FileText,
       query: scripts,
       count: scripts.data?.length,
-      unit: zh ? "份剧本" : "scripts",
+      unit: uiText("workbench:scripts"),
     },
     {
       to: "assets",
-      label: zh ? "角色与场景" : "Cast & locations",
-      detail: zh
-        ? "确定人物、场景与视觉参考"
-        : "Develop characters and references",
+      label: uiText("workbench:castLocations"),
+      detail: uiText("workbench:developCharactersAndReferences"),
       icon: Images,
       query: assets,
       count: assets.data?.length,
-      unit: zh ? "项素材" : "assets",
+      unit: uiText("workbench:assetsWorkbench"),
     },
     {
       to: "storyboard",
-      label: zh ? "分镜与画面" : "Storyboard",
-      detail: zh
-        ? "组织镜头，生成并选择画面"
-        : "Compose shots and select media",
+      label: uiText("workbench:storyboard"),
+      detail: uiText("workbench:composeShotsAndSelectMedia"),
       icon: Clapperboard,
       query: shots,
       count: shots.data?.length,
-      unit: zh ? "个镜头" : "shots",
+      unit: uiText("workbench:shots"),
     },
     {
       to: "cuts",
-      label: zh ? "剪辑成片" : "Edit & export",
-      detail: zh
-        ? "编排片段，预览并导出成片"
-        : "Arrange clips and export a film",
+      label: uiText("workbench:editExport"),
+      detail: uiText("workbench:arrangeClipsAndExportAFilm"),
       icon: Film,
       query: timelines,
       count: timelines.data?.length,
-      unit: zh ? "条时间线" : "timelines",
+      unit: uiText("workbench:timelines"),
     },
   ];
   const next = (() => {
     if (withoutOutput) {
-      const title = withoutOutput.title || (zh ? `镜头 ${withoutOutput.ordinal}` : `Shot ${withoutOutput.ordinal}`);
-      return { stage: "storyboard", title: zh ? `为「${title}」选择画面` : `Select an output for “${title}”`,
-        action: zh ? "打开镜头" : "Open shot", href: creativeLocationPath(projectId, { kind: "shot", id: withoutOutput.id, title }) };
+      const title = withoutOutput.title || (uiText("workbench:shotOrdinal", { ordinal: withoutOutput.ordinal }));
+      return { stage: "storyboard", title: uiText("workbench:selectAnOutputForTitle", { title }),
+        action: uiText("workbench:openShot"), href: creativeLocationPath(projectId, { kind: "shot", id: withoutOutput.id, title }) };
     }
     if (shots.data?.length || timelines.data?.length) {
       const timeline = recent?.kind === "timeline" ? timelines.data?.find(item => item.id === recent.id) : undefined;
       const target = timeline ?? (timelines.data?.length === 1 ? timelines.data[0] : undefined);
-      return { stage: "cuts", title: zh ? "在时间线上编排成片" : "Arrange your film on the timeline",
-        action: zh ? "打开剪辑" : "Open editor", href: target ? `${base}/cuts?timeline=${target.id}` : `${base}/cuts` };
+      return { stage: "cuts", title: uiText("workbench:arrangeYourFilmOnTheTimeline"),
+        action: uiText("workbench:openEditor"), href: target ? `${base}/cuts?timeline=${target.id}` : `${base}/cuts` };
     }
     if (scripts.data?.length) {
       const one = scripts.data.length === 1 ? scripts.data[0] : undefined;
-      return { stage: "scripts", title: zh ? "从剧本整理出场素材与分镜" : "Prepare references and shots from a script",
-        action: zh ? (one ? "打开剧本" : "选择剧本") : (one ? "Open script" : "Choose script"), href: one ? `${base}/scripts/${one.id}` : `${base}/scripts` };
+      return { stage: "scripts", title: uiText("workbench:prepareReferencesAndShotsFromAScript"),
+        action: (one ? uiText("workbench:openScript") : uiText("workbench:chooseScript")), href: one ? `${base}/scripts/${one.id}` : `${base}/scripts` };
     }
     if (novels.data?.length) {
       const one = novels.data.length === 1 ? novels.data[0] : undefined;
       const href = one && recent?.kind === "chapter" && recent.novelId === one.id && resumeHref
         ? resumeHref : one ? `${base}/narrative?novel=${one.id}` : `${base}/narrative`;
-      return { stage: "narrative", title: zh ? "挑一章改编为剧本" : "Choose a chapter to adapt into a script",
-        action: zh ? (one ? "打开小说" : "选择小说") : (one ? "Open novel" : "Choose novel"), href };
+      return { stage: "narrative", title: uiText("workbench:chooseAChapterToAdaptIntoAScript"),
+        action: (one ? uiText("workbench:openNovel") : uiText("workbench:chooseNovel")), href };
     }
     if (assets.data?.length) {
-      return { stage: "scripts", title: zh ? "用已有的角色与场景创作剧本" : "Write a script for your cast and locations",
-        action: zh ? "打开剧本库" : "Open scripts", href: `${base}/scripts` };
+      return { stage: "scripts", title: uiText("workbench:writeAScriptForYourCastAndLocations"),
+        action: uiText("workbench:openScripts"), href: `${base}/scripts` };
     }
-    return { stage: "narrative", title: zh ? "导入第一本小说" : "Import your first novel",
-      action: zh ? "打开小说库" : "Open novels", href: `${base}/narrative` };
+    return { stage: "narrative", title: uiText("workbench:importYourFirstNovel"),
+      action: uiText("workbench:openNovels"), href: `${base}/narrative` };
   })();
   const checkingResume = (recent?.kind === "chapter" && !!recentNovel && recentBook.isPending) || (recent?.kind === "scene" && recentScenes.isPending);
   const retryAll = () => {
@@ -255,9 +251,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
     unit: string,
   ) =>
     q.isError
-      ? zh
-        ? "加载失败"
-        : "Unavailable"
+      ? uiText("workbench:unavailableWorkbench")
       : q.isPending
         ? "…"
         : `${count ?? 0} ${unit}`;
@@ -270,12 +264,12 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       <div
         className="workbench-creation-tabs"
         role="tablist"
-        aria-label={zh ? "工作台视图" : "Workspace view"}
+        aria-label={uiText("workbench:workspaceView")}
         onKeyDown={navigateTabs}
       >
         {[
-          ["chat", zh ? "创作对话" : "Creative chat"],
-          ["overview", zh ? "项目概览" : "Project overview"],
+          ["chat", uiText("workbench:creativeChat")],
+          ["overview", uiText("workbench:projectOverview")],
         ].map(([id, label]) => (
           <button
             key={id}
@@ -306,14 +300,14 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
             <div className="min-w-0">
               <h2 className="text-xl font-semibold tracking-tight">
                 {project.data?.name ??
-                  (zh ? "创作工作台" : "Creative workspace")}
+                  (uiText("workbench:creativeWorkspace"))}
               </h2>
               {project.data?.description && <p>{project.data.description}</p>}
             </div>
           </header>
           <section
             className={cn("workbench-focus", !cover && "md:!grid-cols-1")}
-            aria-label={zh ? "继续创作" : "Continue creating"}
+            aria-label={uiText("workbench:continueCreating")}
           >
             <div className={cn(
               "relative z-10 flex min-w-0 flex-col items-start justify-center p-6 md:p-8",
@@ -324,13 +318,13 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                   <p className="text-sm text-muted-foreground">{resume.context}</p>
                   <h2 className="mt-1 break-words text-xl font-semibold tracking-tight md:text-2xl">{resume.title}</h2>
                   <Link className="studio-primary mt-5" to={resumeHref}>
-                    {zh ? "继续上次编辑" : "Resume last edit"}<ArrowRight size={16} />
+                    {uiText("workbench:resumeLastEdit")}<ArrowRight size={16} />
                   </Link>
                 </div>
               ) : null}
               {ready && !checkingResume ? (
                 <div className={cn(resume && "mt-5 w-full border-t pt-4", !cover && resume && "md:mt-0 md:border-l md:border-t-0 md:py-2 md:pl-8")}>
-                  <p className="text-sm text-muted-foreground">{zh ? "建议下一步" : "Suggested next step"}</p>
+                  <p className="text-sm text-muted-foreground">{uiText("workbench:suggestedNextStep")}</p>
                   {resume ? (
                     next.href === resumeHref
                       ? <p className="mt-1 text-sm">{next.title}</p>
@@ -344,11 +338,11 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                 </div>
               ) : coreError ? (
                 <div className={resume ? "mt-5" : ""}>
-                  <p className="mb-2 text-sm text-muted-foreground">{zh ? "暂时无法读取项目进度" : "Project progress is unavailable"}</p>
-                  <button className="studio-link" onClick={retryAll}><RefreshCw size={14} />{zh ? "重新加载" : "Try again"}</button>
+                  <p className="mb-2 text-sm text-muted-foreground">{uiText("workbench:projectProgressIsUnavailable")}</p>
+                  <button className="studio-link" onClick={retryAll}><RefreshCw size={14} />{uiText("common:tryAgain")}</button>
                 </div>
               ) : !resume && (
-                <div role="status" aria-label={zh ? "正在读取项目进度" : "Loading project progress"}>
+                <div role="status" aria-label={uiText("workbench:loadingProjectProgress")}>
                   <Skeleton className="h-5 w-36" /><Skeleton className="mt-4 h-8 w-52" />
                 </div>
               )}
@@ -357,11 +351,11 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
               <figure className="workbench-cover">
                 <MediaImage src={blobUrl(projectId, cover, "display")} priority alt="" />
                 {customCover || !coverAsset ? (
-                  <figcaption className="workbench-cover-caption">{zh ? "项目封面" : "Project cover"}</figcaption>
+                  <figcaption className="workbench-cover-caption">{uiText("workbench:projectCover")}</figcaption>
                 ) : (
                   <Link className="workbench-cover-link" to={`${base}/assets/${coverAsset.id}`}>
                     <span className="workbench-cover-caption">
-                      {zh ? "项目资产 · " : "Project asset · "}{coverAsset.name}<ArrowRight size={14} aria-hidden="true" />
+                      {uiText("workbench:projectAsset")}{coverAsset.name}<ArrowRight size={14} aria-hidden="true" />
                     </span>
                   </Link>
                 )}
@@ -371,12 +365,10 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
           <section aria-labelledby="workflow-heading">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 id="workflow-heading" className="text-sm font-semibold">
-                {zh ? "制作流程" : "Production workflow"}
+                {uiText("workbench:productionWorkflow")}
               </h2>
               <span className="text-xs text-faint">
-                {zh
-                  ? "全项目概览 · 可从任一步开始"
-                  : "Project overview · start at any stage"}
+                {uiText("workbench:projectOverviewStartAtAnyStage")}
               </span>
             </div>
             <div className="workbench-stages grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -434,10 +426,10 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
               >
                 <div className="mb-5 flex items-center justify-between">
                   <h2 id="attention-heading" className="text-sm font-semibold">
-                    {zh ? "镜头准备情况" : "Shot readiness"}
+                    {uiText("workbench:shotReadiness")}
                   </h2>
                   <span className="text-[11px] text-faint">
-                    {zh ? "全项目" : "Project"}
+                    {uiText("workbench:project")}
                   </span>
                 </div>
                 <LoadState
@@ -453,13 +445,13 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                       </span>
                     </strong>
                     <span className="text-xs text-muted-foreground">
-                      {zh ? "已选画面" : "outputs selected"}
+                      {uiText("workbench:outputsSelected")}
                     </span>
                   </div>
                   <div
                     role="progressbar"
                     aria-label={
-                      zh ? "已选画面比例" : "Selected output progress"
+                      uiText("workbench:selectedOutputProgress")
                     }
                     aria-valuenow={progress}
                     aria-valuemin={0}
@@ -472,7 +464,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                     />
                   </div>
                   <p className="text-xs leading-6 text-muted-foreground">
-                    {zh ? `${approved} 个镜头已通过审阅或进入成片。` : `${approved} shots approved or in a cut.`}
+                    {uiText("workbench:approvedShotsApprovedOrInACut", { approved })}
                   </p>
                 </LoadState>
               </section>

@@ -12,6 +12,7 @@ from app.core import audit
 from app.core.database import SessionLocal
 from app.core.deps import ProjectContext
 from app.core.errors import AppError, Forbidden
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.identity import Membership, Project, User
 from app.models.narrative import Chapter, Novel, NovelImport, NovelImportChapter
@@ -36,7 +37,7 @@ def context(db, row):
         )
     )
     if not project or project.deleted_at or not user or not user.is_active or not membership:
-        raise Forbidden("账号或项目权限已变化")
+        raise Forbidden(msg('narrative.accountOrProjectPermissionsHaveChanged'))
     require(membership.role, "narrative.edit")
     return ProjectContext(project, membership, user)
 

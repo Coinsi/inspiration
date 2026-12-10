@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -17,6 +19,7 @@ interface Reservation {
 }
 
 export function Reservations() {
+  const { t: uiText } = useI18n();
   const [selected, select] = useState<Reservation | null>(null);
   const query = useQuery({
     queryKey: ["admin", "billing", "reservations"],
@@ -26,27 +29,25 @@ export function Reservations() {
   return (
     <section className="admin-panel">
       <div className="billing-toolbar">
-        <p>核实已结束任务的上游费用后，结算实际积分，或释放无需扣费的预留。</p>
-        <Button variant="outline" onClick={() => void query.refetch()}>
-          刷新预留
-        </Button>
+        <p>{uiText("administration:afterVerifyingTheCostsAssociatedWithCompletedTasksThe")}</p>
+        <Button variant="outline" onClick={() => void query.refetch()}>{uiText("administration:refreshReserved")}</Button>
       </div>
       {query.error && (
         <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       )}
       {query.isLoading && <Loading />}
-      {query.data?.length === 0 && <Empty>没有需要人工处理的积分预留</Empty>}
+      {query.data?.length === 0 && <Empty>{uiText("administration:noCreditsRequireManualProcessing")}</Empty>}
       {!!query.data?.length && (
         <div className="admin-table-scroll">
-          <table className="admin-resource-table" role="table" aria-label="积分预留">
+          <table className="admin-resource-table" role="table" aria-label={uiText("administration:pointsReservation")}>
             <thead>
               <tr>
-                <th>任务 / 用户</th>
-                <th>预留积分</th>
-                <th>任务状态</th>
-                <th>更新时间</th>
+                <th>{uiText("administration:taskUser")}</th>
+                <th>{uiText("administration:pointsReserved")}</th>
+                <th>{uiText("administration:taskStatus")}</th>
+                <th>{uiText("administration:updateTime")}</th>
                 <th>
-                  <span className="sr-only">操作</span>
+                  <span className="sr-only">{uiText("common:actions")}</span>
                 </th>
               </tr>
             </thead>
@@ -55,33 +56,29 @@ export function Reservations() {
                 <tr key={item.job_id}>
                   <td>
                     <span className="billing-id">{item.job_id}</span>
-                    <small className="billing-table-note">
-                      用户 {item.user_id}
-                    </small>
+                    <small className="billing-table-note">{uiText("administration:userUserId", { user_id: item.user_id })}</small>
                   </td>
                   <td>
-                    <span className="admin-resource-label" aria-hidden="true">预留积分</span>
+                    <span className="admin-resource-label" aria-hidden="true">{uiText("administration:pointsReserved")}</span>
                     {points(item.units)}
                   </td>
                   <td>
-                    <span className="admin-resource-label" aria-hidden="true">任务状态</span>
+                    <span className="admin-resource-label" aria-hidden="true">{uiText("administration:taskStatus")}</span>
                     {(
                       {
-                        succeeded: "已完成",
-                        failed: "失败",
-                        cancelled: "已取消",
-                        canceled: "已取消",
+                        succeeded: uiText("administration:completed"),
+                        failed: uiText("administration:failed"),
+                        cancelled: uiText("administration:cancelled"),
+                        canceled: uiText("administration:cancelled"),
                       } as Record<string, string>
                     )[item.job_status] ?? item.job_status}
                   </td>
                   <td>
-                    <span className="admin-resource-label" aria-hidden="true">更新时间</span>
+                    <span className="admin-resource-label" aria-hidden="true">{uiText("administration:updateTime")}</span>
                     {billingDate(item.updated_at)}
                   </td>
                   <td className="admin-resource-actions">
-                    <Button variant="ghost" onClick={() => select(item)}>
-                      处理预留
-                    </Button>
+                    <Button variant="ghost" onClick={() => select(item)}>{uiText("administration:processingReserved")}</Button>
                   </td>
                 </tr>
               ))}
@@ -92,7 +89,7 @@ export function Reservations() {
       <Modal
         open={!!selected}
         onClose={() => select(null)}
-        title="处理积分预留"
+        title={uiText("administration:processingIntegralReservation")}
         width={560}
       >
         {selected && (
@@ -113,6 +110,7 @@ function ResolveReservation({
   reservation: Reservation;
   close: () => void;
 }) {
+  const { t: uiText } = useI18n();
   const [action, setAction] = useState<"release" | "settle">("settle");
   const [amount, setAmount] = useState(decimalAmount(reservation.units));
   const [reason, setReason] = useState("");
@@ -126,19 +124,19 @@ function ResolveReservation({
     if (action === "settle" && (!units || units > reservation.units)) {
       setError(
         new Error(
-          "实际扣除积分必须大于零且不超过预留；无需扣费时请选择释放预留。",
+          uiText("administration:theActualDeductionOfCreditsMustBeGreaterThan"),
         ),
       );
       return;
     }
     if (
       !(await confirm({
-        title: action === "settle" ? "确认结算积分？" : "确认释放预留？",
+        title: action === "settle" ? uiText("administration:confirmSettlementPoints") : uiText("administration:confirmReleasingTheReservation"),
         message:
           action === "settle"
-            ? `实际扣除 ${points(units!)} 积分，剩余预留将释放。请确认已核实上游费用。`
-            : "全部预留积分将恢复可用。请确认该任务无需扣费。",
-        confirmText: "确认处理",
+            ? uiText("administration:deductValueCreditsAndReleaseTheRemainingReservationConfirm", { value: points(units!) })
+            : uiText("administration:allReservedCreditsWillBeMadeAvailableAgainPlease"),
+        confirmText: uiText("administration:confirmProcessing"),
         danger: true,
       }))
     )
@@ -171,34 +169,27 @@ function ResolveReservation({
         void submit();
       }}
     >
-      <p className="billing-muted">
-        当前预留 {points(reservation.units)} 积分。任务{" "}
+      <p className="billing-muted">{uiText("administration:currentlyReserved")}{points(reservation.units)}{uiText("administration:creditsTask")}{" "}
         <span className="billing-id">{reservation.job_id}</span>
       </p>
-      <div className="billing-methods" role="group" aria-label="预留处理方式">
+      <div className="billing-methods" role="group" aria-label={uiText("administration:reserveProcessingMethod")}>
         <button
           type="button"
           disabled={busy}
           aria-pressed={action === "settle"}
           className={action === "settle" ? "is-selected" : ""}
           onClick={() => setAction("settle")}
-        >
-          结算实际费用
-        </button>
+        >{uiText("administration:calculateActualCosts")}</button>
         <button
           type="button"
           disabled={busy}
           aria-pressed={action === "release"}
           className={action === "release" ? "is-selected" : ""}
           onClick={() => setAction("release")}
-        >
-          释放全部预留
-        </button>
+        >{uiText("administration:unlockAllReserved")}</button>
       </div>
       {action === "settle" && (
-        <label>
-          实际扣除积分
-          <Input
+        <label>{uiText("administration:actualPointsDeducted")}<Input
             inputMode="decimal"
             value={amount}
             required
@@ -207,9 +198,7 @@ function ResolveReservation({
           />
         </label>
       )}
-      <label>
-        处理依据与原因
-        <textarea
+      <label>{uiText("administration:processingBasisAndReasons")}<textarea
           required
           maxLength={500}
           disabled={busy}
@@ -220,7 +209,7 @@ function ResolveReservation({
       {error != null && <ErrorNotice error={error} />}
       <div className="billing-actions">
         <Button disabled={busy || !reason.trim()}>
-          {busy ? "处理中…" : "核对并处理"}
+          {busy ? uiText("administration:processing") : uiText("administration:reviewAndResolve")}
         </Button>
       </div>
     </form>

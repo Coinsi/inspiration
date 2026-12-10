@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob
 from app.models.storage import Blob
 from app.modules.generation import media_engine
@@ -504,7 +505,7 @@ def record_validation(db, ctx, prepared, receipt):
         or receipt.get("expected_fingerprint") != prepared.expected_fingerprint
         or receipt.get("media_type") != prepared.media_type
     ):
-        raise Conflict("技术验收收据与固定媒体或验收要求不一致")
+        raise Conflict(msg('harness.technicalAcceptanceReceiptDoesNotMatchTheFixedMedia'))
     current = prepare_validation(db, ctx, prepared.reference, expected=prepared.expected)
     if (
         current.source_fingerprint != prepared.source_fingerprint

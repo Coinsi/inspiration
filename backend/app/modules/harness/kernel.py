@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pydantic import TypeAdapter
 
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import msg
 from app.modules.harness.schemas import Action
 
 PROTOCOL_VERSION = 1
@@ -74,7 +75,7 @@ def register_kernel(name: str, decide: Callable):
 
 def get_kernel(name):
     if name not in _KERNELS:
-        raise CapabilityUnsupported("此执行内核尚未安装")
+        raise CapabilityUnsupported(msg('harness.thisExecutionKernelHasNotBeenInstalledYet'))
     return _KERNELS[name]
 
 
@@ -128,13 +129,13 @@ def cloud(config, packet, media_parts):
         sdk_provider=config.get("sdk_provider", "openai"),
     )
     if len(raw) > 64000:
-        raise ProviderError("模型返回内容过大，未执行任何动作")
+        raise ProviderError(msg('harness.theModelReturnedContentThatIsTooLargeTo'))
     if raw.strip().startswith("```"):
         raw = raw.strip().split("\n", 1)[1].rsplit("```", 1)[0]
     try:
         return DecisionResult(json.loads(raw), usage)
     except ValueError as exc:
-        raise ProviderError("模型没有返回有效的单个结构化动作，未执行工具") from exc
+        raise ProviderError(msg('harness.theModelDidNotReturnAValidSingleStructured')) from exc
 
 
 register_kernel("cloud_llm", cloud)

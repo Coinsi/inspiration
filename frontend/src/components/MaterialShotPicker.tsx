@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
 import { useShotContext } from "@/lib/useShotContext";
 import { shotName } from "@/lib/shotLabels";
@@ -28,7 +29,7 @@ export function MaterialShotPicker({
   onRetry: () => void;
   onSelect: (id: string) => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const [open, setOpen] = useState(false);
   const [candidate, setCandidate] = useState(selected);
   const [query, setQuery] = useState("");
@@ -38,20 +39,16 @@ export function MaterialShotPicker({
   const sceneName = (s: Shot) =>
     s.scene_title ||
     context.data?.scenes[s.scene_id]?.scene.title ||
-    (zh ? "未命名场景" : "Untitled scene");
+    (uiText("library:untitledScene"));
   const scriptName = (s: Shot) =>
     context.data?.scenes[s.scene_id]?.script.title ||
     (context.isPending
-      ? zh
-        ? "正在读取所属剧本…"
-        : "Loading script…"
-      : zh
-        ? "所属剧本当前不可用"
-        : "Source script unavailable");
+      ? uiText("library:loadingScript")
+      : uiText("library:sourceScriptUnavailable"));
   const sourceName = (s: Shot) =>
     context.data?.scenes[s.scene_id]?.script.title ||
     (s.novel_title
-      ? `${zh ? "故事" : "Story"} · ${s.novel_title}`
+      ? `${uiText("nar.title")} · ${s.novel_title}`
       : scriptName(s));
   const matches = shots.filter(
     (s) =>
@@ -60,7 +57,7 @@ export function MaterialShotPicker({
           ? !context.data?.scenes[s.scene_id]
           : context.data?.scenes[s.scene_id]?.script.id === scriptId)) &&
       [
-        shotName(s, zh),
+        shotName(s, locale),
         s.description,
         s.code,
         sceneName(s),
@@ -88,17 +85,13 @@ export function MaterialShotPicker({
         <span>
           <strong>
             {saved
-              ? shotName(saved, zh)
-              : zh
-                ? "选择用在哪个镜头"
-                : "Choose a shot"}
+              ? shotName(saved, locale)
+              : uiText("library:chooseAShot")}
           </strong>
           <small>
             {saved
               ? `${sourceName(saved)} / ${sceneName(saved)}`
-              : zh
-                ? "按剧本、场景和画面内容查找"
-                : "Find by script, scene or description"}
+              : uiText("library:findByScriptSceneOrDescription")}
           </small>
         </span>
         <ChevronRight size={15} />
@@ -106,15 +99,13 @@ export function MaterialShotPicker({
       {saved && (
         <p className="material-shot-selection">
           {saved.description ||
-            (zh
-              ? "这个镜头还没有内容描述"
-              : "This shot has no description yet")}
+            (uiText("library:thisShotHasNoDescriptionYet"))}
         </p>
       )}
       <Modal
         open={open}
         title={
-          zh ? "把素材用到哪个镜头？" : "Which shot should use this material?"
+          uiText("library:whichShotShouldUseThisMaterial")
         }
         width={1040}
         onClose={() => setOpen(false)}
@@ -122,11 +113,9 @@ export function MaterialShotPicker({
       >
         <div className="material-shot-toolbar">
           <SearchField
-            label={zh ? "搜索镜头内容" : "Search shots"}
+            label={uiText("library:searchShots")}
             placeholder={
-              zh
-                ? "搜索画面内容、人物、场景或章节"
-                : "Search descriptions, people, scenes or chapters"
+              uiText("library:searchDescriptionsPeopleScenesOrChapters")
             }
             value={query}
             onValueChange={(value) => {
@@ -135,14 +124,14 @@ export function MaterialShotPicker({
             }}
           />
           <SelectField
-            label={zh ? "按剧本筛选" : "Filter by script"}
+            label={uiText("library:filterByScript")}
             value={scriptId}
             disabled={!context.data}
             options={[
-              { value: "", label: zh ? "全部剧本" : "All scripts" },
+              { value: "", label: uiText("library:allScripts") },
               {
                 value: "unlinked",
-                label: zh ? "其他来源的镜头" : "Shots from other sources",
+                label: uiText("library:shotsFromOtherSources"),
               },
               ...(context.data?.scripts || []).map((s) => ({
                 value: s.id,
@@ -157,11 +146,9 @@ export function MaterialShotPicker({
         </div>
         {context.isError && (
           <div className="material-shot-context-error" role="alert">
-            {zh
-              ? "剧本信息读取失败，仍可按场景与镜头内容选择。"
-              : "Script context unavailable; scene and shot details remain available."}
+            {uiText("library:scriptContextUnavailableSceneAndShotDetailsRemainAvailable")}
             <button onClick={() => void context.refetch()}>
-              {zh ? "重试" : "Retry"}
+              {uiText("common:retry")}
             </button>
           </div>
         )}
@@ -169,28 +156,24 @@ export function MaterialShotPicker({
           <div className="material-shot-results">
             <p className="material-shot-count">
               {loading
-                ? zh
-                  ? "正在读取镜头…"
-                  : "Loading shots…"
-                : zh
-                  ? `${matches.length} 个镜头`
-                  : `${matches.length} shots`}
+                ? uiText("library:loadingShots")
+                : uiText("library:lengthShots", { length: matches.length })}
             </p>
             {error ? (
               <Button variant="ghost" onClick={onRetry}>
-                {zh ? "读取失败，重试" : "Retry shots"}
+                {uiText("library:retryShots")}
               </Button>
             ) : (
               <div
                 role="group"
-                aria-label={zh ? "可选镜头" : "Available shots"}
+                aria-label={uiText("library:availableShots")}
               >
                 {matches.slice(0, limit).map((s) => (
                   <button
                     key={s.id}
                     className="material-shot-option"
                     aria-pressed={candidate === s.id}
-                    aria-label={`${sourceName(s)} / ${sceneName(s)} / ${zh ? `第 ${s.ordinal} 镜` : `Shot ${s.ordinal}`} · ${shotName(s, zh)}`}
+                    aria-label={`${sourceName(s)} / ${sceneName(s)} / ${uiText("library:shotOrdinal", { ordinal: s.ordinal })} · ${shotName(s, locale)}`}
                     onClick={() => setCandidate(s.id)}
                   >
                     <span className="material-shot-thumb">
@@ -199,7 +182,7 @@ export function MaterialShotPicker({
                       ) : (
                         <>
                           <Film size={20} />
-                          <small>{zh ? "暂无画面" : "No image"}</small>
+                          <small>{uiText("library:noImage")}</small>
                         </>
                       )}
                     </span>
@@ -207,12 +190,10 @@ export function MaterialShotPicker({
                       <small>
                         {sourceName(s)} / {sceneName(s)}
                       </small>
-                      <strong>{shotName(s, zh)}</strong>
+                      <strong>{shotName(s, locale)}</strong>
                       <span>
                         {s.description ||
-                          (zh
-                            ? "暂无镜头描述，选择后核对所属场景"
-                            : "No description. Check the scene before confirming.")}
+                          (uiText("library:noDescriptionCheckTheSceneBeforeConfirming"))}
                       </span>
                     </span>
                     {candidate === s.id && (
@@ -223,12 +204,8 @@ export function MaterialShotPicker({
                 {!loading && !matches.length && (
                   <p className="material-shot-empty">
                     {shots.length
-                      ? zh
-                        ? "没有找到匹配镜头，试试其他描述。"
-                        : "No matching shots. Try another description."
-                      : zh
-                        ? "还没有镜头，请先在镜头创作中创建。"
-                        : "Create a shot in Storyboard first."}
+                      ? uiText("library:noMatchingShotsTryAnotherDescription")
+                      : uiText("library:createAShotInStoryboardFirst")}
                   </p>
                 )}
                 {matches.length > limit && (
@@ -237,7 +214,7 @@ export function MaterialShotPicker({
                     variant="ghost"
                     onClick={() => setLimit(limit + 30)}
                   >
-                    {zh ? "加载更多镜头" : "Load more shots"}
+                    {uiText("library:loadMoreShots")}
                   </Button>
                 )}
               </div>
@@ -245,7 +222,7 @@ export function MaterialShotPicker({
           </div>
           <aside
             className="material-shot-inspect"
-            aria-label={zh ? "镜头详情" : "Shot details"}
+            aria-label={uiText("library:shotDetails")}
           >
             {chosen ? (
               <>
@@ -256,27 +233,25 @@ export function MaterialShotPicker({
                 </div>
                 {!chosen.selected_generation_id && (
                   <p className="material-shot-muted">
-                    {zh
-                      ? "尚未选定画面，请根据下方内容确认镜头。"
-                      : "No selected image. Check the description below."}
+                    {uiText("library:noSelectedImageCheckTheDescriptionBelow")}
                   </p>
                 )}
                 <div className="material-shot-inspect-title">
-                  <h3>{shotName(chosen, zh)}</h3>
-                  {chosen.title && <span>{zh ? `第 ${chosen.ordinal} 镜` : `Shot ${chosen.ordinal}`}</span>}
+                  <h3>{shotName(chosen, locale)}</h3>
+                  {chosen.title && <span>{uiText("library:shotOrdinal", { ordinal: chosen.ordinal })}</span>}
                 </div>
                 <dl>
                   <div>
-                    <dt>{zh ? "剧本" : "Script"}</dt>
+                    <dt>{uiText("library:script")}</dt>
                     <dd>{scriptName(chosen)}</dd>
                   </div>
                   <div>
-                    <dt>{zh ? "场景" : "Scene"}</dt>
+                    <dt>{uiText("library:scene")}</dt>
                     <dd>{sceneName(chosen)}</dd>
                   </div>
                   {chosen.chapter_title && (
                     <div>
-                      <dt>{zh ? "章节" : "Chapter"}</dt>
+                      <dt>{uiText("library:chapter")}</dt>
                       <dd>
                         {[chosen.novel_title, chosen.chapter_title]
                           .filter(Boolean)
@@ -285,13 +260,13 @@ export function MaterialShotPicker({
                     </div>
                   )}
                 </dl>
-                <h4>{zh ? "镜头内容" : "Shot description"}</h4>
+                <h4>{uiText("library:shotDescription")}</h4>
                 <p className="material-shot-description">
-                  {chosen.description || (zh ? "暂无描述" : "No description")}
+                  {chosen.description || (uiText("library:noDescription"))}
                 </p>
                 {context.data?.scenes[chosen.scene_id]?.scene.summary && (
                   <>
-                    <h4>{zh ? "场景背景" : "Scene summary"}</h4>
+                    <h4>{uiText("library:sceneSummary")}</h4>
                     <p className="material-shot-description">
                       {context.data.scenes[chosen.scene_id].scene.summary}
                     </p>
@@ -301,11 +276,9 @@ export function MaterialShotPicker({
             ) : (
               <div className="material-shot-empty">
                 <Film size={28} />
-                <p>{zh ? "先选择一个镜头" : "Select a shot"}</p>
+                <p>{uiText("library:selectAShot")}</p>
                 <span>
-                  {zh
-                    ? "在这里核对画面、所属剧本和内容，再确认使用。"
-                    : "Check its image, script and description before confirming."}
+                  {uiText("library:checkItsImageScriptAndDescriptionBeforeConfirming")}
                 </span>
               </div>
             )}
@@ -313,9 +286,7 @@ export function MaterialShotPicker({
         </div>
         <footer className="material-shot-footer">
           <span>
-            {zh
-              ? "确认选择后，再保存素材引用。"
-              : "Confirm a shot, then save the material reference."}
+            {uiText("library:confirmYourSelectionThenSaveTheAssetReferences")}
           </span>
           <Button
             disabled={!chosen || loading || error}
@@ -326,7 +297,7 @@ export function MaterialShotPicker({
               }
             }}
           >
-            {zh ? "使用这个镜头" : "Use this shot"}
+            {uiText("library:useThisShot")}
           </Button>
         </footer>
       </Modal>

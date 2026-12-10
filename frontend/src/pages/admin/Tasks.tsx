@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
@@ -40,6 +42,7 @@ type Detail = Task & {
   project_url: string | null;
 };
 export default function AdminTasks() {
+  const { t: uiText } = useI18n();
   const { params, set, offset } = useFilters();
   const kind = params.get("kind") || "",
     state = params.get("state") || "",
@@ -60,29 +63,27 @@ export default function AdminTasks() {
   return (
     <>
       <Heading
-        title="任务中心"
-        description="集中查看生成、制作、上传和处理任务，定位异常发生在哪一步。"
+        title={uiText("nav.tasks")}
+        description={uiText("administration:focusOnTheTasksOfGenerationProductionUploadingAnd")}
       >
         <Button
           variant="outline"
           disabled={q.isFetching}
           onClick={() => void q.refetch()}
-        >
-          刷新
-        </Button>
+        >{uiText("common:refresh")}</Button>
       </Heading>
       <div className="admin-filters">
         <SearchBox
           initial={search}
-          placeholder="搜索项目名称、用户昵称或任务编号"
+          placeholder={uiText("administration:searchForProjectNameUserNicknameOrTaskNumber")}
           onSearch={(v) => set("search", v)}
         />
         <StudioSelect
-          aria-label="任务类型"
+          aria-label={uiText("administration:taskType")}
           value={kind}
           onValueChange={(v) => set("kind", v)}
         >
-          <option value="">全部任务类型</option>
+          <option value="">{uiText("administration:allTaskTypes")}</option>
           {Object.entries(kinds).map(([v, label]) => (
             <option key={v} value={v}>
               {label}
@@ -90,34 +91,28 @@ export default function AdminTasks() {
           ))}
         </StudioSelect>
         <StudioSelect
-          aria-label="任务状态"
+          aria-label={uiText("administration:taskStatus")}
           value={state}
           onValueChange={(v) => set("state", v)}
         >
-          <option value="">全部状态</option>
-          <option value="active">进行中</option>
-          <option value="attention">需要关注</option>
-          <option value="paused">已暂停</option>
-          <option value="succeeded">执行成功</option>
-          <option value="ready">处理就绪</option>
+          <option value="">{uiText("administration:allStates")}</option>
+          <option value="active">{uiText("administration:inProgress")}</option>
+          <option value="attention">{uiText("administration:needsAttention2")}</option>
+          <option value="paused">{uiText("administration:paused")}</option>
+          <option value="succeeded">{uiText("administration:operationSucceeded")}</option>
+          <option value="ready">{uiText("administration:processingComplete")}</option>
         </StudioSelect>
       </div>
       {(user || project) && (
         <div className="admin-filter-note">
           {user && (
-            <span>
-              已按发起用户筛选{" "}
-              <Button variant="ghost" onClick={() => set("user_id", "")}>
-                清除用户筛选
-              </Button>
+            <span>{uiText("administration:filteredByInitiator")}{" "}
+              <Button variant="ghost" onClick={() => set("user_id", "")}>{uiText("administration:clearUserFilters")}</Button>
             </span>
           )}
           {project && (
-            <span>
-              已按所属项目筛选{" "}
-              <Button variant="ghost" onClick={() => set("project_id", "")}>
-                清除项目筛选
-              </Button>
+            <span>{uiText("administration:filteredByProject")}{" "}
+              <Button variant="ghost" onClick={() => set("project_id", "")}>{uiText("administration:clearProjectFiltering")}</Button>
             </span>
           )}
         </div>
@@ -130,16 +125,16 @@ export default function AdminTasks() {
         <section className="admin-panel">
           {q.data.items.length ? (
             <div className="admin-table-scroll">
-              <table className="admin-resource-table" role="table" aria-label="平台任务">
+              <table className="admin-resource-table" role="table" aria-label={uiText("administration:platformTasks")}>
                 <thead>
                   <tr>
-                    <th>任务</th>
-                    <th>状态</th>
-                    <th>所属项目</th>
-                    <th>发起用户</th>
-                    <th>最近更新</th>
+                    <th>{uiText("administration:task")}</th>
+                    <th>{uiText("common:status")}</th>
+                    <th>{uiText("administration:projectOverview")}</th>
+                    <th>{uiText("administration:initiatingUser")}</th>
+                    <th>{uiText("administration:latestUpdate")}</th>
                     <th>
-                      <span className="sr-only">操作</span>
+                      <span className="sr-only">{uiText("common:actions")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -151,15 +146,15 @@ export default function AdminTasks() {
                         <small>{date(t.created_at)}</small>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">状态</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("common:status")}</span>
                         <Badge value={t.status} />
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">所属项目</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:projectOverview")}</span>
                         <span title={t.project_id}>{t.project_name}</span>
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">发起用户</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:initiatingUser")}</span>
                         {t.user_id ? (
                           <Link
                             className="admin-text-link"
@@ -168,20 +163,18 @@ export default function AdminTasks() {
                             {t.user_name}
                           </Link>
                         ) : (
-                          "未记录"
+                          uiText("administration:notRecorded")
                         )}
                       </td>
                       <td>
-                        <span className="admin-resource-label" aria-hidden="true">最近更新</span>
+                        <span className="admin-resource-label" aria-hidden="true">{uiText("administration:latestUpdate")}</span>
                         {date(t.updated_at)}
                       </td>
                       <td className="admin-resource-actions">
                         <Button
                           variant="ghost"
                           onClick={() => set("detail", `${t.kind}:${t.id}`)}
-                        >
-                          查看详情
-                        </Button>
+                        >{uiText("administration:viewDetails")}</Button>
                       </td>
                     </tr>
                   ))}
@@ -190,7 +183,7 @@ export default function AdminTasks() {
             </div>
           ) : (
             <Empty resetTo={filtered ? "/admin/tasks" : undefined}>
-              {filtered ? "没有符合当前筛选条件的任务" : "当前页没有任务记录"}
+              {filtered ? uiText("administration:noTasksMeetTheCurrentFilteringCriteria") : uiText("administration:noTaskRecordsOnThisPage")}
             </Empty>
           )}
           <Pager
@@ -200,13 +193,11 @@ export default function AdminTasks() {
           />
         </section>
       )}
-      <Notice>
-        这里只展示运行元数据。任务恢复沿用原业务入口的权限与规则，不会重新提交状态不明的付费请求。部分历史上传未记录发起人，按用户筛选时不包含这些记录。
-      </Notice>
+      <Notice>{uiText("administration:thisPageShowsRunMetadataResumeATaskFrom")}</Notice>
       <Modal
         open={!!detail}
         onClose={() => set("detail", "")}
-        title="任务详情"
+        title={uiText("administration:taskDetails")}
         width={720}
       >
         {detail && (
@@ -219,14 +210,15 @@ export default function AdminTasks() {
   );
 }
 function TaskDetail({ identity }: { identity: string }) {
+  const { t: uiText, lang } = useI18n();
   const [kind, id] = identity.split(":");
   const q = useQuery({
-    queryKey: ["admin", "task", identity],
+    queryKey: ["admin", "task", identity, lang],
     queryFn: () => api.get<Detail>(`/admin/tasks/${kind}/${id}`),
     enabled: !!kind && !!id,
   });
   if (!kind || !id)
-    return <Empty>任务链接不完整，请关闭后从列表重新选择。</Empty>;
+    return <Empty>{uiText("administration:thisTaskLinkIsIncompleteCloseItAndSelect")}</Empty>;
   if (q.error)
     return <ErrorNotice error={q.error} retry={() => void q.refetch()} />;
   if (!q.data) return <Loading />;
@@ -239,37 +231,37 @@ function TaskDetail({ identity }: { identity: string }) {
       </div>
       {t.summary && <p className="admin-diagnosis">{t.summary}</p>}
       <dl className="admin-facts">
-        <dt>所属项目</dt>
+        <dt>{uiText("administration:projectOverview")}</dt>
         <dd>{t.project_name}</dd>
         {t.work_name && (
           <>
-            <dt>关联作品</dt>
+            <dt>{uiText("administration:linkWork")}</dt>
             <dd>{t.work_name}</dd>
           </>
         )}
-        <dt>发起用户</dt>
+        <dt>{uiText("administration:initiatingUser")}</dt>
         <dd>
           {t.user_id ? (
             <Link to={`/admin/users?user=${t.user_id}`}>{t.user_name}</Link>
           ) : (
-            "未记录"
+            uiText("administration:notRecorded")
           )}
         </dd>
-        <dt>创建时间</dt>
+        <dt>{uiText("administration:created")}</dt>
         <dd>{date(t.created_at)}</dd>
-        <dt>最近更新</dt>
+        <dt>{uiText("administration:latestUpdate")}</dt>
         <dd>{date(t.updated_at)}</dd>
         {t.kind === "generation" && (
           <>
-            <dt>上游任务回执</dt>
+            <dt>{uiText("administration:upstreamTaskReplyForm")}</dt>
             <dd>
-              {t.has_upstream_receipt ? "已记录" : "未记录；不代表上游没有受理"}
+              {t.has_upstream_receipt ? uiText("administration:recorded") : uiText("administration:noReceiptRecordedTheProviderMayStillHaveAccepted")}
             </dd>
           </>
         )}
         {t.transfer && (
           <>
-            <dt>上传进度</dt>
+            <dt>{uiText("administration:uploadProgress")}</dt>
             <dd>
               {bytes(t.transfer.uploaded_bytes)} /{" "}
               {bytes(t.transfer.size_bytes)}
@@ -278,7 +270,7 @@ function TaskDetail({ identity }: { identity: string }) {
         )}
         {t.progress && (
           <>
-            <dt>处理进度</dt>
+            <dt>{uiText("administration:processingTasks")}</dt>
             <dd>
               {t.progress.completed} / {t.progress.total}
             </dd>
@@ -286,32 +278,25 @@ function TaskDetail({ identity }: { identity: string }) {
         )}
       </dl>
       <details className="admin-note">
-        <summary>排查信息与编号</summary>
+        <summary>{uiText("administration:troubleshootingInformationAndNumbers")}</summary>
         <dl className="admin-facts">
-          <dt>任务 ID</dt>
+          <dt>{uiText("administration:taskId")}</dt>
           <dd>{t.id}</dd>
-          <dt>项目 ID</dt>
+          <dt>{uiText("administration:projectId")}</dt>
           <dd>{t.project_id}</dd>
-          <dt>用户 ID</dt>
-          <dd>{t.user_id || "未记录"}</dd>
+          <dt>{uiText("administration:userId")}</dt>
+          <dd>{t.user_id || uiText("administration:notRecorded")}</dd>
         </dl>
       </details>
       <section className="admin-diagnosis">
-        <h3>
-          诊断提示
-          {t.diagnosis.http_status && ` · HTTP ${t.diagnosis.http_status}`}
+        <h3>{uiText("administration:diagnosticTips")}{t.diagnosis.http_status && ` · HTTP ${t.diagnosis.http_status}`}
         </h3>
         <p>{t.diagnosis.message}</p>
       </section>
       {t.project_url ? (
-        <Link className="admin-text-link" to={t.project_url}>
-          进入项目处理 →
-        </Link>
+        <Link className="admin-text-link" to={t.project_url}>{uiText("administration:enterProjectProcessing")}</Link>
       ) : (
-        <Notice>
-          你不是该项目成员，管理身份不会开放私人内容。可使用任务 ID
-          继续排查服务日志。
-        </Notice>
+        <Notice>{uiText("administration:youAreNotAMemberOfThisProjectAnd")}</Notice>
       )}
     </div>
   );

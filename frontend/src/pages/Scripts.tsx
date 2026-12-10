@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import {
   NarrativeCover,
@@ -23,6 +24,7 @@ import { api, type Script } from "@/lib/api";
 import "./writing.css";
 
 export default function Scripts() {
+  useI18n();
   const { projectId } = useParams();
   return <ScriptLibrary key={projectId} />;
 }
@@ -42,7 +44,7 @@ function ScriptLibrary() {
     queryFn: () => api.get<Script[]>(`${base}/scripts`),
   });
   const fmtTime = (iso: string) =>
-    new Date(iso).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US");
+    new Date(iso).toLocaleDateString(formatLocale());
   const del = useMutation({
     mutationFn: (id: string) => api.del(`${base}/scripts/${id}`),
     onSuccess: () => {
@@ -54,8 +56,8 @@ function ScriptLibrary() {
   const visible = (scripts.data ?? [])
     .filter((s) =>
       `${s.title} ${s.code}`
-        .toLocaleLowerCase()
-        .includes(query.trim().toLocaleLowerCase()),
+        .toLocaleLowerCase(formatLocale())
+        .includes(query.trim().toLocaleLowerCase(formatLocale())),
     )
     .sort((a, b) =>
       sort === "title"
@@ -76,7 +78,7 @@ function ScriptLibrary() {
         <div>
 
           <h1>{tr("scripts.title")}</h1>
-          <p>从一个故事，到每一场戏。让想法在这里成为剧本。</p>
+          <p>{uiText("writing:fromAStoryToEverySceneLetIdeasBecome")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -94,36 +96,32 @@ function ScriptLibrary() {
       </header>
       <div className="writing-library-toolbar">
         <SearchField
-          label="搜索剧本"
-          placeholder="搜索剧本名称或编号"
+          label={uiText("writing:searchScript")}
+          placeholder={uiText("writing:searchForTheScriptNameOrNumber")}
           value={query}
           onValueChange={setQuery}
           className="w-full sm:w-72"
         />
         <StudioSelect
-          aria-label="剧本排序"
+          aria-label={uiText("writing:scriptSequencing")}
           value={sort}
           onValueChange={(selectedValue) => setSort(selectedValue)}
         >
-          <option value="newest">最近创建</option>
-          <option value="title">按名称</option>
+          <option value="newest">{uiText("writing:recentProjects")}</option>
+          <option value="title">{uiText("writing:name")}</option>
         </StudioSelect>
         <span className="writing-result-count">
           {scripts.data
-            ? `${visible.length} / ${scripts.data.length} 部剧本`
+            ? uiText("writing:lengthLength2Scripts", { length: visible.length, length2: scripts.data.length })
             : ""}
         </span>
       </div>
       {scripts.isPending ? (
-        <div className="writing-empty" role="status">
-          正在读取剧本…
-        </div>
+        <div className="writing-empty" role="status">{uiText("writing:loadingScreenplay")}</div>
       ) : scripts.isError ? (
         <div className="writing-empty" role="alert">
           <p>{scripts.error.message}</p>
-          <Button variant="outline" onClick={() => void scripts.refetch()}>
-            重新读取剧本
-          </Button>
+          <Button variant="outline" onClick={() => void scripts.refetch()}>{uiText("writing:letSRereadTheScript")}</Button>
         </div>
       ) : visible.length ? (
         <div className="writing-script-grid narrative-cover-grid">
@@ -144,13 +142,11 @@ function ScriptLibrary() {
                 </div>
                 <div className="writing-script-meta">
                   <span>
-                    <Clapperboard size={14} />
-                    {s.scene_count ?? 0} 场戏
-                  </span>
-                  <span>{s.block_count ?? 0} 段正文</span>
+                    <Clapperboard size={14} />{uiText("writing:scenesValue", { value: s.scene_count ?? 0 })}</span>
+                  <span>{uiText("writing:valueSegmentText", { value: s.block_count ?? 0 })}</span>
                   <ArrowUpRight size={16} />
                 </div>
-                <span className="sr-only">打开剧本</span>
+                <span className="sr-only">{uiText("writing:openScriptScripts")}</span>
               </Link>
               <NarrativeCoverEditor
                 projectId={projectId!}
@@ -165,10 +161,7 @@ function ScriptLibrary() {
                     if (
                       await confirm({
                         title: tr("nar.deleteScript"),
-                        message: tr("nar.deleteScriptConfirm").replace(
-                          "{name}",
-                          s.title || tr("nar.untitled"),
-                        ),
+                        message: tr("nar.deleteScriptConfirm", { name: s.title || tr("nar.untitled") }),
                         confirmText: tr("common.delete"),
                         danger: true,
                       })
@@ -178,7 +171,7 @@ function ScriptLibrary() {
                 }}
               />
               <footer>
-                <span title="创建日期">{fmtTime(s.created_at)}</span>
+                <span title={uiText("writing:creationDate")}>{fmtTime(s.created_at)}</span>
               </footer>
             </article>
           ))}
@@ -186,17 +179,17 @@ function ScriptLibrary() {
       ) : (
         <div className="writing-empty">
           <FileText size={36} strokeWidth={1} />
-          <h2>{query ? "没有找到匹配的剧本" : "你的第一场戏，从这里开始"}</h2>
+          <h2>{query ? uiText("writing:noMatchingScriptFound") : uiText("writing:yourFirstSceneStartingFromHere")}</h2>
           <p>
             {query
-              ? "换个名称试试，或清除搜索查看全部剧本。"
-              : "新建一部剧本，或从已有小说章节开始改编。"}
+              ? uiText("writing:tryADifferentNameOrClearTheSearchToView")
+              : uiText("writing:createANewScriptOrAdaptFromAnExisting")}
           </p>
           <Button
             variant="outline"
             onClick={() => (query ? setQuery("") : setNameDialog("new"))}
           >
-            {query ? "清除搜索" : tr("scripts.new")}
+            {query ? uiText("writing:clearSearchScripts") : tr("scripts.new")}
           </Button>
         </div>
       )}

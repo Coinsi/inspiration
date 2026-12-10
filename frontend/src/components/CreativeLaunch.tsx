@@ -1,3 +1,4 @@
+
 import { StudioSelect } from "@/components/ui/studio-select";
 import { ArrowUp, Clapperboard, FolderOpen, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -15,6 +16,7 @@ export function CreativeLaunch({
   projects?: Project[];
   onCreate?: () => void;
 }) {
+  useI18n();
   if (projectId)
     return <ConversationWorkspace key={projectId} projectId={projectId} />;
   return <LegacyCreativeLaunch projects={projects} onCreate={onCreate} />;
@@ -29,8 +31,7 @@ function LegacyCreativeLaunch({
   projects?: Project[];
   onCreate?: () => void;
 }) {
-  const { lang } = useI18n(),
-    zh = lang === "zh";
+  const { t: uiText } = useI18n();
   const [goal, setGoal] = usePersistentState(
     `creative.goal.${projectId || "home"}`,
     "",
@@ -40,17 +41,7 @@ function LegacyCreativeLaunch({
   const target =
     projectId ||
     (projects?.some((p) => p.id === chosen) ? chosen : projects?.[0]?.id);
-  const prompts = zh
-    ? [
-        "帮我梳理项目，规划下一步创作",
-        "为雨夜重逢的故事构思镜头",
-        "从素材库里寻找适合开场的片段",
-      ]
-    : [
-        "Review this project and plan the next steps",
-        "Plan shots for a reunion on a rainy night",
-        "Find an opening scene in my library",
-      ];
+  const prompts = [uiText("interface:reviewThisProjectAndPlanTheNextSteps"), uiText("interface:planShotsForAReunionOnARainyNight"), uiText("interface:findAnOpeningSceneInMyLibrary")];
   const launch = () => {
     if (!target || !goal.trim()) return;
     navigate(`/projects/${target}/workbench?view=chat`, {
@@ -67,7 +58,7 @@ function LegacyCreativeLaunch({
         className="creative-composer"
       >
         <label className="sr-only" htmlFor="creative-goal">
-          {zh ? "创作想法" : "Creative idea"}
+          {uiText("interface:creativeIdea")}
         </label>
         <textarea
           id="creative-goal"
@@ -75,21 +66,19 @@ function LegacyCreativeLaunch({
           maxLength={6000}
           onChange={(e) => setGoal(e.target.value)}
           placeholder={
-            zh
-              ? "描述你脑海中的镜头、画面或故事…"
-              : "Describe a scene, a frame, or a story you have in mind…"
+            uiText("interface:describeASceneAFrameOrAStoryYouHave")
           }
         />
         <div className="creative-composer-tools">
           <span className="creative-mode">
             <Sparkles size={15} />
-            {zh ? "创作助理" : "Creative assistant"}
+            {uiText("interface:creativeAssistant")}
           </span>
           {!projectId && !!projects?.length && (
             <label className="creative-project">
               <FolderOpen size={14} />
               <StudioSelect
-                aria-label={zh ? "创作所在项目" : "Creative project"}
+                aria-label={uiText("interface:creativeProject")}
                 value={target}
                 onValueChange={(selectedValue) => setChosen(selectedValue)}
               >
@@ -107,14 +96,14 @@ function LegacyCreativeLaunch({
               onClick={onCreate}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
-              {zh ? "先创建一个项目" : "Create your first project"}
+              {uiText("interface:createYourFirstProject")}
             </button>
           )}
           <button
             type="submit"
             className="creative-send"
             disabled={!target || !goal.trim()}
-            aria-label={zh ? "进入创作对话" : "Open conversation"}
+            aria-label={uiText("interface:openConversation")}
           >
             <ArrowUp size={21} />
           </button>
@@ -136,9 +125,7 @@ function LegacyCreativeLaunch({
         ))}
       </div>
       <p className="creative-note">
-        {zh
-          ? "进入项目工作台继续讨论，想法会先保留为草稿。"
-          : "Continue in your project workspace. Your idea will be kept as a draft."}
+        {uiText("interface:continueInYourProjectWorkspaceYourIdeaWillBeKept")}
       </p>
     </div>
   );

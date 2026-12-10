@@ -11,6 +11,7 @@ import uuid
 from decimal import Decimal
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound, QuotaExceeded
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.generation import GenerationJob
 from app.modules.harness.context import resolve_reference, revalidate_context
@@ -50,13 +51,13 @@ def snapshot(capability):
 def assert_frozen_tool(name, frozen, *, ctx=None, context=None):
     """Reject version *and* undeclared schema/effect drift before executing an action."""
     if frozen.get("contract_version") != CONTRACT_VERSION:
-        raise Conflict("任务工具契约版本不兼容，请重新检查计划")
+        raise Conflict(msg('harness.taskToolContractVersionIsIncompatiblePleaseRecheckThe'))
     expected = frozen.get("tool_contracts", {}).get(name)
     if not expected:
-        raise Conflict("工具尚未在此任务中读取并固定契约")
+        raise Conflict(msg('harness.theToolHasNotYetReadAndFixedTheContract'))
     capability = capabilities.get_capability(name, ctx=ctx, context=context)
     if snapshot(capability) != expected:
-        raise Conflict("工具版本或执行契约已变化，请重新确认计划", {"tool": name})
+        raise Conflict(msg('harness.theToolVersionOrExecutionContractHasChangedConfirm'), {"tool": name})
     if not capability.available:
         raise CapabilityUnsupported(capability.unavailable_reason)
     return capability
@@ -76,13 +77,13 @@ def task_grants(run, task, parent=None):
         return item["target_type"], str(item["target_id"])
 
     if not {key(s) for s in selected} <= {key(s) for s in scope}:
-        raise Forbidden("子任务不能扩大创作对象范围")
+        raise Forbidden(msg('harness.subtasksCannotExpandTheScopeOfCreativeObjects'))
     tools = spec.get("allowed_tools") if spec.get("allowed_tools") is not None else allowed
     if allowed is not None and not set(tools or []) <= set(allowed):
-        raise Forbidden("子任务不能扩大工具范围")
+        raise Forbidden(msg('harness.theSubTaskCannotExpandTheToolSScope'))
     requested = [*spec.get("tools", []), *([spec["tool"]] if spec.get("tool") else [])]
     if tools is not None and not set(requested) <= set(tools):
-        raise Forbidden("任务包含不在其授权范围内的工具")
+        raise Forbidden(msg('harness.theTaskInvolvesToolsThatAreNotWithinOur'))
     return {"scope": selected, "allowed_tools": tools}
 
 
@@ -106,9 +107,9 @@ def _capability(ctx, context, run, name):
     if not capability.available:
         raise CapabilityUnsupported(capability.unavailable_reason)
     if capability.effect not in run.policy.get("effects", []) or capability.effect == "adopt":
-        raise Forbidden("制作计划包含尚未授权的操作", {"tool": name})
+        raise Forbidden(msg('harness.theProductionPlanIncludesUnauthorizedActions'), {"tool": name})
     if policy.charges_on_invoke and Decimal(str(run.policy.get("budget_points", 0))) <= 0:
-        raise QuotaExceeded("制作计划包含计费操作，请先设置执行预算")
+        raise QuotaExceeded(msg('harness.theProductionPlanIncludesBillingOperationsPleaseSetTheExecution'))
     return capability
 
 
@@ -124,16 +125,16 @@ def _scoped_arguments(db, ctx, context, capability, parsed):
             require(ctx.role, adapter.edit_action)
     if policy.scope == "work":
         if str(parsed.work_id) != str(context.work_id):
-            raise Forbidden("计划的修改目标不属于关联作品")
+            raise Forbidden(msg('harness.theModificationTargetsOfThePlanDoNotBelong'))
         from app.modules.engineering.service import work
 
         work(db, ctx, parsed.work_id)
     if policy.scope == "selected_skill":
         selected = next((s for s in context.skill_snapshot if s["id"] == str(parsed.id)), None)
         if not selected:
-            raise Forbidden("计划引用的技能未被本次任务选定")
+            raise Forbidden(msg('harness.theSkillsPlannedToBeReferencedWereNotSelected'))
     if policy.idempotency == "request_key" and not getattr(parsed, "request_key", None):
-        raise CapabilityUnsupported("写入候选需要固定请求标识")
+        raise CapabilityUnsupported(msg('harness.writingCandidateRequiresAFixedRequestIdentifier'))
 
 
 def _preview(db, ctx, context, args):
@@ -142,9 +143,9 @@ def _preview(db, ctx, context, args):
 
     change = review.get_change(db, args.work_id, args.change_id)
     if change.fingerprint != args.fingerprint:
-        raise Conflict("候选已变化，请重新读取预览目标")
+        raise Conflict(msg('harness.candidateHasChangedPleaseReadThePreviewTargetAgain'))
     if change.status != "proposed":
-        raise Conflict("预览计划必须引用待审候选")
+        raise Conflict(msg('harness.thePreviewPlanMustReferenceTheCandidateToBe'))
     engineering.validate_sources(db, ctx, args.work_id, change.snapshot)
     updates = review.timeline_updates(change)
     selected = next(
@@ -168,7 +169,7 @@ def _preview(db, ctx, context, args):
     roots = change.snapshot.get("native_roots", {})
     output = args.output_id or (next(iter(roots)) if len(roots) == 1 else None)
     if output not in roots:
-        raise CapabilityUnsupported("请选择需要预览的工程输出")
+        raise CapabilityUnsupported(msg('harness.selectTheProjectOutputForPreview'))
     plan, output_type = executors.compile_plan(db, args.work_id, roots[output])
     return {
         "change_id": str(change.id),
@@ -189,7 +190,7 @@ def _preflight(db, ctx, context, name, parsed):
         from app.modules.harness.media_context import describe_media
 
         if parsed.metadata_only and (parsed.frame_times_ms or parsed.include_audio):
-            raise CapabilityUnsupported("仅元数据检查不能包含抽帧或试听")
+            raise CapabilityUnsupported(msg('harness.onlyMetadataChecksCannotIncludeFrameExtractionOrTrialListening'))
         return {"reference": describe_media(db, ctx, parsed.reference)["reference"]}
     if name in {"media.job_observe", "job.read"}:
         from app.modules.generation.service import get_job
@@ -216,7 +217,7 @@ def _compose(db, ctx, args):
     if args.document_id:
         root = base.get("native_roots", {}).get(str(args.document_id))
         if (root["revision"] if root else 0) != args.document_revision:
-            raise Conflict("配方目标文档与固定工程基线不一致")
+            raise Conflict(msg('harness.theTargetDocumentOfTheRecipeDoesNotMatch'))
     recipe = args.recipe
     if recipe.mode == "sequence":
         require(ctx.role, "timeline.edit")
@@ -225,23 +226,23 @@ def _compose(db, ctx, args):
             from app.modules.conversation.works import timeline_ids
 
             if recipe.timeline_id not in timeline_ids(db, args.work_id):
-                raise Forbidden("计划的目标剪辑不属于关联作品")
+                raise Forbidden(msg('harness.thePlannedTargetEditingDoesNotBelongToRelated'))
             row = db.get(Timeline, recipe.timeline_id)
             if not row or row.revision != recipe.timeline_revision:
-                raise Conflict("计划中的剪辑基线已变化")
+                raise Conflict(msg('harness.thePlannedEditingBaselineHasChanged'))
     refs = []
 
     def source(item, allowed, *, start=0, duration=None):
         info = describe_media(db, ctx, item.model_dump(mode="json"))
         if info["media_type"] not in allowed:
-            raise CapabilityUnsupported("配方中的素材类型不适用于此位置")
+            raise CapabilityUnsupported(msg('harness.theMaterialTypeInTheRecipeIsNotSuitableFor'))
         if info["media_type"] == "image":
             if start:
-                raise CapabilityUnsupported("静态图片的源起点必须为零")
+                raise CapabilityUnsupported(msg('harness.theSourcePointOfTheStaticImageMustBe'))
         elif duration is not None:
             length = info["metadata"].get("duration_ms")
             if length is None or start + duration > length:
-                raise CapabilityUnsupported("配方缺少有效源时长或超出固定素材区间")
+                raise CapabilityUnsupported(msg('harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed'))
         refs.append(info["reference"])
 
     if recipe.mode == "image":
@@ -278,7 +279,7 @@ def _reserved(db, run):
     for reservation in run.context.get("budget_reservations", {}).values():
         job = db.get(GenerationJob, uuid.UUID(reservation["job_id"]))
         if not job or job.project_id != run.project_id:
-            raise Conflict("运行预算记录不能核验，请先核对已有任务")
+            raise Conflict(msg('harness.runningBudgetRecordsCannotBeVerifiedPleaseCheckThe'))
         total += Decimal(
             str(job.actual_cost if job.actual_cost is not None else reservation["estimated_points"])
         )
@@ -289,9 +290,9 @@ def validate_plan(db, ctx, run, plan, parent=None):
     """Return contracts by task key; mutate neither the run nor domain objects."""
     ctx = revalidate_context(db, ctx)
     if run.project_id != ctx.project.id or run.created_by != ctx.user.id:
-        raise NotFound("制作计划不属于当前用户和项目")
+        raise NotFound(msg('harness.productionPlanDoesNotBelongToTheCurrentUser'))
     if parent is not None and parent.run_id != run.id:
-        raise NotFound("父任务不属于当前制作运行")
+        raise NotFound(msg('harness.theParentTaskIsNotPartOfTheCurrent'))
     contracts, estimated_total = {}, Decimal(0)
     for task in plan.tasks:
         grants = task_grants(run, task, parent)
@@ -310,10 +311,10 @@ def validate_plan(db, ctx, run, plan, parent=None):
             details = _preflight(db, ctx, context, task.tool, parsed)
             if available[task.tool].policy.charges_on_invoke:
                 if "estimated_points" not in details:
-                    raise CapabilityUnsupported("计费工具缺少只读估价预检，不能直接执行计划")
+                    raise CapabilityUnsupported(msg('harness.theBillingToolLacksAReadOnlyEstimationPreview'))
                 amount = Decimal(str(details["estimated_points"]))
                 if not amount.is_finite() or amount < 0:
-                    raise CapabilityUnsupported("工具返回的计划估价无效")
+                    raise CapabilityUnsupported(msg('harness.theEstimatedCostReturnedByTheToolIsInvalid'))
                 estimated_total += amount
             if task.tool in {"media.generate", "media.estimate"}:
                 for ref in parsed.references:
@@ -347,5 +348,5 @@ def validate_plan(db, ctx, run, plan, parent=None):
     if estimated_total and _reserved(db, run) + estimated_total > Decimal(
         str(run.policy.get("budget_points", 0))
     ):
-        raise QuotaExceeded("计划估价与已有任务预留费用合计超过执行预算")
+        raise QuotaExceeded(msg('harness.theTotalPlannedEstimateAndExistingTaskReservationFees'))
     return contracts

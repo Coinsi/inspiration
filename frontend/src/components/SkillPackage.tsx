@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { EffectCover } from "./EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
@@ -13,7 +15,7 @@ import {
   ChevronRight,
   BookOpen,
 } from "lucide-react";
-import { getToken } from "@/lib/api";
+import { fetchApi, getToken } from "@/lib/api";
 import type { Skill, SkillFile } from "@/lib/skills";
 import { categories } from "@/lib/skills";
 import { Button } from "@/components/ui/button";
@@ -46,6 +48,7 @@ export function SkillReader({
   actions?: ReactNode;
   feedback?: ReactNode;
 }) {
+  const { t: uiText } = useI18n();
   const [path, setPath] = useState("SKILL.md"),
     [source, setSource] = useState(false),
     [filter, setFilter] = useState(""),
@@ -81,13 +84,13 @@ export function SkillReader({
   return (
     <SkillOverlay
       open={!!skill}
-      title={skill?.name ?? "技能详情"}
+      title={skill?.name ?? uiText("tasks:skillDetails")}
       subtitle={
         skill ? (
           <>
             {categories[skill.category ?? "general"]}
             <ChevronRight size={11} />
-            {skill.id ? `版本 ${skill.revision}` : "方法模板"}
+            {skill.id ? uiText("tasks:versionRevision", { revision: skill.revision }) : uiText("tasks:methodTemplates")}
           </>
         ) : undefined
       }
@@ -105,16 +108,16 @@ export function SkillReader({
           <div
             className={`knowledge-reader-workspace ${filesOpen ? "show-files" : ""}`}
           >
-            <aside className="knowledge-file-sidebar" aria-label="技能文件">
+            <aside className="knowledge-file-sidebar" aria-label={uiText("tasks:skillFile")}>
               <div className="knowledge-files-heading">
                 <Files size={15} />
-                <strong>技能文件</strong>
+                <strong>{uiText("tasks:skillFile")}</strong>
                 <span>{files.length}</span>
               </div>
               <SearchField
                 className="my-3.5"
-                label="筛选技能文件"
-                placeholder="筛选文件…"
+                label={uiText("tasks:filteringSkillFiles")}
+                placeholder={uiText("tasks:filteringFiles")}
                 value={filter}
                 onValueChange={(value) => setFilter(value)}
               />
@@ -146,18 +149,18 @@ export function SkillReader({
                         >
                           <FileText size={15} />
                           <span>{f.path.split("/").pop()}</span>
-                          {f.path === "SKILL.md" && <small>入口</small>}
+                          {f.path === "SKILL.md" && <small>{uiText("tasks:entryPoint")}</small>}
                         </button>
                       ))}
                   </div>
                 ))}
                 {!visible.length && (
-                  <p className="knowledge-empty-note">没有匹配的文件</p>
+                  <p className="knowledge-empty-note">{uiText("tasks:noMatchingFilesFound")}</p>
                 )}
               </nav>
               <div className="knowledge-files-note">
                 <BookOpen size={14} />
-                <span>从 SKILL.md 开始阅读，参考文件补充具体方法。</span>
+                <span>{uiText("tasks:letSStartReadingFromSkillMdForSpecific")}</span>
               </div>
             </aside>
             <section className="knowledge-reader-pane">
@@ -165,7 +168,7 @@ export function SkillReader({
                 <div className="knowledge-file-breadcrumb">
                   <button
                     className="knowledge-mobile-files"
-                    aria-label="切换文件目录"
+                    aria-label={uiText("tasks:switchFileDirectory")}
                     aria-expanded={filesOpen}
                     onClick={() => setFilesOpen(!filesOpen)}
                   >
@@ -175,23 +178,19 @@ export function SkillReader({
                   <span>{file.path}</span>
                 </div>
                 <div className="knowledge-file-controls">
-                  <div role="group" aria-label="文件阅读方式">
+                  <div role="group" aria-label={uiText("tasks:howToReadFiles")}>
                     <button
                       aria-pressed={!source}
                       onClick={() => setSource(false)}
-                    >
-                      阅读
-                    </button>
+                    >{uiText("tasks:read")}</button>
                     <button
                       aria-pressed={source}
                       onClick={() => setSource(true)}
-                    >
-                      源码
-                    </button>
+                    >{uiText("tasks:sourceCode")}</button>
                   </div>
                   <button
-                    aria-label="下载文件"
-                    title="下载文件"
+                    aria-label={uiText("tasks:downloadTheFile")}
+                    title={uiText("tasks:downloadTheFile")}
                     className="knowledge-icon-button"
                     onClick={() => downloadFile(file)}
                   >
@@ -204,14 +203,12 @@ export function SkillReader({
                   <div className="knowledge-binary">
                     <FileText size={35} />
                     <h3>{file.path.split("/").pop()}</h3>
-                    <p>这个附件可下载后查看，原文件保留在技能包中。</p>
+                    <p>{uiText("tasks:thisAttachmentCanBeDownloadedForReviewTheOriginal")}</p>
                     <Button
                       variant="outline"
                       onClick={() => downloadFile(file)}
                     >
-                      <Download size={15} />
-                      下载附件
-                    </Button>
+                      <Download size={15} />{uiText("tasks:downloadAttachment")}</Button>
                   </div>
                 ) : source ? (
                   <pre className="knowledge-source">{file.content}</pre>
@@ -272,9 +269,7 @@ export function SkillReader({
                           </td>
                         ),
                         img: ({ alt }) => (
-                          <span className="text-muted-foreground">
-                            [图片：{alt ?? "附件"}，请在文件列表查看]
-                          </span>
+                          <span className="text-muted-foreground">{uiText("tasks:imageValuePleaseViewInTheFileList", { value: alt ?? uiText("tasks:attachment") })}</span>
                         ),
                         a: ({ href, children }) => {
                           let linked: string | undefined;
@@ -327,15 +322,15 @@ export function SkillReader({
               <footer className="knowledge-reader-footnote">
                 <span>
                   {file.encoding === "utf-8"
-                    ? `${file.content.length.toLocaleString()} 字符 · UTF-8`
-                    : "二进制附件"}
+                    ? uiText("tasks:valueCharactersUtf8", { value: file.content.length.toLocaleString(formatLocale()) })
+                    : uiText("tasks:binaryAttachments")}
                 </span>
                 <span>
                   {skill.source_metadata?.commit
-                    ? `来源提交 ${skill.source_metadata.commit.slice(0, 12)}`
+                    ? uiText("tasks:sourceSubmittedByValue", { value: skill.source_metadata.commit.slice(0, 12) })
                     : skill.required_tools.length
-                      ? `${skill.required_tools.length} 项工具依赖`
-                      : "创作方法参考"}
+                      ? uiText("tasks:lengthToolsDependOnThis", { length: skill.required_tools.length })
+                      : uiText("tasks:referenceForCreationMethod")}
                 </span>
               </footer>
             </section>
@@ -357,15 +352,14 @@ export function SkillFilesEditor({
   disabled: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const [active, setActive] = useState(""),
     [error, setError] = useState("");
   const files = skill.files ?? [],
     file = files.find((f) => f.path === active);
   return (
     <div className="space-y-3">
-      <label className="block text-xs">
-        技能分类
-        <StudioSelect
+      <label className="block text-xs">{uiText("tasks:skillCategories")}<StudioSelect
           className={`${field} mt-2`}
           value={skill.category ?? "general"}
           onValueChange={(selectedValue) =>
@@ -380,12 +374,10 @@ export function SkillFilesEditor({
         </StudioSelect>
       </label>
       <div className="flex justify-between gap-2 text-sm">
-        <span>配套文件 · {files.length}/40</span>
-        <label className="cursor-pointer text-primary">
-          添加文件
-          <input
+        <span>{uiText("tasks:supportingFilesLength40", { length: files.length })}</span>
+        <label className="cursor-pointer text-primary">{uiText("tasks:addFile")}<input
             className="sr-only"
-            aria-label="添加技能配套文件"
+            aria-label={uiText("tasks:addSkillSupportFiles")}
             type="file"
             multiple
             disabled={disabled}
@@ -396,18 +388,18 @@ export function SkillFilesEditor({
                 setError("");
                 try {
                   if (files.length + selected.length > 40)
-                    throw new Error("最多40个配套文件");
+                    throw new Error(uiText("tasks:upTo40SupportingFiles"));
                   const added: SkillFile[] = [];
                   for (const f of selected) {
                     if (f.size > 1000000)
-                      throw new Error("单个文件不能超过1MB");
+                      throw new Error(uiText("tasks:aSingleFileCannotExceed1Mb"));
                     if (
                       f.name.toLowerCase() === "skill.md" ||
                       [...files, ...added].some(
                         (v) => v.path.toLowerCase() === f.name.toLowerCase(),
                       )
                     )
-                      throw new Error("文件名重复，请先重命名文件");
+                      throw new Error(uiText("tasks:fileNameIsDuplicatedPleaseRenameTheFilesFirst"));
                     const bytes = new Uint8Array(await f.arrayBuffer());
                     let content: string,
                       encoding: SkillFile["encoding"] = "utf-8";
@@ -435,10 +427,7 @@ export function SkillFilesEditor({
           />
         </label>
       </div>
-      <p className="text-xs text-muted-foreground">
-        在正文中写明参考文件路径，创作时会带入相关文本。scripts/ 与 assets/
-        文件仅保留供下载。
-      </p>
+      <p className="text-xs text-muted-foreground">{uiText("tasks:includeTheReferenceFilePathInTheMainText")}</p>
       <div className="flex flex-wrap gap-2">
         {files.map((f) => (
           <button
@@ -453,10 +442,8 @@ export function SkillFilesEditor({
       </div>
       {file && (
         <div className="space-y-2">
-          <label className="block text-xs">
-            文件路径
-            <input
-              aria-label="配套文件路径"
+          <label className="block text-xs">{uiText("tasks:filePath")}<input
+              aria-label={uiText("tasks:supportingFilePath")}
               className={field}
               value={file.path}
               onChange={(e) => {
@@ -470,7 +457,7 @@ export function SkillFilesEditor({
           </label>
           {file.encoding === "utf-8" ? (
             <textarea
-              aria-label="配套文件内容"
+              aria-label={uiText("tasks:supportingFileContent")}
               className={`${field} min-h-40 font-mono`}
               value={file.content}
               onChange={(e) =>
@@ -482,7 +469,7 @@ export function SkillFilesEditor({
               }
             />
           ) : (
-            <p className="text-xs">二进制附件 · 保留原文件内容</p>
+            <p className="text-xs">{uiText("tasks:binaryAttachmentRetainOriginalFileContent")}</p>
           )}
           <Button
             size="sm"
@@ -491,9 +478,7 @@ export function SkillFilesEditor({
               onChange({ files: files.filter((f) => f !== file) });
               setActive("");
             }}
-          >
-            移除此文件
-          </Button>
+          >{uiText("tasks:removeThisFile")}</Button>
         </div>
       )}
       {error && (
@@ -506,10 +491,10 @@ export function SkillFilesEditor({
 }
 
 export async function exportSkill(base: string, id: string) {
-  const r = await fetch(`/api/v1${base}/skills/${id}/bundle`, {
+  const r = await fetchApi(`/api/v1${base}/skills/${id}/bundle`, {
     headers: { Authorization: `Bearer ${getToken() ?? ""}` },
   });
-  if (!r.ok) throw new Error("技能包下载失败，请重试");
+  if (!r.ok) throw new Error(uiText("tasks:theSkillPackageCouldNotBeDownloadedTryAgain"));
   const url = URL.createObjectURL(await r.blob());
   const a = document.createElement("a");
   a.href = url;

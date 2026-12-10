@@ -1,8 +1,10 @@
+import { useI18n } from "@/lib/i18n";
 import { Link, Outlet } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 
 export default function Layout() {
+  const { t: uiText } = useI18n();
   const { me, logout, logoutError } = useAuth();
   return (
     <div className="min-h-screen">
@@ -14,9 +16,7 @@ export default function Layout() {
           <div className="flex items-center gap-3">
             {logoutError && <span role="alert">{logoutError}</span>}
             <span className="text-sm text-muted-foreground">{me?.user.display_name}</span>
-            <Button variant="outline" size="sm" onClick={logout}>
-              退出
-            </Button>
+            <Button variant="outline" size="sm" onClick={logout}>{uiText("proj.logout")}</Button>
           </div>
         </div>
       </header>

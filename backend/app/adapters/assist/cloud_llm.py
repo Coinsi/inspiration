@@ -14,6 +14,7 @@ import json
 from app.adapters.contracts import AssistEngine, AssistProposal, assist_registry
 from app.core.config import settings
 from app.core.errors import ProviderError
+from app.core.localization import msg
 
 _SYSTEM = """你是影视创作者的写作搭档。
 根据作者的要求和编辑范围，协助小说起稿、续写、改稿、剧本编辑或讨论。
@@ -98,14 +99,14 @@ class CloudLLMAssist(AssistEngine):
             if not isinstance(data, dict):
                 raise ValueError
         except (ValueError, AttributeError) as exc:
-            raise ProviderError("模型返回的改稿格式不完整，请重试") from exc
+            raise ProviderError(msg('adapters.theRevisedFormatReturnedByTheModelIsIncomplete')) from exc
         ops = data.get("ops") or []
         if (
             not isinstance(ops, list)
             or not all(isinstance(op, dict) for op in ops)
             or not (ops or data.get("reply"))
         ):
-            raise ProviderError("模型没有返回可读的答复或建议，请重试")
+            raise ProviderError(msg('adapters.theModelDidNotProvideAReadableResponseOr'))
         return AssistProposal(
             reply=str(data.get("reply", "") or ""),
             summary=str(data.get("summary", "") or ""),

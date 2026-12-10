@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -22,6 +24,7 @@ type CoverProps = {
 };
 
 export function NarrativeCover({ projectId, kind, title, hash }: CoverProps) {
+  const { t: uiText } = useI18n();
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [hash]);
   return (
@@ -29,15 +32,15 @@ export function NarrativeCover({ projectId, kind, title, hash }: CoverProps) {
       {hash && !failed ? (
         <img
           src={blobUrl(projectId, hash, "thumbnail")}
-          alt={`${title} · 封面`}
+          alt={uiText("writing:titleCover", { title })}
           loading="lazy"
           onError={() => setFailed(true)}
         />
       ) : (
         <div className="narrative-cover-type">
-          <span className="narrative-cover-kind">{kind === "novel" ? "故事" : "剧本"}</span>
+          <span className="narrative-cover-kind">{kind === "novel" ? uiText("nar.title") : uiText("scripts.title")}</span>
           <span aria-hidden="true" className="narrative-cover-initial">{Array.from(title.trim())[0]}</span>
-          {failed && <small>封面暂时无法加载</small>}
+          {failed && <small>{uiText("writing:theCoverCannotBeLoadedForNow")}</small>}
         </div>
       )}
     </div>
@@ -55,6 +58,7 @@ export function NarrativeCoverEditor({
   id: string;
   actions?: { rename: () => void; remove: () => void; removing: boolean };
 }) {
+  const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
@@ -94,7 +98,7 @@ export function NarrativeCoverEditor({
         ].map((key) => qc.invalidateQueries({ queryKey: [key, projectId] })),
       );
       await qc.invalidateQueries({ queryKey: ["script", id] });
-      toast.push(remove ? "已移除封面" : "封面已保存", "success");
+      toast.push(remove ? uiText("writing:coverRemoved") : uiText("writing:coverSaved"), "success");
       setOpen(false);
       setFile(null);
     },
@@ -104,11 +108,11 @@ export function NarrativeCoverEditor({
     setError("");
     save.reset();
     if (!["image/jpeg", "image/png", "image/webp"].includes(next.type)) {
-      setError("请选择 JPG、PNG 或 WebP 静态图片");
+      setError(uiText("writing:pleaseSelectAStaticImageInJpgPngOrWebp"));
       return;
     }
     if (next.size > 10 * 1024 * 1024 || !next.size) {
-      setError("请选择不超过 10 MB 的图片");
+      setError(uiText("writing:pleaseSelectAImageThatDoesNotExceed10"));
       return;
     }
     setReady(false);
@@ -126,19 +130,19 @@ export function NarrativeCoverEditor({
     <>
       <div className="narrative-actions">
         {actions ? (
-          <ActionMenu label={`更多操作：${title}`}>
-            <ActionMenuItem onSelect={editCover} aria-label={`设置封面：${title}`}>
-              <ImagePlus />{hash ? "更换封面" : "添加封面"}
+          <ActionMenu label={uiText("writing:actionsForTitle", { title })}>
+            <ActionMenuItem onSelect={editCover} aria-label={uiText("writing:setCoverTitle", { title })}>
+              <ImagePlus />{hash ? uiText("writing:chooseCover") : uiText("writing:addCoverArt")}
             </ActionMenuItem>
-            <ActionMenuItem onSelect={actions.rename}><Pencil />重命名</ActionMenuItem>
+            <ActionMenuItem onSelect={actions.rename}><Pencil />{uiText("writing:rename")}</ActionMenuItem>
             <ActionMenuSeparator />
             <ActionMenuItem danger disabled={actions.removing} onSelect={actions.remove}>
-              <Trash2 />{kind === "novel" ? "移入回收站" : "删除剧本"}
+              <Trash2 />{kind === "novel" ? uiText("writing:moveToTrash") : uiText("nar.deleteScript")}
             </ActionMenuItem>
           </ActionMenu>
         ) : (
-          <Button type="button" size="sm" variant="outline" aria-label={`设置封面：${title}`} onClick={editCover}>
-            <ImagePlus size={15} />{hash ? "更换封面" : "添加封面"}
+          <Button type="button" size="sm" variant="outline" aria-label={uiText("writing:setCoverTitle", { title })} onClick={editCover}>
+            <ImagePlus size={15} />{hash ? uiText("writing:chooseCover") : uiText("writing:addCoverArt")}
           </Button>
         )}
       </div>
@@ -150,7 +154,7 @@ export function NarrativeCoverEditor({
             setFile(null);
           }
         }}
-        title={`${hash ? "更换" : "添加"}${kind === "novel" ? "故事" : "剧本"}封面`}
+        title={uiText("writing:valueValue2Cover", { value: hash ? uiText("writing:replace") : uiText("common:add"), value2: kind === "novel" ? uiText("nar.title") : uiText("scripts.title") })}
         width={650}
       >
         <div className="narrative-cover-dialog">
@@ -167,11 +171,11 @@ export function NarrativeCoverEditor({
               <img
                 className="narrative-cover-preview"
                 src={preview}
-                alt="待保存封面预览"
+                alt={uiText("writing:pleaseSaveTheCoverPreview")}
                 onLoad={() => setReady(true)}
                 onError={() => {
                   setReady(false);
-                  setError("图片无法读取，请重新选择");
+                  setError(uiText("writing:theImageCannotBeReadPleaseSelectAnotherOne"));
                 }}
               />
             ) : hash && !remove ? (
@@ -186,10 +190,10 @@ export function NarrativeCoverEditor({
                 <ImagePlus size={30} strokeWidth={1.2} />
                 <strong>
                   {remove
-                    ? "保存后恢复文字封面"
-                    : `为这个${kind === "novel" ? "故事" : "剧本"}选一张封面`}
+                    ? uiText("writing:saveAndRestoreTheTextCover")
+                    : uiText("writing:chooseACoverForThisValue", { value: kind === "novel" ? uiText("nar.title") : uiText("scripts.title") })}
                 </strong>
-                <span>拖入图片，或从电脑选择</span>
+                <span>{uiText("writing:dragInImageOrSelectFromYourComputer")}</span>
               </div>
             )}
           </div>
@@ -198,7 +202,7 @@ export function NarrativeCoverEditor({
             className="sr-only"
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            aria-label="选择封面图片"
+            aria-label={uiText("writing:selectTheCoverImage")}
             disabled={save.isPending}
             onChange={(e) => {
               pick(e.target.files?.[0]);
@@ -212,7 +216,7 @@ export function NarrativeCoverEditor({
               onClick={() => input.current?.click()}
             >
               <Upload size={15} />
-              {file || hash ? "选择其他图片" : "选择图片"}
+              {file || hash ? uiText("writing:selectOtherImages") : uiText("writing:selectImage")}
             </Button>
             {(file || hash) && !remove && (
               <Button
@@ -226,14 +230,11 @@ export function NarrativeCoverEditor({
                 }}
               >
                 <X size={14} />
-                {hash ? "移除封面" : "取消所选"}
+                {hash ? uiText("writing:removeCover") : uiText("writing:cancelTheSelectedItem")}
               </Button>
             )}
           </div>
-          <small>
-            建议使用 2:3 竖版图片，列表会居中裁切，原图完整保留。支持
-            JPG、PNG、WebP，最大 10 MB。
-          </small>
+          <small>{uiText("writing:itIsRecommendedToUse23VerticalImagesThe")}</small>
           {(error || save.error) && (
             <p role="alert" className="narrative-cover-error">
               {error || save.error?.message}
@@ -247,16 +248,14 @@ export function NarrativeCoverEditor({
                 setOpen(false);
                 setFile(null);
               }}
-            >
-              取消
-            </Button>
+            >{uiText("common.cancel")}</Button>
             <Button
               disabled={
                 save.isPending || (!remove && (!file || !ready || !!error))
               }
               onClick={() => save.mutate()}
             >
-              {save.isPending ? "保存中…" : "保存封面"}
+              {save.isPending ? uiText("common:saving") : uiText("writing:saveCover")}
             </Button>
           </footer>
         </div>

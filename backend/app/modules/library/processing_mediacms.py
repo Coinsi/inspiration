@@ -14,6 +14,7 @@ from sqlalchemy import delete, select
 
 from app.core.config import settings
 from app.core.errors import ProviderError
+from app.core.localization import msg
 from app.models.identity import Project
 from app.models.media_index import MediaAnnotation
 from app.models.media_processing import MediaProcessingRun
@@ -48,7 +49,7 @@ def collect_file(db, remote, item, *, kind, version, stopped):
 
     size = item.get("size_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or size < 1:
-        raise ProviderError("媒体处理服务返回无效的产物大小")
+        raise ProviderError(msg('library.theMediaProcessingServiceReturnedAnInvalidOutputSize'))
     check_capacity(type("OutputSize", (), {"size_bytes": size})())
     with tempfile.TemporaryDirectory(
         prefix="mediacms-output-",
@@ -60,14 +61,14 @@ def collect_file(db, remote, item, *, kind, version, stopped):
         )
         remote.download(item["url"], target, max_bytes=size, canceled=stopped)
         if target.stat().st_size != size:
-            raise ProviderError("媒体处理产物长度不完整")
+            raise ProviderError(msg('library.theLengthOfTheMediaProcessingOutputIsIncomplete'))
         if kind == "proxy":
             info = probe_media(target, version.media_type, stopped)
             if abs(info["duration_ms"] - version.duration_ms) > 1500:
-                raise ProviderError("转码产物与原素材时长不一致")
+                raise ProviderError(msg('library.theTranscodedFileAndTheOriginalAssetHaveDifferent'))
             mime = "audio/mp4" if audio else "video/mp4"
             if item.get("mime") != mime:
-                raise ProviderError("转码服务未提供浏览器可播放的预览文件")
+                raise ProviderError(msg('library.thePreviewFileIsNotAvailableForBrowsersIn'))
             return cas.put_file(
                 db, target, mime, **{k: info[k] for k in ("duration_ms", "width", "height")}
             ).hash
@@ -85,11 +86,11 @@ def collect_file(db, remote, item, *, kind, version, stopped):
 def transcript_blob(db, data, version):
     cues = data.get("cues")
     if not isinstance(cues, list) or len(cues) > 20000:
-        raise ProviderError("转写结果缺少有效的时间轴字幕")
+        raise ProviderError(msg('library.theTranscriptionResultLacksAValidTimeAxisSubtitle'))
     clean = []
     for cue in cues:
         if not isinstance(cue, dict):
-            raise ProviderError("转写结果格式无效")
+            raise ProviderError(msg('library.invalidTranscriptionResultFormat'))
         start, end, text = cue.get("start_ms"), cue.get("end_ms"), cue.get("text")
         if (
             type(start) is not int
@@ -99,10 +100,10 @@ def transcript_blob(db, data, version):
             or not text.strip()
             or len(text) > 4000
         ):
-            raise ProviderError("转写字幕时间范围或文本无效")
+            raise ProviderError(msg('library.theTimeRangeOrTextForTheFlipwritingIs'))
         end = min(end, version.duration_ms)
         if start >= end:
-            raise ProviderError("转写字幕超出视频时长")
+            raise ProviderError(msg('library.theTransitionToTheSubtitleScreenExceedsTheVideo'))
         clean.append(
             {
                 "start_ms": start,
@@ -113,7 +114,7 @@ def transcript_blob(db, data, version):
         )
     payload = json.dumps(clean, ensure_ascii=False).encode()
     if len(payload) > 8 * 1024 * 1024:
-        raise ProviderError("转写结果超过导入上限")
+        raise ProviderError(msg('library.theTranscriptionResultExceedsTheImportLimit'))
     return cas.put_bytes(db, payload, "application/json").hash
 
 
@@ -178,7 +179,7 @@ def poll_mediacms(db, run, version, project_id, stopped):
             if media is None:
                 blob = db.get(Blob, run.source_hash)
                 if blob is None:
-                    raise ProviderError("原始素材文件不存在")
+                    raise ProviderError(msg('library.theOriginalMaterialFileDoesNotExist'))
                 check_capacity(blob)
                 with cas.local_file(
                     blob, interrupted, temp_dir=settings.library_processing_temp_dir
@@ -206,7 +207,7 @@ def poll_mediacms(db, run, version, project_id, stopped):
                 if run.outputs.get("dispatch_retry", run.status == "queued"):
                     remote.request_encode(identity)
                     return {"status": "waiting", "phase": "transcoding"}
-                raise ProviderError("素材转码失败，请检查处理服务后重试")
+                raise ProviderError(msg('library.materialTranscodingFailedPleaseCheckAndHandleTheIssue'))
             if run.outputs.get("encoding_completion") != progress:
                 checkpoint(db, run, encoding_completion=progress)
             if "preview" in run.capabilities:
@@ -219,7 +220,7 @@ def poll_mediacms(db, run, version, project_id, stopped):
                     and str(item.get("resolution")) != "0-original"
                 ]
                 if not encodings:
-                    raise ProviderError("素材转码已结束，但未生成可导入的预览，请检查转码配置")
+                    raise ProviderError(msg('library.materialTranscodingHasCompletedButNoPreviewFileHas'))
                 # Choose a bounded preview profile instead of downloading every rendition.
                 encodings.sort(
                     key=lambda item: (
@@ -251,7 +252,7 @@ def poll_mediacms(db, run, version, project_id, stopped):
                     if run.outputs.get("dispatch_retry", run.status == "queued"):
                         remote.request_transcription(identity, retry=True)
                         return {"status": "waiting", "phase": "transcribing"}
-                    raise ProviderError("语音转写失败，请检查音轨及转写模型后重试")
+                    raise ProviderError(msg('library.speechTranscriptionFailedPleaseCheckTheAudioTrackAndTranscription'))
                 if transcription["status"] != "success":
                     return {"status": "waiting", "phase": "transcribing"}
                 checkpoint(db, run, transcript_hash=transcript_blob(db, transcription, version))
@@ -269,7 +270,7 @@ def poll_mediacms(db, run, version, project_id, stopped):
         raise
     except MediaCMSError as exc:
         raise ProviderError(
-            "MediaCMS 处理失败，请检查服务连接、转码及转写配置后重试",
+            msg('library.failedToProcessMediacmsPleaseCheckTheServiceConnection'),
             {
                 "retryable": exc.retryable,
             },

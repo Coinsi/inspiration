@@ -13,6 +13,7 @@ from math import ceil
 from pathlib import Path
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.modules.engineering import composition_executor, documents, image_executor, native_v2
 from app.modules.engineering.native_v2 import CompositionDocument
 from app.modules.engineering.timing import source_at, value
@@ -30,7 +31,7 @@ def read_document(node):
     elif node["schema_version"] == 2:
         payload = node["payload"]
     else:
-        raise CapabilityUnsupported("合成时间格式尚未接入此执行器")
+        raise CapabilityUnsupported(msg('engineering.theSynthesisTimeFormatHasNotBeenConnectedTo'))
     return CompositionDocument.model_validate(payload)
 
 
@@ -38,7 +39,7 @@ def preflight(nodes, root):
     by_ref = {(n["id"], n["revision"]): n for n in nodes}
     main = by_ref[(root["id"], root["revision"])]
     if main["kind"] != "composition.document" or main["schema_version"] != 2:
-        raise CapabilityUnsupported("新版执行器要求第二版合成文档根")
+        raise CapabilityUnsupported(msg('engineering.theNewVersionOfTheExecutorRequiresASecond'))
     root_doc = read_document(main)
     # Reuse v1's bounded MP4 encoding envelope, without discarding any actual layer.
     envelope = copy.deepcopy(main)
@@ -56,11 +57,11 @@ def preflight(nodes, root):
                 child_ref = node["inputs"][layer.source]["target"]
                 child = by_ref[(child_ref["id"], child_ref["revision"])]
                 if layer.source_map.audio_policy != "none":
-                    raise CapabilityUnsupported("此合成执行器只输出画面，不能忽略声音策略")
+                    raise CapabilityUnsupported(msg('engineering.thisCompositeExecutorOnlyOutputsImagesDoNotIgnore'))
                 if child["kind"] == "composition.document":
                     source = read_document(child)
                     if value(layer.source_map.source_domain.end) > value(source.duration):
-                        raise CapabilityUnsupported("时间映射源域超出源合成时长")
+                        raise CapabilityUnsupported(msg('engineering.timeMappingSourceDomainExceedsTheSourceSynthesisDuration'))
                 layers.append(layer.model_dump(mode="json", exclude={"active", "source_map"}))
             out["kind"], out["schema_version"] = "image.document", 1
             out["payload"] = {"canvas": doc.canvas.model_dump(), "layers": layers}
@@ -79,7 +80,7 @@ def sample_time(doc, coordinate, reverse=False):
     index = ceil(coordinate * fps) - 1 if reverse else (coordinate * fps).__floor__()
     at = Fraction(index) / fps
     if not 0 <= at < value(doc.duration):
-        raise CapabilityUnsupported("映射位置没有可采样的源合成帧")
+        raise CapabilityUnsupported(msg('engineering.theMappingPositionHasNoSourceCompositeFramesFor'))
     return at
 
 
@@ -177,10 +178,10 @@ def execute(plan, read_blob, disk_blob, canceled):
 
     body = {k: v for k, v in plan.items() if k != "fingerprint"}
     if plan["executor"] != EXECUTOR or documents.digest({}, body) != plan["fingerprint"]:
-        raise Conflict("合成执行计划校验失败")
+        raise Conflict(msg('engineering.synthesisExecutionPlanVerificationFailed'))
     for node in plan["nodes"]:
         if documents.digest(node["inputs"], node["payload"]) != node["content_hash"]:
-            raise Conflict("合成依赖校验失败")
+            raise Conflict(msg('engineering.synthesisDependencyVerificationFailed'))
     doc, frames = preflight(plan["nodes"], plan["root"])
     fps = seconds(doc.frame_rate)
     with tempfile.TemporaryDirectory(prefix="inspiration-composition-") as directory:

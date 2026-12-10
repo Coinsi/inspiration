@@ -1,3 +1,4 @@
+
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useRef, useState } from "react";
@@ -19,8 +20,8 @@ export function ImageRefiner({
   onClose: () => void;
   onJob: (id: string) => void;
 }) {
-  const { lang } = useI18n();
-  const zh = lang === "zh";
+  const { t: uiText } = useI18n();
+
   const toast = useToast();
   const [crop, setCrop] = useState([0, 0, 1, 1]);
   const [rotate, setRotate] = useState(0);
@@ -110,18 +111,16 @@ export function ImageRefiner({
     <Modal
       open
       onClose={onClose}
-      title={zh ? "图片精修" : "Refine image"}
+      title={uiText("assets:refineImage")}
       width={960}
     >
       <p className="mb-4 text-xs text-muted-foreground">
-        {zh
-          ? "在原图上拖动选择裁剪区域，也可输入比例。保存后生成新版本，原图保留。"
-          : "Drag on the source to crop, or enter proportions. Save creates a new variant."}
+        {uiText("assets:dragOnTheSourceToCropOrEnterProportionsSave")}
       </p>
       <div className="grid gap-5 md:grid-cols-2">
         <section className="min-w-0 space-y-3">
           <h3 className="text-sm font-medium">
-            {zh ? "原图 / 裁剪选区" : "Source / crop"}
+            {uiText("assets:sourceCrop")}
           </h3>
           <div
             className="relative touch-none select-none overflow-hidden rounded-lg border border-border"
@@ -151,7 +150,7 @@ export function ImageRefiner({
           >
             <img
               src={blobUrl(projectId, generation.output_blob_hash!)}
-              alt={zh ? "精修原图" : "Source image"}
+              alt={uiText("assets:sourceImage")}
               draggable={false}
               className="block w-full"
               onLoad={(e) => setSource(e.currentTarget)}
@@ -172,17 +171,15 @@ export function ImageRefiner({
           </div>
           {error && (
             <p role="alert" className="text-xs text-danger">
-              {zh
-                ? "原图不可读，请检查存储或重新上传。"
-                : "Source unavailable. Check storage or re-upload."}
+              {uiText("assets:sourceUnavailableCheckStorageOrReUpload")}
             </p>
           )}
           <div className="grid grid-cols-4 gap-2">
             {[
-              zh ? "左侧 %" : "Left %",
-              zh ? "顶部 %" : "Top %",
-              zh ? "宽度 %" : "Width %",
-              zh ? "高度 %" : "Height %",
+              uiText("assets:left"),
+              uiText("assets:top"),
+              uiText("assets:width"),
+              uiText("assets:height"),
             ].map((label, i) => (
               <label key={i} className="text-xs text-muted-foreground">
                 {label}
@@ -200,7 +197,7 @@ export function ImageRefiner({
           </div>
         </section>
         <section className="min-w-0 space-y-3">
-          <h3 className="text-sm font-medium">{zh ? "效果预览" : "Preview"}</h3>
+          <h3 className="text-sm font-medium">{uiText("assets:preview")}</h3>
           <div className="flex min-h-40 items-center justify-center overflow-hidden rounded-lg border bg-elevated p-2">
             <canvas
               ref={canvas}
@@ -209,9 +206,9 @@ export function ImageRefiner({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-xs">
-              {zh ? "顺时针旋转" : "Clockwise rotation"}
+              {uiText("assets:clockwiseRotation")}
               <StudioSelect
-                aria-label={zh ? "旋转角度" : "Rotation"}
+                aria-label={uiText("assets:rotation")}
                 className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
                 value={rotate}
                 onValueChange={(selectedValue) =>
@@ -226,7 +223,7 @@ export function ImageRefiner({
               </StudioSelect>
             </label>
             <label className="text-xs">
-              {zh ? "尺寸倍率" : "Resize scale"}
+              {uiText("assets:resizeScale")}
               <StudioSelect
                 className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
                 value={scale}
@@ -243,8 +240,8 @@ export function ImageRefiner({
             </label>
           </div>
           {[
-            [zh ? "亮度" : "Brightness", brightness, setBrightness],
-            [zh ? "对比度" : "Contrast", contrast, setContrast],
+            [uiText("assets:brightness"), brightness, setBrightness],
+            [uiText("assets:contrast"), contrast, setContrast],
           ].map(([label, value, setter]) => (
             <label key={label as string} className="block text-xs">
               {label as string} · {Math.round((value as number) * 100)}%
@@ -264,25 +261,23 @@ export function ImageRefiner({
           <p
             className={`text-xs ${oversize ? "text-danger" : "text-muted-foreground"}`}
           >
-            {zh ? "输出" : "Output"}: {rotate % 180 ? outH : outW} ×{" "}
+            {uiText("assets:output")}: {rotate % 180 ? outH : outW} ×{" "}
             {rotate % 180 ? outW : outH} px · PNG
           </p>
           <p className="text-xs leading-5 text-muted-foreground">
-            {zh
-              ? "尺寸放大使用图像插值；AI 重绘可返回生成区选择已接入的图片供应商。"
-              : "Resizing uses image interpolation. AI edits are available in generation with a supported provider."}
+            {uiText("assets:resizingUsesImageInterpolationAiEditsAreAvailableInGeneration")}
           </p>
         </section>
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="ghost" onClick={reset}>
-          {zh ? "重置" : "Reset"}
+          {uiText("assets:reset")}
         </Button>
         <Button
           disabled={!source || error || oversize || save.isPending}
           onClick={() => save.mutate()}
         >
-          {zh ? "保存为新版本" : "Save new variant"}
+          {uiText("assets:saveNewVariant")}
         </Button>
       </div>
     </Modal>

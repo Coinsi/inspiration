@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -36,7 +37,7 @@ function RevisePrompts({
   shot: AffectedShot;
   done: () => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const toast = useToast();
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const url = path + "/" + shot.shot_id;
@@ -64,12 +65,8 @@ function RevisePrompts({
         onClick={() => preview.mutate()}
       >
         {preview.isPending
-          ? zh
-            ? "正在拟稿…"
-            : "Drafting…"
-          : zh
-            ? "用文字模型拟定新提示词"
-            : "Draft with text model"}
+          ? uiText("writing:drafting")
+          : uiText("writing:draftWithTextModel")}
       </Button>
     );
   return (
@@ -77,12 +74,8 @@ function RevisePrompts({
       {(["still_prompt", "motion_prompt"] as const).map((field, i) => (
         <label key={field} className="block text-sm">
           {i
-            ? zh
-              ? "动态提示词"
-              : "Motion prompt"
-            : zh
-              ? "画面提示词"
-              : "Still prompt"}
+            ? uiText("writing:motionPrompt")
+            : uiText("writing:stillPrompt")}
           <textarea
             rows={3}
             maxLength={12000}
@@ -95,9 +88,7 @@ function RevisePrompts({
         </label>
       ))}
       <p className="text-xs text-muted-foreground">
-        {zh
-          ? "采用后更新这两段提示词。镜头另有手写最终提示词时，生成仍优先使用手写内容。"
-          : "Adopting updates these two prompts. A manual final prompt still takes precedence."}
+        {uiText("writing:adoptingUpdatesTheseTwoPromptsAManualFinalPromptStill")}
       </p>
       <div className="flex gap-2">
         <Button
@@ -109,7 +100,7 @@ function RevisePrompts({
           }
           onClick={() => adopt.mutate()}
         >
-          {zh ? "采用并标为已核对" : "Adopt and mark reviewed"}
+          {uiText("writing:adoptAndMarkReviewed")}
         </Button>
         <Button
           size="sm"
@@ -117,7 +108,7 @@ function RevisePrompts({
           disabled={adopt.isPending}
           onClick={() => setProposal(null)}
         >
-          {zh ? "取消" : "Cancel"}
+          {uiText("common.cancel")}
         </Button>
       </div>
     </div>
@@ -133,8 +124,8 @@ export function ScriptSourceReview({
 }) {
   const [open, setOpen] = useState(false);
   const { canEdit } = useAssetPermissions(projectId);
-  const { lang } = useI18n();
-  const zh = lang === "zh";
+  const { t: uiText } = useI18n();
+
   const cache = useQueryClient();
   const toast = useToast();
   const key = ["script-source-review", projectId, scriptId];
@@ -158,22 +149,22 @@ export function ScriptSourceReview({
     <>
       {query.isError ? (
         <Button size="sm" variant="ghost" onClick={() => void query.refetch()}>
-          {zh ? "重新检查镜头影响" : "Retry shot check"}
+          {uiText("writing:retryShotCheck")}
         </Button>
       ) : (
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-          {zh ? `${rows.length} 个镜头待复核` : `Review ${rows.length} shots`}
+          {uiText("writing:reviewLengthShots", { length: rows.length })}
         </Button>
       )}
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={zh ? "剧本改动影响的镜头" : "Shots affected by script edits"}
+        title={uiText("writing:shotsAffectedByScriptEdits")}
       >
         <div className="space-y-5">
           {!rows.length && (
             <p className="text-sm">
-              {zh ? "所有镜头均已核对。" : "All shots reviewed."}
+              {uiText("writing:allShotsReviewed")}
             </p>
           )}
           {rows.map((shot) => (
@@ -187,16 +178,16 @@ export function ScriptSourceReview({
                   <p className="text-muted-foreground">
                     {change.scene_title}
                     {change.scene_level &&
-                      (zh ? " · 仅记录了整场来源" : " · Scene-level source")}
+                      (uiText("writing:onlyTheSourceForTheWholeSceneWasRecorded"))}
                   </p>
                   <p className="whitespace-pre-wrap">
-                    <strong>{zh ? "原稿　" : "Before　"}</strong>
+                    <strong>{uiText("writing:before")}</strong>
                     {change.before || "—"}
                   </p>
                   <p className="whitespace-pre-wrap">
-                    <strong>{zh ? "现稿　" : "Now　"}</strong>
+                    <strong>{uiText("writing:now")}</strong>
                     {change.after ||
-                      (zh ? "已从剧本移除" : "Removed from script")}
+                      (uiText("writing:removedFromScript"))}
                   </p>
                 </div>
               ))}
@@ -205,7 +196,7 @@ export function ScriptSourceReview({
                   className="studio-link text-sm"
                   to={`/projects/${projectId}/shots?shot=${shot.shot_id}`}
                 >
-                  {zh ? "查看镜头与画面" : "Open shot and media"}
+                  {uiText("writing:openShotAndMedia")}
                 </Link>
                 {canEdit && (
                   <Button
@@ -214,9 +205,7 @@ export function ScriptSourceReview({
                     disabled={confirm.isPending}
                     onClick={() => confirm.mutate(shot)}
                   >
-                    {zh
-                      ? "保留当前镜头，标为已核对"
-                      : "Keep shot and mark reviewed"}
+                    {uiText("writing:keepShotAndMarkReviewed")}
                   </Button>
                 )}
                 {canEdit && shot.changes.some((c) => c.after) && (

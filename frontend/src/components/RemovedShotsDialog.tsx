@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale } from "@/lib/localization";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Undo2 } from "lucide-react";
@@ -24,7 +25,7 @@ export function RemovedShotsDialog({
   canEdit: boolean;
   onClose: () => void;
 }) {
-  const zh = useI18n().lang === "zh";
+  const locale = useI18n().lang;
   const qc = useQueryClient();
   const toast = useToast();
   const [selected, setSelected] = useState<string[]>([]);
@@ -40,7 +41,7 @@ export function RemovedShotsDialog({
       await refreshShotLists(qc, projectId, scene.id);
       setSelected((current) => current.filter((id) => !ids.includes(id)));
       toast.push(
-        zh ? `已恢复 ${changed} 个镜头` : `${changed} shots restored`,
+        uiText("production:changedShotsRestored", { changed }),
         "success",
       );
     },
@@ -52,12 +53,12 @@ export function RemovedShotsDialog({
   return (
     <Modal
       open
-      title={`${zh ? "已移除镜头" : "Removed shots"} · ${scene.title || (zh ? `第 ${scene.ordinal} 场` : `Scene ${scene.ordinal}`)}`}
+      title={`${uiText("production:removedShots")} · ${scene.title || (uiText("production:sceneOrdinal", { ordinal: scene.ordinal }))}`}
       onClose={onClose}
       width={620}
     >
       {removed.isLoading && (
-        <p role="status">{zh ? "正在读取镜头…" : "Loading shots…"}</p>
+        <p role="status">{uiText("production:loadingShots")}</p>
       )}
       {removed.isError && (
         <p role="alert" className="text-sm text-danger">
@@ -67,21 +68,19 @@ export function RemovedShotsDialog({
             size="sm"
             onClick={() => void removed.refetch()}
           >
-            {zh ? "重试" : "Retry"}
+            {uiText("common:retry")}
           </Button>
         </p>
       )}
       {removed.isSuccess && !rows.length && (
         <p className="studio-empty">
-          {zh ? "本场没有已移除的镜头" : "No removed shots in this scene"}
+          {uiText("production:noRemovedShotsInThisScene")}
         </p>
       )}
       {!!rows.length && (
         <>
           <p className="mb-3 text-sm text-muted-foreground">
-            {zh
-              ? "恢复后可继续使用原有画面、引用与审阅记录。原位置已被占用的镜头会排到本场末尾。"
-              : "Restored shots keep their outputs, references and reviews. A shot whose position is occupied moves to the end of the scene."}
+            {uiText("production:restoredShotsKeepTheirOutputsReferencesAndReviewsAShot")}
           </p>
           {canEdit && (
             <div className="storyboard-selection-bar">
@@ -98,12 +97,8 @@ export function RemovedShotsDialog({
                 }
               >
                 {selectedIds.length === rows.length
-                  ? zh
-                    ? "清除选择"
-                    : "Clear selection"
-                  : zh
-                    ? "选择本场"
-                    : "Select scene"}
+                  ? uiText("production:clearSelection")
+                  : uiText("production:selectThisScene")}
               </Button>
               <Button
                 size="sm"
@@ -111,9 +106,7 @@ export function RemovedShotsDialog({
                 onClick={() => restore.mutate(selectedIds)}
               >
                 <Undo2 size={15} />
-                {zh
-                  ? `恢复所选（${selectedIds.length}）`
-                  : `Restore selected (${selectedIds.length})`}
+                {uiText("production:restoreSelectedLength", { length: selectedIds.length })}
               </Button>
             </div>
           )}
@@ -127,7 +120,7 @@ export function RemovedShotsDialog({
                   {canEdit && (
                     <input
                       type="checkbox"
-                      aria-label={`${zh ? "选择" : "Select"} ${shotName(shot, zh)}`}
+                      aria-label={`${uiText("common:selectRemovedshotsdialog")} ${shotName(shot, locale)}`}
                       checked={selectedIds.includes(shot.id)}
                       disabled={restore.isPending}
                       onChange={(e) =>
@@ -141,12 +134,12 @@ export function RemovedShotsDialog({
                   )}
                   <span className="min-w-0">
                     <strong className="block break-words font-medium">
-                      {shotName(shot, zh)}
+                      {shotName(shot, locale)}
                     </strong>
                     <small className="text-muted-foreground">
-                      {zh ? "移除于 " : "Removed "}
+                      {uiText("production:removed")}
                       {new Date(shot.deleted_at).toLocaleDateString(
-                        zh ? "zh-CN" : "en-US",
+                        formatLocale(),
                       )}
                     </small>
                   </span>
@@ -156,10 +149,10 @@ export function RemovedShotsDialog({
                     variant="ghost"
                     size="sm"
                     disabled={restore.isPending}
-                    aria-label={`${zh ? "恢复镜头" : "Restore shot"} ${shotName(shot, zh)}`}
+                    aria-label={`${uiText("production:restoreShot")} ${shotName(shot, locale)}`}
                     onClick={() => restore.mutate([shot.id])}
                   >
-                    {zh ? "恢复" : "Restore"}
+                    {uiText("nar.restore")}
                   </Button>
                 )}
               </li>

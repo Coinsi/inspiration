@@ -97,8 +97,8 @@ test('desktop sign-in checks cloud support before invoking the bridge and retrie
   globalThis.fetch = async () => response({ protocol: 1, enabled: true });
   assert.equal((await startDesktopGoogleAuth('/projects', 'zh')).access_token, 'desktop-token');
   assert.equal(starts, 1);
-  assert.match(googleAuthError('google_desktop_server_outdated', true), /云端.*邮箱密码/);
-  assert.match(googleAuthError('google_desktop_update_required', false), /Update the app/);
+  assert.match(googleAuthError('google_desktop_server_outdated', "zh"), /云端.*邮箱密码/);
+  assert.match(googleAuthError('google_desktop_update_required', "en"), /Update the app/);
 });
 
 test('a remounted completion consumer shares one exchange, clears old user queries and survives an old 401', async () => {
@@ -171,9 +171,9 @@ test('failed single-use exchange is shared until a fresh Google flow starts', as
   await startGoogleAuth('/projects');
   await assert.rejects(exchangeGoogleSession());
   assert.equal(exchanges, 2);
-  assert.match(googleAuthError('google_cancelled', true), /取消/);
-  assert.match(googleAuthError(new ApiError('google_email_conflict', 'raw provider payload'), true), /原账号登录/);
-  assert.doesNotMatch(googleAuthError(new ApiError('unexpected', 'raw provider payload'), true), /raw provider payload/);
+  assert.match(googleAuthError('google_cancelled', "zh"), /取消/);
+  assert.match(googleAuthError(new ApiError('google_email_conflict', 'raw provider payload'), "zh"), /原账号登录/);
+  assert.doesNotMatch(googleAuthError(new ApiError('unexpected', 'raw provider payload'), "zh"), /raw provider payload/);
 });
 
 test('callback cleanup and remount keep the pending exchange result and complete navigation', async () => {

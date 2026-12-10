@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText } from "@/lib/localization";
 // Source: https://www.assistant-ui.com — MIT
 "use client";
 
@@ -85,6 +87,7 @@ export function GeoMap({
   className,
   ...props
 }: GeoMapProps) {
+  const displayLanguage = useI18n().lang;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const leafletRef = useRef<LeafletModule | null>(null);
@@ -121,7 +124,7 @@ export function GeoMap({
       routePoints,
       validRoutes,
     };
-  }, [places, routes]);
+  }, [places, routes, displayLanguage]);
   const { signature: contentSignature, validPlaces } = mapContent;
   const mapContentRef = useRef(mapContent);
   mapContentRef.current = mapContent;
@@ -262,9 +265,7 @@ export function GeoMap({
         )}
       >
         {!mapReady ? (
-          <span className="text-muted-foreground absolute inset-0 flex items-center justify-center text-xs">
-            Loading map
-          </span>
+          <span className="text-muted-foreground absolute inset-0 flex items-center justify-center text-xs">{uiText("interface:loadingMap")}</span>
         ) : null}
       </div>
 

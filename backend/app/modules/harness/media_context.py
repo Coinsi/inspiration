@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.media_index import MediaAnnotation
 from app.models.storage import Blob
 from app.modules.generation import media_engine, video_tools
@@ -38,7 +39,7 @@ def _resolve(db, ctx, reference):
 
         item, row = version(db, ctx.project.id, ref.id)
         if row.status != "ready" or not row.original_hash:
-            raise Conflict("素材仍在处理或没有可读取的原文件")
+            raise Conflict(msg('harness.theMaterialIsStillBeingProcessedOrNoReadable'))
         blob = db.get(Blob, row.original_hash)
         name, typ, version_id = item.name, row.media_type, row.id
         meta = {
@@ -64,17 +65,17 @@ def _resolve(db, ctx, reference):
         name, typ, version_id = item["title"], item["kind"], None
         meta = {key: item.get(key) for key in ("duration_ms", "width", "height", "has_audio")}
     else:
-        raise CapabilityUnsupported("媒体检查仅接受固定素材版本、对话附件或生成记录")
+        raise CapabilityUnsupported(msg('harness.mediaInspectionOnlyAcceptsFixedMaterialVersionsDialogueAttachmentsOr'))
     if blob is None:
-        raise NotFound("素材文件不存在")
+        raise NotFound(msg('harness.theMaterialFileDoesNotExist'))
     if ref.expected_blob_hash and ref.expected_blob_hash != blob.hash:
-        raise Conflict("素材内容与固定引用不一致，不能自动切换到其他文件")
+        raise Conflict(msg('harness.theMaterialContentDoesNotMatchTheFixedReferenceAnd'))
     if typ not in ("image", "audio", "video") or not blob.mime.startswith(typ + "/"):
-        raise CapabilityUnsupported("素材类型与文件格式不一致")
+        raise CapabilityUnsupported(msg('harness.theMaterialTypeAndFileFormatDoNotMatch'))
     if typ == "image" and ref.start_ms is not None:
-        raise CapabilityUnsupported("静态图片没有音视频时间范围")
+        raise CapabilityUnsupported(msg('harness.theStaticImageDoesNotHaveATimeRange'))
     if typ == "audio" and ref.region is not None:
-        raise CapabilityUnsupported("音频没有画面选择区域")
+        raise CapabilityUnsupported(msg('harness.theAudioDoesNotHaveASelectedArea'))
     for key in ("duration_ms", "width", "height"):
         if meta.get(key) is None:
             meta[key] = getattr(blob, key, None)
@@ -83,7 +84,7 @@ def _resolve(db, ctx, reference):
         and meta.get("duration_ms") is not None
         and ref.end_ms > meta["duration_ms"]
     ):
-        raise CapabilityUnsupported("选择区间超出源素材时长")
+        raise CapabilityUnsupported(msg('harness.theSelectedDurationExceedsTheSourceMaterialSLength'))
     return (
         ref,
         blob,
@@ -110,11 +111,11 @@ def describe_media(db, ctx, reference):
 
 def _image_part(data, region=None):
     if len(data) > MAX_SOURCE_BYTES:
-        raise CapabilityUnsupported("图片文件超过读取上限")
+        raise CapabilityUnsupported(msg('harness.imageFileExceedsTheMaximumReadLimit'))
     try:
         with Image.open(io.BytesIO(data)) as source:
             if source.width * source.height > 40_000_000:
-                raise CapabilityUnsupported("图片超过 4000 万像素")
+                raise CapabilityUnsupported(msg('harness.theImageHasMoreThan40MillionPixels'))
             source.load()
             im = ImageOps.exif_transpose(source).convert("RGB")
             if region:
@@ -122,7 +123,7 @@ def _image_part(data, region=None):
                 left, top = round(x * im.width), round(y * im.height)
                 right, bottom = round((x + w) * im.width), round((y + h) * im.height)
                 if right <= left or bottom <= top:
-                    raise CapabilityUnsupported("选择区域小于一个像素")
+                    raise CapabilityUnsupported(msg('harness.theSelectedAreaIsLessThanOnePixel'))
                 im = im.crop((left, top, right, bottom))
             im.thumbnail((1536, 1536))
             out = io.BytesIO()
@@ -135,7 +136,7 @@ def _image_part(data, region=None):
                 },
             }, {"width": im.width, "height": im.height}
     except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
-        raise CapabilityUnsupported("图片不能解码") from exc
+        raise CapabilityUnsupported(msg('harness.theImageCannotBeDecoded')) from exc
 
 
 def _transcript(db, version_id, start, end):
@@ -193,24 +194,24 @@ def inspect_media(
     ctx = revalidate_context(db, ctx)
     ref, blob, result, version_id = _resolve(db, ctx, reference)
     if blob.size_bytes > MAX_SOURCE_BYTES:
-        raise CapabilityUnsupported("素材超过 256 MB，请先创建较小的可检查片段")
+        raise CapabilityUnsupported(msg('harness.theMaterialExceeds256MbPleaseCreateSmallerTestable'))
     times = list(frame_times_ms or [])
     if (
         len(times) > MAX_FRAMES
         or len(set(times)) != len(times)
         or any(type(t) is not int or t < 0 for t in times)
     ):
-        raise CapabilityUnsupported("每次检查最多 4 个不同的非负整数毫秒时间点")
+        raise CapabilityUnsupported(msg('harness.eachInspectionCanInvolveUpTo4DifferentNon'))
     typ = result["media_type"]
     if typ != "video" and times:
-        raise CapabilityUnsupported("只有视频支持抽帧")
+        raise CapabilityUnsupported(msg('harness.onlyVideosSupportFrameExtraction'))
     if typ == "image":
         if include_audio:
-            raise CapabilityUnsupported("图片没有音轨")
+            raise CapabilityUnsupported(msg('harness.imagesDoNotHaveAudioTracks'))
         try:
             part, dimensions = _image_part(cas.read_bytes(blob), ref.region)
         except OSError as exc:
-            raise CapabilityUnsupported("图片文件无法读取，未标记为已观察") from exc
+            raise CapabilityUnsupported(msg('harness.theImageFileCannotBeReadAndHasNotBeen')) from exc
         result["content_parts"] = [part]
         result["coverage"]["image"] = {
             "region": ref.region.model_dump() if ref.region else None,
@@ -228,9 +229,9 @@ def inspect_media(
                 ref.end_ms if ref.end_ms is not None else info["duration_ms"],
             )
             if end > info["duration_ms"]:
-                raise CapabilityUnsupported("选择区间超出实际解码时长")
+                raise CapabilityUnsupported(msg('harness.theSelectedIntervalExceedsTheActualDecodingDuration'))
             if any(t < start or t >= end for t in times):
-                raise CapabilityUnsupported("抽帧时间必须位于选中区间内")
+                raise CapabilityUnsupported(msg('harness.theFrameExtractionTimeMustBeWithinTheSelected'))
             if typ == "video" and times:
                 with video_tools.process_files(
                     path, {"operation": "frames", "times_ms": times}, canceled
@@ -254,9 +255,9 @@ def inspect_media(
                     result["coverage"]["region"] = ref.region.model_dump() if ref.region else None
             if include_audio:
                 if not info.get("has_audio"):
-                    raise CapabilityUnsupported("这个素材没有可读取的音轨")
+                    raise CapabilityUnsupported(msg('harness.thisMaterialDoesNotContainReadableAudioTracks'))
                 if end - start > MAX_AUDIO_MS:
-                    raise CapabilityUnsupported("单次试听最多 15 秒，请选择明确的音频区间")
+                    raise CapabilityUnsupported(msg('harness.eachTrialListenLastsUpTo15SecondsPlease'))
                 with tempfile.TemporaryDirectory(prefix="harness-audio-") as tmp:
                     dest = Path(tmp) / "sample.wav"
                     media_engine.run(
@@ -306,14 +307,14 @@ def inspect_media(
                     )
     except (OSError, ValueError, RuntimeError) as exc:
         raise CapabilityUnsupported(
-            "素材解码失败，未标记为已观察", {"reason": str(exc)[:300]}
+            msg('harness.materialDecodingFailedNotMarkedAsObserved'), {"reason": str(exc)[:300]}
         ) from exc
     encoded_size = sum(
         len(p.get("image_url", {}).get("url", "")) + len(p.get("input_audio", {}).get("data", ""))
         for p in result["content_parts"]
     )
     if encoded_size > MAX_CONTENT_BYTES:
-        raise CapabilityUnsupported("多模态内容超过上下文传输上限，请减少抽帧或试听范围")
+        raise CapabilityUnsupported(msg('harness.multimodalContentExceedsTheContextTransmissionLimitPleaseReduce'))
     result["observation"] = (
         "decoded_media_supplied" if result["content_parts"] else "metadata_and_existing_text_only"
     )

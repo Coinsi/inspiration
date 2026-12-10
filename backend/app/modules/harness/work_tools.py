@@ -5,6 +5,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.errors import Conflict, Forbidden
+from app.core.localization import msg
 from app.models.harness import ProductionRun, ProductionTask
 from app.models.work import CreativeWork
 from app.modules.tools import registry
@@ -24,7 +25,7 @@ def prepare(db, ctx, context, args):
     from app.modules.harness.service import event
 
     if not args.title.strip():
-        raise Conflict("作品名称不能为空")
+        raise Conflict(msg('harness.theWorkNameCannotBeEmpty'))
     grant = context.input_context.get("execution", {})
     run = None
     if grant.get("run_id"):
@@ -32,7 +33,7 @@ def prepare(db, ctx, context, args):
         run = db.get(ProductionRun, uuid.UUID(grant["run_id"]))
         task = db.get(ProductionTask, uuid.UUID(grant["task_id"]))
         if task.state.get("plan_grant") not in run.context.get("plan_grants", []):
-            raise Forbidden("请先确认制作方案，再建立作品工程")
+            raise Forbidden(msg('harness.pleaseConfirmTheProductionPlanBeforeCreatingTheProject'))
     existing = run.work_id if run else context.work_id
     if existing:
         work = get(db, ctx.project.id, uuid.UUID(str(existing)))

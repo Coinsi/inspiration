@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SelectField } from "@/components/ui/select-field";
@@ -30,6 +32,7 @@ export function CanvasLibraryPanel({
   onClose: () => void;
   onDone: (g: Generation, label: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const root = `/projects/${projectId}`;
   const [version, setVersion] = useState(""),
     [shot, setShot] = useState(shots[0]?.id ?? ""),
@@ -117,9 +120,9 @@ export function CanvasLibraryPanel({
             start < 0 ||
             end * 1000 > (chosen.data?.duration_ms ?? 0)))
       )
-        throw new Error("请选择有效版本、所属镜头和片段范围");
+        throw new Error(uiText("canvas:selectTheValidVersionCameraAndClipRange"));
       if (type !== "image" && end - start > 60)
-        throw new Error("视频或音轨每次提取最多60秒");
+        throw new Error(uiText("canvas:theVideoOrAudioTrackCanBeExtractedUp"));
       const options = {
         version_id: version,
         shot_id: shot,
@@ -128,7 +131,7 @@ export function CanvasLibraryPanel({
         end_ms:
           chosen.data?.media_type === "image" ? null : Math.round(end * 1000),
         purpose: type === "image" ? "visual_reference" : "editing_source",
-        note: "从画布选取素材库内容",
+        note: uiText("canvas:selectContentFromTheCanvasMaterialLibrary"),
       };
       const signature = JSON.stringify({ options, type });
       if (signature !== request.current.signature)
@@ -161,15 +164,13 @@ export function CanvasLibraryPanel({
   return (
     <Modal
       open
-      title="从素材库选取内容"
+      title={uiText("canvas:selectContentFromTheMaterialLibrary")}
       width={880}
       onClose={() => {
         if (!busy) onClose();
       }}
     >
-      <p className="text-sm text-muted-foreground mb-4">
-        选择完整图片或音视频片段。结果保存到所属镜头，并保留原素材版本与来源。
-      </p>
+      <p className="text-sm text-muted-foreground mb-4">{uiText("canvas:selectAFullImageOrAudioVideoClipThe")}</p>
       <LibraryVersionPicker
         projectId={projectId}
         value={version}
@@ -180,7 +181,7 @@ export function CanvasLibraryPanel({
           setJob("");
           setResult(null);
         }}
-        label="选择素材库版本"
+        label={uiText("canvas:selectMaterialLibraryVersion")}
         disabled={busy || running}
       />
       {chosen.data?.original_hash && (
@@ -200,17 +201,15 @@ export function CanvasLibraryPanel({
         />
       )}
       <div className="canvas-library-controls">
-        <label>
-          所属镜头
-          <SelectField
-            label="片段所属镜头"
+        <label>{uiText("canvas:linkedShot")}<SelectField
+            label={uiText("canvas:shotToWhichTheClipBelongs")}
             value={shot}
             disabled={busy || running}
             searchable
-            placeholder="选择镜头"
-            searchPlaceholder="搜索镜头或场景"
+            placeholder={uiText("canvas:chooseAScene")}
+            searchPlaceholder={uiText("canvas:searchShotsOrScenes")}
             options={[
-              ...(shot ? [{ value: "", label: "取消选择" }] : []),
+              ...(shot ? [{ value: "", label: uiText("canvas:clearSelection") }] : []),
               ...shotChoices(shots),
             ]}
             onChange={(selectedValue) => {
@@ -222,10 +221,8 @@ export function CanvasLibraryPanel({
         </label>
         {chosen.data?.media_type !== "image" && (
           <>
-            <label>
-              开始（秒）
-              <Input unstyled
-                aria-label="片段开始秒"
+            <label>{uiText("canvas:startS")}<Input unstyled
+                aria-label={uiText("canvas:secondsFromTheStartOfTheClip")}
                 type="number"
                 min="0"
                 step="0.1"
@@ -238,10 +235,8 @@ export function CanvasLibraryPanel({
                 }}
               />
             </label>
-            <label>
-              结束（秒）
-              <Input unstyled
-                aria-label="片段结束秒"
+            <label>{uiText("canvas:endS")}<Input unstyled
+                aria-label={uiText("canvas:secondsAfterTheClipEnds")}
                 type="number"
                 min="0.1"
                 step="0.1"
@@ -256,10 +251,8 @@ export function CanvasLibraryPanel({
             </label>
           </>
         )}
-        <label>
-          用于
-          <StudioSelect
-            aria-label="片段输出类型"
+        <label>{uiText("canvas:usedFor")}<StudioSelect
+            aria-label={uiText("canvas:fragmentOutputType")}
             value={type}
             disabled={busy || running}
             onValueChange={(selectedValue) => {
@@ -271,15 +264,15 @@ export function CanvasLibraryPanel({
             {chosen.data?.media_type !== "audio" && (
               <option value="image">
                 {chosen.data?.media_type === "image"
-                  ? "完整参考图"
-                  : "开始位置的参考帧"}
+                  ? uiText("canvas:completeReferenceDiagram")
+                  : uiText("canvas:referenceFrameForTheStartingPosition")}
               </option>
             )}
             {chosen.data?.media_type === "video" && (
-              <option value="video">视频片段</option>
+              <option value="video">{uiText("canvas:videoClip")}</option>
             )}
             {chosen.data?.media_type !== "image" && (
-              <option value="audio">音频片段</option>
+              <option value="audio">{uiText("canvas:audioSegment")}</option>
             )}
           </StudioSelect>
         </label>
@@ -295,9 +288,7 @@ export function CanvasLibraryPanel({
         </p>
       )}
       {state.isError && (
-        <p role="alert">
-          任务状态读取失败。
-          <Button onClick={() => void state.refetch()}>重新读取状态</Button>
+        <p role="alert">{uiText("canvas:taskStatusReadingFailed")}<Button onClick={() => void state.refetch()}>{uiText("canvas:retryStatus")}</Button>
         </p>
       )}
       {state.data?.status === "succeeded" && !result && (
@@ -306,14 +297,10 @@ export function CanvasLibraryPanel({
             setError("");
             setResultAttempt((n) => n + 1);
           }}
-        >
-          重新读取作品
-        </Button>
+        >{uiText("canvas:reReadTheWork")}</Button>
       )}
       {running && (
-        <p role="status" className="text-sm">
-          正在处理素材，可关闭窗口，任务仍会保留在任务中心。
-        </p>
+        <p role="status" className="text-sm">{uiText("canvas:theMaterialIsBeingProcessedYouCanCloseThe")}</p>
       )}
       <div className="flex justify-end gap-2 mt-4">
         <Button
@@ -329,42 +316,38 @@ export function CanvasLibraryPanel({
           onClick={() => void extract()}
         >
           {busy || running
-            ? "处理中…"
+            ? uiText("canvas:processing")
             : version && !chosen.data
               ? chosen.isError
-                ? "素材读取失败"
-                : "读取素材…"
+                ? uiText("canvas:materialLoadingFailed")
+                : uiText("canvas:loading")
               : chosen.data?.media_type === "image"
-                ? "使用整张图片"
-                : "提取所选片段"}
+                ? uiText("canvas:usingTheEntireImage")
+                : uiText("canvas:extractTheSelectedSegment")}
         </Button>
         {state.data?.status === "failed" && (
-          <Button disabled={busy} onClick={() => void retry()}>
-            重试处理任务
-          </Button>
+          <Button disabled={busy} onClick={() => void retry()}>{uiText("canvas:retryTheTask")}</Button>
         )}
         {result && (
           <Button
             onClick={() => {
               onDone(
                 result,
-                `${chosen.data?.name ?? "素材库"} · ${
+                `${chosen.data?.name ?? uiText("nav.materials")} · ${
                   type === "image"
                     ? chosen.data?.media_type === "image"
-                      ? "参考图"
-                      : "参考帧"
+                      ? uiText("detail.ref")
+                      : uiText("canvas:referenceFrame")
                     : type === "video"
-                      ? "片段"
+                      ? uiText("canvas:clip")
                       : chosen.data?.media_type === "audio"
-                        ? "音频片段"
-                        : "音轨"
+                        ? uiText("canvas:audioSegment")
+                        : uiText("canvas:audioClip")
                 }`,
               );
               onClose();
             }}
-          >
-            放入画布
-          </Button>
+          >{uiText("canvas:putItOnTheCanvas")}</Button>
         )}
       </div>
     </Modal>

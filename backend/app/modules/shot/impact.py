@@ -2,6 +2,7 @@
 
 from sqlalchemy import func, or_, select
 
+from app.core.localization import msg
 from app.models.generation import Generation
 from app.models.shot import Shot, ShotAssetRef
 from app.models.timeline import Timeline, TimelineItem
@@ -36,10 +37,10 @@ def scene_impact(db, project_id, scene_id, change=None):
     )
     scene = db.scalar(stmt.with_for_update() if change else stmt)
     if not scene:
-        raise NotFound("场景不存在")
+        raise NotFound(msg('shot.theSceneDoesNotExist'))
     if change:
         if scene.visual_brief != change.previous:
-            raise Conflict("其他人已更新场景设定，请刷新后再保存")
+            raise Conflict(msg('shot.otherPeopleHaveUpdatedTheSceneSettingsPleaseRefresh'))
         scene.visual_brief = change.brief.strip()
     shots = list(
         db.scalars(

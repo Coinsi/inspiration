@@ -1,3 +1,4 @@
+import { message as uiText, type Lang } from "./localization";
 import { blobUrl } from "./api";
 
 export type MediaType = "video" | "image" | "audio";
@@ -46,11 +47,11 @@ export function librarySourceUrl(
   }
   return `/projects/${projectId}/library?${params.toString()}`;
 }
-export const mediaTypeName = (kind: MediaType, zh: boolean) =>
+export const mediaTypeName = (kind: MediaType, locale: Lang) =>
   ({
-    video: zh ? "视频" : "Video",
-    image: zh ? "图片" : "Image",
-    audio: zh ? "音频" : "Audio",
+    video: uiText("gen.video", { lng: locale }),
+    image: uiText("common:image", { lng: locale }),
+    audio: uiText("common:audio", { lng: locale }),
   })[kind];
 export const mediaAccept: Record<MediaType, string> = {
   video: ".mp4,.mov,.mkv,.webm",
@@ -132,14 +133,14 @@ export interface DeletionImpact {
   can_trash: boolean;
   physical_delete: boolean;
 }
-export const mediaStatus = (status: string, zh: boolean) =>
+export const mediaStatus = (status: string, locale: Lang) =>
   ({
-    uploading: zh ? "待续传" : "Upload paused",
-    queued: zh ? "等待处理" : "Queued",
-    processing: zh ? "制作预览中" : "Preparing preview",
-    ready: zh ? "可使用" : "Ready",
-    failed: zh ? "处理失败" : "Failed",
-    canceled: zh ? "已取消" : "Canceled",
+    uploading: uiText("library:uploadPaused", { lng: locale }),
+    queued: uiText("library:queued", { lng: locale }),
+    processing: uiText("library:preparingPreviewLibrary", { lng: locale }),
+    ready: uiText("library:readyLibrary", { lng: locale }),
+    failed: uiText("library:failed", { lng: locale }),
+    canceled: uiText("library:canceled", { lng: locale }),
   })[status] || status;
 export const mediaSize = (bytes: number) =>
   bytes >= 1024 ** 3

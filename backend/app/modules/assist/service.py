@@ -10,6 +10,7 @@ from app.adapters.contracts import assist_registry
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import msg
 from app.models.assist import AssistChat
 from app.modules.assist import schemas
 from app.modules.assist.targets import OpError, get_adapter
@@ -32,7 +33,7 @@ def _engine(db: Session, project_id: uuid.UUID, name: str | None, model_provider
     else:
         pc = _llm_config(db, project_id)
     if pc is None:
-        raise CapabilityUnsupported("请先在模型服务中连接一个文字模型，或在写作助手里选择已配置的模型")
+        raise CapabilityUnsupported(msg('assist.connectATextModelInModelServicesOrSelect'))
     chosen = name or "cloud_llm"
     kwargs = {}
     if chosen == "cloud_llm" and pc is not None:
@@ -50,7 +51,7 @@ def _engine(db: Session, project_id: uuid.UUID, name: str | None, model_provider
 def _get_chat(db: Session, project_id: uuid.UUID, chat_id: uuid.UUID) -> AssistChat:
     c = db.get(AssistChat, chat_id)
     if c is None or c.project_id != project_id:
-        raise NotFound("会话不存在")
+        raise NotFound(msg('assist.theConversationDoesNotExist'))
     return c
 
 
@@ -106,7 +107,7 @@ def post_message(
     if chat.target_type in {"script", "chapter"}:
         context, scope, label, sources = writing.prepare(db, ctx.project.id, chat.target_type, obj, state, data.focus, read_only=data.read_only)
     elif data.focus:
-        raise Conflict("此对象没有正文选区")
+        raise Conflict(msg('assist.thisObjectHasNoTextSelected'))
 
     from app.modules.skill.service import compose
     from app.modules.identity.preferences import guide
@@ -175,13 +176,13 @@ def apply_message(
     msgs = list(chat.messages or [])
     target = next((m for m in msgs if m.get("id") == message_id and m.get("role") == "assistant"), None)
     if target is None:
-        raise NotFound("消息不存在")
+        raise NotFound(msg('assist.theMessageDoesNotExist'))
     proposal = target.get("proposal") or {}
     if proposal.get("applied_at"):
-        raise Conflict("该修改已应用过,请勿重复应用")
+        raise Conflict(msg('assist.thisModificationHasBeenAppliedPleaseDoNotApplyIt'))
     ops = proposal.get("ops") or []
     if not ops:
-        raise Conflict("这条消息没有可应用的修改")
+        raise Conflict(msg('assist.thisMessageDoesNotHaveAnyApplicableModifications'))
 
     adapter = get_adapter(chat.target_type)
     # 按目标对象类型校验写权限(script→narrative.edit / shot→shot.edit / asset→asset.edit …)
@@ -196,11 +197,11 @@ def apply_message(
     db.refresh(obj, with_for_update=True)
     _, current = adapter.read(db, ctx.project.id, chat.target_id)
     if proposal.get("base_revision") != fingerprint(current):
-        raise Conflict("对象已修改或建议来自旧版本，请重新让助手生成建议")
+        raise Conflict(msg('assist.theObjectHasBeenModifiedOrIsRecommendedForAn'))
     try:
         result = adapter.apply(db, ctx, chat.target_id, ops, dry_run=False)
     except OpError as e:
-        raise Conflict(f"应用失败:{e}") from e
+        raise Conflict(msg('assist.applicationFailedE', e=e)) from e
 
     if hasattr(adapter, "write_state"):
         proposal["undo_state"] = current
@@ -228,12 +229,12 @@ def undo_message(db, ctx, chat_id, message_id):
     message = next((m for m in chat.messages if m.get("id") == message_id), None)
     proposal = (message or {}).get("proposal") or {}
     if not proposal.get("can_undo") or not hasattr(adapter, "write_state"):
-        raise Conflict("此建议当前无法撤销")
+        raise Conflict(msg('assist.thisSuggestionCannotBeUndoneAtThisTime'))
     obj, _ = adapter.read(db, ctx.project.id, chat.target_id)
     db.refresh(obj, with_for_update=True)
     _, current = adapter.read(db, ctx.project.id, chat.target_id)
     if fingerprint(current) != proposal["applied_revision"]:
-        raise Conflict("采用后正文又有改动，已保留当前版本")
+        raise Conflict(msg('assist.afterAdoptionThereWereFurtherChangesToTheText'))
     result = adapter.write_state(db, ctx, obj, proposal.pop("undo_state"))
     proposal.update(can_undo=False, undone_at=_now())
     flag_modified(chat, "messages")

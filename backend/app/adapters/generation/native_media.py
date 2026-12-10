@@ -17,6 +17,7 @@ from app.adapters.contracts import (
 )
 from app.adapters.generation import ark_models
 from app.core.errors import CapabilityUnsupported, ProviderError
+from app.core.localization import display, msg
 
 
 class NativeMedia(GenerationProvider):
@@ -57,30 +58,30 @@ class NativeMedia(GenerationProvider):
 
     def validate_request(self, req):
         if req.request_type != self.modality or req.count != 1:
-            raise CapabilityUnsupported("此接口每次生成一个结果，请将数量设为 1")
+            raise CapabilityUnsupported(msg('adapters.thisInterfaceGeneratesOneResultPerTimePleaseSetThe'))
         if req.mask:
-            raise CapabilityUnsupported("此接口不支持蒙版，请使用参考图编辑")
+            raise CapabilityUnsupported(msg('adapters.thisInterfaceDoesNotSupportMasksPleaseUseTheReference'))
         if set(req.provider_params) - self.allowed_parameters:
-            raise CapabilityUnsupported("当前模型不支持所选生成参数")
+            raise CapabilityUnsupported(msg('adapters.theSelectedGenerationParametersAreNotSupportedByThe'))
         caps = self.capabilities()
         for key, value in req.provider_params.items():
             if value not in caps.param_schema.get(key, {}).get("enum", []):
-                raise CapabilityUnsupported("当前模型不支持所选参数值，请重新选择")
+                raise CapabilityUnsupported(msg('adapters.theSelectedParameterValueIsNotSupportedByThe'))
         self._validate_references(req.references, caps)
 
     def _validate_references(self, references, caps):
         if any(r.kind != "image" for r in references):
-            raise CapabilityUnsupported("当前接口只接受图片参考")
+            raise CapabilityUnsupported(msg('adapters.theCurrentInterfaceOnlyAcceptsImageReferences'))
         if len(references) > caps.max_reference_images:
-            raise CapabilityUnsupported("参考图数量超出当前模型上限")
+            raise CapabilityUnsupported(msg('adapters.theNumberOfReferenceImagesExceedsTheCurrentModelLimit'))
         if self.modality == "video":
             roles = [r.role for r in references]
             if any(r not in ("ref", "reference", "first_frame", "last_frame") for r in roles):
-                raise CapabilityUnsupported("当前视频接口只支持首帧或首尾帧图片")
+                raise CapabilityUnsupported(msg('adapters.theCurrentVideoInterfaceOnlySupportsTheFirstFrame'))
             if roles == ["last_frame"] and not self.supports_single_last_frame:
-                raise CapabilityUnsupported("请先添加首帧图片，再使用尾帧")
+                raise CapabilityUnsupported(msg('adapters.addAFirstFrameImageBeforeUsingALast'))
             if len(roles) == 2 and sorted(roles) != ["first_frame", "last_frame"]:
-                raise CapabilityUnsupported("两张参考图需要分别指定为首帧和尾帧")
+                raise CapabilityUnsupported(msg('adapters.pleaseSpecifyTheFirstFrameAndTheLastFrame'))
 
     def estimate_cost(self, req):
         self.validate_request(req)
@@ -94,7 +95,7 @@ class NativeMedia(GenerationProvider):
 
     def _request(self, method, path, *, origin=None, **kwargs):
         if not self.endpoint or not self.token:
-            raise ProviderError("请先填写服务密钥")
+            raise ProviderError(msg('adapters.pleaseFillInTheServiceKeyFirst'))
         try:
             with httpx.Client(timeout=180, follow_redirects=False) as client:
                 with client.stream(
@@ -166,7 +167,7 @@ class NativeMedia(GenerationProvider):
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
                         if len(body) > 2 * 1024 * 1024:
-                            raise ProviderError("服务返回的数据超过接收上限")
+                            raise ProviderError(msg('adapters.theServiceReturnedDataExceedingTheReceivedLimit'))
                     import json
 
                     data = json.loads(body)
@@ -177,7 +178,7 @@ class NativeMedia(GenerationProvider):
             raise
         except Exception:
             # Do not expose upstream bodies, request URLs, prompts or credentials.
-            raise ProviderError("服务连接或返回格式异常；若已提交，请先查询原任务") from None
+            raise ProviderError(msg('adapters.theFormatOfTheServiceConnectionOrResponseIs')) from None
 
     def _image(self, ref):
         from app.adapters.generation.reference_transport import image_data_url
@@ -186,7 +187,7 @@ class NativeMedia(GenerationProvider):
 
     def _output(self, url):
         if not isinstance(url, str):
-            raise ProviderError("任务已完成，但服务未返回结果地址；可继续查询原任务")
+            raise ProviderError(msg('adapters.taskCompletedButServiceDidNotReturnTheResult'))
         parsed = urlsplit(url)
         if (
             parsed.scheme not in ("http", "https")
@@ -194,7 +195,7 @@ class NativeMedia(GenerationProvider):
             or parsed.username
             or parsed.password
         ):
-            raise ProviderError("服务返回了无效的结果地址")
+            raise ProviderError(msg('adapters.theServiceReturnedAnInvalidResultAddress'))
         return Output(url=url, type=self.modality, meta={"model": self.config["model"]})
 
 
@@ -220,7 +221,7 @@ class ArkImageProvider(NativeMedia):
         data = self._request("POST", "/images/generations", json=body)
         items = data.get("data")
         if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
-            raise ProviderError("图片服务未返回完整结果，请核对上游记录")
+            raise ProviderError(msg('adapters.theImageServiceDidNotReturnACompleteResult'))
         output = self._output(items[0].get("url"))
         return JobHandle(external_job_id="sync-" + uuid.uuid4().hex, raw={"url": output.url})
 
@@ -259,7 +260,7 @@ class ArkVideoProvider(NativeMedia):
                 caps.features.add("video_reference")
                 caps.reference_transports["video"] = ["public_url"]
             else:
-                caps.reference_unavailable_reason = "参考视频需要可从公网访问的 HTTPS 素材地址"
+                caps.reference_unavailable_reason = display('generation.pleaseProvideAPubliclyAccessibleHttpsMaterialAddressFor')
         return caps
 
     def validate_request(self, req):
@@ -277,13 +278,13 @@ class ArkVideoProvider(NativeMedia):
             ref.role == "first_frame" for ref in req.references
         )
         if frame_ratio and params.get("aspect_ratio") not in (None, "adaptive"):
-            raise CapabilityUnsupported("首帧或首尾帧生成时，画面比例由首帧决定")
+            raise CapabilityUnsupported(msg('adapters.whenTheFirstFrameOrFramesAreGeneratedThe'))
         labels = {"duration": "时长", "resolution": "分辨率", "aspect_ratio": "画面比例"}
         for key, documented in model.parameters(model.seconds).items():
             allowed = self.config["param_schema"][key]["enum"]
             if not allowed:
                 raise CapabilityUnsupported(
-                    f"此模型没有可用的{labels[key]}，请检查模型服务中的限制"
+                    msg('adapters.thisModelDoesNotHaveTheAvailableValueCheck', value=labels[key])
                 )
             if key in params or (frame_ratio and key == "aspect_ratio"):
                 continue
@@ -306,7 +307,7 @@ class ArkVideoProvider(NativeMedia):
             r.kind == "video" and r.mime and r.mime not in ("video/mp4", "video/quicktime")
             for r in references
         ):
-            raise CapabilityUnsupported("方舟视频参考支持 MP4 或 MOV 格式")
+            raise CapabilityUnsupported(msg('adapters.theArkVideoReferenceSupportsMp4OrMov'))
 
     def submit(self, req):
         params = self._validated_output_parameters(req)
@@ -317,7 +318,7 @@ class ArkVideoProvider(NativeMedia):
                 from app.modules.media.generation_reference import reference_url
 
                 if ref.mime not in ("video/mp4", "video/quicktime"):
-                    raise CapabilityUnsupported("请选择已校验的 MP4 或 MOV 参考视频")
+                    raise CapabilityUnsupported(msg('adapters.pleaseSelectAVerifiedMp4OrMovReference'))
                 content.append(
                     {
                         "type": "video_url",
@@ -337,7 +338,7 @@ class ArkVideoProvider(NativeMedia):
             body["ratio" if key == "aspect_ratio" else key] = value
         data = self._request("POST", "/contents/generations/tasks", json=body)
         if not isinstance(data.get("id"), str) or not data["id"]:
-            raise ProviderError("服务未返回任务编号，请先核对上游记录")
+            raise ProviderError(msg('adapters.theTaskNumberWasNotReturnedByTheService'))
         return JobHandle(external_job_id=data["id"])
 
     def poll(self, handle):
@@ -345,19 +346,19 @@ class ArkVideoProvider(NativeMedia):
             "GET", "/contents/generations/tasks/" + quote(handle.external_job_id, safe="")
         )
         if data.get("id") and data["id"] != handle.external_job_id:
-            raise ProviderError("视频服务返回了其他任务的回执，请核对原任务")
+            raise ProviderError(msg('adapters.theVideoServiceHasReturnedReceiptsForOtherTasks'))
         status = data.get("status")
         if status in ("queued", "running"):
             return GenerationResult(status="running")
         if status == "expired":
-            raise ProviderError("视频任务已过期，请核对原任务的结果")
+            raise ProviderError(msg('adapters.theVideoTaskHasExpiredPleaseCheckTheResultOf'))
         content = data.get("content")
         if (
             status in ("failed", "cancelled")
             and isinstance(content, dict)
             and content.get("video_url")
         ):
-            raise ProviderError("视频服务返回的失败状态与结果不一致，请核对原任务")
+            raise ProviderError(msg('adapters.theFailureStatusReturnedByTheVideoServiceDoesNot'))
         if status == "cancelled":
             return GenerationResult.confirmed_failure(
                 "供应商已取消视频生成", kind="provider_canceled"
@@ -367,7 +368,7 @@ class ArkVideoProvider(NativeMedia):
                 "供应商确认视频生成失败，请查看供应商任务记录"
             )
         if status != "succeeded":
-            raise ProviderError("服务返回未知任务状态，请继续查询原任务")
+            raise ProviderError(msg('adapters.theServiceReturnedAnUnknownTaskStatusPleaseContinue'))
         return GenerationResult(
             status="succeeded", outputs=[self._output((data.get("content") or {}).get("video_url"))]
         )
@@ -384,16 +385,16 @@ class MiniMaxVideoProvider(NativeMedia):
             req.provider_params.get("resolution") == "1080P"
             and req.provider_params.get("duration", 6) != 6
         ):
-            raise CapabilityUnsupported("海螺 1080P 视频支持 6 秒，请调整清晰度或时长")
+            raise CapabilityUnsupported(msg('adapters.seaflower1080PVideoSupportsUpTo6Seconds'))
         if len(req.prompt) > 2000:
-            raise CapabilityUnsupported("海螺提示词最多 2000 个字符，请缩短描述")
+            raise CapabilityUnsupported(msg('adapters.theMaximumLengthForTheShellPromptIs2000'))
 
     def _checked(self, method, path, **kwargs):
         data = self._request(method, path, **kwargs)
         base = data.get("base_resp")
         if not isinstance(base, dict) or base.get("status_code") != 0:
             # Unknown application errors are not proof that no task was created.
-            raise ProviderError("海螺服务返回错误，请检查密钥、余额、模型权限和上游任务记录")
+            raise ProviderError(msg('adapters.shellServiceReturnedAnErrorPleaseCheckTheKey'))
         return data
 
     def submit(self, req):
@@ -410,7 +411,7 @@ class MiniMaxVideoProvider(NativeMedia):
         data = self._checked("POST", "/video_generation", json=body)
         task = data.get("task_id")
         if not isinstance(task, str) or not task:
-            raise ProviderError("海螺服务未返回任务编号，请核对上游记录")
+            raise ProviderError(msg('adapters.theShellServiceHasNotReturnedTheTaskNumber'))
         return JobHandle(external_job_id=task)
 
     def poll(self, handle):
@@ -418,15 +419,15 @@ class MiniMaxVideoProvider(NativeMedia):
             "GET", "/query/video_generation", params={"task_id": handle.external_job_id}
         )
         if data.get("task_id") and str(data["task_id"]) != handle.external_job_id:
-            raise ProviderError("海螺返回了其他任务的回执，请核对原任务")
+            raise ProviderError(msg('adapters.conchHasReturnedTheReceiptsForOtherTasksPlease'))
         if data.get("status") in ("Preparing", "Queueing", "Processing"):
             return GenerationResult(status="running")
         if data.get("status") == "Fail":
             if data.get("file_id"):
-                raise ProviderError("海螺返回的失败状态与结果文件不一致，请核对原任务")
+                raise ProviderError(msg('adapters.theFailureStatusOfTheConchReturnDoesNot'))
             return GenerationResult.confirmed_failure("海螺确认视频生成失败，请查看供应商任务记录")
         if data.get("status") != "Success" or not data.get("file_id"):
-            raise ProviderError("海螺任务状态或结果暂不可用，请继续查询原任务")
+            raise ProviderError(msg('adapters.theStatusOrResultOfTheConchTaskIs'))
         file = self._checked("GET", "/files/retrieve", params={"file_id": data["file_id"]})
         return GenerationResult(
             status="succeeded", outputs=[self._output((file.get("file") or {}).get("download_url"))]

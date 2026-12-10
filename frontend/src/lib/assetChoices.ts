@@ -1,3 +1,4 @@
+import { message as uiText, currentLanguage, type Lang } from "./localization";
 type CatalogEntry = {
   id: string;
   name: string;
@@ -7,7 +8,7 @@ type CatalogEntry = {
 };
 
 /** One set of labels for suggestions, selected references and the searchable catalog. */
-export function assetChoices<T extends CatalogEntry>(assets: T[], zh = true) {
+export function assetChoices<T extends CatalogEntry>(assets: T[], locale: Lang = currentLanguage()) {
   const entries = assets.map((asset) => {
     const description = asset.summary?.trim() || asset.tags?.join(" · ") || "";
     const hint =
@@ -36,9 +37,7 @@ export function assetChoices<T extends CatalogEntry>(assets: T[], zh = true) {
       if (!hint || hintCounts.get(hint)! > 1) {
         ordinalLabels.set(
           asset.id,
-          zh
-            ? `${asset.name}（同名素材 ${i + 1}）`
-            : `${asset.name} (match ${i + 1})`,
+          uiText("interface:nameMatchValue", { name: asset.name, value: i + 1, lng: locale }),
         );
       }
     });

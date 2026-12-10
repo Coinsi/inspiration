@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useId, useLayoutEffect, useRef, useState } from "react";
 export type MentionOption = { id: string; alias: string; image: boolean };
 export function CanvasMentionInput({
@@ -13,6 +15,7 @@ export function CanvasMentionInput({
   onChange: (text: string) => void;
   onMention: (source: MentionOption, text: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const input = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -65,7 +68,7 @@ export function CanvasMentionInput({
     <div className="canvas-mention-input">
       <textarea
         ref={input}
-        aria-label="节点提示词"
+        aria-label={uiText("canvas:nodePromptWords")}
         aria-autocomplete="list"
         aria-controls={range ? listId : undefined}
         aria-activedescendant={range && active >= 0 ? `${listId}-${active}` : undefined}
@@ -73,7 +76,7 @@ export function CanvasMentionInput({
         value={value}
         maxLength={10000}
         disabled={disabled}
-        placeholder="描述镜头，输入 @ 引用画布中的角色、图片或文字…"
+        placeholder={uiText("canvas:describeTheShotEnterToReferenceCharactersImagesOrText")}
         onChange={(e) => {
           onChange(e.target.value);
           inspect(e.target.value, e.target.selectionStart);
@@ -106,7 +109,7 @@ export function CanvasMentionInput({
           className="canvas-mention-menu"
           role="listbox"
           tabIndex={-1}
-          aria-label="选择画布引用"
+          aria-label={uiText("canvas:selectCanvasReference")}
         >
           {candidates.map((o, i) => (
             <button
@@ -120,10 +123,10 @@ export function CanvasMentionInput({
               onClick={() => choose(o)}
             >
               <span>{o.alias}</span>
-              <small>{o.image ? "图片参考" : "文字输入"}</small>
+              <small>{o.image ? uiText("canvas:imageReferenceCanvasmentioninput") : uiText("canvas:textInput")}</small>
             </button>
           ))}
-          {!candidates.length && <p>没有匹配项，可先把角色或素材放入画布</p>}
+          {!candidates.length && <p>{uiText("canvas:noMatchingItemsFoundYouCanFirstPlaceThe")}</p>}
         </div>
       )}
     </div>

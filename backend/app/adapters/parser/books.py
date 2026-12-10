@@ -16,6 +16,7 @@ from defusedxml.common import DefusedXmlException
 from app.adapters.contracts import Chapter, NovelDocument, NovelParser, parser_registry
 from app.adapters.parser.txt import CHAPTER_RE, TxtParser
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 
 MAX_XML = 32 * 1024 * 1024
 MAX_BOOK = 128 * 1024 * 1024
@@ -24,7 +25,7 @@ MAX_BOOK = 128 * 1024 * 1024
 def _xml(book, path):
     entry = book.getinfo(path)
     if entry.file_size > MAX_XML or entry.flag_bits & 1:
-        raise CapabilityUnsupported("文件过大或已加密，请导出未加密的文本版本")
+        raise CapabilityUnsupported(msg('adapters.theFileIsTooLargeOrEncryptedPleaseExportAn'))
     return XML.fromstring(book.read(entry))
 
 
@@ -53,7 +54,7 @@ def _chapters(rows):
 def _check_archive(book):
     entries = book.infolist()
     if len(entries) > 20000 or sum(i.file_size for i in entries) > MAX_BOOK:
-        raise CapabilityUnsupported("解压后的书籍过大，请分卷导入")
+        raise CapabilityUnsupported(msg('adapters.theUncompressedBookIsTooLargePleaseImportIt'))
 
 
 class ZippedBook(NovelParser):
@@ -66,7 +67,7 @@ class ZippedBook(NovelParser):
                 _check_archive(book)
                 doc = self.document(book, progress)
                 if not any(c.content.strip() for c in doc.chapters):
-                    raise CapabilityUnsupported("文件没有可读取的正文，请导出文字版")
+                    raise CapabilityUnsupported(msg('adapters.theFileContainsNoReadableTextPleaseExportIt'))
                 return doc
         except (
             BadZipFile,
@@ -78,7 +79,7 @@ class ZippedBook(NovelParser):
             OSError,
             NotImplementedError,
         ) as exc:
-            raise CapabilityUnsupported("书籍文件损坏、加密或格式不受支持，请重新导出") from exc
+            raise CapabilityUnsupported(msg('adapters.theBookFileIsDamagedEncryptedOrUnsupportedExport')) from exc
 
 
 @parser_registry.register("docx")
@@ -180,7 +181,7 @@ def _epub_spine(book):
         member = posixpath.normpath(posixpath.join(posixpath.dirname(path), href))
         size += book.getinfo(member).file_size
         if size > MAX_BOOK or len(paths) >= 20000:
-            raise CapabilityUnsupported("解压后的书籍过大，请分卷导入")
+            raise CapabilityUnsupported(msg('adapters.theUncompressedBookIsTooLargePleaseImportIt'))
         paths.append(member)
     return opf.findtext("./{*}metadata/{*}title") or "", paths
 
@@ -205,7 +206,7 @@ def _section_groups(book, paths):
     for section, member in enumerate(paths, 1):
         entry = book.getinfo(member)
         if entry.file_size > MAX_XML or entry.flag_bits & 1:
-            raise CapabilityUnsupported("文件过大或已加密，请导出未加密的文本版本")
+            raise CapabilityUnsupported(msg('adapters.theFileIsTooLargeOrEncryptedPleaseExportAn'))
         if group and (size + entry.file_size > 1024**2 or len(group) >= 64):
             yield group
             group, size = [], 0
@@ -246,7 +247,7 @@ def epub_rows(file):
             finally:
                 rows.close()
     except (BadZipFile, KeyError, XML.ParseError, DefusedXmlException, NotImplementedError) as exc:
-        raise CapabilityUnsupported("书籍文件损坏、加密或格式不受支持，请重新导出") from exc
+        raise CapabilityUnsupported(msg('adapters.theBookFileIsDamagedEncryptedOrUnsupportedExport')) from exc
 
 
 @parser_registry.register("pdf")
@@ -263,19 +264,19 @@ class PdfBook(NovelParser):
         try:
             reader = PdfReader(file)
             if reader.is_encrypted:
-                raise CapabilityUnsupported("PDF 已加密，请先导出未加密的文字版")
+                raise CapabilityUnsupported(msg('adapters.thePdfIsEncryptedPleaseExportTheUnencryptedText'))
             if len(reader.pages) > 2000:
-                raise CapabilityUnsupported("PDF 页数过多，请分卷导入")
+                raise CapabilityUnsupported(msg('adapters.thePdfHasTooManyPagesPleaseImportIt'))
             pages, size = [], 0
             for page in reader.pages:
                 text = page.extract_text() or ""
                 size += len(text)
                 if size > MAX_XML:
-                    raise CapabilityUnsupported("PDF 正文过长，请分卷导入")
+                    raise CapabilityUnsupported(msg('adapters.thePdfTextIsTooLongSplitTheDocument'))
                 pages.append(text)
         except (PyPdfError, ValueError, KeyError, OSError) as exc:
-            raise CapabilityUnsupported("无法读取此 PDF，请重新导出文字版") from exc
+            raise CapabilityUnsupported(msg('adapters.unableToReadThisPdfPleaseExportTheText')) from exc
         text = "\n\n".join(pages).strip()
         if not text:
-            raise CapabilityUnsupported("这份 PDF 没有可提取的文字，请先识别扫描页文字再导入")
+            raise CapabilityUnsupported(msg('adapters.thisPdfDoesNotContainExtractableTextPleaseIdentifyThe'))
         return TxtParser().parse(io.BytesIO(text.encode()))

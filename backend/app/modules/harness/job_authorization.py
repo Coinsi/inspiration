@@ -9,6 +9,7 @@ import uuid
 from types import SimpleNamespace
 
 from app.core.errors import Conflict, Forbidden
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.asset import Asset
 from app.models.creation import Creation
@@ -39,7 +40,7 @@ def _target(db, ctx, kind, ident):
     cls = _TARGETS.get(kind)
     row = db.get(cls, ident, populate_existing=True) if cls else None
     if not row or row.project_id != ctx.project.id or getattr(row, "deleted_at", None):
-        raise Forbidden("制作目标已不可用，停止执行和结果发布")
+        raise Forbidden(msg('harness.productionObjectivesAreNoLongerAvailableExecutionHasBeen'))
     return row
 
 
@@ -63,9 +64,9 @@ def _reference(db, ctx, kind, ident, blob_hash):
         # describe_media rechecks its live owner/project, readiness and hash.
         db.get(Attachment, ident, populate_existing=True)
     else:
-        raise Forbidden("制作任务缺少可核对的固定媒体来源")
+        raise Forbidden(msg('harness.theProductionTaskLacksVerifiableFixedMediaSources'))
     if not blob_hash:
-        raise Forbidden("制作任务缺少固定媒体摘要")
+        raise Forbidden(msg('harness.theProductionTaskLacksADetailedMediaSummary'))
     return describe_media(
         db, ctx, {"kind": kind, "id": str(ident), "expected_blob_hash": blob_hash}
     )
@@ -75,7 +76,7 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
     if not origin.get("run_id") and not origin.get("task_id"):
         # Local deterministic tools retain their ordinary non-agent business API.
         if tool != "media.process" or job.provider != "local":
-            raise Forbidden("制作任务缺少持久执行归属")
+            raise Forbidden(msg('harness.theProductionTaskLacksASustainableAccountabilityForExecution'))
         return
     run = db.get(ProductionRun, uuid.UUID(str(origin.get("run_id"))), populate_existing=True)
     task = db.get(ProductionTask, uuid.UUID(str(origin.get("task_id"))), populate_existing=True)
@@ -89,21 +90,21 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
         or (not receiving and task.status in {"canceled", "superseded", "failed", "succeeded"})
         or (origin.get("plan_revision") is not None and task.revision != origin["plan_revision"])
     ):
-        raise Forbidden("制作任务已撤销或归属已变化，停止执行和结果发布")
+        raise Forbidden(msg('harness.theProductionTaskHasBeenCanceledOrItsAttribution'))
     if not receiving and _EFFECTS[tool] not in run.policy.get("effects", []):
-        raise Forbidden("本次制作已不再授权此工具的副作用")
+        raise Forbidden(msg('harness.thisProductionNoLongerGrantsAuthorizationForThisTool'))
     allowed = task.specification.get("allowed_tools")
     if not receiving and allowed is not None and tool not in allowed:
-        raise Forbidden("此工作步骤不再允许执行该工具")
+        raise Forbidden(msg('harness.thisWorkflowNoLongerAllowsTheExecutionOfThis'))
     work_id = snapshot.get("engineering_work_id") or snapshot.get("work_id")
     if job.target_type == "work":
         work_id = str(job.target_id)
     if not receiving and run.work_id and str(run.work_id) != str(work_id):
-        raise Forbidden("制作任务已不再属于授权作品")
+        raise Forbidden(msg('harness.theProductionTaskIsNoLongerConsideredAnAuthorized'))
     if tool == "media.generate":
         entry = run.context.get("budget_reservations", {}).get(str(origin["request_key"]))
         if not entry or entry.get("job_id") != str(job.id):
-            raise Forbidden("生成任务缺少与本任务一致的费用预留")
+            raise Forbidden(msg('harness.theTaskRequiresACostReservationThatIsConsistent'))
     limits = snapshot.get("harness_resource_limits") or {}
     if limits:
         entry = run.context.get("resource_reservations", {}).get(limits.get("reservation_key"))
@@ -112,7 +113,7 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
             or entry.get("job_id") not in {None, str(job.id)}
             or entry.get("reserved", {}).get("output_storage_bytes") != limits.get("output_bytes")
         ):
-            raise Forbidden("制作任务的资源预留已失效")
+            raise Forbidden(msg('harness.resourceReservationForTheProductionTaskHasExpired'))
 
 
 def _engineering_sources(db, ctx, snapshot):
@@ -124,7 +125,7 @@ def _engineering_sources(db, ctx, snapshot):
         EngineeringChange, uuid.UUID(str(snapshot["engineering_change_id"])), populate_existing=True
     )
     if not change or change.work_id != work_id or change.status == "rejected":
-        raise Forbidden("工程候选已不可用，停止渲染与结果发布")
+        raise Forbidden(msg('harness.theProjectCandidateIsNoLongerAvailableRenderingAnd'))
     sources = list(change.snapshot.get("resources", []))
     if change.snapshot.get("manifest_ref"):
         sources.extend(
@@ -163,11 +164,11 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
         return
     origin = snapshot["harness_origin"]
     if not isinstance(origin, dict) or not origin.get("request_key"):
-        raise Forbidden("制作任务执行来源无效")
+        raise Forbidden(msg('harness.invalidProductionTaskExecutionSource'))
     uuid.UUID(str(origin["request_key"]))
     tool = origin.get("tool", "media.generate")
     if tool not in _EFFECTS:
-        raise Forbidden("制作任务工具来源不受支持")
+        raise Forbidden(msg('harness.theSourceOfTheProductionTaskToolsIsNot'))
     ctx = revalidate_context(
         db,
         SimpleNamespace(
@@ -179,17 +180,17 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
         require(ctx.role, "engineering.edit")
     _target(db, ctx, job.target_type, job.target_id)
     if phase not in {"submit", "receipt", "resume"}:
-        raise Forbidden("未知的制作执行阶段")
+        raise Forbidden(msg('harness.unknownProductionExecutionStage'))
     receiving = phase != "submit"
     if receiving and (
         tool != "media.generate" or job.provider == "local" or not job.external_job_id
     ):
-        raise Forbidden("只有已取得上游句柄的生成任务可以接收旧结果")
+        raise Forbidden(msg('harness.onlyGenerationTasksThatHaveObtainedTheUpstreamHandleCan'))
     if phase == "resume":
         from app.modules.harness.recovery_tools import validate_resume_guard
 
         if not (job.routing_state or {}).get("harness_receipt_recovery"):
-            raise Forbidden("旧任务恢复缺少明确的仅接收授权")
+            raise Forbidden(msg('harness.oldTasksAreRestoredWithAClearAuthorizationTo'))
         validate_resume_guard(db, job)
     _run(db, ctx, job, snapshot, origin, tool, receiving=receiving)
     if tool == "media.process":
@@ -199,10 +200,10 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             "video_trim",
             "video_audio",
         }:
-            raise Forbidden("本地处理任务不能切换到未授权操作或供应商")
+            raise Forbidden(msg('harness.theLocalProcessingTaskCannotSwitchToUnauthorizedOperations'))
         ref = snapshot.get("source_reference", {})
         if ref.get("expected_blob_hash") != snapshot.get("source_blob"):
-            raise Conflict("处理源文件与固定引用不一致")
+            raise Conflict(msg('harness.handleInconsistenciesBetweenTheSourceFileAndFixedReferences'))
         _reference(db, ctx, ref.get("kind"), ref.get("id"), ref.get("expected_blob_hash"))
     elif tool == "engineering.preview":
         if job.provider != "local" or snapshot.get("operation") not in {
@@ -210,19 +211,19 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             "engineering_image",
             "engineering_render",
         }:
-            raise Forbidden("工程预览不能切换到未授权操作或供应商")
+            raise Forbidden(msg('harness.engineeringPreviewCannotBeSwitchedToUnauthorizedOperationOr'))
         _engineering_sources(db, ctx, snapshot)
     else:
         if job.provider == "local" or snapshot.get("operation", "generate") != "generate":
-            raise Forbidden("媒体生成任务不能切换到未授权本地操作")
+            raise Forbidden(msg('harness.theMediaGenerationTaskCannotBeSwitchedToUnauthorized'))
         sources, refs = snapshot.get("reference_sources", []), snapshot.get("references", [])
         if len(sources) != len(refs) or snapshot.get("mask"):
-            raise Forbidden("生成参考素材缺少可核对的固定来源")
+            raise Forbidden(msg('harness.generateReferentialMaterialMissingVerifiableFixedSources'))
         for source, ref in zip(sources, refs, strict=True):
             from app.modules.generation.references import Reference
 
             selected = Reference.model_validate(source)
             if source.get("role", "reference") != ref.get("role", "reference"):
-                raise Conflict("参考素材用途与固定提交不一致")
+                raise Conflict(msg('harness.thePurposeOfTheReferenceMaterialsDoesNotMatch'))
             _reference(db, ctx, selected.source_type, selected.source_id, ref["blob_hash"])
     return ctx

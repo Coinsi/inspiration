@@ -1,3 +1,4 @@
+import { message as uiText } from "@/lib/localization";
 import { MediaVideo } from "@/components/MediaVideo";
 import { MediaImage } from "@/components/MediaImage";
 import { useQuery } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ export function ShotMedia({
     return (
       <MediaImage
         src={blobUrl(projectId, hash, thumbnail ? "thumbnail" : "display")}
-        alt={shotName(shot, lang === "zh")}
+        alt={shotName(shot, lang)}
         className={
           thumbnail ? "[&_span]:sr-only [&_svg]:h-4 [&_svg]:w-4" : contain ? "[&_img]:object-contain" : undefined
         }
@@ -45,21 +46,15 @@ export function ShotMedia({
       <MediaVideo
         src={blobUrl(projectId, hash, "playback")}
         poster={blobUrl(projectId, hash, "thumbnail")}
-        label={shotName(shot, lang === "zh")}
+        label={shotName(shot, lang)}
       />
     );
   }
   const message = isLoading
-    ? lang === "zh"
-      ? "加载画面…"
-      : "Loading…"
+    ? uiText("library:loadingShotmedia")
     : isError || !!shot.selected_generation_id
-      ? lang === "zh"
-        ? "画面暂不可用"
-        : "Preview unavailable"
-      : lang === "zh"
-        ? "尚未选定画面"
-        : "No selected output";
+      ? uiText("library:previewUnavailable")
+      : uiText("library:noSelectedOutput");
   return (
     <div
       title={message}

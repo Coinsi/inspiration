@@ -10,6 +10,7 @@ from pydantic import Field, field_validator
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.harness import ProductionEvent
 from app.modules.harness import kernel, schemas, service
@@ -27,7 +28,7 @@ class SwitchKernelRequest(schemas.Strict):
     @classmethod
     def nonblank_provider(cls, value):
         if value is not None and not value.strip():
-            raise ValueError("模型配置名称不能为空")
+            raise ValueError(display('harness.theModelConfigurationNameCannotBeEmpty'))
         return value
 
 
@@ -38,7 +39,7 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
     db.flush()
     run = service.get_run(db, live, run_id, lock=True)
     if run.created_by != live.user.id:
-        raise Forbidden("只能切换自己发起任务的执行内核")
+        raise Forbidden(msg('harness.youCanOnlySwitchTheExecutionKernelForTasks'))
 
     payload = data.model_dump(mode="json")
     prior = db.scalar(
@@ -49,23 +50,23 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
     )
     if prior:
         if prior.kind != "user.switch_kernel" or prior.payload.get("request") != payload:
-            raise Conflict("同一请求标识不能用于不同内核切换")
+            raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForSwitchingTo'))
         return {**service.out(db, run), "model_provider": run.model_provider}
     if run.revision != data.expected_revision:
-        raise Conflict("任务状态已更新，请刷新后再切换", {"revision": run.revision})
+        raise Conflict(msg('harness.taskStatusHasBeenUpdatedPleaseRefreshThePage'), {"revision": run.revision})
     if run.status != "paused":
-        raise Conflict("请先暂停任务，待当前步骤结束后再切换内核")
+        raise Conflict(msg('harness.pauseTheTaskFirstSwitchTheKernelAfterCompleting'))
     rows = service.tasks(db, run)
     if any(t.status == "running" or t.lease_token is not None for t in rows):
         # An expired lease is still unresolved work; do not implicitly reconcile or retry it.
-        raise Conflict("仍有正在执行或待核对的步骤，请先等待或核对执行结果")
+        raise Conflict(msg('harness.thereAreStillStepsInProgressOrPendingVerificationPlease'))
 
     adapter = kernel.get_kernel(data.engine)
     if (
         data.protocol_version != kernel.PROTOCOL_VERSION
         or getattr(adapter, "protocol_version", kernel.PROTOCOL_VERSION) != kernel.PROTOCOL_VERSION
     ):
-        raise CapabilityUnsupported("执行内核与当前工程协议不兼容")
+        raise CapabilityUnsupported(msg('harness.theExecutionEngineIsIncompatibleWithTheCurrentProject'))
     if data.engine == "cloud_llm":
         from app.modules.assist.service import _engine
 
@@ -74,10 +75,10 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
             isinstance(value, str) and value.strip()
             for value in (configured.base_url, configured.api_key, configured.model)
         ):
-            raise CapabilityUnsupported("文字模型尚未完整配置，请检查服务地址、凭据和模型名称")
+            raise CapabilityUnsupported(msg('harness.theTextModelHasNotBeenFullyConfiguredPleaseCheck'))
         # Configuration is resolved for validation only. Never persist decrypted credentials.
     elif data.provider is not None:
-        raise CapabilityUnsupported("此内核不使用文字模型配置，请不要指定模型服务")
+        raise CapabilityUnsupported(msg('harness.thisKernelDoesNotUseTextModelConfigurationPleaseDo'))
 
     previous = {"engine": run.engine, "provider": run.model_provider}
     current = {"engine": data.engine, "provider": data.provider}

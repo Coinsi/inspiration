@@ -1,9 +1,13 @@
 """Website publication is separate from project permissions and project media."""
 
+from app.core.localization import msg
+
 import re
 import tempfile
 import uuid
 from pathlib import Path
+
+from app.core.localization import DEFAULT, LANGUAGES, preferred_language
 
 from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -20,7 +24,7 @@ from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
 from app.models.identity import User
 from app.models.storage import Blob
 from app.models.website import BlogPost, Website, WebsiteMedia, WebsiteRelease
-from app.modules.website.schemas import Content, Publish, Restore, Save
+from app.modules.website.schemas import Content, SiteEdition, Publish, Restore, Save
 from app.storage import cas
 
 router = APIRouter(tags=["website"])
@@ -31,9 +35,27 @@ ADMIN = Depends(platform_admin)
 
 
 def defaults():
-    return Content.model_validate_json(
+    base = Content.model_validate_json(
         Path(__file__).with_name("defaults.json").read_text(encoding="utf-8-sig")
     ).model_dump(mode="json")
+    for locale in LANGUAGES.keys() - {DEFAULT}:
+        path = Path(__file__).with_name(f"defaults.{locale}.json")
+        if path.is_file():
+            base["translations"][locale] = SiteEdition.model_validate_json(path.read_text(encoding="utf-8")).model_dump(mode="json")
+    return base
+
+
+def edition(document, locale):
+    base = dict(document)
+    variants = base.pop("translations", {})
+    if locale in variants:
+        return variants[locale]
+    if locale != DEFAULT and not variants:
+        # A pristine pre-localization seed can use the shipped translation.
+        seed = defaults()
+        if base == {k: v for k, v in seed.items() if k != "translations"}:
+            return seed["translations"].get(locale, base)
+    return base
 
 
 def state(db, *, locked=False):
@@ -76,6 +98,8 @@ def media_ids(content, active_only=False):
             ids.add(content["case_media_id"])
     if not active_only or "features" in enabled:
         ids.update(f["media_id"] for f in content["features"] if f.get("media_id"))
+    for variant in content.get("translations", {}).values():
+        ids.update(media_ids(variant, active_only))
     return ids
 
 
@@ -83,7 +107,7 @@ def validate_media(db, content, verify_storage=False):
     for value in media_ids(content):
         media = db.get(WebsiteMedia, uuid.UUID(value))
         if media is None:
-            raise CapabilityUnsupported("官网素材不存在，请重新上传；不能直接引用私人项目文件")
+            raise CapabilityUnsupported(msg('website.theOfficialWebsiteMaterialDoesNotExistPleaseUpload'))
         if verify_storage:
             blob = db.get(Blob, media.blob_hash)
             try:
@@ -91,7 +115,7 @@ def validate_media(db, content, verify_storage=False):
                     if not stream.read(1):
                         raise ValueError()
             except Exception as exc:
-                raise CapabilityUnsupported("展示素材不可读取，未发布，请检查存储") from exc
+                raise CapabilityUnsupported(msg('website.theMaterialDisplayedIsUnreadableAndNotReleasedPlease')) from exc
 
 
 def types(db, content):
@@ -112,19 +136,21 @@ def types(db, content):
 
 def match_version(row, version):
     if row.version != version:
-        raise Conflict("内容已在其他窗口更新，请重新载入后再操作")
+        raise Conflict(msg('website.theContentHasBeenUpdatedInAnotherWindowPlease'))
 
 
 @router.get("/website")
-def public_site(response: Response, db: Session = DB):
+def public_site(response: Response, db: Session = DB, accept_language: str = Header(default="")):
     row = db.get(Website, 1)
     response.headers["Cache-Control"] = "no-cache"
+    locale = preferred_language(accept_language)
+    document = Content.model_validate(row.published).model_dump(mode="json") if row else defaults()
+    selected = edition(document, locale)
+    response.headers["Vary"] = "Accept-Language"
     return {
         "revision": row.published_revision if row else 0,
-        "content": Content.model_validate(row.published).model_dump(mode="json")
-        if row
-        else defaults(),
-        "media_types": types(db, row.published) if row else {},
+        "content": selected,
+        "media_types": types(db, selected) if row else {},
     }
 
 
@@ -185,7 +211,7 @@ def restore(revision: int, data: Restore, user: User = ADMIN, db: Session = DB):
     match_version(row, data.version)
     release = db.get(WebsiteRelease, revision)
     if release is None:
-        raise NotFound("发布记录不存在")
+        raise NotFound(msg('website.releaseRecordDoesNotExist'))
     row.draft = release.content
     row.version += 1
     db.flush()
@@ -216,7 +242,7 @@ def upload_media(file: UploadFile = File(...), user: User = ADMIN, db: Session =
             while chunk := file.file.read(1024 * 1024):
                 size += len(chunk)
                 if size > 80 * 1024 * 1024:
-                    raise CapabilityUnsupported("官网展示文件不能超过80 MB")
+                    raise CapabilityUnsupported(msg('website.theFilesDisplayedOnTheOfficialWebsiteShouldNot'))
                 target.write(chunk)
         try:
             with path.open("rb") as stream:
@@ -254,7 +280,7 @@ def upload_media(file: UploadFile = File(...), user: User = ADMIN, db: Session =
                         raise ValueError()
                     image.load()
         except Exception as exc:
-            raise CapabilityUnsupported("请选择有效的静态 JPG、PNG、WebP 图片或 MP4 视频") from exc
+            raise CapabilityUnsupported(msg('website.pleaseSelectAValidStaticJpgPngWebpImageOr')) from exc
         blob = cas.put_file(db, path, mime)
         media = WebsiteMedia(
             blob_hash=blob.hash,
@@ -269,7 +295,7 @@ def upload_media(file: UploadFile = File(...), user: User = ADMIN, db: Session =
 def stream_media(db, media_id, range_value):
     media = db.get(WebsiteMedia, media_id)
     if media is None:
-        raise NotFound("展示素材不存在")
+        raise NotFound(msg('website.theMaterialShownDoesNotExist'))
     blob = db.get(Blob, media.blob_hash)
     size = blob.size_bytes
     start, end = 0, size - 1
@@ -296,7 +322,7 @@ def stream_media(db, media_id, range_value):
     try:
         stream = manager.__enter__()
     except Exception as exc:
-        raise NotFound("展示素材暂不可读取") from exc
+        raise NotFound(msg('website.theMaterialDisplayedIsCurrentlyNotReadable')) from exc
     closed = False
 
     def close():
@@ -343,7 +369,7 @@ def public_media(
         .limit(1)
     )
     if not website_uses and not blog_uses:
-        raise NotFound("展示素材未发布")
+        raise NotFound(msg('website.theMaterialIsNotYetReleased'))
     return stream_media(db, media_id, range_value)
 
 

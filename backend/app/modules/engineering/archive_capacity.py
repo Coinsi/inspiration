@@ -7,6 +7,7 @@ from sqlalchemy import func, select, text
 
 from app.core.config import settings
 from app.core.errors import Conflict
+from app.core.localization import msg
 from app.models.engineering import EngineeringArchiveJob
 from app.models.storage import Blob
 from app.models.work import CreativeWork
@@ -39,14 +40,14 @@ def reserve(db, row, amount):
     )
     extra = max(0, amount - prior)
     if total + extra > settings.archive_staging_quota_bytes:
-        raise Conflict("归档暂存总容量不足，请等待过期任务释放空间或调整容量配置")
+        raise Conflict(msg('engineering.insufficientTotalStorageSpaceForArchivingPleaseWaitFor'))
     if project + extra > settings.archive_project_quota_bytes:
-        raise Conflict("该项目归档暂存容量已达上限")
+        raise Conflict(msg('engineering.theStorageCapacityForThisProjectHasReachedIts'))
     root = Path(settings.fs_storage_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
     # Subtract all reservations conservatively, including bytes already on disk.
     # This may reject early but does not promise the same free bytes to two jobs.
     if shutil.disk_usage(root).free < total + extra + settings.archive_disk_headroom_bytes:
-        raise Conflict("归档磁盘可用空间不足，请释放空间后重试")
+        raise Conflict(msg('engineering.insufficientSpaceAvailableOnTheArchiveDiskPleaseRelease'))
     row.reserved_bytes = max(amount, prior)
     db.flush()

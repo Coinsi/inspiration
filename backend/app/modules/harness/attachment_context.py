@@ -8,6 +8,7 @@ ephemeral and must never be persisted in a run, receipt or conversation history.
 import json
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.modules.harness.context import ContextReference
 from app.modules.harness.kernel_modalities import InputCapabilities, validate_media_parts
 from app.modules.harness.media_context import MAX_AUDIO_MS, describe_media, inspect_media
@@ -19,7 +20,7 @@ MAX_VIDEO_FRAMES = 2
 def reference_for_attachment(item):
     """Normalize a server-issued descriptor, never a user URL or blob-only grant."""
     if not isinstance(item, dict):
-        raise CapabilityUnsupported("对话附件引用无效")
+        raise CapabilityUnsupported(msg('harness.dialogueAttachmentReferenceInvalid'))
     raw = item.get("reference")
     if raw is None:
         raw = {
@@ -33,14 +34,14 @@ def reference_for_attachment(item):
                 raw[key] = item[key]
     ref = ContextReference.model_validate(raw)
     if ref.kind == "document" or not ref.expected_blob_hash:
-        raise CapabilityUnsupported("对话附件需要固定文件版本，请重新添加附件")
+        raise CapabilityUnsupported(msg('harness.theDialogueAttachmentsRequireAFixedFileVersionPlease'))
     return ref
 
 
 def history_attachments(items):
     """Keep discoverable identity and coverage without binary or arbitrary fields."""
     if not isinstance(items, list) or len(items) > MAX_CURRENT_REFERENCES:
-        raise CapabilityUnsupported("历史附件数量超过上限")
+        raise CapabilityUnsupported(msg('harness.theNumberOfHistoricalAttachmentsHasExceededTheLimit'))
     return [
         {
             "reference": reference_for_attachment(item).model_dump(mode="json"),
@@ -54,7 +55,7 @@ def history_attachments(items):
 
 def current_references(items, *, available=None):
     if not isinstance(items, list) or len(items) > MAX_CURRENT_REFERENCES:
-        raise CapabilityUnsupported("本轮附件过多，请减少附件后重试")
+        raise CapabilityUnsupported(msg('harness.thisRoundHasTooManyAttachmentsPleaseReduceThe'))
     refs = [reference_for_attachment(item) for item in items]
     if available is not None:
         # Child tasks receive only references actually included in their own
@@ -88,13 +89,13 @@ def current_media_parts(db, ctx, references, contract):
     """
     limits = InputCapabilities.model_validate(contract)
     if len(references) > MAX_CURRENT_REFERENCES:
-        raise CapabilityUnsupported("本轮附件过多，请减少附件后重试")
+        raise CapabilityUnsupported(msg('harness.thisRoundHasTooManyAttachmentsPleaseReduceThe'))
     observations = [describe_media(db, ctx, ref) for ref in references]
     visual_count = sum(item["media_type"] in {"image", "video"} for item in observations)
     if visual_count and "image" not in limits.modalities:
-        raise CapabilityUnsupported("当前模型未声明图片理解能力，请切换支持图片的模型后发送附件")
+        raise CapabilityUnsupported(msg('harness.theCurrentModelDoesNotDeclareTheAbilityTo'))
     if visual_count > limits.max_images:
-        raise CapabilityUnsupported("当前模型可读取的图片数量不足，请减少图片或视频附件")
+        raise CapabilityUnsupported(msg('harness.insufficientImagesAvailableForTheCurrentModelPleaseReduce'))
     # Reserve one image for every visual input before allocating extra video frames.
     spare_frames = limits.max_images - visual_count
     remaining_audio = limits.max_audio_clips
@@ -108,7 +109,7 @@ def current_media_parts(db, ctx, references, contract):
         options = {"include_transcript": True, "include_audio": False}
         note = ""
         if kind in {"video", "audio"} and (not end or end <= start):
-            raise CapabilityUnsupported("附件时长尚未确认，无法安全读取，请重新上传或稍后再试")
+            raise CapabilityUnsupported(msg('harness.theDurationOfTheAttachmentHasNotBeenConfirmedSo'))
         if kind == "video":
             count = min(MAX_VIDEO_FRAMES, 1 + spare_frames, end - start)
             spare_frames -= count - 1
@@ -119,11 +120,11 @@ def current_media_parts(db, ctx, references, contract):
         elif kind == "audio":
             if "audio" in limits.modalities:
                 if remaining_audio <= 0:
-                    raise CapabilityUnsupported("音频附件超过当前模型数量上限，请减少附件")
+                    raise CapabilityUnsupported(msg('harness.audioAttachmentsHaveExceededTheMaximumNumberLimitPlease'))
                 remaining_audio -= 1
                 sample_ms = min(MAX_AUDIO_MS, int(limits.max_audio_seconds * 1000))
                 if sample_ms < 1:
-                    raise CapabilityUnsupported("当前模型的音频时长限制不足以读取附件")
+                    raise CapabilityUnsupported(msg('harness.theCurrentModelSAudioDurationIsInsufficientTo'))
                 reference = {**reference, "start_ms": start, "end_ms": min(end, start + sample_ms)}
                 options["include_audio"] = True
                 note = "仅提供 coverage.audio_ranges 标注区间的音频，不能推断其余内容。"

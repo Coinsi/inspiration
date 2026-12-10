@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import {
@@ -7,6 +9,7 @@ import {
 import { CHAT_ATTACHMENT_LIMIT, type ReferenceRole } from "./referenceInput";
 
 export function useConversationAttachments(projectId: string, scopeKey: string, maxItems = CHAT_ATTACHMENT_LIMIT) {
+  const { t: uiText } = useI18n();
   const key = `${scopeKey}.attachments`;
   const read = (scope: string) => { try { return restoreAttachmentDrafts(localStorage.getItem(scope)); } catch { return []; } };
   const [stored, setStored] = useState(() => ({ key, items: read(key) }));
@@ -70,7 +73,7 @@ export function useConversationAttachments(projectId: string, scopeKey: string, 
           await api.del(`${base}/${server.id}`).catch(() => undefined);
         }
       } catch (e) {
-        if (!stopped()) update(scope, id, { state: "failed", error: e instanceof Error ? e.message : "上传失败，请重试。" });
+        if (!stopped()) update(scope, id, { state: "failed", error: e instanceof Error ? e.message : uiText("workbench:uploadFailedPleaseTryAgain") });
       } finally {
         running.current.delete(id);
         pump();
@@ -107,7 +110,7 @@ export function useConversationAttachments(projectId: string, scopeKey: string, 
     const errors: string[] = [];
     const capacity = Math.max(0, maxItems - latest.current.items.length - occupied);
     Array.from(selected).forEach(file => {
-      if (drafts.length >= capacity) { errors.push(`本次最多添加 ${maxItems} 项内容。`); return; }
+      if (drafts.length >= capacity) { errors.push(uiText("workbench:upToMaxitemsItemsCanBeAddedAtThis", { maxItems })); return; }
       try {
         const kind = validateAttachmentFile(file);
         const id = crypto.randomUUID();
@@ -122,7 +125,7 @@ export function useConversationAttachments(projectId: string, scopeKey: string, 
   };
   const addSaved = (attachment: ConversationAttachment, occupied = 0) => {
     if (latest.current.items.some(item => item.attachment?.id === attachment.id)) return;
-    if (latest.current.items.length + occupied >= maxItems) { setError(`本次最多添加 ${maxItems} 项内容。`); return; }
+    if (latest.current.items.length + occupied >= maxItems) { setError(uiText("workbench:upToMaxitemsItemsCanBeAddedAtThis", { maxItems })); return; }
     write(key, list => [...list, { client_id: crypto.randomUUID(), filename: attachment.filename, kind: attachment.kind, size_bytes: attachment.size_bytes, role: attachment.role || "reference", state: "ready", attachment }]);
   };
   const remove = (draft: AttachmentDraft) => {

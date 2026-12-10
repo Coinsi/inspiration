@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 import type { Node, Edge, Viewport } from "@xyflow/react";
 export type Kind = "text" | "asset" | "shot" | "generate" | "group";
 export type NodeData = Record<string, unknown> & {
@@ -49,19 +50,19 @@ export type Run = {
   >;
 };
 export const labels: Record<Kind, string> = {
-  text: "创意文字",
-  asset: "角色与资产",
-  shot: "镜头参考",
-  generate: "生成节点",
-  group: "分组",
+  get text() { return uiText("canvas:creativeText"); },
+  get asset() { return uiText("canvas:assets"); },
+  get shot() { return uiText("canvas:cameraReference"); },
+  get generate() { return uiText("canvas:generationNode"); },
+  get group() { return uiText("canvas:grouping"); },
 };
 export const statuses: Record<string, string> = {
-  waiting: "等待输入",
-  running: "运行中",
-  succeeded: "已完成",
-  failed: "失败",
-  paused: "已暂停",
-  canceled: "已取消",
+  get waiting() { return uiText("canvas:waitingForInput"); },
+  get running() { return uiText("canvas:running"); },
+  get succeeded() { return uiText("canvas:completed"); },
+  get failed() { return uiText("canvas:failed"); },
+  get paused() { return uiText("canvas:paused"); },
+  get canceled() { return uiText("canvas:cancelled"); },
 };
 export function cleanGraph(graph: Graph): Graph {
   return {
@@ -187,7 +188,7 @@ export function duplicateSelection(graph: Graph): Graph {
     graph.edges.length + incoming.length > 1500
   )
     throw new Error(
-      "复制后将超过画布容量（500节点 / 1500连线），请减少选中项。",
+      uiText("canvas:theSelectedItemsExceedTheCanvasCapacity500Nodes"),
     );
   const keys = new Map([...ids].map((id) => [id, crypto.randomUUID()]));
   const copies = cleanGraph(graph)
@@ -210,7 +211,7 @@ export function duplicateSelection(graph: Graph): Graph {
         selected: true,
         data: {
           ...structuredClone(node.data),
-          label: `${node.data.label.slice(0, 115)} · 副本`,
+          label: uiText("canvas:valueCopy", { value: node.data.label.slice(0, 115) }),
         },
       };
     });
@@ -265,5 +266,5 @@ export function vacantPosition(
         ),
       );
   }
-  throw new Error("附近没有足够空间，请先整理布局。");
+  throw new Error(uiText("canvas:thereIsnTEnoughSpaceNearbyPleaseOrganizeThe"));
 }

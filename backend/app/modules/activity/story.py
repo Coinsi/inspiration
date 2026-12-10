@@ -3,6 +3,7 @@
 from sqlalchemy import String, and_, case, cast, func, literal, select
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
+from app.core.localization import display
 from app.core.permissions import can
 from app.models.narrative import (
     Chapter,
@@ -77,7 +78,9 @@ def story_queries(ctx, projection):
     chapters = (
         select(
             Chapter.id,
-            func.coalesce(Chapter.title, "第 " + cast(Chapter.ordinal, String) + " 章").label(
+            func.coalesce(Chapter.title, func.replace(
+                display("activity.chapterNumber", number="{ordinal}"), "{ordinal}", cast(Chapter.ordinal, String)
+            )).label(
                 "title"
             ),
             Novel.deleted_at.is_(None).label("available"),
@@ -119,7 +122,7 @@ def story_queries(ctx, projection):
                 (is_scene, Scene.id.is_not(None) & Scene.deleted_at.is_(None)),
                 else_=func.coalesce(chapters.c.available, False),
             ),
-            literal("故事与分镜"),
+            literal(display('activity.storyAndStoryboard')),
             task.operation,
             status=status,
             scene_progress=summary,
@@ -140,7 +143,7 @@ def story_queries(ctx, projection):
             "chapter",
             adaptation.chapter_id,
             func.coalesce(chapters.c.available, False),
-            literal("故事与分镜"),
+            literal(display('activity.storyAndStoryboard')),
             literal("chapter_to_script"),
         )
         .select_from(adaptation)
@@ -158,11 +161,11 @@ def fill_detail(db, ctx, task, result):
         if row["target_type"] == "chapter":
             chapter = db.get(Chapter, row["target_id"])
             path = f"/narrative?novel={chapter.novel_id}&chapter={chapter.id}"
-            label = "查看原章节"
+            label = display('activity.viewOriginalChapter')
         elif row["target_type"] == "scene":
-            path, label = f"/storyboard?scene={task.target_id}", "查看场次分镜"
+            path, label = f"/storyboard?scene={task.target_id}", display('activity.viewingSceneStoryboards')
         else:
-            path, label = f"/scripts/{task.target_id}", "查看剧本"
+            path, label = f"/scripts/{task.target_id}", display('activity.viewTheScript')
             if task.operation == "script_decompose":
                 path += "?tool=scenes"
         result["source"] = {"label": label, "path": root + path}
@@ -172,7 +175,7 @@ def fill_detail(db, ctx, task, result):
             script = db.get(Script, task.script_id)
             if script and script.project_id == ctx.project.id and not script.deleted_at:
                 result["source"] = {
-                    "label": "打开生成的剧本",
+                    "label": display('activity.openTheGeneratedScript'),
                     "path": f"{root}/scripts/{script.id}",
                 }
         return
@@ -184,7 +187,7 @@ def fill_detail(db, ctx, task, result):
                 error = (shot.get("storyboard") or {}).get("breakdown_error")
                 result["scenes"].append(
                     {
-                        "title": shot.get("title") or f"镜头 {index}",
+                        "title": shot.get("title") or display('activity.cameraIndex', index=index),
                         "state": "failed" if error else "succeeded",
                         "shots": 1,
                         "error": error,
@@ -217,7 +220,7 @@ def fill_detail(db, ctx, task, result):
         result["actions"].append(
             {
                 "name": "retry",
-                "label": "只重试未完成场次" if unfinished else "恢复已完成结果",
+                "label": display('activity.pleaseRetryForTheUnfinishedScenes') if unfinished else display('activity.recoveryCompletedResult'),
                 "path": f"{root}/creative-tool-tasks/{task.id}/retry-scenes",
                 "payload": None,
                 "note": "",

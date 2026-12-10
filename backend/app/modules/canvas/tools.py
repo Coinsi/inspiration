@@ -13,6 +13,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.localization import msg
 from app.core.permissions import require
 from app.models.generation import Generation
 from app.models.storage import Blob
@@ -29,11 +30,11 @@ def import_file(db, ctx, canvas_id, key, file, source_id=None):
     service.get_canvas(db, ctx.project.id, canvas_id, True)
     raw = file.file.read(100 * 1024 * 1024 + 1)
     if not raw or len(raw) > 100 * 1024 * 1024:
-        raise CapabilityUnsupported("单文件最多 100 MB；大视频请使用素材库")
+        raise CapabilityUnsupported(msg('canvas.singleFileUpTo100MbForLargeVideos'))
     digest = hashlib.sha256(raw).hexdigest()
     original = service.jobs.source(db, ctx.project.id, source_id, True) if source_id else None
     if original and original.target_type not in ("asset", "shot"):
-        raise CapabilityUnsupported("请选择资产或镜头图片")
+        raise CapabilityUnsupported(msg('canvas.pleaseSelectAnAssetOrShotImage'))
     previous = db.scalar(
         select(Generation).where(
             Generation.project_id == ctx.project.id,
@@ -45,7 +46,7 @@ def import_file(db, ctx, canvas_id, key, file, source_id=None):
         if previous.input_refs["file_digest"] != digest or previous.input_refs.get(
             "source_generation_id"
         ) != (str(source_id) if source_id else None):
-            raise Conflict("同一导入请求不能更换文件")
+            raise Conflict(msg('canvas.theSameImportRequestCannotUseDifferentFiles'))
         return previous
     file.file.seek(0)
     title = Path((file.filename or "粘贴图片").replace("\\", "/")).stem[:110] or "画布素材"
@@ -110,7 +111,7 @@ def bundle(db, ctx, canvas_id):
         max((positions[n["id"]]["y"] + n["height"] - top for n in nodes.values()), default=600) + 40
     )
     if width > 32000 or height > 32000:
-        raise CapabilityUnsupported("画布跨度过大，请整理布局后再导出")
+        raise CapabilityUnsupported(msg('canvas.theCanvasSpanIsTooLargePleaseOrganizeTheLayout'))
     for node in nodes.values():
         d = node["data"]
         resolved = service.resolve(db, ctx.project.id, node)
@@ -125,7 +126,7 @@ def bundle(db, ctx, canvas_id):
             gid = latest.steps.get(node["id"], {}).get("output", {}).get("generation_id")
         g = service.jobs.source(db, ctx.project.id, uuid.UUID(gid)) if gid else None
         if g and (str(g.target_id) != d.get("target_id") or g.target_type != d["target_type"]):
-            raise CapabilityUnsupported("导出素材归属不匹配")
+            raise CapabilityUnsupported(msg('canvas.exportMaterialOwnershipDoesNotMatch'))
         digest = (
             g.output_blob_hash
             if g
@@ -166,7 +167,7 @@ def bundle(db, ctx, canvas_id):
             f'<article class="{cls}" style="left:{p["x"] - left}px;top:{p["y"] - top}px;width:{node["width"]}px;height:{node["height"]}px"><h3>{html.escape(d["label"])}</h3>{media}<p>{html.escape(d["text"])}</p></article>'
         )
     if sum(b.size_bytes for b, _ in blobs.values()) > 512 * 1024 * 1024:
-        raise CapabilityUnsupported("作品包超过 512 MB，请拆分画布后导出")
+        raise CapabilityUnsupported(msg('canvas.theWorkPackageExceeds512MbPleaseSplitTheCanvas'))
     lines = []
     for e in doc["edges"]:
         a, b = nodes[e["source"]], nodes[e["target"]]

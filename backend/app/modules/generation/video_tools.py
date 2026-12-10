@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.models.storage import Blob
 from app.modules.generation import jobs, media_engine
 from app.storage import cas
@@ -56,16 +57,16 @@ def source_bytes(db, ctx, gen_id):
     g = jobs.source(db, ctx.project.id, gen_id)
     jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
     if g.output_type != "video":
-        raise CapabilityUnsupported("请选择视频素材")
+        raise CapabilityUnsupported(msg('generation.selectVideoMaterial'))
     blob = db.get(Blob, g.output_blob_hash)
     if not blob or blob.size_bytes > MAX_BYTES:
-        raise CapabilityUnsupported("视频文件不存在或超过 256 MB")
+        raise CapabilityUnsupported(msg('generation.theVideoFileDoesNotExistOrExceeds256'))
     try:
         data = cas.read_bytes(blob)
     except Exception as exc:
-        raise CapabilityUnsupported("无法读取源文件，请检查存储服务或重新上传视频") from exc
+        raise CapabilityUnsupported(msg('generation.unableToReadTheSourceFilePleaseCheckTheStorage')) from exc
     if len(data) > MAX_BYTES:
-        raise CapabilityUnsupported("视频文件超过 256 MB")
+        raise CapabilityUnsupported(msg('generation.theVideoFileExceeds256Mb'))
     return data
 
 
@@ -74,7 +75,7 @@ def metadata(db, ctx, gen_id):
     jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
     blob = db.get(Blob, g.output_blob_hash)
     if g.output_type != "video" or not blob or blob.size_bytes > MAX_BYTES:
-        raise CapabilityUnsupported("请选择 256 MB 以内的视频素材")
+        raise CapabilityUnsupported(msg('generation.chooseVideoMaterialsWithin256Mb'))
     try:
         with cas.local_file(blob) as path:
             info = probe_file(path)
@@ -105,7 +106,7 @@ def validate_options(options, info=None):
 def submit(db, ctx, gen_id, data):
     g = jobs.source(db, ctx.project.id, gen_id)
     if g.output_type != "video":
-        raise CapabilityUnsupported("请选择视频素材")
+        raise CapabilityUnsupported(msg('generation.selectVideoMaterial'))
     if g.target_type == "timeline":
         from app.core.permissions import require
 

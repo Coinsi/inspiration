@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 import {
   absolutePosition,
   cleanGraph,
@@ -90,7 +91,7 @@ export function copySelection(graph: Graph, projectId: string) {
   const ids = new Set(graph.nodes.filter((n) => n.selected).map((n) => n.id));
   for (const n of graph.nodes)
     if (n.parentId && ids.has(n.parentId)) ids.add(n.id);
-  if (!ids.size) throw new Error("请先选择要复制的节点");
+  if (!ids.size) throw new Error(uiText("canvas:pleaseSelectTheNodesYouWantToCopyFirst"));
   const clean = cleanGraph(graph);
   return {
     format: "inspiration-canvas",
@@ -115,22 +116,22 @@ export function pasteSelection(
   projectId: string,
   position: { x: number; y: number },
 ): Graph {
-  if (raw.length > 4_000_000) throw new Error("复制内容过大");
+  if (raw.length > 4_000_000) throw new Error(uiText("canvas:theContentIsTooLargeToCopy"));
   const data = JSON.parse(raw);
   if (
     data.format !== "inspiration-canvas" ||
     !Array.isArray(data.nodes) ||
     !Array.isArray(data.edges)
   )
-    throw new Error("不是可识别的画布内容");
+    throw new Error(uiText("canvas:nonIdentifiableCanvasContent"));
   if (data.projectId !== projectId)
-    throw new Error("目前支持同一项目内跨画布复制；跨项目请通过素材库复用");
+    throw new Error(uiText("canvas:currentlySupportsCopyingAcrossCanvasesWithinTheSameProject"));
   if (
     !data.nodes.length ||
     graph.nodes.length + data.nodes.length > 500 ||
     graph.edges.length + data.edges.length > 1500
   )
-    throw new Error("粘贴内容超出画布容量");
+    throw new Error(uiText("canvas:theContentExceedsTheCanvasCapacity"));
   const original = cleanGraph({
     nodes: data.nodes,
     edges: data.edges,
@@ -138,7 +139,7 @@ export function pasteSelection(
   });
   const ids = new Map(original.nodes.map((n) => [n.id, crypto.randomUUID()]));
   if (ids.size !== original.nodes.length)
-    throw new Error("复制内容的节点编号重复");
+    throw new Error(uiText("canvas:copyContentNodeNumberRepetition"));
   const roots = original.nodes.filter((n) => !n.parentId);
   const x = Math.min(...roots.map((n) => n.position.x)),
     y = Math.min(...roots.map((n) => n.position.y));
@@ -172,7 +173,7 @@ export function pasteSelection(
         Math.abs(n.position.y) > 100000,
     )
   )
-    throw new Error("粘贴位置无效");
+    throw new Error(uiText("canvas:invalidPasteLocation"));
   return {
     ...graph,
     nodes: [...graph.nodes.map((n) => ({ ...n, selected: false })), ...nodes],

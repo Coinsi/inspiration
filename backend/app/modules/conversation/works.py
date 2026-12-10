@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import Conflict, NotFound
+from app.core.localization import display, msg
 from app.models.identity import Project
 from app.models.narrative import Script
 from app.models.work import CreativeWork
@@ -25,14 +26,14 @@ class Create(BaseModel):
     @classmethod
     def title_not_blank(cls, v):
         if not v.strip():
-            raise ValueError("请填写作品名称")
+            raise ValueError(display('conversation.pleaseFillInTheTitleOfTheWork'))
         return v.strip()
 
 
 def get(db, project_id, work_id):
     work = db.get(CreativeWork, work_id)
     if not work or work.project_id != project_id:
-        raise NotFound("作品不存在或不属于当前项目")
+        raise NotFound(msg('conversation.theWorkDoesNotExistOrBelongsToThe'))
     # The script is an optional association, not the owner of the work or its revisions.
     return work
 
@@ -54,9 +55,9 @@ def create(data: Create, ctx: ProjectContext = Depends(require_action("narrative
     if data.script_id:
         script = db.get(Script, data.script_id)
         if not script or script.project_id != ctx.project.id or script.deleted_at:
-            raise NotFound("剧本不存在")
+            raise NotFound(msg('conversation.theScriptDoesNotExist'))
         if db.scalar(select(CreativeWork).where(CreativeWork.script_id == script.id)):
-            raise Conflict("这份剧本已经属于一个作品，请直接选择该作品")
+            raise Conflict(msg('conversation.thisScriptAlreadyBelongsToAWorkPleaseSelectThat'))
     else:
         script = None
     work = CreativeWork(

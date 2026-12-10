@@ -1,3 +1,4 @@
+import { message as uiText } from "./localization";
 import {
   timelineDuration,
   visualIssue,
@@ -124,7 +125,7 @@ export function removePicture(
     return {
       content,
       error:
-        "时间线上还有声音、字幕或叠加画面。请先添加替代画面，或移除这些轨道内容。",
+        uiText("editing:onTheTimelineThereCanAlsoBeSoundSubtitles"),
     };
   const previous = next.items[index - 1];
   if (previous) previous.transition = null;
@@ -165,29 +166,34 @@ export function closePictureGap(
   preserveTrackEnds(next);
   return next;
 }
-export function timelineEditIssue(c: TimelineContent): string {
+export interface TimelineIssue {
+  track: TrackKind;
+  index?: number;
+  message: string;
+}
+export function timelineIssue(c: TimelineContent): TimelineIssue | null {
   const total = timelineDuration(c.items);
   if (!Number.isFinite(total) || total > 1800000 || total < 100)
-    return "时间线时长须在 0.1 秒至 30 分钟之间";
+    return { track: "items", message: uiText("editing:theDurationOfTheTimelineMustBeBetween01") };
   for (const [i, v] of c.items.entries()) {
     if (
       ![v.duration_ms, v.in_point_ms].every(Number.isFinite) ||
       v.duration_ms < 100 ||
       v.in_point_ms < 0
     )
-      return `第 ${i + 1} 个画面：起点不能为负，时长至少 0.1 秒`;
+      return { track: "items", index: i, message: uiText("editing:validation.shotBounds", { value: i + 1 }) };
     if (
       v.transition &&
       (i === c.items.length - 1 ||
         Number(v.transition.duration_ms) * 2 >
           Math.min(v.duration_ms, c.items[i + 1].duration_ms))
     )
-      return `第 ${i + 1} 个画面的转场过长或已位于末尾，请缩短或移除转场`;
+      return { track: "items", index: i, message: uiText("editing:validation.transition", { value: i + 1 }) };
     if (v.transition && (v.gap_after_ms || c.items[i + 1]?.gap_before_ms))
-      return "请先合拢两个画面之间的空隙，再添加转场";
+      return { track: "items", index: i, message: uiText("editing:pleaseCloseTheGapBetweenTheTwoScreensBefore") };
   }
   if (visualIssue(c.visuals, total))
-    return "叠加画面不能越界或在同一轨道重叠，请在叠加画面面板调整";
+    return { track: "visuals", message: uiText("editing:theOverlayImagesMustNotCrossBoundariesOrOverlap") };
   for (const [i, v] of c.audio.entries()) {
     if (
       ![
@@ -203,15 +209,15 @@ export function timelineEditIssue(c: TimelineContent): string {
       v.duration_ms < 100 ||
       v.start_ms + v.duration_ms > total
     )
-      return `第 ${i + 1} 段声音「${v.name}」超出时间线或时间无效，请调整开始位置与时长`;
+      return { track: "audio", index: i, message: uiText("editing:validation.audioBounds", { value: i + 1, name: v.name }) };
     if (
       v.fade_in_ms < 0 ||
       v.fade_out_ms < 0 ||
       v.fade_in_ms + v.fade_out_ms > v.duration_ms
     )
-      return `第 ${i + 1} 段声音「${v.name}」不足以保留淡入淡出，请缩短淡入淡出`;
+      return { track: "audio", index: i, message: uiText("editing:validation.audioFades", { value: i + 1, name: v.name }) };
     if (v.gain_db < -60 || v.gain_db > 12)
-      return `第 ${i + 1} 段声音音量超出范围`;
+      return { track: "audio", index: i, message: uiText("editing:validation.audioGain", { value: i + 1 }) };
   }
   for (const [i, v] of c.subtitles.entries()) {
     if (
@@ -220,11 +226,14 @@ export function timelineEditIssue(c: TimelineContent): string {
       v.end_ms - v.start_ms < 100 ||
       v.end_ms > total
     )
-      return `第 ${i + 1} 条字幕超出时间线或不足 0.1 秒，请调整开始与结束时间`;
+      return { track: "subtitles", index: i, message: uiText("editing:validation.captionBounds", { value: i + 1 }) };
     if (!v.text.trim())
-      return `第 ${i + 1} 条字幕尚未填写文字，请填写或删除空字幕`;
+      return { track: "subtitles", index: i, message: uiText("editing:validation.emptyCaption", { value: i + 1 }) };
   }
-  return "";
+  return null;
+}
+export function timelineEditIssue(content: TimelineContent): string {
+  return timelineIssue(content)?.message ?? "";
 }
 export function dragTimeline(
   original: TimelineContent,
@@ -240,7 +249,7 @@ export function dragTimeline(
     total = timelineDuration(original.items);
   const row = content[kind][index];
   if (!row || !Number.isFinite(delta))
-    return { content: original, selected: index, error: "无法读取片段" };
+    return { content: original, selected: index, error: uiText("editing:unableToReadTheSegment") };
   let selected = index;
   if (kind === "items" && mode === "move") {
     const spans = clipSpans(original),
@@ -288,7 +297,7 @@ export function dragTimeline(
         return {
           content: original,
           selected,
-          error: "素材时长尚未读取成功，请稍后重试",
+          error: uiText("editing:theMaterialDurationHasNotBeenSuccessfullyReadPleaseTry"),
         };
       const room =
         "start_ms" in clip
@@ -318,7 +327,7 @@ export function dragTimeline(
           return {
             content: original,
             selected,
-            error: "这个剪点有转场，请切换到联动修剪或移除转场",
+            error: uiText("editing:thisCutHasATransitionPleaseSwitchToLinked"),
           };
         const room = (item[key] || 0) + (neighbor?.[otherKey] || 0);
         if (shrink < -room && (before || neighbor)) {

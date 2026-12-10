@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { message as uiText, currentLanguage } from "@/lib/localization";
 import { ProviderMediaTest } from "./ProviderMediaTest";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ModelCapabilitySummary, useModelGuide } from "./ModelCapabilitySummary";
@@ -59,9 +61,9 @@ export type ProviderTemplate = {
   routes: ProviderRoute[];
 };
 const purposes = [
-  { id: "text", name: "文字与理解", icon: MessageSquare },
-  { id: "image", name: "图片生成", icon: ImageIcon },
-  { id: "video", name: "视频生成", icon: Clapperboard },
+  { id: "text", get name() { return uiText("models:textAndComprehension"); }, icon: MessageSquare },
+  { id: "image", get name() { return uiText("models:imageGeneration"); }, icon: ImageIcon },
+  { id: "video", get name() { return uiText("models:videoGeneration"); }, icon: Clapperboard },
 ];
 type WorkspaceProps = {
   syncPurpose?: boolean;
@@ -72,8 +74,9 @@ type WorkspaceProps = {
 );
 
 export function useProviderTemplates(platform: boolean) {
+  useI18n();
   return useQuery({
-    queryKey: ["provider-templates", platform],
+    queryKey: ["provider-templates", platform, currentLanguage()],
     queryFn: () => api.get<ProviderTemplate[]>(
       platform ? "/admin/model-provider-templates" : "/model-provider-templates",
     ),
@@ -91,6 +94,7 @@ export function ProviderWorkspace({
   syncPurpose = true,
   initialPurpose = "text",
 }: WorkspaceProps) {
+  const { t: uiText } = useI18n();
   const confirm = useConfirm();
   const [dirty, setDirty] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -102,10 +106,10 @@ export function ProviderWorkspace({
     if (
       dirty &&
       !(await confirm({
-        title: "放弃未保存的连接修改？",
-        message: "切换服务后，这次尚未保存的地址和密钥会丢失。",
-        confirmText: "放弃修改",
-        cancelText: "继续编辑",
+        title: uiText("models:giveUpSavingChangesForTheConnection"),
+        message: uiText("models:afterSwitchingServicesTheAddressesAndKeysThatHave"),
+        confirmText: uiText("models:discard"),
+        cancelText: uiText("models:keepEditing"),
       }))
     )
       return;
@@ -198,22 +202,22 @@ export function ProviderWorkspace({
     activeChannel?.models.filter((m) => m.enabled && m.modality === purpose)
       .length ?? 0;
   const modelLabel =
-    purpose === "text" ? "文字" : purpose === "image" ? "图片" : "视频";
+    purpose === "text" ? uiText("models:text") : purpose === "image" ? uiText("common:image") : uiText("gen.video");
   const connectionState =
     activeChannel?.enabled === false
-      ? "已停用"
+      ? uiText("models:discontinued")
       : !activeChannel?.has_token
-        ? "待配置"
+        ? uiText("models:setupRequired")
         : enabledModels
-          ? "连接已保存 · " + enabledModels + " 个" + modelLabel + "模型"
-          : "连接已保存 · 尚未添加" + modelLabel + "模型";
+          ? uiText("models:connectionSavedProviderworkspace") + enabledModels + uiText("models:items") + modelLabel + uiText("common:models")
+          : uiText("models:connectionSavedNotYetAdded") + modelLabel + uiText("common:models");
   const error = query.error || templates.error;
   return (
     <div className="provider-boundary">
       <section
         className={`provider-workspace ${selection ? "has-selection" : ""}`}
       >
-        <nav className="provider-purposes" aria-label="模型用途">
+        <nav className="provider-purposes" aria-label={uiText("models:modelPurpose")}>
           {purposes.map((p) => (
             <button
               key={p.id}
@@ -233,8 +237,8 @@ export function ProviderWorkspace({
         </nav>
         <aside className="provider-directory">
           <header>
-            <strong>服务商</strong>
-            <span title="已保存连接 / 此用途可选服务">
+            <strong>{uiText("models:provider")}</strong>
+            <span title={uiText("models:savedConnectionThisServiceIsOptional")}>
               {applicableChannels.length} /{" "}
               {applicableChannels.length + available.length}
             </span>
@@ -242,8 +246,8 @@ export function ProviderWorkspace({
           <label className="provider-search">
             <Search size={16} />
             <Input
-              aria-label="搜索服务商"
-              placeholder="搜索服务商"
+              aria-label={uiText("models:searchServiceProvider")}
+              placeholder={uiText("models:searchServiceProvider")}
               value={search}
               onChange={(e) => {
                 if (dirty && !selection) setSelection(current);
@@ -252,9 +256,7 @@ export function ProviderWorkspace({
             />
           </label>
           <Button variant="outline" onClick={() => void navigate("custom")}>
-            <Plus size={16} />
-            接入自己的服务
-          </Button>
+            <Plus size={16} />{uiText("models:connectToYourService")}</Button>
           <div className="provider-directory-list">
             {visibleChannels.map((c) => {
               const t = channelTemplate(c);
@@ -263,7 +265,7 @@ export function ProviderWorkspace({
                   className="provider-choice"
                   aria-label={c.name}
                   aria-description={
-                    c.enabled && c.has_token ? "已保存连接" : "待配置"
+                    c.enabled && c.has_token ? uiText("models:connectionSaved") : uiText("models:setupRequired")
                   }
                   aria-pressed={current === `channel:${c.id}`}
                   key={c.id}
@@ -273,14 +275,14 @@ export function ProviderWorkspace({
                   <span>{c.name}</span>
                   <i
                     className={c.enabled && c.has_token ? "configured" : ""}
-                    title={c.enabled && c.has_token ? "已配置" : "待配置"}
+                    title={c.enabled && c.has_token ? uiText("models:configured") : uiText("models:setupRequired")}
                   />
                 </button>
               );
             })}
             {otherCustomChannels.length > 0 && (
               <details key={purpose} className="provider-other-connections">
-                <summary>复用其他自定义连接</summary>
+                <summary>{uiText("models:reuseOtherCustomConnections")}</summary>
                 {otherCustomChannels.map((channel) => (
                   <button
                     key={channel.id}
@@ -304,19 +306,17 @@ export function ProviderWorkspace({
               >
                 <ModelBrandIcon brand={t.icon || t.name} />
                 <span>{t.name}</span>
-                <i title="待配置" />
+                <i title={uiText("models:setupRequired")} />
               </button>
             ))}
             {!visibleChannels.length && !availableMatches.length && (
-              <p className="provider-empty">没有匹配的服务商</p>
+              <p className="provider-empty">{uiText("models:noMatchingServiceProviderFound")}</p>
             )}
           </div>
           {platform && (
             <>
               <Button variant="ghost" onClick={() => setTemplateEdit(null)}>
-                <Plus size={14} />
-                新增供应商模板
-              </Button>
+                <Plus size={14} />{uiText("models:addSupplierTemplate")}</Button>
               {directory
                 .filter((t) => !t.enabled)
                 .map((t) => (
@@ -324,9 +324,7 @@ export function ProviderWorkspace({
                     className="provider-choice"
                     key={t.id}
                     onClick={() => setTemplateEdit(t)}
-                  >
-                    {t.name} · 已隐藏
-                  </button>
+                  >{uiText("models:nameHidden", { name: t.name })}</button>
                 ))}
             </>
           )}
@@ -340,33 +338,29 @@ export function ProviderWorkspace({
                   void query.refetch();
                   void templates.refetch();
                 }}
-              >
-                重新读取
-              </Button>
+              >{uiText("models:refresh")}</Button>
             </div>
           ) : query.isPending || templates.isPending ? (
-            <p role="status">正在读取模型服务…</p>
+            <p role="status">{uiText("models:loadingModelServices")}</p>
           ) : !current ? (
-            <p className="provider-empty">选择服务商或接入自己的服务。</p>
+            <p className="provider-empty">{uiText("models:chooseAServiceProviderOrIntegrateYourOwnService")}</p>
           ) : (
             <>
               <Button
                 className="provider-change"
                 variant="ghost"
                 onClick={() => void navigate("")}
-              >
-                ← 更换服务商
-              </Button>
+              >{uiText("models:changeServiceProvider")}</Button>
               <header className="provider-detail-heading">
                 <ModelBrandIcon
-                  brand={templateFor?.icon || activeChannel?.name || "自定义"}
+                  brand={templateFor?.icon || activeChannel?.name || uiText("models:custom")}
                   size={30}
                 />
                 <div>
                   <h2>
                     {activeChannel?.name ||
                       activeTemplate?.name ||
-                      "接入自己的服务"}
+                      uiText("models:connectToYourService")}
                     <span className="provider-heading-purpose">
                       {" "}
                       · {purposeName}
@@ -385,9 +379,7 @@ export function ProviderWorkspace({
                   <Button
                     variant="ghost"
                     onClick={() => setTemplateEdit(templateFor)}
-                  >
-                    编辑模板
-                  </Button>
+                  >{uiText("models:editingTemplate")}</Button>
                 )}
               </header>
               <ProviderConnection
@@ -451,6 +443,7 @@ function ProviderConnection({
   refresh: () => Promise<void>;
   select: (id: string) => void;
 }) {
+  const { t: uiText } = useI18n();
   const confirm = useConfirm();
   const [name, setName] = useState(channel?.name || template?.name || ""),
     [endpoint, setEndpoint] = useState(
@@ -545,7 +538,7 @@ function ProviderConnection({
       discover.reset();
       await refresh();
       select(r.id);
-      setNotice("连接已保存。读取模型，或填写模型 ID 后添加。");
+      setNotice(uiText("models:connectionSavedReadTheModelOrAddItBy"));
     },
   });
   const check = useMutation({
@@ -553,7 +546,7 @@ function ProviderConnection({
       api.post<{ message: string }>(
         `${base}/check${channel ? `?channel_id=${channel.id}` : ""}`,
         {
-          name: name || "连接检测",
+          name: name || uiText("models:connectionCheck"),
           provider_template_id:
             channel?.provider_template_id || template?.id || null,
           endpoint,
@@ -604,13 +597,13 @@ function ProviderConnection({
       save.reset();
       discover.reset();
       await refresh();
-      setNotice(target === "credential" ? "密钥已清除" : target === "endpoint"
-        ? (result.endpoint ? "已恢复模板地址" : "服务地址已清空") : "连接配置已重置");
+      setNotice(target === "credential" ? uiText("models:keyHasBeenCleared") : target === "endpoint"
+        ? (result.endpoint ? uiText("models:restoredTemplateAddress") : uiText("models:serviceAddressHasBeenCleared")) : uiText("models:connectionConfigurationReset"));
     },
   });
   const modelCounts = purposes.map(p => {
     const n = channel?.models.filter(m => m.modality === p.id).length;
-    return n ? `${p.name} ${n} 个` : "";
+    return n ? uiText("models:nameN", { name: p.name, n }) : "";
   }).filter(Boolean).join("、");
   async function confirmReset(target: "credential" | "endpoint" | "connection") {
     if (!channel) return;
@@ -620,19 +613,19 @@ function ProviderConnection({
       check.reset();
       return;
     }
-    const endpointAction = defaultUrl ? `将地址恢复为 ${defaultUrl}` : "将清空自定义服务地址";
+    const endpointAction = defaultUrl ? uiText("models:restoreTheAddressToDefaulturl", { defaultUrl }) : uiText("models:clearTheCustomServiceAddress");
     const originChanged = channel.endpoint && (!defaultUrl || new URL(channel.endpoint).origin !== new URL(defaultUrl).origin);
-    const text = target === "credential" ? "清除已保存的密钥。重新填写后即可使用原来的模型。"
-      : target === "endpoint" ? endpointAction + (originChanged && channel.has_token ? "，并清除原地址的密钥。" : "。")
-      : `将清除密钥，${defaultUrl ? "恢复模板地址" : "清空服务地址"}。服务名称会保留，已配置模型默认保留。`;
-    const action = target === "credential" ? "清除密钥" : target === "endpoint"
-      ? (defaultUrl ? "恢复模板地址" : "清空服务地址") : "重置连接配置";
+    const text = target === "credential" ? uiText("models:clearTheSavedKeyFillInAgainToUse")
+      : target === "endpoint" ? endpointAction + (originChanged && channel.has_token ? uiText("models:andRemoveTheKeyFromTheOriginalAddress") : "。")
+      : uiText("models:theKeyWillBeClearedValueTheServiceName", { value: defaultUrl ? uiText("models:restoreTemplateAddress") : uiText("models:clearTheServiceAddress") });
+    const action = target === "credential" ? uiText("models:clearKey") : target === "endpoint"
+      ? (defaultUrl ? uiText("models:restoreTemplateAddress") : uiText("models:clearTheServiceAddress")) : uiText("models:resetConnectionConfiguration");
     let removeModels = false;
     if (await confirm({
       title: `${action} · ${channel.name}`,
       message: <>{text}{target === "connection" && modelCounts && <label className="mt-3 flex items-start gap-2 text-foreground">
         <input className="mt-1" type="checkbox" onChange={event => { removeModels = event.target.checked; }} />
-        <span>同时清空已配置模型<small className="block text-muted-foreground">{modelCounts}</small></span>
+        <span>{uiText("models:clearTheConfiguredModelsAtTheSameTime")}<small className="block text-muted-foreground">{modelCounts}</small></span>
       </label>}</>,
       confirmText: action,
       danger: true,
@@ -646,9 +639,7 @@ function ProviderConnection({
       <div className="provider-panels">
         <div className="provider-connection">
           <h3 className="provider-panel-title">
-            <SlidersHorizontal size={17} />
-            连接配置
-          </h3>
+            <SlidersHorizontal size={17} />{uiText("models:connectionConfiguration")}</h3>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -657,9 +648,7 @@ function ProviderConnection({
           >
             <fieldset disabled={busy} className="model-form">
               {(!template || (channel && channel.name !== template.name)) && (
-                <label>
-                  服务名称
-                  <Input
+                <label>{uiText("models:serviceName")}<Input
                     required
                     maxLength={100}
                     value={name}
@@ -669,10 +658,10 @@ function ProviderConnection({
               )}
               <div className="grid gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor={fieldId + "-url"}>Base URL</label>
+                  <label htmlFor={fieldId + "-url"}>{uiText("models:baseUrl")}</label>
                   {channel && endpoint !== defaultEndpoint && (
                     <Button type="button" variant="ghost" size="sm" onClick={() => void confirmReset("endpoint")}>
-                      {defaultEndpoint ? "恢复模板地址" : "清空服务地址"}
+                      {defaultEndpoint ? uiText("models:restoreTemplateAddress") : uiText("models:clearTheServiceAddress")}
                     </Button>
                   )}
                 </div>
@@ -687,20 +676,20 @@ function ProviderConnection({
                     check.reset();
                     setNotice("");
                   }}
-                  placeholder={template?.id === "happywan" ? "https://工作空间ID.cn-beijing.maas.aliyuncs.com/api/v1" : "https://你的服务地址/v1"}
+                  placeholder={template?.id === "happywan" ? uiText("models:httpsWorkspaceidCnBeijingMaasAliyuncsComApiV1") : uiText("models:httpsYourServiceAddressV1")}
                 />
               </div>
               {usesKeyPair && (
                 <label>
-                  Access Key
+                  {uiText("models:accessKey")}
                   <Input
                     autoComplete="off"
                     value={accessKey}
                     onChange={(e) => setAccessKey(e.target.value)}
                     placeholder={
                       channel?.has_token
-                        ? "已保存，留空保留"
-                        : "输入 Access Key"
+                        ? uiText("models:savedLeaveEmptyForRetention")
+                        : uiText("models:enterAccessKey")
                     }
                   />
                 </label>
@@ -709,7 +698,7 @@ function ProviderConnection({
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor={fieldId + "-key"}>{usesKeyPair ? "Secret Key" : "API Key"}</label>
                   {channel?.has_token && <Button type="button" variant="ghost" size="sm"
-                    onClick={() => void confirmReset("credential")}>清除密钥</Button>}
+                    onClick={() => void confirmReset("credential")}>{uiText("models:clearKey")}</Button>}
                 </div>
                 <Input
                   id={fieldId + "-key"}
@@ -722,14 +711,12 @@ function ProviderConnection({
                     setNotice("");
                   }}
                   placeholder={
-                    channel?.has_token ? "已保存，留空保留" : "输入服务密钥"
+                    channel?.has_token ? uiText("models:savedLeaveEmptyForRetention") : uiText("models:enterTheServiceKey")
                   }
                 />
               </div>
               {template?.key_url && (
-                <a href={template.key_url} target="_blank" rel="noreferrer">
-                  获取 API Key · {new URL(template.key_url).hostname}{" "}
-                  <ExternalLink size={13} />
+                <a href={template.key_url} target="_blank" rel="noreferrer">{uiText("models:getApiKeyHostname", { hostname: new URL(template.key_url).hostname })}<ExternalLink size={13} />
                 </a>
               )}
               <div className="provider-actions">
@@ -742,7 +729,7 @@ function ProviderConnection({
                     (personal && !token.trim() && !channel?.has_token)
                   }
                 >
-                  {save.isPending ? "保存中…" : "保存连接"}
+                  {save.isPending ? uiText("common:saving") : uiText("models:saveConnection")}
                 </Button>
                 {template?.discovery_protocol !== "manual" && (
                   <Button
@@ -755,13 +742,13 @@ function ProviderConnection({
                     }
                     onClick={() => check.mutate()}
                   >
-                    {check.isPending ? "检测中…" : "测试连接"}
+                    {check.isPending ? uiText("models:detectionInProgress") : uiText("set.test")}
                   </Button>
                 )}
               </div>
             </fieldset>
           </form>
-          <section className="provider-model-setup" aria-label="添加模型">
+          <section className="provider-model-setup" aria-label={uiText("models:addModel")}>
             <div className="provider-model-entry">
               <ProviderModelPicker
                 listRevision={listRevision}
@@ -772,9 +759,7 @@ function ProviderConnection({
                 onChange={setCode}
               />
               {template?.discovery_protocol === "manual" ? (
-                <Button type="button" variant="outline" onClick={() => setListRevision(n => n + 1)}>
-                  浏览型号
-                </Button>
+                <Button type="button" variant="outline" onClick={() => setListRevision(n => n + 1)}>{uiText("models:browseModel")}</Button>
               ) : (
                 <Button
                   type="button"
@@ -783,35 +768,30 @@ function ProviderConnection({
                   onClick={() => discover.mutate()}
                 >
                   <RefreshCw size={14} />
-                  {discover.isPending ? "读取中…" : "读取模型列表"}
+                  {discover.isPending ? uiText("models:reading") : uiText("models:readModelList")}
                 </Button>
               )}
             </div>
-            {(!channel || dirty) && <small>先保存连接，再添加模型。</small>}
+            {(!channel || dirty) && <small>{uiText("models:saveTheConnectionFirstThenAddTheModel")}</small>}
             {discover.error && <small role="alert">{discover.error.message}</small>}
             {discover.isSuccess && codes && (
               <small role="status">
                 {documentedCount ? (
-                  <>
-                    接口返回 {codes.length - documentedCount} 个{purposeName}模型。
-                    另有 {documentedCount} 个来自
-                    {discover.data.documentation_url ? (
-                      <a href={discover.data.documentation_url} target="_blank" rel="noreferrer">官方文档</a>
-                    ) : "官方文档"}
-                    ，账号权限待验证。
-                  </>
+                  <>{uiText("models:theInterfaceReturnsValuePurposenameModelsThereAreAlso", { value: codes.length - documentedCount, purposeName, documentedCount })}{discover.data.documentation_url ? (
+                      <a href={discover.data.documentation_url} target="_blank" rel="noreferrer">{uiText("models:officialDocumentation")}</a>
+                    ) : uiText("models:officialDocumentation")}{uiText("models:theAccountPermissionsNeedToBeVerified")}</>
                 ) : codes.length ? (
-                  `已读取 ${codes.length} 个候选模型。`
+                  uiText("models:readsLengthCandidateModels", { length: codes.length })
                 ) : (
-                  "没有读到此用途的模型，可手动填写模型 ID。"
+                  uiText("models:ifNoModelsWithThisPurposeAreFoundYou")
                 )}
               </small>
             )}
             {template?.discovery_protocol === "manual" && (
               <small>
                 {suggested.length
-                  ? "预置型号的可用权限以供应商账号为准，也可手动填写 ID。"
-                  : "请填写供应商提供的模型 ID。"}
+                  ? uiText("models:theAvailablePermissionsForThePresetModelAreBasedOn")
+                  : uiText("models:pleaseFillInTheModelIdProvidedByThe")}
               </small>
             )}
             {selectedSuggestion?.lifecycle_note && (
@@ -825,9 +805,7 @@ function ProviderConnection({
                 selectedModel.max_reference_images, videos: selectedModel.max_reference_videos ?? 0,
                 audioClips: purpose === "text" ? selectedModel.input_capabilities?.max_audio_clips : 0 }} />}
             {selectedOtherPurpose && (
-              <small role="status">
-                此型号属于「{selectedOtherPurpose}」。
-              </small>
+              <small role="status">{uiText("models:thisModelBelongsToTheSelectedotherpurpose", { selectedOtherPurpose })}</small>
             )}
             <Button
               disabled={
@@ -841,20 +819,18 @@ function ProviderConnection({
               onClick={() => setEditing(matchingConfigured[0] ?? null)}
             >
               {matchingConfigured.length
-                ? "编辑已配置模型"
-                : `添加到${purposeName}`}
+                ? uiText("models:editingConfiguredModel")
+                : uiText("models:addedToPurposename", { purposeName })}
             </Button>
             {matchingConfigured.length > 1 && (
-              <small>
-                这里有多条历史配置，请在「已配置模型」中选择要编辑的一条。
-              </small>
+              <small>{uiText("models:severalPreviousConfigurationsAreAvailableSelectTheOneTo")}</small>
             )}
           </section>
           {template?.note && <p className="provider-note">{template.note}</p>}
           {channel && (
             <div className="provider-actions mt-4">
               <Button type="button" variant="outline" disabled={busy || dirty}
-                onClick={() => void confirmReset("connection")}>重置连接配置</Button>
+                onClick={() => void confirmReset("connection")}>{uiText("models:resetConnectionConfiguration")}</Button>
               <Button
                 disabled={busy}
                 className="provider-remove"
@@ -863,37 +839,33 @@ function ProviderConnection({
                 onClick={async () => {
                   if (
                     await confirm({
-                      title: `删除 ${channel.name}？`,
+                      title: uiText("models:deleteNameProviderworkspace", { name: channel.name }),
                       message:
-                        "移除此连接及旗下模型；已生成的作品和历史记录保留。",
-                      confirmText: "删除连接",
+                        uiText("models:thisConnectionAndItsAssociatedModelsHaveBeenRemoved"),
+                      confirmText: uiText("models:deleteConnection"),
                       danger: true,
                     })
                   )
                     remove.mutate();
                 }}
               >
-                <Trash2 size={14} />
-                删除连接
-              </Button>
+                <Trash2 size={14} />{uiText("models:deleteConnection")}</Button>
             </div>
           )}
         </div>
         <div className="provider-test-column">
           <section className="provider-models">
-              <h3>已配置模型</h3>
+              <h3>{uiText("models:configuredModel")}</h3>
               {!configured.length && <div className="provider-empty">
-                <p>此连接还没有配置{purposes.find(p => p.id === purpose)?.name}模型。</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setListRevision(n => n + 1)}>
-                  选择或填写模型 ID
-                </Button>
+                <p>{uiText("models:thisConnectionHasNotConfiguredTheNameModel", { name: purposes.find(p => p.id === purpose)?.name })}</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => setListRevision(n => n + 1)}>{uiText("models:selectOrEnterTheModelId")}</Button>
               </div>}
               <div className="provider-model-list">
                 {configured.map((m) => (
                   <button
                     key={m.id}
                     type="button"
-                    aria-label={`编辑 ${m.name}`}
+                    aria-label={uiText("models:editingName", { name: m.name })}
                     disabled={dirty || busy}
                     onClick={() => setEditing(m)}
                   >
@@ -903,9 +875,7 @@ function ProviderConnection({
                         <small>{m.model}</small>
                       )}
                       {otherPurpose(m.model) && (
-                        <small className="provider-model-warning">
-                          属于「{otherPurpose(m.model)}」，请更正用途
-                        </small>
+                        <small className="provider-model-warning">{uiText("models:belongingToThe")}{otherPurpose(m.model)}{uiText("models:correctThePurpose")}</small>
                       )}
                       {m.verification?.status === "failed" && (
                         <small>{m.verification.message}</small>
@@ -913,7 +883,7 @@ function ProviderConnection({
                     </span>
                     <span className="provider-model-state">
                       {!m.enabled
-                        ? "已停用"
+                        ? uiText("models:discontinued")
                         : personal && purpose !== "text"
                           ? verificationLabel(m.verification)
                           : ""}
@@ -969,8 +939,8 @@ function ProviderConnection({
             setCode("");
             setNotice(
               personal
-                ? "个人模型已保存，各项目的创作助手都可选择。"
-                : "模型已保存，可在默认模型中选择。实际生成能力仍需验证。",
+                ? uiText("models:personalModelHasBeenSavedAndAllItemsCan")
+                : uiText("models:theModelHasBeenSavedAndItCanBeSelected"),
             );
           }}
         />

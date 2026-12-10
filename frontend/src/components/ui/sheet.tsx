@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+
 import { useDialogFocus } from "./useDialogFocus";
 import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -15,6 +17,7 @@ export function Sheet({
   children: ReactNode;
   width?: number;
 }) {
+  const { t: uiText } = useI18n();
   const titleId = useId();
   const dialogRef = useDialogFocus(open, onClose);
   if (!open) return null;
@@ -42,7 +45,7 @@ export function Sheet({
             {title}
           </div>
           <button
-            aria-label="关闭 / Close"
+            aria-label={uiText("interface:closeClose")}
             onClick={onClose}
             className="text-muted-foreground hover:text-foreground text-xl leading-none"
           >

@@ -1,3 +1,4 @@
+
 import { useDialogFocus } from "./useDialogFocus";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -21,9 +22,9 @@ export function Modal({
   keepMounted?: boolean;
   bodyClassName?: string;
 }) {
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const [big, setBig] = useState(false);
-  const sizeLabel = big ? (zh ? "还原" : "Restore size") : (zh ? "最大化" : "Maximize");
+  const sizeLabel = big ? (uiText("interface:restoreSize")) : (uiText("interface:maximize"));
   const titleId = useId();
   const dialogRef = useDialogFocus(open, onClose);
   if (!open && !keepMounted) return null;
@@ -39,7 +40,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        aria-label={title ? undefined : (zh ? "对话框" : "Dialog")}
+        aria-label={title ? undefined : (uiText("interface:dialog"))}
         tabIndex={-1}
         className="studio-modal-panel relative z-10 flex flex-col rounded-xl border border-border bg-card shadow-2xl w-full"
         style={big ? undefined : { maxWidth: width }}
@@ -64,8 +65,8 @@ export function Modal({
             <button
               onClick={onClose}
               className="h-8 w-8 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground"
-              title={zh ? "关闭" : "Close"}
-              aria-label={zh ? "关闭" : "Close"}
+              title={uiText("shots.close")}
+              aria-label={uiText("shots.close")}
             >
               <X className="h-4 w-4" />
             </button>

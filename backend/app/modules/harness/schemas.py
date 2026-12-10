@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.localization import display
 from app.modules.harness.guidance import Decision as GuidanceDecision
 from app.modules.skill.schemas import SkillUse
 from app.modules.tools.contracts import Target
@@ -66,17 +67,17 @@ class TaskSpec(Strict):
                 self.quality_requirements.get("criteria")
                 or self.quality_requirements.get("require_human_review")
             ) and self.expected_output != "artifact":
-                raise ValueError("创意和人工验收要求必须对应实际媒体产物交付")
+                raise ValueError(display('harness.creativeAndHumanReviewRequirementsMustCorrespondToThe'))
             if self.kind == "tool":
                 raise ValueError(
-                    "含创意或人工验收要求的步骤需要 Agent 检查，不能以单个工具返回代替"
+                    display('harness.stepsInvolvingCreativeOrManualAcceptanceRequirementsRequireInspection')
                 )
         if self.kind == "tool" and not self.tool:
-            raise ValueError("工具任务必须指定工具")
+            raise ValueError(display('harness.theToolTaskMustSpecifyTheTool'))
         if self.kind == "agent" and self.tool:
-            raise ValueError("Agent 任务通过结构化动作选择工具")
+            raise ValueError(display('harness.theAgentTaskUsesAStructuredActionSelectionTool'))
         if len(set(self.dependencies)) != len(self.dependencies):
-            raise ValueError("任务依赖不能重复")
+            raise ValueError(display('harness.theTasksCannotBeRepeated'))
         return self
 
 
@@ -88,7 +89,7 @@ class Plan(Strict):
     def dag(self):
         nodes = {t.key: t for t in self.tasks}
         if len(nodes) != len(self.tasks):
-            raise ValueError("任务名称不能重复")
+            raise ValueError(display('harness.taskNameMustBeUnique'))
         visited, visiting = set(), set()
 
         def visit(key):
@@ -149,20 +150,20 @@ class Control(Strict):
     @model_validator(mode="after")
     def content(self):
         if self.action == "resume_receipt" and len(self.task_ids) != 1:
-            raise ValueError("请选择需要重新接收结果的单个步骤")
+            raise ValueError(display('harness.selectASingleStepWhereYouNeedToReceive'))
         if self.action == "update_limits":
             valid = set(Policy.model_fields) - {"effects", "budget_points"}
             if not self.limits or not set(self.limits) <= valid:
-                raise ValueError("请选择有效的制作资源限额")
+                raise ValueError(display('harness.pleaseSelectAValidProductionResourceLimit'))
             Policy.model_validate(self.limits)
         elif self.limits:
-            raise ValueError("限额调整需要独立的更新操作")
+            raise ValueError(display('harness.theAdjustmentOfTheLimitRequiresASeparateUpdate'))
         if self.action in {"steer", "reply"} and not self.message.strip():
-            raise ValueError("请填写指导意见或回复")
+            raise ValueError(display('harness.pleaseFillInTheGuidanceOrReply'))
         if self.action in {"approve_tool", "reject_tool"} and (
             len(self.task_ids) != 1 or not self.review_id
         ):
-            raise ValueError("请选择待审步骤和固定的审阅记录")
+            raise ValueError(display('harness.pleaseSelectTheStepsToBeReviewedAndThe'))
         return self
 
 

@@ -1,3 +1,4 @@
+import { message as uiText, formatLocale, currentLanguage } from "@/lib/localization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
@@ -46,6 +47,7 @@ type Detail = {
 };
 
 function DestinationLink({ item }: { item: Destination }) {
+  useI18n();
   return item.path ? (
     <Link className="task-source-link" to={item.path}>
       {item.label}
@@ -57,7 +59,7 @@ function DestinationLink({ item }: { item: Destination }) {
 }
 
 function readable(value: unknown): string {
-  if (value == null) return "未记录";
+  if (value == null) return uiText("tasks:notRecorded");
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(readable).join("\n");
   if (typeof value === "object") {
@@ -68,7 +70,7 @@ function readable(value: unknown): string {
       .filter(([key]) => !["id", "version_id", "code"].includes(key))
       .map(
         ([key, text]) =>
-          `${({ title: "标题", blocks: "正文", description: "描述", visual_description: "画面", dialogue: "对白", name: "名称" } as Record<string, string>)[key] || key}：${readable(text)}`,
+          `${({ title: uiText("common:title"), blocks: uiText("tasks:mainText"), description: uiText("tasks:description"), visual_description: uiText("tasks:visuals"), dialogue: uiText("se.bt.dialogue"), name: uiText("prompts.namePh") } as Record<string, string>)[key] || key}：${readable(text)}`,
       )
       .join("\n");
   }
@@ -87,9 +89,9 @@ export function ActivityDetail({
   const qc = useQueryClient(),
     confirm = useConfirm(),
     toast = useToast();
-  const zh = useI18n().lang === "zh";
+  const { t: uiText } = useI18n();
   const query = useQuery({
-    queryKey: ["activity-detail", projectId, kind, id],
+    queryKey: ["activity-detail", projectId, kind, id, currentLanguage()],
     queryFn: () =>
       api.get<Detail>(`/projects/${projectId}/activity/${kind}/${id}`),
     refetchInterval: (q) => {
@@ -103,7 +105,7 @@ export function ActivityDetail({
     mutationFn: (action: Action) =>
       api.post(action.path, action.payload ?? undefined),
     onSuccess: async () => {
-      toast.push("操作已受理，状态将自动更新");
+      toast.push(uiText("tasks:requestAcceptedTheStatusWillBeUpdatedAutomatically"));
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["activity-detail", projectId] }),
         qc.invalidateQueries({ queryKey: ["jobs", projectId] }),
@@ -123,7 +125,7 @@ export function ActivityDetail({
       if (
         !(await confirm({
           title: action.label,
-          message: action.note || "停止后保留已完成的内容，等待当前步骤结束。",
+          message: action.note || uiText("tasks:afterStoppingKeepTheCompletedContentAndWaitFor"),
         }))
       )
         return;
@@ -134,10 +136,10 @@ export function ActivityDetail({
     return (
       <div className="task-error" role="alert">
         {(query.error as Error).message}
-        <button onClick={() => void query.refetch()}>重新读取详情</button>
+        <button onClick={() => void query.refetch()}>{uiText("tasks:retryDetails")}</button>
       </div>
     );
-  if (!query.data) return <div className="task-empty">正在读取任务…</div>;
+  if (!query.data) return <div className="task-empty">{uiText("tasks:readingTheTask")}</div>;
   const data = query.data,
     s = data.summary;
   const story = kind === "creative" || kind === "adaptation";
@@ -147,7 +149,7 @@ export function ActivityDetail({
         <span className={`task-status status-${s.status}`}>
           {JOB_LABEL[s.status] || s.status}
         </span>
-        <h3>{taskLabel(s.operation, s.request_type, true)}</h3>
+        <h3>{taskLabel(s.operation, s.request_type, currentLanguage())}</h3>
         <p>{s.target_name}</p>
       </div>
       {data.source && <DestinationLink item={data.source} />}
@@ -159,28 +161,26 @@ export function ActivityDetail({
       )}
       {story && !data.scenes && !s.scene_progress && ["pending", "running"].includes(s.status) && (
         <p className="text-sm text-muted-foreground">
-          {s.status === "pending" ? (zh ? "已排队，等待开始" : "Queued") :
-            (zh ? "正在等待模型返回结果" : "Waiting for the model response")}
+          {s.status === "pending" ? (uiText("tasks:queued")) :
+            (uiText("tasks:waitingForTheModelResponse"))}
         </p>
       )}
       {data.progress && data.progress.total > 0 && (
         <div className="activity-progress">
-          <label>
-            已完成 {data.progress.completed} / {data.progress.total}
-          </label>
+          <label>{uiText("tasks:completedCompletedTotal", { completed: data.progress.completed, total: data.progress.total })}</label>
           <progress value={data.progress.completed} max={data.progress.total} />
         </div>
       )}
       {!story && <section className="activity-section">
-        <h4>结果保存在哪里</h4>
+        <h4>{uiText("tasks:whereResultsAreSaved")}</h4>
         <p className="whitespace-pre-wrap">{data.result_note}</p>
       </section>}
       {!story && <section className="activity-section">
-        <h4>影响范围</h4>
+        <h4>{uiText("tasks:affectedItems")}</h4>
         {data.scope.length ? (
           data.scope.map((item, i) => <DestinationLink key={i} item={item} />)
         ) : (
-          <p>未指定可修改对象，当前任务不会直接修改作品正文。</p>
+          <p>{uiText("tasks:theSpecifiedObjectCannotBeModifiedThereforeThisTask")}</p>
         )}
       </section>}
       {s.error && (
@@ -189,7 +189,7 @@ export function ActivityDetail({
         </p>
       )}
       {(!story || data.actions.length > 0) && <section className="activity-section">
-        <h4>如何继续</h4>
+        <h4>{uiText("tasks:howToProceed")}</h4>
         <p>{data.recovery_note}</p>
         <div className="task-actions">
           {data.actions.map((action) => (
@@ -207,28 +207,28 @@ export function ActivityDetail({
       </section>}
       {!!data.changes.length && (
         <section className="activity-section">
-          <h4>内容修改</h4>
+          <h4>{uiText("tasks:contentModification")}</h4>
           {data.changes.map((change) => (
             <article className="activity-change" key={change.id}>
               <span
                 className={`task-status status-${change.state === "applied" ? "succeeded" : "paused"}`}
               >
-                {{ applied: "已应用", rejected: "已拒绝", proposed: "未应用" }[
+                {{ applied: uiText("assist.applied"), rejected: uiText("tasks:rejected"), proposed: uiText("tasks:notApplied") }[
                   change.state
                 ] || change.state}
               </span>
               <p>{change.label}</p>
               <DestinationLink item={change.target} />
               <details>
-                <summary>查看修改前后</summary>
+                <summary>{uiText("tasks:viewBeforeAndAfterModification")}</summary>
                 <div className="activity-diff">
                   <section>
-                    <h5>修改前</h5>
+                    <h5>{uiText("tasks:beforeChanges")}</h5>
                     <pre>{readable(change.before)}</pre>
                   </section>
                   <section>
                     <h5>
-                      {change.state === "applied" ? "应用内容" : "提议内容"}
+                      {change.state === "applied" ? uiText("tasks:applyContent") : uiText("tasks:proposedChanges")}
                     </h5>
                     <pre>{readable(change.after)}</pre>
                   </section>
@@ -240,7 +240,7 @@ export function ActivityDetail({
       )}
       {!!data.children.length && (
         <section className="activity-section">
-          <h4>关联的生成任务与结果</h4>
+          <h4>{uiText("tasks:associatedGenerationTasksAndResults")}</h4>
           {data.children.map((child) => (
             <Link
               key={child.id}
@@ -255,28 +255,28 @@ export function ActivityDetail({
         </section>
       )}
       {!story && <section className="activity-section">
-        <h4>操作记录</h4>
+        <h4>{uiText("tasks:operationRecord")}</h4>
         {data.history.length ? (
           <ol className="activity-history">
             {data.history.map((item) => (
               <li key={item.id}>
                 <span>{item.label}</span>
-                <time>{new Date(item.at).toLocaleString()}</time>
+                <time>{new Date(item.at).toLocaleString(formatLocale())}</time>
               </li>
             ))}
           </ol>
         ) : (
-          <p>暂无已记录的操作。</p>
+          <p>{uiText("tasks:noRecordedOperationsYet")}</p>
         )}
-        {data.more_history && <p>显示最近 30 条操作。</p>}
+        {data.more_history && <p>{uiText("tasks:displayTheLast30Operations")}</p>}
       </section>}
       <details className="task-metadata">
-        <summary>任务信息</summary>
+        <summary>{uiText("tasks:taskInformation")}</summary>
         <dl>
-          <dt>任务编号</dt>
+          <dt>{uiText("tasks:taskId")}</dt>
           <dd>{s.id}</dd>
-          <dt>最后更新</dt>
-          <dd>{new Date(s.updated_at).toLocaleString()}</dd>
+          <dt>{uiText("tasks:lastUpdated")}</dt>
+          <dd>{new Date(s.updated_at).toLocaleString(formatLocale())}</dd>
         </dl>
       </details>
     </div>

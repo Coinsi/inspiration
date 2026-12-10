@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.localization import display
+
 
 class Create(BaseModel):
     version_id: uuid.UUID
@@ -20,7 +22,7 @@ class Cue(BaseModel):
     @model_validator(mode="after")
     def validate_range(self):
         if self.end_ms - self.start_ms < 100 or not self.text.strip():
-            raise ValueError("字幕不能为空且至少持续0.1秒")
+            raise ValueError(display('transcription.theSubtitleCannotBeEmptyAndShouldLastFor'))
         return self
 
 
@@ -31,9 +33,9 @@ class Save(BaseModel):
     @model_validator(mode="after")
     def unique(self):
         if len({c.id for c in self.cues}) != len(self.cues):
-            raise ValueError("字幕编号重复")
+            raise ValueError(display('transcription.subtitleNumberDuplication'))
         if sum(len(c.text) for c in self.cues) > 900000:
-            raise ValueError("字幕过大")
+            raise ValueError(display('transcription.theSubtitlesAreTooLarge'))
         return self
 
 

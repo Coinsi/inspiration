@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from pydantic import Field
 
 from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.modules.engineering import native, native_v2
 from app.modules.engineering.timing import Rate, value
 
@@ -70,7 +71,7 @@ def review_items(nodes):
     manifests = [node for node in nodes if node["kind"] == "work.manifest"]
     if not manifests:
         if any(node["kind"] == KIND for node in nodes):
-            raise CapabilityUnsupported("跨文档同步检查需要作品输出清单")
+            raise CapabilityUnsupported(msg('engineering.crossDocumentSynchronizationCheckRequiresAWorkOutputList'))
         return []
     manifest = manifests[-1]
     roots = {
@@ -81,19 +82,19 @@ def review_items(nodes):
     for output in manifest["payload"]["outputs"].values():
         ref = manifest["inputs"][output["input"]]["target"]
         if roots[ref["id"]] != ref and any(node["kind"] == KIND for node in nodes):
-            raise CapabilityUnsupported("同一文档有多个输出修订，不能猜测同步绑定")
+            raise CapabilityUnsupported(msg('engineering.theSameDocumentHasMultipleOutputRevisionsDoNot'))
     result, parsed = [], {}
     member_count = 0
     for node in nodes:
         if node["kind"] != KIND:
             continue
         if node["schema_version"] != 1:
-            raise CapabilityUnsupported("此跨文档同步格式尚不能验证")
+            raise CapabilityUnsupported(msg('engineering.thisCrossDocumentSynchronizationFormatCannotBeVerifiedYet'))
         doc = validate(node["inputs"], node["payload"])
         for constraint in doc.constraints:
             member_count += len(constraint.members)
             if member_count > MAX_MEMBERS:
-                raise CapabilityUnsupported("跨文档同步成员超过当前验证预算")
+                raise CapabilityUnsupported(msg('engineering.crossDocumentSynchronizationMembersExceedTheCurrentVerificationBudget'))
             links = copy.deepcopy(node["inputs"])
             entries, members, reasons = {}, [], []
             bound = {}
@@ -112,7 +113,7 @@ def review_items(nodes):
                         1,
                         2,
                     ):
-                        raise CapabilityUnsupported("同步成员的时间格式尚不能验证")
+                        raise CapabilityUnsupported(msg('engineering.theTimeFormatOfTheSynchronizationMembersCannotBe'))
                     if target["schema_version"] == 1:
                         _, payload = native_v2.migrate(target["kind"], target["inputs"], payload)
                     parsed[key] = native_v2.MODELS[target["kind"]].model_validate(payload)
@@ -161,7 +162,7 @@ def review_items(nodes):
             if reasons:
                 if constraint.policy == "hard":
                     raise CapabilityUnsupported(
-                        "修改违反跨文档硬同步约束",
+                        msg('engineering.modifyingViolatesCrossDocumentHardSynchronizationConstraints'),
                         {"name": constraint.name, "reasons": list(dict.fromkeys(reasons))},
                     )
                 result.append(

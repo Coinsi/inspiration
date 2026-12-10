@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 
 from app.core.errors import AppError, Conflict
+from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionTask
 from app.modules.harness import service
 from app.modules.harness.media_context import describe_media
@@ -42,7 +43,7 @@ def _entry(run, task, ident):
         if entry.get("task_id") == str(task.id) and entry.get("transcription_id") == str(ident)
     ]
     if len(entries) != 1:
-        raise Conflict("转写结果缺少唯一的本任务提交记录")
+        raise Conflict(msg('harness.theSubmissionRecordForThisTaskIsMissingAs'))
     return entries[0]
 
 
@@ -50,12 +51,12 @@ def _checked(db, ctx, run, task, ident):
     entry = _entry(run, task, ident)
     row = transcription.get(db, ctx, ident)
     if row.created_by != run.created_by or str(row.version_id) != entry["source"]["id"]:
-        raise Conflict("转写任务不属于当前制作请求")
+        raise Conflict(msg('harness.theTranscriptionTaskDoesNotBelongToTheCurrentProduction'))
     describe_media(db, ctx, entry["source"])
     if row.status == "ready":
         data = schemas.Save(revision=row.revision, cues=row.cues)
         if row.completed != row.total or any(c.end_ms > entry["duration_ms"] for c in data.cues):
-            raise Conflict("转写检查点或字幕范围不完整，请校对现有结果")
+            raise Conflict(msg('harness.theTranscriptionCheckpointOrSubtitleRangeIsIncompletePleaseReview'))
     return row, observe(db, ctx, ident)
 
 

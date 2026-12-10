@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { formatLocale } from "@/lib/localization";
 import { useState } from "react";
 import { WorkPackage } from "./WorkPackage";
 import { NativeDocuments } from "./NativeDocuments";
@@ -36,6 +38,7 @@ export function WorkDocuments({
   projectId: string;
   workId: string;
 }) {
+  const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const path = `${base}/works/${workId}/engineering`;
   const navigate = useNavigate();
@@ -98,19 +101,13 @@ export function WorkDocuments({
   return (
     <section className="space-y-5">
       <div>
-        <h2 className="text-lg font-semibold">工程内容</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          剪辑文档和固定素材依赖保存在作品中。保存产生修订，候选和已采用版本各自引用固定内容。
-        </p>
+        <h2 className="text-lg font-semibold">{uiText("works:projectContent")}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">{uiText("works:editingDocumentsAndStabilizingMaterialsAreDependentOnBeing")}</p>
       </div>
       {docs.data?.documents.some((d) => d.kind === "work.manifest") && (
-        <p className="text-xs text-muted-foreground">
-          工程清单已建立 · {sequences.length} 份剪辑文档 ·{" "}
-          {docs.data.documents.filter((d) => d.kind === "resource").length}{" "}
-          份固定素材
-        </p>
+        <p className="text-xs text-muted-foreground">{uiText("works:projectListEstablishedLengthEditingDocumentsLength2FixedAssets", { length: sequences.length, length2: docs.data.documents.filter((d) => d.kind === "resource").length })}</p>
       )}
-      {docs.isPending && <p role="status">正在读取工程文档…</p>}
+      {docs.isPending && <p role="status">{uiText("works:readingProjectDocumentation")}</p>}
       {error && (
         <p role="alert" className="text-danger">
           {error.message}
@@ -120,23 +117,19 @@ export function WorkDocuments({
               void docs.refetch();
               if (doc) void detail.refetch();
             }}
-          >
-            重新读取
-          </Button>
+          >{uiText("works:refresh")}</Button>
         </p>
       )}
       {!docs.isPending && !sequences.length && (
         <div className="rounded-xl border p-6">
-          <p className="text-sm text-muted-foreground">
-            新建工作剪辑会建立文档。已有剪辑可在这里转为文档修订，不会替换已采用内容。
-          </p>
+          <p className="text-sm text-muted-foreground">{uiText("works:creatingANewProjectClipWillCreateADocument")}</p>
           <Button
             className="mt-4"
             variant="outline"
             disabled={initialize.isPending}
             onClick={() => initialize.mutate()}
           >
-            {initialize.isPending ? "整理工程内容…" : "接入已有剪辑"}
+            {initialize.isPending ? uiText("works:organizingProjectContent") : uiText("works:connectToExistingEdits")}
           </Button>
         </div>
       )}
@@ -154,9 +147,7 @@ export function WorkDocuments({
                 className={`w-full rounded-xl border p-4 text-left ${doc.id === d.id ? "border-primary bg-primary/5" : "bg-surface"}`}
               >
                 <span className="block font-medium">{d.title}</span>
-                <span className="mt-2 block text-xs text-muted-foreground">
-                  剪辑文档 · {d.revisions.length} 个内容修订
-                </span>
+                <span className="mt-2 block text-xs text-muted-foreground">{uiText("works:editingDocumentLengthItemsRevised", { length: d.revisions.length })}</span>
               </button>
             ))}
           </div>
@@ -164,7 +155,7 @@ export function WorkDocuments({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-medium">{doc.title}</h3>
               <SelectField
-                label="文档修订"
+                label={uiText("works:documentRevision")}
                 value={String(rev)}
                 onChange={(v) => {
                   setRevision(v);
@@ -172,7 +163,7 @@ export function WorkDocuments({
                 }}
                 options={doc.revisions.map((r) => ({
                   value: String(r.revision),
-                  label: `修订 ${r.revision}${r.revision === doc.working_revision ? " · 工作剪辑" : ""} · ${new Date(r.created_at).toLocaleString()}`,
+                  label: uiText("works:revisedRevisionValueValue2", { revision: r.revision, value: r.revision === doc.working_revision ? uiText("works:workEditing") : "", value2: new Date(r.created_at).toLocaleString(formatLocale()) }),
                 }))}
               />
             </div>
@@ -192,17 +183,13 @@ export function WorkDocuments({
                     selected=""
                   />
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  固定修订的快速预览，最终效果以候选渲染为准。
-                </p>
+                <p className="text-xs text-muted-foreground">{uiText("works:fixedRevisionQuickPreviewTheFinalResultIsSubject")}</p>
               </>
             )}
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
               {Object.entries(detail.data?.inputs || {}).map(
                 ([usage, input], i) => (
-                  <span key={usage} className="rounded-lg bg-muted px-3 py-2">
-                    素材 {i + 1} · 修订 {input.target.revision}
-                  </span>
+                  <span key={usage} className="rounded-lg bg-muted px-3 py-2">{uiText("works:materialValueRevisionRevision", { value: i + 1, revision: input.target.revision })}</span>
                 ),
               )}
             </div>
@@ -210,36 +197,30 @@ export function WorkDocuments({
               <Link
                 className="rounded-lg border px-4 py-2 text-sm"
                 to={`${base}/cuts?timeline=${doc.source_timeline_id}&work=${workId}`}
-              >
-                继续编辑工作剪辑
-              </Link>
+              >{uiText("works:continueEditingTheWorkClip")}</Link>
               <Button
                 disabled={
                   reopen.isPending || !detail.data?.payload.editor?.items.length
                 }
                 onClick={() => reopen.mutate()}
               >
-                {reopen.isPending ? "正在建立候选…" : "从此修订创建候选"}
+                {reopen.isPending ? uiText("works:creatingCandidate") : uiText("works:thisRevisionCreatesACandidate")}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">
-              打开历史修订不会覆盖工作剪辑；创建候选后，先预览再决定是否采用。
-            </p>
+            <p className="text-xs text-muted-foreground">{uiText("works:openingTheHistoryOfRevisionsWillNotOverwriteThe")}</p>
           </div>
         </div>
       )}
       {!!docs.data?.documents.some((d) => d.kind === "resource") && (
         <div className="space-y-3">
-          <h3 className="font-medium">固定素材依赖</h3>
+          <h3 className="font-medium">{uiText("works:fixedMaterialDependencies")}</h3>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {docs.data.documents
               .filter((d) => d.kind === "resource")
               .map((d) => (
                 <div key={d.id} className="rounded-xl border p-3 text-sm">
                   <p className="truncate">{d.title}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {d.revisions.length} 个固定内容修订
-                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{uiText("works:lengthFixedContentRevisions", { length: d.revisions.length })}</p>
                 </div>
               ))}
           </div>

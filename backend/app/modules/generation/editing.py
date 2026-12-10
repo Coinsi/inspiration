@@ -11,6 +11,7 @@ from app.adapters.contracts import ReferenceImage
 from app.core import audit
 from app.core.crypto import decrypt
 from app.core.errors import CapabilityUnsupported, NotFound, ProviderError
+from app.core.localization import msg
 from app.models.asset import AssetReferenceImage
 from app.models.storage import Blob
 from app.modules.generation import (
@@ -32,9 +33,9 @@ def draw_mask(size, strokes):
     """Normalized brush coordinates; transparent pixels are the editable region."""
     w, h = size
     if w * h > 16_000_000 or max(w, h) > 8192:
-        raise CapabilityUnsupported("局部重绘图片最多 1600 万像素、单边 8192 像素")
+        raise CapabilityUnsupported(msg('generation.partialRepaintingSupportsUpTo16MillionPixelsWith'))
     if sum(len(s.points) for s in strokes) > 20000:
-        raise CapabilityUnsupported("画笔轨迹过多，请简化选区")
+        raise CapabilityUnsupported(msg('generation.theBrushTrajectoryIsTooComplexPleaseSimplifyThe'))
     alpha = Image.new("L", size, 255)
     draw = ImageDraw.Draw(alpha)
     for stroke in strokes:
@@ -46,7 +47,7 @@ def draw_mask(size, strokes):
         for x, y in points:
             draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=color)
     if alpha.getextrema()[0] == 255:
-        raise CapabilityUnsupported("请先涂出需要修改的区域")
+        raise CapabilityUnsupported(msg('generation.paintTheAreaYouWantToEditFirst'))
     image = Image.new("RGBA", size, (255, 255, 255, 255))
     image.putalpha(alpha)
     out = io.BytesIO()
@@ -57,12 +58,12 @@ def draw_mask(size, strokes):
 def inpaint(db, ctx, generation_id, data):
     g = jobs.source(db, ctx.project.id, generation_id, True)
     if g.target_type not in ("asset", "shot"):
-        raise CapabilityUnsupported("请选择资产或镜头图片")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectAnAssetOrShotImage'))
     if not data.prompt.strip():
-        raise CapabilityUnsupported("请填写修改要求")
+        raise CapabilityUnsupported(msg('generation.pleaseFillInTheRequirementsForModification'))
     provider = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id)
     if "inpaint" not in provider.capabilities().features:
-        raise CapabilityUnsupported("当前供应商不支持蒙版局部重绘")
+        raise CapabilityUnsupported(msg('generation.theCurrentSupplierDoesNotSupportMaskRetrace'))
     blob = db.get(Blob, g.output_blob_hash)
     try:
         with Image.open(io.BytesIO(cas.read_bytes(blob))) as source:
@@ -72,7 +73,7 @@ def inpaint(db, ctx, generation_id, data):
     except CapabilityUnsupported:
         raise
     except Exception as exc:
-        raise CapabilityUnsupported("无法读取原图，请检查素材存储") from exc
+        raise CapabilityUnsupported(msg('generation.unableToReadTheOriginalImagePleaseCheckTheMaterial')) from exc
     mask_blob = cas.put_bytes(db, mask_bytes, "image/png")
     return service.submit(
         db,
@@ -99,7 +100,7 @@ def prompt_reference(db, project_id, ref):
     else:
         reference = db.get(AssetReferenceImage, ref.id)
         if reference is None:
-            raise NotFound("参考图不存在")
+            raise NotFound(msg('generation.referenceImageNotFound'))
         target = jobs.validate_target(db, project_id, "asset", reference.asset_id)
         blob_hash, title = reference.blob_hash, target.name
     source = {
@@ -114,19 +115,19 @@ def prompt_reference(db, project_id, ref):
 
 def optimize_prompt(db, ctx, data):
     if bool(data.target_type) != bool(data.target_id):
-        raise CapabilityUnsupported("请选择要起草的场次、素材或镜头")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectTheSceneMaterialOrShotYouWant'))
     if not data.target_id and data.has_source_scope:
-        raise CapabilityUnsupported("请先指定要起草的场次、素材或镜头")
+        raise CapabilityUnsupported(msg('generation.pleaseSpecifyTheSceneMaterialOrShotYouWant'))
     if not data.prompt.strip() and not data.target_id:
-        raise CapabilityUnsupported("请选择场次、素材、镜头或填写提示词")
+        raise CapabilityUnsupported(msg('generation.selectASessionMaterialLensOrFillInThe'))
     if data.mode == "style" and not data.style.strip():
-        raise CapabilityUnsupported("请填写想要的画面风格")
+        raise CapabilityUnsupported(msg('generation.pleaseFillInTheDesiredVisualStyle'))
     if data.mode == "reference" and not data.references:
-        raise CapabilityUnsupported("请至少选择一张参考图")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectAtLeastOneReferenceImage'))
     if data.mode == "model-adapt" and not data.target_provider:
-        raise CapabilityUnsupported("请先选择目标生成供应商")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectATargetGenerationSupplierFirst'))
     if len({(r.kind, r.id) for r in data.references}) != len(data.references):
-        raise CapabilityUnsupported("请勿重复选择同一张参考图")
+        raise CapabilityUnsupported(msg('generation.doNotSelectTheSameReferenceImageTwice'))
     frame_roles = [ref.role for ref in data.references if ref.role != "reference"]
     paired_frame_conflict = "first_last_frame" in frame_roles and len(frame_roles) > 1
     if frame_roles and (
@@ -134,7 +135,7 @@ def optimize_prompt(db, ctx, data):
         or len(frame_roles) != len(set(frame_roles))
         or paired_frame_conflict
     ):
-        raise CapabilityUnsupported("视频首帧和尾帧各可选一张")
+        raise CapabilityUnsupported(msg('generation.selectUpToOneFirstFrameImageAndOne'))
     # Validate all references before any external model request.
     production = prompt_context.for_target(db, ctx.project.id, data) if data.target_id else None
     references = [prompt_reference(db, ctx.project.id, r) for r in data.references]
@@ -146,7 +147,7 @@ def optimize_prompt(db, ctx, data):
         )
         caps = provider.capabilities()
         if data.media_type not in caps.modalities:
-            raise CapabilityUnsupported("目标供应商不支持所选生成类型")
+            raise CapabilityUnsupported(msg('generation.theTargetSupplierDoesNotSupportTheSelectedGeneration'))
         target = {"provider": data.target_provider, "capabilities": caps.model_dump(mode="json")}
     pc = _llm_config(db, ctx.project.id, data.model_provider, ctx.user.id)
     if (
@@ -155,7 +156,7 @@ def optimize_prompt(db, ctx, data):
         or not pc.endpoint
         or not (pc.config or {}).get("model")
     ):
-        raise CapabilityUnsupported("请先在项目设置中配置并启用文本模型")
+        raise CapabilityUnsupported(msg('generation.configureAndEnableATextModelInTheProject'))
     token = decrypt(pc.credentials_encrypted)
 
     def complete(system, user):
@@ -217,7 +218,7 @@ def optimize_prompt(db, ctx, data):
     try:
         draft = schemas.PromptDraft.model_validate_json(raw)
     except (ValidationError, ValueError) as exc:
-        raise ProviderError("文本模型未返回完整有效的草稿，原内容已保留") from exc
+        raise ProviderError(msg('generation.theTextModelDidNotReturnACompleteAnd')) from exc
     prompt_writing.validate_result(draft, data)
     audit.record(
         db,

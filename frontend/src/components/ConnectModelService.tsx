@@ -1,3 +1,6 @@
+import { currentLanguage } from "@/lib/localization";
+import { useI18n } from "@/lib/i18n";
+
 import { modelConfigRoot } from "@/lib/model-config-scope";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -49,8 +52,9 @@ export function ConnectModelService({
   custom: () => void;
   saved: (message: string) => Promise<void>;
 }) {
+  const { t: uiText } = useI18n();
   const query = useQuery({
-    queryKey: ["model-presets", projectId],
+    queryKey: ["model-presets", projectId, currentLanguage()],
     queryFn: () =>
       api.get<Preset[]>(`${modelConfigRoot(projectId)}/model-channels/presets`),
   });
@@ -99,12 +103,12 @@ export function ConnectModelService({
   }, [query.data]);
   return (
     <EditorFrame
-      title="添加模型服务"
+      title={uiText("models:addModelService")}
       close={close}
       dirty={!!token}
       busy={connect.isPending}
     >
-      <div className="connect-service-tabs" aria-label="服务类型">
+      <div className="connect-service-tabs" aria-label={uiText("models:serviceType")}>
         {query.data?.map((item) => (
           <button
             type="button"
@@ -116,22 +120,16 @@ export function ConnectModelService({
             {item.name}
           </button>
         ))}
-        <button type="button" disabled={connect.isPending} onClick={custom}>
-          自定义 / 兼容服务
-        </button>
+        <button type="button" disabled={connect.isPending} onClick={custom}>{uiText("models:customCompatibleServices")}</button>
       </div>
       {query.error && (
         <div className="connect-picker" role="alert">
           <p>{query.error.message}</p>
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            重新读取
-          </Button>
+          <Button variant="outline" onClick={() => void query.refetch()}>{uiText("models:refresh")}</Button>
         </div>
       )}
       {!preset && !query.error ? (
-        <p className="connect-picker" role="status">
-          正在读取服务模板…
-        </p>
+        <p className="connect-picker" role="status">{uiText("models:readingServiceTemplate")}</p>
       ) : preset ? (
         <form
           onSubmit={(event) => {
@@ -146,15 +144,12 @@ export function ConnectModelService({
             <div className="connect-provider-heading">
               <div>
                 <h3>{preset.name}</h3>
-                <p>密钥只需填写一次，所选模型会一起启用。</p>
+                <p>{uiText("models:theKeyCanBeEnteredOnlyOnceAndThe")}</p>
               </div>
-              <a href={preset.key_url} target="_blank" rel="noreferrer">
-                获取密钥 <ExternalLink size={13} />
+              <a href={preset.key_url} target="_blank" rel="noreferrer">{uiText("models:obtainTheKey")}<ExternalLink size={13} />
               </a>
             </div>
-            <label>
-              服务密钥
-              <div className="connect-key">
+            <label>{uiText("models:serviceKey")}<div className="connect-key">
                 <KeyRound size={16} />
                 <Input
                   required
@@ -162,12 +157,12 @@ export function ConnectModelService({
                   value={token}
                   autoComplete="off"
                   maxLength={8192}
-                  placeholder="粘贴 API Key"
+                  placeholder={uiText("models:pasteTheApiKey")}
                   onChange={(event) => setToken(event.target.value)}
                 />
                 <button
                   type="button"
-                  aria-label={reveal ? "隐藏密钥" : "显示密钥"}
+                  aria-label={reveal ? uiText("models:hiddenKey") : uiText("models:displayKey")}
                   onClick={() => setReveal(!reveal)}
                 >
                   {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -176,8 +171,7 @@ export function ConnectModelService({
               <small>{preset.note}</small>
             </label>
             <div className="connect-models">
-              <div className="connect-label">
-                启用模型 <span>已选 {selected.length} 个</span>
+              <div className="connect-label">{uiText("models:enableModel")}<span>{uiText("models:selectedLengthItems", { length: selected.length })}</span>
               </div>
               {preset.models.map((model) => (
                 <label
@@ -205,10 +199,10 @@ export function ConnectModelService({
                     <small>
                       {model.lifecycle_note ||
                         (model.modality === "image"
-                          ? "图片创作 · 支持参考图"
+                          ? uiText("models:imageCreationSupportForReferringToImages")
                           : model.max_reference_images > 1
-                            ? "视频创作 · 支持首尾帧"
-                            : "视频创作 · 支持起始参考图")}
+                            ? uiText("models:videoCreationSupportsStartingAndEndingFrames")
+                            : uiText("models:videoCreationSupportForStartingReferenceImages"))}
                     </small>
                   </span>
                   <Check size={15} className="connect-model-check" />
@@ -220,8 +214,7 @@ export function ConnectModelService({
               className="connect-advanced-toggle"
               aria-expanded={advanced}
               onClick={() => setAdvanced(!advanced)}
-            >
-              高级设置{" "}
+            >{uiText("models:advancedSettings")}{" "}
               <ChevronDown
                 size={15}
                 style={{ transform: advanced ? "rotate(180deg)" : undefined }}
@@ -229,24 +222,18 @@ export function ConnectModelService({
             </button>
             {advanced && (
               <div className="connect-advanced">
-                <label>
-                  服务名称
-                  <Input
+                <label>{uiText("models:serviceName")}<Input
                     value={name}
                     maxLength={100}
                     onChange={(event) => setName(event.target.value)}
                   />
                 </label>
-                <label>
-                  服务地址
-                  <Input
+                <label>{uiText("models:serviceAddress")}<Input
                     type="url"
                     value={endpoint}
                     onChange={(event) => setEndpoint(event.target.value)}
                   />
-                  <small>
-                    仅在使用同协议的代理或中转服务时修改。密钥将发送到此地址。
-                  </small>
+                  <small>{uiText("models:changeThisOnlyForAProxyOrRelayThat")}</small>
                 </label>
               </div>
             )}
@@ -257,22 +244,17 @@ export function ConnectModelService({
             )}
           </fieldset>
           <div className="connect-save">
-            <p>
-              保存配置不会发起付费生成。实际可用性取决于密钥、模型权限和账户余额。
-            </p>
+            <p>{uiText("models:savingTheConfigurationWillNotTriggerPaidGenerationActualAvailability")}</p>
             <Button
               type="submit"
               disabled={!token.trim() || !selected.length || connect.isPending}
             >
               {connect.isPending ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" />
-                  正在保存…
-                </>
+                  <Loader2 size={15} className="animate-spin" />{uiText("models:saving")}</>
               ) : (
-                <>
-                  保存并启用{" "}
-                  {selected.length ? `${selected.length} 个模型` : "模型"}
+                <>{uiText("models:saveAndEnable")}{" "}
+                  {selected.length ? uiText("models:lengthModels", { length: selected.length }) : uiText("common:models")}
                   <ArrowRight size={15} />
                 </>
               )}

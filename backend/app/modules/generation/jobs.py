@@ -18,6 +18,7 @@ from app.core import audit
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError, QuotaExceeded
+from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob, Quota
 from app.models.storage import Blob
 from app.modules.generation import media_engine
@@ -94,16 +95,16 @@ def validate_target(db, project_id, target_type, target_id):
     }.get(target_type)
     target = db.get(cls, target_id) if cls else None
     if target is None or target.project_id != project_id or getattr(target, "deleted_at", None):
-        raise NotFound("目标不存在")
+        raise NotFound(msg('generation.theTargetDoesNotExist'))
     return target
 
 
 def source(db, project_id, gen_id, image_only=False):
     g = db.get(Generation, gen_id)
     if g is None or g.project_id != project_id or not g.output_blob_hash:
-        raise NotFound("素材不存在")
+        raise NotFound(msg('generation.theMaterialIsNotFound'))
     if image_only and g.output_type != "image":
-        raise CapabilityUnsupported("请选择图片素材")
+        raise CapabilityUnsupported(msg('generation.pleaseSelectThePictureMaterial'))
     return g
 
 
@@ -123,14 +124,14 @@ def reserve_check(db, project_id, points, *, user_id=None):
         if quota is None:
             continue
         if quota.blocked:
-            raise QuotaExceeded(f"{label}生成用量已暂停，请联系管理员")
+            raise QuotaExceeded(msg('generation.labelGenerationUsageHasBeenSuspendedPleaseContactThe', label=label))
         if points <= 0 or not quota.limit_cost:
             continue
         query = (
             pending if quota.user_id is None else pending.where(GenerationJob.created_by == user_id)
         )
         if float(quota.used_cost) + float(db.scalar(query)) + points > float(quota.limit_cost):
-            raise QuotaExceeded(f"{label}点数不足（包含排队任务的预留点数）")
+            raise QuotaExceeded(msg('generation.labelPointsAreInsufficientIncludingTheReservedPointsFor', label=label))
 
 
 def dispatch(db, job):
@@ -259,7 +260,7 @@ def refine(db, ctx, gen_id, options):
         or x + w > 1.00001
         or y + h > 1.00001
     ):
-        raise CapabilityUnsupported("裁剪区域必须在图片内")
+        raise CapabilityUnsupported(msg('generation.theCroppingAreaMustBeWithinTheImage'))
     return local_job(
         db,
         ctx,
@@ -281,7 +282,7 @@ def timeline_render_snapshot(db, ctx, timeline_id, revision=None):
 
     timeline = editing.lock(db, ctx.project.id, timeline_id)
     if revision is not None and revision != timeline.revision:
-        raise Conflict("时间线已修改，请重新载入后再导出")
+        raise Conflict(msg('generation.theTimelineHasBeenModifiedPleaseReloadTheFile'))
 
     data = TimelineDocumentIn.model_validate(editing.document(db, ctx.project.id, timeline_id))
     return document_render_snapshot(db, ctx, timeline_id, data)[1]
@@ -296,16 +297,16 @@ def document_render_snapshot(db, ctx, timeline_id, data):
         shot = validate_target(db, ctx.project.id, "shot", item.shot_id) if item.shot_id else None
         gen_id = item.generation_id or (shot.selected_generation_id if shot else None)
         if not gen_id:
-            raise CapabilityUnsupported("片段尚未选择素材")
+            raise CapabilityUnsupported(msg('generation.theFootageHasNotBeenSelectedYet'))
         g = source(db, ctx.project.id, gen_id)
         item.generation_id = g.id
         if g.output_type not in ("image", "video"):
-            raise CapabilityUnsupported("画面片段仅支持图片或视频")
+            raise CapabilityUnsupported(msg('generation.theVideoClipOnlySupportsImagesOrVideos'))
         if shot and (g.target_type != "shot" or g.target_id != shot.id):
-            raise CapabilityUnsupported("素材不属于该镜头")
+            raise CapabilityUnsupported(msg('generation.theMaterialDoesNotBelongToThisShot'))
         duration = (item.out_point_ms - item.in_point_ms) if item.out_point_ms else item.duration_ms
         if duration <= 0:
-            raise CapabilityUnsupported("请为每个片段设置正数时长或有效的出点")
+            raise CapabilityUnsupported(msg('generation.pleaseSetThePositiveDurationOrAValidStart'))
         clips.append(
             {
                 "shot_id": str(shot.id) if shot else None,
@@ -326,7 +327,7 @@ def document_render_snapshot(db, ctx, timeline_id, data):
     except ValueError as exc:
         raise CapabilityUnsupported(str(exc)) from exc
     if not clips or len(clips) > 100 or total > 1_800_000:
-        raise CapabilityUnsupported("请选择 1–100 段素材，总时长不超过 30 分钟")
+        raise CapabilityUnsupported(msg('generation.select1100SegmentsOfMaterialWithATotal'))
     return data.model_dump(mode="json"), {
         "clips": clips,
         "tracks": {
@@ -361,13 +362,13 @@ def cancel(db, ctx, job_id):
         .with_for_update()
     )
     if not job:
-        raise NotFound("任务不存在")
+        raise NotFound(msg('generation.taskNotFound'))
     if job.target_type == "timeline":
         from app.core.permissions import require
 
         require(ctx.role, "timeline.edit")
     if job.status not in ACTIVE:
-        raise Conflict("任务已经结束")
+        raise Conflict(msg('generation.taskCompleted'))
     from app.modules.generation.billing import unsuccessful
 
     unsuccessful(db, job)
@@ -395,19 +396,19 @@ def retry(db, ctx, job_id, *, defer_dispatch=False):
         .with_for_update()
     )
     if not job:
-        raise NotFound("任务不存在")
+        raise NotFound(msg('generation.taskNotFound'))
     if job.target_type == "timeline":
         from app.core.permissions import require
 
         require(ctx.role, "timeline.edit")
     if job.status not in ("failed", "canceled"):
-        raise Conflict("仅失败或取消的任务可以重试")
+        raise Conflict(msg('generation.failedOrCanceledTasksCanBeRetried'))
     if job.provider.startswith("personal_") and job.created_by != ctx.user.id:
-        raise Conflict("只能由原提交者重试使用个人服务的任务")
+        raise Conflict(msg('generation.onlyTheOriginalSubmitterCanRetryTasksThatUsePersonal'))
     from app.modules.generation.model_routing import retry_allowed
 
     if not retry_allowed(job):
-        raise Conflict("上游提交状态不确定，禁止自动重发；请核对上游记录后再创建新的生成任务")
+        raise Conflict(msg('generation.theSubmissionStatusOfTheUpstreamIsUncertainAutomatic'))
     children = select(GenerationJob.id).where(
         GenerationJob.project_id == ctx.project.id,
         GenerationJob.input_snapshot["retry_of"].astext == str(job.id),
@@ -415,7 +416,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False):
     if not job.shot_input_key:
         children = children.where(GenerationJob.status.in_((*ACTIVE, "succeeded")))
     if db.scalar(children.limit(1)):
-        raise Conflict("该任务已经重试，请查看新任务")
+        raise Conflict(msg('generation.thisTaskHasBeenAttemptedAgainPleaseCheckThe'))
     validate_target(db, ctx.project.id, job.target_type, job.target_id)
     reserve_check(db, ctx.project.id, float(job.estimated_cost or 0), user_id=ctx.user.id)
     snapshot = copy.deepcopy(job.input_snapshot)
@@ -432,7 +433,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False):
         validate_snapshot(db, ctx.project.id, snapshot)
         target = validate_target(db, ctx.project.id, job.target_type, job.target_id)
         if target.status == "locked":
-            raise Conflict("镜头已锁定，请先解锁")
+            raise Conflict(msg('generation.shotIsLockedPleaseUnlockItFirst'))
     snapshot["retry_of"] = str(job.id)
     routing_state = {}
     state = job.routing_state or {}
@@ -460,7 +461,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False):
         )
         if not can_receive or not resume.get("external_job_id"):
             raise Conflict(
-                "上游可能已经生成结果，此协议暂不支持恢复下载；请核对上游结果，不会重新生成"
+                msg('generation.theProviderMayHaveGeneratedAResultThisProtocol')
             )
         routing_state = {
             "resume": {
@@ -529,7 +530,7 @@ def _poll_endpoint(provider):
 
 def _check_poll_endpoint(provider, expected):
     if expected and _poll_endpoint(provider) != expected:
-        raise Conflict("渠道地址已变更，请核对原视频任务")
+        raise Conflict(msg('generation.videoTaskAddressHasChangedPleaseVerifyIt'))
 
 
 def _submit_remote(db, job, provider, snap, materialized, materialized_mask, submission_phase):
@@ -580,7 +581,7 @@ def _submit_remote(db, job, provider, snap, materialized, materialized_mask, sub
         )
     elif resume and not hasattr(provider, "bind_job"):
         if not resume.get("endpoint_hash"):
-            raise Conflict("缺少原视频渠道地址，无法安全接收这次任务")
+            raise Conflict(msg('generation.theOriginalVideoChannelAddressIsMissingMakingItUnsafe'))
         _check_poll_endpoint(provider, resume["endpoint_hash"])
         handle = JobHandle(external_job_id=resume["external_job_id"])
     else:
@@ -857,7 +858,7 @@ def execute(db, job_id, *, receipt_only=False):
                     break
                 if receipt_only:
                     if time.time() >= receipt["deadline"]:
-                        raise ProviderError("上游视频任务仍未完成，已保留原任务编号")
+                        raise ProviderError(msg('generation.theUpstreamVideoTaskIsNotYetCompletedThe'))
                     delivery.wait_for_poll(db, job, 5)
                     db.commit()
                     return
