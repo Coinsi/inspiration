@@ -83,7 +83,8 @@ export default function AppShell() {
   }, []);
   useEffect(() => setMobileOpen(false), [location.pathname, location.search]);
   const drawerOpen = narrow && mobileOpen;
-  const mobileRef = useDialogFocus(drawerOpen, () => setMobileOpen(false));
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const mobileRef = useDialogFocus(drawerOpen, () => setMobileOpen(false), drawerTrigger);
   const workspaceRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (workspaceRef.current) workspaceRef.current.inert = drawerOpen;
@@ -260,7 +261,7 @@ export default function AppShell() {
           {!compact && (
             <>
               <span className="flex-1 text-left">
-                {uiText("interface:quickNavigationAppshell")}
+                {uiText(narrow ? "interface:findATool" : "interface:quickNavigationAppshell")}
               </span>
               <kbd className="studio-shortcut hidden md:inline-flex">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
             </>
@@ -360,6 +361,7 @@ export default function AppShell() {
         <header className="workspace-header flex min-h-16 shrink-0 items-center gap-1.5 sm:gap-3 bg-bg px-3 md:px-8">
           <button
             className={cn(iconBtn, "md:hidden")}
+            ref={drawerTrigger}
             onClick={() => setMobileOpen(true)}
             aria-label={uiText("interface:openNavigation")}
             aria-controls="workspace-sidebar"
@@ -464,7 +466,7 @@ export default function AppShell() {
             </StudioSelect>
           )}
           <button
-            className={cn(iconBtn, "ml-auto")}
+            className={cn(iconBtn, "ml-auto hidden sm:flex")}
             onClick={() => setNavigatorOpen(true)}
             aria-label={uiText("interface:findATool")}
           >

@@ -2,9 +2,11 @@
 
 import json
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.models.agent import AgentRun
+from app.models.narrative import Scene
 from app.models.shot import Shot
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
@@ -106,6 +108,61 @@ def test_add_example_once_and_preserve_creator_edits(studio):  # noqa: F811
     assert post_ok(client, endpoint, {}) == first
     with sessions() as db:
         assert db.get(Shot, uuid.UUID(first["shot_ids"][0])).description == "导演已经修订"
+
+
+def test_remote_storyboard_pagination(studio):  # noqa: F811
+    client, sessions, ids = studio
+    root = f"/api/v1/projects/{ids['project']}"
+    with sessions.begin() as db:
+        first = db.get(Shot, uuid.UUID(ids["shot"]))
+        first_scene = db.get(Scene, first.scene_id)
+        second = Scene(
+            project_id=first.project_id, script_id=first_scene.script_id,
+            code="SC-02", title="Second scene", ordinal=first_scene.ordinal + 1,
+        )
+        db.add(second)
+        db.flush()
+        for number in reversed(range(2, 121)):
+            db.add(Shot(
+                project_id=first.project_id, code=f"SH-{number}", title=str(number),
+                scene_id=first.scene_id if number <= 60 else second.id,
+                ordinal=number if number <= 60 else number - 60,
+            ))
+        db.add(Shot(
+            project_id=first.project_id, scene_id=second.id, ordinal=2, code="REMOVED",
+            deleted_at=datetime.now(UTC),
+        ))
+        second_id = str(second.id)
+    key = post_ok(client, root + "/agent/connection", {})["token"]
+    headers = {"Authorization": "Bearer " + key, "Accept": "application/json, text/event-stream"}
+
+    def rpc(method, params):
+        response = client.post(
+            root + "/mcp", headers=headers,
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["result"]
+
+    assert "list_shots" in {row["name"] for row in rpc("tools/list", {})["tools"]}
+
+    def page(**arguments):
+        result = rpc("tools/call", {"name": "list_shots", "arguments": arguments})
+        assert not result.get("isError"), result
+        return result["structuredContent"]
+
+    codes = []
+    offset = 0
+    for expected_next in (50, 100, None):
+        result = page(offset=offset)
+        codes.extend(row["code"] for row in result["items"])
+        offset = result["next_offset"]
+        assert offset == expected_next
+    assert codes == [f"SH-{i}" for i in range(1, 121)]
+    second_page = page(scene_id=second_id, limit=100)
+    assert [row["ordinal"] for row in second_page["items"]] == list(range(1, 61))
+    assert second_page["next_offset"] is None
+    assert page(scene_id=str(uuid.uuid4())) == {"items": [], "next_offset": None}
 
 
 def test_remote_mcp_reads_proposes_and_returns_web_review(studio):  # noqa: F811

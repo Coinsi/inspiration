@@ -18,7 +18,7 @@ const routes = [
   ["chat-history", "/workbench?conversation=chat-fixture"], ["video-toolbar", "/workbench?conversation=chat-fixture"],
   ["assets", "/assets"], ["materials", "/materials"], ["library", "/library"], ["tasks", "/tasks"],
   ["canvas", "/canvas?canvas=canvas-1"], ["director", "/director"], ["cuts", "/cuts?timeline=timeline-1"],
-  ["skills", "/skills"], ["prompts", "/prompts"], ["settings", "/settings"],
+  ["skills", "/skills"], ["prompts", "/prompts"], ["settings", "/settings"], ["storyboard", "/storyboard"],
 ];
 const variants = [
   { name: "phone-390-dark", viewport: { width: 390, height: 844 }, theme: "dark", isMobile: true, hasTouch: true },
@@ -145,6 +145,10 @@ async function phoneInteractions(context, variant, repeat) {
   const result = { variant: variant.name, repeat, checks: [], errors };
   try {
     await visit("/workbench");
+    const header = page.locator(".workspace-header");
+    const projectMenu = await header.locator(".workspace-project-menu button").boundingBox();
+    const navigation = await header.getByRole("button", { name: "打开导航", exact: true }).boundingBox();
+    assert.ok(projectMenu && navigation && Math.abs(projectMenu.y - navigation.y) < 4, "project and navigation share one header row");
     await page.getByRole("button", { name: "打开导航", exact: true }).click();
     const nav = page.getByRole("dialog", { name: "项目导航", exact: true });
     await nav.waitFor({ state: "visible" });
@@ -155,7 +159,8 @@ async function phoneInteractions(context, variant, repeat) {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "打开导航", undefined, { timeout: 3000 });
     assert.equal(await page.getByRole("button", { name: "打开导航", exact: true }).evaluate(el => el === document.activeElement), true);
     result.checks.push("navigation opens, fits, closes with Escape and restores focus");
-    await page.getByRole("button", { name: "查找功能", exact: true }).click();
+    await page.getByRole("button", { name: "打开导航", exact: true }).click();
+    await nav.getByRole("button", { name: "查找功能", exact: true }).click();
     const searchTools = page.getByRole("searchbox", { name: "查找功能", exact: true });
     await searchTools.fill("画布");
     await searchTools.press("Enter");
@@ -234,6 +239,24 @@ async function phoneInteractions(context, variant, repeat) {
     await page.keyboard.press("Escape");
     result.checks.push("asset list, tag choices and item actions fit the mobile viewport");
     await visit("/skills");
+    const filters = page.getByRole("button", { name: /^筛选(?: ·|$)/ });
+    assert.equal(await filters.getAttribute("aria-expanded"), "false");
+    await filters.tap();
+    const category = page.getByRole("button", { name: "镜头与画面", exact: true });
+    await category.tap();
+    await filters.tap();
+    assert.equal(await category.isVisible(), false);
+    assert.equal(await filters.innerText(), "镜头与画面");
+    await filters.tap();
+    assert.equal(await category.getAttribute("aria-pressed"), "true");
+    await page.getByRole("button", { name: "清除筛选", exact: true }).tap();
+    await filters.tap();
+    const install = page.getByRole("button", { name: "安装技能", exact: true }).first();
+    await install.tap();
+    const installer = page.getByRole("dialog", { name: "安装技能", exact: true });
+    await installer.waitFor();
+    await installer.getByRole("button", { name: "关闭", exact: true }).click();
+    await installer.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "查看技能 电影镜头设计", exact: true }).click();
     const reader = page.getByRole("dialog", { name: "电影镜头设计", exact: true });
     await reader.waitFor();
@@ -248,7 +271,25 @@ async function phoneInteractions(context, variant, repeat) {
     await reader.getByRole("button", { name: "关闭", exact: true }).click();
     await reader.waitFor({ state: "hidden" });
     result.checks.push("skill reader opens, file drawer switches reference, closes");
+    await visit("/settings?section=channels");
+    const settingCategory = page.getByRole("button", { name: /^设置分类 · / });
+    await settingCategory.tap();
+    await page.getByRole("option", { name: /项目资料/ }).tap();
+    await page.getByRole("heading", { name: "项目资料", exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("section"), "project");
+    await page.goBack();
+    await page.getByRole("button", { name: "设置分类 · 模型服务", exact: true }).waitFor();
+    result.checks.push("skill filters remain visible in the collapsed summary; settings navigation supports Back");
     await visit("/canvas?canvas=canvas-1");
+    const documentMenu = page.getByRole("button", { name: "画布记录与设置", exact: true });
+    await documentMenu.tap();
+    const reuse = page.getByRole("menuitemcheckbox", { name: "复用未变化的结果" });
+    await reuse.click();
+    await documentMenu.press("ArrowDown");
+    assert.equal(await reuse.getAttribute("aria-checked"), "true");
+    await page.getByRole("menuitem", { name: "查看保存历史" }).click();
+    await page.getByRole("button", { name: "关闭画布面板" }).click();
+    result.checks.push("compact canvas menu retains reuse choice and opens history; skill installation opens from the toolbar");
     const addContent = page.getByRole("button", { name: "添加内容", exact: true });
     const addMenu = page.getByRole("menu", { name: "添加内容", exact: true });
     await addContent.click();
@@ -384,6 +425,17 @@ try {
         });
         item.screenshot = `${variant.name}-${name}.png`;
         await page.screenshot({ path: resolve(out, item.screenshot), fullPage: true });
+        if (variant.name === "phone-390-dark" && (name === "skills" || name === "settings")) {
+          await page.setViewportSize({ width: 320, height: 700 });
+          await page.getByRole("button", { name: /^语言(?: ·|$)/ }).click();
+          await page.getByRole("option", { name: "English", exact: true }).click();
+          const nav = page.locator(name === "skills" ? ".knowledge-tabs" : ".model-settings-nav");
+          await nav.getByText(name === "skills" ? "Templates" : "Routing", { exact: true }).waitFor();
+          assert.equal(await nav.getByRole(name === "skills" ? "tab" : "button").count(), 4);
+          assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+            "All four English navigation labels fit at 320px");
+          await page.screenshot({ path: resolve(out, `phone-320-en-${name}.png`) });
+        }
         item.passed = !errors.length && item.metrics.document <= variant.viewport.width + 1 && item.metrics.body <= variant.viewport.width + 1 && item.metrics.textLength > 0;
       } catch (e) { item.failure = e.message; item.passed = false; await page.screenshot({ path: resolve(out, `${variant.name}-${name}-failure.png`), fullPage: true }).catch(() => {}); }
       cases.push(item);

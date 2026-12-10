@@ -190,9 +190,10 @@
 @media (max-width: 700px) {
   .cuts-page { padding: 12px; }
   .cuts-page-header h1 { font-size: 17px; }
-  .editing-project-bar { align-items: stretch; flex-direction: column; gap: 10px; }
-  .editing-project-tools { justify-content: space-between; flex-wrap: wrap; }
-  .editing-project-bar .timeline-document-bar { max-width: none; width: 100%; }
+  .editing-project-bar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin-bottom: 6px; }
+  .editing-project-tools { grid-column: 1 / -1; justify-content: space-between; flex-wrap: wrap; }
+  .editing-project-bar .timeline-document-bar { max-width: none; min-width: 0; }
+  .timeline-picker-label { display: none; }
   .editing-project-bar .timeline-document-bar .studio-select-trigger { max-width: none; min-width: 0; width: 100%; flex: 1; }
   .editing-workspace > .timeline-edit-bar { gap: 8px; }
   .editing-main-actions { width: 100%; flex-wrap: wrap; justify-content: space-between; margin: 0; }
@@ -236,6 +237,9 @@
   .editing-workspace .timeline-trim-handle { width: 18px; }
   .editing-workspace .editing-media-list .timeline-thumbnail { display: block; width: 86px; }
   .editing-workspace .editing-media-list .timeline-thumbnail > div:last-child { padding: 3px 1px; }
+}
+@media (max-width: 359px) {
+  .cut-inspector-action span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .editing-properties .timeline-editor-tabs button { transition: none; } }
 .cut-library-header,

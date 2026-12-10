@@ -1,4 +1,6 @@
 {
+  "accountLoginRequired": "Run login to authorize an account connection.",
+  "projectsUsage": "Usage: inspiration projects or inspiration use PROJECT_UUID",
   "accessDenied": "This connection cannot access the project.",
   "argsFile": "Arguments file",
   "argsHelp": "UTF-8 JSON arguments file",
@@ -79,7 +81,7 @@
   "unauthorized": "HTTP 401: Project authorization is no longer valid. Run login again.",
   "unknownCommand": "Unknown command %q. Run inspiration --help for usage.",
   "urlRequired": "%s requires a URL.",
-  "usage": "Inspiration CLI\n\n  inspiration methods [method-id]        Browse the bundled creative methods and steps\n  inspiration login [--project id]       Choose and authorize a project in your browser\n  inspiration check                      Verify the current project and connection\n  inspiration overview                   Read project storyboards, characters, and scripts\n  inspiration search \"scene description\" [--mode annotated|semantic]\n  inspiration tools                      Inspect available tools and parameters\n  inspiration call tool --args-file args.json [--request-key UUID]\n  inspiration run run-id                 Check proposal and execution status\n  inspiration logout                     Sign out and revoke this device’s grant\n\n  --site URL         Use a specific site. methods reads the latest directory from that site\n  --json             Print methods as JSON. Project commands always return JSON\n  --lang TAG         Select a language, or set INSPIRATION_LANG\n  --version          Show the program version\n  login --no-browser Print an authorization link to open in a browser on this device\n",
+  "usage": "Inspiration CLI\n\n  inspiration methods [method-id]        Browse the bundled creative methods and steps\n  inspiration login [--project id]       Choose and authorize a project in your browser\n  inspiration projects                  List authorized projects\n  inspiration use PROJECT_UUID          Switch to an authorized project\n  inspiration check                      Verify the current project and connection\n  inspiration overview                   Read project storyboards, characters, and scripts\n  inspiration search \"scene description\" [--mode annotated|semantic]\n  inspiration tools                      Inspect available tools and parameters\n  inspiration call tool --args-file args.json [--request-key UUID]\n  inspiration run run-id                 Check proposal and execution status\n  inspiration logout                     Sign out and revoke this device’s grant\n\n  --site URL         Use a specific site. methods reads the latest directory from that site\n  --json             Print methods as JSON. Project commands always return JSON\n  --lang TAG         Select a language, or set INSPIRATION_LANG\n  --version          Show the program version\n  login --no-browser Print an authorization link to open in a browser on this device\n",
   "uuidRequired": "--request-key requires a UUID.",
   "welcome": "\n1  Browse methods    2  Sign in    3  Current project    4  Help    0  Exit\nChoose an option: "
 }

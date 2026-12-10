@@ -66,6 +66,7 @@
   "creationInstructions": "创作说明",
   "creativeText": "创意文字",
   "currentCanvas": "当前画布",
+  "documentActions": "画布记录与设置",
   "currentFixedVersion": "当前固定版本",
   "currentlyDisplayingValueValue2Images": "当前显示 {{value}}–{{value2}} 张",
   "currentlySupportsCopyingAcrossCanvasesWithinTheSameProject": "目前支持同一项目内跨画布复制；跨项目请通过素材库复用",

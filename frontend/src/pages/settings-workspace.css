@@ -29,6 +29,7 @@
   color: hsl(var(--muted));
   margin-top: 5px;
 }
+.settings-section-picker { display: none; }
 .settings-project-badge {
   margin-left: auto;
   border: 1px solid hsl(var(--border));
@@ -400,10 +401,8 @@
 @container settings (max-width: 730px) {
   .settings-hero {
     gap: 10px;
-    margin-bottom: 20px;
-  }
-  .settings-heading-icon {
-    flex-shrink: 0;
+    justify-content: space-between;
+    margin-bottom: 12px;
   }
   .settings-hero > div:not(.settings-heading-icon) {
     min-width: 0;
@@ -411,49 +410,21 @@
   .settings-hero h1 {
     font-size: 23px;
   }
-  .settings-hero p {
-    font-size: 13px;
-  }
+  .settings-heading-icon,
+  .settings-hero p,
   .settings-project-badge {
     display: none;
   }
+  .settings-section-picker { display: block; flex: none; max-width: 55%; }
+  .settings-section-picker .studio-select-trigger { max-width: 100%; min-height: 44px; padding-inline: 10px; }
   .settings-frame {
     display: block;
   }
   .settings-sidebar {
-    display: flex;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid hsl(var(--border));
-    padding: 10px 0;
-    gap: 4px;
-    scrollbar-width: none;
-    scroll-padding-inline: 12px;
-    overscroll-behavior-x: contain;
-  }
-  .settings-sidebar::-webkit-scrollbar {
     display: none;
-  }
-  .settings-sidebar > div {
-    flex-shrink: 0;
-  }
-  .settings-group,
-  .settings-sidebar small,
-  .settings-sidebar button > svg:last-child {
-    display: none;
-  }
-  .settings-sidebar button {
-    padding: 11px;
-    gap: 7px;
-    margin: 0;
-    white-space: nowrap;
-    min-height: 44px;
-  }
-  .settings-sidebar strong {
-    font-size: 12px;
   }
   .settings-content {
-    padding: 22px 0 0;
+    padding: 12px 0 0;
   }
   .settings-content .model-layout {
     grid-template-columns: 1fr;

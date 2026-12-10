@@ -108,7 +108,7 @@ export function TimelineStudio({
         </div>
         <div className="timeline-document-bar">
           <label className="text-xs text-muted-foreground">
-            {uiText("cuts.timeline")}
+            <span className="timeline-picker-label">{uiText("cuts.timeline")}</span>
             <StudioSelect
               aria-label={uiText("editing:workingTimeline")}
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-sm text-foreground"
@@ -738,12 +738,15 @@ function TimelineDraft({
           <Button
             size="sm"
             variant="ghost"
+            className="cut-inspector-action"
+            aria-label={uiText("editing:inspector")}
+            title={uiText("editing:inspector")}
             aria-expanded={propertiesOpen}
             aria-controls="editing-properties"
             onClick={() => setPropertiesOpen(!propertiesOpen)}
           >
             <PanelRight size={15} />
-            {uiText("editing:inspector")}
+            <span>{uiText("editing:inspector")}</span>
           </Button>
           <Button
             className="cut-more"
