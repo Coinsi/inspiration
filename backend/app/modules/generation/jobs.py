@@ -50,7 +50,7 @@ def event(job, status, message):
     job.cost_raw = raw
 
 
-def _finish_failed_receipt(db, job_id, handle, result, *, diagnostic=None):
+def _finish_failed_receipt(db, job_id, handle, result):
     """Persist the original task's terminal receipt and its wallet outcome together."""
     from app.modules.engineering import delivery
     from app.modules.generation import billing
@@ -67,7 +67,7 @@ def _finish_failed_receipt(db, job_id, handle, result, *, diagnostic=None):
         raise ValueError("供应商回执与原任务或结果不一致，请核对原任务")
     if job.status not in (*ACTIVE, "canceled"):
         return
-    message = diagnostic or result.error or "供应商确认生成失败"
+    message = result.error or "供应商确认生成失败"
     failure = {"kind": result.failure_kind}
     if result.failure_code:
         failure["code"] = result.failure_code
@@ -1108,15 +1108,10 @@ def execute(db, job_id, *, receipt_only=False):
                 and job.request_type == "image"
                 and len(result.outputs) != snap.get("count", 1)
             ):
-                diagnostic = msg(
-                    "generation.imageCountMismatch",
-                    expected=snap.get("count", 1),
-                    actual=len(result.outputs),
+                failure = GenerationResult.image_count_mismatch(
+                    snap.get("count", 1), len(result.outputs)
                 )
-                failure = GenerationResult.confirmed_failure(
-                    diagnostic, code="OUTPUT_COUNT_MISMATCH"
-                )
-                _finish_failed_receipt(db, job_id, handle, failure, diagnostic=diagnostic)
+                _finish_failed_receipt(db, job_id, handle, failure)
                 return
             if not result or result.status != "succeeded" or not result.outputs:
                 raise ValueError(

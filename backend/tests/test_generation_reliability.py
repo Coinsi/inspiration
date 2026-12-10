@@ -4,6 +4,7 @@ import json
 import uuid
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import func, select
 
 from app.adapters.generation.provider_media import JsonMedia
@@ -19,10 +20,10 @@ from app.modules.generation import jobs, media_engine, personal
 from app.modules.harness import runtime
 from tests.test_creative_models import group
 from tests.test_generation_billing import account
+from tests.test_generation_receipt_recovery import make_poll_due
 from tests.test_harness_finish_validation import claim, queue_finish
 from tests.test_harness_runtime import registered_fixture_kernel  # noqa: F401
 from tests.test_litellm_sdk import js, upstream
-from tests.test_generation_receipt_recovery import make_poll_due
 from tests.test_media_workflow import changing_video, studio  # noqa: F401
 from tests.test_model_channels import add, setup
 from tests.test_platform_models import ROOT, admin
@@ -56,12 +57,18 @@ def single_image(*_):
     )
 
 
-def test_incomplete_image_batch_releases_entire_reservation(studio, monkeypatch):
+@pytest.mark.parametrize(
+    ("protocol", "request_counts"), [("litellm", [3]), ("gpt_image", [1, 1, 1])]
+)
+def test_incomplete_image_batch_releases_entire_reservation(
+    studio, monkeypatch, protocol, request_counts
+):
     client, sessions, ids = studio
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     admin(sessions, ids)
-    with upstream(single_image) as (endpoint, calls):
+    replies = iter([single_image(), js({"data": []}), js({"data": []})])
+    with upstream(lambda *_: next(replies)) as (endpoint, calls):
         cid = ok(
             client.post(
                 ROOT + "/model-channels",
@@ -73,7 +80,7 @@ def test_incomplete_image_batch_releases_entire_reservation(studio, monkeypatch)
             ROOT,
             cid,
             model="gpt-image-1",
-            protocol="litellm",
+            protocol=protocol,
             sdk_provider="openai",
             price={"mode": "per_request", "amount": "1.25"},
         )
@@ -83,7 +90,7 @@ def test_incomplete_image_batch_releases_entire_reservation(studio, monkeypatch)
             wallet.change(db, ids["user"], "test_funding", uuid.uuid4(), available=1000)
             db.commit()
         job = ok(client.post(root(ids) + "/workbench/generate", json=jobbody(model, 3)))
-        assert len(calls) == 1 and json.loads(calls[0][3])["n"] == 3
+        assert [json.loads(call[3]).get("n", 1) for call in calls] == request_counts
         assert (
             job["status"] == "failed"
             and job["routing_state"]["failure"]["code"] == "OUTPUT_COUNT_MISMATCH"
@@ -95,6 +102,10 @@ def test_incomplete_image_batch_releases_entire_reservation(studio, monkeypatch)
             assert res is not None and res.status == "released", account(studio)
         assert account(studio) == (1000, 0)
         detail = ok(client.get(root(ids) + "/jobs/" + job["id"]))
+        english = ok(
+            client.get(root(ids) + "/jobs/" + job["id"], headers={"Accept-Language": "en"})
+        )
+        assert "expected 3, received 1" in english["error"] and "实际返回 1" in detail["error"]
         history = ok(client.get(root(ids) + "/workbench/creations"))
         assert (
             job["credit_reservation"]

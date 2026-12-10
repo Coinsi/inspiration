@@ -20,7 +20,7 @@ from app.core.errors import (
     ProviderError,
     QuotaExceeded,
 )
-from app.core.localization import msg
+from app.core.localization import Message, msg
 from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
@@ -828,16 +828,17 @@ def execute(ticket, sessions=None):
         )
         if invalid:
             issues = exc.errors(include_input=False, include_url=False, include_context=False)
-            message = "Invalid decision: " + ", ".join(
+            fields = ", ".join(
                 ".".join(map(str, issue["loc"])) + " (" + issue["type"] + ")"
                 for issue in issues[:4]
             )
-        elif isinstance(
-            exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported, ProviderError)
-        ):
+            message = msg("worker.EXECUTION_ERROR.invalidDecision", fields=fields)
+        elif isinstance(exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported)):
             message = exc.message
         elif preparing_generation:
             message = msg("worker.EXECUTION_ERROR.preparation")
+        elif isinstance(exc, ProviderError) and isinstance(exc.message, Message):
+            message = exc.message
         else:
             message = msg("worker.EXECUTION_ERROR.incomplete")
         error = {

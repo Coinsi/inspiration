@@ -2,7 +2,7 @@
 
 - 文生图:POST {endpoint}/images/generations(JSON),返回 b64_json。
 - 带参考图:POST {endpoint}/images/edits(multipart,参考图来自服务层物化的 base64 data URI)。
-- 同步 API:submit 即完成,结果暂存内存句柄,poll 直接返回 succeeded。
+- 同步 API:submit 保留上游回执，poll 校验数量和编码后返回结果。
 - endpoint 默认 https://api.openai.com/v1(可指向任意 OpenAI 兼容代理);model 走 config(默认 gpt-image-1)。
 """
 
@@ -92,14 +92,23 @@ class GptImageProvider(GenerationProvider):
             raise ProviderError(msg('adapters.gptImageCallFailedExc', exc=exc)) from exc
         # 同步完成:b64 结果暂存句柄,poll 时解码
         b64s = [item.get("b64_json") for item in data.get("data", []) if item.get("b64_json")]
-        urls = [item.get("url") for item in data.get("data", []) if item.get("url")]
+        urls = [
+            item["url"]
+            for item in data.get("data", [])
+            if item.get("url") and not item.get("b64_json")
+        ]
         if not b64s and not urls:
             raise ProviderError(
                 msg("adapters.gptImageHasNotReturnedTheImageValue", value=str(data)[:300])
             )
         return JobHandle(
             external_job_id=f"gpt-image-{uuid.uuid4().hex[:8]}",
-            raw={"b64s": b64s, "urls": urls, "usage": data.get("usage")},
+            raw={
+                "b64s": b64s,
+                "urls": urls,
+                "usage": data.get("usage"),
+                "expected_count": req.count,
+            },
         )
 
     def _call_with_n_fallback(self, req: GenerationRequest, refs) -> dict:
@@ -301,16 +310,24 @@ class GptImageProvider(GenerationProvider):
         return self._http(request)
 
     def poll(self, handle: JobHandle) -> GenerationResult:
+        b64s = handle.raw.get("b64s", [])
+        urls = handle.raw.get("urls", [])
+        expected = handle.raw.get("expected_count")
+        received = len(b64s) + len(urls)
+        if expected is not None and received != expected:
+            return GenerationResult.image_count_mismatch(expected, received)
         outputs: list[Output] = []
-        for b64 in handle.raw.get("b64s", []):
+        for b64 in b64s:
             try:
                 outputs.append(Output(data=base64.b64decode(b64, validate=True), type="image"))
             except Exception:  # noqa: BLE001
-                return GenerationResult(status="failed", error="供应商返回了损坏的图片编码")
-        for url in handle.raw.get("urls", []):
+                return GenerationResult(
+                    status="failed", error=msg("adapters.gptImageCorruptEncoding")
+                )
+        for url in urls:
             outputs.append(Output(url=url, type="image"))
         if not outputs:
-            return GenerationResult(status="failed", error="未取得图片数据")
+            return GenerationResult(status="failed", error=msg("adapters.gptImageNoImageData"))
         return GenerationResult(
             status="succeeded",
             outputs=outputs,

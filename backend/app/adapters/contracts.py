@@ -6,9 +6,9 @@ M0 仅定义契约与注册中心;具体实现(即梦/解析/拆解/一致性)�
 from abc import ABC, abstractmethod
 from typing import BinaryIO, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, InstanceOf
 
-from app.core.localization import msg
+from app.core.localization import Message, msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.registry.base import Registry
 
@@ -136,7 +136,8 @@ class GenerationResult(BaseModel):
     status: Literal["running", "succeeded", "failed"]
     outputs: list[Output] = Field(default_factory=list)
     cost_raw: dict | None = None
-    error: str | None = None
+    # Keep the catalog key when a worker records an application-owned error.
+    error: InstanceOf[Message] | str | None = None
     provider_status: Literal["queued", "running"] | None = None
     # Only a terminal status from a query for the accepted task can release its hold.
     # Transport errors, unreadable outputs and missing results leave this unset.
@@ -157,6 +158,13 @@ class GenerationResult(BaseModel):
         code: str | None = None,
     ) -> Self:
         return cls(status="failed", error=message, failure_kind=kind, failure_code=code)
+
+    @classmethod
+    def image_count_mismatch(cls, expected: int, actual: int) -> Self:
+        return cls.confirmed_failure(
+            msg("generation.imageCountMismatch", expected=expected, actual=actual),
+            code="OUTPUT_COUNT_MISMATCH",
+        )
 
 
 # ── 策略接口 ──

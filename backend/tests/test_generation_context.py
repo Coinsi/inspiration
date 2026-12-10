@@ -248,6 +248,7 @@ def test_preparation_failure_is_retryable_without_generation(studio, compiler, m
         assert task.status == "failed" and task.error["retryable"] is True
         assert "尚未提交生成" in task.error["message"]
         assert "provider response" not in task.error["message"]
+        assert task.error["message_key"] == "worker.EXECUTION_ERROR.preparation"
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 0
         service.control(
             db,

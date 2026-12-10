@@ -1,5 +1,8 @@
 {
   "generation.imageCountMismatch": "请求 {{expected}} 张图片，实际返回 {{actual}} 张，本次未结算",
+  "adapters.gptImageCorruptEncoding": "供应商返回了损坏的图片编码",
+  "adapters.gptImageNoImageData": "未取得图片数据",
+  "worker.EXECUTION_ERROR.invalidDecision": "模型决策字段无效（{{fields}}）",
   "activity.taskNotFound": "任务不存在",
   "adapters.addAFirstFrameImageBeforeUsingALast": "请先添加首帧图片，再使用尾帧",
   "adapters.bflDidNotReturnTheCorrespondingTaskQueryAddress": "BFL 未返回对应的任务查询地址",

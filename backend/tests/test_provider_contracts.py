@@ -8,7 +8,7 @@ import urllib.error
 import pytest
 from PIL import Image
 
-from app.adapters.contracts import GenerationRequest
+from app.adapters.contracts import GenerationRequest, JobHandle
 from app.adapters.generation.gpt_image import GptImageProvider
 from app.core.errors import ProviderError
 from app.modules.generation import media_engine
@@ -97,13 +97,20 @@ def test_gpt_image_2_defaults_to_nonstreaming(monkeypatch):
 
 def test_missing_variants_and_corrupt_encoding_fail(monkeypatch):
     provider = GptImageProvider(token="test")
-    monkeypatch.setattr(
-        provider, "_call_with_n_fallback", lambda *_: {"data": [{"b64_json": "not-base64!"}]}
-    )
-    with pytest.raises(ProviderError, match="请求 2"):
-        provider.submit(GenerationRequest(request_type="image", prompt="test", count=2))
+    item = {"b64_json": "AAAA", "url": "https://example.invalid/the-same-image"}
+    monkeypatch.setattr(provider, "_call_with_n_fallback", lambda *_: {"data": [item]})
+    handle = provider.submit(GenerationRequest(request_type="image", prompt="test", count=2))
+    # A restarted worker reads the original receipt without making a second submission.
+    result = provider.poll(JobHandle.model_validate_json(handle.model_dump_json()))
+    assert result.status == "failed" and result.outputs == []
+    assert result.failure_code == "OUTPUT_COUNT_MISMATCH"
+    assert result.failure_kind == "provider_failure"
+    assert "请求 2" in result.error and "expected 2, received 1" in result.error.render("en")
+    item["b64_json"] = "not-base64!"
     handle = provider.submit(GenerationRequest(request_type="image", prompt="test"))
-    assert provider.poll(handle).status == "failed"
+    result = provider.poll(handle)
+    assert result.status == "failed" and result.outputs == []
+    assert result.failure_kind is None and "invalid image data" in result.error.render("en")
 
 
 def test_http_error_retains_exact_parameter():

@@ -1,5 +1,8 @@
 {
-  "generation.imageCountMismatch": "Requested {{expected}} images and received {{actual}}. No points were charged.",
+  "generation.imageCountMismatch": "Image count mismatch (expected {{expected}}, received {{actual}}). No points were charged.",
+  "adapters.gptImageCorruptEncoding": "The provider returned invalid image data.",
+  "adapters.gptImageNoImageData": "No image data was received.",
+  "worker.EXECUTION_ERROR.invalidDecision": "Invalid model decision ({{fields}}).",
   "activity.taskNotFound": "Task not found.",
   "adapters.addAFirstFrameImageBeforeUsingALast": "Add a first-frame image before using a last frame.",
   "adapters.bflDidNotReturnTheCorrespondingTaskQueryAddress": "BFL did not return the corresponding task query address.",
