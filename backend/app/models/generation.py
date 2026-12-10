@@ -125,6 +125,12 @@ class GenerationJob(Base, TimestampMixin):
     __table_args__ = (
         Index("ix_job_project_status", "project_id", "status"),
         Index("ix_job_sched", "status", "priority"),
+        Index("ix_job_target_history", "project_id", "target_type", "target_id", "created_at"),
+        Index(
+            "ix_job_harness_run",
+            text("(input_snapshot #>> '{harness_origin,run_id}')"),
+            postgresql_where=text("(input_snapshot #>> '{harness_origin,run_id}') IS NOT NULL"),
+        ),
     )
 
 
@@ -158,7 +164,10 @@ class Generation(Base, TimestampMixin):
 
         embedding = mapped_column(Vector(512), nullable=True)
 
-    __table_args__ = (Index("ix_generation_target", "target_type", "target_id"),)
+    __table_args__ = (
+        Index("ix_generation_target", "target_type", "target_id"),
+        Index("ix_generation_job_outputs", "job_id", "created_at", "id"),
+    )
 
 
 class ProviderTemplate(Base, TimestampMixin):

@@ -71,6 +71,7 @@ class StorySourceScope(BaseModel):
 
 class GenerateIn(StorySourceScope):
     variation_key: uuid.UUID | None = None
+    request_key: uuid.UUID | None = None
     skills: list[SkillUse] = Field(default_factory=list, max_length=4)
     provider: str = "mock"
     request_type: RequestType = RequestType.image
@@ -113,6 +114,10 @@ class JobOut(BaseModel):
     credit_reservation: JobCredits | None = None
 
 
+class RetryIn(BaseModel):
+    request_key: uuid.UUID | None = None
+
+
 class RefineIn(BaseModel):
     crop: tuple[float, float, float, float] = (0, 0, 1, 1)
     rotate: Literal[0, 90, 180, 270] = 0
@@ -131,6 +136,7 @@ class MaskStroke(BaseModel):
 
 
 class InpaintIn(BaseModel):
+    request_key: uuid.UUID | None = None
     provider: str = Field(min_length=1, max_length=64)
     prompt: str = Field(min_length=1, max_length=8000)
     strokes: list[MaskStroke] = Field(min_length=1, max_length=100)
@@ -199,6 +205,7 @@ class RenderIn(BaseModel):
 
 
 class CharacterToolIn(BaseModel):
+    request_key: uuid.UUID | None = None
     provider: str = Field(min_length=1, max_length=64)
     mode: Literal["view", "expression", "sheet"]
     preset: str = Field(min_length=1, max_length=64)

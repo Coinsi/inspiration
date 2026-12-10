@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,6 +49,7 @@ _VALIDATION_LOCKS = [threading.Lock() for _ in range(32)]
 
 class Expectations(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    media_type: Literal["image", "audio", "video"] | None = None
     duration_ms: int | None = Field(default=None, gt=0)
     duration_tolerance_ms: int = Field(default=250, ge=0, le=1000)
     width: int | None = Field(default=None, gt=0)
@@ -124,6 +126,8 @@ def prepare_validation(db, ctx, output, *, expected=None):
         required["has_audio"] = True
     required.update(Expectations.model_validate(expected or {}).model_dump(exclude_unset=True))
     required = Expectations.model_validate(required).model_dump()
+    if required["media_type"] is None:
+        required.pop("media_type")  # Preserve the fingerprint of existing receipts.
     job = None
     if reference["kind"] == "generation":
         generation = db.get(Generation, uuid.UUID(reference["id"]))
@@ -238,6 +242,15 @@ def _stop(result, status, code, message):
 
 
 def _expect(result, prepared, metadata):
+    medium = prepared.expected.get("media_type")
+    if medium and not _check(
+        result,
+        "expected_media_type",
+        prepared.media_type == medium,
+        actual=prepared.media_type,
+        expected=medium,
+    ):
+        return False
     for key in ("width", "height", "has_audio", "has_video", "duration_ms"):
         expected = prepared.expected.get(key)
         if expected is None:

@@ -132,7 +132,7 @@ class OpenAIVideoProvider(GenerationProvider):
             raise ProviderError(msg('adapters.theVideoServiceHasReturnedReceiptsForOtherTasks'))
         status = data.get("status")
         if status in ("queued", "pending", "in_progress", "running", "processing"):
-            return GenerationResult(status="running")
+            return GenerationResult.in_progress(status)
         if status in ("failed", "canceled", "cancelled"):
             canceled = status != "failed"
             return GenerationResult.confirmed_failure(

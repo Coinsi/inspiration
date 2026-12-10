@@ -1,10 +1,11 @@
 
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, blobUrl, type GenJob, type Generation } from "@/lib/api";
+import { api, blobUrl, type Generation } from "@/lib/api";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { GenerationModelSelect } from "./GenerationModelSelect";
+import { submitImageEdit } from "@/lib/image-edit-request";
 import { useImageEditModel } from "./useImageEditModel";
 import { useI18n } from "@/lib/i18n";
 
@@ -48,11 +49,10 @@ export function ImageInpainter({
       ),
   });
   const save = useMutation({
-    mutationFn: () =>
-      api.post<GenJob>(
-        `/projects/${projectId}/generations/${generation.id}/inpaint`,
-        { provider, prompt, strokes },
-      ),
+    mutationFn: () => submitImageEdit(
+      `/projects/${projectId}/generations/${generation.id}/inpaint`,
+      { provider, prompt, strokes },
+    ),
     onSuccess: (job) => {
       onJob(job.id);
       onClose();

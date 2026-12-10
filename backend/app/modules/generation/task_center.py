@@ -164,7 +164,6 @@ def workspace(db, ctx, job_id):
         .where(
             Job.project_id == project_id,
             Job.input_snapshot["retry_of"].astext == str(job_id),
-            Job.status.in_((*ACTIVE, "succeeded")),
         )
         .limit(1)
     )

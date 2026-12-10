@@ -1,6 +1,6 @@
 """Shared application resource ceilings; reservations survive worker restarts."""
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Float, and_, case, cast, func, select, text
 
 from app.core.errors import QuotaExceeded
 from app.core.localization import msg
@@ -13,7 +13,7 @@ LIMITS = {
 }
 
 
-def reserve_units(run, key, amounts, *, job_id=None):
+def reserve_units(run, key, amounts, *, job_id=None, pending_jobs=()):
     """Reserve before side effects. Unknown consumption never becomes zero."""
     if not amounts or any(
         unit not in LIMITS or not isinstance(amount, int) or isinstance(amount, bool) or amount < 0
@@ -37,7 +37,27 @@ def reserve_units(run, key, amounts, *, job_id=None):
         used = sum(
             e.get("actual", {}).get(unit, e["reserved"].get(unit, 0)) for e in entries.values()
         )
-        if amount < 0 or used + amount > run.policy.get(field, default):
+        if used + amount > run.policy.get(field, default):
+            # Wait only for active sibling jobs that can return this capacity.
+            releasable = [
+                e
+                for e in entries.values()
+                if e.get("job_id") in pending_jobs
+                and e.get("reserved", {}).get(unit, 0)
+                and unit not in e.get("actual", {})
+            ]
+            if (
+                unit != "model_tokens"
+                and releasable
+                and (
+                    used - sum(e["reserved"][unit] for e in releasable) + amount
+                    <= run.policy.get(field, default)
+                )
+            ):
+                raise QuotaExceeded(
+                    msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=unit),
+                    {"capacity": dict(amounts)},
+                )
             raise QuotaExceeded(
                 msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=unit)
             )
@@ -150,16 +170,28 @@ def summary(run):
 def active_seconds(db, run):
     from app.modules.harness.service import now
 
-    attempts = db.scalars(
-        select(ProductionAttempt).join(ProductionTask).where(ProductionTask.run_id == run.id)
+    elapsed = ProductionAttempt.operation["elapsed_ms"].astext
+    active = and_(
+        ProductionAttempt.status == "started",
+        ProductionAttempt.lease_token == ProductionTask.lease_token,
+        ProductionTask.lease_expires_at.is_not(None),
     )
-    total = 0.0
-    for attempt in attempts:
-        if "elapsed_ms" in attempt.operation:
-            total += attempt.operation["elapsed_ms"] / 1000
-        elif attempt.status == "started":
-            total += max(0, (now() - attempt.created_at).total_seconds())
-    return total
+    duration = func.extract(
+        "epoch", func.least(now(), ProductionTask.lease_expires_at) - ProductionAttempt.created_at
+    )
+    seconds = case(
+        (elapsed.is_not(None), cast(elapsed, Float) / 1000),
+        (active, func.greatest(0, duration)),
+        else_=0,
+    )
+    return float(
+        db.scalar(
+            select(func.coalesce(func.sum(seconds), 0))
+            .select_from(ProductionAttempt)
+            .join(ProductionTask)
+            .where(ProductionTask.run_id == run.id)
+        )
+    )
 
 
 def capacity(db, run):
@@ -226,10 +258,15 @@ def reserve_preview(db, run, ticket, arguments):
         run.context = {**run.context, "preview_reservations": reservations}
 
 
-def record_elapsed(attempt):
+def record_elapsed(attempt, expires=None):
     from app.modules.harness.service import now
 
+    if "elapsed_ms" in attempt.operation:
+        return
+    # After a cancellation or replacement there is no longer a matching lease.
+    # A late response can only establish work through its last recorded operation.
+    end = min(now(), expires or attempt.updated_at or attempt.created_at)
     attempt.operation = {
         **attempt.operation,
-        "elapsed_ms": max(0, round((now() - attempt.created_at).total_seconds() * 1000)),
+        "elapsed_ms": max(0, round((end - attempt.created_at).total_seconds() * 1000)),
     }

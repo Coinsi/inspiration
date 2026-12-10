@@ -23,6 +23,7 @@ class PersonalModelService(Base, TimestampMixin):
     imported_endpoint: Mapped[str | None] = mapped_column(String(512))
     credentials_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    connection_revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     revision: Mapped[int] = mapped_column(Integer, default=1)
     models: Mapped[dict] = mapped_column(JSONB, default=dict)
     verification: Mapped[dict] = mapped_column(JSONB, default=dict)

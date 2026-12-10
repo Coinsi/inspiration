@@ -1,6 +1,7 @@
 """Project-scoped channels and model profiles, reusing stable provider/job identities."""
 
 import copy
+import hashlib
 import uuid
 from types import SimpleNamespace
 from typing import Literal
@@ -895,7 +896,11 @@ def model_snapshot(db, project_id, name):
         )
     )
     if row and row.config.get("channel_id"):
-        return {"model_profile": copy.deepcopy(resolved(db, row).config)}
+        connection = resolved(db, row)
+        return {
+            "model_profile": copy.deepcopy(connection.config),
+            "endpoint_hash": hashlib.sha256(connection.endpoint.encode()).hexdigest(),
+        }
     return {}
 
 

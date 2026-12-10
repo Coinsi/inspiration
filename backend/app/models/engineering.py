@@ -3,7 +3,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -84,10 +94,26 @@ class EngineeringDocumentRevision(Base, TimestampMixin):
     created_by: Mapped[uuid.UUID] = mapped_column(UUID)
 
 
+class GenerationDispatchTurn(Base):
+    """Last dispatch per owner, shared by all queue pumps."""
+
+    __tablename__ = "generation_dispatch_turn"
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    served_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class EngineeringDelivery(Base, TimestampMixin):
-    """Transactional handoff for local engineering render jobs, until worker claim."""
+    """Durable generation delivery, worker lease and accepted receipt continuations."""
 
     __tablename__ = "engineering_delivery"
+    __table_args__ = (
+        Index(
+            "ix_delivery_ready",
+            "next_attempt_at",
+            "job_id",
+            postgresql_where=text("state IN ('pending','awaiting_poll')"),
+        ),
+    )
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("generation_job.id"), primary_key=True)
     state: Mapped[str] = mapped_column(String(16), default="pending")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
@@ -95,6 +121,9 @@ class EngineeringDelivery(Base, TimestampMixin):
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     last_error: Mapped[str | None] = mapped_column(String(255))
+    poll_not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dispatch_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    image_receipt: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
     lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 

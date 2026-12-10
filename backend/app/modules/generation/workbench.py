@@ -15,7 +15,7 @@ from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import display, msg
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.models.creation import Creation
-from app.models.generation import GenerationJob
+from app.models.generation import Generation, GenerationJob
 from app.models.identity import Project
 from app.modules.generation import jobs, schemas, service
 from app.modules.generation import references as reference_media
@@ -115,8 +115,8 @@ def estimate(data: Create, ctx: ProjectContext = RUN, db: Session = DB):
 def generate(data: Create, ctx: ProjectContext = RUN, db: Session = DB):
     job = create_job(db, ctx, data)
     if job.status != "pending" or (job.cost_raw or {}).get("events"):
-        return job
-    return jobs.dispatch(db, job)
+        return service.describe_job(db, job)
+    return service.describe_job(db, jobs.dispatch(db, job))
 
 
 def create_job(db, ctx, data):
@@ -187,28 +187,47 @@ def history(
             .limit(12)
         )
     )
+    if not rows:
+        return []
+    from app.modules.generation.billing import reservations_for_jobs
+
+    ids = [row.id for row in rows]
+    jobs_by_target = {ident: [] for ident in ids}
+    jobs = list(
+        db.scalars(
+            select(GenerationJob)
+            .where(
+                GenerationJob.project_id == ctx.project.id,
+                GenerationJob.target_type == "creation",
+                GenerationJob.target_id.in_(ids),
+            )
+            .order_by(GenerationJob.created_at.desc(), GenerationJob.id)
+        )
+    )
+    reservations = reservations_for_jobs(db, jobs)
+    for job in jobs:
+        jobs_by_target[job.target_id].append(
+            service.describe_job(db, job, reservations=reservations)
+        )
+    outputs = {ident: [] for ident in ids}
+    for output in db.scalars(
+        select(Generation)
+        .where(
+            Generation.project_id == ctx.project.id,
+            Generation.target_type == "creation",
+            Generation.target_id.in_(ids),
+        )
+        .order_by(Generation.created_at.desc(), Generation.id.desc())
+    ):
+        outputs[output.target_id].append(schemas.GenerationOut.model_validate(output))
     return [
         {
             "id": row.id,
             "title": row.title,
             "work_id": row.work_id,
             "request": row.request,
-            "jobs": [
-                schemas.JobOut.model_validate(j)
-                for j in db.scalars(
-                    select(GenerationJob)
-                    .where(
-                        GenerationJob.project_id == ctx.project.id,
-                        GenerationJob.target_type == "creation",
-                        GenerationJob.target_id == row.id,
-                    )
-                    .order_by(GenerationJob.created_at.desc())
-                )
-            ],
-            "outputs": [
-                schemas.GenerationOut.model_validate(g)
-                for g in service.list_generations(db, ctx.project.id, "creation", row.id)
-            ],
+            "jobs": jobs_by_target[row.id],
+            "outputs": outputs[row.id],
         }
         for row in rows
     ]

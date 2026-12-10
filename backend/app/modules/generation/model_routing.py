@@ -43,6 +43,15 @@ class SubmissionRejected(ProviderError):
         return cls(message, {"kind": kind} if kind else None)
 
 
+def remaining_routes(job, state):
+    used = {entry.get("provider_name") for entry in state.get("attempts", [])}
+    return [
+        route
+        for route in job.input_snapshot.get("routing", {}).get("candidates", [])
+        if route["provider_name"] not in used
+    ]
+
+
 def retry_allowed(job):
     if (job.input_snapshot or {}).get("harness_origin"):
         # Production recovery must retain the same job, budget, and frozen
@@ -52,7 +61,12 @@ def retry_allowed(job):
     if state.get("phase") in ("dispatching", "submission_unknown"):
         return False
     if state.get("phase") in ("accepted", "generated"):
-        if job.provider == "mock" or state.get("poll_receipt", {}).get("endpoint_hash"):
+        receipt = state.get("poll_receipt", {})
+        # An endpoint alone cannot reconstruct a synchronous image response.
+        # Independently resumable protocols can still read their original ID.
+        if job.provider == "mock" or (
+            receipt.get("endpoint_hash") and not receipt.get("saved_image")
+        ):
             return bool(state.get("external_job_id"))
         if job.provider.startswith("personal_"):
             return bool(
@@ -136,7 +150,17 @@ class RoutedProvider(GenerationProvider):
             }
         )
         job.routing_state = state
-        self.db.commit()
+        # The worker commits the receipt payload and its handle together.
+        from app.modules.engineering.delivery import LEASE_CONTEXT
+
+        if (
+            phase == "accepted"
+            and job.request_type == "image"
+            and job.id in self.db.info.get(LEASE_CONTEXT, {})
+        ):
+            self.db.flush()
+        else:
+            self.db.commit()
 
     def _instance(self, route, resume=False):
         p, ch, reason = catalog.route_profile(self.db, self.row.project_id, route)
@@ -163,12 +187,12 @@ class RoutedProvider(GenerationProvider):
             config=config,
         )
 
-    def bind_receipt(self, provider_name):
+    def bind_receipt(self, provider_name, *, saved_image=False):
         route = next(
             (item for item in self.plan["candidates"] if item["provider_name"] == provider_name),
             None,
         )
-        if not route or not resumable_profile(route["model_profile"]):
+        if not route or not (saved_image or resumable_profile(route["model_profile"])):
             raise Conflict(
                 msg("generation.theOriginalVideoStreamCannotContinueReceivingTheResults")
             )
@@ -192,12 +216,17 @@ class RoutedProvider(GenerationProvider):
             )
             return JobHandle(external_job_id=resume["external_job_id"])
         if not self.row.enabled:
-            raise CapabilityUnsupported(
+            raise SubmissionRejected(
                 msg("generation.theCreationModelHasBeenDiscontinuedPleaseSelectA")
             )
         last_error = "没有可继续提交的线路，请检查渠道状态或参数"
         rejections = []
-        for route in self.plan["candidates"]:
+        routes = (
+            remaining_routes(job, job.routing_state)
+            if (job.routing_state or {}).get("retry_route")
+            else self.plan["candidates"]
+        )
+        for route in routes:
             try:
                 self.active = self._instance(route)
             except CapabilityUnsupported as exc:
@@ -232,7 +261,7 @@ class RoutedProvider(GenerationProvider):
                 else None
             )
             raise SubmissionRejected(last_error, details)
-        raise ProviderError(last_error)
+        raise SubmissionRejected(last_error)
 
     def poll(self, handle):
         result = self.active.poll(handle)

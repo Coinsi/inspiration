@@ -155,6 +155,20 @@ def _execution(db, ctx, context):
     return run, task, request_key, grant
 
 
+def reservation_costs(db, run, ledger):
+    ids = {uuid.UUID(entry["job_id"]) for entry in ledger.values()}
+    if not ids:
+        return {}
+    return {
+        str(key): cost
+        for key, cost in db.execute(
+            select(GenerationJob.id, GenerationJob.actual_cost).where(
+                GenerationJob.project_id == run.project_id, GenerationJob.id.in_(ids)
+            )
+        )
+    }
+
+
 def reserve_run_budget(db, run, request_key, estimated_points, job, *, limit=None):
     """Caller holds the freshly loaded run row lock and hasn't dispatched the job.
 
@@ -172,13 +186,11 @@ def reserve_run_budget(db, run, request_key, estimated_points, job, *, limit=Non
         if prior.get("job_id") != str(job.id):
             raise Conflict(msg('harness.theSameRequestHasBeenReservedForAnotherGeneration'))
         return
+    actual = reservation_costs(db, run, ledger)
     held = Decimal(0)
     for entry in ledger.values():
-        old_job = db.get(GenerationJob, uuid.UUID(entry["job_id"]), populate_existing=True)
-        if old_job and old_job.project_id == run.project_id and old_job.actual_cost is not None:
-            held += _points(old_job.actual_cost)
-        else:
-            held += _points(entry["estimated_points"])
+        cost = actual.get(entry["job_id"])
+        held += _points(cost if cost is not None else entry["estimated_points"])
     if held + requested > limit_points:
         raise QuotaExceeded(
             msg("harness.insufficientProductionBudgetIncludingReservationsForOtherParallelSteps")
@@ -244,6 +256,21 @@ def generate(db, ctx, context, args):
         )
         from app.modules.harness.resources import reserve_units
 
+        reservations = run.context.get("resource_reservations", {}).values()
+        outstanding = [e["job_id"] for e in reservations if e.get("job_id") and not e.get("actual")]
+        pending_jobs = (
+            {
+                str(jid)
+                for jid in db.scalars(
+                    select(GenerationJob.id).where(
+                        GenerationJob.id.in_(outstanding),
+                        GenerationJob.status.in_((*jobs.ACTIVE, "succeeded")),
+                    )
+                )
+            }
+            if outstanding
+            else set()
+        )
         reserve_units(
             run,
             "generate:" + str(request_key),
@@ -252,6 +279,7 @@ def generate(db, ctx, context, args):
                 "media_transfer_bytes": args.count * 256 * 1024 * 1024,
             },
             job_id=job.id,
+            pending_jobs=pending_jobs,
         )
         job.input_snapshot = {
             **job.input_snapshot,
@@ -272,33 +300,44 @@ def generate(db, ctx, context, args):
     return observe_job(db, ctx, job)
 
 
-def observe_job(db, ctx, job, *, check_storage=True):
-    jobs.validate_target(db, ctx.project.id, job.target_type, job.target_id)
-    outputs = []
-    for generation in db.scalars(
-        select(Generation)
-        .where(
-            Generation.project_id == ctx.project.id,
-            Generation.job_id == job.id,
+def output_records(db, project_id, job_ids, *, check_storage=False, thumbnails=False):
+    """Read only the metadata needed for observation. Physical probes are explicit."""
+    if not job_ids:
+        return {}
+    query = (
+        select(
+            Generation.job_id,
+            Generation.id,
+            Generation.output_type,
+            Generation.output_blob_hash,
+            Generation.is_selected,
+            Generation.thumbnail_hash,
+            Blob.size_bytes,
         )
-        .order_by(Generation.created_at, Generation.id)
-    ):
-        blob = db.get(Blob, generation.output_blob_hash) if generation.output_blob_hash else None
+        .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
+        .where(Generation.project_id == project_id, Generation.job_id.in_(job_ids))
+        .order_by(Generation.job_id, Generation.created_at, Generation.id)
+    )
+    if check_storage:
+        query = query.add_columns(Blob)
+    outputs = {}
+    for generation in db.execute(query):
+        size = generation.size_bytes
         accessible = False
-        if blob and blob.size_bytes > 0:
+        if size and size > 0:
             if check_storage:
                 try:
-                    with cas.open_range(blob, 0, 1) as stream:
+                    with cas.open_range(generation.Blob, 0, 1) as stream:
                         accessible = bool(stream.read(1))
                 except (OSError, ValueError):
                     pass
-        outputs.append(
+        outputs.setdefault(generation.job_id, []).append(
             {
                 "id": str(generation.id),
                 "kind": generation.output_type,
                 "blob_hash": generation.output_blob_hash,
                 "storage_accessible": accessible if check_storage else None,
-                "record_ready": bool(blob and blob.size_bytes > 0),
+                "record_ready": bool(size and size > 0),
                 "reference": {
                     "kind": "generation",
                     "id": str(generation.id),
@@ -306,10 +345,22 @@ def observe_job(db, ctx, job, *, check_storage=True):
                 },
                 "is_selected": generation.is_selected,
                 "checks": (["blob_record", "readable_prefix"] if accessible else ["blob_record"])
-                if blob and blob.size_bytes > 0
+                if size and size > 0
                 else [],
             }
         )
+        if thumbnails:
+            outputs[generation.job_id][-1]["thumbnail_hash"] = generation.thumbnail_hash
+    return outputs
+
+
+def observe_job(db, ctx, job, *, check_storage=True):
+    jobs.validate_target(db, ctx.project.id, job.target_type, job.target_id)
+    outputs = output_records(db, ctx.project.id, [job.id], check_storage=check_storage)
+    return job_observation(job, outputs.get(job.id, []))
+
+
+def job_observation(job, outputs):
     return {
         "job_id": str(job.id),
         "status": job.status,

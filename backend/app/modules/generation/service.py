@@ -3,7 +3,7 @@
 import base64
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import app.adapters.generation  # noqa: F401  触发供应商注册
@@ -16,7 +16,7 @@ from app.adapters.contracts import (
 from app.core import audit
 from app.core.crypto import decrypt, encrypt
 from app.core.deps import ProjectContext
-from app.core.errors import CapabilityUnsupported, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import display, msg
 from app.models.enums import JobStatus, QuotaScope
 from app.models.generation import Generation, GenerationJob, ProviderConfig, Quota
@@ -294,6 +294,13 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
             raise CapabilityUnsupported(
                 msg("generation.theModelChannelHasChangedPleaseSubmitYourCreation")
             )
+        if (snapshot or {}).get("endpoint_hash"):
+            import hashlib
+
+            if snapshot["endpoint_hash"] != hashlib.sha256(r.endpoint.encode()).hexdigest():
+                raise CapabilityUnsupported(
+                    msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
+                )
         adapter_name = config.get("protocol", name)
         kwargs = {
             "endpoint": r.endpoint,
@@ -641,8 +648,37 @@ def _shot_request_key(ctx, shot_id, data, snapshot):
             ),
         }
     return fingerprint(
-        [ctx.project.id, ctx.user.id, shot_id, data.provider, data.variation_key, content]
+        [
+            ctx.project.id,
+            ctx.user.id,
+            shot_id,
+            data.provider,
+            data.variation_key or data.request_key,
+            content,
+        ]
     )
+
+
+def edit_request(db, ctx, source_id, operation, data):
+    """Serialize keyed edits before preparing masks, resolving models or reserving credits."""
+    if not data.request_key:
+        return None, None
+    from app.modules.narrative.tool_tasks import fingerprint
+
+    key = fingerprint([ctx.project.id, ctx.user.id, source_id, operation, data.request_key])
+    # Concurrent retries wait only for this edit, including while its mask is prepared.
+    lock_key = int.from_bytes(bytes.fromhex(key)[:8], "big", signed=True)
+    db.execute(select(func.pg_advisory_xact_lock(lock_key)))
+    intent = {"key": key, "digest": fingerprint(data.model_dump(mode="json"))}
+    existing = db.scalar(
+        select(GenerationJob).where(
+            GenerationJob.shot_input_key == key,
+            GenerationJob.input_snapshot["retry_of"].astext.is_(None),
+        )
+    )
+    if existing and (existing.input_snapshot or {}).get("edit_request") != intent:
+        raise Conflict(msg("harness.theSystemRequestIdentifierHasBeenUsedForDifferentGeneration"))
+    return existing, intent
 
 
 def submit(
@@ -660,9 +696,30 @@ def submit(
     skill_snapshot: list | None = None,
     project_guidance: str | None = None,
     reuse_shot: bool = False,
+    edit_intent: dict | None = None,
 ) -> GenerationJob:
     # Serialize connection removal with new generation submissions.
-    db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    client_request = None
+    if reuse_shot and gen_in.request_key:
+        client_request = gen_in.model_dump(mode="json")
+        existing = db.scalar(
+            select(GenerationJob).where(
+                GenerationJob.project_id == ctx.project.id,
+                GenerationJob.created_by == ctx.user.id,
+                GenerationJob.target_type == target_type,
+                GenerationJob.target_id == target_id,
+                GenerationJob.input_snapshot["client_request"]["request_key"].astext
+                == str(gen_in.request_key),
+                GenerationJob.input_snapshot["retry_of"].astext.is_(None),
+            )
+        )
+        if existing:
+            if existing.input_snapshot["client_request"] != client_request:
+                raise Conflict(
+                    msg("harness.theSystemRequestIdentifierHasBeenUsedForDifferentGeneration")
+                )
+            return existing
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if mask and ("inpaint" not in caps.features or not gen_in.source_generation_id):
@@ -722,6 +779,7 @@ def submit(
         estimated_cost=est.points,
         created_by=ctx.user.id,
         input_snapshot={
+            **({"client_request": client_request} if client_request else {}),
             **model_snapshot(db, ctx.project.id, gen_in.provider),
             "reference_origin": public_base(),
             **(provider.snapshot() if hasattr(provider, "snapshot") else {}),
@@ -792,6 +850,9 @@ def submit(
             "inherit_scene", True
         ):
             job.input_snapshot["scene_visual_source"] = str(shot.scene_id)
+    if edit_intent:
+        job.shot_input_key = edit_intent["key"]
+        job.input_snapshot = {**job.input_snapshot, "edit_request": edit_intent}
     if reuse_shot:
         key = _shot_request_key(ctx, target_id, gen_in, job.input_snapshot)
         previous = db.scalar(
@@ -802,6 +863,21 @@ def submit(
         )
         if previous:
             return previous
+        if (
+            target_type == "shot"
+            and "endpoint_hash" in job.input_snapshot
+            and not gen_in.request_key
+        ):
+            legacy = {k: v for k, v in job.input_snapshot.items() if k != "endpoint_hash"}
+            old_key = _shot_request_key(ctx, target_id, gen_in, legacy)
+            previous = db.scalar(
+                select(GenerationJob)
+                .where(GenerationJob.shot_input_key == old_key)
+                .order_by(GenerationJob.created_at.desc(), GenerationJob.id)
+                .limit(1)
+            )
+            if previous:
+                return previous
         job.shot_input_key = key
     reserve_check(db, ctx.project.id, est.points, user_id=ctx.user.id)
     db.add(job)
@@ -809,6 +885,10 @@ def submit(
     from app.modules.generation.billing import prepare as prepare_billing
 
     prepare_billing(db, job)
+    from app.modules.engineering import delivery
+
+    if defer_dispatch and delivery.eligible(job):
+        delivery.enqueue(db, job)
     audit.record(
         db,
         action="generation.submit",
@@ -855,12 +935,12 @@ def get_job(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> Generation
     return j
 
 
-def describe_job(db: Session, job: GenerationJob) -> schemas.JobOut:
+def describe_job(db: Session, job: GenerationJob, *, reservations=None) -> schemas.JobOut:
     from app.modules.generation.billing import credits_for_job
 
     result = schemas.JobOut.model_validate(job)
     result.error = job_error_text(job)
-    result.credit_reservation = credits_for_job(db, job)
+    result.credit_reservation = credits_for_job(db, job, reservations=reservations)
     return result
 
 

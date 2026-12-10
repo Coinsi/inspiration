@@ -60,6 +60,9 @@ def draw_mask(size, strokes):
 
 
 def inpaint(db, ctx, generation_id, data):
+    existing, intent = service.edit_request(db, ctx, generation_id, "inpaint", data)
+    if existing:
+        return existing
     g = jobs.source(db, ctx.project.id, generation_id, True)
     if g.target_type not in ("asset", "shot"):
         raise CapabilityUnsupported(msg('generation.pleaseSelectAnAssetOrShotImage'))
@@ -94,6 +97,7 @@ def inpaint(db, ctx, generation_id, data):
             prompt_override=data.prompt.strip(),
             provider_params={"size": f"{size[0]}x{size[1]}"},
         ),
+        edit_intent=intent,
         mask=ReferenceImage(blob_hash=mask_blob.hash, role="mask"),
     )
 

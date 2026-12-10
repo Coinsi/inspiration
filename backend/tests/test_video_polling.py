@@ -13,6 +13,7 @@ from app.models.engineering import EngineeringDelivery
 from app.models.generation import Generation, GenerationJob
 from app.modules.engineering import delivery
 from app.modules.generation import jobs
+from tests.test_generation_receipt_recovery import make_poll_due
 from tests.test_media_workflow import changing_video, studio  # noqa: F401
 from tests.test_model_channels import add, setup
 
@@ -38,7 +39,7 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
             raise ProviderError("temporary network failure")
         if states.get(task) == "done":
             return {"status": "completed", "url": "https://media.example/video.mp4"}
-        return {"status": "in_progress"}
+        return {"status": states.get(task, "in_progress")}
 
     monkeypatch.setattr(delivery, "publish", publish)
     monkeypatch.setattr(JsonMedia, "_request", upstream)
@@ -72,7 +73,32 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
         handles = {jid: db.get(GenerationJob, jid).external_job_id for jid in job_ids}
         assert len(set(handles.values())) == 3
         assert all(db.get(GenerationJob, jid).status == "running" for jid in job_ids)
+    # Already accepted by the provider for three days, including a legacy 20-minute deadline.
+    with sessions() as db:
+        job = db.get(GenerationJob, early)
+        past = (datetime.now(UTC) - timedelta(days=3)).timestamp()
+        receipt = {**job.routing_state["poll_receipt"], "deadline": past + 1200, "started_at": past}
+        job.routing_state = {**job.routing_state, "poll_receipt": receipt}
+        db.commit()
+    from app.modules.conversation import media_progress
+
+    states[handles[early]] = "queued"
     execute(early, True)
+    with sessions() as db:
+        assert (
+            media_progress.project("video", job=db.get(GenerationJob, early))["phase"] == "queued"
+        )
+    with sessions() as db:
+        make_poll_due(db, early)
+    states[handles[early]] = "in_progress"
+    execute(early, True)
+    with sessions() as db:
+        assert (
+            media_progress.project("video", job=db.get(GenerationJob, early))["phase"]
+            == "generating"
+        )
+    with sessions() as db:
+        make_poll_due(db, early)
     states[handles[early]] = "offline"
     execute(early, True)
     states[handles[later]] = "done"
@@ -85,6 +111,7 @@ def test_single_worker_submits_all_videos_before_polling(studio, changing_video,
         assert db.get(GenerationJob, early).status == "running"
         assert db.get(GenerationJob, canceled).status == "canceled"
         job = db.get(GenerationJob, early)
+        make_poll_due(db, early)
         assert delivery.claim(db, job, receipt_only=True)
         row = db.get(EngineeringDelivery, early)
         row.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)

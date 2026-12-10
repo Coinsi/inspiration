@@ -13,13 +13,15 @@ import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, bindparam, func, or_, select, true, update
+from sqlalchemy.orm import aliased
 
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.localization import msg
-from app.models.engineering import EngineeringDelivery
+from app.models.engineering import EngineeringDelivery, GenerationDispatchTurn
 from app.models.generation import GenerationJob
+from app.models.harness import ProductionRun
 from app.modules.generation.error_copy import set_job_error
 
 log = logging.getLogger(__name__)
@@ -49,6 +51,12 @@ def policy(job):
         and getattr(job, "request_type", None) in ("video", "audio")
     ):
         return "video_receipt"
+    if (
+        origin is None
+        and job.provider not in {"local", "mock"}
+        and getattr(job, "request_type", None) == "image"
+    ):
+        return "image_receipt"
     return "local_replay" if _local_eligible(job) else None
 
 
@@ -67,7 +75,11 @@ def _local_eligible(job):
         "video_audio",
         "video_trim",
     }
-    return job.provider == "local" and (engineering or process)
+    ordinary = snapshot.get("harness_origin") is None and snapshot.get("operation") in {
+        "refine",
+        "render",
+    }
+    return job.provider == "local" and (engineering or process or ordinary)
 
 
 def eligible(job):
@@ -80,7 +92,15 @@ def enqueue(db, job):
         raise ValueError("Job does not satisfy a durable production delivery contract")
     row = db.get(EngineeringDelivery, job.id)
     if row is None:
-        row = EngineeringDelivery(job_id=job.id, next_attempt_at=datetime.now(UTC))
+        origin = (job.input_snapshot or {}).get("harness_origin") or {}
+        run_id = (
+            origin.get("run_id")
+            if origin.get("tool", "media.generate") == "media.generate"
+            else None
+        )
+        row = EngineeringDelivery(
+            job_id=job.id, dispatch_run_id=run_id, next_attempt_at=datetime.now(UTC)
+        )
         db.add(row)
     elif job.status == "pending" and row.state != "pending":
         # Only the explicit same-job receipt recovery may rearm a remote claim.
@@ -119,31 +139,6 @@ def publish(job, *, receipt_only=False):
             )
 
 
-def deliver(db, row, now=None):
-    now = now or datetime.now(UTC)
-    job = db.get(GenerationJob, row.job_id)
-    receipt = row.state == "awaiting_poll"
-    expected = {"running", "canceled"} if receipt else {"pending"}
-    if job is None or job.status not in expected or (receipt and not job.external_job_id):
-        row.state, row.last_error = "acknowledged", None
-        return
-    if not eligible(job):
-        row.state, row.last_error = "rejected", "Job no longer satisfies delivery contract"
-        return
-    row.attempts += 1
-    try:
-        if receipt:
-            publish(job, receipt_only=True)
-        else:
-            publish(job)
-        row.last_error = None
-        delay = 30  # Broker accepted does not prove a worker claimed it.
-    except Exception as exc:
-        row.last_error = type(exc).__name__  # Never persist credentials from broker exception text.
-        delay = min(300, 5 * 2 ** min(row.attempts, 6))
-    row.next_attempt_at = now + timedelta(seconds=delay)
-
-
 def claim(db, job, *, receipt_only=False):
     """Caller already holds the job lock. Tokens fence late workers after recovery."""
     row = db.scalar(
@@ -151,14 +146,46 @@ def claim(db, job, *, receipt_only=False):
     )
     if receipt_only and (not row or row.state != "awaiting_poll"):
         return None  # Duplicate delivery while polling, after completion, or before acceptance.
+    if (
+        receipt_only
+        and job.status != "canceled"
+        and row.poll_not_before
+        and row.poll_not_before > datetime.now(UTC)
+    ):
+        return None
     if row is None:
         row = enqueue(db, job)
+    state = job.routing_state or {}
+    if (
+        state.get("phase") == "waiting_provider_capacity"
+        and state["retry_at"] > datetime.now(UTC).timestamp()
+    ):
+        return None  # An old broker message cannot bypass the provider cooldown.
     if row.lease_expires_at and row.lease_expires_at > datetime.now(UTC):
         raise LeaseLost("The previous worker still owns this job")
     row.lease_token = uuid.uuid4()
     row.lease_expires_at = datetime.now(UTC) + timedelta(seconds=LEASE_SECONDS)
+    if not receipt_only and policy(job) in {"remote_receipt", "image_receipt", "video_receipt"}:
+        if (job.routing_state or {}).get("phase") in (
+            None,
+            "queued_alternate",
+            "waiting_provider_capacity",
+        ) and not job.external_job_id:
+            job.routing_state = {**(job.routing_state or {}), "phase": "preparing"}
+    row.poll_not_before = None
     row.state = "polling" if receipt_only else "acknowledged"
     return row.lease_token
+
+
+def requeue(db, job, message, *, delay=0):
+    """Caller holds the job lock and has proof the next submission is safe."""
+    from app.modules.generation.jobs import event
+
+    fence(db, job.id)
+    row = db.get(EngineeringDelivery, job.id, with_for_update=True)
+    event(job, "pending", message)
+    row.state, row.next_attempt_at = "pending", datetime.now(UTC) + timedelta(seconds=delay)
+    row.lease_token, row.lease_expires_at, row.image_receipt = None, None, None
 
 
 def wait_for_poll(db, job, delay):
@@ -170,7 +197,8 @@ def wait_for_poll(db, job, delay):
     if row is None or not job.external_job_id:
         raise ValueError("缺少已保存的上游任务编号或执行记录")
     row.state = "awaiting_poll"
-    row.next_attempt_at = datetime.now(UTC) + timedelta(seconds=delay)
+    row.poll_not_before = datetime.now(UTC) + timedelta(seconds=delay)
+    row.next_attempt_at = row.poll_not_before
     row.lease_token, row.lease_expires_at, row.last_error = None, None, None
 
 
@@ -194,7 +222,7 @@ def remote_phase(db, job_id, phase, external_job_id=None):
         .execution_options(populate_existing=True)
     )
     fence(db, job_id)
-    if policy(job) not in {"remote_receipt", "video_receipt"}:
+    if policy(job) not in {"remote_receipt", "video_receipt", "image_receipt"}:
         return
     if phase == "dispatching" and job.status == "canceled":
         from app.modules.generation.media_engine import Canceled
@@ -210,26 +238,40 @@ def remote_phase(db, job_id, phase, external_job_id=None):
     job.routing_state = state
 
 
+def discard_image_receipt(db, job):
+    """Discard private response data in the same transaction as the terminal job."""
+    if (job.routing_state or {}).get("poll_receipt", {}).get("saved_image"):
+        row = db.get(EngineeringDelivery, job.id, with_for_update=True)
+        if row:
+            row.image_receipt = None
+
+
 def release(job_id, token, sessions):
     """A completed worker need not wait for expiry before explicit receipt recovery."""
     if token is None:
         return
     with sessions() as db:
-        job = db.scalar(select(GenerationJob).where(GenerationJob.id == job_id).with_for_update())
-        row = db.scalar(
-            select(EngineeringDelivery)
-            .where(EngineeringDelivery.job_id == job_id)
-            .with_for_update()
+        terminal = (
+            select(GenerationJob.id)
+            .where(
+                GenerationJob.id == job_id,
+                GenerationJob.status.in_(("succeeded", "failed", "canceled")),
+            )
+            .exists()
         )
-        if (
-            job
-            and row
-            and job.status in {"succeeded", "failed", "canceled"}
-            and row.lease_token == token
-        ):
-            row.lease_token, row.lease_expires_at = None, None
-            row.state = "acknowledged"
-            db.commit()
+        db.execute(
+            update(EngineeringDelivery)
+            .where(
+                EngineeringDelivery.job_id == job_id,
+                EngineeringDelivery.lease_token == token,
+                terminal,
+            )
+            .values(
+                lease_token=None, lease_expires_at=None, state="acknowledged", image_receipt=None
+            )
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
 
 
 def _remote_lost(job, row):
@@ -349,11 +391,22 @@ def recover_expired(limit=20):
             else:
                 row.lease_token = None
                 row.lease_expires_at = None
-                if policy(job) == "remote_receipt" and job.status != "canceled":
+                state = job.routing_state or {}
+                if state.get("phase") == "preparing" and not job.external_job_id:
+                    event(job, "pending", "提交前执行中断，已重新排队")
+                    row.state, row.next_attempt_at = "pending", datetime.now(UTC)
+                elif (
+                    state.get("poll_receipt")
+                    and job.external_job_id
+                    and job.status != "canceled"
+                    and not state.get("harness_receipt_recovery")
+                ):
+                    row.state, row.next_attempt_at = "awaiting_poll", datetime.now(UTC)
+                elif policy(job) == "remote_receipt" and job.status != "canceled":
                     _remote_lost(job, row)
                 elif row.state == "polling" and job.external_job_id:
                     row.state, row.next_attempt_at = "awaiting_poll", datetime.now(UTC)
-                elif policy(job) == "video_receipt":
+                elif policy(job) in {"video_receipt", "image_receipt"}:
                     state = job.routing_state or {}
                     known = job.external_job_id and state.get("phase") in {"accepted", "generated"}
                     if not known:
@@ -371,26 +424,152 @@ def recover_expired(limit=20):
     return recovered
 
 
+def _ready_batch(db, now, limit):
+    blocked = (
+        select(ProductionRun.id)
+        .where(
+            ProductionRun.id == EngineeringDelivery.dispatch_run_id,
+            or_(
+                ProductionRun.status == "paused",
+                ProductionRun.context["guidance_pending"].astext.is_not(None),
+            ),
+        )
+        .exists()
+    )
+    due = EngineeringDelivery.next_attempt_at
+    ranked = (
+        select(
+            EngineeringDelivery.job_id,
+            due,
+            GenerationDispatchTurn.served_at,
+            func.row_number()
+            .over(partition_by=GenerationJob.created_by, order_by=(due, EngineeringDelivery.job_id))
+            .label("position"),
+        )
+        .join(GenerationJob, GenerationJob.id == EngineeringDelivery.job_id)
+        .outerjoin(
+            GenerationDispatchTurn, GenerationDispatchTurn.user_id == GenerationJob.created_by
+        )
+        .where(
+            EngineeringDelivery.state.in_(("pending", "awaiting_poll")),
+            due <= now,
+            or_(
+                EngineeringDelivery.state != "pending", GenerationJob.status != "pending", ~blocked
+            ),
+        )
+        .subquery()
+    )
+
+    def fair_order(candidate):
+        return (
+            candidate.c.position,
+            candidate.c.served_at.asc().nulls_first(),
+            candidate.c.next_attempt_at,
+            candidate.c.job_id,
+        )
+
+    # Sort narrow keys once. A correlated primary-key lookup locks only the jobs
+    # we take and walks past locked entries without joining the backlog to itself.
+    ordered = select(ranked).order_by(*fair_order(ranked)).offset(0).subquery()
+    locked = (
+        select(EngineeringDelivery, GenerationJob)
+        .join(GenerationJob, GenerationJob.id == EngineeringDelivery.job_id)
+        .where(
+            EngineeringDelivery.job_id == ordered.c.job_id,
+            EngineeringDelivery.state.in_(("pending", "awaiting_poll")),
+            due <= now,
+        )
+        .correlate(ordered)
+        .with_for_update(of=EngineeringDelivery, skip_locked=True)
+        .limit(1)
+        .lateral()
+    )
+    query = (
+        select(aliased(EngineeringDelivery, locked), aliased(GenerationJob, locked))
+        .select_from(ordered)
+        .join(locked, true())
+        .order_by(*fair_order(ordered))
+        .limit(limit)
+    )
+    return db.execute(query).all()
+
+
 def pump(limit=20):
-    handled = 0
-    for _ in range(limit):
-        with SessionLocal() as db:
-            row = db.scalar(
-                select(EngineeringDelivery)
-                .where(
-                    EngineeringDelivery.state.in_(("pending", "awaiting_poll")),
-                    EngineeringDelivery.next_attempt_at <= datetime.now(UTC),
-                )
-                .order_by(EngineeringDelivery.next_attempt_at)
-                .with_for_update(skip_locked=True)
-                .limit(1)
+    from sqlalchemy.dialects.postgresql import insert
+
+    if limit <= 0:
+        return 0
+    now = datetime.now(UTC)
+    turns, messages = {}, []
+    redeliver = now + timedelta(seconds=30)
+    with SessionLocal() as db:
+        batch = _ready_batch(db, now, limit)
+        for position, (row, job) in enumerate(batch):
+            receipt = row.state == "awaiting_poll"
+            expected = {"running", "canceled"} if receipt else {"pending"}
+            if job.status not in expected or (receipt and not job.external_job_id):
+                row.state, row.last_error = "acknowledged", None
+                continue
+            if not eligible(job):
+                row.state, row.last_error = "rejected", "Job no longer satisfies delivery contract"
+                continue
+            if job.created_by:
+                turns[job.created_by] = now + timedelta(microseconds=position)
+            row.attempts += 1
+            row.next_attempt_at, row.last_error = redeliver, None
+            db.expunge(job)  # Publication needs no session or lazy reload after commit.
+            messages.append((job, row.state, row.attempts))
+        if turns:
+            stmt = insert(GenerationDispatchTurn).values(
+                [{"user_id": uid, "served_at": turns[uid]} for uid in sorted(turns)]
             )
-            if row is None:
-                break
-            deliver(db, row)
+            db.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=["user_id"],
+                    set_={
+                        "served_at": func.greatest(
+                            GenerationDispatchTurn.served_at, stmt.excluded.served_at
+                        )
+                    },
+                )
+            )
+        db.commit()
+
+    # A crash at any point leaves the committed redelivery deadline intact.
+    errors = []
+    for job, state, attempt in messages:
+        try:
+            if state == "awaiting_poll":
+                publish(job, receipt_only=True)
+            else:
+                publish(job)
+        except Exception as exc:
+            errors.append(
+                {
+                    "jid": job.id,
+                    "prior_state": state,
+                    "attempt_no": attempt,
+                    "error_type": type(exc).__name__,
+                    "retry_at": datetime.now(UTC)
+                    + timedelta(seconds=min(300, 5 * 2 ** min(attempt, 6))),
+                }
+            )
+    if errors:
+        table = EngineeringDelivery.__table__
+        with SessionLocal() as db:
+            db.execute(
+                table.update()
+                .where(
+                    table.c.job_id == bindparam("jid"),
+                    table.c.state == bindparam("prior_state"),
+                    table.c.attempts == bindparam("attempt_no"),
+                    table.c.next_attempt_at == redeliver,
+                )
+                .values(last_error=bindparam("error_type"), next_attempt_at=bindparam("retry_at")),
+                errors,
+            )
             db.commit()
-            handled += 1
-    return handled
+    return len(batch)
 
 
 def start():

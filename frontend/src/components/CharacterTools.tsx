@@ -2,10 +2,11 @@
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, blobUrl, type Generation, type GenJob } from "@/lib/api";
+import { api, blobUrl, type Generation } from "@/lib/api";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { GenerationModelSelect } from "./GenerationModelSelect";
+import { submitImageEdit } from "@/lib/image-edit-request";
 import { useImageEditModel } from "./useImageEditModel";
 import { useI18n } from "@/lib/i18n";
 
@@ -58,11 +59,10 @@ export function CharacterTools({
     onSuccess: (data, input) => setResult({ ...data, provider: input.provider }),
   });
   const generate = useMutation({
-    mutationFn: () =>
-      api.post<GenJob>(
-        `${base}/generations/${generation.id}/character`,
-        payload,
-      ),
+    mutationFn: () => submitImageEdit(
+      `${base}/generations/${generation.id}/character`,
+      payload,
+    ),
     onSuccess: (j) => {
       onJob(j.id);
       onClose();

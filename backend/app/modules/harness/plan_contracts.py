@@ -13,7 +13,6 @@ from decimal import Decimal
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound, QuotaExceeded
 from app.core.localization import msg
 from app.core.permissions import require
-from app.models.generation import GenerationJob
 from app.modules.harness.context import resolve_reference, revalidate_context
 from app.modules.tools import capabilities, registry
 from app.modules.tools.contracts import ToolContext
@@ -282,15 +281,55 @@ def _compose(db, ctx, args):
     }
 
 
-def _reserved(db, run):
-    total = Decimal(0)
-    for reservation in run.context.get("budget_reservations", {}).values():
-        job = db.get(GenerationJob, uuid.UUID(reservation["job_id"]))
-        if not job or job.project_id != run.project_id:
-            raise Conflict(msg('harness.runningBudgetRecordsCannotBeVerifiedPleaseCheckThe'))
-        total += Decimal(
-            str(job.actual_cost if job.actual_cost is not None else reservation["estimated_points"])
+def initial_output(goal):
+    """Recognize an explicit file delivery in a free-text coordinator request."""
+    import re
+
+    for clause in re.split(r"[，,。！？\n;；]|(?<=[.!?])\s+", goal.lower()):
+        if re.search(
+            r"如何|怎么|怎样|不要|不用|不需要|先别|how (?:do|to|can)|do not|don't", clause
+        ):
+            continue
+        action = (
+            r"(?:交付|制作|做出|做一|生成|导出|渲染|输出|合成|"
+            r"create|make|generate|deliver|produce|render|export)"
         )
+        medium = (
+            r"(?:mp4|视频|短片|成片|影片|video|movie|png|jpe?g|图片|图像|海报|"
+            r"image|poster|音频|配乐|mp3|wav|audio)"
+        )
+        match = re.search(action + r"[^，,。！？;；]{0,60}?" + "(" + medium + ")", clause)
+        if not match:
+            continue
+        if re.search(
+            r"脚本|提示词|方案|教程|思路|分镜表|prompt|tutorial|\b(?:scripts?|storyboards?|plans?)\b",
+            clause,
+        ):
+            continue
+        kind = match.group(1)
+        medium = "image"
+        if kind in {"mp4", "视频", "短片", "成片", "影片", "video", "movie"}:
+            medium = "video"
+        elif kind in {"音频", "配乐", "mp3", "wav", "audio"}:
+            medium = "audio"
+        requirements = {"media_type": medium}
+        if medium in {"video", "audio"}:
+            requirements["has_" + medium] = True
+        return {"expected_output": "artifact", "output_requirements": requirements}
+    return {}
+
+
+def _reserved(db, run):
+    from app.modules.harness.media_tools import reservation_costs
+
+    total = Decimal(0)
+    ledger = run.context.get("budget_reservations", {})
+    costs = reservation_costs(db, run, ledger)
+    for reservation in ledger.values():
+        if reservation["job_id"] not in costs:
+            raise Conflict(msg('harness.runningBudgetRecordsCannotBeVerifiedPleaseCheckThe'))
+        cost = costs[reservation["job_id"]]
+        total += Decimal(str(cost if cost is not None else reservation["estimated_points"]))
     return total
 
 

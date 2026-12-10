@@ -151,6 +151,7 @@ def save(preset_id: str, data: Save, user=USER, db: Session = DB):
         )
         db.add(row)
     if token:
+        row.connection_revision = (row.revision or 0) + 1
         row.credentials_encrypted = encrypt(token)
         row.verification = {}
     updated_models = {}
@@ -234,6 +235,7 @@ def remove_service(service_id: uuid.UUID, revision: int = Query(ge=1), user=USER
     require_idle(db, row)
     # Retain only the identity/revision: reconnecting must never validate an old task snapshot.
     row.enabled = False
+    row.connection_revision = row.revision + 1
     row.credentials_encrypted = b""
     row.verification = {}
     row.revision += 1
@@ -298,6 +300,7 @@ def adopt(channel_id: uuid.UUID, ctx=MANAGE, db: Session = DB):
         provider_template_id=source.provider_template_id
         or (preset_id if preset_id in presets.PRESETS else None),
         enabled=True,
+        connection_revision=(row.revision or 0) + 1,
         revision=(row.revision or 0) + 1,
         models=selected,
         verification={},
@@ -377,7 +380,16 @@ def resolve(db, name, user_id, snapshot=None):
             msg("generation.personalModelConnectionIsPendingConfigurationPleaseSaveThe")
         )
     frozen = (snapshot or {}).get("personal_service")
-    if frozen and (frozen.get("id") != str(row.id) or frozen.get("revision") != row.revision):
+    matching_model = (
+        frozen
+        and frozen.get("revision", 0) >= row.connection_revision
+        and frozen.get("key") == key
+        and snapshot.get("model_profile") == profile(row.models[key], row.endpoint)
+    )
+    if frozen and (
+        frozen.get("id") != str(row.id)
+        or (frozen.get("revision") != row.revision and not matching_model)
+    ):
         raise Conflict(
             msg("generation.personalModelConfigurationHasChangedPleaseVerifyTheOriginal")
         )
@@ -389,6 +401,7 @@ class PersonalProvider:
         self.db, self.name, self.user_id = db, name, user_id
         self.row, self.key = resolve(db, name, user_id, snapshot)
         self.revision = self.row.revision
+        self.endpoint = self.row.endpoint
         self.config = (snapshot or {}).get("model_profile") or profile(
             self.row.models[self.key], self.row.endpoint
         )
@@ -461,7 +474,16 @@ class PersonalProvider:
             }
             if external_job_id:
                 job.external_job_id = external_job_id
-            self.db.commit()
+            from app.modules.engineering.delivery import LEASE_CONTEXT
+
+            if (
+                value == "accepted"
+                and job.request_type == "image"
+                and job.id in self.db.info.get(LEASE_CONTEXT, {})
+            ):
+                self.db.flush()
+            else:
+                self.db.commit()
 
     def submit(self, req):
         from app.modules.generation.model_routing import SubmissionRejected

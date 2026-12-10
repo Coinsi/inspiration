@@ -8,11 +8,20 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
-from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden, QuotaExceeded
+from app.core.errors import (
+    AppError,
+    CapabilityUnsupported,
+    Conflict,
+    Forbidden,
+    ProviderError,
+    QuotaExceeded,
+)
 from app.core.localization import msg
+from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
 from app.modules.harness.error_copy import error_fields
@@ -161,6 +170,7 @@ def prepare(db, ticket):
         "tools": [DISCOVER, *capabilities.catalogue(names=names, ctx=ctx, context=context)],
         "steps": task.state.get("steps", [])[-10:],
         "answer": task.state.get("answer"),
+        "decision_feedback": task.state.get("decision_feedback"),
         "review_decision": task.state.get("review_decision"),
         "candidate_decision": task.state.get("candidate_decision"),
         "child_results": task.state.get("child_results", []),
@@ -329,7 +339,8 @@ def apply_action(db, ticket, action):
         state["pending_action"] = action.model_dump(mode="json")
         service.finish_attempt(db, ticket, status="queued", state=state)
         return
-    state.pop("pending_action", None)
+    for key in ("pending_action", "decision_feedback", "decision_retries", "retry_after"):
+        state.pop(key, None)
     from app.modules.harness import generation_context
 
     receipt_only = (
@@ -345,7 +356,7 @@ def apply_action(db, ticket, action):
             task.state = copy.deepcopy(state)
     if isinstance(action, schemas.ToolAction):
         fingerprint = hashlib.sha256(
-            json.dumps(action.model_dump(mode="json"), sort_keys=True).encode()
+            json.dumps(action.model_dump(mode="json", exclude={"message"}), sort_keys=True).encode()
         ).hexdigest()
         if sum(s.get("fingerprint") == fingerprint for s in state.get("steps", [])[-3:]) >= 3:
             service.finish_attempt(
@@ -381,6 +392,36 @@ def apply_action(db, ticket, action):
             "tool": action.tool,
             "arguments": action.arguments,
         }
+        if action.tool == "media.generate":
+            from app.modules.harness.media_tools import GenerateArgs
+
+            try:
+                arguments = GenerateArgs.model_validate(action.arguments).model_dump(mode="json")
+            except ValidationError:
+                # Let invoke return its normal actionable input error.
+                arguments = action.arguments
+            intent = json.dumps(arguments, sort_keys=True)
+            key = str(uuid.uuid5(task.id, f"{task.revision}:{intent}"))
+            # Attempts written before stable intent keys used their own ID. Reattach
+            # that receipt when a pre-upgrade task repeats the same generation.
+            legacy = db.scalar(
+                select(ProductionAttempt.id)
+                .join(Creation, Creation.request_key == ProductionAttempt.id)
+                .where(
+                    ProductionAttempt.task_id == task.id,
+                    ProductionAttempt.operation["tool"].astext == action.tool,
+                    ProductionAttempt.operation["request_key"].astext.is_(None),
+                    ProductionAttempt.operation["arguments"] == action.arguments,
+                    Creation.project_id == run.project_id,
+                    Creation.created_by == run.created_by,
+                )
+                .order_by(ProductionAttempt.number)
+                .limit(1)
+            )
+            if legacy:
+                key = str(legacy)
+            context.input_context["execution"]["request_key"] = key
+            attempt.operation = {**attempt.operation, "request_key": key}
         if action.tool == "capabilities.discover":
             from app.modules.harness.prompt_budget import MAX_TOOLS, brief
 
@@ -501,7 +542,33 @@ def apply_action(db, ticket, action):
         elif receipt["status"] == "failed":
             # Budget/credit recovery requires an explicit user decision, also
             # when an agent chose the operation. Do not loop and resubmit it.
-            budget_blocked = (receipt.get("error") or {}).get("code") == "QUOTA_EXCEEDED"
+            failure = receipt.get("error") or {}
+            if action.tool == "media.generate":
+                from app.modules.harness.job_wait import _recover_generation
+
+                matches = _recover_generation(db, run, task, attempt)
+                if len(matches) == 1:
+                    state["waiting_job_id"] = str(matches[0].id)
+                    state["waiting_tool"] = action.tool
+                    service.finish_attempt(
+                        db, ticket, status="waiting_job", state=state, result=receipt
+                    )
+                    return
+                if failure.get("category") == "internal":
+                    service.finish_attempt(
+                        db, ticket, status="uncertain", state=state, error=failure
+                    )
+                    return
+            capacity = failure.get("detail", {}).get("capacity")
+            if capacity:
+                # Admission did not execute the tool. Contention between siblings
+                # does not count as an identical, unproductive model decision.
+                state["steps"] = state["steps"][:-1]
+                state["waiting_capacity"] = capacity
+                state["pending_action"] = action.model_dump(mode="json")
+                service.finish_attempt(db, ticket, status="queued", state=state)
+                return
+            budget_blocked = failure.get("code") == "QUOTA_EXCEEDED"
             status = "failed" if task.kind == "tool" or budget_blocked else "queued"
         else:
             status = "succeeded" if task.kind == "tool" else "queued"
@@ -648,6 +715,7 @@ def execute(ticket, sessions=None):
     heartbeat_thread = threading.Thread(target=heartbeat, daemon=True, name="production-lease")
     heartbeat_thread.start()
     preparing_generation = False
+    deciding = False
     try:
         with sessions() as db:
             prepared = prepare(db, ticket)
@@ -720,6 +788,7 @@ def execute(ticket, sessions=None):
             from app.adapters.assist.streaming import progress
             from app.modules.harness.live_progress import writer
 
+            deciding = True
             with progress(writer(sessions, ticket)):
                 if prepared.get("generation_preparation"):
                     from app.modules.harness.generation_context import decide
@@ -734,6 +803,7 @@ def execute(ticket, sessions=None):
                     action, usage = kernel.decide_with_usage(
                         prepared["engine"], prepared["config"], prepared["packet"], media
                     )
+            deciding = False
             with sessions() as db:
                 run = db.scalar(
                     select(ProductionRun)
@@ -752,7 +822,19 @@ def execute(ticket, sessions=None):
     except Exception as exc:
         # Never store provider credentials or raw responses in a public failure.
         log.warning("production attempt failed (%s)", type(exc).__name__)
-        if isinstance(exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported)):
+        invalid = deciding and isinstance(exc, ValidationError)
+        transient = (
+            deciding and isinstance(exc, ProviderError) and exc.detail.get("retryable") is True
+        )
+        if invalid:
+            issues = exc.errors(include_input=False, include_url=False, include_context=False)
+            message = "Invalid decision: " + ", ".join(
+                ".".join(map(str, issue["loc"])) + " (" + issue["type"] + ")"
+                for issue in issues[:4]
+            )
+        elif isinstance(
+            exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported, ProviderError)
+        ):
             message = exc.message
         elif preparing_generation:
             message = msg("worker.EXECUTION_ERROR.preparation")
@@ -761,10 +843,25 @@ def execute(ticket, sessions=None):
         error = {
             "code": exc.code if isinstance(exc, AppError) else "EXECUTION_ERROR",
             **error_fields(message),
-            "retryable": isinstance(exc, Conflict) or preparing_generation,
+            "retryable": isinstance(exc, Conflict) or preparing_generation or invalid or transient,
         }
         with sessions() as db:
-            service.finish_attempt(db, ticket, status="failed", error=error)
+            locked = _get_locked(db, ticket)
+            if locked and (invalid or transient):
+                run, task, _ = locked
+                count = task.state.get("decision_retries", 0)
+                if count < run.policy.get("max_retries", 2):
+                    state = {
+                        **task.state,
+                        "decision_retries": count + 1,
+                        "retry_after": service.now().timestamp() + (2**count if transient else 0),
+                        "decision_feedback": str(message),
+                    }
+                    service.finish_attempt(db, ticket, status="queued", error=error, state=state)
+                else:
+                    service.finish_attempt(db, ticket, status="failed", error=error)
+            else:
+                service.finish_attempt(db, ticket, status="failed", error=error)
             from app.modules.conversation.production import publish
 
             publish(db, db.get(ProductionRun, uuid.UUID(ticket["run_id"])))

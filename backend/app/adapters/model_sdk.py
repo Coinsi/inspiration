@@ -97,23 +97,36 @@ def _chat_failure(exc, *, receiving):
         cause = exc.original_exception or exc
         receiving = not exc.is_pre_first_chunk
     status = getattr(cause, "status_code", None)
+    if status in {500, 502, 503}:
+        error = failure(cause)
+        error.detail["retryable"] = True
+        return error
     if status == 504:
-        return ProviderError(msg('adapters.modelGatewayResponseTimedOutHttp504PleaseTry'))
+        return ProviderError(
+            msg("adapters.modelGatewayResponseTimedOutHttp504PleaseTry"), {"retryable": True}
+        )
     if status == 408:
-        return ProviderError(msg('adapters.modelRequestTimeoutHttp408PleaseTryAgainLater'))
+        return ProviderError(
+            msg("adapters.modelRequestTimeoutHttp408PleaseTryAgainLater"), {"retryable": True}
+        )
     if status == 429:
-        return ProviderError(msg('adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry'))
+        return ProviderError(
+            msg("adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry"), {"retryable": True}
+        )
     transport = (cause, cause.__cause__, cause.__context__)
     timeout_types = (TimeoutError, httpx.TimeoutException, openai.APITimeoutError)
     if any(isinstance(err, timeout_types) for err in transport):
-        return ProviderError(msg('adapters.waitingForTheModelServiceResponseTimedOutPleaseTry'))
+        return ProviderError(
+            msg("adapters.waitingForTheModelServiceResponseTimedOutPleaseTry"), {"retryable": True}
+        )
     connection_types = (ConnectionError, httpx.TransportError, openai.APIConnectionError)
     if any(isinstance(err, connection_types) for err in transport):
         message = "模型回复传输中断，未收到完整结果" if receiving else "无法连接模型服务"
-        return ProviderError(message)
+        return ProviderError(message, {"retryable": True})
     if stream_failure and receiving:
         return ProviderError(
-            msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived")
+            msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived"),
+            {"retryable": True},
         )
     return failure(cause)
 

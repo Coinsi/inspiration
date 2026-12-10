@@ -59,6 +59,8 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
             phase = "completed" if completed_outputs else "materializing"
         elif (job.routing_state or {}).get("phase") == "generated":
             phase = "materializing"
+        elif (job.routing_state or {}).get("poll_receipt", {}).get("provider_status") == "queued":
+            phase = "queued"
         elif job.status in {"running", "submitted"}:
             # Some synchronous adapters generate inside submit(). Neither
             # dispatching nor accepted establishes an upstream queue percentage.

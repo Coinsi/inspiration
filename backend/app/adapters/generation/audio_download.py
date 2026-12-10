@@ -10,6 +10,14 @@ from app.core.errors import ProviderError
 from app.core.localization import msg
 
 
+class TemporaryDownloadError(ProviderError):
+    """The same accepted output can be fetched again without a new generation."""
+
+
+def retryable_http_status(status):
+    return status in {408, 429} or 500 <= status < 600
+
+
 def fetch_audio(url, limit):
     try:
         with httpx.Client(trust_env=False, timeout=120) as client:
@@ -50,6 +58,21 @@ def fetch_audio(url, limit):
                             raise ProviderError(msg("generation.audioFileLimit"))
                         content.extend(chunk)
                     return bytes(content)
+    except httpx.HTTPStatusError as exc:
+        if retryable_http_status(exc.response.status_code):
+            raise TemporaryDownloadError(msg("generation.audioDownloadFailed")) from None
+    except (
+        TimeoutError,
+        ConnectionError,
+        httpx.TimeoutException,
+        httpx.ReadError,
+        httpx.WriteError,
+        httpx.RemoteProtocolError,
+    ):
+        raise TemporaryDownloadError(msg("generation.audioDownloadFailed")) from None
+    except socket.gaierror as exc:
+        if exc.errno == socket.EAI_AGAIN:
+            raise TemporaryDownloadError(msg("generation.audioDownloadFailed")) from None
     except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL):
         pass
     raise ProviderError(msg("generation.audioDownloadFailed"))
