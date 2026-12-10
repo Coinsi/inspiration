@@ -18,6 +18,7 @@ import { ModelChannels } from "@/components/ModelChannels";
 import { PersonalModelServices } from "@/components/PersonalModelServices";
 import { ProjectDialog } from "@/components/ProjectDialog";
 import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/select-field";
 import { Input } from "@/components/ui/input";
 import { api, blobUrl, type Project, type Quota } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -86,14 +87,12 @@ function SettingsContent({ projectId }: { projectId: string }) {
   const active: Section =
     sections.find((s) => s.id === requested)?.id ?? "channels";
   const [visited, setVisited] = useState<Section[]>([active]);
-  const navigation = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = navigation.current;
-    const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (nav && selected && nav.scrollWidth > nav.clientWidth) {
-      selected.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [active]);
+  function selectSection(id: string) {
+    if (id === active) return;
+    const next = new URLSearchParams(params);
+    next.set("section", id);
+    setParams(next);
+  }
 
   useEffect(() => {
     setVisited((old) => (old.includes(active) ? old : [...old, active]));
@@ -119,10 +118,14 @@ function SettingsContent({ projectId }: { projectId: string }) {
         <span className="settings-project-badge">
           {project.data?.name || uiText("shell.currentProject")}
         </span>
+        <div className="settings-section-picker">
+          <SelectField label={uiText("interface:setCategory")} value={active} menuAlign="end"
+            options={sections.map(s => ({ value: s.id, label: s.label, description: s.description, icon: <s.icon size={16} /> }))}
+            onChange={selectSection} triggerDisplay="label" />
+        </div>
       </header>
       <div className="settings-frame">
         <nav
-          ref={navigation}
           className="settings-sidebar"
           aria-label={uiText("interface:setCategory")}
         >
@@ -133,11 +136,7 @@ function SettingsContent({ projectId }: { projectId: string }) {
               )}
               <button
                 aria-current={active === s.id ? "page" : undefined}
-                onClick={() => {
-                  const next = new URLSearchParams(params);
-                  next.set("section", s.id);
-                  setParams(next);
-                }}
+                onClick={() => selectSection(s.id)}
               >
                 <s.icon size={18} />
                 <span>

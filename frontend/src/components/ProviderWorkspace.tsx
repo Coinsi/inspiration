@@ -256,7 +256,7 @@ export function ProviderWorkspace({
               <Search size={16} />
               <Input
                 aria-label={uiText("models:searchServiceProvider")}
-                placeholder={uiText("models:searchServiceProvider")}
+                placeholder={uiText("common:search")}
                 value={search}
                 onChange={(e) => {
                   if (dirty && !selection) setSelection(current);

@@ -239,6 +239,18 @@ async function phoneInteractions(context, variant, repeat) {
     await page.keyboard.press("Escape");
     result.checks.push("asset list, tag choices and item actions fit the mobile viewport");
     await visit("/skills");
+    const filters = page.getByRole("button", { name: /^筛选(?: ·|$)/ });
+    assert.equal(await filters.getAttribute("aria-expanded"), "false");
+    await filters.tap();
+    const category = page.getByRole("button", { name: "镜头与画面", exact: true });
+    await category.tap();
+    await filters.tap();
+    assert.equal(await category.isVisible(), false);
+    assert.equal(await filters.innerText(), "镜头与画面");
+    await filters.tap();
+    assert.equal(await category.getAttribute("aria-pressed"), "true");
+    await page.getByRole("button", { name: "清除筛选", exact: true }).tap();
+    await filters.tap();
     const install = page.getByRole("button", { name: "安装技能", exact: true }).first();
     await install.tap();
     const installer = page.getByRole("dialog", { name: "安装技能", exact: true });
@@ -259,6 +271,15 @@ async function phoneInteractions(context, variant, repeat) {
     await reader.getByRole("button", { name: "关闭", exact: true }).click();
     await reader.waitFor({ state: "hidden" });
     result.checks.push("skill reader opens, file drawer switches reference, closes");
+    await visit("/settings?section=channels");
+    const settingCategory = page.getByRole("button", { name: /^设置分类 · / });
+    await settingCategory.tap();
+    await page.getByRole("option", { name: /项目资料/ }).tap();
+    await page.getByRole("heading", { name: "项目资料", exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("section"), "project");
+    await page.goBack();
+    await page.getByRole("button", { name: "设置分类 · 模型服务", exact: true }).waitFor();
+    result.checks.push("skill filters remain visible in the collapsed summary; settings navigation supports Back");
     await visit("/canvas?canvas=canvas-1");
     const documentMenu = page.getByRole("button", { name: "画布记录与设置", exact: true });
     await documentMenu.tap();
@@ -404,6 +425,17 @@ try {
         });
         item.screenshot = `${variant.name}-${name}.png`;
         await page.screenshot({ path: resolve(out, item.screenshot), fullPage: true });
+        if (variant.name === "phone-390-dark" && (name === "skills" || name === "settings")) {
+          await page.setViewportSize({ width: 320, height: 700 });
+          await page.getByRole("button", { name: /^语言(?: ·|$)/ }).click();
+          await page.getByRole("option", { name: "English", exact: true }).click();
+          const nav = page.locator(name === "skills" ? ".knowledge-tabs" : ".model-settings-nav");
+          await nav.getByText(name === "skills" ? "Templates" : "Routing", { exact: true }).waitFor();
+          assert.equal(await nav.getByRole(name === "skills" ? "tab" : "button").count(), 4);
+          assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+            "All four English navigation labels fit at 320px");
+          await page.screenshot({ path: resolve(out, `phone-320-en-${name}.png`) });
+        }
         item.passed = !errors.length && item.metrics.document <= variant.viewport.width + 1 && item.metrics.body <= variant.viewport.width + 1 && item.metrics.textLength > 0;
       } catch (e) { item.failure = e.message; item.passed = false; await page.screenshot({ path: resolve(out, `${variant.name}-${name}-failure.png`), fullPage: true }).catch(() => {}); }
       cases.push(item);
