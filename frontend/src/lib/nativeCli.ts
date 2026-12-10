@@ -9,6 +9,17 @@ export function cliSystem(value: string | null): CliSystem {
   return /Windows/i.test(navigator.userAgent) ? "windows" : "linux";
 }
 
+export function cliDownloadTarget(value: string | null): CliSystem | undefined {
+  if (value === "windows" || value === "macos" || value === "linux" || value === "unix")
+    return cliSystem(value);
+  const browser = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  const mobile =
+    browser.userAgentData?.mobile ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(browser.userAgent) ||
+    (browser.platform === "MacIntel" && browser.maxTouchPoints > 1);
+  return mobile ? undefined : cliSystem(null);
+}
+
 export async function detectCliArch(): Promise<CliArch | undefined> {
   const browser = navigator as Navigator & {
     userAgentData?: { getHighEntropyValues(keys: string[]): Promise<{ architecture?: string }> };

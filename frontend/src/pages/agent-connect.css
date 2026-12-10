@@ -1,5 +1,5 @@
 /* The studio's film stills frame the introduction; the working area follows the site theme. */
-.agent-connect-guide, .method-connect-site {
+.agent-connect-guide, .method-connect-site, .cli-page {
   --connect-canvas: #101413;
   --connect-panel: #1a1e1d;
   --connect-message: #202624;
@@ -12,7 +12,7 @@
   --connect-tint: #c7dbca;
   --connect-shadow: 0 16px 56px -36px #000;
 }
-.light :is(.agent-connect-guide, .method-connect-site) {
+.light :is(.agent-connect-guide, .method-connect-site, .cli-page) {
   --connect-canvas: #f4f6f2;
   --connect-panel: #fff;
   --connect-message: #f3f6f2;
@@ -163,7 +163,7 @@
 @supports not (grid-template-rows: subgrid) {
   .connect-step { grid-row: auto; grid-template-rows: auto auto 1fr auto; }
 }
-@media (min-width: 721px) and (max-width: 950px) {
+@media (min-width: 721px) and (max-width: 1060px) {
   .method-site .portal-nav { gap: 10px; padding-inline: 16px; }
   .method-site .portal-nav nav { gap: 2px; }
   .method-site .portal-nav nav a { padding-inline: 7px; }

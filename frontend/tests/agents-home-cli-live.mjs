@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 const { APP_URL, PLAYWRIGHT_MODULE, TEST_EMAIL, TEST_PASSWORD } = process.env;
 assert.ok(APP_URL && PLAYWRIGHT_MODULE && TEST_EMAIL && TEST_PASSWORD);
 const base = new URL(APP_URL).origin;
-const { chromium } = await import(pathToFileURL(PLAYWRIGHT_MODULE).href);
+const { chromium, devices } = await import(pathToFileURL(PLAYWRIGHT_MODULE).href);
 const browser = await chromium.launch({ channel: "chrome" });
 const context = await browser.newContext({
   viewport: { width: 1280, height: 850 },
@@ -67,8 +67,61 @@ async function startLogin(project) {
   }
   throw Error("CLI did not provide a browser authorization URL");
 }
+function chooseArchitecture(system, arch) {
+  const labels =
+    system === "macOS" ? { amd64: "Intel", arm64: "Apple 芯片" } : { amd64: "x64", arm64: "ARM64" };
+  return page.getByRole("radio", { name: labels[arch], exact: true }).check();
+}
+
+async function mobileTargetSelection() {
+  for (const device of ["Pixel 7", "iPhone 13"]) {
+    const phone = await browser.newContext({
+      ...devices[device],
+      viewport: { width: device === "Pixel 7" ? 320 : 390, height: 844 },
+    });
+    try {
+      const screen = await phone.newPage();
+      await screen.goto(base + "/for-agents/cli?client=claude");
+      await screen.getByText("选择要安装 CLI 的电脑系统").waitFor();
+      assert.equal(await screen.locator(".cli-mast a[download]").count(), 0);
+      await screen.getByRole("tab", { name: "WorkBuddy" }).click();
+      const tabs = screen.getByRole("tablist", { name: "选择你的 Agent" });
+      const clipped = await tabs.getByRole("tab").evaluateAll(async (buttons) => {
+        await document.fonts.ready;
+        return buttons
+          .filter((button) => {
+            const bounds = button.getBoundingClientRect();
+            const label = document.createRange();
+            label.selectNodeContents(button.querySelector("span"));
+            return [...label.getClientRects()].some(
+              (rect) => rect.left < bounds.left || rect.right > bounds.right,
+            );
+          })
+          .map((button) => button.textContent);
+      });
+      assert.deepEqual(clipped, [], "Assistant names must fit their tap targets");
+      await screen.getByRole("button", { name: "Windows", exact: true }).click();
+      const target = screen.getByRole("link", { name: "下载 Windows 版" });
+      assert.equal(
+        await target.getAttribute("href"),
+        "/cli/downloads/windows-amd64/inspiration.exe",
+      );
+      await screen.getByRole("radio", { name: "ARM64", exact: true }).check();
+      await screen.reload();
+      assert.equal(
+        await target.getAttribute("href"),
+        "/cli/downloads/windows-arm64/inspiration.exe",
+      );
+      await screen.getByRole("link", { name: "项目登录与命令" }).click();
+      assert.equal(new URL(screen.url()).hash, "#cli-project");
+    } finally {
+      await phone.close();
+    }
+  }
+}
+
 async function navigationGeometry() {
-  for (const width of [320, 390, 768, 1440, 2336]) {
+  for (const width of [320, 390, 768, 960, 1440, 2336]) {
     await page.setViewportSize({ width, height: 850 });
     let baseline;
     for (const label of ["创作灵感", "MCP 接入", "CLI 命令行", "创作灵感"]) {
@@ -87,6 +140,12 @@ async function navigationGeometry() {
         }),
       );
       const [x, , w] = rects[0];
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+        ),
+        "Page overflow on " + label + " at width " + width,
+      );
       assert.ok(Math.abs(x + w / 2 - width / 2) <= 1, JSON.stringify({ label, width, rects }));
       if (baseline)
         assert.deepEqual(rects, baseline, "navigation moved on " + label + " at width " + width);
@@ -143,14 +202,15 @@ try {
     "true",
   );
   await nav.getByRole("link", { name: "CLI 命令行" }).click();
-  await page.getByRole("heading", { name: /在终端里\s*打开创作项目/ }).waitFor();
+  await page.getByRole("heading", { name: "Inspiration CLI", exact: true }).waitFor();
   await navigationGeometry();
+  await mobileTargetSelection();
   await nav.getByRole("link", { name: "CLI 命令行" }).click();
   const manifest = await (await context.request.get(base + "/cli/downloads/sha256sums.txt")).text();
   for (const system of ["Windows", "macOS", "Linux"]) {
     await page.getByRole("button", { name: system, exact: true }).click();
     for (const arch of ["amd64", "arm64"]) {
-      await page.getByLabel("处理器架构").selectOption(arch);
+      await chooseArchitecture(system, arch);
       const link = page.getByRole("link", { name: "下载 " + system + " 版" });
       const href = await link.getAttribute("href");
       const bytes = await (await context.request.get(base + href)).body();
@@ -177,7 +237,8 @@ try {
     }
   }
   await page.getByRole("button", { name: hostOS, exact: true }).click();
-  await page.getByLabel("处理器架构").selectOption(hostArch);
+  await chooseArchitecture(hostOS, hostArch === "amd64" ? "arm64" : "amd64");
+  await chooseArchitecture(hostOS, hostArch);
   await page.getByRole("button", { name: "查找素材", exact: true }).click();
   await page.getByRole("button", { name: "复制项目命令" }).click();
   assert.ok((await clipboard()).endsWith('search "雨夜街景" --mode annotated'));
@@ -199,7 +260,30 @@ try {
   assert.deepEqual(JSON.parse(await cli(["methods", "--json"])), catalogue);
   assert.equal(JSON.parse(await cli(["methods", "character-brief"])).id, "character-brief");
   await assert.rejects(cli(["check"]), (error) => error.stderr.includes("login"));
-  await page.getByLabel("选择助手", { exact: true }).selectOption("chatgpt");
+  await page.getByRole("tab", { name: "Claude Code", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Claude Code" });
+  await panel.getByText("查看完整提示词", { exact: true }).click();
+  assert.ok(
+    (await panel.locator("details[open] pre").innerText()).includes(
+      await link.getAttribute("href"),
+    ),
+  );
+  await panel.getByRole("button", { name: "复制 CLI 启动提示词" }).click();
+  assert.equal(
+    await clipboard(),
+    [
+      await panel.locator(".cli-prompt p").innerText(),
+      await panel.locator("details pre").innerText(),
+    ].join("\n\n"),
+  );
+  await page.getByRole("tab", { name: "Claude Code" }).press("ArrowRight");
+  assert.equal(
+    await page.getByRole("tab", { name: "WorkBuddy" }).getAttribute("aria-selected"),
+    "true",
+  );
+  await page.getByRole("tab", { name: "ChatGPT", exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.get("arch"), hostArch);
+  assert.equal(await page.getByRole("button", { name: "复制 CLI 启动提示词" }).count(), 0);
   await page.getByRole("link", { name: "打开 ChatGPT 接入指南" }).click();
   await page.getByRole("heading", { name: "连接 ChatGPT" }).waitFor();
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -305,7 +389,7 @@ try {
   assert.ok((await context.request.delete(projectApi + "/agent/connection/cli", { headers })).ok());
   await assert.rejects(cli(["check"]), (error) => error.stderr.includes("401"));
   console.log(
-    "Navigation centered without movement at widths 320, 390, 768, 1440, 2336. Six native archives and hashes verified. Downloaded host CLI ran with empty tool PATH. Offline methods, browser consent, project tools, review, logout and remote revocation passed.",
+    "Navigation centered without movement at widths 320, 390, 768, 960, 1440, 2336. Six native archives and hashes verified. Downloaded host CLI ran with empty tool PATH. Offline methods, browser consent, project tools, review, logout and remote revocation passed.",
   );
 } finally {
   try {
