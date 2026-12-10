@@ -243,7 +243,7 @@ def test_signed_encrypted_notification_uses_total_not_discounted_payer_total(con
 
 
 @pytest.mark.parametrize("mutation", ["body", "signature", "serial", "stale", "future", "nonce"])
-def test_notification_signature_rejections(config, keys, mutation):
+def test_notification_signature_rejections(config, keys, mutation, monkeypatch):
     raw = notification(paid(config), config)
     headers = signed(raw, config, keys)
     if mutation == "body":
@@ -253,8 +253,11 @@ def test_notification_signature_rejections(config, keys, mutation):
     elif mutation == "serial":
         headers["Wechatpay-Serial"] = "PUB_KEY_ID_0000000000"
     elif mutation in {"stale", "future"}:
+        # Signing and verification must see the same instant at the tolerance boundary.
+        now = int(time.time())
+        monkeypatch.setattr(time, "time", lambda: now)
         delta = -301 if mutation == "stale" else 301
-        headers = signed(raw, config, keys, timestamp=int(time.time()) + delta)
+        headers = signed(raw, config, keys, timestamp=now + delta)
     else:
         headers["Wechatpay-Nonce"] = "injected\nvalue"
     with pytest.raises(ProviderError):
