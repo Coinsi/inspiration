@@ -26,12 +26,16 @@ class AgentConnection(Base):
 
 
 class AgentOAuthGrant(Base):
-    """A single ChatGPT project consent, from one-time code to rotating tokens."""
+    """A client grant for one legacy project or an explicit set of account projects."""
 
     __tablename__ = "agent_oauth_grant"
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project.id", ondelete="CASCADE")
+    )
+    project_ids: Mapped[list] = mapped_column(JSONB, server_default="[]", default=list)
+    scope: Mapped[str] = mapped_column(String(100), server_default="project:creative")
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"))
     auth_version: Mapped[int] = mapped_column(Integer)
     client_id: Mapped[str] = mapped_column(String(300))
@@ -46,6 +50,21 @@ class AgentOAuthGrant(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (Index("ix_agent_oauth_member", "project_id", "user_id"),)
+
+
+class OAuthClient(Base):
+    __tablename__ = "oauth_public_client"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    name: Mapped[str] = mapped_column(String(100))
+    redirect_uris: Mapped[list] = mapped_column(JSONB)
+
+
+class UsedRefreshToken(Base):
+    __tablename__ = "oauth_used_refresh"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    grant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_oauth_grant.id", ondelete="CASCADE"), index=True
+    )
 
 
 class AgentRun(Base, TimestampMixin):

@@ -38,7 +38,8 @@ func resourceSite(endpoint string) (string, error) {
 		return "", err
 	}
 	parts := strings.Split(u.EscapedPath(), "/")
-	if len(parts) != 6 || parts[1] != "api" || parts[2] != "v1" || parts[3] != "projects" || !uuidPattern.MatchString(parts[4]) || parts[5] != "mcp" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	legacy := len(parts) == 6 && parts[1] == "api" && parts[2] == "v1" && parts[3] == "projects" && uuidPattern.MatchString(parts[4]) && parts[5] == "mcp"
+	if (!legacy && u.EscapedPath() != "/api/v1/mcp") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return "", errors.New(tr("invalidEndpoint"))
 	}
 	u.Path, u.RawPath = "", ""
@@ -69,6 +70,14 @@ func fetchJSON(method, target, token, contentType string, body io.Reader, result
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		if res.StatusCode == http.StatusBadRequest && req.URL.Path == "/api/v1/agent-oauth/token" {
+			var failure struct {
+				Code string `json:"error"`
+			}
+			if json.NewDecoder(res.Body).Decode(&failure) == nil && failure.Code == "invalid_grant" {
+				return errors.New(tr("loginFirst"))
+			}
+		}
 		if res.StatusCode == 401 {
 			return errors.New(tr("unauthorized"))
 		}
@@ -86,6 +95,9 @@ func fetchJSON(method, target, token, contentType string, body io.Reader, result
 type session struct {
 	Endpoint string `json:"endpoint"`
 	Token    string `json:"token"`
+	Refresh  string `json:"refresh_token,omitempty"`
+	Expires  int64  `json:"expires_at,omitempty"`
+	Project  string `json:"project_id,omitempty"`
 }
 
 func configFile() (string, error) {
@@ -169,10 +181,57 @@ func projectSession(opts options) (session, error) {
 	if opts.site != "" && opts.site != origin {
 		return s, errors.New(tr("differentSite"))
 	}
+	if s.Refresh != "" && s.Expires <= time.Now().Unix()+60 {
+		err = withSessionLock(func() error {
+			current, e := loadSession()
+			if e != nil {
+				return e
+			}
+			if current.Endpoint != s.Endpoint || current.Project != s.Project {
+				return errors.New(tr("connectionFailed"))
+			}
+			s = current
+			if s.Expires > time.Now().Unix()+60 {
+				return nil
+			}
+			next, e := obtainToken(origin, url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "resource": {s.Endpoint}, "refresh_token": {s.Refresh}}, s)
+			if e != nil {
+				return e
+			}
+			s = next
+			return saveSession(next)
+		})
+		if err != nil {
+			return s, err
+		}
+	}
 	return s, nil
 }
 
+// A kernel file lock is released automatically if the process exits mid-command.
+func withSessionLock(action func() error) error {
+	path, err := configFile()
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err = lockFile(f); err != nil {
+		return err
+	}
+	return action()
+}
+
 func (s session) call(name string, args map[string]any) (json.RawMessage, error) {
+	if s.Project != "" && name != "list_projects" && name != "list_creative_tools" {
+		args["project_id"] = s.Project
+	}
 	payload, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
 	if err != nil {
 		return nil, err

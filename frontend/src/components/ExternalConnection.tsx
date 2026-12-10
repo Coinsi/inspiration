@@ -145,6 +145,7 @@ export default function ExternalConnection({ projectId }: { projectId: string })
           </select>
         </label>
         <p>{client.steps}</p>
+        <Link className="studio-link" to="/account/connections">{uiText("agents:authorizedApps")}</Link>
       </div>
       {!native && (
         <div className="space-y-2">

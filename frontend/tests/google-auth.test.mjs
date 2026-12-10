@@ -48,6 +48,9 @@ test('return targets reject external and normalized off-route URLs while preserv
   assert.equal(safeAuthNext('/admin/website?tab=brand'), '/admin/website?tab=brand');
   assert.equal(safeAuthNext('/billing?order=local-order'), '/billing?order=local-order');
   assert.equal(safeAuthNext('/admin/billing'), '/admin/billing');
+  assert.equal(safeAuthNext('/oauth/consent?state=attempt'), '/oauth/consent?state=attempt');
+  assert.equal(safeAuthNext('/account/connections'), '/account/connections');
+  assert.equal(safeAuthNext('/oauth/consent/extra'), '/projects');
   assert.equal(safeAuthNext('/billing/extra'), '/projects');
   assert.equal(safeAuthNext('//evil.test/billing'), '/projects');
 });

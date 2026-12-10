@@ -359,13 +359,13 @@ try {
   assert.equal(models[0].is_default, false);
   await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
   await page.getByRole("button", { name: "OpenAI", exact: true }).click();
-  await page.getByLabel("API Key", { exact: true }).fill("fixture-secret");
+  await page.getByLabel("API 密钥", { exact: true }).fill("fixture-secret");
   await page
     .getByRole("button", { name: "接入自己的服务", exact: true })
     .click();
   await page.getByRole("button", { name: "继续编辑", exact: true }).click();
   assert.equal(
-    await page.getByLabel("API Key", { exact: true }).inputValue(),
+    await page.getByLabel("API 密钥", { exact: true }).inputValue(),
     "fixture-secret",
   );
   await page.getByRole("button", { name: "保存连接", exact: true }).click();
@@ -854,7 +854,7 @@ try {
   if (process.env.PROVIDER_FIXTURE_CATALOG) {
     for (const name of ["腾讯混元", "阿里云百炼", "Muse Video（兼容渠道）"]) {
       await mine.getByRole("button", { name, exact: true }).click();
-      const address = await mine.getByLabel("Base URL", { exact: true }).inputValue();
+      const address = await mine.getByLabel("基础 URL", { exact: true }).inputValue();
       assert.equal(address, name === "腾讯混元" ? "https://tokenhub.tencentmaas.com/v1" : name === "阿里云百炼" ? "https://dashscope.aliyuncs.com/api/v1" : "");
     }
   }
@@ -862,9 +862,20 @@ try {
     assert.equal(await mine.getByRole("button", { name: "HappyWan · 阿里云百炼", exact: true }).count(), 0);
     await mine.getByRole("button", { name: "音频生成", exact: true }).click();
     for (const name of ["Google Gemini", "MiniMax", "ElevenLabs", "Mureka", "Atlas Cloud", "Sonilo", "阶跃星辰 / StepFun"]) {
-      await mine.getByRole("button", { name, exact: true }).click();
+      const provider = mine.getByRole("button", { name, exact: true });
+      const logo = provider.locator(".model-brand-logo");
+      await logo.waitFor({ state: "visible" });
+      assert.ok(await logo.evaluate(async element => {
+        if (element instanceof HTMLImageElement) {
+          await element.decode();
+          return element.naturalWidth > 0;
+        }
+        return getComputedStyle(element).maskImage !== "none";
+      }), name);
+      await provider.click();
       await mine.getByRole("heading", { name: "测试音频生成" }).waitFor();
     }
+    await mine.locator(".provider-directory").screenshot({ path: resolve(out, "audio-provider-icons.png") });
   }
   assert.deepEqual(errors, []);
   console.log("Provider workspace browser checks passed");
