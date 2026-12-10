@@ -251,7 +251,6 @@
   "thisArticleIsNotYetAvailableToThePublic": "这篇文章暂未公开",
   "thisIsAFlowchartAndDoesNotInvolveCalling": "此处为流程示意，不会调用模型或修改项目。",
   "thoughtsOnCreationAndProductsWillBeSharedWithYou": "关于创作与产品的思考，会陆续在这里与你见面。",
-  "totalEntriesRecorded": "{{total}} 篇记录",
   "tryItInYourOwnProject": "在自己的项目里试试 ",
   "tryOtherKeywordsOrBrowseAllArticles": "试试其他关键词，或看看所有文章。",
   "understandTheToolsClearly": "把工具了解清楚，",
@@ -271,5 +270,7 @@
   "workspace": "创作工作台",
   "writeAScript": "创作剧本",
   "youCanContinueToUseTheWebVersion": "也可以继续使用网页版",
-  "youMightBeCurious": "你可能想知道。"
+  "youMightBeCurious": "你可能想知道。",
+  "articleCount_other": "{{count}} 篇文章",
+  "desktopPreviewImage": "/images/desktop-editing.webp"
 }

@@ -682,7 +682,6 @@
   "uploadingMaterialsGeneratingResultsAndSettingUpCharacterSettings": "Uploading materials, generating results, and setting up character settings are all done here together.",
   "uploadingYouCanPauseAndResume": "Uploading; you can pause and resume",
   "usageAndLicenseReviewAreNotRecorded": "Usage and license review are not recorded",
-  "usageCountReferencesLengthVersions": "{{usage_count}} references · {{length}} versions",
   "usageCountShotReferences": "{{usage_count}} shot references",
   "useAClipUpTo30SecondsAnd4Mb": "Use a clip up to 30 seconds and 4 MB, or type a sound description.",
   "useAssetDefault": "Use asset default",
@@ -739,5 +738,9 @@
   "wiseVisual": "WISE visual",
   "youCanRestoreTheOriginalAndAllItsVersionsFrom": "You can restore the original and all its versions from the materials trash.",
   "yourPreviewWillAppearHereWhenReady": "Your preview will appear here when ready.",
-  "zoomInOnTheTestImage": "Zoom in on the test image"
+  "zoomInOnTheTestImage": "Zoom in on the test image",
+  "referenceCount_one": "{{count}} reference",
+  "referenceCount_other": "{{count}} references",
+  "versionCount_one": "{{count}} version",
+  "versionCount_other": "{{count}} versions"
 }

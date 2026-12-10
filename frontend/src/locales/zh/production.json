@@ -191,12 +191,10 @@
   "lengthLength2Completed": " · {{length}} / {{length2}} 已完成",
   "lengthLength2SelectedInThisScene": "本场已选 {{length}} / {{length2}}",
   "lengthModels": "{{length}} 个模型",
-  "lengthShotsLength2SelectedOutputsLength3Approved": "{{length}} 个镜头 · {{length2}} 个已选定画面 · {{length3}} 个已通过审阅",
   "lightColor": "灯光颜色",
   "lighting": "灯光",
   "lightingAndEnvironment": "灯光与环境",
   "linkedCast": "关联角色",
-  "linkedShots": " 个引用镜头",
   "list": "清单",
   "loadMoreShots": "加载更多镜头",
   "loadingFrames": "正在读取画面…",
@@ -442,7 +440,6 @@
   "shotVideo": "镜头视频",
   "shotWorkspace": "镜头工作区",
   "shots": " 个镜头",
-  "shotsShots": "{{shots}} 个镜头",
   "shotsToProcess": " · 有待处理镜头",
   "shotsUsingThisSettingLength": "沿用此设定的镜头 · {{length}}",
   "showSelectedFrame": "回到已采用画面",
@@ -547,5 +544,7 @@
   "wholeImage": "完整图片",
   "wideShot": "全景",
   "willCreateAnEmptyScene": "将新建空场次",
-  "wipe": "划像"
+  "wipe": "划像",
+  "shotReviewSummary": "{{shots}} · {{selected}} 个已选定画面 · {{approved}} 个已通过审阅",
+  "linkedShotCount_other": "{{count}} 个引用镜头"
 }

@@ -10,7 +10,7 @@ import { useInViewport } from "@/lib/use-in-viewport";
 import { SiteMedia } from "./SiteMedia";
 import { PublicHeader, PublicFooter } from "./PublicNavigation";
 import type { SiteBanner, SiteContent } from "./types";
-import type { BlogList } from "./BlogShared";
+import { categoryLabel, type BlogList } from "./BlogShared";
 import "./portal.css";
 
 const featureLinks = {
@@ -177,7 +177,7 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
         })}</div>
       </section>}
       <section className="portal-journal portal-width"><div className="portal-section-heading"><h2>{uiText("website:noteToTheCreator")}</h2>{!!articles.data?.items.length && <Link to="/blog">{uiText("website:allBlogs")}<ArrowRight size={16} /></Link>}</div>
-        {articles.data?.items.length ? <div className="portal-blog-grid">{articles.data.items.map(a => <Link key={a.slug} to={`/blog/${a.slug}`}><span>{a.category}</span><h3>{a.title}</h3><p>{a.excerpt}</p><span>{uiText("website:readTheFullText")}<ArrowRight size={15} /></span></Link>)}</div> : <p className="portal-journal-empty">{articles.error ? uiText("website:theArticleIsCurrentlyNotAvailable") : uiText("website:creationGuideProductUpdatesAndInspirationNotes")}<Link to="/blog">{uiText("website:goToBlog")}<ArrowRight size={15} /></Link></p>}
+        {articles.data?.items.length ? <div className="portal-blog-grid">{articles.data.items.map(a => <Link key={a.slug} to={`/blog/${a.slug}`}><span>{categoryLabel(a.category)}</span><h3>{a.title}</h3><p>{a.excerpt}</p><span>{uiText("website:readTheFullText")}<ArrowRight size={15} /></span></Link>)}</div> : <p className="portal-journal-empty">{articles.error ? uiText("website:theArticleIsCurrentlyNotAvailable") : uiText("website:creationGuideProductUpdatesAndInspirationNotes")}<Link to="/blog">{uiText("website:goToBlog")}<ArrowRight size={15} /></Link></p>}
       </section>
     </main>
     <PublicFooter brand={c.brand} footer={c.footer} />

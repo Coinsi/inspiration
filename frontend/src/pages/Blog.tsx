@@ -91,7 +91,7 @@ export default function Blog() {
           <>
             <div className="journal-results">
               <span>{q ? uiText("website:searchResultsForQ", { q }) : categoryLabel(category) || uiText("website:allArticles")}</span>
-              <span>{uiText("website:totalEntriesRecorded", { total: query.data.total })}</span>
+              <span>{uiText("website:articleCount", { count: query.data.total })}</span>
             </div>
             <div className="journal-grid">
               {query.data.items.map((a, i) => (

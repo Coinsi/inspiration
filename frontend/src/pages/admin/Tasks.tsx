@@ -42,7 +42,7 @@ type Detail = Task & {
   project_url: string | null;
 };
 export default function AdminTasks() {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const { params, set, offset } = useFilters();
   const kind = params.get("kind") || "",
     state = params.get("state") || "",
@@ -56,7 +56,7 @@ export default function AdminTasks() {
   if (user) query.set("user_id", user);
   if (project) query.set("project_id", project);
   const q = useQuery({
-    queryKey: ["admin", "tasks", query.toString()],
+    queryKey: ["admin", "tasks", query.toString(), lang],
     queryFn: () =>
       api.get<{ items: Task[]; total: number }>(`/admin/tasks?${query}`),
   });

@@ -37,5 +37,13 @@
   "tryAgain": "Try again",
   "upload": "Upload",
   "videos": "Videos",
-  "yes": "Yes"
+  "yes": "Yes",
+  "shotCount_one": "{{count}} shot",
+  "shotCount_other": "{{count}} shots",
+  "sceneCount_one": "{{count}} scene",
+  "sceneCount_other": "{{count}} scenes",
+  "assetCount_one": "{{count}} asset",
+  "assetCount_other": "{{count}} assets",
+  "itemCount_one": "{{count}} item",
+  "itemCount_other": "{{count}} items"
 }

@@ -682,7 +682,6 @@
   "uploadingMaterialsGeneratingResultsAndSettingUpCharacterSettings": "上传素材、生成结果和角色设定，在这里统一找回。",
   "uploadingYouCanPauseAndResume": "正在上传，可暂停后继续",
   "usageAndLicenseReviewAreNotRecorded": "尚未记录使用用途与许可核对",
-  "usageCountReferencesLengthVersions": "{{usage_count}} 处镜头引用 · {{length}} 个版本",
   "usageCountShotReferences": "{{usage_count}} 处镜头引用",
   "useAClipUpTo30SecondsAnd4Mb": "使用30秒以内的声音片段，最多4 MB；也可以直接输入声音描述。",
   "useAssetDefault": "沿用素材默认",
@@ -737,5 +736,7 @@
   "wiseVisual": "WISE 画面",
   "youCanRestoreTheOriginalAndAllItsVersionsFrom": "移入后可以在素材回收站恢复原文件及其全部版本。",
   "yourPreviewWillAppearHereWhenReady": "预览准备好后将在这里显示。",
-  "zoomInOnTheTestImage": "放大测试图片"
+  "zoomInOnTheTestImage": "放大测试图片",
+  "referenceCount_other": "{{count}} 处镜头引用",
+  "versionCount_other": "{{count}} 个版本"
 }

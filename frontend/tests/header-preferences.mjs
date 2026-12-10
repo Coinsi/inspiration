@@ -34,6 +34,8 @@ async function fixture(width, signedIn) {
   await context.route("**/api/v1/website", reply({ revision: 1, content: site, media_types: {} }));
   await context.route("**/api/v1/blog?**", reply({ items: [], total: 0 }));
   await context.route("**/api/v1/admin/users?**", reply({ items: [], total: 0 }));
+  await context.route("**/api/v1/agent-oauth/client?**", reply({ name: "Inspiration CLI" }));
+  await context.route("**/api/v1/agent-oauth/connections", reply([]));
   if (signedIn) await context.route("**/api/v1/me", reply({
     user: { id: "fixture-user", username: "fixture", display_name: "管理员", is_active: true, is_platform_admin: true, platform_role: "super" },
     memberships: [{ project_id: projectId, role: "admin" }],
@@ -127,6 +129,8 @@ try {
       for (const [path, surface] of [
         [`/projects/${projectId}/canvas?canvas=canvas-1`, ".workspace-header"],
         [`/projects/${projectId}/agent-consent?client_id=inspiration-cli`, "main .standalone-header-actions"],
+        ["/oauth/consent?client_id=inspiration-cli", "main .standalone-header-actions"],
+        ["/account/connections", "main .standalone-header-actions"],
         ["/projects", ".home-header"], ["/admin/users", ".admin-topbar"], ["/billing", ".billing-topbar"],
       ]) {
         await page.goto(base + path);

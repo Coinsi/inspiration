@@ -41,9 +41,9 @@ type Overview = {
   }[];
 };
 export default function AdminOverview() {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const q = useQuery({
-    queryKey: ["admin", "overview"],
+    queryKey: ["admin", "overview", lang],
     queryFn: () => api.get<Overview>("/admin/overview"),
   });
   return (

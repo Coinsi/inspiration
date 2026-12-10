@@ -68,7 +68,7 @@
   "blogEntryAndArticlesAreRetainedDataFromThe": "Blog entry and articles are retained. Data from the old version introduction section is still stored in the draft and publication history.",
   "blogManagement": "Blog management",
   "blogPost": "Blog Post",
-  "bolded": "Bolded",
+  "bolded": "Bold",
   "brandAndFirstScreen": "Brand and first screen",
   "brandName": "Brand name",
   "brieflyExplainTheReasonAndRecordItInTheOperation": "Briefly explain the reason and record it in the operation log",
@@ -87,8 +87,8 @@
   "chatAttachment": "Chat attachment",
   "checkMerchantRefund": "Check merchant refund ",
   "checkingAdministrativePrivileges": "Checking administrative privileges...",
-  "checkingServiceConnection": "Checking service connection",
-  "checkingServiceStatus": "Checking service status...",
+  "checkingServiceConnection": "Check services",
+  "checkingServiceStatus": "Checking services…",
   "chooseAPaymentMethodForTheChannelIfYou": "Choose a payment method for the channel. If you want to offer both WeChat and Alipay, use the same merchant configuration to create two channels, and differentiate them by channel name.",
   "clearProjectFiltering": "Clear Project Filtering",
   "clearUserFilters": "Clear User Filters",
@@ -610,8 +610,7 @@
   "time": "Time",
   "titleWithIllustrations": "{{title}} with illustrations",
   "topAnnouncementsCanBeLeftBlank": "Top Announcements (can be left blank)",
-  "total": "총 {{total}} 개의",
-  "totalArticles": "{{total}} articles",
+  "total": "Total {{total}}",
   "traceThePerformersTimingAndTargetsOfPlatformManagement": "Trace the performers, timing, and targets of platform management operations.",
   "transcriptionService": "Transcription service",
   "transcriptionWorker": "Transcription worker",
@@ -695,5 +694,6 @@
   "writingANewArticle": "Writing a new article",
   "youAreNotAMemberOfThisProjectAnd": "You are not a member of this project, and your management role does not grant access to private content. You can continue investigating the service logs using the task ID.",
   "youCanGetAMaximumRefundOfValueThe": "You can get a maximum refund of {{value}}. The refund will deduct the corresponding credits.",
-  "youCanViewUsersAndTasksAccountActivationDeactivationAuthorization": "You can view users and tasks. Account activation, deactivation, authorization, and session revocation require super administrator privileges."
+  "youCanViewUsersAndTasksAccountActivationDeactivationAuthorization": "You can view users and tasks. Account activation, deactivation, authorization, and session revocation require super administrator privileges.",
+  "blockquote": "Quote"
 }

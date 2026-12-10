@@ -35,8 +35,9 @@
 }
 .method-section-nav a {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  min-height: 34px; padding: 3px 5px; font-weight: 550; white-space: nowrap; border-radius: inherit; color: hsl(var(--muted));
+  min-width: 0; min-height: 34px; padding: 3px 5px; font-weight: 550; text-align: center; overflow-wrap: anywhere; border-radius: inherit; color: hsl(var(--muted));
 }
+.method-section-nav a > svg { flex: none; }
 .method-section-nav a[aria-current=page] { background: hsl(var(--elevated)); color: hsl(var(--fg)); }
 .method-section-nav a:hover { color: hsl(var(--fg)); }
 .agent-connect-guide { scroll-margin-block-start: 20px; color: var(--connect-ink); }

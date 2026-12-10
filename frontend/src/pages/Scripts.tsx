@@ -112,7 +112,7 @@ function ScriptLibrary() {
         </StudioSelect>
         <span className="writing-result-count">
           {scripts.data
-            ? uiText("writing:lengthLength2Scripts", { length: visible.length, length2: scripts.data.length })
+            ? uiText("writing:filteredScripts", { visible: visible.length, count: scripts.data.length })
             : ""}
         </span>
       </div>

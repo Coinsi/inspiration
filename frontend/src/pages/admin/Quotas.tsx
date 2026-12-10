@@ -57,14 +57,14 @@ export default function AdminQuotas() {
 }
 
 function QuotasPanel({ isSuper }: { isSuper: boolean }) {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const { params, set, offset } = useFilters();
   const [selected, select] = useState<Quota | null>(null);
   const [creating, setCreating] = useState(false);
   const user = params.get("user_id") || "";
   const project = params.get("project_id") || "";
   const q = useQuery({
-    queryKey: ["admin", "quotas", user, project, offset],
+    queryKey: ["admin", "quotas", user, project, offset, lang],
     queryFn: () => {
       const filters = new URLSearchParams({ offset: String(offset) });
       if (user) filters.set("user_id", user);

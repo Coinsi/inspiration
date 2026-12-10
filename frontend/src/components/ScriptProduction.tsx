@@ -43,7 +43,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
   const shots = stats.data?.shots;
   const materials = stats.data && Object.values(stats.data.assets).reduce((total, n) => total + n, 0);
   const summary = (shots !== undefined && materials !== undefined)
-    ? (uiText("writing:shotsShotsMaterialsAssets", { shots, materials }))
+    ? [uiText("common:shotCount", { count: shots }), uiText("common:assetCount", { count: materials })].join(" · ")
     : label;
   return (
     <>
@@ -72,7 +72,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
                         to={`/projects/${projectId}/storyboard?scene=${scene.id}`}>
                         <span className="break-words">{names.get(scene.id)}</span>
                         <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
-                          {uiText("writing:shotsShots", { shots: scene.shots })}<ChevronRight size={14} />
+                          {uiText("common:shotCount", { count: scene.shots })}<ChevronRight size={14} />
                         </span>
                       </Link>
                     </li>

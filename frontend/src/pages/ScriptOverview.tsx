@@ -76,7 +76,7 @@ export default function ScriptOverview() {
       {!!scripts.data?.length && <StudioSelect aria-label={uiText("writing:selectScript")} value={id} onValueChange={script => setParams({ script })}>
         {scripts.data.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
       </StudioSelect>}
-      {board.data && <span>{board.data.length} {uiText("scripts.sceneUnit")} · {board.data.reduce((n, s) => n + s.shots.length, 0)} {uiText("writing:shots")}</span>}
+      {board.data && <span>{uiText("common:sceneCount", { count: board.data.length })} · {uiText("common:shotCount", { count: board.data.reduce((n, s) => n + s.shots.length, 0) })}</span>}
     </header>
     {scripts.isError || scripts.isPending ? <QueryMessage error={scripts.error} retry={scripts.refetch} locale={locale} /> :
       !scripts.data.length ? <div className="overview-empty"><Clapperboard size={28} strokeWidth={1.4} aria-hidden="true" /><p>{uiText("writing:noScriptsInThisProject")}</p><Link className="studio-link mt-1" to="../scripts">{uiText("writing:openScripts")} →</Link></div> :
@@ -118,7 +118,7 @@ function Board({ project, scenes, locale }: { project: string; scenes: Scene[]; 
   const term = search.trim().toLocaleLowerCase(formatLocale(locale));
   const filtering = !!(term || filter);
   const folders = scenes.map((s, index) => {
-    const title = s.title || (uiText("writing:chapterScriptoverview", { lng: locale }) + (index + 1) + uiText("writing:scenes", { lng: locale }));
+    const title = s.title || (uiText("writing:sceneOrdinal", { ordinal: index + 1, lng: locale }));
     const items = s.items.filter(i => (!filter || filter === i.kind) &&
       (!term || title.toLocaleLowerCase(formatLocale(locale)).includes(term) || i.name.toLocaleLowerCase(formatLocale(locale)).includes(term) ||
         i.uses?.some(use => use.look.toLocaleLowerCase(formatLocale(locale)).includes(term))));
@@ -226,11 +226,11 @@ function Board({ project, scenes, locale }: { project: string; scenes: Scene[]; 
           onItem={(s, item, visual) => chooseItem(s, item, true, visual)} onShot={(s, shot) => chooseShot(s, shot)} onClear={() => select(null)}
           onPreview={setPreview} /> : <div className="overview-columns">
           {scenes.map((scene, index) => <section className="overview-scene" key={scene.id} id={"scene-" + scene.id} aria-label={scene.title || String(index + 1)}>
-            <header><span>{uiText("writing:chapterScriptoverview", { lng: locale }) + (index + 1) + uiText("writing:scenes", { lng: locale })}</span><h2><button title={folderLabel} onClick={() => {
+            <header><span>{uiText("writing:sceneOrdinal", { ordinal: index + 1, lng: locale })}</span><h2><button title={folderLabel} onClick={() => {
               setActiveScene(scene.id); setOpen(prev => new Set(prev).add(scene.id)); setSearch(""); setFilter("");
               setMobileFolders(true); locate("folder-" + scene.id);
             }}>{scene.title || (uiText("writing:untitledScene", { lng: locale }))}</button></h2>
-              <small>{[scene.shots.length + (uiText("writing:shotsScriptoverview", { lng: locale })), estimate(scene.shots, locale)].filter(Boolean).join(" · ")}</small></header>
+              <small>{[uiText("common:shotCount", { count: scene.shots.length, lng: locale }), estimate(scene.shots, locale)].filter(Boolean).join(" · ")}</small></header>
             <div className="overview-sequence">
               {scene.shots.map(shot => {
                 const frame = graph.byScene.get(scene.id)?.get(shot.selected_key || "");

@@ -199,12 +199,10 @@
   "lengthLength2Completed": " · {{length}} / {{length2}} completed",
   "lengthLength2SelectedInThisScene": "{{length}} / {{length2}} selected in this scene",
   "lengthModels": "{{length}} Models",
-  "lengthShotsLength2SelectedOutputsLength3Approved": "{{length}} shots · {{length2}} selected outputs · {{length3}} approved",
   "lightColor": "Light color",
   "lighting": "Lighting",
   "lightingAndEnvironment": "Lighting and environment",
   "linkedCast": "Linked cast",
-  "linkedShots": " linked shots",
   "list": "List",
   "loadMoreShots": "Load more shots",
   "loadingFrames": "Loading frames…",
@@ -454,7 +452,6 @@
   "shotVideo": "Shot video",
   "shotWorkspace": "Shot workspace",
   "shots": " shots",
-  "shotsShots": "{{shots}} shots",
   "shotsToProcess": " · Shots to process",
   "shotsUsingThisSettingLength": "Shots using this setting · {{length}}",
   "showSelectedFrame": "Show selected frame",
@@ -560,5 +557,8 @@
   "wholeImage": "Whole image",
   "wideShot": "Wide shot",
   "willCreateAnEmptyScene": "Will create an empty scene",
-  "wipe": "Wipe"
+  "wipe": "Wipe",
+  "shotReviewSummary": "{{shots}} · {{selected}} selected · {{approved}} approved",
+  "linkedShotCount_one": "{{count}} linked shot",
+  "linkedShotCount_other": "{{count}} linked shots"
 }

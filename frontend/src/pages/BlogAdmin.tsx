@@ -143,7 +143,7 @@ function PostList() {
               setOffset(0);
             }}
           >{uiText("administration:archived")}</button>
-          {list.data && <span>{uiText("administration:totalArticles", { total: list.data.total })}</span>}
+          {list.data && <span>{uiText("website:articleCount", { count: list.data.total })}</span>}
         </div>
         {error && <p role="alert">{error}</p>}
         {list.isLoading ? (
@@ -512,7 +512,7 @@ function Editor({ id }: { id: string }) {
             <div className="blog-format-toolbar" role="group" aria-label={uiText("administration:textFormat")}>
               <button disabled={readonly} onClick={() => insert("\n## ", "\n")}>{uiText("common:title")}</button>
               <button disabled={readonly} onClick={() => insert("**", "**")}>{uiText("administration:bolded")}</button>
-              <button disabled={readonly} onClick={() => insert("\n> ", "\n")}>{uiText("sref.add")}</button>
+              <button disabled={readonly} onClick={() => insert("\n> ", "\n")}>{uiText("administration:blockquote")}</button>
               <button disabled={readonly} onClick={() => insert("\n- ", "\n")}>{uiText("assets.viewList")}</button>
               <button
                 disabled={readonly}
@@ -544,7 +544,7 @@ function Editor({ id }: { id: string }) {
                   }
                 >
                   {categories.map((c) => (
-                    <option key={c}>{categoryLabel(c)}</option>
+                    <option key={c} value={c}>{categoryLabel(c)}</option>
                   ))}
                 </StudioSelect>
               </label>

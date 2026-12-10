@@ -51,10 +51,10 @@ const names: Record<string, string> = {
   get engineering_archives() { return uiText("administration:projectArchive"); },
 };
 export default function AdminSystem() {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const [checkedAt, setCheckedAt] = useState("");
   const q = useQuery({
-    queryKey: ["admin", "system"],
+    queryKey: ["admin", "system", lang],
     queryFn: () => api.get<System>("/admin/system"),
   });
   const check = useMutation({

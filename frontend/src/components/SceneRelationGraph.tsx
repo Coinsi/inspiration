@@ -79,7 +79,7 @@ export function SceneRelationGraph({ scenes, project, locale, selection, focus, 
       const sceneTitle = scene.title || (uiText("production:untitledScene", { lng: locale }));
       nodes.push({ id: scene.id, type: "relation", position: { x, y: 0 }, width: groupWidth, height: top + rows * step,
         className: "relation-group", zIndex: -1, data: { kind: "group", title: sceneTitle,
-          subtitle: (uiText("production:chapter", { lng: locale }) + (index + 1) + uiText("production:scenes", { lng: locale })) + " · " + scene.shots.length + (uiText("production:shots", { lng: locale })) } });
+          subtitle: [uiText("writing:sceneOrdinal", { ordinal: index + 1, lng: locale }), uiText("common:shotCount", { count: scene.shots.length, lng: locale })].join(" · ") } });
       anchors.set(scene.id, { x, y: 0 });
       const activeShots = new Set<string>();
       for (const [i, { item, view, number }] of sources.entries()) {
@@ -89,7 +89,7 @@ export function SceneRelationGraph({ scenes, project, locale, selection, focus, 
         const portrait = view.image || (!number && !view.version ? item.image : null);
         const linked = sourceActive || (selection?.kind === "shot" && view.shots.includes(selection.id));
         const info = [view.version ? "v" + view.version : number ? (uiText("production:reference", { lng: locale })) + number : "",
-          view.shots.length ? view.shots.length + (uiText("production:linkedShots", { lng: locale })) : (uiText("production:sceneAssets", { lng: locale }))].filter(Boolean);
+          view.shots.length ? uiText("production:linkedShotCount", { count: view.shots.length, lng: locale }) : (uiText("production:sceneAssets", { lng: locale }))].filter(Boolean);
         nodes.push({ id, type: "relation", position, width: tileWidth, height: tileHeight,
           data: { kind: "asset", title: item.name, subtitle: info.join(" · "), character: item.kind === "character",
             image: portrait ? blobUrl(project, portrait, "thumbnail") : undefined, active: linked, action: () => onItem(scene, item, view.key) } });

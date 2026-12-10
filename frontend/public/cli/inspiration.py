@@ -32,6 +32,10 @@ MESSAGES = {
     "endpointHelp": "项目连接页提供的服务器地址，也可设置 INSPIRATION_MCP_URL",
     "endpointPrompt": "项目 MCP 服务器地址：",
     "endpointRequired": "请设置 INSPIRATION_MCP_URL 或使用 --endpoint 指定服务器地址。",
+    "helpOptions": "选项",
+    "helpPositionals": "位置参数",
+    "helpShow": "显示帮助并退出",
+    "helpUsage": "用法：",
     "invalidToken": "项目令牌无效或已停用。",
     "jsonArguments": "参数文件必须是一个 JSON 对象。",
     "jsonHelp": "以 JSON 输出方法目录",
@@ -65,6 +69,10 @@ MESSAGES = {
     "endpointHelp": "Server URL from the project connection page, or set INSPIRATION_MCP_URL",
     "endpointPrompt": "Project MCP server URL: ",
     "endpointRequired": "Set INSPIRATION_MCP_URL or use --endpoint to specify the server URL.",
+    "helpOptions": "options",
+    "helpPositionals": "positional arguments",
+    "helpShow": "show this help message and exit",
+    "helpUsage": "usage: ",
     "invalidToken": "The project token is invalid or disabled.",
     "jsonArguments": "The arguments file must contain a JSON object.",
     "jsonHelp": "Print the method directory as JSON",
@@ -90,10 +98,11 @@ MESSAGES = {
 
 def selected_language():
     value = next((os.getenv(k) for k in ("INSPIRATION_LANG", "LC_ALL", "LC_MESSAGES", "LANG") if os.getenv(k)), "")
-    if "--lang" in sys.argv[1:]:
-        index = sys.argv.index("--lang") + 1
-        if index < len(sys.argv):
-            value = sys.argv[index]
+    for index, arg in enumerate(sys.argv[1:], start=1):
+        if arg.startswith("--lang="):
+            value = arg.partition("=")[2]
+        elif arg == "--lang" and index + 1 < len(sys.argv):
+            value = sys.argv[index + 1]
     parts = value.partition(".")[0].replace("_", "-").lower().split("-")
     registered = {code.lower(): code for code in LANGUAGE_TAGS}
     while parts:
@@ -210,8 +219,21 @@ def project_tool(args):
     return result.get("structuredContent", result.get("content", []))
 
 
+class HelpFormatter(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        super().add_usage(usage, actions, groups, prefix if prefix is not None else tr("helpUsage"))
+
+
+class ArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, add_help=False, formatter_class=HelpFormatter, **kwargs)
+        self._positionals.title = tr("helpPositionals")
+        self._optionals.title = tr("helpOptions")
+        self.add_argument("-h", "--help", action="help", help=tr("helpShow"))
+
+
 def main():
-    parser = argparse.ArgumentParser(
+    parser = ArgumentParser(
         description=tr("pythonDescription")
     )
     parser.add_argument(

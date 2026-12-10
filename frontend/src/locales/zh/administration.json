@@ -611,7 +611,6 @@
   "titleWithIllustrations": "{{title}}配图",
   "topAnnouncementsCanBeLeftBlank": "顶部公告（可留空）",
   "total": "共 {{total}} 条",
-  "totalArticles": "{{total}} 篇",
   "traceThePerformersTimingAndTargetsOfPlatformManagement": "追溯平台管理操作的执行者、时间和对象。",
   "transcriptionService": "转写服务",
   "transcriptionWorker": "转写工作进程",
@@ -695,5 +694,6 @@
   "writingANewArticle": "写新文章",
   "youAreNotAMemberOfThisProjectAnd": "你不是该项目成员，管理身份不会开放私人内容。可使用任务 ID 继续排查服务日志。",
   "youCanGetAMaximumRefundOfValueThe": "最多可退 {{value}}。退款将扣回对应积分。",
-  "youCanViewUsersAndTasksAccountActivationDeactivationAuthorization": "你可以查看用户和任务。账号启停、授权及会话撤销需要超级管理员。"
+  "youCanViewUsersAndTasksAccountActivationDeactivationAuthorization": "你可以查看用户和任务。账号启停、授权及会话撤销需要超级管理员。",
+  "blockquote": "引用"
 }

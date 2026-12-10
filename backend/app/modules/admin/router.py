@@ -15,7 +15,7 @@ from app.core import audit, health
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
-from app.core.localization import msg
+from app.core.localization import display, msg
 from app.core.platform_permissions import platform_admin, role, super_admin
 from app.models.attachment import Attachment as ConversationAttachment
 from app.models.generation import GenerationJob, Quota
@@ -451,20 +451,28 @@ def system(db: Session = DB, actor: User = ADMIN):
             db, ConversationAttachment, ConversationAttachment.status == "uploading"
         ),
         "services": [
-            {"name": name, "enabled": enabled, "configured": configured}
-            for name, enabled, configured in [
-                ("素材索引", settings.library_worker_enabled, bool(settings.library_indexer_url)),
+            {"name": display(name_key), "enabled": enabled, "configured": configured}
+            for name_key, enabled, configured in [
                 (
-                    "媒体处理",
+                    "admin.serviceIndex",
+                    settings.library_worker_enabled,
+                    bool(settings.library_indexer_url),
+                ),
+                (
+                    "admin.serviceProcessing",
                     settings.library_processing_enabled,
                     bool(settings.library_wise_url or settings.library_mediacms_url),
                 ),
                 (
-                    "音视频转写",
+                    "admin.serviceTranscription",
                     settings.transcription_worker_enabled,
                     bool(settings.transcriber_url),
                 ),
-                ("Agent 制作", settings.agent_worker_enabled, settings.production_harness_enabled),
+                (
+                    "admin.serviceAgent",
+                    settings.agent_worker_enabled,
+                    settings.production_harness_enabled,
+                ),
             ]
         ],
         "retention": {

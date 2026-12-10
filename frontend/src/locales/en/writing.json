@@ -202,8 +202,6 @@
   "latest": "Latest · ",
   "layoutAndGroups": "Layout and groups",
   "lengthItemsHaveBeenImportedAndTheSourceInformation": "{{length}} items have been imported and the source information has been preserved.",
-  "lengthLength2Scripts": "{{length}} / {{length2}} scripts",
-  "lengthNovels": "{{length}} Novels",
   "lengthSessionTitles": "{{length}} Session Titles",
   "lengthSettingsAvailable": "{{length}} settings available",
   "letSContinueFromHere": "Let's continue from here.",
@@ -416,9 +414,6 @@
   "shotBoard": "Shot board",
   "shots": "shots",
   "shotsAffectedByScriptEdits": "Shots affected by script edits",
-  "shotsScriptoverview": " shots",
-  "shotsShots": "{{shots}} shots",
-  "shotsShotsMaterialsAssets": "{{shots}} shots · {{materials}} assets",
   "simplifiedExpression": "Simplified expression",
   "simplifyTheSelectedTextWhilePreservingDetailsAndThe": "Simplify the selected text while preserving details and the original meaning.",
   "sizeOfFont": "Size of font:",
@@ -531,5 +526,11 @@
   "writingToTheLibrary": "Writing to the library...",
   "youCanManuallyWriteDownTheWorldCharactersAnd": "You can manually write down the world, characters, and locations, or extract them from a novel chapter.",
   "yourFirstSceneStartingFromHere": "Your first scene, starting from here.",
-  "yourInputHasChangedSendItAgain": "Your input has changed. Send it again."
+  "yourInputHasChangedSendItAgain": "Your input has changed. Send it again.",
+  "filteredScripts_one": "{{visible}} / {{count}} script",
+  "filteredScripts_other": "{{visible}} / {{count}} scripts",
+  "scriptCount_one": "{{count}} script",
+  "scriptCount_other": "{{count}} scripts",
+  "novelCount_one": "{{count}} novel",
+  "novelCount_other": "{{count}} novels"
 }

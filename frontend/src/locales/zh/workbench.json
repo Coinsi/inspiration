@@ -316,7 +316,6 @@
   "operationNotCompleted": "操作未完成",
   "originalContent": "原内容",
   "otherSource": "其他来源",
-  "outputsSelected": "已选画面",
   "parametersAreIndicated": "参数有提示",
   "pause": "暂停",
   "paused": "已暂停",
@@ -624,7 +623,6 @@
   "useDefaultModelValue": "使用默认模型 · {{value}}",
   "usingExistingCreativeMethodsToAssistTheAssistantIn": "选用已有的创作方法，帮助助理处理分镜、人物或叙事。不添加也可以直接开始对话。",
   "valueIdeas": "{{value}}灵感",
-  "valueMatchesInThisScopeUpTo6PreviewsShown": "当前范围共 {{value}} 项，工作台最多预览 6 项。",
   "valueS": "{{value}} 秒",
   "valueValue2Seconds": " {{value}}–{{value2}} 秒",
   "verifyTheProcessOnlyNoCloudModelInvocation": "只验证流程，不调用云端模型",
@@ -682,5 +680,7 @@
   "zoomInToSeeTheImage": "放大查看图片",
   "sendingAudio": "正在发送音频创作要求…",
   "sendingImage": "正在发送图片创作要求…",
-  "sendingVideo": "正在发送视频创作要求…"
+  "sendingVideo": "正在发送视频创作要求…",
+  "previewMatches_other": "{{count}} 个匹配结果，最多显示 6 个预览",
+  "outputsSelected_other": "个输出已选定"
 }

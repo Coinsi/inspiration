@@ -117,8 +117,8 @@ export default function Cuts() {
             <Button onClick={() => setCreateOpen(true)}><Plus size={16} />{uiText("editing:newTimeline")}</Button>
           </header>
           <DocumentToolbar layout={layout} onLayout={setLayout} label={uiText("editing:searchTimelines")} value={filter} onSearch={setFilter}
-            sort={sort} onSort={setSort} count={timelineQuery.isSuccess
-              ? (uiText("editing:lengthTimelines", { length: matches?.length })) : ""} />
+            sort={sort} onSort={setSort} count={matches
+              ? (uiText("editing:timelineCount", { count: matches.length })) : ""} />
         </>
       )}
       {createOpen && (

@@ -251,7 +251,7 @@ function AssetsContent({ projectId }: { projectId: string }) {
     ? (uiText("assets:countUnavailable"))
     : !ready
       ? (uiText("assets:findingAssets"))
-      : (uiText("assets:lengthItems", { length: sorted.length }));
+      : (uiText("common:itemCount", { count: sorted.length }));
   const oldPreview = params.get("preview");
   if (oldPreview) {
     const from = new URLSearchParams(params);

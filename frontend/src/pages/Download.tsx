@@ -54,7 +54,7 @@ export default function Download() {
           <Link className="download-text-link" to={destination}>{uiText("website:openTheWebVersion")}<ArrowRight size={15} /></Link>
         </div>
         <div className="download-product-preview">
-          <img src="/images/desktop-editing.webp" width="920" height="561" alt={uiText("website:inspirationInTheEditingWorkspaceHandlingShotMaterialsPreviewing")} />
+          <img src={uiText("website:desktopPreviewImage")} width="920" height="561" alt={uiText("website:inspirationInTheEditingWorkspaceHandlingShotMaterialsPreviewing")} />
         </div>
       </header>
       <section id="download-options" aria-labelledby="download-options-title" className="download-options" tabIndex={-1}>

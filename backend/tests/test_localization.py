@@ -133,6 +133,38 @@ def test_successful_responses_localize_builtins_and_keep_identifiers(studio):  #
     assert en["stripe"]["fields"][0]["label"] == "Secret API key"
 
 
+def test_admin_service_and_task_labels_follow_request_language(studio):  # noqa: F811
+    from uuid import UUID
+
+    from app.models.library import LibraryMedia, MediaVersion
+
+    client = administrator(studio)
+    with studio[1]() as db:
+        media = LibraryMedia(project_id=UUID(studio[2]["project"]), name="Review footage")
+        db.add(media)
+        db.flush()
+        db.add(
+            MediaVersion(
+                media_id=media.id, ordinal=1, filename="frame.png", fingerprint="a" * 64,
+                size_bytes=10, status="uploading", media_type="image",
+            )
+        )
+        db.commit()
+
+    for lang, service, task, owner in [
+        ("en", "Media indexing", "Media upload", "No recorded owner"),
+        ("zh", "素材索引", "上传素材", "未记录发起人"),
+    ]:
+        headers = {"Accept-Language": lang}
+        system = client.get("/api/v1/admin/system", headers=headers)
+        assert system.status_code == 200
+        assert service in {row["name"] for row in system.json()["services"]}
+        tasks = client.get("/api/v1/admin/tasks?kind=upload", headers=headers)
+        assert tasks.status_code == 200
+        [row] = tasks.json()["items"]
+        assert (row["kind"], row["title"], row["user_name"]) == ("upload", task, owner)
+
+
 def test_saved_system_reply_localizes_across_reads_and_preserves_the_authors_words(studio):  # noqa: F811
     from uuid import uuid4
 
@@ -257,7 +289,14 @@ def test_generation_failure_retains_language_and_external_diagnostics():
     from app.modules.generation.error_copy import job_error_reference, set_job_error
 
     job = SimpleNamespace(routing_state={"phase": "dispatching"}, error=None)
-    set_job_error(job, msg("generation.requiredAudioProtocol", model="Example", kind=label_ref("generation.mediaMusic")))
+    set_job_error(
+        job,
+        msg(
+            "generation.requiredAudioProtocol",
+            model="Example",
+            kind=label_ref("generation.mediaMusic"),
+        ),
+    )
     assert job_error_reference(job).render("en") == "Example requires the Music protocol."
     assert job.routing_state["phase"] == "dispatching"
     set_job_error(job, "原始诊断 / Original diagnostic")

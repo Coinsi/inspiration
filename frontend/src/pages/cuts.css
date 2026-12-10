@@ -1,7 +1,9 @@
-.is-cuts-workspace > div > header {
-  min-height: 44px;
-  height: 44px;
-  border-bottom: 1px solid hsl(var(--border) / 0.5);
+@media (min-width: 640px) {
+  .is-cuts-workspace > div > header {
+    min-height: 44px;
+    height: 44px;
+    border-bottom: 1px solid hsl(var(--border) / 0.5);
+  }
 }
 .is-cuts-workspace .studio-sidebar {
   margin-right: 0;

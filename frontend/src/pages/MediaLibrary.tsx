@@ -490,7 +490,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                             : ""}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {uiText("library:usageCountReferencesLengthVersions", { usage_count: item.usage_count, length: item.versions.length })}
+                          {uiText("library:referenceCount", { count: item.usage_count })} · {uiText("library:versionCount", { count: item.versions.length })}
                         </p>
                         {v?.error && (
                           <p role="alert" className="break-words text-xs text-danger">

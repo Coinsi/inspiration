@@ -541,7 +541,7 @@ function NarrativeWorkspace() {
               {showTrash ? uiText("writing:returnToTheNovel") : uiText("trash.title")}
             </Button>
             <span className="writing-result-count">
-              {showTrash ? uiText("writing:recycleBin") : ""}{uiText("writing:lengthNovels", { length: visibleNovels.length })}</span>
+              {showTrash ? uiText("writing:recycleBin") : ""}{uiText("writing:novelCount", { count: visibleNovels.length })}</span>
           </div>
           {(showTrash ? trashError : novelsError) ? (
             <ReadError

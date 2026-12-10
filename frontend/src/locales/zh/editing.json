@@ -145,7 +145,6 @@
   "leftHalf": "左半屏",
   "lengthCaptionsAcrossMatchedClipsClipsValueClipsUnmatched": "匹配 {{length}} 条字幕，覆盖 {{matched_clips}} 个画面片段。{{value}}",
   "lengthSegments": "{{length}} 个片段 · ",
-  "lengthTimelines": "{{length}} 条时间线",
   "library": "素材库 · ",
   "linkWork": "关联作品",
   "linkageTrimming": "联动修剪",
@@ -363,5 +362,6 @@
   "workingTimeline": "工作时间线",
   "youCanAddUpTo24SoundTracksPlease": "最多可添加 24 段声音，请先移除不需要的音轨。",
   "yourSavedRevisionsWillAppearHere": "保存后将在这里记录版本。",
-  "zoomOutTheTimeline": "放大时间线"
+  "zoomOutTheTimeline": "放大时间线",
+  "timelineCount_other": "{{count}} 条时间线"
 }

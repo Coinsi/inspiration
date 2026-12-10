@@ -1,8 +1,10 @@
-.is-director-workspace > div > header {
-  min-height: 44px;
-  height: 44px;
-  padding-inline: 20px;
-  border-bottom: 1px solid hsl(var(--border) / 0.5);
+@media (min-width: 640px) {
+  .is-director-workspace > div > header {
+    min-height: 44px;
+    height: 44px;
+    padding-inline: 20px;
+    border-bottom: 1px solid hsl(var(--border) / 0.5);
+  }
 }
 .is-director-workspace .studio-sidebar {
   margin-right: 0;

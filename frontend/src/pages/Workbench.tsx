@@ -169,8 +169,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       detail: uiText("workbench:importAndDevelopYourStory"),
       icon: BookOpen,
       query: novels,
-      count: novels.data?.length,
-      unit: uiText("workbench:novels"),
+      count: uiText("writing:novelCount", { count: novels.data?.length ?? 0 }),
     },
     {
       to: "scripts",
@@ -178,8 +177,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       detail: uiText("workbench:shapeActionAndDialogue"),
       icon: FileText,
       query: scripts,
-      count: scripts.data?.length,
-      unit: uiText("workbench:scripts"),
+      count: uiText("writing:scriptCount", { count: scripts.data?.length ?? 0 }),
     },
     {
       to: "assets",
@@ -187,8 +185,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       detail: uiText("workbench:developCharactersAndReferences"),
       icon: Images,
       query: assets,
-      count: assets.data?.length,
-      unit: uiText("workbench:assetsWorkbench"),
+      count: uiText("common:assetCount", { count: assets.data?.length ?? 0 }),
     },
     {
       to: "storyboard",
@@ -196,8 +193,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       detail: uiText("workbench:composeShotsAndSelectMedia"),
       icon: Clapperboard,
       query: shots,
-      count: shots.data?.length,
-      unit: uiText("workbench:shots"),
+      count: uiText("common:shotCount", { count: shots.data?.length ?? 0 }),
     },
     {
       to: "cuts",
@@ -205,8 +201,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
       detail: uiText("workbench:arrangeClipsAndExportAFilm"),
       icon: Film,
       query: timelines,
-      count: timelines.data?.length,
-      unit: uiText("workbench:timelines"),
+      count: uiText("editing:timelineCount", { count: timelines.data?.length ?? 0 }),
     },
   ];
   const next = (() => {
@@ -247,14 +242,13 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
   };
   const countText = (
     q: { isError: boolean; isPending: boolean },
-    count: number | undefined,
-    unit: string,
+    count: string,
   ) =>
     q.isError
       ? uiText("workbench:unavailableWorkbench")
       : q.isPending
         ? "…"
-        : `${count ?? 0} ${unit}`;
+        : count;
   const progress = shots.data?.length
     ? Math.round((selected / shots.data.length) * 100)
     : 0;
@@ -404,7 +398,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                           : "text-muted-foreground"
                       }
                     >
-                      {countText(stage.query, stage.count, stage.unit)}
+                      {countText(stage.query, stage.count)}
                     </span>
                     <ArrowRight className="h-3.5 w-3.5 text-faint group-hover:text-primary" />
                   </div>
@@ -445,7 +439,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                       </span>
                     </strong>
                     <span className="text-xs text-muted-foreground">
-                      {uiText("workbench:outputsSelected")}
+                      {uiText("workbench:outputsSelected", { count: shots.data?.length ?? 0 })}
                     </span>
                   </div>
                   <div

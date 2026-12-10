@@ -1,9 +1,11 @@
 /* Canvas is a workspace, with tools floating around the content. */
-.is-canvas-workspace > div > header {
-  min-height: 48px;
-  height: 48px;
-  border-bottom: 1px solid hsl(var(--border) / 0.45);
-  padding-inline: 20px;
+@media (min-width: 640px) {
+  .is-canvas-workspace > div > header {
+    min-height: 48px;
+    height: 48px;
+    border-bottom: 1px solid hsl(var(--border) / 0.45);
+    padding-inline: 20px;
+  }
 }
 .is-canvas-workspace .app-main {
   overflow: hidden;

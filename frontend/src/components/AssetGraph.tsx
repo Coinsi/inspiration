@@ -47,7 +47,7 @@ export default function AssetGraph({
         <button
           key={a.id}
           onClick={() => onOpen(a.id)}
-          title={`${a.name} · ${count} ${tr("assets.shotUnit")}`}
+          title={`${a.name} · ${tr("common:shotCount", { count })}`}
           className="group absolute overflow-hidden rounded-full ring-1 ring-border transition-all duration-200 hover:z-20 hover:scale-105 hover:ring-2 hover:ring-primary "
           style={{
             width: size,
@@ -83,7 +83,7 @@ export default function AssetGraph({
               {a.name}
             </span>
             <span className={hashes.length ? "text-white/80" : "text-muted-foreground"} style={{ fontSize: Math.max(10, size * 0.075) }}>
-              {count} {tr("assets.shotUnit")}
+              {tr("common:shotCount", { count })}
             </span>
           </span>
         </button>

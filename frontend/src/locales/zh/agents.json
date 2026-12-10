@@ -289,5 +289,6 @@
   "promptAuthorize": "将配置提示词发给 {{name}}，再按步骤选择项目并授权。",
   "promptConnect": "将配置提示词发给 {{name}}，再按步骤选择并连接项目。",
   "connectionGuidePath": "/agent-connection.md",
-  "projectConnectionKind": "当前项目 · {{protocol}}"
+  "projectConnectionKind": "当前项目 · {{protocol}}",
+  "ideasTab": "创作灵感"
 }

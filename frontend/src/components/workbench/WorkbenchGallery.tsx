@@ -265,7 +265,7 @@ export function WorkbenchGallery({
                   ))}
             </div>
             <p className="mt-3 text-xs text-faint">
-              {uiText("workbench:valueMatchesInThisScopeUpTo6PreviewsShown", { value: tab === "shots" ? visibleShots.length : visibleAssets.length })}
+              {uiText("workbench:previewMatches", { count: tab === "shots" ? visibleShots.length : visibleAssets.length })}
             </p>
           </>
         ) : (

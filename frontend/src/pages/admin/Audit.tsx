@@ -65,11 +65,11 @@ const actions: { [key: string]: string } = {
   get "billing.generation_hold_resolved"() { return uiText("administration:creditsReservedForProcessing"); },
 };
 export default function AdminAudit() {
-  const { t: uiText } = useI18n();
+  const { t: uiText, lang } = useI18n();
   const { params, set, offset } = useFilters(),
     action = params.get("action") || "";
   const q = useQuery({
-    queryKey: ["admin", "audit", action, offset],
+    queryKey: ["admin", "audit", action, offset, lang],
     queryFn: () =>
       api.get<{ items: Record[]; total: number }>(
         `/admin/audit?${new URLSearchParams({ action, offset: String(offset) })}`,

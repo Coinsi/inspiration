@@ -62,7 +62,7 @@ export function SceneTaskProgress({
             </strong>
             {progress.shots != null && (
               <span className="text-xs text-muted-foreground">
-                {uiText("production:shotsShots", { shots: progress.shots })}
+                {uiText("common:shotCount", { count: progress.shots })}
               </span>
             )}
           </div>
@@ -111,7 +111,7 @@ export function SceneTaskRows({
           succeeded:
             unit === "shot"
               ? uiText("production:completed")
-              : uiText("production:shotsShots", { shots: row.shots }),
+              : uiText("common:shotCount", { count: row.shots }),
         };
         return (
           <li key={i} className="flex items-start gap-3 py-3">

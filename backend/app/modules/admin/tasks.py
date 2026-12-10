@@ -28,6 +28,20 @@ MODELS = {
     "transcription": TranscriptionRun,
     "archive": EngineeringArchiveJob,
 }
+TASK_TITLES = {
+    "production": "admin.taskProduction",
+    "upload": "admin.taskUpload",
+    "attachment": "admin.taskAttachment",
+    "index": "admin.taskIndex",
+    "processing": "admin.taskProcessing",
+    "transcription": "admin.taskTranscription",
+    "archive": "admin.taskArchive",
+}
+GENERATION_TITLES = {
+    "image": "admin.taskImage",
+    "video": "admin.taskVideo",
+    "audio": "admin.taskAudio",
+}
 ACTIVE = (
     "pending",
     "queued",
@@ -89,28 +103,21 @@ def describe(db, rows):
         if user_ids
         else {}
     )
-    labels = {
-        "generation": "生成媒体",
-        "production": "执行创作流程",
-        "upload": "上传素材",
-        "attachment": "上传对话附件",
-        "index": "建立素材检索索引",
-        "processing": "处理媒体素材",
-        "transcription": "转写音视频字幕",
-        "archive": "导出作品工程",
-    }
     for r in rows:
-        r["project_name"] = projects.get(str(r.get("project_id")), "项目已不存在")
-        r["user_name"] = users.get(
-            str(r.get("user_id")), "用户已不存在" if r.get("user_id") else "未记录发起人"
+        kind, operation = r.get("kind"), r.get("operation")
+        title = TASK_TITLES.get(kind, "admin.task")
+        if kind == "generation":
+            title = GENERATION_TITLES.get(operation, "admin.taskRender")
+        elif kind == "archive" and operation == "import":
+            title = "admin.taskImport"
+        r["title"] = display(title)
+        project_name = projects.get(str(r.get("project_id")))
+        r["project_name"] = (
+            project_name if project_name is not None else display("admin.missingProject")
         )
-        r["title"] = labels.get(r.get("kind"), "任务")
-        if r.get("kind") == "generation":
-            r["title"] = {"image": "生成图片", "video": "生成视频", "audio": "生成音频"}.get(
-                r.get("operation"), "生成媒体 / 渲染"
-            )
-        if r.get("kind") == "archive" and r.get("operation") == "import":
-            r["title"] = "导入作品工程"
+        r["user_name"] = users.get(str(r.get("user_id"))) or display(
+            "admin.missingUser" if r.get("user_id") else "admin.noInitiator"
+        )
     return rows
 
 

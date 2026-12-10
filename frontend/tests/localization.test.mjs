@@ -42,6 +42,19 @@ test("regional and invalid preferences resolve before rendering", () => {
   assert.equal(resolveLanguage("__proto__"), "zh");
 });
 
+test("article, shot and timeline counts use each locale’s plural rules", () => {
+  for (const [key, noun, unit] of [
+    ["website:articleCount", "article", "篇文章"],
+    ["common:shotCount", "shot", "个镜头"],
+    ["editing:timelineCount", "timeline", "条时间线"],
+  ]) {
+    for (const count of [0, 1, 2]) {
+      assert.equal(message(key, { lng: "en", count }), count + " " + noun + (count === 1 ? "" : "s"));
+      assert.equal(message(key, { lng: "zh", count }), count + " " + unit);
+    }
+  }
+});
+
 test("switching a registered third locale updates live labels, direction and plurals without losing input", async () => {
   const prefs = new Map(), attributes = {};
   globalThis.localStorage = { getItem: k => prefs.get(k) ?? null, setItem: (k, v) => prefs.set(k, v) };

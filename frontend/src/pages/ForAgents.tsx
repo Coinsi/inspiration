@@ -90,7 +90,7 @@ export default function ForAgents() {
   const sectionNav = (
     <nav className="method-section-nav" aria-label={uiText("agents:forAgentsNavigation")}>
       <Link to={"/for-agents" + query} aria-current={!connecting && !cli ? "page" : undefined}>
-        <GalleryHorizontalEnd size={14} />{uiText("account:creativeInspiration")}</Link>
+        <GalleryHorizontalEnd size={14} />{uiText("agents:ideasTab")}</Link>
       <Link to={"/for-agents/connect" + query} aria-current={connecting ? "page" : undefined}>
         <Cable size={14} />{uiText("agents:mcpSetup")}</Link>
       <Link to={"/for-agents/cli" + query} aria-current={cli ? "page" : undefined}>

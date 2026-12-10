@@ -316,7 +316,6 @@
   "operationNotCompleted": "Operation not completed",
   "originalContent": "Original content",
   "otherSource": "Other source",
-  "outputsSelected": "outputs selected",
   "parametersAreIndicated": "Parameters are indicated.",
   "pause": "Pause",
   "paused": "Paused",
@@ -624,7 +623,6 @@
   "useDefaultModelValue": "Use default model · {{value}}",
   "usingExistingCreativeMethodsToAssistTheAssistantIn": "Using existing creative methods to assist the assistant in handling storyboards, characters, or narratives. It can be used without additional steps to start the conversation directly.",
   "valueIdeas": "{{value}} ideas",
-  "valueMatchesInThisScopeUpTo6PreviewsShown": "{{value}} matches in this scope. Up to 6 previews shown.",
   "valueS": "{{value}}s",
   "valueValue2Seconds": " {{value}}–{{value2}} seconds",
   "verifyTheProcessOnlyNoCloudModelInvocation": "Verify the process only, no cloud model invocation",
@@ -682,5 +680,9 @@
   "zoomInToSeeTheImage": "Zoom in to see the image.",
   "sendingAudio": "Sending audio instructions…",
   "sendingImage": "Sending image instructions…",
-  "sendingVideo": "Sending video instructions…"
+  "sendingVideo": "Sending video instructions…",
+  "previewMatches_one": "{{count}} match",
+  "previewMatches_other": "{{count}} matches · Up to 6 previews",
+  "outputsSelected_one": "output selected",
+  "outputsSelected_other": "outputs selected"
 }

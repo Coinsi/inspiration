@@ -202,8 +202,6 @@
   "latest": "最新 · ",
   "layoutAndGroups": "布局与分组",
   "lengthItemsHaveBeenImportedAndTheSourceInformation": "已导入 {{length}} 项资产并保留来源信息。",
-  "lengthLength2Scripts": "{{length}} / {{length2}} 部剧本",
-  "lengthNovels": "{{length}} 部小说",
   "lengthSessionTitles": "{{length}} 个场次标题",
   "lengthSettingsAvailable": "{{length}} 条设定",
   "letSContinueFromHere": "从这里续写",
@@ -416,9 +414,6 @@
   "shotBoard": "镜头排列",
   "shots": "个镜头",
   "shotsAffectedByScriptEdits": "剧本改动影响的镜头",
-  "shotsScriptoverview": " 个镜头",
-  "shotsShots": "{{shots}} 个镜头",
-  "shotsShotsMaterialsAssets": "{{shots}} 个镜头 · {{materials}} 项素材",
   "simplifiedExpression": "精简表达",
   "simplifyTheSelectedTextWhilePreservingDetailsAndThe": "精简所选文字，保留细节和原意。",
   "sizeOfFont": "字号",
@@ -531,5 +526,8 @@
   "writingToTheLibrary": "正在写入书库",
   "youCanManuallyWriteDownTheWorldCharactersAnd": "可以手动写下世界观、角色与地点，也可以从小说章节提取。",
   "yourFirstSceneStartingFromHere": "你的第一场戏，从这里开始",
-  "yourInputHasChangedSendItAgain": "输入内容已变化，请重新发送"
+  "yourInputHasChangedSendItAgain": "输入内容已变化，请重新发送",
+  "filteredScripts_other": "{{visible}} / {{count}} 部剧本",
+  "scriptCount_other": "{{count}} 部剧本",
+  "novelCount_other": "{{count}} 部小说"
 }

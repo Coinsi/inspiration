@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
+import { StandaloneAppearance } from "@/components/AppearanceControls";
 import { Button } from "@/components/ui/button";
 import { api, type Project } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -76,7 +77,8 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
     }
   }
   return (
-    <main className="min-h-screen grid place-items-center bg-background p-5">
+    <main className="min-h-screen grid place-items-center bg-background px-5 pb-8 pt-20">
+      <StandaloneAppearance />
       <section className="w-full max-w-xl rounded-2xl border bg-card p-6 space-y-5">
         <h1 className="text-2xl font-semibold">
           {consent
@@ -112,29 +114,26 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
                   ))}
                   {projects.data?.length === 0 && <p>{t("agents:noProjectsGrant")}</p>}
                 </fieldset>
-                <label className="block">
-                  {t("agents:grantMode")}
-                  <select
-                    className="block w-full border rounded p-2 bg-background"
-                    disabled={busy}
-                    value={readOnly ? "read" : "creative"}
-                    onChange={(e) => setReadOnly(e.target.value === "read")}
-                  >
-                    <option value="read">{t("agents:readOnlyGrant")}</option>
-                    {(params.get("scope") ?? "project:creative")
-                      .split(" ")
-                      .includes("project:creative") && (
-                      <option value="creative">{t("agents:creativeGrant")}</option>
-                    )}
-                  </select>
-                </label>
+                <fieldset disabled={busy} className="space-y-2">
+                  <legend className="font-medium">{t("agents:grantMode")}</legend>
+                  <label className="flex items-baseline gap-2">
+                    <input type="radio" name="grant-mode" checked={readOnly} onChange={() => setReadOnly(true)} />
+                    <span>{t("agents:readOnlyGrant")}</span>
+                  </label>
+                  {(params.get("scope") ?? "project:creative").split(" ").includes("project:creative") && (
+                    <label className="flex items-baseline gap-2">
+                      <input type="radio" name="grant-mode" checked={!readOnly} onChange={() => setReadOnly(false)} />
+                      <span>{t("agents:creativeGrant")}</span>
+                    </label>
+                  )}
+                </fieldset>
               </>
             )}
             <p className="text-sm text-muted-foreground">{t("agents:renewLifetime")}</p>
             {window.top !== window.self ? (
               <p role="alert">{t("agents:openTheAuthorizationPageInASeparateWindow")}</p>
             ) : (
-              <div className="flex gap-3">
+              <div className="flex flex-wrap gap-3">
                 <Button
                   disabled={busy || (!profile && !projects.data) || !client.data}
                   onClick={() => void decide(true)}

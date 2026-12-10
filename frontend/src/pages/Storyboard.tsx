@@ -637,7 +637,11 @@ function StoryboardContent() {
               {scene?.removed_from_script && <p className="text-sm text-muted-foreground">{uiText("production:removedFromTheScriptItsShotsAreKeptHere")}</p>}
               {scene && shots && !shotsError && (
                 <p>
-                  {uiText("production:lengthShotsLength2SelectedOutputsLength3Approved", { length: shots.length, length2: shots.filter((s) => s.selected_generation_id).length, length3: shots.filter((s) => ["approved", "in_cut"].includes(s.production_status)).length })}
+                  {uiText("production:shotReviewSummary", {
+                    shots: uiText("common:shotCount", { count: shots.length }),
+                    selected: shots.filter((s) => s.selected_generation_id).length,
+                    approved: shots.filter((s) => ["approved", "in_cut"].includes(s.production_status)).length,
+                  })}
                 </p>
               )}
             </div>

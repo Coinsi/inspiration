@@ -289,5 +289,6 @@
   "promptAuthorize": "Send the setup prompt to {{name}}, then follow the steps to choose a project and authorize access.",
   "promptConnect": "Send the setup prompt to {{name}}, then follow the steps to choose and connect a project.",
   "connectionGuidePath": "/agent-connection.en.md",
-  "projectConnectionKind": "Current project · {{protocol}}"
+  "projectConnectionKind": "Current project · {{protocol}}",
+  "ideasTab": "Ideas"
 }
