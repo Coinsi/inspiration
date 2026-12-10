@@ -241,6 +241,10 @@ def test_clear_defaults_preserves_models_and_other_modalities(studio):
     image = add(client, root, channel, protocol="mock", model="image")
     group(client, root, [image], is_default=True)
     endpoint = root + "/creative-models/clear-default"
+    audio = client.post(endpoint, json={"modality": "audio"})
+    assert audio.status_code == 200 and audio.json() == {"modality": "audio", "is_default": False}
+    with sessions() as db:
+        assert db.get(ProviderConfig, text["id"]).config["is_default"]
     assert client.post(endpoint, json={"modality": "text"}).status_code == 200
     assert client.post(endpoint, json={"modality": "text"}).status_code == 200
     with sessions() as db:
@@ -251,7 +255,7 @@ def test_clear_defaults_preserves_models_and_other_modalities(studio):
     assert client.post(endpoint, json={"modality": "image"}).status_code == 200
     models = client.get(root + "/creative-models").json()
     assert models[0]["enabled"] and not models[0]["is_default"]
-    assert client.post(endpoint, json={"modality": "audio"}).status_code == 422
+    assert client.post(endpoint, json={"modality": "unsupported"}).status_code == 422
 
 
 def test_template_connection_survives_custom_endpoint_and_old_editors(studio):
