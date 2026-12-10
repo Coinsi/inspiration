@@ -63,10 +63,10 @@ export type ProviderTemplate = {
   routes: ProviderRoute[];
 };
 const purposes = [
-  { id: "text", get name() { return uiText("models:textAndComprehension"); }, icon: MessageSquare },
-  { id: "image", get name() { return uiText("models:imageGeneration"); }, icon: ImageIcon },
-  { id: "video", get name() { return uiText("models:videoGeneration"); }, icon: Clapperboard },
-  { id: "audio", get name() { return uiText("models:audioGeneration"); }, icon: AudioLines },
+  { id: "text", get name() { return uiText("models:textAndComprehension"); }, get shortName() { return uiText("models:capability.text"); }, icon: MessageSquare },
+  { id: "image", get name() { return uiText("models:imageGeneration"); }, get shortName() { return uiText("models:capability.image"); }, icon: ImageIcon },
+  { id: "video", get name() { return uiText("models:videoGeneration"); }, get shortName() { return uiText("models:capability.video"); }, icon: Clapperboard },
+  { id: "audio", get name() { return uiText("models:audioGeneration"); }, get shortName() { return uiText("common:audio"); }, icon: AudioLines },
 ];
 type WorkspaceProps = {
   syncPurpose?: boolean;
@@ -205,12 +205,10 @@ export function ProviderWorkspace({
   const activeTemplate = directory.find((t) => "template:" + t.id === current);
   const templateFor =
     activeTemplate ?? (activeChannel && channelTemplate(activeChannel));
-  const purposeName = purposes.find((p) => p.id === purpose)!.name;
+  const { name: purposeName, shortName: modelLabel } = purposes.find((p) => p.id === purpose)!;
   const enabledModels =
     activeChannel?.models.filter((m) => m.enabled && m.modality === purpose)
       .length ?? 0;
-  const modelLabel =
-    purpose === "text" ? uiText("models:capability.text") : purpose === "image" ? uiText("models:capability.image") : purpose === "audio" ? uiText("common:audio") : uiText("models:capability.video");
   const connectionState =
     activeChannel?.enabled === false
       ? uiText("models:discontinued")
@@ -229,6 +227,7 @@ export function ProviderWorkspace({
           {purposes.map((p) => (
             <button
               key={p.id}
+              aria-label={p.name}
               aria-pressed={purpose === p.id}
               onClick={() => {
                 if (p.id === purpose) return;
@@ -239,7 +238,8 @@ export function ProviderWorkspace({
               }}
             >
               <p.icon size={16} />
-              {p.name}
+              <span className="provider-purpose-name">{p.name}</span>
+              <span className="provider-purpose-short">{p.shortName}</span>
             </button>
           ))}
         </nav>
@@ -251,20 +251,24 @@ export function ProviderWorkspace({
               {directoryChannels.length + available.length}
             </span>
           </header>
-          <label className="provider-search">
-            <Search size={16} />
-            <Input
-              aria-label={uiText("models:searchServiceProvider")}
-              placeholder={uiText("models:searchServiceProvider")}
-              value={search}
-              onChange={(e) => {
-                if (dirty && !selection) setSelection(current);
-                setSearch(e.target.value);
-              }}
-            />
-          </label>
-          <Button variant="outline" onClick={() => void navigate("custom")}>
-            <Plus size={16} />{uiText("models:connectToYourService")}</Button>
+          <div className="provider-directory-tools">
+            <label className="provider-search">
+              <Search size={16} />
+              <Input
+                aria-label={uiText("models:searchServiceProvider")}
+                placeholder={uiText("common:search")}
+                value={search}
+                onChange={(e) => {
+                  if (dirty && !selection) setSelection(current);
+                  setSearch(e.target.value);
+                }}
+              />
+            </label>
+            <Button variant="outline" aria-label={uiText("models:connectToYourService")} onClick={() => void navigate("custom")}>
+              <Plus size={16} /><span className="provider-connect-full">{uiText("models:connectToYourService")}</span>
+              <span className="provider-connect-short">{uiText("models:connectServiceShort")}</span>
+            </Button>
+          </div>
           <div className="provider-directory-list">
             {visibleChannels.map((c) => {
               const t = channelTemplate(c);

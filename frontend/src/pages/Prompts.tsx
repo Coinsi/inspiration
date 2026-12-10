@@ -148,12 +148,10 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
       <PromptLibrary
         projectId={projectId}
         listHeader={
-          <header className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-semibold">{uiText("models:promptLibraryPrompts")}</h1>
-              <p className="text-sm text-muted-foreground mt-2">{uiText("models:saveUsefulExpressionsSoThatTheNextCreationWill")}</p>
-            </div>
-            <Button onClick={() => open("new")}>
+          <header className="prompt-library-heading">
+            <h1 className="text-2xl font-semibold">{uiText("models:promptLibraryPrompts")}</h1>
+            <p className="text-sm text-muted-foreground">{uiText("models:saveUsefulExpressionsSoThatTheNextCreationWill")}</p>
+            <Button size="sm" onClick={() => open("new")}>
               <Plus size={16} />{uiText("prompts.new")}</Button>
           </header>
         }

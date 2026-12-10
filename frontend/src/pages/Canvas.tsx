@@ -4,7 +4,7 @@ import { usePersistentState } from "@/lib/usePersistentState";
 import { ArrowLeft } from "lucide-react";
 import { DocumentToolbar, ProjectDocumentCards, type DocumentLayout, type DocumentSort } from "@/components/ProjectDocumentCards";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ActionMenuItem } from "@/components/ui/header-menu";
+import { ActionMenu, ActionMenuItem } from "@/components/ui/header-menu";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,6 +47,7 @@ import {
   Film,
   Music,
   History,
+  Check,
   AlignLeft,
 } from "lucide-react";
 import { fetchApi,
@@ -202,10 +203,13 @@ function CanvasList({ projectId }: { projectId: string }) {
           </StudioSelect>
           <Button
             variant="outline"
+            className="canvas-create-action"
+            aria-label={uiText("canvas:newCanvas")}
+            title={uiText("canvas:newCanvas")}
             disabled={busy}
             onClick={() => void create()}
           >
-            <Plus size={16} />{uiText("canvas:newCanvas")}</Button>
+            <Plus size={16} /><span>{uiText("canvas:newCanvas")}</span></Button>
         </div>
       </header>
       {(error || list.error) && (
@@ -302,6 +306,14 @@ function Editor({
       document: Graph;
     } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  function showRecords(tab: "runs" | "history") {
+    setPanel(tab);
+    setInspectorOpen(true);
+  }
+  function changeReuse(value: boolean) {
+    setReuse(value);
+    runKey.current = null;
+  }
   const [edgeDrop, setEdgeDrop] = useState<{
     nodeId: string;
     handle: string;
@@ -1234,17 +1246,32 @@ function Editor({
         </div>
       )}
       <div className="canvas-document-bar">
-        <input
-          className={`${field} !w-52`}
-          aria-label={uiText("canvas:canvasName")}
-          maxLength={120}
-          value={name}
-          disabled={busy}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <span className="canvas-save-status text-xs text-muted-foreground mr-auto">
-          {dirty ? uiText("canvas:unsavedChangesBrowserDraft") : uiText("toast.saved")}{uiText("canvas:versionRevisionCanvas", { revision })}<span className="ml-3 text-faint">{uiText("canvas:lengthNodesLength2Connections", { length: graph.nodes.length, length2: graph.edges.length })}</span>
-        </span>
+        <div className="canvas-document-heading">
+          <input
+            className={`${field} !w-52`}
+            aria-label={uiText("canvas:canvasName")}
+            maxLength={120}
+            value={name}
+            disabled={busy}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <span className="canvas-save-status text-xs text-muted-foreground mr-auto">
+            {dirty ? uiText("canvas:unsavedChangesBrowserDraft") : uiText("toast.saved")}{uiText("canvas:versionRevisionCanvas", { revision })}<span className="ml-3 text-faint">{uiText("canvas:lengthNodesLength2Connections", { length: graph.nodes.length, length2: graph.edges.length })}</span>
+          </span>
+          <div className="canvas-document-menu">
+            <ActionMenu label={uiText("canvas:documentActions")}>
+              {!readOnly && <DropdownMenu.CheckboxItem
+                className="studio-menu-item flex cursor-pointer items-center gap-2.5 text-sm"
+                checked={reuse} disabled={busy} onCheckedChange={changeReuse}
+              >
+                <span className="w-4"><DropdownMenu.ItemIndicator><Check size={16} /></DropdownMenu.ItemIndicator></span>
+                {uiText("canvas:reusedUnchangedResults")}
+              </DropdownMenu.CheckboxItem>}
+              <ActionMenuItem onSelect={() => showRecords("runs")}><Play />{uiText("canvas:viewRunningRecords")}</ActionMenuItem>
+              <ActionMenuItem onSelect={() => showRecords("history")}><History />{uiText("canvas:viewSavedHistory")}</ActionMenuItem>
+            </ActionMenu>
+          </div>
+        </div>
         {readOnly ? (
           <span className="canvas-readonly-badge">{uiText("canvas:readOnlyBrowsing")}</span>
         ) : (
@@ -1255,33 +1282,28 @@ function Editor({
                 checked={reuse}
                 disabled={busy}
                 onChange={(e) => {
-                  setReuse(e.target.checked);
-                  runKey.current = null;
+                  changeReuse(e.target.checked);
                 }}
               />{uiText("canvas:reusedUnchangedResults")}</label>
           </>
         )}
         <Button
+          className="canvas-record-shortcut"
           variant="ghost"
           size="icon"
           aria-label={uiText("canvas:viewRunningRecords")}
           title={uiText("canvas:runRecord")}
-          onClick={() => {
-            setPanel("runs");
-            setInspectorOpen(true);
-          }}
+          onClick={() => showRecords("runs")}
         >
           <Play size={16} />
         </Button>
         <Button
+          className="canvas-record-shortcut"
           variant="ghost"
           size="icon"
           aria-label={uiText("canvas:viewSavedHistory")}
           title={uiText("canvas:savedHistory")}
-          onClick={() => {
-            setPanel("history");
-            setInspectorOpen(true);
-          }}
+          onClick={() => showRecords("history")}
         >
           <History size={16} />
         </Button>
@@ -1319,7 +1341,10 @@ function Editor({
               <Redo2 size={17} />
             </Button>
             <Button
+              className="canvas-save-action"
               variant="outline"
+              aria-label={uiText("detail.save")}
+              title={uiText("detail.save")}
               disabled={!dirty || busy || !name.trim()}
               onClick={() =>
                 void perform(async () => {
@@ -1327,8 +1352,9 @@ function Editor({
                 })
               }
             >
-              <Save size={15} />{uiText("detail.save")}</Button>
+              <Save size={15} /><span>{uiText("detail.save")}</span></Button>
             <Button
+              className="canvas-run-action"
               disabled={
                 busy ||
                 !!active ||

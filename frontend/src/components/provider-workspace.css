@@ -80,7 +80,8 @@
   padding-left: 32px;
   background: hsl(var(--bg));
 }
-.provider-directory > button {
+.provider-connect-short, .provider-purpose-short { display: none; }
+.provider-directory-tools > button {
   width: 100%;
   margin-top: 9px;
   font-size: 12px;
@@ -659,19 +660,33 @@
     grid-template-areas: "purpose" "directory" "detail";
   }
   .provider-purposes {
-    justify-content: space-between;
-    flex-wrap: wrap;
-    padding: 8px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 5px;
     gap: 2px;
   }
   .provider-purposes button {
+    flex-direction: column;
+    justify-content: center;
     gap: 4px;
-    padding: 7px;
+    padding: 4px 2px;
+    min-height: 44px;
     font-size: 12px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
   }
   .provider-directory {
     border-right: 0;
+    padding: 14px 12px;
   }
+  .provider-directory-tools { display: flex; align-items: center; gap: 8px; }
+  .provider-search { flex: 1; min-width: 0; }
+  .provider-directory-tools > button { width: auto; min-height: 44px; margin: 0; padding-inline: 10px; }
+  .provider-connect-full { display: none; }
+  .provider-connect-short { display: inline; }
+  .provider-directory header { margin-bottom: 8px; }
+  .provider-choice { min-height: 44px; }
   .provider-directory-list {
     max-height: none;
     overflow: visible;
@@ -694,6 +709,10 @@
   }
 }
 
+@container provider (max-width: 345px) {
+  .provider-purpose-name { display: none; }
+  .provider-purpose-short { display: inline; }
+}
 .provider-manual-id button {
   display: flex;
   align-items: center;

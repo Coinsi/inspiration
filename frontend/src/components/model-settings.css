@@ -307,7 +307,13 @@
 }
 @media (max-width: 600px) {
   .model-settings-nav {
-    gap: 18px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 2px;
+  }
+  .model-settings-nav > button:last-child {
+    margin-left: 0;
+    font-size: 13px;
   }
   .model-settings-heading {
     align-items: flex-start;

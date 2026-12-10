@@ -663,15 +663,19 @@ function StoryboardContent() {
                   ...(canEdit ? [{ key: "editor", label: uiText("assets.edit") }] : []),
                 ]} />
               {canEdit && !!scene && !!shots?.length && <Button variant={selecting ? "outline" : "ghost"} size="sm"
+                className="storyboard-select-action"
+                aria-label={selecting ? uiText("production:cancel") : uiText("common:selectRemovedshotsdialog")}
+                title={selecting ? uiText("production:cancel") : uiText("common:selectRemovedshotsdialog")}
                 aria-pressed={selecting} onClick={() => setSelection(selecting ? null : { sceneId: scene.id, ids: [] })}>
-                <ListChecks size={15} />{selecting ? uiText("production:cancel") : uiText("common:selectRemovedshotsdialog")}
+                <ListChecks size={15} /><span>{selecting ? uiText("production:cancel") : uiText("common:selectRemovedshotsdialog")}</span>
               </Button>}
             </div>
             {scene && (
               <div className="storyboard-scene-actions">
-                {canEdit && <Button size="sm" disabled={createShot.isPending} onClick={() => createShot.mutate()}>
+                {canEdit && <Button size="sm" aria-label={tr("sb.addShot")} title={tr("sb.addShot")} className="storyboard-add-shot" disabled={createShot.isPending} onClick={() => createShot.mutate()}>
                   {createShot.isPending ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-                  {tr("sb.addShot")}
+                  <span className="storyboard-add-label">{tr("sb.addShot")}</span>
+                  <span className="storyboard-add-short">{tr("common.new")}</span>
                 </Button>}
                 <ActionMenu label={uiText("production:sceneActions")}>
                   <ActionMenuItem onSelect={() => setSceneTool("visuals")}><SlidersHorizontal />{uiText("production:sceneSettings")}</ActionMenuItem>

@@ -60,7 +60,6 @@ import {
   Clapperboard,
   Loader2,
   PanelBottomClose,
-  PanelLeft,
   Type,
   Image,
   Video,
@@ -1142,7 +1141,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
             >
-              <PanelLeft size={18} />
+              <History size={18} />
             </button>
             <ConversationTabStrip tabs={tabs} activity={activity} locale={locale} />
           </div>

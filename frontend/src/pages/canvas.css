@@ -42,7 +42,14 @@
   padding: 8px 20px 12px;
   flex-shrink: 0;
 }
-.canvas-document-bar > input {
+.canvas-document-heading { display: contents; }
+@media (max-width: 374px) {
+  .canvas-page-header .canvas-create-action { width: 44px; padding-inline: 0; }
+  .canvas-create-action span { display: none; }
+  .canvas-surface .canvas-addbar > button { padding-inline: 6px; }
+}
+.canvas-document-menu { display: none; }
+.canvas-document-heading > input {
   border-color: transparent;
   background: transparent;
   font-weight: 500;
@@ -50,7 +57,7 @@
   padding-left: 0;
   width: 200px !important;
 }
-.canvas-document-bar > input:focus {
+.canvas-document-heading > input:focus {
   border-color: hsl(var(--border));
   padding-left: 8px;
 }
@@ -566,8 +573,16 @@
     flex-wrap: wrap;
     gap: 3px;
   }
-  .canvas-document-bar > input {
-    width: calc(100% - 106px) !important;
+  .canvas-document-heading {
+    display: flex;
+    align-items: center;
+    flex: 1 0 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+  .canvas-document-heading > input {
+    flex: 1;
+    width: 0 !important;
     min-width: 0;
     height: 44px;
     font-size: 16px;
@@ -579,9 +594,12 @@
     height: 44px;
     min-width: 44px;
   }
-  .canvas-document-bar > button:nth-last-child(2) {
-    margin-left: 0;
-  }
+  .canvas-document-menu { display: block; }
+  .canvas-document-bar .canvas-record-shortcut,
+  .canvas-document-bar .canvas-reuse-toggle { display: none; }
+  .canvas-document-bar .canvas-save-action { margin-inline-start: auto; padding-inline: 0; }
+  .canvas-save-action span { display: none; }
+  .canvas-run-action { padding-inline: 9px; }
   .canvas-addbar {
     left: 10px;
     top: 12px;
@@ -1163,13 +1181,6 @@
   color: hsl(var(--fg));
 }
 @media (max-width: 720px) {
-  .canvas-reuse-toggle {
-    max-width: none;
-    flex: 1 0 100%;
-    min-height: 36px;
-    white-space: normal;
-    font-size: 12px;
-  }
   .canvas-library-controls {
     grid-template-columns: 1fr 1fr;
   }

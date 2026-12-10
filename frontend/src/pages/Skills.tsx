@@ -22,6 +22,7 @@ import {
   ArrowUpRight,
   Pencil,
   RotateCcw,
+  SlidersHorizontal,
 } from "lucide-react";
 import "./skills-workspace.css";
 import { SkillOverlay } from "@/components/SkillOverlay";
@@ -81,6 +82,7 @@ function SkillWorkspace({
     [scope, setScope] = useState("project"),
     [sort, setSort] = useState("updated");
   const [installOpen, setInstallOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [reading, setReading] = useState<
     (Skill & { project_id?: string; favorite?: boolean }) | null
   >(null);
@@ -283,6 +285,11 @@ function SkillWorkspace({
     { id: "templates", label: uiText("tasks:methodTemplates"), icon: Sparkles },
   ];
   const hasFilters = !!search || !!category || archived;
+  const filterSummary = [
+    categories[category],
+    archived && uiText("tasks:archived"),
+    scope !== "templates" && sort === "name" && uiText("tasks:nameSorting"),
+  ].filter(Boolean).join(" · ");
   function resetFilters() {
     setSearch("");
     setCategory("");
@@ -368,8 +375,22 @@ function SkillWorkspace({
   return (
     <div className="knowledge-page">
       <header className="knowledge-hero">
-        <h1 id="knowledge-title">{uiText("nav.skills")}</h1>
-        <p>{uiText("tasks:manageProjectSkillsOrChooseTheCreativeApproachSuitable")}</p>
+        <div>
+          <h1 id="knowledge-title">{uiText("nav.skills")}</h1>
+          <p>{uiText("tasks:manageProjectSkillsOrChooseTheCreativeApproachSuitable")}</p>
+        </div>
+        <div className="knowledge-create-actions">
+          <Button variant="ghost" size="sm" className="knowledge-install-action"
+            title={uiText("tasks:installationSkills")} aria-label={uiText("tasks:installationSkills")}
+            disabled={busy || !canEdit} onClick={() => setInstallOpen(true)}>
+            <FileUp size={16} /><span className="knowledge-action-full">{uiText("tasks:installationSkills")}</span>
+            <span className="knowledge-action-short">{uiText("tasks:installShort")}</span>
+          </Button>
+          <Button size="sm" aria-label={uiText("tasks:createSkill")} disabled={busy || !canEdit} onClick={() => void choose({ ...blank })}>
+            <Plus size={16} /><span className="knowledge-action-full">{uiText("tasks:createSkill")}</span>
+            <span className="knowledge-action-short">{uiText("common.new")}</span>
+          </Button>
+        </div>
       </header>
       <div className="knowledge-toolbar">
         <div className="knowledge-tabs" role="tablist" aria-label={uiText("tasks:skillLibraryRange")}>
@@ -422,27 +443,23 @@ function SkillWorkspace({
             label={uiText("tasks:searchSkills")}
             value={search}
             maxLength={200}
-            placeholder={uiText("tasks:searchForSkillNamesOrCreativeMethods")}
+            placeholder={uiText("tasks:searchSkills")}
             onValueChange={(value) => {
               setSearch(value);
               setOffset(0);
             }}
             className="w-full sm:w-64"
           />
-          <Button
-            variant="outline"
-            disabled={busy || !canEdit}
-            onClick={() => setInstallOpen(true)}
-          >
-            <FileUp size={16} />{uiText("tasks:installationSkills")}</Button>
-          <Button
-            disabled={busy || !canEdit}
-            onClick={() => void choose({ ...blank })}
-          >
-            <Plus size={16} />{uiText("tasks:createSkill")}</Button>
+          <Button className="knowledge-filter-toggle" variant="ghost" size="sm"
+            aria-expanded={filtersOpen} aria-controls="skill-filters"
+            aria-label={[uiText("shots.filter"), filterSummary].filter(Boolean).join(" · ")}
+            onClick={() => setFiltersOpen(open => !open)}>
+            <SlidersHorizontal size={16} />
+            <span className="truncate">{filterSummary || uiText("shots.filter")}</span>
+          </Button>
         </div>
       </div>
-      <div className="knowledge-filterbar">
+      <div className="knowledge-filterbar" id="skill-filters" data-open={filtersOpen || undefined}>
         <div className="knowledge-categories" aria-label={uiText("tasks:skillCategories")}>
           {[["", uiText("tasks:allCategories")], ...Object.entries(categories)].map(([k, v]) => (
             <button
@@ -537,7 +554,7 @@ function SkillWorkspace({
                     <Icon size={17} />
                     {g.label}
                   </h2>
-                  <span>{uiText("tasks:itemCount", { count: g.items.length })}</span>
+                  <span>{uiText("tasks:groupSkillCount", { count: g.items.length })}</span>
                 </div>
                 <div className="knowledge-grid">
                   {g.items.map((s) => (
@@ -546,7 +563,7 @@ function SkillWorkspace({
                       data-skill-id={s.id}
                       key={s.id ?? s.name}
                     >
-                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}>
+                      <button className="knowledge-cover-button" data-empty={!s.method_example && !s.cover_image || undefined} disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}>
                         {s.method_example ? <span className="knowledge-method-output">
                           <small>{uiText("tasks:exampleDeliverableTitle", { title: s.method_example.title })}</small><strong>{s.method_example.output}</strong>
                         </span> : <EffectCover src={s.cover_image} name={s.name} />}
@@ -556,6 +573,7 @@ function SkillWorkspace({
                           <Icon size={23} />
                         </span>
                         <div className="knowledge-card-meta">
+                          {!s.cover_image && !s.method_example && <span className="knowledge-cover-note">{uiText("interface:noRenderingsAddedYet")}</span>}
                           <span>{s.id ? `v${s.revision}` : uiText("tasks:builtInTemplate")}</span>
                           {s.id && (
                             <button
@@ -687,7 +705,7 @@ function SkillWorkspace({
             </div>
           </div>
         )}
-        {!loading && total > 0 && (
+        {!loading && (groups.length > 1 || total > 24) && (
           <div className="knowledge-pagination">
             <span>{uiText(archived ? "tasks:archivedSkillCount" : "tasks:skillCount", { count: total })}
               {total > 24 && scope !== "templates"
@@ -714,8 +732,6 @@ function SkillWorkspace({
         )}
       </div>
       <footer className="knowledge-page-footer">
-        <span>
-          <BookOpen size={14} />{uiText("tasks:letGoodPracticesStayWithTheProject")}</span>
         <div>
           <Link to={`${base}/agent`}>{uiText("tasks:goToTheCreationAssistant")}<ArrowUpRight size={12} />
           </Link>

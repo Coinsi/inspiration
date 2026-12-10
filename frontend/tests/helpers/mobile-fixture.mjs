@@ -48,6 +48,9 @@ export async function installMobileFixture(context, { theme = "dark" } = {}) {
     if (sub === "/attachments" || sub === "/workbench/references" || sub === "/audio-sources") return send({ items: [], has_more: false });
     if (sub === "/assets") return send(assets);
     if (sub === "/shots") return send(shots);
+    if (sub === "/scenes/scene-1/shots") return send(shots.map(shot => ({
+      ...shot, cast: [], references: [], selected_media: { type: "image", blob_hash: "fixture-image" },
+    })));
     if (sub === "/scenes") return send([{ id: "scene-1", code: "SC01", title: "清晨", shot_count: 2 }]);
     if (sub.endsWith("/generations")) return send(generations);
     if (sub.match(/^\/generations\/gen-/)) return send(generations.find(g => sub.endsWith(g.id)) ?? generations[0]);
