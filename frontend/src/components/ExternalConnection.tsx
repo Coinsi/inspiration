@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Cable, Copy, RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { agentClient, agentClients, clientConfig } from "@/lib/agentClients";
+import { connectionClient, connectionClients, cliSystem, clientConfig } from "@/lib/agentClients";
 import { api } from "@/lib/api";
 import { methodIntent, projectMethod } from "@/lib/creativeMethods";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ type Connection = {
 
 export default function ExternalConnection({ projectId }: { projectId: string }) {
   const [params, setParams] = useSearchParams();
-  const client = agentClient(params.get("client") || "codex");
+  const client = connectionClient(params.get("client") || "codex");
   const chatgpt = client.id === "chatgpt";
   const intent = methodIntent(params);
   const qc = useQueryClient();
@@ -101,7 +101,7 @@ export default function ExternalConnection({ projectId }: { projectId: string })
       setNotice("请选择对应字段并手动复制。");
     }
   }
-  const config = clientConfig(client.id, endpoint);
+  const config = clientConfig(client.id, endpoint, params.get("os"));
   return (
     <div className="settings-pane mcp-pane">
       {intent && (
@@ -129,7 +129,7 @@ export default function ExternalConnection({ projectId }: { projectId: string })
               setError("");
             }}
           >
-            {agentClients.map((item) => (
+            {connectionClients.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
               </option>
@@ -248,11 +248,13 @@ export default function ExternalConnection({ projectId }: { projectId: string })
           >
             <summary>{client.name} 配置示例</summary>
             <p>
-              {client.id === "codex"
-                ? "将令牌保存在客户端环境变量 INSPIRATION_MCP_TOKEN，以下内容加入 MCP 配置。"
-                : client.id === "claude"
-                  ? "把配置并入当前工作目录的 .mcp.json，将令牌保存在本机环境变量 INSPIRATION_MCP_TOKEN，再从该目录启动 Claude Code。"
-                  : "在客户端配置中将 <项目令牌> 替换为上方生成的令牌。"}
+              {client.id === "cli"
+                ? "在下载脚本的目录运行这条命令，按提示输入项目令牌。"
+                : client.id === "codex"
+                  ? "将令牌保存在客户端环境变量 INSPIRATION_MCP_TOKEN，以下内容加入 MCP 配置。"
+                  : client.id === "claude"
+                    ? "把配置并入当前工作目录的 .mcp.json，将令牌保存在本机环境变量 INSPIRATION_MCP_TOKEN，再从该目录启动 Claude Code。"
+                    : "在客户端配置中将 <项目令牌> 替换为上方生成的令牌。"}
             </p>
             <pre>{config}</pre>
             <Button variant="outline" size="sm" onClick={() => void copy(config, "配置")}>
@@ -264,8 +266,12 @@ export default function ExternalConnection({ projectId }: { projectId: string })
       <div className="settings-connection-card">
         <Cable size={22} />
         <div>
-          <h3>在助手里验证</h3>
-          <p>请助手调用 check_connection，返回这个项目的名称和编号。</p>
+          <h3>{client.id === "cli" ? "在终端验证" : "在助手里验证"}</h3>
+          <p>
+            {client.id === "cli"
+              ? "运行 check 命令，核对输出的项目名称和编号。"
+              : "请助手调用 check_connection，返回这个项目的名称和编号。"}
+          </p>
           <p role="status">
             {current?.last_used_at
               ? `最近一次成功访问 · ${new Date(current.last_used_at).toLocaleString()}`
@@ -292,8 +298,18 @@ export default function ExternalConnection({ projectId }: { projectId: string })
           {error}
         </p>
       )}
-      <Link className="studio-link" to={`/for-agents/connect?client=${client.id}`}>
-        查看 {client.name} 启动提示词和创作示例 →
+      <Link
+        className="studio-link"
+        to={
+          client.id === "cli"
+            ? "/for-agents/cli?os=" + cliSystem(params.get("os"))
+            : `/for-agents/connect?client=${client.id}`
+        }
+      >
+        {client.id === "cli"
+          ? "查看 CLI 下载和命令示例"
+          : `查看 ${client.name} 启动提示词和创作示例`}{" "}
+        →
       </Link>
       <Link className="studio-link" to={`/projects/${projectId}/agent`}>
         查看外部助手提交的提议 →

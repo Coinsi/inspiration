@@ -1,5 +1,7 @@
 import "@/pages/agent-connect.css";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useCopyText } from "@/lib/use-copy-text";
+import AgentClientTabs from "./AgentClientTabs";
+import { type ReactNode, useId, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -14,64 +16,10 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import {
   agentClient,
-  agentClients,
   connectionPicker,
   connectionPrompt,
   creativeStarters,
-  type AgentClientId,
 } from "@/lib/agentClients";
-
-function ClientTabs({
-  selected,
-  choose,
-}: {
-  selected: AgentClientId;
-  choose: (id: AgentClientId) => void;
-}) {
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  return (
-    <div className="connect-tabs" role="tablist" aria-label="选择你的 Agent">
-      {agentClients.map((client, index) => (
-        <button
-          type="button"
-          key={client.id}
-          role="tab"
-          id={`tab-${client.id}`}
-          aria-selected={selected === client.id}
-          aria-controls="connect-panel"
-          tabIndex={selected === client.id ? 0 : -1}
-          ref={(node) => {
-            buttons.current[index] = node;
-          }}
-          onClick={() => choose(client.id)}
-          onKeyDown={(ev) => {
-            const count = agentClients.length;
-            const positions: Record<string, number> = {
-              Home: 0,
-              End: count - 1,
-              ArrowRight: (index + 1) % count,
-              ArrowLeft: (index + count - 1) % count,
-            };
-            const next = positions[ev.key];
-            if (next === undefined) return;
-            ev.preventDefault();
-            choose(agentClients[next].id);
-            buttons.current[next]?.focus();
-          }}
-        >
-          <img
-            className={`connect-mark mark-${client.id}`}
-            src={`/images/agent-clients/${client.id}.webp`}
-            alt=""
-            width="23"
-            height="23"
-          />
-          <span>{client.name}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function PromptCard({
   text,
@@ -93,26 +41,8 @@ function PromptCard({
   primary?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
-  const fallback = useRef<HTMLTextAreaElement>(null);
+  const { copyState, copy, fallback } = useCopyText(text);
   const messageId = useId();
-  useEffect(() => {
-    if (copyState !== "copied") return;
-    const timeout = window.setTimeout(() => setCopyState("idle"), 2400);
-    return () => window.clearTimeout(timeout);
-  }, [copyState]);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopyState("copied");
-    } catch {
-      setCopyState("manual");
-      requestAnimationFrame(() => {
-        fallback.current?.focus();
-        fallback.current?.select();
-      });
-    }
-  }
   return (
     <>
       <div className="connect-message">
@@ -130,7 +60,7 @@ function PromptCard({
               <textarea ref={fallback} readOnly value={text} />
             </label>
           ) : expanded ? (
-            text
+            <span className="connect-text-full">{text}</span>
           ) : (
             text.split("\n\n")[0]
           )}
@@ -167,71 +97,53 @@ function PromptCard({
   );
 }
 
-export default function AgentConnectGuide({ navigation }: { navigation?: ReactNode }) {
-  const [params, setParams] = useSearchParams();
+export default function AgentConnectGuide({ navigation }: { navigation: ReactNode }) {
+  const [params] = useSearchParams();
   const client = agentClient(params.get("client"));
   const [starter, setStarter] = useState<string>(creativeStarters[0].id);
   const example = creativeStarters.find((item) => item.id === starter) ?? creativeStarters[0];
-  function choose(id: AgentClientId) {
-    const next = new URLSearchParams(params);
-    next.set("client", id);
-    setParams(next, { replace: true, preventScrollReset: true });
-  }
   const projectLink =
     example.id === "trailer"
       ? "/projects?launch=storyboard"
       : `/projects?method=${example.id === "footage" ? "footage-search" : "shot-continuity"}&via=external&client=${client.id}`;
 
   return (
-    <section
-      id="connect"
-      className={`agent-connect-guide ${navigation ? "is-standalone" : "is-inline"}`}
-      aria-label="MCP 接入指南"
-    >
-      {navigation ? (
-        <header className="connect-hero">
-          <div className="connect-hero-art" aria-hidden="true">
-            <div className="connect-film film-alley">
-              <div />
-            </div>
-            <div className="connect-film film-coast">
-              <div />
-            </div>
+    <section id="connect" className="agent-connect-guide" aria-label="MCP 接入指南">
+      <header className="connect-hero">
+        <div className="connect-hero-art" aria-hidden="true">
+          <div className="connect-film film-alley">
+            <div />
           </div>
-          {navigation}
-          <div className="connect-hero-copy">
-            <h1 aria-label="把创作项目接入你的 Agent">
-              <span>把创作项目</span>
-              <span>
-                接入你的 <em>Agent</em>
-              </span>
-            </h1>
-            <p>
-              <span>在熟悉的助手里查素材、改分镜，</span>
-              <span>回到 Inspiration 审阅修改和生成请求。</span>
-            </p>
+          <div className="connect-film film-coast">
+            <div />
           </div>
-        </header>
-      ) : (
-        <header className="connect-inline-heading">
-          <h2>连接你的创作助手</h2>
-          <Link to={`/for-agents/connect?client=${client.id}`}>
-            MCP 接入指南 <ArrowUpRight size={15} />
-          </Link>
-        </header>
-      )}
+        </div>
+        {navigation}
+        <div className="connect-hero-copy">
+          <h1 aria-label="把创作项目接入你的 Agent">
+            <span>把创作项目</span>
+            <span>
+              接入你的 <em>Agent</em>
+            </span>
+          </h1>
+          <p>
+            <span>在熟悉的助手里查素材、改分镜，</span>
+            <span>回到 Inspiration 审阅修改和生成请求。</span>
+          </p>
+        </div>
+      </header>
 
       <div className="connect-workspace">
         <div className="connect-surface">
           <div className="connect-toolbar">
             <span className="connect-toolbar-label">选择助手</span>
-            <ClientTabs selected={client.id} choose={choose} />
+            <AgentClientTabs panelId="connect-panel" />
           </div>
           <div
             className="connect-panel"
             id="connect-panel"
             role="tabpanel"
-            aria-labelledby={`tab-${client.id}`}
+            aria-labelledby={`connect-panel-tab-${client.id}`}
             key={client.id}
           >
             <article className="connect-step">

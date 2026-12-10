@@ -34,6 +34,7 @@ export default function Login() {
   const enteringAdmin = returnPath.startsWith("/admin/");
   const nextUrl = new URL(returnPath, "https://inspiration.invalid");
   const connecting = nextUrl.pathname === "/projects" && nextUrl.searchParams.get("launch") === "connections";
+  const connectingCli = connecting && nextUrl.searchParams.get("client") === "cli";
   const intent = nextUrl.pathname === "/projects" ? methodIntent(nextUrl.searchParams) : null;
   const methods = useCreativeMethods(!!intent);
   const methodName = intent ? methods.data?.find(m => m.id === intent.slug)?.name : undefined;
@@ -251,7 +252,7 @@ export default function Login() {
                   : "Back to your studio"}
           </h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            {connecting ? (zh ? "登录后选择要连接外部助手的项目。" : "Sign in to choose the project for your assistant.") : intent ? (zh ? `登录后选择项目，继续${methodName ? "「" + methodName + "」" : "刚才的创作任务"}。` : "Sign in to choose a project and continue your creative task.")
+            {connectingCli ? (zh ? "登录后选择项目，获取 CLI 所需的服务器地址和项目令牌。" : "Sign in to choose a project and get its CLI server address and token.") : connecting ? (zh ? "登录后选择要连接外部助手的项目。" : "Sign in to choose the project for your assistant.") : intent ? (zh ? `登录后选择项目，继续${methodName ? "「" + methodName + "」" : "刚才的创作任务"}。` : "Sign in to choose a project and continue your creative task.")
               : enteringAdmin
               ? zh
                 ? "请使用平台管理员账号登录，登录后会直接进入官网管理。"

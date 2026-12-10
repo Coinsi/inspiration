@@ -96,18 +96,14 @@
 .film-coast > div { background-position: right center; }
 .light .connect-film { box-shadow: 0 14px 26px #3b4b402b; }
 .connect-workspace { position: relative; }
-.is-standalone .connect-workspace { width: min(1120px,calc(100% - 64px)); margin: -30px auto 0; padding-bottom: 34px; }
-.is-inline { margin: 52px 0 30px; }
-.connect-inline-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 17px; }
-.connect-inline-heading h2 { font-size: clamp(23px,2.4vw,32px); font-weight: 550; line-height: 1.35; }
-.connect-inline-heading a { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; font-size: 14px; }
+.agent-connect-guide .connect-workspace { width: min(1120px,calc(100% - 64px)); margin: -30px auto 0; padding-bottom: 34px; }
 .connect-surface { border: 1px solid var(--connect-line); border-radius: 20px; background: var(--connect-panel); box-shadow: var(--connect-shadow); }
 .connect-toolbar {
   display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 24px; padding: 15px 28px;
   border-bottom: 1px solid var(--connect-line);
 }
 .connect-toolbar-label { flex-shrink: 0; font-size: 13px; color: var(--connect-muted); }
-.connect-tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); align-items: center; gap: 5px; }
+.connect-tabs { display: grid; grid-template-columns: repeat(var(--client-count, 5),minmax(0,1fr)); align-items: center; gap: 5px; }
 .connect-tabs button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 6px 14px; border-radius: 11px;
@@ -162,7 +158,7 @@
 .connect-copy:hover { filter: brightness(1.08); }
 .light .connect-copy:hover { filter: brightness(.95); }
 .connect-actions a, .connect-resources a { color: var(--connect-muted); }
-.connect-actions a:hover, .connect-resources a:hover, .connect-expand:hover, .connect-inline-heading a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.connect-actions a:hover, .connect-resources a:hover, .connect-expand:hover { text-decoration: underline; text-underline-offset: 4px; }
 .connect-resources { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 22px; margin-top: 8px; }
 .connect-resources a { display: inline-flex; align-items: center; gap: 6px; min-height: 41px; font-size: 12px; }
 /* Keep the other prompt and its action in reach while a long prompt is open. */
@@ -208,10 +204,10 @@
     opacity: .38; mask-image: linear-gradient(180deg, #0006, black 30%, black 68%, transparent);
   }
   .light .connect-hero-art::before { opacity: .18; }
-  .is-standalone .connect-workspace { width: calc(100% - 28px); margin-top: -21px; padding-bottom: 14px; }
+  .agent-connect-guide .connect-workspace { width: calc(100% - 28px); margin-top: -21px; padding-bottom: 14px; }
   .connect-surface { border-radius: 15px; }
   .connect-toolbar { display: block; padding: 9px 7px; }
-  .connect-tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 2px; align-items: stretch; }
+  .connect-tabs { display: grid; grid-template-columns: repeat(var(--client-count, 5),minmax(0,1fr)); gap: 2px; align-items: stretch; }
   .connect-tabs button { flex-direction: column; justify-content: flex-start; gap: 5px; min-height: 55px; padding: 6px 1px; font-size: 11.5px; line-height: 1.15; white-space: normal; }
   .connect-mark { width: 20px; height: 20px; }
   .connect-panel { display: block; }
@@ -227,7 +223,6 @@
   .connect-actions a { font-size: 13px; }
   .connect-resources { gap: 0 14px; margin-top: 4px; }
   .connect-resources a { min-height: 44px; }
-  .is-inline { margin-top: 32px; }
 }
 @media (max-width: 350px) {
   .connect-tabs button { font-size: 11px; }

@@ -2,6 +2,8 @@
 
 从[按客户端接入](/for-agents/connect)开始。可切换 Qoder、ChatGPT、Claude Code、WorkBuddy 和 Codex，复制对应的启动提示词与完整的创作示例。
 
+本机终端和有终端权限的助手也可以使用 [Inspiration CLI](/for-agents/cli)。页面提供可下载的 Python 脚本、Windows 与 macOS / Linux 命令和项目令牌入口。公开方法可以直接读取，项目操作复用相同的授权与审阅流程。
+
 1. 在公开的[创作方法目录](/for-agents)选择案例，查看需要提供什么、能拿到什么。自动化客户端可以直接读取 [JSON 目录](/api/v1/creative-methods)，每个方法都有固定标识、版本、步骤和所需工具。
 2. 在案例中点「交给外部 Agent」，选定项目与本次对象。首次使用时打开「连接外部助手」，复制服务器地址，按所选助手完成项目令牌配置或 OAuth 授权。也可以[直接选择要连接的项目](/projects?launch=connections)。
 3. Qoder、Claude Code、WorkBuddy 和 Codex 使用项目令牌。在支持 Streamable HTTP 的 MCP 客户端中填写服务器地址，将令牌设为 Bearer 凭据。有自定义请求头的客户端应发送 `Authorization: Bearer <项目令牌>`。Codex 的配置示例在项目设置中。令牌由当前项目成员签发，30 天有效，可以替换或停用。令牌只填写在客户端凭据配置中。

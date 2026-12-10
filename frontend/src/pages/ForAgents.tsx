@@ -1,12 +1,23 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Cable, GalleryHorizontalEnd } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Cable,
+  GalleryHorizontalEnd,
+  Terminal,
+} from "lucide-react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PublicFooter, PublicHeader } from "@/components/website/PublicNavigation";
 import AgentConnectGuide from "@/components/website/AgentConnectGuide";
+import AgentCreativeHome from "@/components/website/AgentCreativeHome";
+import AgentCliGuide from "@/components/website/AgentCliGuide";
+import { agentClient } from "@/lib/agentClients";
 import MethodStill from "@/components/website/MethodStill";
 import { useAuth } from "@/lib/auth";
 import { type CreativeMethod, methodPicker, useCreativeMethods } from "@/lib/creativeMethods";
 import "./creative-methods.css";
+import "./agent-studio.css";
 
 function Example({ method }: { method: CreativeMethod }) {
   const [revised, setRevised] = useState(false);
@@ -64,28 +75,37 @@ export default function ForAgents() {
   const { slug } = useParams();
   const { me } = useAuth();
   const connecting = slug === "connect";
-  const methods = useCreativeMethods(!connecting);
+  const cli = slug === "cli";
+  const home = !slug;
+  const [params] = useSearchParams();
+  const chosen = params.has("client") ? agentClient(params.get("client")).id : null;
+  const query = chosen ? "?client=" + chosen : "";
+  const methods = useCreativeMethods(!connecting && !cli);
   const method = methods.data?.find((item) => item.id === slug);
-  const first = methods.data?.[0];
   useEffect(() => {
     const prior = document.title;
-    document.title = `${connecting ? "MCP 接入" : (method?.name ?? "For Agents · 创作方法")} · Inspiration`;
+    document.title = `${connecting ? "MCP 接入" : cli ? "CLI 命令行" : (method?.name ?? "For Agents · 创作灵感")} · Inspiration`;
     return () => {
       document.title = prior;
     };
-  }, [method?.name, connecting]);
+  }, [method?.name, connecting, cli]);
   const sectionNav = (
     <nav className="method-section-nav" aria-label="For Agents 导航">
-      <Link to="/for-agents" aria-current={!connecting ? "page" : undefined}>
+      <Link to={"/for-agents" + query} aria-current={!connecting && !cli ? "page" : undefined}>
         <GalleryHorizontalEnd size={14} />
-        创作案例
+        创作灵感
       </Link>
-      <Link to="/for-agents/connect" aria-current={connecting ? "page" : undefined}>
+      <Link to={"/for-agents/connect" + query} aria-current={connecting ? "page" : undefined}>
         <Cable size={14} />
         MCP 接入
       </Link>
+      <Link to={"/for-agents/cli" + query} aria-current={cli ? "page" : undefined}>
+        <Terminal size={14} />
+        CLI 命令行
+      </Link>
     </nav>
   );
+  const bar = <div className="method-width agent-page-bar">{sectionNav}</div>;
   return (
     <div className={`portal-home method-site${connecting ? " method-connect-site" : ""}`}>
       <PublicHeader
@@ -102,10 +122,16 @@ export default function ForAgents() {
         accountLabel={me ? "进入工作台" : "注册 / 登录"}
         mainId="methods-main"
       />
-      <main id="methods-main" tabIndex={-1} className={connecting ? undefined : "method-width"}>
-        {!connecting && sectionNav}
+      <main
+        id="methods-main"
+        tabIndex={-1}
+        className={slug && !connecting && !cli ? "method-width" : undefined}
+      >
+        {home ? bar : !connecting && !cli && sectionNav}
         {connecting ? (
           <AgentConnectGuide navigation={sectionNav} />
+        ) : cli ? (
+          <AgentCliGuide navigation={bar} />
         ) : methods.isError ? (
           <div className="method-status" role="alert">
             <h1>创作方法暂时无法加载</h1>
@@ -120,11 +146,11 @@ export default function ForAgents() {
         ) : slug && !method ? (
           <div className="method-status">
             <h1>找不到这个创作方法</h1>
-            <Link to="/for-agents">返回创作方法</Link>
+            <Link to={"/for-agents" + query}>返回创作方法</Link>
           </div>
         ) : method ? (
           <>
-            <Link className="method-back" to="/for-agents">
+            <Link className="method-back" to={"/for-agents" + query}>
               <ArrowLeft size={16} />
               全部创作方法
             </Link>
@@ -152,7 +178,7 @@ export default function ForAgents() {
                   </Link>
                   <Link
                     className="method-action secondary"
-                    to={methodPicker(method.id, "external")}
+                    to={methodPicker(method.id, "external") + (chosen ? "&client=" + chosen : "")}
                   >
                     <Cable size={16} />
                     交给外部 Agent
@@ -165,62 +191,10 @@ export default function ForAgents() {
               </div>
             </div>
           </>
+        ) : methods.data.length > 0 ? (
+          <AgentCreativeHome methods={methods.data} />
         ) : (
-          first && (
-            <>
-              <section className="method-hero">
-                <div className="method-intro">
-                  <p className="method-eyebrow">For Agents</p>
-                  <h1>
-                    把创作任务
-                    <br />
-                    交给你的 Agent
-                  </h1>
-                  <p className="method-deck">
-                    让助手找出分镜里的穿帮，交回原文和修改建议。也可以用它定位素材片段、整理角色设定。
-                  </p>
-                  <div className="method-actions">
-                    <Link className="method-action" to={`/for-agents/${first.id}`}>
-                      查看分镜检查案例 <ArrowRight size={17} />
-                    </Link>
-                    <Link className="method-text" to="/for-agents/connect">
-                      <Cable size={16} />
-                      怎样连接助手
-                    </Link>
-                  </div>
-                </div>
-                <Link className="method-feature" to={`/for-agents/${first.id}`}>
-                  <MethodStill method={first} />
-                  <span className="method-feature-caption">
-                    <span>
-                      <small>分镜案例</small>
-                      <strong>{first.example.title}</strong>
-                    </span>
-                    <ArrowRight size={22} />
-                  </span>
-                </Link>
-              </section>
-              <section aria-labelledby="method-list-title" className="method-directory">
-                <h2 id="method-list-title">创作方法</h2>
-                <div className="method-grid">
-                  {methods.data.map((item) => (
-                    <Link className="method-card" key={item.id} to={`/for-agents/${item.id}`}>
-                      <MethodStill method={item} />
-                      <div>
-                        <h3>
-                          {item.name}
-                          <ArrowRight size={17} />
-                        </h3>
-                        <p>{item.description}</p>
-                        <span>交付 · {item.output}</span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              </section>
-              <AgentConnectGuide />
-            </>
-          )
+          <p className="method-width method-status">暂时没有公开的创作方法。</p>
         )}
       </main>
       <PublicFooter brand="Inspiration" />

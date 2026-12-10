@@ -1,4 +1,4 @@
-import { agentClient } from "./agentClients";
+import { connectionClient } from "./agentClients";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 
@@ -46,7 +46,7 @@ export function methodPicker(slug: string, mode: MethodMode) {
 }
 
 export function clientSuffix(value: string | null) {
-  return value && agentClient(value).id === value ? `&client=${value}` : "";
+  return value && connectionClient(value).id === value ? `&client=${value}` : "";
 }
 
 export function projectMethod(project: string, slug: string, mode: MethodMode = "studio", client: string | null = null) {
