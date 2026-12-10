@@ -167,7 +167,7 @@ export function PromptLibrary({
         value={query}
         onValueChange={setQuery}
       />
-      <div className="flex flex-wrap gap-2" aria-label={uiText("library:hintWordClassification")}>
+      <div className="prompt-categories flex flex-wrap gap-2" aria-label={uiText("library:hintWordClassification")}>
         {Object.entries({ "": uiText("bible.all"), ...categories }).map(([key, label]) => (
           <button
             key={key}
@@ -205,10 +205,11 @@ export function PromptLibrary({
                 }}
                 className="prompt-cover-card"
               >
-                <EffectCover src={e.cover_image} name={e.name} layout="original" />
+                {e.cover_image && <EffectCover src={e.cover_image} name={e.name} layout="original" />}
                 <div className="prompt-cover-body">
                   <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                     {categories[e.category] ?? e.category}
+                    {!e.cover_image && <span className="prompt-cover-note">{uiText("interface:noRenderingsAddedYet")}</span>}
                     <ChevronRight size={14} aria-hidden="true" />
                   </p>
                   <h3 className="mt-1.5 text-base font-semibold line-clamp-2 break-words">{e.name}</h3>

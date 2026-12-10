@@ -132,6 +132,7 @@
 .storyboard-view-controls, .storyboard-selection-bar { display: flex; align-items: center; gap: 8px; }
 .storyboard-view-controls { min-width: 0; }
 .storyboard-scene-actions { gap: 4px; }
+.storyboard-add-short { display: none; }
 .storyboard-view-controls button, .storyboard-scene-actions button,
 .storyboard-sequence-header button, .storyboard-selection-bar button { white-space: nowrap; }
 .storyboard-selection-bar { flex-wrap: wrap; margin-bottom: 14px; padding: 6px 8px;
@@ -340,8 +341,12 @@
   .storyboard-labelled-field textarea { font-size: 16px; }
   .storyboard-sequence-header { gap: 6px; }
   .storyboard-scene-heading p { margin-top: 3px; }
-  .storyboard-sequence-toolbar { gap: 4px; margin: 9px 0 13px; }
-  .storyboard-view-controls { gap: 2px; }
+  .storyboard-sequence-toolbar { flex-wrap: nowrap; align-items: center; gap: 4px; margin: 9px 0 13px; }
+  .storyboard-view-controls { gap: 2px; flex: 1; }
+  .storyboard-view-controls [role="tablist"] { min-width: 0; }
+  .storyboard-view-controls [role="tab"] { min-width: 44px; min-height: 44px; padding-inline: 6px; }
+  .storyboard-select-action span { display: none; }
+  .storyboard-scene-actions { flex: none; }
   .storyboard-view-controls .studio-button, .storyboard-scene-actions .studio-button:not([aria-haspopup]), .storyboard-sequence-header .studio-button { padding-inline: 8px; }
   .storyboard-gallery { gap: 20px; }
   .storyboard-gallery-description { min-height: 0; margin-top: 0; }
@@ -353,6 +358,20 @@
   .storyboard-shot-header { margin-bottom: 10px; }
   .storyboard-shot-details { margin-top: 12px; }
   .storyboard-shot-details > summary { min-height: 48px; }
+}
+
+@media (max-width: 374px) {
+  .storyboard-add-label { display: none; }
+  .storyboard-add-short { display: inline; }
+  .storyboard-add-shot svg:not(.animate-spin) { display: none; }
+  .storyboard-view-controls [role="tablist"] { gap: 0; }
+}
+@media (max-width: 540px) {
+  .storyboard-sequence-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; }
+  .storyboard-scene-heading { display: contents; }
+  .storyboard-scene-heading h2 { grid-area: 1 / 1; }
+  .storyboard-sequence-header > .studio-button { grid-area: 1 / 2; }
+  .storyboard-scene-heading p, .storyboard-save-status { grid-column: 1 / -1; margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

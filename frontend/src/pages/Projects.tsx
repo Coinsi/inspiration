@@ -156,7 +156,8 @@ export default function Projects() {
     return () => media.removeEventListener("change", sync);
   }, []);
   const drawerOpen = narrowNav && navOpen;
-  const navRef = useDialogFocus(drawerOpen, () => setNavOpen(false));
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const navRef = useDialogFocus(drawerOpen, () => setNavOpen(false), drawerTrigger);
 
   return (
     <div className="studio-home">
@@ -253,6 +254,7 @@ export default function Projects() {
             <button
               type="button"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-elevated lg:hidden"
+              ref={drawerTrigger}
               onClick={() => setNavOpen(true)}
               aria-label={uiText("account:openNavigation")}
               aria-controls="home-sidebar"

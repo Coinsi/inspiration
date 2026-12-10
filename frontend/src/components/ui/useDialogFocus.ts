@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 const focusable =
   'button:not(:disabled):not([tabindex="-1"]), a[href]:not([tabindex="-1"]), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled):not([tabindex="-1"]), textarea:not(:disabled):not([tabindex="-1"]), summary, [tabindex="0"]';
@@ -6,7 +6,7 @@ const stack: symbol[] = [];
 let previousBodyOverflow = "";
 
 /** Trap the topmost overlay only, and restore the invoking control on close. */
-export function useDialogFocus(open: boolean, onClose: () => void) {
+export function useDialogFocus(open: boolean, onClose: () => void, opener?: RefObject<HTMLElement>) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const wasOpen = useRef(false);
@@ -15,7 +15,7 @@ export function useDialogFocus(open: boolean, onClose: () => void) {
   if (open && !wasOpen.current) {
     const active = document.activeElement as HTMLElement | null;
     const menuTriggerId = active?.closest("[data-action-menu]")?.getAttribute("aria-labelledby");
-    returnFocus.current = menuTriggerId ? document.getElementById(menuTriggerId) ?? active : active;
+    returnFocus.current = opener?.current ?? (menuTriggerId ? document.getElementById(menuTriggerId) ?? active : active);
   }
   wasOpen.current = open;
   close.current = onClose;

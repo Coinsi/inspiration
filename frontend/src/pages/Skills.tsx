@@ -422,7 +422,7 @@ function SkillWorkspace({
             label={uiText("tasks:searchSkills")}
             value={search}
             maxLength={200}
-            placeholder={uiText("tasks:searchForSkillNamesOrCreativeMethods")}
+            placeholder={uiText("tasks:searchSkills")}
             onValueChange={(value) => {
               setSearch(value);
               setOffset(0);
@@ -431,10 +431,13 @@ function SkillWorkspace({
           />
           <Button
             variant="outline"
+            className="knowledge-install-action"
+            title={uiText("tasks:installationSkills")}
+            aria-label={uiText("tasks:installationSkills")}
             disabled={busy || !canEdit}
             onClick={() => setInstallOpen(true)}
           >
-            <FileUp size={16} />{uiText("tasks:installationSkills")}</Button>
+            <FileUp size={16} /><span>{uiText("tasks:installationSkills")}</span></Button>
           <Button
             disabled={busy || !canEdit}
             onClick={() => void choose({ ...blank })}
@@ -546,7 +549,7 @@ function SkillWorkspace({
                       data-skill-id={s.id}
                       key={s.id ?? s.name}
                     >
-                      <button className="knowledge-cover-button" disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}>
+                      <button className="knowledge-cover-button" data-empty={!s.method_example && !s.cover_image || undefined} disabled={busy} onClick={() => void openDetail(s)} aria-label={uiText("tasks:previewSkillName", { name: s.name })}>
                         {s.method_example ? <span className="knowledge-method-output">
                           <small>{uiText("tasks:exampleDeliverableTitle", { title: s.method_example.title })}</small><strong>{s.method_example.output}</strong>
                         </span> : <EffectCover src={s.cover_image} name={s.name} />}
@@ -556,6 +559,7 @@ function SkillWorkspace({
                           <Icon size={23} />
                         </span>
                         <div className="knowledge-card-meta">
+                          {!s.cover_image && !s.method_example && <span className="knowledge-cover-note">{uiText("interface:noRenderingsAddedYet")}</span>}
                           <span>{s.id ? `v${s.revision}` : uiText("tasks:builtInTemplate")}</span>
                           {s.id && (
                             <button

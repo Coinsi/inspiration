@@ -229,6 +229,7 @@ export function ProviderWorkspace({
           {purposes.map((p) => (
             <button
               key={p.id}
+              aria-label={p.name}
               aria-pressed={purpose === p.id}
               onClick={() => {
                 if (p.id === purpose) return;
@@ -239,7 +240,7 @@ export function ProviderWorkspace({
               }}
             >
               <p.icon size={16} />
-              {p.name}
+              <span>{p.name}</span>
             </button>
           ))}
         </nav>
@@ -251,20 +252,24 @@ export function ProviderWorkspace({
               {directoryChannels.length + available.length}
             </span>
           </header>
-          <label className="provider-search">
-            <Search size={16} />
-            <Input
-              aria-label={uiText("models:searchServiceProvider")}
-              placeholder={uiText("models:searchServiceProvider")}
-              value={search}
-              onChange={(e) => {
-                if (dirty && !selection) setSelection(current);
-                setSearch(e.target.value);
-              }}
-            />
-          </label>
-          <Button variant="outline" onClick={() => void navigate("custom")}>
-            <Plus size={16} />{uiText("models:connectToYourService")}</Button>
+          <div className="provider-directory-tools">
+            <label className="provider-search">
+              <Search size={16} />
+              <Input
+                aria-label={uiText("models:searchServiceProvider")}
+                placeholder={uiText("models:searchServiceProvider")}
+                value={search}
+                onChange={(e) => {
+                  if (dirty && !selection) setSelection(current);
+                  setSearch(e.target.value);
+                }}
+              />
+            </label>
+            <Button variant="outline" aria-label={uiText("models:connectToYourService")} onClick={() => void navigate("custom")}>
+              <Plus size={16} /><span className="provider-connect-full">{uiText("models:connectToYourService")}</span>
+              <span className="provider-connect-short">{uiText("models:connectServiceShort")}</span>
+            </Button>
+          </div>
           <div className="provider-directory-list">
             {visibleChannels.map((c) => {
               const t = channelTemplate(c);

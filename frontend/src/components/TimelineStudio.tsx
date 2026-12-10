@@ -108,7 +108,7 @@ export function TimelineStudio({
         </div>
         <div className="timeline-document-bar">
           <label className="text-xs text-muted-foreground">
-            {uiText("cuts.timeline")}
+            <span className="timeline-picker-label">{uiText("cuts.timeline")}</span>
             <StudioSelect
               aria-label={uiText("editing:workingTimeline")}
               className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-sm text-foreground"

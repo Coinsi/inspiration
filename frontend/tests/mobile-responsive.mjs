@@ -18,7 +18,7 @@ const routes = [
   ["chat-history", "/workbench?conversation=chat-fixture"], ["video-toolbar", "/workbench?conversation=chat-fixture"],
   ["assets", "/assets"], ["materials", "/materials"], ["library", "/library"], ["tasks", "/tasks"],
   ["canvas", "/canvas?canvas=canvas-1"], ["director", "/director"], ["cuts", "/cuts?timeline=timeline-1"],
-  ["skills", "/skills"], ["prompts", "/prompts"], ["settings", "/settings"],
+  ["skills", "/skills"], ["prompts", "/prompts"], ["settings", "/settings"], ["storyboard", "/storyboard"],
 ];
 const variants = [
   { name: "phone-390-dark", viewport: { width: 390, height: 844 }, theme: "dark", isMobile: true, hasTouch: true },
@@ -239,6 +239,12 @@ async function phoneInteractions(context, variant, repeat) {
     await page.keyboard.press("Escape");
     result.checks.push("asset list, tag choices and item actions fit the mobile viewport");
     await visit("/skills");
+    const install = page.getByRole("button", { name: "安装技能", exact: true }).first();
+    await install.tap();
+    const installer = page.getByRole("dialog", { name: "安装技能", exact: true });
+    await installer.waitFor();
+    await installer.getByRole("button", { name: "关闭", exact: true }).click();
+    await installer.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "查看技能 电影镜头设计", exact: true }).click();
     const reader = page.getByRole("dialog", { name: "电影镜头设计", exact: true });
     await reader.waitFor();
@@ -254,6 +260,15 @@ async function phoneInteractions(context, variant, repeat) {
     await reader.waitFor({ state: "hidden" });
     result.checks.push("skill reader opens, file drawer switches reference, closes");
     await visit("/canvas?canvas=canvas-1");
+    const documentMenu = page.getByRole("button", { name: "画布记录与设置", exact: true });
+    await documentMenu.tap();
+    const reuse = page.getByRole("menuitemcheckbox", { name: "复用未变化的结果" });
+    await reuse.click();
+    await documentMenu.press("ArrowDown");
+    assert.equal(await reuse.getAttribute("aria-checked"), "true");
+    await page.getByRole("menuitem", { name: "查看保存历史" }).click();
+    await page.getByRole("button", { name: "关闭画布面板" }).click();
+    result.checks.push("compact canvas menu retains reuse choice and opens history; skill installation opens from the toolbar");
     const addContent = page.getByRole("button", { name: "添加内容", exact: true });
     const addMenu = page.getByRole("menu", { name: "添加内容", exact: true });
     await addContent.click();
