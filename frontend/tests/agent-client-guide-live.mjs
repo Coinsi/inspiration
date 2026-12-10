@@ -43,13 +43,22 @@ try {
     const picker = gui.getByRole("link", { name: "选择项目并连接" });
     assert.equal(await picker.getAttribute("href"), "/projects?launch=connections&client=" + id);
     await gui.getByRole("button", { name: "复制启动提示词" }).click();
-    const startup = await page.evaluate(() => navigator.clipboard.readText());
+    const startup = (await page.evaluate(() => navigator.clipboard.readText())).replace(
+      /\r\n/g,
+      "\n",
+    );
     assert.ok(
       startup.includes(name) &&
         startup.includes(base + (await picker.getAttribute("href"))) &&
         startup.includes("check_connection"),
     );
     assert.ok(!startup.includes("insp_mcp_"));
+    const expand = gui.getByRole("button", { name: "查看完整提示词" });
+    const promptBody = page.locator(`[id="${await expand.getAttribute("aria-controls")}"]`);
+    assert.equal(await promptBody.innerText(), startup.split("\n\n")[0]);
+    await expand.click();
+    assert.equal(await promptBody.innerText(), startup);
+    await gui.getByRole("button", { name: "收起提示词" }).click();
   }
   await gui.getByRole("tab", { name: "Codex", exact: true }).press("Home");
   assert.equal(
@@ -92,8 +101,13 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0));
   if (GUIDE_SCREENSHOTS)
     await page.screenshot({ path: GUIDE_SCREENSHOTS + "/connect-desktop.png" });
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const width of [1024, 768, 721, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `Page overflows at ${width}px`,
+    );
+  }
   if (GUIDE_SCREENSHOTS) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: GUIDE_SCREENSHOTS + "/connect-mobile.png", fullPage: true });

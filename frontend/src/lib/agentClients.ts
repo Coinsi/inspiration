@@ -76,12 +76,12 @@ export function clientConfig(id: AgentClientId, endpoint: string) {
 export function connectionPrompt(id: AgentClientId, origin: string) {
   const item = agentClient(id);
   return [
-    `帮我在 ${item.name} 接入 Inspiration 的创作项目。`,
+    `帮我把 Inspiration 项目接入 ${item.name}。连接后先读出项目名称和编号，我确认后再开始创作。`,
     `请先让我打开 ${origin}${connectionPicker(id)} 选择项目，取得专属 MCP 地址。`,
     item.steps,
     id === "chatgpt" ? "由我在浏览器完成授权。" : "令牌由我填写到客户端的私有配置。",
     "连接后请调用 check_connection，把项目名称和编号发给我核对。创作时用 list_creative_tools 查看工具参数，再用 invoke_creative_tool 调用所选操作。",
-  ].join("\n");
+  ].join("\n\n");
 }
 
 export const creativeStarters = [

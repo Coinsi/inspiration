@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Cable } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Cable, GalleryHorizontalEnd } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { PublicFooter, PublicHeader } from "@/components/website/PublicNavigation";
 import AgentConnectGuide from "@/components/website/AgentConnectGuide";
@@ -74,8 +74,20 @@ export default function ForAgents() {
       document.title = prior;
     };
   }, [method?.name, connecting]);
+  const sectionNav = (
+    <nav className="method-section-nav" aria-label="For Agents 导航">
+      <Link to="/for-agents" aria-current={!connecting ? "page" : undefined}>
+        <GalleryHorizontalEnd size={14} />
+        创作案例
+      </Link>
+      <Link to="/for-agents/connect" aria-current={connecting ? "page" : undefined}>
+        <Cable size={14} />
+        MCP 接入
+      </Link>
+    </nav>
+  );
   return (
-    <div className="portal-home method-site">
+    <div className={`portal-home method-site${connecting ? " method-connect-site" : ""}`}>
       <PublicHeader
         brand="Inspiration"
         active="agents"
@@ -90,17 +102,10 @@ export default function ForAgents() {
         accountLabel={me ? "进入工作台" : "注册 / 登录"}
         mainId="methods-main"
       />
-      <main id="methods-main" tabIndex={-1} className="method-width">
-        <nav className="method-section-nav" aria-label="For Agents 导航">
-          <Link to="/for-agents" aria-current={!connecting ? "page" : undefined}>
-            创作案例
-          </Link>
-          <Link to="/for-agents/connect" aria-current={connecting ? "page" : undefined}>
-            MCP 接入
-          </Link>
-        </nav>
+      <main id="methods-main" tabIndex={-1} className={connecting ? undefined : "method-width"}>
+        {!connecting && sectionNav}
         {connecting ? (
-          <AgentConnectGuide standalone />
+          <AgentConnectGuide navigation={sectionNav} />
         ) : methods.isError ? (
           <div className="method-status" role="alert">
             <h1>创作方法暂时无法加载</h1>
