@@ -12,7 +12,7 @@ from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
 from app.models.harness import ProductionWake as Wake
 from app.models.harness import ProductionWorker as Worker
-from app.modules.harness import service, wake
+from app.modules.harness import resources, service, wake
 
 
 def _age(now, when):
@@ -114,9 +114,11 @@ def overview(db, *, now=None):
 
 
 def _require(db, run_id, *, lock=False):
-    query = select(Run.id, Run.status, Run.orchestrator, Run.temporal_target).where(
-        Run.id == run_id
-    )
+    query = select(
+        Run.id, Run.status, Run.orchestrator, Run.temporal_target,
+        Run.created_by, Run.project_id, Run.model_provider,
+        Run.policy["max_parallel"].label("max_parallel"),
+    ).where(Run.id == run_id)
     run = db.execute(query.with_for_update() if lock else query).one_or_none()
     if not run:
         raise ValueError("Unknown production run")
@@ -127,24 +129,28 @@ def describe(db, run_id, *, now=None):
     now = now or datetime.now(UTC)
     run = _require(db, run_id)
     result = {"run_id": str(run.id), "status": run.status, "orchestrator": run.orchestrator}
+    result["max_parallel"] = run.max_parallel
+    result["action_limits_here"] = resources.shared_capacity(db, run)
     if run.orchestrator == "temporal":
-        target = run.temporal_target
-        seen = db.scalar(select(Worker.seen_at).where(Worker.target == target))
-        result.update(_worker(target, now, seen))
         signal = db.execute(
             select(
-                Wake.target, Wake.due_at, Wake.attempts,
+                Worker.seen_at, Wake.target, Wake.due_at, Wake.attempts,
                 Wake.last_error.is_not(None).label("failed"),
-            ).where(Wake.run_id == run.id)
-        ).one_or_none()
+            )
+            .select_from(Run)
+            .outerjoin(Worker, Worker.target == Run.temporal_target)
+            .outerjoin(Wake, Wake.run_id == Run.id)
+            .where(Run.id == run.id)
+        ).one()
+        result.update(_worker(run.temporal_target, now, signal.seen_at))
         result["wake"] = (
             {
-                "target_matches": signal.target == target,
+                "target_matches": signal.target == run.temporal_target,
                 "due_at": signal.due_at.isoformat(),
                 "attempts": signal.attempts,
                 "retrying": signal.failed,
             }
-            if signal else None
+            if signal.due_at else None
         )
     expired = and_(
         Task.status == "running", or_(Task.lease_expires_at.is_(None), Task.lease_expires_at <= now)

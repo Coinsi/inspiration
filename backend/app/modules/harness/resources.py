@@ -2,13 +2,10 @@
 
 from sqlalchemy import BigInteger, cast, func, or_, select, text, tuple_
 
+from app.core.config import settings
 from app.core.errors import QuotaExceeded
 from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
-
-USER_CONCURRENCY = 3
-PROJECT_CONCURRENCY = 4
-PROJECT_PROVIDER_CONCURRENCY = 2
 
 LIMITS = {
     "model_tokens": ("max_model_tokens", 4000000),
@@ -273,40 +270,69 @@ def available_slots(db, run, *, lock=False):
             )
         )
         return int(active_control == 0)
+    gates = shared_capacity(db, run, lock=lock)
+    if not gates:
+        # dispatchable already deducts the active actions from the per-run policy.
+        return run.policy["max_parallel"]
+    return max(0, min(g["limit"] - g["active"] for g in gates.values()))
+
+
+def shared_capacity(db, run, *, lock=False):
+    """Only count active leases at enabled boundaries, in one indexed query."""
+    owner = settings.production_user_concurrency
+    project = settings.production_project_concurrency
+    provider = settings.production_project_provider_concurrency if run.model_provider else 0
+    if not (owner or project or provider):
+        return {}
     if lock:
-        # Serialize only contenders for the same limits. Fixed namespace/order
-        # prevents cross-project/user deadlocks; the impact lane already holds the run.
-        db.execute(
-            text(
-                "WITH owner_gate AS MATERIALIZED ("
-                " SELECT pg_advisory_xact_lock(91357, hashtext(:owner))"
-                ") SELECT pg_advisory_xact_lock(91358, hashtext(:project)) FROM owner_gate"
-            ),
-            {"owner": str(run.created_by), "project": str(run.project_id)},
-        )
+        # Acquire only the gates in use. Keep the fixed owner -> project order
+        # and take a fresh READ COMMITTED snapshot *after* the lock statement.
+        if owner and (project or provider):
+            db.execute(
+                text(
+                    "WITH owner_gate AS MATERIALIZED ("
+                    " SELECT pg_advisory_xact_lock(91357, hashtext(:owner))"
+                    ") SELECT pg_advisory_xact_lock(91358, hashtext(:project)) FROM owner_gate"
+                ),
+                {"owner": str(run.created_by), "project": str(run.project_id)},
+            )
+        elif owner:
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(91357, hashtext(:owner))"),
+                {"owner": str(run.created_by)},
+            )
+        else:
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(91358, hashtext(:project))"),
+                {"project": str(run.project_id)},
+            )
     same_user = ProductionRun.created_by == run.created_by
     same_project = ProductionRun.project_id == run.project_id
-    user_count, project_count, provider_count = db.execute(
-        select(
-            func.count().filter(same_user),
-            func.count().filter(same_project),
-            func.count().filter(same_project, ProductionRun.model_provider == run.model_provider),
-        )
+    gates = {}
+    if owner:
+        gates["user"] = owner, same_user
+    if project:
+        gates["project"] = project, same_project
+    if provider:
+        same_provider = ProductionRun.model_provider == run.model_provider
+        gates["project_provider"] = provider, same_project & same_provider
+    counts = db.execute(
+        select(*(func.count().filter(condition) for _, condition in gates.values()))
         .select_from(ProductionTask)
         .join(ProductionRun)
         .where(
             ProductionTask.status == "running",
-            or_(same_user, same_project),
+            or_(*(condition for _, condition in gates.values())),
             or_(
                 ProductionTask.lease_expires_at.is_(None),
                 ProductionTask.lease_expires_at > func.now(),
             ),
         )
     ).one()
-    limits = [USER_CONCURRENCY - user_count, PROJECT_CONCURRENCY - project_count]
-    if run.model_provider:
-        limits.append(PROJECT_PROVIDER_CONCURRENCY - provider_count)
-    return max(0, min(limits))
+    return {
+        name: {"limit": limit, "active": count}
+        for (name, (limit, _)), count in zip(gates.items(), counts, strict=True)
+    }
 
 
 def reserve_preview(db, run, ticket, arguments):

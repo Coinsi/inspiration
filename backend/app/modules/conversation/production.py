@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 
 from sqlalchemy import func, literal_column, select
 
+from app.core.config import settings
 from app.core.errors import Conflict, NotFound
 from app.core.localization import command_intent, display, label_ref, msg
 from app.models.conversation import Conversation, ConversationMessage
@@ -431,10 +432,12 @@ def start(db, ctx, conversation, message, data, history):
 
                 if data.media or not configured():
                     raise Conflict(msg("sandbox.unavailable"))
-            plan, policy, quote = None, schemas.Policy(), None
+            plan, quote = None, None
+            policy = schemas.Policy(max_parallel=settings.production_chat_parallel)
             if options.profile == "extended" and not data.media:
                 # More graph/time headroom, never a larger model or paid generation grant.
                 policy = schemas.Policy(
+                    max_parallel=settings.production_chat_parallel,
                     max_tasks=192, max_actions=120, max_total_actions=1500,
                     max_active_seconds=7 * 86400,
                 )

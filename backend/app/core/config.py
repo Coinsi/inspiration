@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     production_harness_enabled: bool = True
     # A run keeps its scheduler even if deployment defaults change.
     production_orchestrator: Literal["local", "temporal"] = "local"
+    # Admission is separate from media provider routing and billing. A zero
+    # cross-run gate disables it. The per-run fan-out is persisted at creation.
+    production_chat_parallel: int = Field(default=3, ge=1, le=8)
+    production_user_concurrency: int = Field(default=3, ge=0)
+    production_project_concurrency: int = Field(default=4, ge=0)
+    production_project_provider_concurrency: int = Field(default=2, ge=0)
     temporal_address: str = Field(default="127.0.0.1:7233", min_length=1)
     # Set the same logical ID on API/worker hosts using different DNS aliases.
     temporal_cluster_id: str = Field(default="", max_length=255)

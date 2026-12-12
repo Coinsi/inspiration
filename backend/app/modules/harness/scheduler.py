@@ -2,15 +2,15 @@
 
 from datetime import timedelta
 
-from sqlalchemy import UUID, Numeric, String, and_, case, cast, func, or_, select, tuple_
+from sqlalchemy import UUID, Numeric, String, and_, case, cast, func, or_, select, true, tuple_
 from sqlalchemy.orm import aliased
 
+from app.core.config import settings
 from app.models.engineering import EngineeringChange
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
 from app.models.transcription import TranscriptionRun
-from app.modules.harness import resources
 
 PAGE_SIZE = 30
 
@@ -31,6 +31,11 @@ def _changed(model, pointer, *conditions):
 def _has_capacity():
     # This snapshot only avoids futile claims. resources.capacity still performs
     # the authoritative check under the cross-worker admission lock.
+    user_cap = settings.production_user_concurrency
+    project_cap = settings.production_project_concurrency
+    provider_cap = settings.production_project_provider_concurrency
+    if not (user_cap or project_cap or provider_cap):
+        return true()
     active = (
         select(Run.created_by, Run.project_id, Run.model_provider)
         .select_from(Task)
@@ -42,24 +47,27 @@ def _has_capacity():
         .cte("active_slots")
     )
     owner, project, provider = active.c.created_by, active.c.project_id, active.c.model_provider
-    return and_(
-        Run.created_by.not_in(
-            select(owner).group_by(owner).having(func.count() >= resources.USER_CONCURRENCY)
-        ),
-        Run.project_id.not_in(
-            select(project).group_by(project).having(func.count() >= resources.PROJECT_CONCURRENCY)
-        ),
-        or_(
+    checks = []
+    if user_cap:
+        checks.append(Run.created_by.not_in(
+            select(owner).group_by(owner).having(func.count() >= user_cap)
+        ))
+    if project_cap:
+        checks.append(Run.project_id.not_in(
+            select(project).group_by(project).having(func.count() >= project_cap)
+        ))
+    if provider_cap:
+        checks.append(or_(
             Run.model_provider.is_(None),
             Run.model_provider == "",
             tuple_(Run.project_id, Run.model_provider).not_in(
                 select(project, provider)
                 .where(provider.is_not(None))
                 .group_by(project, provider)
-                .having(func.count() >= resources.PROJECT_PROVIDER_CONCURRENCY)
+                .having(func.count() >= provider_cap)
             ),
-        ),
-    )
+        ))
+    return and_(*checks)
 
 
 def _dispatchable():

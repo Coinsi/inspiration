@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.models.harness import ProductionAttempt, ProductionRun
-from app.modules.harness import kernel, resources, service
+from app.modules.harness import kernel, service
 from app.modules.harness.temporal_activities import Activities, dispatch_run, inspect_run
 from app.modules.harness.temporal_flow import ProductionFlow
 from app.modules.harness.temporal_worker import pump, workers, workflow_id
@@ -28,9 +28,9 @@ def test_readiness_respects_other_runs_and_admission_rechecks_after_queueing(stu
         run.orchestrator = "temporal"
         run.temporal_target = settings.temporal_target
         db.commit()
-    assert inspect_run(sessions, rid)["ready"] == resources.USER_CONCURRENCY
+    assert inspect_run(sessions, rid)["ready"] == settings.production_user_concurrency
     with sessions() as db:
-        for _ in range(resources.USER_CONCURRENCY - 1):
+        for _ in range(settings.production_user_concurrency - 1):
             assert service.claim(db, competing)
         db.commit()
     assert inspect_run(sessions, rid)["ready"] == 1
@@ -44,7 +44,7 @@ def test_readiness_respects_other_runs_and_admission_rechecks_after_queueing(stu
         assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 3
         command(db, ids, competing, "cancel")
         db.commit()
-    assert inspect_run(sessions, rid)["ready"] == resources.USER_CONCURRENCY
+    assert inspect_run(sessions, rid)["ready"] == settings.production_user_concurrency
 
 
 async def progress(handle, predicate):

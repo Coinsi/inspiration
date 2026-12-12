@@ -66,6 +66,19 @@ def start(db, ids, row, *, ordinal=2, history=None, **kw):
     return message, db.get(ProductionRun, result["id"]), data
 
 
+@pytest.mark.parametrize("profile", ["standard", "extended"])
+def test_chat_fanout_is_pinned_at_creation(studio, monkeypatch, profile):
+    _, sessions, ids = studio
+    with sessions() as db:
+        monkeypatch.setattr(settings, "production_chat_parallel", 7)
+        _, first, _ = start(db, ids, conversation(db, ids), agent_options={"profile": profile})
+        monkeypatch.setattr(settings, "production_chat_parallel", 1)
+        _, second, _ = start(db, ids, conversation(db, ids), agent_options={"profile": profile})
+        assert first.policy["max_parallel"] == 7
+        assert second.policy["max_parallel"] == 1
+        assert first.policy["budget_points"] == second.policy["budget_points"] == 0
+
+
 def test_history_saved_in_run_and_separate_conversations_never_share_request(studio):
     _, sessions, ids = studio
     with sessions() as db:
