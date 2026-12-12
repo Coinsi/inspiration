@@ -274,6 +274,23 @@ def login(password):
         client.close()
 
 
+def verify_expiry(token, seconds):
+    from fastapi.testclient import TestClient
+
+    from app.core.config import settings
+    from app.main import app
+
+    if seconds <= settings.access_token_expire_minutes * 60:
+        return
+    client = TestClient(app)
+    try:
+        old = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+        assert old.status_code == 401, old.status_code
+        log("Expired credentials rejected. The detached workflow finished independently.")
+    finally:
+        client.close()
+
+
 def seed(endpoint, password):
     from alembic.config import Config
     from fastapi.testclient import TestClient
@@ -574,6 +591,7 @@ async def run_browser(project, token, logbook, requests, password, seconds):
                 await scenario(url, token, "start")
                 chat = await wait_detached(logbook, seconds)
                 log("Batch finished with Chrome closed. Signing in to a fresh profile.")
+                await asyncio.to_thread(verify_expiry, token, seconds)
                 auth = await asyncio.to_thread(login, password)
                 await scenario(f"{url}?view=chat&conversation={chat}", auth, "return")
                 log("SSE frames including reload", frames)
@@ -605,6 +623,7 @@ def main():
         stack.enter_context(chdir(root))
         os.environ.update(
             PRODUCTION_HARNESS_ENABLED="true", INSPIRATION_TEST_E2B_DOCKER="1",
+            ACCESS_TOKEN_EXPIRE_MINUTES="720",
             E2B_ENABLED="false", E2B_API_KEY="", NO_PROXY="127.0.0.1,localhost",
         )
         infrastructure(stack)
