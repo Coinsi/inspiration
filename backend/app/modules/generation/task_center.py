@@ -45,6 +45,7 @@ def base_query(project_id):
         select(func.count(Generation.id))
         .where(
             Generation.job_id == Job.id,
+            Generation.is_job_output(),
             Generation.project_id == project_id,
             Generation.output_blob_hash.is_not(None),
         )
@@ -167,6 +168,7 @@ def workspace(db, ctx, job_id):
         .join(Blob, Blob.hash == Generation.output_blob_hash)
         .where(
             Generation.job_id == job_id,
+            Generation.is_job_output(),
             Generation.project_id == project_id,
             Generation.output_blob_hash.is_not(None),
         )

@@ -172,7 +172,7 @@ def execute_validation(ticket, sessions):
         fresh = output_records(db, run.project_id, [ident]).get(ident, [])
         if [r["reference"] for r in fresh] != [r["reference"] for r in data["outputs"]]:
             raise Conflict(msg("harness.theScopeOrRequirementsForDeliveryDuringTheAcceptance"))
-        settle_media(db, run, ident)
+        settle_media(db, run, ident, outputs=fresh)
         checks = record_validations(db, ctx, prepared, checks)
         passed = all(check["status"] == "passed" for check in checks)
         for output, check in zip(data["outputs"], checks, strict=True):

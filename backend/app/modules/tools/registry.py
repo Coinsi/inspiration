@@ -335,6 +335,7 @@ def execute(db, ctx, run, name, args):
             .where(
                 Generation.project_id == ctx.project.id,
                 Generation.job_id == job.id,
+                Generation.is_job_output(),
                 Generation.target_type == job.target_type,
                 Generation.target_id == job.target_id,
             )

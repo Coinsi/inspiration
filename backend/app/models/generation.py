@@ -191,6 +191,15 @@ class Generation(Base, TimestampMixin):
     cost_points: Mapped[float] = mapped_column(Numeric(14, 2), default=0)
     cost_raw: Mapped[dict | None] = mapped_column(JSONB)
 
+    @classmethod
+    def is_job_output(cls):
+        """Adopting a take on another target shares the job and blob for provenance.
+
+        The resulting library association is not another output of the job.
+        Genuine variants (including equal hashes) remain distinct by ID.
+        """
+        return cls.input_refs["adoption_source_id"].astext.is_(None)
+
     if settings.enable_pgvector:  # EXT-01:pgvector 启用时才建向量列
         from pgvector.sqlalchemy import Vector
 

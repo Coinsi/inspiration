@@ -350,6 +350,7 @@ def output_records(db, project_id, job_ids, *, check_storage=False, thumbnails=F
         )
         .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
         .where(Generation.project_id == project_id, Generation.job_id.in_(job_ids))
+        .where(Generation.is_job_output())
         .order_by(Generation.job_id, Generation.created_at, Generation.id)
     )
     if thumbnails:
@@ -390,6 +391,7 @@ def output_records(db, project_id, job_ids, *, check_storage=False, thumbnails=F
                 "blob_hash": generation.output_blob_hash,
                 "storage_accessible": accessible if check_storage else None,
                 "record_ready": bool(size and size > 0),
+                "size_bytes": size,
                 "reference": {
                     "kind": "generation",
                     "id": str(generation.id),

@@ -112,6 +112,7 @@ def _reconcile(db, run, steps):
                 Generation.output_blob_hash,
             )
             .where(Generation.job_id.in_(done), Generation.project_id == run.project_id)
+            .where(Generation.is_job_output())
             .order_by(
                 Generation.job_id, Generation.input_refs["variant_index"].as_integer(),
                 Generation.created_at, Generation.id,

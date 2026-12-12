@@ -91,6 +91,21 @@ def test_split_api_sources_retry_concurrency_and_permissions(studio):
             blob = db.get(Blob, g["output_blob_hash"])
             image = Image.open(io.BytesIO(cas.read_bytes(blob)))
             assert image.getpixel((0, 0)) == (box[0] * 20, box[1] * 30, 50, 100 + box[0])
+    from app.models.shot import Shot
+
+    with sessions() as db:
+        src = db.get(Shot, uuid.UUID(ids["shot"]))
+        target = Shot(project_id=src.project_id, scene_id=src.scene_id, code="ADOPT", ordinal=2)
+        db.add(target)
+        db.flush()
+        other_shot = str(target.id)
+        db.commit()
+    assert client.post(
+        f"{base}/generations/{results[0]['id']}/adopt",
+        json={"target_type": "shot", "target_id": other_shot, "expected_generation_id": None},
+    ).status_code == 200
+    retried = client.post(path, json=options).json()
+    assert [g["id"] for g in retried] == [g["id"] for g in results]
     assert client.post(path, json={**options, "columns": 4}).status_code == 409
     assert (
         client.post(path.replace(ids["project"], str(ids["other"])), json=options).status_code

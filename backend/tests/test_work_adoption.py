@@ -108,6 +108,28 @@ def test_adoption_idempotent_no_file_copy_and_stale_replacement_rejected(studio)
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == jobs
         assert db.scalar(select(func.count()).select_from(Generation)) == 4
 
+        # Each target got a new immutable variant, not another generated output.
+        from types import SimpleNamespace
+
+        from app.modules.conversation.media import _outputs
+        from app.modules.harness import media_tools, resources
+
+        project_id = uuid.UUID(ids["project"])
+        jobs_by_id = {uuid.UUID(g["job_id"]): g for g in (first, second)}
+        chat = _outputs(db, project_id, list(jobs_by_id))
+        outputs = media_tools.output_records(db, project_id, list(jobs_by_id))
+        for key, g in jobs_by_id.items():
+            size = db.get(Blob, g["blob_hash"]).size_bytes
+            run = SimpleNamespace(context={}, policy={}, project_id=project_id)
+            resources.reserve_units(run, "local", {"output_storage_bytes": size}, job_id=key)
+            resources.settle_media(db, run, key)
+            assert resources.summary(run)["output_storage_bytes"]["measured"] == size
+            assert [r["id"] for r in outputs[key]] == [g["id"]]
+            assert [str(r.id) for r in chat[key]] == [g["id"]]
+            detail = client.get(root + f"/jobs/{key}/workspace").json()
+            assert detail["summary"]["result_count"] == 1
+            assert [r["id"] for r in detail["outputs"]] == [g["id"]]
+
 
 def test_replacement_preserves_existing_timeline_and_new_generation_is_candidate(studio):
     client, sessions, ids = studio

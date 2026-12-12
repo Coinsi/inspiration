@@ -74,7 +74,10 @@ def split(db, ctx, gen_id, data):
         if previous.params != options:
             raise Conflict(msg('generation.thisSplitRequestSettingHasBeenChangedPleaseStart'))
         return sorted(
-            db.scalars(select(Generation).where(Generation.job_id == previous.id)),
+            db.scalars(select(Generation).where(
+                Generation.job_id == previous.id, Generation.project_id == ctx.project.id,
+                Generation.is_job_output(),
+            )),
             key=lambda g: g.input_refs["cell_index"],
         )
     blob = db.get(Blob, source.output_blob_hash)

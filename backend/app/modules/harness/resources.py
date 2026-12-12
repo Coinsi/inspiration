@@ -168,18 +168,16 @@ def settle_model(run, ticket, usage, *, attempt=None):
     run.context = {**run.context, "resource_reservations": entries}
 
 
-def settle_media(db, run, job_id):
-    from app.models.generation import Generation
-    from app.models.storage import Blob
+def settle_media(db, run, job_id, *, outputs=None):
+    # The validation worker has just read these under the job lock. Reuse that
+    # exact set, keeping the estimate if any output still lacks a byte count.
+    if outputs is None:
+        from app.modules.harness.media_tools import output_records
 
-    size = db.scalar(
-        select(func.sum(Blob.size_bytes))
-        .select_from(Generation)
-        .join(Blob, Blob.hash == Generation.output_blob_hash)
-        .where(Generation.job_id == job_id)
-    )
-    if size is None:
+        outputs = output_records(db, run.project_id, [job_id]).get(job_id, [])
+    if not outputs or any(r["size_bytes"] is None for r in outputs):
         return
+    size = sum(r["size_bytes"] for r in outputs)
     for key, entry in list(run.context.get("resource_reservations", {}).items()):
         if entry.get("job_id") == str(job_id):
             settle_units(

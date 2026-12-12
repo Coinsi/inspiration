@@ -136,6 +136,7 @@ def _outputs(db, project_id, job_ids):
             .where(
                 Generation.project_id == project_id,
                 Generation.job_id.in_(job_ids),
+                Generation.is_job_output(),
                 Generation.output_blob_hash.is_not(None),
             )
             .order_by(Generation.created_at, Generation.id)

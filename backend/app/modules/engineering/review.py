@@ -183,6 +183,7 @@ def latest_previews(db, ctx, change):
             )
             .outerjoin(Blob, Generation.output_blob_hash == Blob.hash)
             .where(Generation.job_id.in_(succeeded), Generation.project_id == ctx.project.id)
+            .where(Generation.is_job_output())
             .distinct(Generation.job_id)
             .order_by(Generation.job_id, Generation.created_at, Generation.id)
         )
