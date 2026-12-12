@@ -185,3 +185,27 @@
   padding-inline-start: 10px;
 }
 .project-decision footer { margin-top: 0; }
+
+.transcript-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  max-height: min(380px, 44dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-y: contain;
+}
+.transcript-changes > li {
+  padding-block: 5px 10px;
+  border-top: 1px solid hsl(var(--border));
+}
+.transcript-cue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 5px;
+}
+.transcript-cue button { font-variant-numeric: tabular-nums; font-size: 12px; padding-inline: 4px; }
+.transcript-cue p { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.transcript-cue + .transcript-cue > small { color: hsl(var(--accent)); }

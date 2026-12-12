@@ -8,6 +8,7 @@ import { message as t } from "@/lib/localization";
 import { useMaskReview, type InpaintQuote } from "./InpaintReview";
 import { isProjectDecision } from "./project-decision";
 import { ProjectDecision } from "./ProjectDecision";
+import { TranscriptDecision } from "./TranscriptDecision";
 import type { ProductionRun } from "./ProductionTask";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
@@ -157,6 +158,10 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
   const changes = useMemo(() => editing
     ? differences(edit?.before, edit?.after)
     : previewChanges(proposal), [editing, edit, proposal]);
+  if (tool === "project.update_transcription" || tool === "project.publish_transcription") {
+    return <TranscriptDecision key={review.review_id} projectId={projectId} review={review}
+      disabled={disabled} onDecide={onDecide} />;
+  }
   if (isProjectDecision(tool)) return <ProjectDecision key={review.review_id} projectId={projectId} review={review}
     disabled={disabled} onDecide={onDecide} />;
   const needsPreview = tool === "story.edit_chapter" || tool.startsWith("project.update_");

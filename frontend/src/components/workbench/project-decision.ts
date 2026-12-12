@@ -107,6 +107,11 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
   const keys = new Set(["project-library"]);
   const preview = change.proposal || change.result;
   const target = file.safeParse(preview?.parent).data?.id;
+  if (tool === "project.update_transcription" || tool === "project.publish_transcription") {
+    keys.add("transcriptions");
+    keys.add("transcription");
+    if (tool === "project.publish_transcription") keys.add("library-annotations");
+  }
   if (tool === "project.import_attachment") {
     for (const name of ["library", "library-version-catalog", "library-item", "materials"]) keys.add(name);
   }

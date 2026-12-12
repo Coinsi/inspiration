@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft, BookMarked, ChevronRight, Clapperboard, FileText, Files, FolderClosed,
+  ArrowLeft, BookMarked, Captions, ChevronRight, Clapperboard, FileText, Files, FolderClosed,
   Image, Layers, MessageSquareText, Paperclip, Sparkles, X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { mediaTime } from "@/lib/library";
 import { Modal } from "@/components/ui/modal";
 import { SearchField } from "@/components/ui/search-field";
 import { api, ApiError } from "@/lib/api";
@@ -15,6 +17,8 @@ import type { FileSelection, SavedResource } from "./ConversationRun";
 import "./conversation-library.css";
 
 type FileItem = SavedResource & {
+  parent_id?: string; published_revision?: number | null; cue_count?: number;
+  preview?: { id: string; start_ms: number; end_ms: number; text: string }[];
   updated_at: string; expected_updated_at?: string; ordinal?: number; content?: string;
   width?: number; height?: number; next_offset?: number | null; media_type?: string; original_hash?: string;
 };
@@ -41,14 +45,15 @@ type LibraryProps = {
 
 const groups = [
   { label: "workbench:libraryStory", entries: ["work", "novel", "chapter", "script", "scene", "shot", "setting"] },
-  { label: "workbench:libraryProduction", entries: ["asset", "media", "media_version", "canvas", "director", "timeline", "timeline_item", "cut"] },
+  { label: "workbench:libraryProduction", entries: ["asset", "media", "media_version", "transcription", "canvas", "director", "timeline", "timeline_item", "cut"] },
   { label: "workbench:libraryCollaborate", entries: ["review", "annotation", "prompt", "fragment", "skill"] },
 ];
 const children: Record<string, string[]> = {
-  novel: ["chapter", "setting"], script: ["scene"], scene: ["shot"], media: ["media_version"],
+  novel: ["chapter", "setting"], script: ["scene"], scene: ["shot"], media: ["media_version"], media_version: ["transcription"],
   timeline: ["timeline_item", "cut"], review: ["annotation"],
 };
 function fileIcon(kind: string) {
+  if (kind === "transcription") return Captions;
   if (kind === "skill") return Sparkles;
   if (["script", "shot", "scene", "director", "cut"].includes(kind)) return Clapperboard;
   if (["media", "media_version", "asset"].includes(kind)) return Image;
@@ -57,7 +62,12 @@ function fileIcon(kind: string) {
   return FileText;
 }
 function label(kind: string) { return t("workbench:library." + kind, { defaultValue: t("workbench:libraryOpen") }); }
-function name(file: SavedResource) { return file.name || file.code || t("workbench:libraryFallback"); }
+function name(file: SavedResource) {
+  const title = file.name || file.code || t("workbench:libraryFallback");
+  return file.kind === "transcription" ? t("workbench:libraryTranscriptTitle", {
+    name: title, revision: file.revision ?? 0,
+  }) : title;
+}
 function stamp(item: FileItem) {
   return new Date(item.updated_at).toLocaleDateString(formatLocale(), { month: "short", day: "numeric" });
 }
@@ -151,7 +161,7 @@ function PageList({ projectId, folder, onChoose }: {
     <ul className="library-file-list">
       {rows.map(file => <li key={file.id}>
         <button type="button" onClick={() => onChoose({ ...file, kind })}>
-          <Icon size={16} /><span>{name(file)}<small>{[file.code, file.ordinal && "#" + file.ordinal, stamp(file)].filter(Boolean).join(" · ")}</small></span>
+          <Icon size={16} /><span>{name({ ...file, kind })}<small>{[file.code, file.ordinal && "#" + file.ordinal, stamp(file)].filter(Boolean).join(" · ")}</small></span>
           <ChevronRight size={15} />
         </button>
       </li>)}
@@ -211,15 +221,30 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
   const pages = query.data?.pages.length || 0;
   const Icon = fileIcon(kind);
   return <div className="library-preview">
-    <h4><Icon size={17} />{name(data)}</h4>
+    <h4><Icon size={17} />{name({ ...data, kind })}</h4>
     <p className="library-hint">{[label(kind), data.code, t("workbench:libraryUpdated", { date: stamp(data) })].filter(Boolean).join(" · ")}</p>
+    {kind === "transcription" && data.parent_id && <>
+      <p className="library-hint">{t(data.revision === data.published_revision
+        ? "workbench:libraryTranscriptPublished" : "workbench:libraryTranscriptDraft",
+      { n: data.cue_count ?? 0 })}</p>
+      {!!data.preview?.length && <ol className="library-content">
+        {data.preview.map(cue => <li key={cue.id} className="mb-2 break-words">
+          <small className="block text-muted-foreground">{mediaTime(cue.start_ms)} – {mediaTime(cue.end_ms)}</small>
+          {cue.text}
+        </li>)}
+      </ol>}
+      <Link className={buttonVariants({ variant: "outline", size: "sm" })}
+        to={`/projects/${projectId}/transcriptions?version=${data.parent_id}&run=${id}`}>
+        {t("workbench:libraryTranscriptOpen")}
+      </Link>
+    </>}
     {media && <div className="library-thumbnail"><ReferencePreview projectId={projectId} item={media} /></div>}
     {text && <pre className="library-content" tabIndex={0}>{formatContent(text)}</pre>}
     {query.isError && <ErrorNotice error={query.error} retry={() => void query.fetchNextPage()} />}
     {query.hasNextPage && (pages < 16 ?
       <Button type="button" size="sm" variant="ghost" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{t("workbench:libraryReadMore")}</Button>
       : <p className="library-hint">{t("workbench:libraryTextLimit", { n: pages })}</p>)}
-    {children[kind]?.map(child => <Button type="button" variant="outline" key={child} onClick={() => chooseFolder({ kind: child, parent: item })}>
+    {children[kind]?.filter(child => child !== "transcription" || data.media_type !== "image").map(child => <Button type="button" variant="outline" key={child} onClick={() => chooseFolder({ kind: child, parent: item })}>
       {t("workbench:libraryBrowse", { kind: label(child) })}<ChevronRight size={15} />
     </Button>)}
     {limit && <p className="library-hint">{limit}</p>}
