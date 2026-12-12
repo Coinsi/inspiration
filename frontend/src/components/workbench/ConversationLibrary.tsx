@@ -77,7 +77,9 @@ export function FileChips({ files, open, remove, disabled }: {
 }) {
   const [all, setAll] = useState(false);
   if (!files?.length) return null;
-  const display = all || remove ? files : files.slice(0, 6);
+  // A single run can create, revise and lock the same file. Keep its latest label.
+  const unique = Array.from(new Map(files.map(file => [file.kind + file.id, file])).values());
+  const display = all || remove ? unique : unique.slice(0, 6);
   return <div className="conversation-file-chips" aria-label={t("workbench:libraryOpen")}>
     {display.map(file => {
       const Icon = fileIcon(file.kind);
@@ -90,7 +92,7 @@ export function FileChips({ files, open, remove, disabled }: {
           onClick={() => remove(file)}><X size={14} /></button>}
       </span>;
     })}
-    {display.length < files.length && <Button type="button" variant="ghost" size="sm" onClick={() => setAll(true)}>+{files.length - display.length}</Button>}
+    {display.length < unique.length && <Button type="button" variant="ghost" size="sm" onClick={() => setAll(true)}>+{unique.length - display.length}</Button>}
   </div>;
 }
 

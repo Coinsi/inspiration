@@ -6,6 +6,8 @@ import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
 import { useMaskReview, type InpaintQuote } from "./InpaintReview";
+import { isProjectDecision } from "./project-decision";
+import { ProjectDecision } from "./ProjectDecision";
 import type { ProductionRun } from "./ProductionTask";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
@@ -139,7 +141,8 @@ function SandboxPreview({ data, code, onRead }: { data: Sandbox; code: string; o
   </>;
 }
 
-export function RunReview({ review, disabled, onDecide, showSummary = false }: {
+export function RunReview({ projectId, review, disabled, onDecide, showSummary = false }: {
+  projectId: string;
   review: Review;
   disabled: boolean;
   onDecide: (decision: "approve_tool" | "reject_tool") => void;
@@ -154,6 +157,8 @@ export function RunReview({ review, disabled, onDecide, showSummary = false }: {
   const changes = useMemo(() => editing
     ? differences(edit?.before, edit?.after)
     : previewChanges(proposal), [editing, edit, proposal]);
+  if (isProjectDecision(tool)) return <ProjectDecision projectId={projectId} review={review}
+    disabled={disabled} onDecide={onDecide} />;
   const needsPreview = tool === "story.edit_chapter" || tool.startsWith("project.update_");
   const Icon = memory ? BookMarked : isSandbox ? CodeXml : ClipboardCheck;
   const code = typeof args.code === "string" ? args.code : "";

@@ -85,6 +85,7 @@ import { ConversationText } from "./ConversationText";
 import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
+import { refreshProjectChange } from "./project-decision";
 import { useI18n } from "@/lib/i18n";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
@@ -880,13 +881,13 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       command.acknowledge();
       return result;
     },
-    onSuccess: async (result, { run }) => {
+    onSuccess: async (result, { run, review, action }) => {
       followLatest.current = true;
       setAtBottom(true);
       setCompletionNotice("");
       qc.setQueryData(["conversation", projectId, selected, lang], result);
       void qc.invalidateQueries({ queryKey: ["production-run", projectId, run.run_id] });
-      void qc.invalidateQueries({ queryKey: ["project-library", projectId] });
+      if (action === "approve_tool") refreshProjectChange(qc, projectId, review);
       void qc.invalidateQueries({ queryKey: ["agent-memory", projectId] });
       void qc.invalidateQueries({ queryKey: ["works", projectId] });
       await refresh();
@@ -1468,7 +1469,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     <PlanDecision key={run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
                       onDecide={(budget, maskId) => decide(run, "approve_plan", undefined, budget, maskId)} />
                     {!detailsOpen && run.reviews?.map(review => review.review_id &&
-                      <RunReview key={review.review_id} review={review} disabled={disableDecision}
+                      <RunReview projectId={projectId} key={review.review_id} review={review} disabled={disableDecision}
                         onDecide={action => decide(run, action, review)} />)}
                   </>}
                   {canDecide && run && !!run.candidates?.length && !detailsOpen && (

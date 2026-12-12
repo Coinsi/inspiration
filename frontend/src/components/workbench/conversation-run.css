@@ -132,3 +132,56 @@
   background-color: hsl(var(--accent) / .14);
   border-color: hsl(var(--accent));
 }
+
+.project-decision { gap: 10px; }
+.project-decision :is(strong, figcaption) { font-weight: 550; }
+.project-decision a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  color: hsl(var(--accent));
+}
+.project-decision a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.project-decision a svg { flex-shrink: 0; }
+.project-decision label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.project-decision input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  flex-shrink: 0;
+  accent-color: hsl(var(--accent));
+}
+.decision-footage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 12px;
+}
+.decision-footage figure { margin: 0; min-width: 0; }
+.decision-footage figcaption { color: hsl(var(--muted)); font-size: 13px; margin-bottom: 5px; }
+.decision-footage figure > div {
+  aspect-ratio: 16 / 9;
+  max-height: 30dvh;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.decision-footage img { object-fit: contain; }
+.project-decision .decision-warning { color: hsl(var(--warning)); }
+.decision-notes {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  max-height: min(26dvh, 210px);
+  overflow: auto;
+  border-inline-start: 2px solid hsl(var(--border));
+  padding-inline-start: 10px;
+}
+.project-decision footer { margin-top: 0; }

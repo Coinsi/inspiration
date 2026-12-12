@@ -1,5 +1,7 @@
 // Real chat UI with deterministic project data. No remote requests or provider calls.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { startChatFixture } from "./chat-fixture.mjs";
 
@@ -58,6 +60,12 @@ await page.route("**/api/v1/**", async route => {
   const path = address.pathname.replace("/api/v1/projects/fixture", "");
   const ok = json => route.fulfill({ json });
   const post = route.request().method() === "POST";
+  if (path === "/blobs/" + "b".repeat(64)) {
+    return route.fulfill({ contentType: "image/jpeg", body: Buffer.from(mask.image, "base64") });
+  }
+  if (path === "/blobs/" + "c".repeat(64)) {
+    return route.fulfill({ contentType: "video/mp4", body: await readFile(resolve("public/media/home-reference-updream.mp4")) });
+  }
   if (path === "/providers") return ok([{ provider_name: "writer", kind: "llm", enabled: true, config: { is_default: true, model: "writer", label: "创作模型" } }]);
   if (path === "/works") return ok([]);
   if (path === "/workbench/references" || path === "/attachments") return ok({ items: [], has_more: false });
@@ -274,6 +282,61 @@ try {
   assert.equal(sends.length, 6);
   assert.deepEqual(sends.at(-1).production, { run_id: "review", expected_revision: 9, action: "approve_plan", budget_points: 2, review_id: "preview-id" });
 
+  const shot = { kind: "shot", id: randomUUID(), name: "灯塔全景", code: "SH-006" };
+  const fingerprint = "a".repeat(64);
+  const candidate = { media_type: "video", generation_id: randomUUID(), blob_hash: "c".repeat(64) };
+  const adopt = {
+    task_id: "tool", review_id: randomUUID(), tool: "project.adopt_media",
+    arguments: { summary: "将这条视频用作灯塔全景，已有剪辑保持不变。", target: shot, generation_id: candidate.generation_id },
+    proposal: { fingerprint, parent: shot, candidate, previous_id: null, previous: { media_type: "image", blob_hash: "b".repeat(64) } },
+  };
+  current.progress[0].status = "waiting_review";
+  await proposal({ ...adopt, proposal: { ...adopt.proposal, candidate: null } });
+  await page.getByRole("alert").filter({ hasText: "预览不完整" }).waitFor();
+  assert.equal(await action("采用这一版").count(), 0);
+  assert.ok(await action("放弃这次提议").isEnabled());
+  await proposal(adopt);
+  await page.waitForFunction(() => !!document.querySelector(".decision-footage video")?.videoWidth &&
+    !!document.querySelector(".decision-footage img")?.naturalWidth);
+  await page.waitForFunction(() => document.querySelector(".decision-footage video")?.readyState >= 2 &&
+    document.querySelector(".project-decision footer button:enabled"));
+  assert.ok(await action("采用这一版").isEnabled());
+  await save("decision-adopt");
+  const round = { kind: "review", name: "shot", status: "pending", id: randomUUID(),
+    generation_id: candidate.generation_id, target_id: shot.id, round_no: 2 };
+  const feedback = { decision: "request_changes", note: "入点提前半秒，保留汽笛声。" };
+  const decide = {
+    task_id: "tool", review_id: randomUUID(), tool: "project.decide_review",
+    arguments: { ...feedback, summary: "提交本轮的退改意见。", review_id: round.id, expected_round_no: 2 },
+    proposal: { fingerprint, ...feedback, parent: shot, candidate, current_selection: false, review: round,
+      annotation_count: 4, annotations: [{ text: "汽笛声被切断了", timecode_ms: 3510 }] },
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await proposal(decide);
+  await page.getByText("这次意见只针对原来送审的版本。", { exact: false }).waitFor();
+  await page.waitForFunction(() => !document.querySelector(".project-decision footer button")?.disabled);
+  await save("decision-feedback-mobile");
+  await action("提交退改意见").evaluate(el => { el.click(); el.click(); });
+  await page.waitForFunction(() => !document.querySelector(".project-decision footer button")?.disabled);
+  assert.equal(sends.length, 7);
+  assert.equal(sends.at(-1).production.review_id, decide.review_id);
+  const cut = { kind: "cut", name: "潮声 · 黄昏", code: "C-003", id: randomUUID() };
+  const line = { kind: "timeline", name: "潮声", revision: 7, id: randomUUID() };
+  await proposal({
+    task_id: "tool", review_id: randomUUID(), tool: "project.finalize_cut",
+    arguments: { summary: "锁定当前成片。", cut_id: cut.id, expected_timeline_revision: 7 },
+    proposal: { fingerprint, parent: cut, timeline: line, cut_kind: "fine", shots: 4,
+      locks_baseline: true, content_digest: "d".repeat(64), duration_ms: 9700, missing_media: 1,
+      tracks: { items: 5, visuals: 1, audio: 1, subtitles: 3 } },
+  });
+  assert.ok(await action("锁定成片并定剪").isDisabled());
+  await page.getByText("有 1 个片段还没有可用画面", { exact: false }).waitFor();
+  assert.ok((await page.locator(".project-decision a").getAttribute("href")).endsWith("?timeline=" + line.id));
+  await page.locator(".project-decision input").check();
+  assert.ok(await action("锁定成片并定剪").isEnabled());
+  await save("decision-cut-mobile");
+  await page.setViewportSize({ width: 1280, height: 860 });
+
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },
@@ -287,7 +350,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, EN, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

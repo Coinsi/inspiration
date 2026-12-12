@@ -1,0 +1,78 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const cache = new URL("../node_modules/.cache/decision/", import.meta.url);
+await mkdir(cache, { recursive: true });
+const output = new URL("project-decision.mjs", cache);
+await build({
+  entryPoints: [fileURLToPath(new URL("../src/components/workbench/project-decision.ts", import.meta.url))],
+  outfile: fileURLToPath(output), platform: "node", format: "esm",
+});
+const { readProjectDecision, refreshProjectChange } = await import(output.href);
+
+const shot = { id: randomUUID(), kind: "shot", name: "远景" };
+const candidate = { generation_id: randomUUID(), blob_hash: "1".repeat(64), media_type: "video" };
+const fingerprint = "2".repeat(64);
+
+test("a take must match the shot, playable output and saved digest", () => {
+  const call = {
+    tool: "project.adopt_media",
+    arguments: { generation_id: candidate.generation_id, target: shot },
+    proposal: { fingerprint, parent: shot, previous: null, previous_id: null, candidate },
+  };
+  assert.ok(readProjectDecision(call));
+  for (const patch of [
+    { fingerprint: null }, { parent: { ...shot, id: randomUUID() } },
+    { candidate: { ...candidate, generation_id: randomUUID() } },
+    { candidate: { ...candidate, blob_hash: "//other.example" } },
+    { candidate: { ...candidate, media_type: "audio" } },
+  ]) assert.equal(readProjectDecision({ ...call, proposal: { ...call.proposal, ...patch } }), null);
+  const invalidations = [];
+  const project = randomUUID();
+  refreshProjectChange({ invalidateQueries: ({ queryKey }) => invalidations.push(queryKey) }, project, call);
+  assert.ok(invalidations.some(([name, kind, id]) => name === "gens" && kind === "shot" && id === shot.id));
+  assert.ok(invalidations.some(([name, id]) => name === "timeline-document" && id === project));
+  assert.ok(invalidations.every(key => key.includes(project) || key.includes(shot.id)));
+});
+
+test("the review cannot change round, verdict, note or reviewed take in transit", () => {
+  const review = {
+    id: randomUUID(), target_id: shot.id, name: "shot", generation_id: candidate.generation_id,
+    status: "pending", round_no: 2,
+  };
+  const value = {
+    tool: "project.decide_review",
+    arguments: { review_id: review.id, expected_round_no: 2, decision: "request_changes", note: "剪短" },
+    proposal: { fingerprint, review, parent: shot, candidate, current_selection: false,
+      decision: "request_changes", note: "剪短", annotation_count: 0, annotations: [] },
+  };
+  assert.ok(readProjectDecision(value));
+  for (const patch of [
+    { review: { ...review, status: "approved" } }, { review: { ...review, round_no: 1 } },
+    { note: "通过" }, { decision: "approve" }, { candidate: null }, { parent: null },
+  ]) assert.equal(readProjectDecision({ ...value, proposal: { ...value.proposal, ...patch } }), null);
+  const text = { ...value.proposal, candidate: null, review: { ...review, generation_id: null } };
+  assert.ok(readProjectDecision({ ...value, proposal: text }));
+});
+
+test("a cut cannot be locked from an incomplete or outdated preview", () => {
+  const cut = { kind: "cut", id: randomUUID(), name: "初剪" };
+  const timeline = { kind: "timeline", id: randomUUID(), revision: 8 };
+  const value = {
+    tool: "project.finalize_cut", arguments: { cut_id: cut.id, expected_timeline_revision: 8 },
+    proposal: {
+      fingerprint, parent: cut, timeline, content_digest: "f".repeat(64), cut_kind: "rough",
+      locks_baseline: true, missing_media: 0, shots: 1, duration_ms: 7200,
+      tracks: { items: 3, audio: 0, visuals: 1, subtitles: 1 },
+    },
+  };
+  assert.ok(readProjectDecision(value));
+  for (const patch of [
+    { content_digest: "" }, { timeline: { ...timeline, revision: 9 } }, { locks_baseline: false },
+    { missing_media: 4 }, { tracks: {} }, { parent: { ...cut, id: randomUUID() } },
+  ]) assert.equal(readProjectDecision({ ...value, proposal: { ...value.proposal, ...patch } }), null);
+});

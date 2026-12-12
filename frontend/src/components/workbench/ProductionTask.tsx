@@ -24,6 +24,7 @@ import {
 import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { GenerationModelSelect } from "../GenerationModelSelect";
+import { refreshProjectChange } from "./project-decision";
 import { PlanDecision, RunReview, type ChatRun, type Review as ChatReview } from "./ConversationRun";
 import { differences, ReviewChanges } from "./ReviewChanges";
 import "./production-task.css";
@@ -202,7 +203,7 @@ function ProposalReview({
   const reviewId = task.state?.review_id;
   if (review && reviewId && (review.tool === "sandbox.run" || review.tool === "memory.propose" ||
       (review.result?.fingerprint && /^(story|project)\./.test(review.tool)))) {
-    return <RunReview key={reviewId} showSummary disabled={pending}
+    return <RunReview projectId={projectId} key={reviewId} showSummary disabled={pending}
       review={{ review_id: reviewId, task_id: task.id, tool: review.tool, arguments: review.arguments || {},
         sandbox: review.tool === "sandbox.run" ? review.result as ChatReview["sandbox"] : null,
         proposal: review.result }}
@@ -452,6 +453,10 @@ export function ProductionTask({
       return api.post<ProductionRun>(`${base}/control`, control);
     },
     onSuccess: (result, control) => {
+      if (control.action === "approve_tool") {
+        const pending = run?.tasks.find(task => task.state?.review_id === control.review_id);
+        refreshProjectChange(qc, projectId, pending?.result?.review || pending?.state?.review?.review);
+      }
       qc.setQueryData(key, result);
       lastRequest.current = null;
       if (control.action === "update_limits") {
