@@ -19,6 +19,20 @@ type NamedVersion = MediaVersion & { name: string };
 const field =
   "w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary";
 const pageSize = 24;
+type Filter = MediaType | "all" | "transcription";
+
+export function versionCatalog(projectId: string, mediaType: Filter, query = "", offset = 0) {
+  const filter = mediaType === "transcription" ? "&for_transcription=true"
+    : mediaType === "all" ? "" : `&media_type=${mediaType}`;
+  return {
+    queryKey: ["library-version-catalog", projectId, query, offset, mediaType],
+    queryFn: () => api.get<{ items: NamedVersion[]; total: number }>(
+      `/projects/${projectId}/library/version-catalog?query=${encodeURIComponent(query)}&offset=${offset}&limit=${pageSize}${filter}`,
+    ),
+    // Let a mounted picker reuse the initial empty-state check on the same page.
+    staleTime: 2000,
+  };
+}
 
 export function useLibraryVersion(projectId: string, id: string, followProcessing = false) {
   useI18n();
@@ -45,7 +59,7 @@ export function LibraryVersionPicker({
   onChange: (id: string) => void;
   label: string;
   disabled?: boolean;
-  mediaType?: MediaType | "all";
+  mediaType?: Filter;
 }) {
   const locale = useI18n().lang;
   const [input, setInput] = useState(""),
@@ -59,13 +73,7 @@ export function LibraryVersionPicker({
     return () => window.clearTimeout(timer);
   }, [input, mediaType]);
   const chosen = useLibraryVersion(projectId, value);
-  const catalog = useQuery({
-    queryKey: ["library-version-catalog", projectId, query, offset, mediaType],
-    queryFn: () =>
-      api.get<{ items: NamedVersion[]; total: number }>(
-        `/projects/${projectId}/library/version-catalog?query=${encodeURIComponent(query)}&offset=${offset}&limit=${pageSize}${mediaType === "all" ? "" : `&media_type=${mediaType}`}`,
-      ),
-  });
+  const catalog = useQuery(versionCatalog(projectId, mediaType, query, offset));
   useEffect(() => {
     if (catalog.data && offset > 0 && offset >= catalog.data.total)
       setOffset(
@@ -76,7 +84,7 @@ export function LibraryVersionPicker({
   const items = catalog.data?.items ?? [];
   const selected = chosen.data;
   const name = (v: NamedVersion) =>
-    `${v.name} · v${v.ordinal}${mediaType === "all" ? ` · ${mediaTypeName(v.media_type || "video", locale)}` : ""}`;
+    `${v.name} · v${v.ordinal}${mediaType === "all" || mediaType === "transcription" ? ` · ${mediaTypeName(v.media_type || "video", locale)}` : ""}`;
   return (
     <div
       className="min-w-0 space-y-2"

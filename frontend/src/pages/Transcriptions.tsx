@@ -12,6 +12,7 @@ import { mediaTime } from "@/lib/library";
 import {
   LibraryVersionPicker,
   useLibraryVersion,
+  versionCatalog,
 } from "@/components/LibraryVersionPicker";
 import { useAuth } from "@/lib/auth";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -78,12 +79,12 @@ function Workspace({ projectId }: { projectId: string }) {
   const selectedVersion = useLibraryVersion(projectId, version),
     v = selectedVersion.isError ? undefined : selectedVersion.data;
   const available = useQuery({
-    queryKey: ["library-version-catalog", projectId, "availability"],
-    queryFn: () =>
-      api.get<{ total: number }>(`${root}/library/version-catalog?limit=1`),
+    ...versionCatalog(projectId, "transcription"),
     enabled: !version,
     refetchInterval: query => query.state.data?.total === 0 ? 5000 : false,
   });
+  const playable = v?.status === "ready" && (v.duration_ms ?? 0) > 0 &&
+    (v.media_type === "audio" || (v.media_type !== "image" && v.has_audio !== false));
   const emptyLibrary = !version && available.data?.total === 0;
   const runs = useQuery({
     queryKey: ["transcriptions", projectId, version],
@@ -151,9 +152,10 @@ function Workspace({ projectId }: { projectId: string }) {
       ) : (
         <section className="space-y-4 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-0 flex-1 space-y-2 text-xs">
+            <div className="min-w-0 flex-[1_1_22rem] space-y-2 text-xs">
               <p>{uiText("writing:originalVideoVersion")}</p>
               <LibraryVersionPicker
+                mediaType="transcription"
                 projectId={projectId}
                 value={version}
                 label={uiText("writing:transcribedVideoVersion")}
@@ -164,7 +166,7 @@ function Workspace({ projectId }: { projectId: string }) {
                 }}
               />
             </div>
-            <label className="space-y-2 text-xs">{uiText("writing:trackLanguage")}<StudioSelect
+            <label className="min-w-0 flex-[1_1_9rem] space-y-2 text-xs lg:flex-none">{uiText("writing:trackLanguage")}<StudioSelect
                 aria-label={uiText("writing:transcriptionLanguage")}
                 className={field}
                 value={language}
@@ -188,7 +190,7 @@ function Workspace({ projectId }: { projectId: string }) {
               </StudioSelect>
             </label>
             <Button
-              disabled={busy || v?.status !== "ready" || runs.data?.some(item => recognizing(item.status))}
+              disabled={busy || !playable || runs.data?.some(item => recognizing(item.status))}
               onClick={() =>
                 void perform(async () => {
                   const r = await post(base, {
@@ -227,7 +229,7 @@ function Workspace({ projectId }: { projectId: string }) {
             variant="ghost"
             disabled={
               busy ||
-              v?.status !== "ready" ||
+              !playable ||
               runs.data.some(item => recognizing(item.status))
             }
             onClick={() =>
@@ -311,6 +313,7 @@ function Workspace({ projectId }: { projectId: string }) {
           projectId={projectId}
           run={run.data}
           duration={v.duration_ms ?? 0}
+          audio={v.media_type === "audio"}
           proxy={v.proxy_hash}
         />
       )}{" "}
@@ -326,11 +329,13 @@ function Editor({
   projectId,
   run,
   duration,
+  audio,
   proxy,
 }: {
   projectId: string;
   run: Run;
   duration: number;
+  audio: boolean;
   proxy: string | null;
 }) {
   const { t: uiText } = useI18n();
@@ -528,7 +533,16 @@ function Editor({
               start={active.start_ms}
               end={active.end_ms}
               label={uiText("writing:subtitleCorrespondingAudioClips")}
+              audioOnly={audio}
               autoPlay
+            />
+          ) : proxy && audio ? (
+            <audio
+              src={blobUrl(projectId, proxy)}
+              className="w-full"
+              controls
+              preload="metadata"
+              aria-label={uiText("writing:previewOriginalCaptionedMedia")}
             />
           ) : proxy ? (
             <video

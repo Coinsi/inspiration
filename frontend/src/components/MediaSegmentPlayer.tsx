@@ -10,6 +10,7 @@ export function MediaSegmentPlayer({
   start,
   end,
   label,
+  audioOnly = false,
   autoPlay = false,
   showRangeControls = true,
   onMark,
@@ -19,13 +20,15 @@ export function MediaSegmentPlayer({
   start: number;
   end: number;
   label: string;
+  audioOnly?: boolean;
   autoPlay?: boolean;
   showRangeControls?: boolean;
   onMark?: (kind: "start" | "end", ms: number) => void;
   region?: RegionMatch | null;
 }) {
   const { t: uiText } = useI18n();
-  const ref = useRef<HTMLVideoElement>(null);
+  const Player = audioOnly ? "audio" : "video";
+  const ref = useRef<HTMLMediaElement | null>(null);
   const [failed, setFailed] = useState(false),
     [loaded, setLoaded] = useState(false),
     [playing, setPlaying] = useState(false);
@@ -46,8 +49,8 @@ export function MediaSegmentPlayer({
   return (
     <div className="space-y-2">
       <div className="relative">
-        <video
-          ref={ref}
+        <Player
+          ref={(element: HTMLMediaElement | null) => { ref.current = element; }}
           src={src}
           controls
           autoPlay={autoPlay}
@@ -64,12 +67,12 @@ export function MediaSegmentPlayer({
           onLoadedData={verifyMatch}
           preload="metadata"
           aria-label={label}
-          className="aspect-video w-full rounded-lg bg-black object-contain"
+          className={audioOnly ? "w-full" : "aspect-video w-full rounded-lg bg-black object-contain"}
           onError={() => setFailed(true)}
           onLoadedMetadata={() => {
             setLoaded(true);
             if (ref.current) {
-              setDimensions({
+              if (ref.current instanceof HTMLVideoElement) setDimensions({
                 width: ref.current.videoWidth,
                 height: ref.current.videoHeight,
               });

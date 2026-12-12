@@ -135,7 +135,7 @@ try {
   await page.getByRole("menuitem", { name: "收起目录与批量管理", exact: true }).click();
   await shot("library-empty-dark");
   await page.goto(base + root + "/transcriptions");
-  await page.getByRole("heading", { name: "先放入一段视频" }).waitFor();
+  await page.getByRole("heading", { name: "先导入一段录音或视频" }).waitFor();
   assert.equal(await page.getByLabel("转写语言").count(), 0);
   await shot("transcriptions-empty");
   await page.goto(base + root + "/cuts");
