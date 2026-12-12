@@ -51,6 +51,12 @@ def _destinations(db, ctx, context, items):
     # Multiple variations of one target must agree about which version was read.
     if any(item.target != unique[item.target.kind, item.target.id] for item in items):
         raise Conflict(msg("projectTools.changed"))
+    validate_destination_scope(context, unique)
+    records = project_tools.bind_files(db, ctx, list(unique.values()), destinations=True)
+    return dict(zip(unique, records, strict=True))
+
+
+def validate_destination_scope(context, unique):
     fixed = {
         (item["kind"], item["id"]): project_tools.FileReference.model_validate(
             {k: item[k] for k in ("kind", "id", "expected_updated_at")}
@@ -67,10 +73,10 @@ def _destinations(db, ctx, context, items):
         ref = fixed.get((kind, str(ident)))
         if ref and ref.expected_updated_at != unique[kind, ident].expected_updated_at:
             raise Conflict(msg("projectTools.changed"))
-        if allowed and (kind, str(ident)) not in allowed and not ref:
+        if ((allowed and not ref) or context.input_context.get("narrowed_scope")) and (
+            kind, str(ident)
+        ) not in allowed:
             raise Forbidden(msg("tools.thisObjectIsNotWithinTheScopeOfAuthorized"))
-    records = project_tools.bind_files(db, ctx, list(unique.values()), destinations=True)
-    return dict(zip(unique, records, strict=True))
 
 
 def compile_plan(db, ctx, context, args):

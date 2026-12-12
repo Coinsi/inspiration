@@ -14,7 +14,7 @@ from app.modules.canvas import service as canvas
 from app.modules.director import schemas as director_schemas
 from app.modules.director import service as director
 from app.modules.harness import media_context
-from app.modules.harness.authoring import Change, Model, Title, ref, source, writable
+from app.modules.harness.authoring import Change, Model, Title, check_scope, ref, source, writable
 from app.modules.harness.context import ContextReference
 from app.modules.media.timing import duration
 from app.modules.review import schemas as review_schemas
@@ -157,6 +157,7 @@ class ShotReview(Change):
     comment: str | None = Field(default=None, min_length=1, max_length=3000)
 
     def preview(self, db, ctx, context, *, lock):
+        check_scope(context, {("shot", str(self.shot_id))})
         shot = source(db, ctx, "shot", self.shot_id, lock)
         writable(shot)
         return {"parent": shot}
@@ -170,7 +171,10 @@ class ShotReview(Change):
                 expected_selected_generation_id=snapshot["parent"]["selected_generation_id"],
             ),
         )
-        result = [{**ref("review", review), "name": snapshot["parent"]["name"]}]
+        result = [{
+            **ref("review", review), "name": snapshot["parent"]["name"],
+            "round_no": review.round_no, "status": review.status,
+        }]
         if self.comment:
             annotation = reviews.add_annotation(
                 db, ctx, review.id, review_schemas.AnnotationIn(comment=self.comment)
@@ -187,6 +191,7 @@ class Comment(Change):
 
     def preview(self, db, ctx, context, *, lock):
         review = source(db, ctx, "review", self.review_id, lock)
+        check_scope(context, {("shot", review["target_id"])} if review["name"] == "shot" else set())
         if review["status"] != "pending":
             raise Conflict(msg("authoring.reviewResolved"))
         return {"parent": review}

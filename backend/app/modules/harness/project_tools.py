@@ -143,7 +143,7 @@ RESOURCES = {
         ),
         "timeline_id",
     ),
-    "cut": Resource(Cut, "name", ("status", "kind"), (), "timeline_id"),
+    "cut": Resource(Cut, "name", ("status", "kind", "baseline_id"), (), "timeline_id"),
     "review": Resource(Review, "target_type", ("target_id", "generation_id", "status", "round_no")),
     "annotation": Resource(
         Annotation, "kind", ("timecode_ms",), ("comment", "geometry"), "review_id"

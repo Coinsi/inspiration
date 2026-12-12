@@ -156,9 +156,29 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
         name="开场",
         clips=[{"generation_id": image["id"], "duration_ms": 4000}],
     )
-    author.save("project.create_cut", name="粗剪", kind="rough", timeline_id=timeline["id"])
+    with author.sessions() as db:
+        updated = db.get(Shot, uuid.UUID(second["id"])).updated_at.isoformat()
+    (take,) = author.save(
+        "project.adopt_media",
+        target={"kind": "shot", "id": second["id"], "expected_updated_at": updated},
+        generation_id=image["id"],
+    )
+    assert take["kind"] == "shot" and take["generation_id"] != image["id"]
+    (cut,) = author.save(
+        "project.create_cut", name="粗剪", kind="rough", timeline_id=timeline["id"]
+    )
     review, _ = author.save("project.request_review", shot_id=second["id"], comment="检查节奏")
     author.save("project.add_comment", review_id=review["id"], comment="建议缩短前奏")
+    (decided,) = author.save(
+        "project.decide_review", review_id=review["id"], expected_round_no=1,
+        decision="approve", note="画面通过",
+    )
+    assert decided["status"] == "approved"
+    (baseline,) = author.save(
+        "project.finalize_cut", cut_id=cut["id"], expected_timeline_revision=timeline["revision"]
+    )
+    assert baseline["kind"] == "cut" and baseline["id"] == cut["id"]
+    assert baseline["status"] == "locked" and baseline["baseline_id"]
     author.save(
         "project.create_skill",
         name="雨夜分镜",
@@ -170,7 +190,7 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
 
     assert author.called == authoring.tools().keys() - EDITS.keys()
     author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
-    assert len(author.packets) == 31
+    assert len(author.packets) == 37
     assert author.packets[-1]["saved_resources"][-1]["kind"] == "skill"
     with author.sessions() as db:
         run = db.get(ProductionRun, author.run_id)

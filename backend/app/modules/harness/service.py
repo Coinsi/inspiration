@@ -562,7 +562,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         if pending:
             pending.state = {
                 k: v for k, v in pending.state.items()
-                if k not in {"pending_plan", "pending_plan_estimate", *compiled_plans.PENDING.values()}
+                if k not in {
+                    "pending_plan", "pending_plan_estimate", *compiled_plans.PENDING.values()
+                }
             }
         if not pending:
             for task in accepted:
@@ -680,29 +682,18 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             # Paid submissions use media.generate's persistent authorization ledger.
             # Do not let a legacy proposal create a second ungoverned submission path.
             from app.modules.harness.authoring import chat_reviews
-            from app.modules.harness.plan_contracts import assert_frozen_tool
+            from app.modules.harness.plan_contracts import assert_frozen_tool, task_context
 
             if proposal["tool"] not in chat_reviews():
                 raise Conflict(msg('harness.thisProposalNeedsToBeProcessedInTheCorresponding'))
-            from app.modules.tools.contracts import ToolContext
             from app.modules.tools.registry import apply_review
 
             if run.context.get("guidance_pending") or run.status == "paused":
                 raise Conflict(msg("authoring.pending"))
             if "candidate" not in run.policy["effects"]:
                 raise Forbidden(msg('harness.theProductionPlanIncludesUnauthorizedActions'))
-            context = ToolContext(
-                scope=task.specification.get("scope") or [],
-                work_id=str(run.work_id) if run.work_id else None,
-                skill_snapshot=run.context.get("skills", []),
-                input_context={
-                    "conversation_id": str(run.conversation_id) if run.conversation_id else None,
-                    "use_memory": bool(run.context.get("use_memory")),
-                    "allow_sandbox": bool(run.context.get("allow_sandbox")),
-                    "project_files": run.context.get("project_files", []),
-                    "approval_key": str(data.review_id),
-                },
-            )
+            context = task_context(run, task)
+            context.input_context["approval_key"] = str(data.review_id)
             frozen = task.state.get("contract") or task.specification.get("contract", {})
             current = assert_frozen_tool(proposal["tool"], frozen, ctx=ctx, context=context)
             if proposal.get("version") != current.version:

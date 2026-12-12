@@ -532,5 +532,8 @@
   "mask.summary": "Review the selection and cost. This creates one candidate and preserves the original.",
   "targetPlan.shot": "Shot candidate · {{title}}",
   "targetPlan.asset": "Asset candidate · {{title}}",
-  "targetPlan.summary": "Add results from {{count}} tasks to the matching candidate lists. You choose which to use."
+  "targetPlan.summary": "Add results from {{count}} tasks to the matching candidate lists. You choose which to use.",
+  "tools.project.adopt_media": "Propose a specific image or video as a shot take, or an image as an asset cover. Check the target timestamp. Requires confirmation and preserves existing edits.",
+  "tools.project.decide_review": "Propose approval or changes on a pending review round only when the user specifies their decision and note. Requires a reviewer’s confirmation.",
+  "tools.project.finalize_cut": "Propose locking a cut and freezing the baseline at a specified timeline revision. Use only on explicit request with separate confirmation by an authorized user."
 }

@@ -49,6 +49,13 @@ def ref(kind, row):
     return result
 
 
+def check_scope(context, targets):
+    allowed = {(s["target_type"], str(s["target_id"])) for s in context.scope}
+    restricted = allowed or context.input_context.get("narrowed_scope")
+    if restricted and (not targets or not targets <= allowed):
+        raise Forbidden(msg("tools.thisObjectIsNotWithinTheScopeOfAuthorized"))
+
+
 def writable(item):
     if item.get("status") in {"locked", "archived"}:
         raise Locked(msg("authoring.locked"))
@@ -322,9 +329,10 @@ STORY_TOOLS = {
 
 def tools():
     from app.modules.harness.project_changes import EDITS
+    from app.modules.harness.project_decisions import CHOICES
     from app.modules.harness.studio_changes import STUDIO_TOOLS
 
-    return {**STORY_TOOLS, **STUDIO_TOOLS, **EDITS}
+    return {**STORY_TOOLS, **STUDIO_TOOLS, **EDITS, **CHOICES}
 
 
 def chat_reviews():

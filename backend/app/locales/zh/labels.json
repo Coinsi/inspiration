@@ -532,5 +532,8 @@
   "mask.summary": "请确认重绘选区和费用。将生成一张新候选，保留原图。",
   "targetPlan.shot": "镜头候选 · {{title}}",
   "targetPlan.asset": "资产候选 · {{title}}",
-  "targetPlan.summary": "将 {{count}} 项生成结果加入对应的候选列表，由你决定是否采用。"
+  "targetPlan.summary": "将 {{count}} 项生成结果加入对应的候选列表，由你决定是否采用。",
+  "tools.project.adopt_media": "将明确指定的图片或视频候选用于镜头，或将图片用于资产代表图。提交前核对目标更新时间。需要用户确认，保留已有剪辑。",
+  "tools.project.decide_review": "为指定待审轮次提议通过或退改。仅当用户明确给出决定和意见时使用，仍需有权限的审阅人确认。",
+  "tools.project.finalize_cut": "提议按指定时间线修订锁定成片、冻结基线。只有明确要求定剪时使用，需有锁版权限的用户单独确认。"
 }

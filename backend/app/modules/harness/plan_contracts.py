@@ -106,10 +106,21 @@ def tool_context(run, grants=None):
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
             "project_files": run.context.get("project_files", []),
+            "narrowed_scope": bool(run.context.get("scope") and grants is not None
+                                   and grants.get("scope") != run.context["scope"]),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },
     )
+
+
+def task_context(run, task):
+    """Use identical grants and chat pins during execution and delayed approval."""
+    scope = task.specification.get("scope") if task else None
+    context = tool_context(run, {"scope": scope} if scope is not None else None)
+    # Worker packets and persisted proposal arguments use serialized work IDs.
+    context.work_id = str(run.work_id) if run.work_id else None
+    return context
 
 
 def _capability(ctx, context, run, name):

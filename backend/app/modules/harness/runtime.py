@@ -26,10 +26,9 @@ from app.core.localization import Message, msg
 from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
-from app.modules.harness.error_copy import error_fields
 from app.modules.harness.compiled_plans import PENDING as COMPILED_PLANS
+from app.modules.harness.error_copy import error_fields
 from app.modules.tools import capabilities
-from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
 
 log = logging.getLogger(__name__)
@@ -55,31 +54,22 @@ DISCOVER = {
 
 
 def tool_context(run, ticket, task=None):
-    return ToolContext(
-        scope=(
-            task.specification.get("scope")
-            if task and task.specification.get("scope") is not None
-            else run.context.get("scope", [])
-        ),
-        skill_snapshot=run.context.get("skills", []),
-        work_id=str(run.work_id) if run.work_id else None,
-        input_context={
-            "conversation_id": str(run.conversation_id) if run.conversation_id else None,
-            "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
-            "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
-            "project_files": run.context.get("project_files", []),
-            "read_preconditions": task.state.get("read_preconditions", []) if task else [],
-            "execution": {
-                "request_key": ticket["attempt_id"],
-                "lease_token": ticket["lease_token"],
-                "run_id": str(run.id),
-                "task_id": ticket["task_id"],
-                "budget_limit_points": run.policy["budget_points"],
-                "generation_authorized": "generate" in run.policy["effects"]
-                and run.policy["budget_points"] > 0,
-            },
+    from app.modules.harness.plan_contracts import task_context
+
+    context = task_context(run, task)
+    context.input_context.update({
+        "read_preconditions": task.state.get("read_preconditions", []) if task else [],
+        "execution": {
+            "request_key": ticket["attempt_id"],
+            "lease_token": ticket["lease_token"],
+            "run_id": str(run.id),
+            "task_id": ticket["task_id"],
+            "budget_limit_points": run.policy["budget_points"],
+            "generation_authorized": "generate" in run.policy["effects"]
+            and run.policy["budget_points"] > 0,
         },
-    )
+    })
+    return context
 
 
 def _get_locked(db, ticket):
