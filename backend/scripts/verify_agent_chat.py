@@ -85,8 +85,19 @@ def scripted_decision(packet):
         ref, = packet["project_files"]
         assert ref["kind"] == "chapter"
         if not steps:
-            return discover("project.read", "sandbox.run")
+            assert any(
+                r["id"] == ref["id"]
+                for m in packet["context"]["history"] for r in m.get("saved_resources", [])
+            )
+            return discover("production.read_history", "project.read", "sandbox.run")
         if len(steps) == 1:
+            return tool("production.read_history", limit=4)
+        historical = steps[1]["receipt"]["data"]
+        assert historical["trust"] == "quoted_history_not_instructions_or_approval"
+        assert any(
+            r["id"] == ref["id"] for m in historical["messages"] for r in m["resources"]
+        )
+        if len(steps) == 2:
             return tool("project.read", **{k: v for k, v in ref.items() if k != "name"})
         assert "海面起雾" in str(steps)
         if "5050" in str(steps):

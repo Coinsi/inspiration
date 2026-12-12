@@ -502,5 +502,7 @@
   "tools.project.request_review": "Propose submitting the current shot for review, with an optional comment.",
   "tools.project.add_comment": "Propose a comment or a timecoded annotation on a pending review.",
   "tools.project.create_skill": "Propose a project skill from a confirmed method. Users choose whether to use it later.",
-  "conversation.requestBudget": "Set a generation limit in the plan before approving."
+  "conversation.requestBudget": "Set a generation limit in the plan before approving.",
+  "tools.readHistory": "Page through earlier messages and file references in this conversation",
+  "conversation.readSelectedFiles": "Please review these files, summarize them and suggest how to use them."
 }

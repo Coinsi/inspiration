@@ -170,7 +170,7 @@ export function MessageAttachments({ projectId, attachments = [], references = [
   </>;
 }
 
-export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }: { disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void; onObjects: () => void }) {
+export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }: { disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void; onObjects?: () => void }) {
   const { t: uiText } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -195,9 +195,9 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }:
             <DropdownMenu.Item onSelect={onLibrary}>
               <ImagePlus size={16} aria-hidden="true" /><span>{uiText("workbench:select")}</span><small>{uiText("workbench:materialsAndDialogueAttachments")}</small>
             </DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={onObjects}>
+            {onObjects && <DropdownMenu.Item onSelect={onObjects}>
               <FolderOpen size={16} aria-hidden="true" /><span>{uiText("sref.add")}</span><small>{uiText("workbench:scriptShotsAndSettings")}</small>
-            </DropdownMenu.Item>
+            </DropdownMenu.Item>}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

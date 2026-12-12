@@ -836,5 +836,8 @@
   "run.media.estimate": "估算生成费用",
   "runApproved": "已确认",
   "runDeclined": "已拒绝",
-  "submittingMessageLabel": "正在发送的消息"
+  "submittingMessageLabel": "正在发送的消息",
+  "run.production.read_history": "回查对话记录",
+  "runFixedSettings": "本次制作沿用已选技能和编辑范围。更换模型请先暂停，再到任务详情里切换。",
+  "readSelectedFiles": "请阅读选中的项目文件，概括主要内容并建议下一步。"
 }

@@ -125,9 +125,13 @@ class Send(BaseModel):
         ):
             raise ValueError(render_labels(msg("projectTools.chatOnly")))
         if not self.content:
-            if self.media or self.production or not (self.attachments or self.references):
+            if (
+                self.media
+                or (self.production and self.production.action not in {"respond", "guidance"})
+                or not (self.attachments or self.references or self.project_files)
+            ):
                 raise ValueError(display('conversation.pleaseFillInTheMessageOrAddTheAttachment'))
-            self.content = "请查看这些附件，概括内容并告诉我可以怎样继续使用。"
+            self.content = display("conversation.readSelectedFiles")
         limit = GENERATION_REFERENCE_LIMIT if self.media else CHAT_ATTACHMENT_LIMIT
         references = self.media.references if self.media else self.references
         if len(self.attachments) + len(references) > limit:

@@ -175,6 +175,40 @@ def _archive_projection(db, run):
         }
 
 
+def _frozen_skills(run):
+    return [
+        {k: skill[k] for k in ("id", "revision", "name") if k in skill}
+        for skill in run.context.get("skills", [])
+    ]
+
+
+def _check_continuation(run, data):
+    """Do not silently drop a model change or expand the active task's grant."""
+    from app.modules.conversation.schemas import AgentOptions
+
+    if data.agent_options:
+        original = AgentOptions(
+            profile=run.context.get("profile", "standard"),
+            use_memory=bool(run.context.get("use_memory")),
+            allow_sandbox=bool(run.context.get("allow_sandbox")),
+        )
+        if original != data.agent_options:
+            raise Conflict(msg("conversation.optionsChanged"))
+    if (
+        (data.model_provider and data.model_provider != run.model_provider)
+        or (
+            data.scope
+            and [s.model_dump(mode="json") for s in data.scope] != run.context.get("scope", [])
+        )
+        or (
+            data.skills
+            and [(str(s.id), s.revision) for s in data.skills]
+            != [(str(s["id"]), s["revision"]) for s in _frozen_skills(run)]
+        )
+    ):
+        raise Conflict(msg("conversation.settingsChanged"))
+
+
 def start(db, ctx, conversation, message, data, history):
     """Attach a new execution or a control turn; never dispatch external I/O here."""
     if (
@@ -241,19 +275,12 @@ def start(db, ctx, conversation, message, data, history):
                     .with_for_update()
                     .execution_options(populate_existing=True)
                 )
-    if continuation and data.agent_options:
-        original = AgentOptions(
-            profile=continuation.context.get("profile", "standard"),
-            use_memory=bool(continuation.context.get("use_memory")),
-            allow_sandbox=bool(continuation.context.get("allow_sandbox")),
-        )
-        if original != options:
-            raise Conflict(msg("conversation.optionsChanged"))
     if continuation:
         from app.modules.conversation.inputs import merge_run_inputs
         from app.modules.harness import guidance as inbox
 
         run = continuation
+        _check_continuation(run, data)
         _archive_projection(db, run)
         # The impact task freezes its sources when created. Persist this turn's
         # files first; adding them after receive would leave that task blind.
@@ -269,6 +296,7 @@ def start(db, ctx, conversation, message, data, history):
         from app.modules.conversation.inputs import merge_run_inputs
 
         run = _owned_run(db, ctx, conversation.id, guidance.run_id, lock=True)
+        _check_continuation(run, data)
         _archive_projection(db, run)
         merge_run_inputs(db, ctx, run, history)
         db.flush()
@@ -882,6 +910,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             **(message.context or {}).get("production", {}),
             "run_id": str(run.id),
             "orchestrator": run.orchestrator,
+            "model_provider": run.model_provider,
+            "scope": run.context.get("scope", []),
+            "skills": _frozen_skills(run),
             "profile": run.context.get("profile", "standard"),
             "activity": _activity(rows),
             "engine": run.engine,

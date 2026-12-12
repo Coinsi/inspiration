@@ -1,5 +1,6 @@
 """Bounded task handoff and stable result references, separate from chat windows."""
 
+import hashlib
 import json
 import uuid
 
@@ -21,6 +22,28 @@ JOB_TOOLS = {
     "engineering.preview_status",
 }
 CANDIDATES = {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
+
+
+def decision_inputs(packet, *, generation=None):
+    """Hash semantic inputs only. Usage counters and the lease change on recovery."""
+    values = {
+        key: value for key, value in packet.items()
+        if key not in {"resources", "checkpoint", "context", "tools"}
+    }
+    values["generation"] = generation
+    values["tools"] = [
+        {key: tool.get(key) for key in ("name", "version", "available", "contract_version")}
+        for tool in packet.get("tools", [])
+    ]
+    data = json.dumps(values, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def decision_proof(operation):
+    # A pause/resume also increments the run revision. The actual scope, file pins,
+    # policy, task revision and earlier decisions have separate version checks.
+    keys = ("engine", "context_hash", "task_revision", "tool_versions", "input_hash")
+    return {k: operation.get(k) for k in keys}
 
 
 def link_key(receipt):

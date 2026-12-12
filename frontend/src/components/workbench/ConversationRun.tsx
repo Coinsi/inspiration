@@ -43,6 +43,9 @@ export type ChatRun = Partial<AgentOptions> & {
   status: string;
   event_sequence?: number;
   engine?: string;
+  model_provider?: string | null;
+  scope?: { target_type: string; target_id: string }[];
+  skills?: { id: string; revision: number; name?: string }[];
   orchestrator?: "local" | "temporal";
   reviews?: Review[];
   saved_resources?: SavedResource[];
@@ -60,7 +63,7 @@ export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): Produ
   // Old projections and quota-blocked tasks still need a server-side receipt check.
   if (run.event_sequence === undefined || steps.some(step => step.error?.code === "QUOTA_EXCEEDED")) return;
   return {
-    id: run.run_id, goal: "", engine: run.engine || "", status: run.status, revision: run.revision,
+    id: run.run_id, goal: "", engine: run.engine || "", model_provider: run.model_provider, status: run.status, revision: run.revision,
     event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan,
     tasks: steps.map(step => ({
       id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,

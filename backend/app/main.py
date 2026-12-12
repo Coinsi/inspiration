@@ -26,6 +26,7 @@ from app.modules.harness.memory import register_tools as register_memory_tools
 from app.modules.harness.sandbox_tools import register_tools as register_sandbox_tools
 from app.modules.harness.project_tools import register_tools as register_project_tools
 from app.modules.harness.checkpoint import register_tools as register_checkpoint_tools
+from app.modules.harness.history_tools import register_tools as register_history_tools
 from app.modules.harness.editing_tools import register_tools as register_editing_tools
 from app.modules.harness.search_tools import register_tools as register_search_tools
 from app.modules.harness.work_tools import register_tools as register_work_tools
@@ -68,6 +69,7 @@ register_sandbox_tools()
 register_project_tools()
 register_authoring_tools()
 register_checkpoint_tools()
+register_history_tools()
 register_editing_tools()
 register_search_tools()
 register_work_tools()

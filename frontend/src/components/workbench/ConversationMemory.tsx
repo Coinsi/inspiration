@@ -159,6 +159,7 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
     <div className="assistant-settings">
       {active ? <p>{t("workbench:settingsCurrent")}{active.limits && <> {t("workbench:settingsUsed", { n: active.limits.actions, max: active.limits.max_total_actions })}</>}</p>
         : <p>{t("workbench:settingsNext")}</p>}
+      {active && <p>{t("workbench:runFixedSettings")}</p>}
       <SelectField value={current.profile} disabled={!!active} label={t("workbench:settingsProfile")}
         onChange={profile => onChange({ ...value, profile: profile === "extended" ? "extended" : "standard" })}
         options={[

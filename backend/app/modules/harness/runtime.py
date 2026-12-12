@@ -133,7 +133,7 @@ def prepare(db, ticket):
     )
     notes = (
         memory.recall(db, ctx, run, task.goal, task.state.get("memory_selection", []))
-        if deciding else []
+        if deciding or recovered else []
     )
     generation_packet = (
         generation_context.packet(db, ctx, run, task, memories=notes)
@@ -228,6 +228,8 @@ def prepare(db, ticket):
         "policy": run.policy,
         "resources": resource_summary(run),
     }
+    if run.conversation_id and (run.context.get("history_truncated") or bundle.get("omitted")):
+        packet["earlier_messages"] = "production.read_history"
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
     if context.input_context["allow_sandbox"]:
@@ -324,8 +326,12 @@ def prepare(db, ticket):
         "task_revision": task.revision,
         "run_revision": run.revision,
         "tool_versions": {t["name"]: t.get("version") for t in packet["tools"]},
+        "input_hash": (
+            checkpoint.decision_inputs(packet, generation=generation_packet)
+            if deciding or recovered else None
+        ),
     }
-    if recovered and recovered != proof:
+    if recovered and recovered != checkpoint.decision_proof(proof):
         # The old decision was made against a different version. Release this
         # claim and rebuild a fresh decision before any tool or provider call.
         state = {
@@ -441,14 +447,13 @@ def apply_action(db, ticket, action):
         raise Conflict(
             msg("harness.guidanceEvaluationCanOnlyReadInformationAndSubmitStructuredImpact")
         )
-    if run.status == "paused" and not impact:
+    if (run.status == "paused" or guidance.pending(run)) and not impact:
         state["pending_action"] = action.model_dump(mode="json")
         state["pending_memory_versions"] = versions
-        service.finish_attempt(db, ticket, status="queued", state=state)
-        return
-    if guidance.pending(run) and not impact:
-        state["pending_action"] = action.model_dump(mode="json")
-        state["pending_memory_versions"] = versions
+        if attempt.operation.get("input_hash"):
+            from app.modules.harness.checkpoint import decision_proof
+
+            state["pending_model_context"] = decision_proof(attempt.operation)
         service.finish_attempt(db, ticket, status="queued", state=state)
         return
     for key in (

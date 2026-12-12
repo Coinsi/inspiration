@@ -385,12 +385,13 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
             # Decision was checked and persisted. No tool had begun. Revalidate
             # its proof, access and memory in the next leased task instead of
             # issuing a second model request.
-            proof_keys = ("engine", "context_hash", "task_revision", "run_revision", "tool_versions")
+            from app.modules.harness.checkpoint import decision_proof
+
             task.state = {
                 **task.state,
                 "pending_action": attempt.operation["decision"],
                 "pending_memory_versions": attempt.operation.get("memory_versions", {}),
-                "pending_model_context": {k: attempt.operation.get(k) for k in proof_keys},
+                "pending_model_context": decision_proof(attempt.operation),
             }
             task.status, task.lease_token, task.lease_expires_at, task.error = (
                 "queued", None, None, {},

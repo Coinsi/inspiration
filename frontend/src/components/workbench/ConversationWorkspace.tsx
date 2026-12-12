@@ -448,10 +448,6 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const displayedModels = mode === "text" ? models : media.models;
   const defaultTextModel = models.find((m) => m.config.is_default) ?? models[0];
   const selectedProvider = (provider ? models.find(m => m.provider_name === provider) : defaultTextModel)?.provider_name || "";
-  const objects = useConversationObjects(
-    projectId,
-    contextOpen || targets.length > 0,
-  );
   const works = useQuery({
     queryKey: ["works", projectId],
     queryFn: () => api.get<Work[]>(`${root}/works`),
@@ -498,6 +494,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const latestRun = latest?.context.production;
   const continuing = latestRun?.is_current !== false && latestRun && !["succeeded", "canceled"].includes(latestRun.status)
     ? latestRun : null;
+  const activeText = mode === "text" ? continuing : null;
+  const visibleTargets = activeText?.scope ?? targets;
+  const visibleSkills = activeText?.skills ?? skills;
+  const objects = useConversationObjects(projectId, contextOpen || visibleTargets.length > 0);
   const ongoing = !!latestAssistant?.context.production && ["queued", "running"].includes(latestAssistant.context.production.status);
   const awaitingReply = latestAssistant?.status === "needs_review";
   const scrollToLatest = () => {
@@ -664,15 +664,15 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     mutationFn: async (text: string) => {
       const inputs = conversationInputFields(inputMedia, mode === "video");
       const body = {
-        content: text.trim(),
-        model_provider: selectedProvider || null,
+        content: text.trim() || (mode === "text" && files.length ? uiText("workbench:readSelectedFiles") : ""),
+        model_provider: activeText ? null : selectedProvider || null,
         mode: "standard",
-        scope: mode === "text" ? targets : [],
+        scope: mode === "text" && !activeText ? targets : [],
         cut_selection: mode === "text" && cutSelection ? {
           timeline_id: cutSelection.timelineId, revision: cutSelection.revision, clip_id: cutSelection.clipId ?? null,
           start_ms: cutSelection.start, end_ms: cutSelection.end, track: cutSelection.track,
         } : null,
-        skills: mode === "audio" ? [] : skills,
+        skills: mode === "audio" || activeText ? [] : skills,
         attachments: inputs.attachments,
         references: mode === "text" ? inputs.references : [],
         media: mode === "text" ? null : { ...media.request, references: inputs.references },
@@ -966,13 +966,12 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     !overLimit && !busy &&
     list.isSuccess &&
     !blocked &&
-    (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0))) &&
+    (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0))) &&
     (mode === "audio" || attachments.ready) && !attachmentProblem &&
     !detail.data?.archived &&
     (!selected || detail.isSuccess) &&
-    !providers.isFetching &&
-    !providers.error &&
-    (mode === "text" ? !!selectedProvider : media.ready);
+    (!!activeText || (!providers.isFetching && !providers.error &&
+      (mode === "text" ? !!selectedProvider : media.ready)));
   const incomingAttachment = visible ? params.get("attachment") : null;
   useEffect(() => {
     if (!incomingAttachment) return;
@@ -1049,6 +1048,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   };
   const chooseFile = (file: FileSelection, ref?: ComposerReference) => {
     if (file.kind === "skill" && file.revision) {
+      if (activeText) {
+        setComposerNotice(uiText("workbench:runFixedSettings"));
+        return;
+      }
       setSkills(current => current.some(s => s.id === file.id) || current.length >= 3 ? current
         : [...current, { id: file.id, revision: file.revision!, name: file.name }]);
     } else if (ref) {
@@ -1096,8 +1099,8 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   };
 
   const messageById = new Map(messages.map(message => [message.id, message]));
-  const composerContentCount = attachments.items.length + media.refs.length + skills.length
-    + (mode === "text" ? targets.length + (cutSelection ? 1 : 0) : 0);
+  const composerContentCount = attachments.items.length + media.refs.length + visibleSkills.length
+    + (mode === "text" ? visibleTargets.length + files.length + (cutSelection ? 1 : 0) : 0);
   const composerSummary = draft.trim().replace(/\s+/g, " ") || (uiText("workbench:continueWritingYourMessageOrPrompt"));
 
   if (!visible) return null;
@@ -1523,9 +1526,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             remove={item => setFiles(current => current.filter(file => file.kind !== item.kind || file.id !== item.id))}
             disabled={busy || !!detail.data?.archived} />}
           {mode !== "audio" && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
-          {((mode === "text" && targets.length > 0) || (mode !== "audio" && skills.length > 0)) && (
+          {((mode === "text" && visibleTargets.length > 0) || (mode !== "audio" && visibleSkills.length > 0)) && (
             <div className="conversation-attachments" aria-label={uiText("workbench:theContentSelectedForThisRoundIsAsFollows")}>
-              {(mode === "text" ? targets : []).map((t) => {
+              {(mode === "text" ? visibleTargets : []).map((t) => {
                 const item = objects.items.find(
                   (i) => i.type === t.target_type && i.id === t.target_id,
                 );
@@ -1542,7 +1545,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   >
                     <ReferenceIcon size={16} aria-hidden="true" />
                     <span>{item?.name || uiText("workbench:selectedContent")}</span>
-                    <button
+                    {!activeText && <button
                       disabled={busy}
                       aria-label={uiText("workbench:removeContentValue", { value: item?.name || uiText("workbench:selectedContent") })}
                       onClick={() =>
@@ -1558,15 +1561,15 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                       }
                     >
                       <X size={12} />
-                    </button>
+                    </button>}
                   </span>
                 );
               })}
-              {skills.map((s) => (
+              {visibleSkills.map((s) => (
                 <span key={s.id} className="conversation-attachment">
                   <Sparkles size={13} />
                   <span>{s.name || uiText("workbench:creativeSkills")}</span>
-                  <button
+                  {!activeText && <button
                     disabled={busy}
                     aria-label={uiText("workbench:removeSkillValue", { value: s.name || uiText("workbench:creativeSkills") })}
                     onClick={() =>
@@ -1574,7 +1577,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     }
                   >
                     <X size={12} />
-                  </button>
+                  </button>}
                 </span>
               ))}
             </div>
@@ -1611,6 +1614,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 if (selectionStart === selectionEnd && (!selectionStart || /\s/.test(draft[selectionStart - 1]))) {
                   event.preventDefault();
                   if (event.key === "@") setLibrary({ mode: "files" });
+                  else if (activeText) setComposerNotice(uiText("workbench:runFixedSettings"));
                   else setSkillOpen(true);
                   return;
                 }
@@ -1646,14 +1650,14 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 projectId={projectId}
                 mode={mode}
                 models={displayedModels}
-                value={mode === "text" ? provider || selectedProvider : media.choices[mode] || media.provider}
-                followsDefault={mode === "text" ? !provider : !media.choices[mode]}
+                value={mode === "text" ? activeText?.model_provider || provider || selectedProvider : media.choices[mode] || media.provider}
+                followsDefault={mode === "text" ? !(activeText?.model_provider || provider) : !media.choices[mode]}
                 defaultModel={mode === "text" ? defaultTextModel : media.defaultModel}
                 open={modelPickerOpen}
                 onOpenChange={setModelPickerOpen}
                 onChange={mode === "text" ? setProvider : media.choose}
                 manage={() => setModelsOpen(true)}
-                disabled={busy}
+                disabled={busy || !!activeText}
                 loading={providers.isPending}
                 error={providers.error?.message}
                 retry={() => void providers.refetch()}
@@ -1688,20 +1692,20 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               {mode !== "audio" && <button
                 className="conversation-tool conversation-tool-plain"
                 type="button"
-                disabled={busy}
+                disabled={busy || !!activeText}
                 onClick={() => {
                   if (moreOpen) moreButton.current?.focus({ preventScroll: true });
                   setSkillOpen(true);
                   setMoreOpen(false);
                 }}
-                title={uiText("workbench:chooseAnExistingCreativeApproach")}
+                title={uiText(activeText ? "workbench:runFixedSettings" : "workbench:chooseAnExistingCreativeApproach")}
               >
                 <Sparkles size={17} />
                 <span>{uiText("workbench:skills")}</span>
               </button>}
             </div>
             <div className="conversation-compose-actions">
-              {mode !== "audio" && <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={() => setContextOpen(true)} />}
+              {mode !== "audio" && <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={activeText ? undefined : () => setContextOpen(true)} />}
               <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label={uiText("workbench:creationSettings")} aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
               {latest?.execution_kind === "production" && ["queued", "running"].includes(latest.context.production?.status || "") &&
                 <button type="button" className="conversation-tool" aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
@@ -1762,13 +1766,13 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               <button type="button" onClick={() => void providers.refetch()}>{uiText("workbench:repopulateTheModelList")}</button>
             </p>
           )}
-          {providers.isSuccess && !displayedModels.length && (
+          {!activeText && providers.isSuccess && !displayedModels.length && (
             <p className="conversation-model-notice" role="status">
               {uiText("workbench:noModelAvailable", { mode: modeLabels[mode] })}{" "}
               <Link to={`${root}/settings?section=channels`}>{uiText("workbench:configurationModel")}</Link>
             </p>
           )}
-          {providers.isSuccess && (mode === "text" ? !!provider && !selectedProvider && models.length > 0 : media.needsModelSelection) && (
+          {!activeText && providers.isSuccess && (mode === "text" ? !!provider && !selectedProvider && models.length > 0 : media.needsModelSelection) && (
             <p className="conversation-model-notice" role="status">
               {uiText("workbench:previousModelUnavailable", { mode: modeLabels[mode] })}{" "}
               <button type="button" disabled={busy} onClick={() => setModelPickerOpen(true)}>{uiText("workbench:reSelectTheModel")}</button>

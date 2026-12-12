@@ -838,5 +838,8 @@
   "run.media.estimate": "Estimate generation cost",
   "runApproved": "Approved",
   "runDeclined": "Declined",
-  "submittingMessageLabel": "Outgoing message"
+  "submittingMessageLabel": "Outgoing message",
+  "run.production.read_history": "Read earlier messages",
+  "runFixedSettings": "This run keeps its original skills and editing targets. To change models, pause and switch in task details.",
+  "readSelectedFiles": "Review the selected project files, summarize them and suggest the next step."
 }

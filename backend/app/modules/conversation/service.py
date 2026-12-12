@@ -204,7 +204,7 @@ def conversation_detail(db, c, before=None):
 
 
 def history_snapshot(messages):
-    history, budget = [], 24000
+    history, budget, shortened = [], 24000, False
     for m in reversed(messages):
         content = m.content or m.error or ""
         selection = (m.context or {}).get("cut_selection")
@@ -216,13 +216,12 @@ def history_snapshot(messages):
             and not ui
             and not any(
                 (m.context or {}).get(k)
-                for k in ("outputs", "attachments", "references", "generation_brief")
+                for k in (
+                    "outputs", "attachments", "references", "generation_brief", "project_files"
+                )
             )
         ):
             continue
-        ui_text = json.dumps(ui, ensure_ascii=False) if ui else ""
-        if len(content) + len(ui_text) > budget:
-            break
         item = {
             "id": str(m.id),
             "ordinal": m.ordinal,
@@ -247,10 +246,27 @@ def history_snapshot(messages):
                 item[key] = m.context[key]
         cost = len(json.dumps(item, ensure_ascii=False))
         if cost > budget:
-            break
+            # Keep the turn addressable even when a large result grid or interactive
+            # tree would otherwise evict *all* recent dialogue.
+            shortened = True
+            item["partial"] = True
+            item.pop("ui_blocks", None)
+            item.pop("generation_brief", None)
+            item["content"] = content[:4000]
+            for key in (
+                "media_outputs", "saved_resources", "attachments", "references", "project_files"
+            ):
+                if item.get(key):
+                    item[key] = item[key][:6]
+            cost = len(json.dumps(item, ensure_ascii=False))
+            if cost > budget:
+                break
         history.append(item)
         budget -= cost
-    return {"messages": list(reversed(history)), "history_truncated": len(history) < len(messages)}
+    return {
+        "messages": list(reversed(history)),
+        "history_truncated": shortened or len(history) < len(messages),
+    }
 
 
 def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=None):

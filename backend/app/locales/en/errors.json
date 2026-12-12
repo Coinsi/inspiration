@@ -1763,5 +1763,6 @@
   "authoring.reviewResolved": "This review has ended. Read the latest review history.",
   "projectTools.duplicate": "Attach each project file only once.",
   "projectTools.chatOnly": "Attach project files in a production chat.",
-  "harness.decisionChanged": "Execution stopped because the action differs from the saved decision."
+  "harness.decisionChanged": "Execution stopped because the action differs from the saved decision.",
+  "conversation.settingsChanged": "The current production has fixed settings. Pause it to switch models in task details. Choose other skills or editing targets in a new task."
 }

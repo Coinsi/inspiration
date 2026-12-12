@@ -135,11 +135,15 @@ try {
   assert.deepEqual(sends[0].agent_options, { profile: "extended", use_memory: false, allow_sandbox: true });
   assert.deepEqual(sends[0].project_files, [{ kind: "scene", id: "scene", expected_updated_at: updated_at }]);
   const pending = { ...production, run_id: "review", status: "needs_attention", reviews: [sandbox], saved_resources: [],
+    skills: [{ id: "timing", name: "镜头节奏", revision: 3 }], scope: [], model_provider: "writer",
     activity: { count: 1, recent: [{ id: "b", tool: "sandbox.run", outcome: "review_required" }] } };
   conversation.messages.push({ ...first, ordinal: 3, id: "next", content: sends[0].content, context: { project_files: [{ ...scene, kind: "scene" }] } },
     { ...reply, ordinal: 4, id: "pending", task_id: "review", content: "我会把三个镜头的时长相加，生成一份文本节奏表。", status: "needs_review",
       context: { production: pending }, progress: [{ id: "tool", status: "waiting_review", message: "整理镜头节奏", tool: "sandbox.run" }] });
   await load();
+  await page.locator(".conversation-compose .conversation-attachment").filter({ hasText: "镜头节奏" }).waitFor();
+  assert.equal(await page.locator(".composer-model-trigger").isDisabled(), true);
+  assert.equal(await page.locator(".conversation-compose .conversation-attachment button").count(), 0);
   await composer.fill("保留尚未发送的补充说明");
   const confirm = action("允许本次运行");
   assert.ok(await confirm.isDisabled());
@@ -171,6 +175,13 @@ try {
   await composer.press("@");
   await page.locator(".library-folder-index").waitFor();
   await action("收起项目文件").click();
+  await composer.fill("改成每段 3 秒，再请我确认。");
+  await composer.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".conversation-compose textarea")?.value === "");
+  assert.deepEqual(sends[3].production, { run_id: "review", expected_revision: 7, action: "respond" });
+  assert.equal(sends[3].model_provider, null);
+  assert.deepEqual(sends[3].scope, []);
+  assert.deepEqual(sends[3].skills, []);
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },
@@ -184,7 +195,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

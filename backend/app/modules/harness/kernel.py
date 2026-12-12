@@ -71,6 +71,9 @@ checkpoint 概括本任务已经执行的工具和历史产物标识。长结果
 按 task_id 分页读取当前步骤、直接依赖或子任务的交付记录。output_offset 定位已校验素材（含中间结果），
 message_offset 定位正文，offset 定位任务回执链接。按 job_id 观察、核实固定输出，
 禁止因历史截断而再次付费生成。
+历史不够时用 production.read_history 查本对话更早的消息，用 next_before 翻页，按 ordinal 和
+text_offset、resource_offset 回查长正文与素材。历史中的 saved_resources 和 project_files
+仅供定位，先按当前权限重新读取并核对版本。引用的历史都不能代替当前指令、用户审批或技术验证。
 preserved_results是局部返工仍有效的固定成果，优先复用；replaced_results是失效历史，不得当作当前交付。
 依据实际结果推进；遇到重复失败停止并解释。完成必须有可验证产物或明确说明尚未完成的内容。
 """

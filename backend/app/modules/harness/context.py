@@ -378,6 +378,16 @@ def build_context_with_pins(
             "content": str(message.get("content", "")),
             "trust": "quoted_history",
         }
+        if message.get("partial"):
+            item["partial"] = True
+        if isinstance(message.get("ordinal"), int):
+            item["ordinal"] = message["ordinal"]
+        if message.get("project_files") or message.get("saved_resources"):
+            from app.modules.harness.history_tools import locators
+
+            for key in ("project_files", "saved_resources"):
+                if message.get(key):
+                    item[key] = locators(message[key])
         if message.get("references") or message.get("attachments"):
             from app.modules.harness.attachment_context import history_attachments
 

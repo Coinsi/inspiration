@@ -141,3 +141,55 @@ def test_reuse_decisions_only_for_unchanged_inputs_after_a_crash(studio, monkeyp
         assert resources.summary(run)["model_tokens"]["measured"] == 91 * len(calls)
         assert not task.state.get("pending_action")
         assert db.get(ProductionAttempt, uuid.UUID(first["attempt_id"])).status == "reconciled"
+
+
+@pytest.mark.parametrize("change", ["none", "file", "answer", "authorization"])
+def test_pause_preserves_decision_only_for_the_same_semantic_inputs(studio, monkeypatch, change):
+    from tests.test_harness_runtime import command
+
+    sessions, ids, rid = seeded(studio)
+    decisions = []
+
+    def model(_config, packet, media):
+        decisions.append(1)
+        return {"kind": "finish", "message": "prior" if len(decisions) == 1 else "fresh"}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", model)
+    ticket = claim(sessions, rid)
+    with sessions() as db:
+        data = runtime.prepare(db, ticket)
+        db.commit()
+    action, usage = kernel.decide_with_usage("fixture", {}, data["packet"])
+    with sessions() as db:
+        command(db, ids, rid, "pause")
+        db.commit()
+        runtime.save_decision(db, ticket, action, usage)
+        db.commit()
+        runtime.apply_action(db, ticket, action)
+        db.commit()
+        run = db.get(ProductionRun, rid)
+        task = service.tasks(db, run)[0]
+        assert task.state.get("pending_model_context")
+        if change == "file":
+            run.context = {
+                **run.context,
+                "project_files": [{"kind": "novel", "id": str(uuid.uuid4())}],
+            }
+        elif change == "answer":
+            task.state = {**task.state, "answer": "改用另一段"}
+        elif change == "authorization":
+            run.policy = {**run.policy, "effects": ["read"]}
+        db.commit()
+        command(db, ids, rid, "resume")
+        db.commit()
+
+    runtime.execute(claim(sessions, rid), sessions)
+    if change != "none":
+        runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        task = service.tasks(db, run)[0]
+        assert run.status == "succeeded", (run.error, task.error)
+        assert len(decisions) == (1 if change == "none" else 2)
+        assert task.result["message"] == ("prior" if change == "none" else "fresh")
+        assert not task.state.get("pending_model_context")
