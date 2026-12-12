@@ -24,7 +24,7 @@ PREFIX = "creative_"
 class Price(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["unconfigured", "per_request", "per_second"] = "unconfigured"
-    amount: Decimal = Field(default=0, ge=0, le=1000000, decimal_places=4)
+    amount: Decimal = Field(default=Decimal(0), ge=0, le=1000000, decimal_places=4)
 
     def quote(self, req):
         if self.mode == "unconfigured":

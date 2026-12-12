@@ -4,6 +4,7 @@
 import json
 import uuid
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -19,6 +20,17 @@ from app.modules.generation import model_catalog as catalog
 from app.modules.generation.model_routing import SubmissionRejected
 from tests.test_media_workflow import studio  # noqa: F401
 from tests.test_model_channels import add, setup
+
+
+def test_zero_price_roundtrips_and_can_be_quoted_before_persistence():
+    request = SimpleNamespace(count=2, provider_params={"duration": 5})
+    assert catalog.Price().quote(request) is None
+    for mode in ("per_request", "per_second"):
+        price = catalog.Price(mode=mode)
+        assert price.quote(request) == 0
+        assert price.model_dump(mode="json", warnings="error") == {"mode": mode, "amount": "0"}
+        assert catalog.Price(mode=mode, amount=0).quote(request) == 0
+    assert catalog.Price(mode="per_second", amount="0.0555").quote(request) == 0.56
 
 
 def group(client, root, profiles, **options):
