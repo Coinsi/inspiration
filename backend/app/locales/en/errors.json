@@ -1806,5 +1806,8 @@
   "importAttachment.disabled": "The library preview worker is disabled. This attachment cannot be imported.",
   "transcription.requestChanged": "This request ID belongs to another transcription action. Refresh and try again.",
   "transcription.publicationReplaced": "Another version replaced the published captions. Review the current version before publishing again.",
-  "transcription.commandChanged": "The transcription changed during the service check. Refresh and try again."
+  "transcription.commandChanged": "The transcription changed during the service check. Refresh and try again.",
+  "transcription.splitEdits": "These caption edits are too long. Review them in smaller batches.",
+  "transcription.invalidCaption": "Check the caption text, timing and number of cues.",
+  "transcription.emptyPublication": "An empty transcript cannot be published from chat."
 }

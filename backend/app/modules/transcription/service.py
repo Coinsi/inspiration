@@ -300,15 +300,23 @@ def start(db, ctx, data, *, defer_health=False, model_key=None):
 
 def save(db, ctx, id, data):
     r = get(db, ctx, id, True)
+    duration = db.scalar(select(MediaVersion.duration_ms).where(MediaVersion.id == r.version_id))
+    return save_locked(db, ctx, r, data, duration)
+
+
+def validate_edit(r, data, duration):
     if r.status != "ready":
         raise Conflict(msg('transcription.subtitlesCanOnlyBeModifiedAfterTheTranscriptionIs'))
     if r.revision != data.revision:
         raise Conflict(msg('transcription.theSubtitlesDraftHasBeenUpdatedPleaseReloadThe'))
-    duration = db.scalar(select(MediaVersion.duration_ms).where(MediaVersion.id == r.version_id))
-    if any(c.end_ms > duration for c in data.cues):
+    if not duration or any(c.end_ms > duration for c in data.cues):
         raise CapabilityUnsupported(
             msg("transcription.theSubtitlesExceedTheOriginalDurationOfTheVideo")
         )
+
+
+def save_locked(db, ctx, r, data, duration):
+    validate_edit(r, data, duration)
     r.cues = sorted(
         [c.model_dump(mode="json") for c in data.cues],
         key=lambda c: (c["start_ms"], c["end_ms"], c["id"]),
@@ -326,7 +334,10 @@ def save(db, ctx, id, data):
 
 
 def publish(db, ctx, id, revision):
-    r = get(db, ctx, id, True)
+    return publish_locked(db, ctx, get(db, ctx, id, True), revision)
+
+
+def publish_locked(db, ctx, r, revision):
     if r.status != "ready" or r.revision != revision:
         raise Conflict(msg('transcription.saveTheLatestCaptionsBeforePublishingThemForSearch'))
     if r.published_revision == revision:
@@ -340,7 +351,10 @@ def publish(db, ctx, id, revision):
     )
     db.execute(
         update(TranscriptionRun)
-        .where(TranscriptionRun.version_id == r.version_id, TranscriptionRun.id != r.id)
+        .where(
+            TranscriptionRun.version_id == r.version_id, TranscriptionRun.id != r.id,
+            TranscriptionRun.published_revision.is_not(None),
+        )
         .values(published_revision=None)
     )
     if r.cues:

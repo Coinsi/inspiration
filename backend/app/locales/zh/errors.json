@@ -1806,5 +1806,8 @@
   "importAttachment.disabled": "未启用素材预览处理，无法导入附件。",
   "transcription.requestChanged": "这个请求编号已用于另一项转写操作。请刷新后再试。",
   "transcription.publicationReplaced": "检索字幕已被其他版本替换。请重新核对后再发布。",
-  "transcription.commandChanged": "这条转写记录在检查服务期间已发生变化。请刷新后再试。"
+  "transcription.commandChanged": "这条转写记录在检查服务期间已发生变化。请刷新后再试。",
+  "transcription.splitEdits": "修改内容过长，请分批确认字幕。",
+  "transcription.invalidCaption": "请检查字幕内容、起止时间和条目总数。",
+  "transcription.emptyPublication": "空白转写不能从对话发布。"
 }

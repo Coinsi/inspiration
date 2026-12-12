@@ -538,5 +538,8 @@
   "tools.project.finalize_cut": "Propose locking a cut and freezing the baseline at a specified timeline revision. Use only on explicit request with separate confirmation by an authorized user.",
   "tools.media.read_timeline": "Read one revision of a timeline by track, including clips, overlays, audio, subtitles and duration.",
   "tools.media.export_timeline": "Export one timeline revision and its tracks as an MP4 candidate. Uses the local render allowance, incurs no model charge and leaves the cut editable. Wait for the returned job to pass validation.",
-  "tools.project.import_attachment": "Request explicit approval to share a selected whole original with this project and wait for a pinned library version."
+  "tools.project.import_attachment": "Request explicit approval to share a selected whole original with this project and wait for a pinned library version.",
+  "transcription.invalidEdit": "Identify the cue to edit or delete. A new cue requires start time, end time and text.",
+  "tools.project.update_transcription": "Propose up to 20 caption edits pinned to the draft revision. Updates and removals require cue IDs. Insertions require times in milliseconds and text. Saving a draft does not publish it.",
+  "tools.project.publish_transcription": "Only on explicit request, propose publishing a specific caption revision to project search. Separate confirmation is required to replace any existing publication for this recording."
 }

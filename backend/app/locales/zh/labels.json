@@ -538,5 +538,8 @@
   "tools.project.finalize_cut": "提议按指定时间线修订锁定成片、冻结基线。只有明确要求定剪时使用，需有锁版权限的用户单独确认。",
   "tools.media.read_timeline": "分页查看已有剪辑的修订号、片段、叠加画面、音频、字幕和时长，获取导出所需的时间线版本。",
   "tools.media.export_timeline": "按指定的时间线修订号，连同各轨道导出 MP4 候选。使用本地渲染和预览额度，不收费、不定剪。返回 job_id，等待技术校验后交付。",
-  "tools.project.import_attachment": "经单独确认后把本轮所选完整原件共享到项目素材库，等待固定版本就绪。"
+  "tools.project.import_attachment": "经单独确认后把本轮所选完整原件共享到项目素材库，等待固定版本就绪。",
+  "transcription.invalidEdit": "修改和删除须指定字幕编号，新增须含起止时间和文字。",
+  "tools.project.update_transcription": "提议修改转写草稿。按 revision 和字幕 id 更新或移除，插入须有文字和起止毫秒。单次最多 20 处，确认后保存，不发布。",
+  "tools.project.publish_transcription": "只有用户明确要求时，提议将指定 revision 的字幕发布到项目检索。需单独核对确认，会替换这个原件版本的既有转写发布。"
 }

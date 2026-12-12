@@ -188,9 +188,11 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
     )
     from app.modules.harness.library_import import IMPORT
     from app.modules.harness.project_changes import EDITS
+    from app.modules.harness.transcript_changes import TRANSCRIPT_TOOLS
 
-    # Import requires a separate turn with a real, owner-bound private upload.
-    assert author.called == authoring.tools().keys() - EDITS.keys() - {IMPORT}
+    # The private upload and ASR flows use their own source-backed scenarios.
+    covered = author.called | EDITS.keys() | {IMPORT} | TRANSCRIPT_TOOLS.keys()
+    assert covered == authoring.tools().keys()
     author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
     assert len(author.packets) == 37
     assert author.packets[-1]["saved_resources"][-1]["kind"] == "skill"

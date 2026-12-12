@@ -332,8 +332,12 @@ def tools():
     from app.modules.harness.project_changes import EDITS
     from app.modules.harness.project_decisions import CHOICES
     from app.modules.harness.studio_changes import STUDIO_TOOLS
+    from app.modules.harness.transcript_changes import TRANSCRIPT_TOOLS
 
-    return {**STORY_TOOLS, **STUDIO_TOOLS, **EDITS, **CHOICES, IMPORT: ImportAttachment}
+    return {
+        **STORY_TOOLS, **STUDIO_TOOLS, **EDITS, **CHOICES, **TRANSCRIPT_TOOLS,
+        IMPORT: ImportAttachment,
+    }
 
 
 def chat_reviews():
