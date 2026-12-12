@@ -516,5 +516,7 @@
   "conversation.stageBlocked": "Waiting on an earlier step",
   "conversation.stageBlockedNote": "This step can continue after the previous one recovers.",
   "conversation.stageAlternate": "Waiting for another route",
-  "conversation.stageAlternateNote": "The previous route reported insufficient capacity. The approved model and budget are unchanged."
+  "conversation.stageAlternateNote": "The previous route reported insufficient capacity. The approved model and budget are unchanged.",
+  "conversation.planEstimate": "The {{n}} planned generation steps cost an estimated {{points}} points in total. Prices are checked again at approval.",
+  "conversation.planEstimateUnavailable": "A generation estimate is unavailable. Check the model and references. Prices are verified again at approval."
 }

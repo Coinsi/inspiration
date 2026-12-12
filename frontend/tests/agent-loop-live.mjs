@@ -98,7 +98,15 @@ try {
   const budget = page.locator(".conversation-plan-decision input");
   await budget.waitFor({ timeout: 45000 });
   assert.ok(await button("确认制作计划").isDisabled());
-  await budget.fill("1000");
+  await done("3 项生成预计共 3.75 点");
+  assert.equal(await page.getByText("当前预算为 0", { exact: false }).count(), 0);
+  assert.equal(await button("结果已准备好").count(), 0);
+  await page.locator(".conversation-plan-decision summary").click();
+  assert.equal(await page.locator(".conversation-plan-decision p").filter({ hasText: "预估 1.25 点" }).count(), 3);
+  await page.locator(".conversation-plan-decision summary").click();
+  await button("按估价填入 4 点").click();
+  assert.equal(await budget.inputValue(), "4");
+  assert.equal(sends.length, 7);
   await screenshot("05-approval");
   await confirm("确认制作计划");
   await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision"));
@@ -154,7 +162,7 @@ try {
   assert.equal(sends.length, 8);
   assert.equal(new Set(sends.map(s => s.request_key)).size, 8);
   assert.equal(sends[4].project_files[0].kind, "chapter");
-  assert.equal(sends[7].production.budget_points, 1000);
+  assert.equal(sends[7].production.budget_points, 4);
   assert.ok(sends.filter((_, i) => i % 2 === 0).every(s => !s.production || s.production.start_if_completed));
   assert.equal(reads.length, 0);
   assert.ok(streams.length >= 2 && streams.every(v => v === "1"));

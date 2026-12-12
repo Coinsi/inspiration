@@ -845,5 +845,10 @@
   "batchDone": "{{done}} of {{total}} completed",
   "batchIssues": "{{count}} need attention",
   "batchAllTasks": "View all {{total}} items",
-  "batchUntitled": "{{kind}} {{position}}"
+  "batchUntitled": "{{kind}} {{position}}",
+  "runEstimateItem": "Est. {{points}} points",
+  "runEstimateBudget": "Use {{n}} points",
+  "runEstimateExisting": "The suggested limit includes {{points}} points already spent or reserved.",
+  "runEstimateShort": "Below the estimated requirement of {{n}} points. Current prices will be checked at confirmation.",
+  "runEstimateLimit": "The estimate exceeds the maximum budget. Reduce the number of steps or adjust the settings."
 }

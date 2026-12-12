@@ -764,6 +764,10 @@ def apply_action(db, ticket, action):
     elif isinstance(action, schemas.PlanAction):
         if action.kind == "plan":
             state["pending_plan"] = action.plan.model_dump(mode="json")
+            if run.conversation_id:
+                from app.modules.harness.plan_contracts import proposal_estimate
+
+                state["pending_plan_estimate"] = proposal_estimate(db, ctx, run, action.plan, task)
             if run.status != "needs_plan_approval":
                 run.plan = state["pending_plan"]
                 run.context = {**run.context, "pending_plan_task_id": str(task.id)}

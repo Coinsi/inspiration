@@ -136,6 +136,21 @@ def test_many_routed_quotes_keep_individual_prices_and_source_pins(studio):
         with queries(db) as statements:
             frozen = plan_contracts.validate_plan(db, ctx, current, plan)
         print("48 routed estimates with references", len(statements))
+        original = current.policy
+        current.policy = {**original, "budget_points": 0, "effects": ["read"]}
+        db.flush()
+        with queries(db) as proposed:
+            summary = plan_contracts.proposal_estimate(db, ctx, current, plan)
+        assert len(proposed) <= 12
+        assert summary["count"] == 48 and summary["minimum_budget"] == 120
+        assert summary["items"][:3] == [
+            {"key": "scene0", "points": "1.25"}, {"key": "scene1", "points": "2.5"},
+            {"key": "scene2", "points": "3.75"},
+        ]
+        assert current.policy["budget_points"] == 0 and current.policy["effects"] == ["read"]
+        assert db.scalar(select(func.count()).select_from(GenerationJob)) == len(inputs)
+        current.policy = original
+        db.flush()
         for i, item in enumerate(wanted):
             contract = frozen[f"scene{i}"]
             assert contract["references"][0]["id"] == str(item.id)
@@ -148,6 +163,9 @@ def test_many_routed_quotes_keep_individual_prices_and_source_pins(studio):
         with pytest.raises(QuotaExceeded):
             plan_contracts.validate_plan(db, ctx, current, plan)
         db.execute(update(CreativeModel).values(enabled=False))
+        assert plan_contracts.proposal_estimate(db, ctx, current, plan) == {
+            "status": "unavailable", "count": 48,
+        }
         with pytest.raises(CapabilityUnsupported):
             plan_contracts.validate_plan(db, ctx, current, plan)
 

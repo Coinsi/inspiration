@@ -72,6 +72,7 @@ _STATE = (
     "validation_job_id",
     "guidance_id",
     "guidance_confirmation",
+    "pending_plan_estimate",
     "review_id",
     "generation_brief",
     "saved_resources",
@@ -80,6 +81,7 @@ _STATE = (
 )
 _CONTEXT = (
     "guidance_pending",
+    "pending_plan_task_id",
     "generation_context_version",
     "direct_request",
     "scope",

@@ -159,6 +159,7 @@ def _archive_projection(db, run):
         while spans and spans[-1]["key"] in {
             "conversation.reviewActions", "conversation.reviewDecision",
             "conversation.confirmPlan", "conversation.requestBudget",
+            "conversation.budget", "conversation.noBudget",
         }:
             span = spans.pop()
             message.content = message.content[:span["start"]].rstrip()
@@ -877,22 +878,36 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             for t in rows
             if t.status == "running" and not t.parent_id
         )
+    estimate = None
     if run.status == "needs_plan_approval":
+        waiting = run.context.get("pending_plan_task_id")
+        estimate = next((
+            task.state.get("pending_plan_estimate") for task in rows
+            if task.status == "waiting_plan" and (not waiting or str(task.id) == waiting)
+        ), None)
         parts.append(run.plan.get("summary") or label_ref("conversation.planReady"))
         steps = [t["goal"] for t in run.plan.get("tasks", []) if t.get("role") != "impact"]
         if steps:
             parts.append("\n\n" + "\n".join(f"{i + 1}. {goal}" for i, goal in enumerate(steps)))
-        budget = run.policy.get("budget_points", 0)
-        parts.extend(
-            (
+        if estimate:
+            parts.extend((
                 "\n\n",
-                label_ref("conversation.budget", budget=budget)
-                if budget
-                else label_ref("conversation.noBudget"),
-                label_ref("conversation.requestBudget")
-                if not budget and any(t.get("tool") == "media.generate" for t in run.plan["tasks"])
-                else label_ref("conversation.confirmPlan"),
-            )
+                label_ref(
+                    "conversation.planEstimate", n=estimate["count"], points=estimate["points"]
+                )
+                if estimate["status"] == "estimated"
+                else label_ref("conversation.planEstimateUnavailable"),
+            ))
+        budget = run.policy.get("budget_points", 0)
+        paid_steps = any(t.get("tool") == "media.generate" for t in run.plan["tasks"])
+        parts.append("\n\n")
+        if budget:
+            parts.append(label_ref("conversation.budget", budget=budget))
+        elif not paid_steps:
+            parts.append(label_ref("conversation.noBudget"))
+        parts.append(
+            label_ref("conversation.requestBudget")
+            if not budget and paid_steps else label_ref("conversation.confirmPlan")
         )
     elif questions:
         for question in questions:
@@ -989,6 +1004,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "status": run.status,
             "is_current": True,
             "plan": run.plan if run.status == "needs_plan_approval" else None,
+            "plan_estimate": estimate,
             "questions": questions,
             "reviews": [
                 {

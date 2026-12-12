@@ -547,7 +547,10 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             ctx=ctx,
         )
         if pending:
-            pending.state = {k: v for k, v in pending.state.items() if k != "pending_plan"}
+            pending.state = {
+                k: v for k, v in pending.state.items()
+                if k not in {"pending_plan", "pending_plan_estimate"}
+            }
         if not pending:
             for task in accepted:
                 if task.revision == run.revision:

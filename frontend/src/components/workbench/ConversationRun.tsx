@@ -52,6 +52,10 @@ export type ChatRun = Partial<AgentOptions> & {
   activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
   limits?: { budget_points: number; actions: number; max_total_actions: number };
   plan?: ProductionRun["plan"];
+  plan_estimate?: {
+    status: "estimated"; count: number; points: string; minimum_budget: number;
+    existing_points: string; items: { key: string; points: string }[];
+  } | { status: "unavailable"; count: number } | null;
 };
 
 export type ChatStep = {
@@ -167,21 +171,38 @@ export function PlanDecision({ run, disabled, onDecide }: {
   const budget = Number(value);
   if (run.limits?.budget_points === undefined || !run.plan || run.status !== "needs_plan_approval") return null;
   const generate = run.plan.tasks?.filter(task => task.tool === "media.generate") || [];
+  const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;
+  const prices = new Map(estimate?.items.map(item => [item.key, item.points]));
+  const suggested = estimate?.minimum_budget;
   const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
     {generate.length > 0 && <details>
       <summary>{t("workbench:runViewGeneration", { n: generate.length })}</summary>
-      {generate.map(step => <p key={step.key}>{step.goal}<br />{String(step.arguments?.prompt || "")}</p>)}
+      {generate.map(step => <p key={step.key}>
+        <strong>{step.goal}</strong>
+        {prices.has(step.key) && <span> · {t("workbench:runEstimateItem", { points: prices.get(step.key) })}</span>}
+        <br />{String(step.arguments?.prompt || "")}
+      </p>)}
     </details>}
+    {estimate && Number(estimate.existing_points) > 0 &&
+      <span>{t("workbench:runEstimateExisting", { points: estimate.existing_points })}</span>}
     <label>{t("workbench:thisGenerationHasAMaximumBudgetLimitOfPoints")}
       <Input aria-label={t("workbench:thisTimeSGeneratedBudgetLimit")} type="number"
         min={0} max={1000000} step={1} value={value} onChange={e => setValue(e.target.value)} disabled={disabled} />
     </label>
+    {suggested != null && suggested <= 1000000 &&
+      <Button type="button" size="sm" variant="outline" disabled={disabled || budget === suggested}
+        onClick={() => setValue(String(suggested))}>
+        {t("workbench:runEstimateBudget", { n: suggested })}
+      </Button>}
     <Button type="button" size="sm" disabled={disabled || !valid || blocked} onClick={() => onDecide(budget)}>
       {t("workbench:runPlanApprove")}
     </Button>
-    <span>{!valid ? t("workbench:enterAWholeNumberBetween0And1000") : blocked ? t("workbench:runBudgetNeeded")
+    <span role="status">{!valid ? t("workbench:enterAWholeNumberBetween0And1000")
+      : suggested != null && suggested > 1000000 ? t("workbench:runEstimateLimit")
+      : blocked ? t("workbench:runBudgetNeeded")
+      : suggested != null && budget < suggested ? t("workbench:runEstimateShort", { n: suggested })
       : budget ? t("workbench:runPlanCost", { n: budget }) : t("workbench:runPlanFree")}</span>
   </div>;
 }

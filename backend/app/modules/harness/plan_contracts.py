@@ -8,9 +8,18 @@ are satisfied. Preflight never invokes a tool handler or starts a provider job.
 import copy
 import hashlib
 import json
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 
-from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound, QuotaExceeded
+from pydantic import ValidationError
+
+from app.core.errors import (
+    AppError,
+    CapabilityUnsupported,
+    Conflict,
+    Forbidden,
+    NotFound,
+    QuotaExceeded,
+)
 from app.core.localization import msg
 from app.core.permissions import require
 from app.modules.harness.context import resolve_references, revalidate_context
@@ -324,6 +333,49 @@ def _reserved(db, run):
         cost = costs[reservation["job_id"]]
         total += Decimal(str(cost if cost is not None else reservation["estimated_points"]))
     return total
+
+
+def proposal_estimate(db, ctx, run, plan, parent=None):
+    """Read-only estimate of explicit generation steps, without granting any effects.
+
+    The proposal can be waiting for days. Approval always runs fresh full preflight,
+    and dispatch checks individual prices and the shared budget once more.
+    """
+    from app.modules.harness.media_tools import estimate_batch
+
+    steps = [task for task in plan.tasks if task.tool == "media.generate"]
+    if not steps:
+        return None
+    if (
+        run.project_id != ctx.project.id or run.created_by != ctx.user.id
+        or (parent and parent.run_id != run.id)
+    ):
+        raise NotFound(msg("harness.productionPlanDoesNotBelongToTheCurrentUser"))
+    try:
+        requests = []
+        for task in steps:
+            context = tool_context(run, task_grants(run, task, parent))
+            _, args = registry.parse(task.tool, task.arguments)
+            requests.append((context, args))
+        quotes = estimate_batch(db, ctx, requests)
+        reserved = _reserved(db, run)
+    except (AppError, ValidationError):
+        # A missing model or stale reference must not imply a zero-cost plan.
+        # Keep the proposal editable, without exposing provider error details.
+        return {"status": "unavailable", "count": len(steps)}
+    costs = [Decimal(str(q["estimated_points"])) for q in quotes]
+    total = sum(costs, Decimal(0))
+    return {
+        "status": "estimated",
+        "count": len(steps),
+        "points": format(total, "f"),
+        "existing_points": format(reserved, "f"),
+        "minimum_budget": max(1, int((total + reserved).to_integral_value(rounding=ROUND_CEILING))),
+        "items": [
+            {"key": task.key, "points": format(amount, "f")}
+            for task, amount in zip(steps, costs, strict=True)
+        ],
+    }
 
 
 def validate_plan(db, ctx, run, plan, parent=None):
