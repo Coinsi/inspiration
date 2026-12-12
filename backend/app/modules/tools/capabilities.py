@@ -5,7 +5,9 @@ effect and recovery semantics; an unclassified extension is never assumed safe
 or read-only. No agent runtime, prompt, or provider is required to use this API.
 """
 
+import copy
 from collections.abc import Iterable
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -134,6 +136,13 @@ def register_contract(name: str, policy: ToolPolicy) -> None:
     _POLICIES[name] = policy
 
 
+@lru_cache(maxsize=256)
+def _schema(model):
+    # Schemas are immutable per registered class. Availability, roles, side
+    # effects and policies are always resolved against the live request.
+    return model.model_json_schema()
+
+
 def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -> ToolCapability:
     from app.modules.tools import registry
 
@@ -174,7 +183,7 @@ def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -
         version=tool.version,
         description=render_labels(tool.description),
         group=tool.group,
-        input_schema=tool.schema.model_json_schema(),
+        input_schema=copy.deepcopy(_schema(tool.schema)),
         output_schema=policy.output_schema if policy else {"type": "object"},
         effect=policy.effect if policy else None,
         policy=policy,

@@ -485,5 +485,7 @@
   "tools.readProductionResult": "分页读取当前步骤、直接依赖或子任务的结果和产物标识",
   "tools.sandboxRun": "提议在临时 E2B 沙箱运行 Python，逐次审阅。结果写入 result.png 或 result.txt",
   "conversation.reviewSandbox": "运行前请检查代码和将发送给 E2B 的素材。",
-  "conversation.reviewActions": "请逐项查看下面的操作。只有你确认的操作才会执行。"
+  "conversation.reviewActions": "请逐项查看下面的操作。只有你确认的操作才会执行。",
+  "tools.projectBrowse": "分页按名称或编码查找项目作品、小说、章节、剧本、场次、镜头、资产、设定、提示词、素材、画布、导演场景、剪辑、审阅和技能。用 parent_id 查下级，用 next_after 继续。",
+  "tools.projectRead": "读取项目资料的指定片段。续读传 expected_updated_at 和 next_offset。剧本按场次读，技能正文仅能读取已选版本。"
 }

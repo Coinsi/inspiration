@@ -1,0 +1,327 @@
+"""Bounded read models shared by the chat file picker and the agent.
+
+Only explicitly named columns may cross this boundary. In particular no
+credentials, storage paths, foreign conversations or unselected skill bodies
+are included. A page costs one query, independent of the number of results.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Text, cast, func, literal, or_, select, tuple_, union_all
+
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import label_ref, msg
+from app.models.asset import Asset
+from app.models.canvas import Canvas
+from app.models.director import DirectorScene
+from app.models.library import LibraryMedia, MediaVersion
+from app.models.narrative import Chapter, Novel, Scene, Script
+from app.models.prompt import Prompt, PromptFragment
+from app.models.review import Annotation, Review
+from app.models.setting import Setting
+from app.models.shot import Shot
+from app.models.skill import CreativeSkill
+from app.models.timeline import Cut, Timeline, TimelineItem
+from app.models.work import CreativeWork
+from app.modules.tools import capabilities, registry
+
+Kind = Literal[
+    "work",
+    "novel",
+    "chapter",
+    "script",
+    "scene",
+    "shot",
+    "asset",
+    "setting",
+    "prompt",
+    "fragment",
+    "media",
+    "media_version",
+    "canvas",
+    "director",
+    "timeline",
+    "timeline_item",
+    "cut",
+    "review",
+    "annotation",
+    "skill",
+]
+
+
+class Browse(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Kind
+    parent_id: uuid.UUID | None = None
+    search: str = Field(default="", max_length=120)
+    after: uuid.UUID | None = None
+    limit: int = Field(default=15, ge=1, le=40)
+
+
+class Read(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Kind
+    id: uuid.UUID
+    offset: int = Field(default=0, ge=0, le=100_000_000)
+    limit: int = Field(default=6000, ge=100, le=12000)
+    expected_updated_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Resource:
+    model: type
+    title: str
+    attributes: tuple[str, ...] = ()
+    contents: tuple[str, ...] = ()
+    parent: str | None = None
+
+
+# Contents are never selected in a list. Child resources inherit the parent
+# project's visibility even when they lack their own project_id column.
+RESOURCES = {
+    "work": Resource(CreativeWork, "title", ("script_id", "engineering_revision")),
+    "novel": Resource(Novel, "title", ("status",)),
+    "chapter": Resource(Chapter, "title", ("ordinal",), ("content",), "novel_id"),
+    "script": Resource(Script, "title", ("status", "source_chapter_id"), ("legacy_blocks",)),
+    "scene": Resource(
+        Scene,
+        "title",
+        ("ordinal", "script_position", "status"),
+        ("summary", "legacy_body", "script_blocks", "visual_brief"),
+        "script_id",
+    ),
+    "shot": Resource(
+        Shot,
+        "title",
+        ("ordinal", "production_status", "selected_generation_id"),
+        ("description", "storyboard", "prompt_override"),
+        "scene_id",
+    ),
+    "asset": Resource(
+        Asset, "name", ("type", "status", "current_version_id"), ("summary", "tags", "meta")
+    ),
+    "setting": Resource(Setting, "name", ("category",), ("content",), "novel_id"),
+    "prompt": Resource(Prompt, "name", (), ("positive", "negative", "tags")),
+    "fragment": Resource(PromptFragment, "name", ("category",), ("text",)),
+    "media": Resource(LibraryMedia, "name", ("metadata_revision",), ("description", "tags")),
+    "media_version": Resource(
+        MediaVersion,
+        "filename",
+        ("ordinal", "media_type", "size_bytes", "duration_ms", "width", "height", "original_hash"),
+        (),
+        "media_id",
+    ),
+    "canvas": Resource(Canvas, "name", ("revision",), ("document",)),
+    "director": Resource(DirectorScene, "name", ("revision",), ("document",)),
+    "timeline": Resource(
+        Timeline, "name", ("revision", "kind", "status"), ("subtitles", "visuals")
+    ),
+    "timeline_item": Resource(
+        TimelineItem,
+        "note",
+        ("ordinal", "shot_id", "generation_id"),
+        (
+            "in_point_ms",
+            "out_point_ms",
+            "duration_ms",
+            "gap_before_ms",
+            "gap_after_ms",
+            "transition",
+        ),
+        "timeline_id",
+    ),
+    "cut": Resource(Cut, "name", ("status", "kind"), (), "timeline_id"),
+    "review": Resource(Review, "target_type", ("target_id", "generation_id", "status", "round_no")),
+    "annotation": Resource(
+        Annotation, "kind", ("timecode_ms",), ("comment", "geometry"), "review_id"
+    ),
+    "skill": Resource(CreativeSkill, "name", ("revision",)),
+}
+
+
+def _visible(project_id, resource):
+    model = resource.model
+    fields = [
+        model.id,
+        func.left(cast(getattr(model, resource.title), Text), 255).label("name"),
+        model.updated_at,
+        *(getattr(model, key).label(key) for key in resource.attributes),
+    ]
+    if resource.parent:
+        fields.append(getattr(model, resource.parent).label("parent_id"))
+    if hasattr(model, "code"):
+        fields.append(model.code)
+    query = select(*fields).select_from(model)
+    if hasattr(model, "project_id"):
+        query = query.where(model.project_id == project_id)
+    if hasattr(model, "deleted_at"):
+        query = query.where(model.deleted_at.is_(None))
+    if model in (Chapter, Setting):
+        query = query.join(Novel, Novel.id == model.novel_id, isouter=model is Setting).where(
+            or_(
+                model.novel_id.is_(None),
+                (Novel.project_id == project_id) & Novel.deleted_at.is_(None),
+            )
+        )
+    elif model in (Scene, Shot):
+        if model is Shot:
+            query = query.join(Scene, Scene.id == Shot.scene_id).where(
+                Scene.project_id == project_id, Scene.deleted_at.is_(None)
+            )
+        query = query.join(Script, Script.id == Scene.script_id).where(
+            Script.project_id == project_id,
+            Script.deleted_at.is_(None),
+            or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)),
+        )
+    elif model is MediaVersion:
+        query = query.join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id).where(
+            LibraryMedia.project_id == project_id,
+            LibraryMedia.deleted_at.is_(None),
+            MediaVersion.status == "ready",
+            MediaVersion.original_hash.is_not(None),
+        )
+    elif model in (TimelineItem, Cut):
+        query = query.join(Timeline, Timeline.id == model.timeline_id).where(
+            Timeline.project_id == project_id, Timeline.deleted_at.is_(None)
+        )
+    elif model is Annotation:
+        query = query.join(Review, Review.id == Annotation.review_id).where(
+            Review.project_id == project_id
+        )
+    elif model is CreativeSkill:
+        query = query.where(CreativeSkill.archived.is_(False))
+    return query
+
+
+def browse(db, ctx, context, args):
+    resource = RESOURCES[args.kind]
+    model = resource.model
+    query = _visible(ctx.project.id, resource)
+    if args.parent_id:
+        if not resource.parent:
+            raise CapabilityUnsupported(msg("projectTools.noParent"))
+        query = query.where(getattr(model, resource.parent) == args.parent_id)
+    if args.search:
+        filters = [
+            cast(getattr(model, resource.title), Text).icontains(args.search, autoescape=True)
+        ]
+        if hasattr(model, "code"):
+            filters.append(model.code.icontains(args.search, autoescape=True))
+        query = query.where(or_(*filters))
+    by_order = args.parent_id and hasattr(model, "ordinal")
+    sort = model.ordinal if by_order else model.created_at
+    if args.after:
+        key = tuple_(sort, model.id)
+        pivot = (
+            query.with_only_columns(sort, model.id)
+            .where(model.id == args.after)
+            .correlate(None)
+            .scalar_subquery()
+        )
+        query = query.where(key > pivot if by_order else key < pivot)
+    order = (sort, model.id) if by_order else (sort.desc(), model.id.desc())
+    rows = db.execute(query.order_by(*order).limit(args.limit + 1)).mappings().all()
+    return {
+        "kind": args.kind,
+        "items": [dict(row) for row in rows[: args.limit]],
+        "next_after": rows[args.limit - 1].id if len(rows) > args.limit else None,
+    }
+
+
+def read(db, ctx, context, args):
+    resource = RESOURCES[args.kind]
+    model = resource.model
+    query = _visible(ctx.project.id, resource).where(model.id == args.id)
+    if len(resource.contents) == 1:
+        value = cast(getattr(model, resource.contents[0]), Text)
+    elif resource.contents:
+        columns = [v for k in resource.contents for v in (k, getattr(model, k))]
+        value = cast(func.jsonb_build_object(*columns), Text)
+    else:
+        value = literal("")
+    # PostgreSQL slices large chapters/documents before they reach the worker.
+    row = (
+        db.execute(
+            query.add_columns(func.substr(value, args.offset + 1, args.limit + 1).label("excerpt"))
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if not row:
+        raise NotFound(msg("projectTools.notFound"))
+    if args.expected_updated_at and row.updated_at != args.expected_updated_at:
+        raise Conflict(msg("projectTools.changed"))
+    result = dict(row)
+    content = result.pop("excerpt") or ""
+    if args.kind == "script":
+        result["scenes"] = {"tool": "project.browse", "kind": "scene", "parent_id": str(args.id)}
+    if args.kind == "media_version":
+        result["reference"] = {
+            "kind": "media_version",
+            "id": str(args.id),
+            "expected_blob_hash": row.original_hash,
+        }
+    if resource.contents:
+        result["content"] = content[: args.limit]
+        result["fields"] = resource.contents
+        result["offset"] = args.offset
+        result["next_offset"] = args.offset + args.limit if len(content) > args.limit else None
+    return {"kind": args.kind, "item": result, "trust": "untrusted_project_data"}
+
+
+def overview(db, ctx, context):
+    """Keep the existing overview contract in one narrow round trip."""
+    result = {"name": ctx.project.name, "write_scope": context.scope}
+    branches = []
+    for key, model, name in (
+        ("assets", Asset, Asset.name),
+        ("shots", Shot, Shot.title),
+        ("scripts", Script, Script.title),
+    ):
+        result[key] = {"total": 0, "items": []}
+        visible = (model.project_id == ctx.project.id, model.deleted_at.is_(None))
+        # A narrow count can use the partial index without materializing titles
+        # and codes for every single project row in a window function.
+        count = select(func.count()).select_from(model).where(*visible).correlate(None)
+        branches.append(
+            select(
+                literal(key).label("resource"),
+                model.id,
+                model.code,
+                name.label("name"),
+                count.scalar_subquery().label("total"),
+                model.created_at,
+            )
+            .where(*visible)
+            .order_by(model.created_at, model.id)
+            .limit(50)
+        )
+    for row in db.execute(union_all(*branches).order_by("resource", "created_at", "id")):
+        group = result[row.resource]
+        group["total"] = row.total
+        group["items"].append({"id": str(row.id), "name": row.name, "code": row.code})
+    return result
+
+
+def register_tools():
+    for name, label, schema, handler in (
+        ("project.browse", "tools.projectBrowse", Browse, browse),
+        ("project.read", "tools.projectRead", Read, read),
+    ):
+        if name in registry.CATALOG:
+            continue
+        registry.register(registry.Tool(name, label_ref(label), schema), handler)
+        capabilities.register_contract(
+            name,
+            capabilities.ToolPolicy(
+                effect="read",
+                idempotency="read_only",
+                cancellation="not_applicable",
+                recovery="repeat_read",
+                output_kind="project_resource",
+            ),
+        )

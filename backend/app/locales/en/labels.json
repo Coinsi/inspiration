@@ -485,5 +485,7 @@
   "tools.readProductionResult": "Page through a step, direct dependency or child result and its output references",
   "tools.sandboxRun": "Propose an individually reviewed Python command in E2B. Write result.png or result.txt.",
   "conversation.reviewSandbox": "Review the code and files to be sent to E2B before running.",
-  "conversation.reviewActions": "Review the actions below. Only the ones you approve will run."
+  "conversation.reviewActions": "Review the actions below. Only the ones you approve will run.",
+  "tools.projectBrowse": "Find creative project resources by title or code. Use parent_id for child resources and next_after to continue.",
+  "tools.projectRead": "Read a page of project content. Continue with expected_updated_at and next_offset. Browse scenes to read a screenplay. Skill files require a selected version."
 }

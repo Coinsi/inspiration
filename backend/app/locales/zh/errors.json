@@ -1749,5 +1749,8 @@
   "sandbox.changed": "代码、素材或执行配置已经变化，请重新审阅。",
   "sandbox.dailyLimit": "已达到最近 24 小时的沙箱使用上限。",
   "sandbox.executionFailed": "沙箱执行或结果接收失败，未自动重复运行。",
-  "harness.reviewIsNotAnArtifact": "请将审批步骤和产物交付分开。只有输出图片的沙箱步骤可以直接交付图片。"
+  "harness.reviewIsNotAnArtifact": "请将审批步骤和产物交付分开。只有输出图片的沙箱步骤可以直接交付图片。",
+  "projectTools.noParent": "该类资料没有上级对象，请移除上级筛选。",
+  "projectTools.notFound": "这份项目资料不存在或已移除。",
+  "projectTools.changed": "项目资料已经更新，请重新读取后再确认。"
 }

@@ -1,4 +1,6 @@
 import uuid
+from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.models.harness import ProductionEvent, ProductionRun
-from app.modules.harness import memory, schemas, service
+from app.modules.harness import memory, project_tools, schemas, service
 from app.modules.harness.error_copy import localized_error
 from app.modules.harness.kernel_control import SwitchKernelRequest, switch
 
@@ -49,6 +51,30 @@ def runtime_status(ctx: ProjectContext = RUN, db: Session = DB):
         },
         "memory": {"available": True},
     }
+
+
+@router.get("/resources")
+def list_resources(
+    filters: Annotated[project_tools.Browse, Query()], ctx: ProjectContext = RUN, db: Session = DB
+):
+    return project_tools.browse(db, ctx, None, filters)
+
+
+@router.get("/resources/{kind}/{resource_id}")
+def read_resource(
+    kind: project_tools.Kind,
+    resource_id: uuid.UUID,
+    expected_updated_at: datetime | None = None,
+    offset: int = Query(0, ge=0, le=100_000_000),
+    ctx: ProjectContext = RUN,
+    db: Session = DB,
+):
+    return project_tools.read(
+        db, ctx, None,
+        project_tools.Read(
+            kind=kind, id=resource_id, offset=offset, expected_updated_at=expected_updated_at
+        ),
+    )
 
 
 @router.get("/memories")

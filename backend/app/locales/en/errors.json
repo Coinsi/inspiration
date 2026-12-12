@@ -1749,5 +1749,8 @@
   "sandbox.changed": "The code, inputs or execution settings changed. Review again.",
   "sandbox.dailyLimit": "You reached your sandbox limit for the last 24 hours.",
   "sandbox.executionFailed": "Sandbox execution or result retrieval failed. The command was not automatically repeated.",
-  "harness.reviewIsNotAnArtifact": "Separate approval and delivery steps. Only sandbox image operations can directly deliver an image."
+  "harness.reviewIsNotAnArtifact": "Separate approval and delivery steps. Only sandbox image operations can directly deliver an image.",
+  "projectTools.noParent": "Remove the parent filter for this type of resource.",
+  "projectTools.notFound": "This project resource is missing or was removed.",
+  "projectTools.changed": "The project resource changed. Read the latest version before confirming."
 }

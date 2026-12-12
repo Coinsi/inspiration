@@ -7,12 +7,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
 from app.core.localization import label_ref, msg, render_labels
 from app.core.permissions import require
-from app.models.asset import Asset
 from app.models.canvas import Canvas
 from app.models.narrative import Scene, Script
 from app.models.shot import Shot
@@ -237,21 +236,9 @@ def execute(db, ctx, run, name, args):
             "revision": skill["revision"],
         }
     if name == "project.overview":
-        result = {"name": ctx.project.name, "write_scope": run.scope}
-        for key, model, label in [
-            ("assets", Asset, "name"),
-            ("shots", Shot, "title"),
-            ("scripts", Script, "title"),
-        ]:
-            q = select(model).where(model.project_id == ctx.project.id, model.deleted_at.is_(None))
-            result[key] = {
-                "total": db.scalar(select(func.count()).select_from(q.subquery())),
-                "items": [
-                    {"id": str(x.id), "name": getattr(x, label), "code": x.code}
-                    for x in db.scalars(q.order_by(model.created_at, model.id).limit(50))
-                ],
-            }
-        return result
+        from app.modules.harness.project_tools import overview
+
+        return overview(db, ctx, run)
     if name == "shot.list":
         query = (
             select(
@@ -275,7 +262,10 @@ def execute(db, ctx, run, name, args):
         rows = db.execute(query.offset(a.offset).limit(a.limit + 1)).mappings().all()
         return {
             "items": [
-                {**row, "id": str(row.id), "scene_id": str(row.scene_id), "script_id": str(row.script_id)}
+                {
+                    **row, "id": str(row.id), "scene_id": str(row.scene_id),
+                    "script_id": str(row.script_id),
+                }
                 for row in rows[:a.limit]
             ],
             "next_offset": a.offset + a.limit if len(rows) > a.limit else None,
