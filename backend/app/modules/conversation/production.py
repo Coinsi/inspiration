@@ -353,7 +353,12 @@ def start(db, ctx, conversation, message, data, history):
 
         run = target
         _archive_projection(db, run)
-        merge_run_inputs(db, ctx, run, history)
+        # A review is bound to the files that were present at proposal time.
+        # An empty approval message must not erase them before validation, and
+        # its own new inputs may not retroactively authorize the proposal.
+        reviewing = guidance.action in {"approve_tool", "reject_tool"}
+        if not reviewing:
+            merge_run_inputs(db, ctx, run, history)
         db.flush()
         if guidance.action == "respond":
             from app.modules.conversation.production_reply import respond
@@ -398,6 +403,8 @@ def start(db, ctx, conversation, message, data, history):
                     limits=getattr(guidance, "limits", {}),
                 ),
             )
+        if reviewing:
+            merge_run_inputs(db, ctx, run, history)
         # The actual decision is preserved by harness.control; the conversation
         # history remains quoted supporting context, never an implicit override.
         run.context = {

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from app.core.config import settings
 from app.core.errors import Conflict, Forbidden
 from app.models.attachment import Attachment
-from app.models.conversation import ConversationMessage
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.harness import ProductionRun, ProductionTask, ProductionWake
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.transcription import TranscriptionRun
@@ -22,6 +22,7 @@ from app.modules.transcription import worker as transcription_worker
 from tests.test_agent_authoring import Author
 from tests.test_conversation_attachments import save, upload
 from tests.test_harness_context import context
+from tests.test_harness_conversation import start
 from tests.test_harness_editing_tools import sound
 from tests.test_harness_runtime import command
 from tests.test_harness_transcription_tools import register, simulated_protocol  # noqa: F401
@@ -55,6 +56,26 @@ def original(studio, tmp_path, monkeypatch):
 def decide(author, review, action="approve_tool"):
     with author.sessions.begin() as db:
         command(db, author.ids, author.run_id, action, **review)
+
+
+def test_chat_confirmation_uses_prior_grant_before_retiring_current_inputs(
+    studio, original, monkeypatch
+):
+    history, args = original
+    author = Author(studio, monkeypatch, history=history)
+    review = author.propose(IMPORT, **args)
+    with author.sessions.begin() as db:
+        run = db.get(ProductionRun, author.run_id)
+        chat = db.get(Conversation, run.conversation_id)
+        request_key = review.pop("request_key")
+        _, resumed, _ = start(
+            db, author.ids, chat, ordinal=4, content="确认共享", request_key=request_key,
+            production={"run_id": run.id, "action": "approve_tool", **review},
+        )
+        assert resumed.id == run.id and not resumed.context["current_attachments"]
+        task, = service.tasks(db, run)
+        assert task.status == "waiting_import"
+        assert db.scalar(select(func.count()).select_from(MediaVersion)) == 1
 
 
 def test_approved_private_audio_waits_for_ready_original_then_transcribes(
