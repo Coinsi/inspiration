@@ -21,6 +21,7 @@ from app.modules.harness import service
 from app.modules.harness.context import resolve_references
 from app.modules.harness.transcription_tools import observation
 from app.modules.transcription import schemas
+from app.modules.transcription import service as drafts
 
 
 def _receipt(data):
@@ -64,15 +65,12 @@ def _checked_batch(db, ctx, run, pairs):
     )
     rows = {
         row.id: row
-        for row in db.scalars(
-            select(TranscriptionRun)
-            .where(
+        for row in db.execute(
+            drafts.projection(offset=0, verify_ready=True).where(
                 TranscriptionRun.id.in_({ident for _, ident, _ in candidates}),
                 TranscriptionRun.project_id == run.project_id,
                 TranscriptionRun.created_by == run.created_by,
             )
-            .options(defer(TranscriptionRun.execution_snapshot), defer(TranscriptionRun.raw_cues))
-            .execution_options(populate_existing=True)
         )
     }
     for (task_id, ident, entry), source in zip(candidates, sources, strict=True):

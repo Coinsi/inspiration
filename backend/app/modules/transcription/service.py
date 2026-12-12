@@ -3,12 +3,15 @@ import json
 import math
 import urllib.request
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import case, cast, delete, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy.orm import defer
 
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
 from app.core.localization import msg
+from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_index import MediaAnnotation
 from app.models.transcription import TranscriptionRun
 from app.modules.library import service as library
@@ -34,39 +37,72 @@ def inference(path, payload=None):
         ) from exc
 
 
-def get(db, ctx, id, lock=False):
-    r = db.scalar(
-        select(TranscriptionRun).where(
-            TranscriptionRun.id == id, TranscriptionRun.project_id == ctx.project.id
+PUBLIC = (
+    "id", "version_id", "status", "model_key", "language", "total", "completed",
+    "revision", "published_revision", "cancel_requested", "error", "created_at",
+)
+
+
+def visible(query, project_id):
+    return (
+        query.select_from(TranscriptionRun)
+        .join(MediaVersion, MediaVersion.id == TranscriptionRun.version_id)
+        .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+        .where(
+            TranscriptionRun.project_id == project_id,
+            LibraryMedia.project_id == project_id,
+            LibraryMedia.deleted_at.is_(None),
         )
     )
-    if not r:
-        raise NotFound(msg('transcription.transcriptionTaskNotFound'))
-    library.version(db, ctx.project.id, r.version_id, lock=lock)
+
+
+def projection(*, offset=None, limit=100, verify_ready=False):
+    """List metadata only, or fetch an actual page of recorded captions."""
+    t = TranscriptionRun
+    fields = [getattr(t, key) for key in PUBLIC]
+    fields.append(func.jsonb_array_length(t.cues).label("cue_count"))
+    if offset is not None:
+        page = func.jsonb_path_query_array(
+            t.cues, cast("$[$first to $last]", JSONPATH),
+            func.jsonb_build_object("first", offset, "last", offset + limit - 1),
+            type_=JSONB,
+        )
+        # Validate every cue exactly once when the draft becomes ready. Idle
+        # polls need only the same bounded preview that enters the receipt.
+        if verify_ready:
+            page = case((t.status == "ready", t.cues), else_=page)
+        fields.append(page.label("cues"))
+    return select(*fields)
+
+
+def page(db, ctx, ident, offset, limit):
+    query = visible(projection(offset=offset, limit=limit), ctx.project.id)
+    row = db.execute(query.where(TranscriptionRun.id == ident)).one_or_none()
+    if not row:
+        raise NotFound(msg("transcription.transcriptionTaskNotFound"))
+    return row
+
+
+def get(db, ctx, id, lock=False):
+    target = TranscriptionRun.id == id
+    query = visible(select(TranscriptionRun), ctx.project.id).where(target)
     if lock:
-        db.refresh(r, with_for_update=True)
+        # The same media-root -> draft lock order as cancellation and workers.
+        root = visible(select(LibraryMedia.id), ctx.project.id).where(target)
+        if not db.scalar(root.with_for_update(of=LibraryMedia)):
+            raise NotFound(msg("transcription.transcriptionTaskNotFound"))
+        query = query.with_for_update(of=TranscriptionRun)
+    r = db.scalar(
+        query.options(defer(TranscriptionRun.raw_cues)).execution_options(populate_existing=True)
+    )
+    if not r:
+        raise NotFound(msg("transcription.transcriptionTaskNotFound"))
     return r
 
 
 def out(r, detail=True):
-    data = {
-        k: getattr(r, k)
-        for k in (
-            "id",
-            "version_id",
-            "status",
-            "model_key",
-            "language",
-            "total",
-            "completed",
-            "revision",
-            "published_revision",
-            "cancel_requested",
-            "error",
-            "created_at",
-        )
-    }
-    data["cue_count"] = len(r.cues)
+    data = {k: getattr(r, k) for k in PUBLIC}
+    data["cue_count"] = r.cue_count if hasattr(r, "cue_count") else len(r.cues)
     if detail:
         data["cues"] = r.cues
     return data
@@ -112,7 +148,6 @@ def validate_execution_snapshot(db, run, lease):
     from app.core.permissions import require
     from app.models.enums import Role
     from app.models.identity import Membership, Project, User
-    from app.models.library import LibraryMedia, MediaVersion
     from app.models.storage import Blob
     from app.modules.generation import media_engine
 
@@ -220,8 +255,8 @@ def save(db, ctx, id, data):
         raise Conflict(msg('transcription.subtitlesCanOnlyBeModifiedAfterTheTranscriptionIs'))
     if r.revision != data.revision:
         raise Conflict(msg('transcription.theSubtitlesDraftHasBeenUpdatedPleaseReloadThe'))
-    _, v = library.version(db, ctx.project.id, r.version_id)
-    if any(c.end_ms > v.duration_ms for c in data.cues):
+    duration = db.scalar(select(MediaVersion.duration_ms).where(MediaVersion.id == r.version_id))
+    if any(c.end_ms > duration for c in data.cues):
         raise CapabilityUnsupported(
             msg("transcription.theSubtitlesExceedTheOriginalDurationOfTheVideo")
         )
@@ -259,9 +294,12 @@ def publish(db, ctx, id, revision):
         .where(TranscriptionRun.version_id == r.version_id, TranscriptionRun.id != r.id)
         .values(published_revision=None)
     )
-    for cue in r.cues:
-        db.add(
-            MediaAnnotation(
+    if r.cues:
+        from sqlalchemy import insert
+
+        # One bulk operation, with no ORM instances or generated IDs to return.
+        db.execute(insert(MediaAnnotation), [
+            dict(
                 version_id=r.version_id,
                 start_ms=cue["start_ms"],
                 end_ms=cue["end_ms"],
@@ -276,7 +314,8 @@ def publish(db, ctx, id, revision):
                     "reviewed": True,
                 },
             )
-        )
+            for cue in r.cues
+        ])
     r.published_revision = revision
     audit.record(
         db,

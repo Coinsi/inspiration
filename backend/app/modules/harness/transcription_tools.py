@@ -108,7 +108,7 @@ def preflight(db, ctx, context, args):
 
 def observe(db, ctx, transcription_id, *, revision=None, offset=0, limit=100):
     ctx = revalidate_context(db, ctx)
-    row = service.get(db, ctx, transcription_id)
+    row = service.page(db, ctx, transcription_id, offset, limit)
     return observation(row, revision=revision, offset=offset, limit=limit)
 
 
@@ -117,7 +117,10 @@ def observation(row, *, revision=None, offset=0, limit=100):
         raise Conflict(msg('harness.theCaptionsHaveChangedLoadTheCurrentRevisionBefore'))
     data = service.out(row, False)
     cues, size = [], 0
-    for cue in row.cues[offset : offset + limit]:
+    # SQL rows already start at offset. Direct ORM callers still supply the
+    # full array (for example a just-created draft).
+    start = 0 if hasattr(row, "cue_count") else offset
+    for cue in row.cues[start : start + limit]:
         size += len(json.dumps(cue, ensure_ascii=False))
         if size > 16000:
             break
@@ -130,11 +133,11 @@ def observation(row, *, revision=None, offset=0, limit=100):
         "async_kind": "transcription",
         "cues": cues,
         "offset": offset,
-        "next_offset": offset + len(cues) if offset + len(cues) < len(row.cues) else None,
+        "next_offset": offset + len(cues) if offset + len(cues) < data["cue_count"] else None,
         "draft_ready": row.status == "ready",
         "adopted": False,
         "coverage": {
-            "sentence_segments": len(row.cues),
+            "sentence_segments": data["cue_count"],
             "completed_chunks": row.completed,
             "total_chunks": row.total,
             "word_alignment": False,

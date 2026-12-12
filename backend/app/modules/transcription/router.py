@@ -27,12 +27,12 @@ def listing(
     ctx: ProjectContext = READ,
     db: Session = DB,
 ):
-    q = select(TranscriptionRun).where(TranscriptionRun.project_id == ctx.project.id)
+    q = service.visible(service.projection(), ctx.project.id)
     if version_id:
         q = q.where(TranscriptionRun.version_id == version_id)
     return [
         service.out(r, False)
-        for r in db.scalars(
+        for r in db.execute(
             q.order_by(TranscriptionRun.created_at.desc(), TranscriptionRun.id)
             .offset(offset)
             .limit(50)

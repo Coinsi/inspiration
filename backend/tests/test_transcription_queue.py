@@ -20,11 +20,12 @@ from app.models.harness import ProductionRun, ProductionWake
 from app.models.identity import Membership
 from app.models.library import MediaVersion
 from app.models.transcription import TranscriptionRun
-from app.modules.harness import wake
+from app.modules.harness import transcription_tools, wake
 from app.modules.library import worker as ingest
 from app.modules.media import work_queue
 from app.modules.transcription import service, worker
 from tests import test_harness_transcription_tools as protocol
+from tests.test_harness_context import context
 from tests.test_harness_editing_tools import png, source
 from tests.test_harness_transcription_tools import register  # noqa: F401
 from tests.test_media_workflow import studio  # noqa: F401
@@ -217,3 +218,45 @@ def test_recorded_draft_wakes_its_temporal_waiter_on_success_or_failure(
         assert db.get(ProductionWake, rid).token != token
         assert db.get(TranscriptionRun, tid).status == ("failed" if fail_chunk else "ready")
     assert not worker.run_once()
+
+
+def test_draft_list_counts_and_model_pages_do_not_transfer_whole_arrays(studio, monkeypatch):
+    client, _, _ = studio
+    sessions, ids, _, _, _, _, tid = protocol.start(studio, monkeypatch)
+    cues = [
+        {"id": str(uuid.uuid4()), "text": str(i), "start_ms": 0, "end_ms": 250}
+        for i in range(600)
+    ]
+    with sessions.begin() as db:
+        row = db.get(TranscriptionRun, tid)
+        row.raw_cues = row.cues = cues
+        row.status, row.completed = "ready", 1
+    engine = sessions.kw["bind"]
+    queries = []
+
+    def capture(_conn, _cursor, sql, *_):
+        if "transcription_run" in sql:
+            queries.append(sql.lower())
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        listing = client.get(f"/api/v1/projects/{ids['project']}/transcriptions")
+        assert listing.status_code == 200
+        item, = listing.json()
+        assert item["cue_count"] == len(cues) and "cues" not in item and "raw_cues" not in item
+        assert len(queries) == 1 and "jsonb_array_length" in queries[0]
+        assert "jsonb_path_query_array" not in queries[0]
+        with sessions() as db:
+            ctx = context(db, ids)
+            page = transcription_tools.observe(db, ctx, tid, offset=317, limit=5)
+            assert page["cues"] == cues[317:322] and page["next_offset"] == 322
+            assert page["cue_count"] == page["coverage"]["sentence_segments"] == len(cues)
+            tail = transcription_tools.observe(db, ctx, tid, offset=599, limit=20)
+            assert tail["cues"] == cues[-1:] and tail["next_offset"] is None
+            empty = transcription_tools.observe(db, ctx, tid, offset=600, limit=20)
+            assert not empty["cues"] and empty["next_offset"] is None
+        assert len(queries) == 4
+        assert all("jsonb_path_query_array" in q for q in queries[1:])
+        assert all("raw_cues" not in q and "execution_snapshot" not in q for q in queries)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
