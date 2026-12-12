@@ -89,6 +89,27 @@ test('an SSE update before an acknowledgement cannot turn a launch into new guid
 });
 
 
+test('a lost reply keeps its exact key through active, review and completed settings', () => {
+  const input = { content: '把这一镜改成雨天', attachments: [{ attachment_id: 'file' }] };
+  const start = { ...input, model_provider: 'cloud', scope: [{ target_id: 'shot' }],
+    skills: [{ id: 'skill', revision: 3 }], production: null };
+  const waiting = { ...input, model_provider: null, scope: [], skills: [], production: {
+    run_id: 'run', action: 'respond', expected_revision: 4, expected_event_sequence: 87,
+  } };
+  const running = { ...start, production: { ...waiting.production, start_if_completed: true,
+    expected_event_sequence: 88 }, agent_options: { profile: 'extended', use_memory: false } };
+  for (const original of [start, waiting, running]) {
+    const sent = prepareConversationRequest(original, null);
+    for (const next of [start, waiting, running]) {
+      assert.deepEqual(prepareConversationRequest(next, sent.request), sent);
+      const changed = { ...next, attachments: [{ attachment_id: 'other' }] };
+      assert.notEqual(prepareConversationRequest(changed, sent.request).request.key, sent.request.key);
+    }
+  }
+  const sent = prepareConversationRequest(start, null);
+  assert.notEqual(prepareConversationRequest({ ...start, model_provider: 'other' }, sent.request).request.key, sent.request.key);
+});
+
 test('a second live run must not inherit the key from an earlier follow-up', () => {
   const body = { content: '继续', production: { run_id: 'first', expected_revision: 1, action: 'respond' } };
   const sent = prepareConversationRequest(body, null);

@@ -12,12 +12,17 @@ await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true, channel: "chrome" });
 const page = await browser.newPage({ viewport: { width: 1536, height: 960 }, locale: "zh-CN" });
 page.setDefaultTimeout(20000);
-const errors = [], sends = [], reads = [];
+const errors = [], sends = [], reads = [], streams = [];
 page.on("pageerror", e => errors.push(e.message));
 page.on("console", msg => { if (msg.type() === "error") console.log("Console", msg.text().slice(0, 240)); });
 page.on("response", async response => {
-  if (response.url().includes("/api/v1/") && response.status() >= 400)
-    console.log(response.status(), new URL(response.url()).pathname, (await response.text().catch(() => "")).slice(0, 320));
+  const address = new URL(response.url());
+  if (address.pathname.includes("/api/v1/") && response.status() >= 400) {
+    const preparing = response.status() === 503 && address.pathname.includes("/blobs/") &&
+      address.searchParams.get("view") === "thumbnail" && !!response.headers()["retry-after"];
+    if (!preparing) errors.push([response.status(), address.pathname]);
+    console.log(response.status(), address.pathname, address.searchParams.get("view"));
+  }
 });
 await page.route("**/*", route => {
   const req = route.request();
@@ -26,7 +31,12 @@ await page.route("**/*", route => {
     errors.push("Unexpected remote URL " + address.origin);
     return route.abort();
   }
-  if (req.method() === "POST" && address.pathname.endsWith("/messages")) sends.push(req.postDataJSON());
+  if (address.pathname.endsWith("/events")) streams.push(address.searchParams.get("updates"));
+  if (req.method() === "POST" && address.pathname.endsWith("/messages")) {
+    const body = req.postDataJSON();
+    sends.push(body);
+    console.log("Message", sends.length, body.production?.action || "start", body.production?.expected_event_sequence);
+  }
   if (req.method() === "GET" && address.pathname.includes("/production/runs/")) reads.push(address.pathname);
   return route.continue();
 });
@@ -92,6 +102,13 @@ try {
   await screenshot("05-approval");
   await confirm("确认制作计划");
   await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision"));
+  const progress = page.locator(".conversation-generation").last();
+  await progress.waitFor({ timeout: 45000 });
+  await page.waitForFunction(() => {
+    const view = Array.from(document.querySelectorAll(".conversation-generation")).at(-1)?.getBoundingClientRect();
+    const compose = document.querySelector(".conversation-compose").getBoundingClientRect();
+    return view && view.top < compose.top && view.bottom > 120;
+  }, undefined, { timeout: 6000 });
   await screenshot("06-progress");
   const current = page.url();
   await page.reload();
@@ -105,6 +122,13 @@ try {
   await last.scrollIntoViewIfNeeded();
   const clips = last.locator(".media-player");
   assert.equal(await clips.count(), 3);
+  // Publication can precede FFmpeg's browsing copies. Verify actual thumbnails
+  // and automatic recovery of any transient Retry-After, before clicking Play.
+  await page.waitForFunction(() => {
+    const covers = [...document.querySelectorAll(".media-player-poster img")];
+    return covers.length === 3 && covers.every(el => el.complete && el.naturalWidth > 0);
+  }, undefined, { timeout: 48000 });
+  await screenshot("07-covers");
   for (let index = 0; index < 3; index++) {
     const clip = clips.nth(index);
     await clip.locator(".media-play-surface").click();
@@ -123,11 +147,17 @@ try {
   assert.equal(new Set(sends.map(s => s.request_key)).size, 8);
   assert.equal(sends[4].project_files[0].kind, "chapter");
   assert.equal(sends[7].production.budget_points, 1000);
+  assert.ok(sends.filter((_, i) => i % 2 === 0).every(s => !s.production || s.production.start_if_completed));
   assert.equal(reads.length, 0);
+  assert.ok(streams.length >= 2 && streams.every(v => v === "1"));
   assert.deepEqual(errors, []);
   console.log("PASS browser through reload, 8 idempotent chat requests including 4 approvals.");
 } catch (error) {
   await screenshot("error");
+  console.error("Layout", await page.locator(".conversation-messages").evaluate(el => ({
+    top: el.scrollTop, height: el.clientHeight, scroll: el.scrollHeight,
+    progress: el.querySelector(".conversation-generation")?.getBoundingClientRect(),
+  })).catch(() => null));
   console.error("Page", (await page.locator("body").innerText()).slice(-1400), errors);
   throw error;
 } finally {

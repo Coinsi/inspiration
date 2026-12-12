@@ -138,3 +138,10 @@ def test_discovery_schema_not_repeated_in_history():
         ]
     }
     assert "input_schema" not in bounded(packet, "")["steps"][0]["receipt"]["data"][0]
+
+
+def test_complete_message_is_published_only_after_commit_and_surrogate_pairs_are_buffered():
+    assert preview('{"kind":"finish","message":"验证通过"}') == ""
+    assert preview('{"kind":"finish","message":"验证通过",') == ""
+    assert preview('{"kind":"finish","message":"hi\\ud83c') == "hi"
+    assert preview('{"kind":"finish","message":"hi\\ud83c\\udfac') == "hi🎬"

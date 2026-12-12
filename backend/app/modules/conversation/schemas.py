@@ -61,6 +61,8 @@ class ProductionControl(BaseModel):
     review_id: uuid.UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     limits: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
     expected_revision: int = Field(ge=1)
+    expected_event_sequence: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    start_if_completed: bool = Field(default=False, exclude_if=lambda v: not v)
     task_ids: list[uuid.UUID] = Field(default_factory=list, max_length=256)
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     guidance_id: uuid.UUID | None = None
@@ -69,6 +71,10 @@ class ProductionControl(BaseModel):
     def operation(self):
         from app.modules.harness.schemas import Control as RunControl
 
+        if (
+            self.expected_event_sequence is not None or self.start_if_completed
+        ) and self.action != "respond":
+            raise ValueError(render_labels(msg("conversation.reviewId")))
         if self.action in {"approve_tool", "reject_tool", "resume_receipt", "update_limits"}:
             RunControl(
                 request_key=uuid.UUID(int=0), expected_revision=self.expected_revision,

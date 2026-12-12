@@ -605,7 +605,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     returnPage.isFetching,
     returnPosition,
   ]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (skipInitialAutoScroll.current) {
       skipInitialAutoScroll.current = false;
       return;
@@ -617,15 +617,20 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   useLayoutEffect(() => {
     const list = messageList.current, content = messageContent.current;
     if (!list || !content || !detail.isSuccess) return;
-    // Media metadata changes child geometry without changing the saved message.
-    const observer = new ResizeObserver(() => {
+    const sync = () => {
       if (restoredPosition.current !== selected) return;
       if (followLatest.current) list.scrollTop = list.scrollHeight;
       setAtBottom(list.scrollHeight - list.scrollTop - list.clientHeight < 80);
-    });
-    observer.observe(content);
-    observer.observe(list);
-    return () => observer.disconnect();
+    };
+    // Approval can shrink a card and mount its successor in separate commits.
+    // Catch both before the browser delivers a scroll event for the old height.
+    const articles = new MutationObserver(() => { if (followLatest.current) sync(); });
+    articles.observe(content, { childList: true, subtree: true });
+    // Media metadata can resize an existing article without changing the DOM.
+    const sizes = new ResizeObserver(sync);
+    sizes.observe(content);
+    sizes.observe(list);
+    return () => { articles.disconnect(); sizes.disconnect(); };
   }, [selected, detail.isSuccess, visible]);
   const refresh = async (id = selected) => {
     await Promise.all([
@@ -663,16 +668,21 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     },
     mutationFn: async (text: string) => {
       const inputs = conversationInputFields(inputMedia, mode === "video");
+      // The previous reply can commit between this frame and the transaction.
+      // Only plain text sent during an active run may become an independent
+      // turn. Carry the exact settings displayed in the composer, never a grant.
+      const follow = activeText && activeText.engine === "cloud_llm" &&
+        ["running", "queued"].includes(activeText.status) ? activeText : null;
       const body = {
         content: text.trim() || (mode === "text" && files.length ? uiText("workbench:readSelectedFiles") : ""),
-        model_provider: activeText ? null : selectedProvider || null,
+        model_provider: activeText ? follow?.model_provider || null : selectedProvider || null,
         mode: "standard",
-        scope: mode === "text" && !activeText ? targets : [],
+        scope: mode === "text" && !activeText ? targets : follow?.scope || [],
         cut_selection: mode === "text" && cutSelection ? {
           timeline_id: cutSelection.timelineId, revision: cutSelection.revision, clip_id: cutSelection.clipId ?? null,
           start_ms: cutSelection.start, end_ms: cutSelection.end, track: cutSelection.track,
         } : null,
-        skills: mode === "audio" || activeText ? [] : skills,
+        skills: mode === "audio" || activeText ? follow?.skills || [] : skills,
         attachments: inputs.attachments,
         references: mode === "text" ? inputs.references : [],
         media: mode === "text" ? null : { ...media.request, references: inputs.references },
@@ -682,8 +692,16 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
         ...(!continuing && mode === "text" &&
           (agent.profile === "extended" || !agent.use_memory || agent.allow_sandbox) ? { agent_options: agent } : {}),
         ...(mode !== "text" && !agent.use_memory ? { agent_options: { ...defaultAgentOptions, use_memory: false } } : {}),
+        ...(follow ? { agent_options: {
+          profile: follow.profile || "standard", use_memory: !!follow.use_memory,
+          allow_sandbox: !!follow.allow_sandbox,
+        } } : {}),
         production: mode === "text" && continuing
-          ? { run_id: continuing.run_id, action: "respond", expected_revision: continuing.revision }
+          ? {
+            run_id: continuing.run_id, action: "respond", expected_revision: continuing.revision,
+            expected_event_sequence: continuing.event_sequence,
+            ...(follow ? { start_if_completed: true } : {}),
+          }
           : null,
       };
       const { request, body: requestBody } = prepareConversationRequest(body, pending);
@@ -856,6 +874,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     },
     onSuccess: async (result, { run }) => {
       followLatest.current = true;
+      setAtBottom(true);
       setCompletionNotice("");
       qc.setQueryData(["conversation", projectId, selected, lang], result);
       void qc.invalidateQueries({ queryKey: ["production-run", projectId, run.run_id] });

@@ -9,13 +9,19 @@ PREFIX = re.compile(r'^\s*\{\s*"kind"\s*:\s*"finish"\s*,\s*"message"\s*:\s*"((?:
 
 def preview(raw):
     match = PREFIX.match(raw)
-    if not match:
+    if not match or (match.end() < len(raw) and raw[match.end()] == '"'):
+        # A closed JSON string is the complete proposal. Only the committed
+        # finish may display it, after result checks and the final state change.
         return ""
     text = match.group(1)
     # A split escape/unicode sequence is not displayable until the next delta.
     for count in range(min(6, len(text)) + 1):
         try:
-            return json.loads('"' + (text[:-count] if count else text) + '"')[:16000]
+            value = json.loads('"' + (text[:-count] if count else text) + '"')[:16000]
+            # JSON permits a high surrogate at the end of a partial delta.
+            # PostgreSQL and UTF-8 do not. Wait for the following escape.
+            value.encode("utf-8")
+            return value
         except ValueError:
             pass
     return ""

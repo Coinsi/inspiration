@@ -178,7 +178,7 @@ try {
   await composer.fill("改成每段 3 秒，再请我确认。");
   await composer.press("Enter");
   await page.waitForFunction(() => document.querySelector(".conversation-compose textarea")?.value === "");
-  assert.deepEqual(sends[3].production, { run_id: "review", expected_revision: 7, action: "respond" });
+  assert.deepEqual(sends[3].production, { run_id: "review", expected_revision: 7, expected_event_sequence: 22, action: "respond" });
   assert.equal(sends[3].model_provider, null);
   assert.deepEqual(sends[3].scope, []);
   assert.deepEqual(sends[3].skills, []);

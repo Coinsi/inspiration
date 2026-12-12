@@ -152,7 +152,7 @@ def test_concurrent_replays_steering_restart_and_late_worker_results(studio, mon
             assert all(row["messages"][-1]["id"] == actor.original["id"] for row in responses)
             actor.old_ticket = claim(sessions, actor)
             writer(sessions, actor.old_ticket)(
-                json.dumps({"kind": "finish", "message": f"{actor.marker} original preview"})
+                json.dumps({"kind": "finish", "message": f"{actor.marker} original preview"})[:-2]
             )
             actor.changed = {
                 "request_key": change_key,
@@ -237,7 +237,7 @@ def test_concurrent_replays_steering_restart_and_late_worker_results(studio, mon
 
         def delayed(a, index):
             if index == 0:
-                writer(sessions, a.old_ticket)('{"kind":"finish","message":"stale preview"}')
+                writer(sessions, a.old_ticket)('{"kind":"finish","message":"stale preview')
                 return finish(sessions, a, a.old_ticket, "stale result")
             if index == 1:
                 return finish(sessions, a, a.ticket, f"{a.marker} final")

@@ -314,6 +314,7 @@ def audit(logbook, requests):
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import AgentMemory, ProductionRun, SandboxExecution
     from app.models.narrative import Chapter, Novel
+    from app.models.storage import MediaRendition
 
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 3 and min(logbook["polls"].values()) >= 2
@@ -341,6 +342,12 @@ def audit(logbook, requests):
             .where(ConversationMessage.role == "assistant")
             .order_by(ConversationMessage.ordinal.desc()).limit(1)
         )
+        hashes = [item["blob_hash"] for item in last.context["outputs"]]
+        assert db.scalar(
+            select(func.count()).select_from(MediaRendition).where(
+                MediaRendition.source_hash.in_(hashes), MediaRendition.thumbnail_hash.is_not(None),
+            )
+        ) == 3
         prompts = [expected[item["job_id"]] for item in last.context["outputs"]]
         assert prompts == ["归港 0 雾中的港口", "归港 1 系缆绳的手", "归港 2 远处的航道"], prompts
         reservations = db.scalars(select(CreditReservation)).all()
@@ -370,7 +377,21 @@ async def run_browser(project, token, logbook, requests):
     from starlette.staticfiles import StaticFiles
 
     from app.main import app
+    from app.modules.conversation import live
     from app.modules.harness.temporal_worker import connect, workers, workflow_id
+
+    # Observe the public stream protocol without retaining the conversation.
+    frames = {"snapshot": 0, "changes": 0}
+    original_events = live.events
+
+    async def observe(*args, **kwargs):
+        async for frame in original_events(*args, **kwargs):
+            for kind in frames:
+                if frame.startswith("event: " + kind + "\n"):
+                    frames[kind] += 1
+            yield frame
+
+    live.events = observe
 
     @app.get("/projects/{path:path}", include_in_schema=False)
     def workspace(path: str):
@@ -399,10 +420,15 @@ async def run_browser(project, token, logbook, requests):
                     cwd=FRONTEND,
                     env={**os.environ, "AGENT_TEST_URL": url, "AGENT_TEST_TOKEN": token},
                     timeout=450, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                    errors="replace",
                 )
+                log("Chrome", result.stdout[-4000:].replace(token, "[redacted]"))
                 if result.returncode:
                     diagnose()
                     raise RuntimeError("Live browser scenario failed")
+                log("SSE frames including reload", frames)
+                assert frames["snapshot"] >= 2 and frames["changes"] > 0
                 run_ids = audit(logbook, requests)
                 for run_id in run_ids:
                     await asyncio.wait_for(
@@ -410,6 +436,7 @@ async def run_browser(project, token, logbook, requests):
                     )
                 log("All four histories closed successfully.")
             finally:
+                live.events = original_events
                 server.should_exit = True
                 await asyncio.wait_for(task, timeout=15)
 
@@ -431,11 +458,13 @@ def main():
         project, token = seed(endpoint)
         from app.core.database import engine
         from app.modules.engineering import delivery
+        from app.modules.media import renditions
         from tests.e2b_simulator import server
 
         stack.callback(engine.dispose)
         requests, _ = stack.enter_context(server(MonkeyPatch()))
         stack.callback(delivery.start())
+        stack.callback(renditions.start())
         launch(stack, executor)
         launch(stack, executor)
         asyncio.run(run_browser(project, token, logbook, requests))

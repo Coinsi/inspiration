@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from sqlalchemy import func, literal_column, select
 
 from app.core.errors import Conflict, NotFound
-from app.core.localization import display, label_ref, msg
+from app.core.localization import command_intent, display, label_ref, msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
 from app.modules.conversation import production_view
@@ -181,7 +181,7 @@ def _frozen_skills(run):
     ]
 
 
-def _check_continuation(run, data):
+def _check_continuation(run, data, *, exact=False):
     """Do not silently drop a model change or expand the active task's grant."""
     from app.modules.conversation.schemas import AgentOptions
 
@@ -194,18 +194,61 @@ def _check_continuation(run, data):
         if original != data.agent_options:
             raise Conflict(msg("conversation.optionsChanged"))
     if (
-        (data.model_provider and data.model_provider != run.model_provider)
+        ((exact or data.model_provider) and data.model_provider != run.model_provider)
         or (
-            data.scope
+            (exact or data.scope)
             and [s.model_dump(mode="json") for s in data.scope] != run.context.get("scope", [])
         )
         or (
-            data.skills
+            (exact or data.skills)
             and [(str(s.id), s.revision) for s in data.skills]
             != [(str(s["id"]), s["revision"]) for s in _frozen_skills(run)]
         )
     ):
         raise Conflict(msg("conversation.settingsChanged"))
+
+
+def _starts_new_turn(db, run, message, data):
+    """Resolve late composer input under the run and conversation locks.
+
+    A completed run remains immutable for a normal reply. Explicit guidance
+    still has its own flow. A command or stale decision must never turn into
+    another generation request or approve an unseen review.
+    """
+    reply = data.production
+    if reply.action != "respond":
+        return False
+    conflict = msg("conversation.productionProgressHasBeenUpdatedPleaseCheckTheLatest")
+    if run.revision != reply.expected_revision or run.status == "canceled":
+        raise Conflict(conflict)
+    intent = command_intent(data.content)
+    if (
+        reply.expected_event_sequence is not None
+        and reply.expected_event_sequence != run.event_sequence
+        and (intent or run.status in {"needs_attention", "needs_plan_approval"})
+    ):
+        raise Conflict(conflict)
+    if run.status != "succeeded":
+        return False
+    if (
+        not reply.start_if_completed or intent or reply.task_ids or reply.guidance_id
+        or reply.budget_points is not None or not data.agent_options
+        or (run.engine == "mock") != (data.mode == "test")
+    ):
+        raise Conflict(conflict)
+    previous = db.scalar(
+        select(ConversationMessage.execution_id)
+        .where(
+            ConversationMessage.conversation_id == run.conversation_id,
+            ConversationMessage.role == "assistant",
+            ConversationMessage.ordinal < message.ordinal,
+        )
+        .order_by(ConversationMessage.ordinal.desc())
+        .limit(1)
+    )
+    if previous != run.id:
+        raise Conflict(conflict)
+    return True
 
 
 def start(db, ctx, conversation, message, data, history):
@@ -228,6 +271,15 @@ def start(db, ctx, conversation, message, data, history):
     # Conversation sends hold the conversation lock. Resolve a pending production
     # before creating a new run, so ordinary feedback does not fork the work.
     continuation = prior = None
+    target = None
+    if guidance:
+        target = _owned_run(db, ctx, conversation.id, guidance.run_id, lock=True)
+        fresh = _starts_new_turn(db, target, message, data)
+        _check_continuation(target, data, exact=fresh)
+        if fresh:
+            # Preserve the submitted request exactly for idempotent retries.
+            # Normal creation binds the selected settings and a fresh budget.
+            guidance = None
     if not guidance:
         prior = db.scalar(
             select(ProductionRun).where(
@@ -265,6 +317,10 @@ def start(db, ctx, conversation, message, data, history):
                     ),
                     {"run_ids": [str(ident) for ident in active]},
                 )
+            if active and target is not None:
+                raise Conflict(
+                    msg("conversation.productionProgressHasBeenUpdatedPleaseCheckTheLatest")
+                )
             if active:
                 # Fence worker changes before archiving the live turn or merging
                 # attachments. A run that finished while waiting is no longer active.
@@ -294,8 +350,7 @@ def start(db, ctx, conversation, message, data, history):
     elif guidance:
         from app.modules.conversation.inputs import merge_run_inputs
 
-        run = _owned_run(db, ctx, conversation.id, guidance.run_id, lock=True)
-        _check_continuation(run, data)
+        run = target
         _archive_projection(db, run)
         merge_run_inputs(db, ctx, run, history)
         db.flush()
@@ -494,7 +549,7 @@ def start(db, ctx, conversation, message, data, history):
         "media": data.media.model_dump(mode="json") if data.media else None,
         # Keep the submitted command separate from live production metadata for
         # message idempotency and safe retry behavior.
-        "production_request": guidance.model_dump(mode="json") if guidance else None,
+        "production_request": data.production.model_dump(mode="json") if data.production else None,
         "guidance_id": received_guidance,
         "history_truncated": bool(history.get("history_truncated")),
         "history_reference_omissions": omitted,

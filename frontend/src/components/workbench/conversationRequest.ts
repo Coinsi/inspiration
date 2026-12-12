@@ -8,17 +8,24 @@ export function prepareConversationRequest<T extends { production: unknown; agen
   if (pending) {
     try {
       const previous = JSON.parse(pending.fingerprint) as T;
-      // A successful start can be visible via SSE before the HTTP response.
-      // Continuations omit immutable launch options. Conversely, when a task
-      // just finished, the composer starts including those options again.
+      // The stream can show the next phase before the POST acknowledgement.
+      // A running composer echoes locked settings, a waiting composer omits
+      // them, and a fresh composer exposes its own defaults. Preserve every
+      // user-editable field while ignoring just these automatic transitions.
       const changedPhase = !!previous.production !== !!body.production;
       const fingerprint = (value: T) => {
         const { agent_options, production, ...request } = value;
         const target = !changedPhase && production && typeof production === "object"
-          ? { ...production, expected_revision: undefined } : null;
-        return JSON.stringify({
-          ...request, production: target, agent_options: changedPhase ? undefined : agent_options,
-        });
+          ? { ...production, expected_revision: undefined, expected_event_sequence: undefined,
+              start_if_completed: undefined } : null;
+        if (changedPhase || (production && typeof production === "object" &&
+            "action" in production && production.action === "respond")) {
+          return JSON.stringify({
+            ...request, model_provider: undefined, skills: undefined, scope: undefined,
+            production: target,
+          });
+        }
+        return JSON.stringify({ ...request, production: target, agent_options });
       };
       if (fingerprint(previous) === fingerprint(body)) return { request: pending, body: previous };
     } catch { /* A damaged local retry record must not prevent a new send. */ }

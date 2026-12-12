@@ -770,3 +770,96 @@ def test_http_direct_media_generates_real_local_output_without_text_model(
     assert len(post_ok(client, path + "/messages", payload)["messages"]) == 2
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
+
+
+def test_late_composer_reply_starts_one_fresh_run_without_reusing_paid_grants(studio):
+    from app.modules.conversation import service as chat
+
+    _, sessions, ids = studio
+    with sessions() as db:
+        ctx, c = context(db, ids), conversation(db, ids)
+        options = {"profile": "extended", "use_memory": False}
+        data = Send(
+            mode="test", content="整理小说", request_key=uuid.uuid4(), agent_options=options
+        )
+        initial = chat.send(db, ctx, c.id, data)
+        rid = initial["messages"][-1]["context"]["production"]["run_id"]
+        run = db.get(ProductionRun, uuid.UUID(rid))
+        ticket = service.claim(db, run.id)
+        run.policy = {**run.policy, "budget_points": 240}
+        observation = {
+            "run_id": rid, "expected_revision": run.revision, "action": "respond",
+            "expected_event_sequence": run.event_sequence, "start_if_completed": True,
+        }
+        db.flush()
+        assert service.finish_attempt(
+            db, ticket, status="succeeded", result={"message": "第一章已保存"}
+        )
+        production.publish(db, run)
+        db.flush()
+        assert run.status == "succeeded"
+        next_send = Send(
+            mode="test", content="请根据第一章安排三段视频，先估价。", request_key=uuid.uuid4(),
+            production=observation, agent_options=options,
+        )
+        first = chat.send(db, ctx, c.id, next_send)
+        second = chat.send(db, ctx, c.id, next_send)
+        assert len(first["messages"]) == len(second["messages"]) == 4
+        assert first["messages"][-1]["id"] == second["messages"][-1]["id"]
+        assert first["messages"][1]["content"] == "第一章已保存"
+        assert first["messages"][1]["status"] == "completed"
+        assert run.status == "succeeded" and not guidance.pending(run)
+        fresh_id = first["messages"][-1]["context"]["production"]["run_id"]
+        fresh = db.get(ProductionRun, uuid.UUID(fresh_id))
+        assert str(fresh.id) != rid and fresh.goal == next_send.content
+        assert fresh.context["use_memory"] is False and fresh.context["profile"] == "extended"
+        assert fresh.context["history"][-1]["content"] == "第一章已保存"
+        assert fresh.policy["budget_points"] == 0
+        assert len(service.tasks(db, fresh)) == 1
+        changed = next_send.model_copy(update={"request_key": uuid.uuid4()})
+        with pytest.raises(Conflict):
+            chat.send(db, ctx, c.id, changed)
+
+
+@pytest.mark.parametrize("content", ["暂停", "取消", "确认", "继续", "拒绝"])
+def test_late_reply_cannot_issue_commands_to_a_new_or_finished_task(studio, content):
+    _, sessions, ids = studio
+    with sessions() as db:
+        c = conversation(db, ids)
+        initial, run, _ = start(db, ids, c)
+        ticket = service.claim(db, run.id)
+        assert service.finish_attempt(
+            db, ticket, status="succeeded", result={"message": "已完成"}
+        )
+        production.publish(db, run)
+        db.flush()
+        with pytest.raises(Conflict):
+            start(
+                db, ids, c, ordinal=4, content=content, agent_options={},
+                production={
+                    "run_id": run.id, "action": "respond", "expected_revision": run.revision,
+                    "start_if_completed": True,
+                },
+            )
+        assert run.status == "succeeded" and initial.context["production"]["is_current"]
+
+
+def test_composer_cannot_confirm_a_new_unseen_decision_on_the_same_revision(studio):
+    _, sessions, ids = studio
+    with sessions() as db:
+        c = conversation(db, ids)
+        initial, run, _ = start(db, ids, c)
+        observed = run.event_sequence
+        task = service.tasks(db, run)[0]
+        task.status, run.status = "waiting_plan", "needs_plan_approval"
+        run.event_sequence += 1
+        db.flush()
+        with pytest.raises(Conflict):
+            start(
+                db, ids, c, ordinal=4, content="确认", production={
+                    "run_id": run.id, "action": "respond", "expected_revision": run.revision,
+                    "expected_event_sequence": observed,
+                },
+            )
+        assert initial.context["production"]["is_current"]
+        assert run.status == "needs_plan_approval"
