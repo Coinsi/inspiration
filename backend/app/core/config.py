@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     e2b_daily_limit: int = Field(default=12, ge=0, le=1000)
     canvas_worker_enabled: bool = True
     library_worker_enabled: bool = True
+    library_worker_concurrency: int = Field(default=2, ge=1, le=8)
     library_indexer_url: str = "http://127.0.0.1:8011"
     library_indexer_token: str | None = None
     # Optional upstream media services. Only the business API exposes library access.
@@ -102,6 +103,7 @@ class Settings(BaseSettings):
     library_processing_reserve_bytes: int = 2 * 1024 * 1024 * 1024
     library_processing_max_transfer_bytes: int = 50 * 1024 * 1024 * 1024
     transcription_worker_enabled: bool = True
+    transcription_worker_concurrency: int = Field(default=2, ge=1, le=8)
     transcriber_url: str = ""
     transcriber_token: str | None = None
     # Harness must not assume an arbitrary ASR endpoint is free.

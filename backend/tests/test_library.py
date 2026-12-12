@@ -234,7 +234,6 @@ def test_worker_exclusion_and_interrupted_job_requeue(library, monkeypatch):
         item = db.get(MediaVersion, version_id)
         item.status = "processing"
         db.commit()
-    monkeypatch.setattr(worker, "engine", engine)
     key = uuid.uuid4().int % (2**62)
     monkeypatch.setattr(worker, "QUEUE_LOCK", key)
     with engine.connect() as conn:

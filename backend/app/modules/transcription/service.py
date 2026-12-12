@@ -107,40 +107,57 @@ def execution_snapshot(db, version):
     }
 
 
-def validate_execution_snapshot(db, run):
-    snapshot = run.execution_snapshot or {}
-    if not snapshot:
-        return  # Existing API records retain their original domain behavior.
-    from app.core.deps import get_project_context
+def validate_execution_snapshot(db, run, lease):
+    """Re-read authorization, cancellation and source together at each boundary."""
     from app.core.permissions import require
-    from app.models.identity import User
+    from app.models.enums import Role
+    from app.models.identity import Membership, Project, User
+    from app.models.library import LibraryMedia, MediaVersion
     from app.models.storage import Blob
+    from app.modules.generation import media_engine
 
-    if snapshot.get("version") != 1 or snapshot.get("cost_mode") != "self_hosted":
-        raise ValueError("转写执行契约变化，请检查既有任务")
-    if (
-        settings.harness_transcription_cost_mode != "self_hosted"
-        or snapshot["endpoint_digest"] != endpoint_digest()
-    ):
-        raise ValueError("转写服务地址或费用策略已变化，请确认后续接原任务")
-    # Re-read the grant and fixed source at every checkpoint, including after
-    # an inference returns. Revoked membership cannot publish its late result.
-    db.expire_all()
-    user = db.get(User, run.created_by)
-    if not user or not user.is_active:
-        raise ValueError("转写创建者已停用，请检查任务权限")
-    ctx = get_project_context(project_id=run.project_id, user=user, db=db)
-    require(ctx.role, "asset.edit")
-    _, version = library.version(db, run.project_id, run.version_id)
-    blob = db.get(Blob, snapshot["source_blob_hash"])
-    if (
-        version.original_hash != snapshot["source_blob_hash"]
-        or version.status != "ready"
-        or version.duration_ms != snapshot["duration_ms"]
-        or not blob
-        or blob.size_bytes != snapshot["source_bytes"]
-    ):
-        raise ValueError("转写源素材与固定版本不符，请检查原任务")
+    snapshot = run.execution_snapshot or {}
+    if snapshot:
+        if snapshot.get("version") != 1 or snapshot.get("cost_mode") != "self_hosted":
+            raise ValueError("转写执行契约变化，请检查既有任务")
+        if (
+            settings.harness_transcription_cost_mode != "self_hosted"
+            or snapshot["endpoint_digest"] != endpoint_digest()
+        ):
+            raise ValueError("转写服务地址或费用策略已变化，请确认后续接原任务")
+    # Avoid expiring the session and fetching both cue arrays, all identity
+    # records and a potentially huge multipart upload manifest for each check.
+    source = (
+        select(Membership.role, TranscriptionRun.cancel_requested)
+        .select_from(TranscriptionRun)
+        .join(MediaVersion, MediaVersion.id == TranscriptionRun.version_id)
+        .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+        .join(Project, Project.id == LibraryMedia.project_id)
+        .join(Membership, Membership.project_id == Project.id)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            *lease.owns(),
+            TranscriptionRun.created_by == User.id, User.id == run.created_by,
+            TranscriptionRun.project_id == Project.id, Project.id == run.project_id,
+            TranscriptionRun.version_id == run.version_id,
+            TranscriptionRun.completed == run.completed,
+            TranscriptionRun.model_key == run.model_key,
+            TranscriptionRun.execution_snapshot == snapshot,
+            Project.deleted_at.is_(None), LibraryMedia.deleted_at.is_(None),
+            User.is_active.is_(True), MediaVersion.status == "ready",
+        )
+    )
+    if snapshot:
+        source = source.join(Blob, Blob.hash == MediaVersion.original_hash).where(
+            Blob.hash == snapshot["source_blob_hash"], Blob.size_bytes == snapshot["source_bytes"],
+            MediaVersion.duration_ms == snapshot["duration_ms"],
+        )
+    current = db.execute(source).one_or_none()
+    if not current:
+        raise ValueError("转写授权或源素材已变化，请检查原任务")
+    if current.cancel_requested:
+        raise media_engine.Canceled()
+    require(Role(current.role), "asset.edit")
 
 
 def start(db, ctx, data, *, defer_health=False):

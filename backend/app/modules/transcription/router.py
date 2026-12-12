@@ -85,6 +85,10 @@ def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = EDIT
         r.cancel_requested = True
         if r.status == "queued":
             r.status = "canceled"
+            if r.execution_snapshot:
+                from app.modules.harness.wake import transcription_finished
+
+                transcription_finished(db, r.id)
     elif data.action == "retry":
         if r.status not in ("failed", "canceled"):
             raise Conflict(msg('transcription.ifTheTaskFailsOrIsCanceledItCan'))

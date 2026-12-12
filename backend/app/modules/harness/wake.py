@@ -98,6 +98,21 @@ def import_finished(db, version_id):
     )
 
 
+def transcription_finished(db, transcription_id):
+    """Don’t poll the full draft on every chunk. Wake on final state only."""
+    from app.models.harness import ProductionTask as Task
+
+    pointer = Task.state.op("#>>")(literal_column("'{waiting_transcription_id}'"))
+    waiting = select(Task.run_id).where(
+        Task.status == literal_column("'waiting_transcription'"),
+        pointer == str(transcription_id),
+    )
+    _send(
+        db, update(Wake).where(Wake.run_id.in_(waiting)).values(**_reset())
+        .execution_options(synchronize_session=False)
+    )
+
+
 def retire(db, run_id):
     """Called only with the terminal run locked. A later retry upserts a fresh row."""
     db.execute(delete(Wake).where(Wake.run_id == run_id))

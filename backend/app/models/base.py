@@ -24,6 +24,13 @@ class TimestampMixin:
     )
 
 
+class MediaLeaseMixin:
+    """Internal ownership of a library probe or transcription checkpoint."""
+
+    work_token: Mapped[uuid.UUID | None] = mapped_column(UUID, deferred=True)
+    work_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
+
+
 class SoftDeleteMixin:
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -34,7 +41,8 @@ class ProjectScopedMixin:
     @staticmethod
     def project_fk() -> Mapped[uuid.UUID]:
         return mapped_column(
-            UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True
+            UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE"),
+            nullable=False, index=True,
         )
 
 

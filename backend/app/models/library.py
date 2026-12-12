@@ -17,7 +17,14 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, ProjectScopedMixin, SoftDeleteMixin, TimestampMixin, uuid_pk
+from app.models.base import (
+    Base,
+    MediaLeaseMixin,
+    ProjectScopedMixin,
+    SoftDeleteMixin,
+    TimestampMixin,
+    uuid_pk,
+)
 
 
 class LibraryMedia(Base, TimestampMixin, SoftDeleteMixin):
@@ -40,7 +47,7 @@ class MediaFolder(Base, TimestampMixin):
     revision: Mapped[int] = mapped_column(Integer, default=1)
 
 
-class MediaVersion(Base, TimestampMixin):
+class MediaVersion(Base, TimestampMixin, MediaLeaseMixin):
     __tablename__ = "media_version"
     id: Mapped[uuid.UUID] = uuid_pk()
     media_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("library_media.id"), index=True)
@@ -62,6 +69,10 @@ class MediaVersion(Base, TimestampMixin):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (
+        Index(
+            "ix_media_version_pending", "created_at", "id",
+            postgresql_where=text("status IN ('queued', 'processing')"),
+        ),
         UniqueConstraint("media_id", "ordinal", name="uq_media_version_ordinal"),
         CheckConstraint("media_type IN ('video','image','audio')", name="ck_media_version_type"),
         CheckConstraint(

@@ -2,15 +2,21 @@
 
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, ProjectScopedMixin, TimestampMixin, uuid_pk
+from app.models.base import Base, MediaLeaseMixin, ProjectScopedMixin, TimestampMixin, uuid_pk
 
 
-class TranscriptionRun(Base, TimestampMixin):
+class TranscriptionRun(Base, TimestampMixin, MediaLeaseMixin):
     __tablename__ = "transcription_run"
+    __table_args__ = (
+        Index(
+            "ix_transcription_pending", "created_at", "id",
+            postgresql_where=text("status IN ('queued', 'processing')"),
+        ),
+    )
     id: Mapped[uuid.UUID] = uuid_pk()
     project_id: Mapped[uuid.UUID] = ProjectScopedMixin.project_fk()
     version_id: Mapped[uuid.UUID] = mapped_column(UUID, ForeignKey("media_version.id"), index=True)

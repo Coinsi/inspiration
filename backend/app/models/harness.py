@@ -70,6 +70,10 @@ class ProductionTask(Base, TimestampMixin):
             "ix_task_import", text("(state #>> '{waiting_import_id}')"), "run_id",
             postgresql_where=text("status = 'waiting_import'"),
         ),
+        Index(
+            "ix_task_transcription", text("(state #>> '{waiting_transcription_id}')"), "run_id",
+            postgresql_where=text("status = 'waiting_transcription'"),
+        ),
     )
 
 
