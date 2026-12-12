@@ -50,9 +50,11 @@ def test_wakes_coalesce_and_stale_ack_cannot_consume_new_intent(studio, monkeypa
     assert not wake.take(sessions)
     later = service.now() + timedelta(seconds=10)
     (again,) = wake.take(sessions, now=later)
-    assert again.attempts == 2
+    assert again.attempts == 2 and again.token != second.token
     wake.settle(sessions, [(again, None)], now=later)
-    assert not wake.take(sessions, now=later)
+    # A delayed failure from an expired RPC cannot overwrite a successful retry.
+    wake.settle(sessions, [(second, "Unavailable")], now=later)
+    assert not wake.take(sessions, now=later + timedelta(minutes=1))
     assert wake.take(sessions, now=later + wake.REDRIVE)
     assert not inspect_run(sessions, rid)["ready"]
     assert not dispatch_run(sessions, rid)
@@ -185,3 +187,49 @@ async def test_week_of_timers_keeps_one_identity_across_histories():
             assert elapsed >= timedelta(days=7)
             assert (await handle.describe()).run_id != handle.first_execution_run_id
             assert checks == 169
+
+
+@pytest.mark.asyncio
+async def test_relay_delivers_while_health_service_is_blocked(studio, monkeypatch):  # noqa: F811
+    from temporalio.service import RPCError, RPCStatusCode
+
+    from app.modules.harness import temporal_worker
+
+    sessions, _, rid = create_temporal(studio, monkeypatch)
+    checking, sent, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class Transport:
+        @property
+        def service_client(self):
+            return self
+
+        async def check_health(self, *, timeout, retry):
+            checking.set()
+            assert timeout.total_seconds() > 0 and retry
+            try:
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+        async def start_workflow(self, fn, run_id, **kwargs):
+            assert kwargs["start_signal"] == "wake" and run_id == str(rid)
+            await checking.wait()
+            sent.set()
+            raise RPCError("private details", RPCStatusCode.UNAVAILABLE, b"")
+
+    task = asyncio.create_task(temporal_worker.relay(Transport(), sessions))
+    try:
+        async with asyncio.timeout(5):
+            await sent.wait()
+            while True:
+                with sessions() as db:
+                    error = db.get(ProductionWake, rid).last_error
+                if error:
+                    break
+                await asyncio.sleep(0.05)
+        assert error == "RPCError.UNAVAILABLE"
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert closed.is_set()

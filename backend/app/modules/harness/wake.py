@@ -69,7 +69,12 @@ def take(sessions, *, limit=BATCH, now=None):
         rows = db.execute(
             update(Wake)
             .where(Wake.run_id.in_(due))
-            .values(due_at=now + timedelta(seconds=60), attempts=Wake.attempts + 1)
+            # Renew the fence on every claim, including redelivery of the same
+            # intent after a worker disappears. The key includes run_id.
+            .values(
+                due_at=now + timedelta(seconds=60), attempts=Wake.attempts + 1,
+                token=uuid.uuid4(),
+            )
             .returning(Wake.run_id, Wake.token, Wake.attempts)
             .execution_options(synchronize_session=False)
         ).all()
@@ -78,7 +83,7 @@ def take(sessions, *, limit=BATCH, now=None):
 
 
 def settle(sessions, deliveries, *, now=None):
-    """One batched, token-guarded write. Only exception class names are recorded."""
+    """One batched, token-guarded write. Only bounded, non-sensitive error codes are recorded."""
     now = now or datetime.now(UTC)
     rows = []
     for delivery, error in deliveries:

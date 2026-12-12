@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from temporalio.client import Client
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
+from temporalio.service import RPCError
 from temporalio.worker import Worker
 
 from app.core.config import settings
@@ -33,6 +34,11 @@ async def connect():
     )
 
 
+def failure_code(exc):
+    # Never put exception messages, payloads or endpoint details in the outbox.
+    return f"RPCError.{exc.status.name}" if isinstance(exc, RPCError) else type(exc).__name__[:80]
+
+
 async def deliver(client, delivery, queue):
     try:
         await client.start_workflow(
@@ -46,7 +52,7 @@ async def deliver(client, delivery, queue):
             rpc_timeout=timedelta(seconds=settings.temporal_rpc_timeout_seconds),
         )
     except Exception as exc:
-        return delivery, type(exc).__name__[:80]
+        return delivery, failure_code(exc)
     return delivery, None
 
 
@@ -57,28 +63,34 @@ async def pump(client, sessions=SessionLocal):
         results = await asyncio.gather(*(deliver(client, row, queue) for row in rows))
         await asyncio.to_thread(wake.settle, sessions, results)
         if failed := sum(error is not None for _, error in results):
-            log.warning("Temporal signals delayed for %s runs", failed)
+            codes = sorted({code for _, code in results if code})
+            log.warning("Temporal signals delayed for %s runs (%s)", failed, ", ".join(codes))
     return len(rows)
 
 
-async def relay(client, sessions):
-    loop = asyncio.get_running_loop()
-    check_at = 0
+async def health_monitor(client, sessions):
+    """An unavailable gRPC health service must not disable workflow signals."""
     while True:
         try:
-            if loop.time() >= check_at:
-                if await client.service_client.check_health(
-                    timeout=timedelta(seconds=settings.temporal_rpc_timeout_seconds)
-                ):
-                    await asyncio.to_thread(
-                        wake.mark_healthy, sessions, settings.temporal_task_queue
-                    )
-                check_at = loop.time() + 10
-            count = await pump(client, sessions)
-            await asyncio.sleep(0 if count == wake.BATCH else 0.75)
+            if await client.service_client.check_health(
+                retry=True, timeout=timedelta(seconds=settings.temporal_rpc_timeout_seconds)
+            ):
+                await asyncio.to_thread(wake.mark_healthy, sessions, settings.temporal_task_queue)
         except Exception as exc:
-            log.warning("Temporal relay unavailable (%s)", type(exc).__name__)
-            await asyncio.sleep(3)
+            log.warning("Temporal health probe failed (%s)", failure_code(exc))
+        await asyncio.sleep(10)
+
+
+async def relay(client, sessions):
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(health_monitor(client, sessions))
+        while True:
+            try:
+                count = await pump(client, sessions)
+                await asyncio.sleep(0 if count == wake.BATCH else 0.75)
+            except Exception as exc:
+                log.warning("Temporal delivery outbox unavailable (%s)", failure_code(exc))
+                await asyncio.sleep(3)
 
 
 @asynccontextmanager
