@@ -8,14 +8,13 @@ import copy
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import literal_column, select, update
+from sqlalchemy import literal_column, select, text, update
 
 from app.core.config import settings
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.core.permissions import require
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
-from app.models.identity import Project
 from app.modules.agent.service import context as execution_context
 from app.modules.harness import schemas
 from app.modules.harness.error_copy import error_fields, localized_error
@@ -213,7 +212,12 @@ def add_plan(db, run, plan, parent=None):
 
 def create(db, ctx, data):
     require(ctx.role, "agent.run")
-    db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
+    # Serialize retransmissions of this intent only. Project quota and asset
+    # number locks belong to the services doing those writes, not to chat.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(91361, hashtext(:intent))"),
+        {"intent": f"{ctx.project.id}:{ctx.user.id}:{data.request_key}"},
+    )
     prior = db.scalar(
         select(ProductionRun).where(
             ProductionRun.project_id == ctx.project.id,

@@ -252,8 +252,11 @@ def history_snapshot(messages):
 
 
 def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=None):
-    # Same lock order as agent.create; serializes sends without relying on UI.
-    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    # A production message needs the conversation lock (ordinal, history,
+    # idempotency), not a project-wide lock across unrelated users. Legacy
+    # execution and direct job retries retain their original lock ordering.
+    if retry_job_id or not (settings.production_harness_enabled or data.production):
+        db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     c = get(db, ctx, conversation_id, True)
     from app.modules.conversation import media, production
 

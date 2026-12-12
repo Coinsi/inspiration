@@ -137,6 +137,12 @@ def invoke(
 
             # Serialize the write boundary with application control events.
             # Job dispatchers commit the intent before external work begins.
+            if name == "work.prepare" and context.input_context.get("conversation_id"):
+                from app.modules.harness.work_tools import lock_conversation
+
+                # A send locks conversation → run. Maintain that order for
+                # the only tool which can associate a newly prepared work.
+                lock_conversation(db, live_ctx, context)
             authorize(db, live_ctx, context)
         tool, parsed = registry.parse(name, arguments)
         policy = capability.policy

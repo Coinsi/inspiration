@@ -800,6 +800,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     ]
     message.context = {
         **(message.context or {}),
+        "work": run.context.get("prepared_work") or (message.context or {}).get("work"),
         "outputs": outputs,
         "media_progress": media_progress,
         "simulated": request_media.get("provider") == "mock",

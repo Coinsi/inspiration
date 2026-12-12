@@ -228,3 +228,85 @@ def test_authoring_creates_nothing_outside_chat_or_without_an_approval(studio):
         with pytest.raises(Forbidden):
             authoring.approve(db, ctx, scope, args, snapshot)
         assert not db.scalar(select(Novel))
+
+
+def test_approved_work_is_shared_by_the_next_conversation_turn(studio, monkeypatch):
+    from app.models.conversation import Conversation
+    from app.models.work import CreativeWork
+
+    author = Author(studio, monkeypatch)
+    author.action(
+        kind="plan",
+        plan={
+            "summary": "建立剪辑工程",
+            "tasks": [
+                {
+                    "key": "prepare",
+                    "goal": "新建作品",
+                    "kind": "tool",
+                    "tool": "work.prepare",
+                    "arguments": {"title": "入海", "request_key": str(uuid.uuid4())},
+                }
+            ],
+        },
+    )
+    with author.sessions() as db:
+        assert not db.scalar(select(CreativeWork))
+        command(db, author.ids, author.run_id, "approve_plan")
+        db.commit()
+    author.action(kind="finish", message="无需再次规划")
+    with author.sessions() as db:
+        run = db.get(ProductionRun, author.run_id)
+        work = db.scalar(select(CreativeWork))
+        assert work is not None, [(t.status, t.error) for t in service.tasks(db, run)]
+        assert run.work_id == work.id
+        chat = db.get(Conversation, run.conversation_id)
+        assert chat.work_id == work.id
+        assert db.get(ConversationMessage, author.message_id).context["work"]["id"] == str(work.id)
+        command(db, author.ids, author.run_id, "cancel")
+        db.commit()
+        _, continued, _ = start(db, author.ids, chat, ordinal=4, content="接着制作")
+        assert continued.work_id == work.id
+
+
+def test_chat_requests_in_one_project_do_not_lock_the_project_or_duplicate(studio, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import text
+
+    from app.core.config import settings
+    from app.modules.conversation import service as chat
+    from app.modules.conversation.schemas import Send
+    from app.modules.harness.schemas import Create
+
+    monkeypatch.setattr(settings, "production_harness_enabled", True)
+    _, sessions, ids = studio
+    with sessions() as db:
+        a = conversation(db, ids).id
+        b = conversation(db, ids).id
+        db.commit()
+    request = Send(content="保留同一个请求", request_key=uuid.uuid4(), mode="test")
+    with sessions() as one, sessions() as other:
+        # Leave the first transaction open while posting in another conversation.
+        chat.send(one, context(one, ids), a, request)
+        other.execute(text("SET LOCAL lock_timeout = '2s'"))
+        chat.send(other, context(other, ids), b, request)
+        other.commit()
+        one.commit()
+    with sessions() as db:
+        chat.send(db, context(db, ids), a, request)
+        db.commit()
+        assert db.scalar(select(func.count()).select_from(ProductionRun)) == 2
+        assert db.scalar(select(func.count()).select_from(ConversationMessage)) == 4
+    grant = Create(goal="再试一次", request_key=uuid.uuid4(), engine="mock")
+
+    def submit(_):
+        with sessions() as db:
+            result = service.create(db, context(db, ids), grant)
+            db.commit()
+            return result["id"]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert len(set(pool.map(submit, range(4)))) == 1
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(ProductionRun)) == 3
