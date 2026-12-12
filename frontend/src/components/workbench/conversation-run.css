@@ -103,3 +103,32 @@
   .conversation-decision { padding: 12px; }
   :is(.conversation-run-log, .conversation-decision, .conversation-plan-decision) :is(summary, button) { min-height: 42px; }
 }
+
+.conversation-mask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  width: min(100%, 540px);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.conversation-mask :is(figcaption, div) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.conversation-mask img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(36dvh, 360px);
+  object-fit: contain;
+  border-radius: 8px;
+}
+.conversation-mask [aria-pressed="true"] {
+  background-color: hsl(var(--accent) / .14);
+  border-color: hsl(var(--accent));
+}

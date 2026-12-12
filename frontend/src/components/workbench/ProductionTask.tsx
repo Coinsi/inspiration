@@ -24,7 +24,7 @@ import {
 import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { GenerationModelSelect } from "../GenerationModelSelect";
-import { RunReview, type Review as ChatReview } from "./ConversationRun";
+import { PlanDecision, RunReview, type ChatRun, type Review as ChatReview } from "./ConversationRun";
 import { differences, ReviewChanges } from "./ReviewChanges";
 import "./production-task.css";
 
@@ -86,6 +86,7 @@ export type ProductionRun = {
   event_sequence: number;
   policy: { budget_points?: number; max_parallel?: number; [key: string]: unknown };
   resources?: Record<string, { measured: number; reserved_or_unknown: number; limit: number; remaining: number }>;
+  plan_estimate?: ChatRun["plan_estimate"];
   plan?: {
     summary?: string;
     tasks?: { key: string; goal: string; role?: string; tool?: string; arguments?: Record<string, unknown> }[];
@@ -721,6 +722,15 @@ export function ProductionTask({
                 : uiText("workbench:viewFullPlanLengthSteps", { length: run.plan.tasks?.length })}
             </button>
           )}
+          {run.plan_estimate && run.policy.budget_points != null
+            ? <PlanDecision key={run.revision} projectId={projectId}
+                run={{ ...run, run_id: run.id, limits: run.policy }} providers={providers.data}
+                disabled={update.isPending} onDecide={(limit, maskId) => dispatch({
+                  request_key: crypto.randomUUID(), expected_revision: run.revision,
+                  action: "approve_plan", task_ids: [], message: "", budget_points: limit,
+                  ...(maskId ? { review_id: maskId } : {}),
+                })} />
+            : <>
           <div className="production-approval">
             <label>{uiText("workbench:thisGenerationHasAMaximumBudgetLimitOfPoints")}<Input unstyled
                 aria-label={uiText("workbench:thisTimeSGeneratedBudgetLimit")}
@@ -749,6 +759,7 @@ export function ProductionTask({
           {!validBudget && (
             <small className="production-error" role="alert">{uiText("workbench:enterAWholeNumberBetween0And1000")}</small>
           )}
+          </>}
         </div>
       )}
 

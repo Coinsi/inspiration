@@ -904,5 +904,14 @@
   "reviewField.title": "标题",
   "reviewField.name": "名称",
   "reviewField.text": "文本",
-  "reviewField.description": "简介"
+  "reviewField.description": "简介",
+  "maskPreviewTitle": "局部重绘 · {{title}}",
+  "maskLoading": "正在加载选区预览…",
+  "maskUnavailable": "选区暂时无法显示，请重新加载并核对后再确认。",
+  "maskRetry": "重新加载",
+  "maskWhite": "白色区域将重绘。",
+  "maskAmber": "橙色覆盖处将重绘。",
+  "maskContrast": "高对比选区",
+  "maskSeparate": "结果将另存为新创作，原图保留。",
+  "maskCandidate": "结果会加入原图所在的候选列表，由你决定是否采用。"
 }

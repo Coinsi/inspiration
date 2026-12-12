@@ -906,5 +906,14 @@
   "reviewField.title": "Title",
   "reviewField.name": "Name",
   "reviewField.text": "Text",
-  "reviewField.description": "Description"
+  "reviewField.description": "Description",
+  "maskPreviewTitle": "Inpaint · {{title}}",
+  "maskLoading": "Loading the selection…",
+  "maskUnavailable": "The preview is unavailable. Reload and check the selection before approving.",
+  "maskRetry": "Reload",
+  "maskWhite": "White marks the area to repaint.",
+  "maskAmber": "Amber marks the area to repaint.",
+  "maskContrast": "High contrast",
+  "maskSeparate": "The result will be saved separately. The original stays intact.",
+  "maskCandidate": "The result will join the original’s candidates. You decide whether to use it."
 }

@@ -52,7 +52,7 @@ const load = async () => {
   await page.goto(url);
   await page.locator(".conversation-message-assistant").last().waitFor();
 };
-let refuse = false;
+let refuse = false, mask = null, previews = 0;
 await page.route("**/api/v1/**", async route => {
   const address = new URL(route.request().url());
   const path = address.pathname.replace("/api/v1/projects/fixture", "");
@@ -68,6 +68,15 @@ await page.route("**/api/v1/**", async route => {
     return ok(conversation);
   }
   if (path.startsWith("/conversations/chat")) return ok(conversation);
+  if (path === "/production/runs/review/mask-preview") {
+    assert.equal(address.searchParams.get("preview_key"), "f".repeat(64));
+    if (!previews++) return route.fulfill({ status: 503, json: { error: { message: "unavailable" } } });
+    return ok(mask);
+  }
+  if (path === "/production/runs/review") {
+    const proposal = conversation.messages.at(-1).context.production;
+    return ok({ id: "review", goal: "检查选区", policy: proposal.limits, tasks: [], ...proposal });
+  }
   if (path.startsWith("/production/runs/")) {
     reads.push(path);
     return ok({ id: "run", goal: "改编第一章", engine: "mock", status: "succeeded", revision: 7, event_sequence: 22, policy: {}, tasks: [] });
@@ -221,6 +230,50 @@ try {
   await save("edit-english-small");
   await page.evaluate(() => localStorage.setItem("inspiration_lang", "zh"));
   await page.setViewportSize({ width: 1280, height: 860 });
+  mask = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+    function paint(background, foreground, format) {
+      ctx.fillStyle = background; ctx.fillRect(0, 0, 640, 360);
+      ctx.fillStyle = foreground; ctx.fillRect(170, 80, 120, 250);
+      return canvas.toDataURL(format).split(",")[1];
+    }
+    return { image: paint("#536778", "#edb948", "image/jpeg"),
+      selection: paint("#000", "#fff", "image/png"), review_id: "preview-id" };
+  });
+  current.context.production = {
+    ...pending, revision: 9, status: "needs_plan_approval", reviews: [],
+    plan: { summary: "重绘", tasks: [{ key: "masked", goal: "更改灯塔颜色", tool: "media.generate",
+      arguments: { provider: "local", prompt: "将左侧灯塔改为红色，保留周围海面。" } }] },
+    plan_estimate: { status: "estimated", points: "1.25", minimum_budget: 2, existing_points: "0", count: 1,
+      items: [{ key: "masked", points: "1.25", inpaint: { title: "左侧灯塔", size: [640, 360], target_type: "shot", preview_key: "f".repeat(64) } }] },
+  };
+  current.content = "核对重绘区域和价格。";
+  current.progress[0].status = "waiting_plan";
+  await load();
+  await action("重新加载").waitFor();
+  await action("按估价填入 2 点").click();
+  assert.ok(await action("确认制作计划").isDisabled(), "missing preview");
+  await action("重新加载").click();
+  await page.locator(".conversation-mask img").waitFor();
+  await action("高对比选区").click();
+  await page.getByText("白色区域将重绘。").waitFor();
+  await page.locator(".conversation-run-log summary").last().click();
+  await action("查看完整任务").click();
+  const inspector = page.getByRole("dialog", { name: "任务详情" });
+  await inspector.locator(".conversation-mask img").waitFor();
+  await action("按估价填入 2 点", inspector).click();
+  await page.waitForFunction(() => document.querySelector("[role=dialog] .conversation-plan-decision button:last-of-type:not(:disabled)"));
+  assert.ok(await action("确认制作计划", inspector).isEnabled());
+  assert.equal(previews, 2, "share the preview with the inspector");
+  await page.keyboard.press("Escape");
+  await inspector.waitFor({ state: "hidden" });
+  await action("确认制作计划").evaluate(el => { el.click(); el.click(); });
+  await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision button:last-of-type")?.disabled);
+  assert.equal(sends.length, 6);
+  assert.deepEqual(sends.at(-1).production, { run_id: "review", expected_revision: 9, action: "approve_plan", budget_points: 2, review_id: "preview-id" });
+
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },
@@ -234,7 +287,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, review diff, incomplete review, rejection, EN, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

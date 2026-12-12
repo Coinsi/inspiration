@@ -858,8 +858,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const [prepareControl] = useState(createConversationControls);
   const decisionLock = useRef(false);
   const decision = useMutation({
-    mutationFn: async ({ run, action, review, budget }: { run: ChatRun; action: Decision; review?: Review; budget?: number }) => {
-      const token = review?.review_id || "plan-" + budget;
+    mutationFn: async ({ run, action, review, budget, maskId }: {
+      run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string;
+    }) => {
+      const token = review?.review_id || "plan-" + budget + (maskId ? "-" + maskId : "");
       const key = [run.run_id, token, run.revision].join(".");
       const command = prepareControl(scopeKey, key, action);
       const content = review
@@ -869,6 +871,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
         content, request_key: command.body.request_key, production: {
           run_id: run.run_id, expected_revision: run.revision, action,
           ...(review ? { task_ids: [review.task_id], review_id: review.review_id } : { budget_points: budget }),
+          ...(maskId ? { review_id: maskId } : {}),
         },
       });
       command.acknowledge();
@@ -888,10 +891,10 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     onError: () => void refresh(),
     onSettled: () => { decisionLock.current = false; },
   });
-  const decide = (run: ChatRun, action: Decision, review?: Review, budget?: number) => {
+  const decide = (run: ChatRun, action: Decision, review?: Review, budget?: number, maskId?: string) => {
     if (decisionLock.current) return;
     decisionLock.current = true;
-    decision.mutate({ run, action, review, budget });
+    decision.mutate({ run, action, review, budget, maskId });
   };
   const control = useMutation({
     mutationFn: async ({ message, action }: { message: Message; action: string }) => {
@@ -1380,7 +1383,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             const standardReply = m.context.system_media_reply === true;
             const run = m.role === "assistant" ? m.context.production : undefined;
             const canDecide = currentRun && run && !["paused", "succeeded", "canceled"].includes(run.status)
-              && !detail.data?.archived && !detailsOpen;
+              && !detail.data?.archived;
             const disableDecision = busy || control.isPending;
             return <MessagePrimitive.Root asChild><article
               key={m.id}
@@ -1459,9 +1462,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 <>
                   <FileChips files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
-                    <PlanDecision key={run.revision} run={run} providers={providers.data} disabled={disableDecision}
-                      onDecide={budget => decide(run, "approve_plan", undefined, budget)} />
-                    {run.reviews?.map(review => review.review_id &&
+                    <PlanDecision key={run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
+                      onDecide={(budget, maskId) => decide(run, "approve_plan", undefined, budget, maskId)} />
+                    {!detailsOpen && run.reviews?.map(review => review.review_id &&
                       <RunReview key={review.review_id} review={review} disabled={disableDecision}
                         onDecide={action => decide(run, action, review)} />)}
                   </>}

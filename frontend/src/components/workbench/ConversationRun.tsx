@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
+import { useMaskReview, type InpaintQuote } from "./InpaintReview";
 import type { ProductionRun } from "./ProductionTask";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
@@ -63,7 +64,7 @@ export type ChatRun = Partial<AgentOptions> & {
   plan?: ProductionRun["plan"];
   plan_estimate?: {
     status: "estimated"; count: number; points: string; minimum_budget: number;
-    existing_points: string; items: { key: string; points: string; canvas?: CanvasNodeQuote }[];
+    existing_points: string; items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
 
@@ -77,7 +78,7 @@ export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): Produ
   if (run.event_sequence === undefined || steps.some(step => step.error?.code === "QUOTA_EXCEEDED")) return;
   return {
     id: run.run_id, goal: "", engine: run.engine || "", model_provider: run.model_provider, status: run.status, revision: run.revision,
-    event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan,
+    event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan, plan_estimate: run.plan_estimate,
     tasks: steps.map(step => ({
       id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,
       status: step.status, error: step.error ? { ...step.error, message: error } : undefined,
@@ -198,21 +199,27 @@ function CanvasSources({ node }: { node: CanvasNodeQuote }) {
   </span>;
 }
 
-export function PlanDecision({ run, providers, disabled, onDecide }: {
-  run: ChatRun; providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number) => void;
+export function PlanDecision({ projectId, run, providers, disabled, onDecide, hidden }: {
+  projectId: string; hidden?: boolean;
+  run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate"> & { limits?: { budget_points?: number } };
+  providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string) => void;
 }) {
   const [value, setValue] = useState(String(run.limits?.budget_points ?? 0));
   const budget = Number(value);
-  if (run.limits?.budget_points === undefined || !run.plan || run.status !== "needs_plan_approval") return null;
-  const generate = run.plan.tasks?.filter(task => task.tool === "media.generate") || [];
   const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;
+  const mask = run.status === "needs_plan_approval" ? estimate?.items.find(item => item.inpaint)?.inpaint : undefined;
+  const review = useMaskReview(projectId, run.run_id, mask);
+  // Keep the draft budget and preview query alive while the inspector opens.
+  if (hidden || run.limits?.budget_points === undefined || !run.plan || run.status !== "needs_plan_approval") return null;
+  const generate = run.plan.tasks?.filter(task => task.tool === "media.generate") || [];
   const quotes = new Map(estimate?.items.map(item => [item.key, item]));
   const models = new Map(providers?.map(model => [model.provider_name, modelDisplayName(model)]));
   const suggested = estimate?.minimum_budget;
   const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
-    {generate.length > 0 && <details>
+    {review.preview}
+    {generate.length > 0 && <details open={!!mask}>
       <summary>{t("workbench:runViewGeneration", { n: generate.length })}</summary>
       {generate.map(step => {
         const quote = quotes.get(step.key);
@@ -238,7 +245,8 @@ export function PlanDecision({ run, providers, disabled, onDecide }: {
         onClick={() => setValue(String(suggested))}>
         {t("workbench:runEstimateBudget", { n: suggested })}
       </Button>}
-    <Button type="button" size="sm" disabled={disabled || !valid || blocked || (suggested != null && budget < suggested)} onClick={() => onDecide(budget)}>
+    <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready || (suggested != null && budget < suggested)}
+      onClick={() => onDecide(budget, review.reviewId)}>
       {t("workbench:runPlanApprove")}
     </Button>
     <span role="status">{!valid ? t("workbench:enterAWholeNumberBetween0And1000")
