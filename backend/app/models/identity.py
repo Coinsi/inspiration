@@ -8,10 +8,12 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -102,6 +104,15 @@ class AuditLog(Base, TimestampMixin):
     target_type: Mapped[str | None] = mapped_column(String(64))
     target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+    __table_args__ = (
+        Index("ix_audit_target_history", "project_id", "target_id", "created_at", "id"),
+        Index(
+            "ix_audit_generation_selection",
+            "project_id",
+            text("(detail ->> 'generation')"),
+            postgresql_where=text("(detail ->> 'generation') IS NOT NULL"),
+        ),
+    )
 
 
 class CodeSequence(Base):

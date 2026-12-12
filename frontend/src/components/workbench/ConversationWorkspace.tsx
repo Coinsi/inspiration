@@ -6,7 +6,7 @@ import { addressTab, useConversationTabs, type ConversationTab, type Conversatio
 import { audioKind } from "@/lib/model-presentation";
 import { beginnings } from "./conversationBeginnings";
 import { AssistantConversation } from "./AssistantConversation";
-import { useConversationStream } from "./useConversationStream";
+import { useConversationStream, type StreamState } from "./useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
 import { referenceDetailPath, referenceItemLimit, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
 import { conversationInputFields, orderedMedia, restoredMediaOrder, selectedMessageMedia } from "./conversationReferenceOrder";
@@ -382,16 +382,21 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     queryFn: () => api.get<Conversation[]>(`${base}?archived=false&offset=0&q=`),
     enabled: visible,
   });
+  const [stream, setStream] = useState<StreamState>("idle");
   const detail = useQuery({
     queryKey: ["conversation", projectId, selected, lang],
-    queryFn: () => api.get<Detail>(`${base}/${selected}`),
+    queryFn: ({ signal }) => api.get<Detail>(`${base}/${selected}`, { signal }),
     enabled: isOpen && !!selected,
     refetchInterval: (q) =>
-      isOpen && q.state.data?.messages.some((m) => active.has(m.status)) ? (visible ? 2000 : 5000) : false,
+      isOpen && stream !== "connected" && q.state.data?.messages.some((m) => active.has(m.status))
+        ? (visible ? 2000 : 5000)
+        : false,
   });
-  const stream = useConversationStream(
+  useConversationStream(
     projectId,
     visible && detail.data?.messages.some((m) => active.has(m.status)) ? selected : null,
+    lang,
+    setStream,
   );
   const providers = useQuery({
     queryKey: ["providers", projectId],

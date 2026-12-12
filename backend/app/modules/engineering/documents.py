@@ -108,6 +108,10 @@ def read_revision(db, work_id, document_id, revision):
     row = db.get(Revision, (document_id, revision))
     if not row:
         raise NotFound(msg('engineering.noDocumentRevisionsExist'))
+    return verified_revision(doc, row)
+
+
+def verified_revision(doc, row):
     document_types.validate_stored(doc.kind, row.schema_version, row.inputs, row.payload)
     if digest(row.inputs, row.payload) != row.content_hash:
         raise Conflict(msg('engineering.engineeringDocumentContentVerificationFailed'))

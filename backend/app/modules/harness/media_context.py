@@ -28,20 +28,98 @@ MAX_FRAMES = 4
 MAX_AUDIO_MS = 15000
 
 
-def _resolve(db, ctx, reference):
+def _sources(db, ctx, refs):
+    """Read only the pinned records and their blobs, scoped before materialization."""
+    from app.models.attachment import Attachment
+    from app.models.generation import Generation
+    from app.models.library import LibraryMedia, MediaVersion
+    from app.modules.generation.jobs import available_targets
+
+    ids = {}
+    for ref in refs:
+        ids.setdefault(ref.kind, set()).add(ref.id)
+    sources = {}
+    if versions := ids.get("media_version"):
+        query = (
+            select(MediaVersion, LibraryMedia.name, Blob)
+            .join(LibraryMedia, MediaVersion.media_id == LibraryMedia.id)
+            .outerjoin(Blob, Blob.hash == MediaVersion.original_hash)
+            .where(
+                MediaVersion.id.in_(versions),
+                LibraryMedia.project_id == ctx.project.id,
+                LibraryMedia.deleted_at.is_(None),
+            )
+        )
+        for row, name, blob in db.execute(query.execution_options(populate_existing=True)):
+            sources["media_version", row.id] = row, name, blob
+    if generations := ids.get("generation"):
+        query = (
+            select(
+                Generation.id,
+                Generation.job_id,
+                Generation.target_type,
+                Generation.target_id,
+                Generation.output_type,
+                Blob,
+            )
+            .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
+            .where(
+                Generation.id.in_(generations),
+                Generation.project_id == ctx.project.id,
+                Generation.output_blob_hash.is_not(None),
+            )
+        )
+        rows = db.execute(query.execution_options(populate_existing=True)).all()
+        targets = available_targets(db, ctx.project.id, rows)
+        for row in rows:
+            sources["generation", row.id] = (
+                row,
+                (row.target_type, row.target_id) in targets,
+                row.Blob,
+            )
+    if attachments := ids.get("attachment"):
+        query = (
+            select(
+                Attachment.id,
+                Attachment.title,
+                Attachment.kind,
+                Attachment.status,
+                Attachment.duration_ms,
+                Attachment.width,
+                Attachment.height,
+                Attachment.has_audio,
+                Attachment.blob_hash,
+                Blob,
+            )
+            .outerjoin(Blob, Blob.hash == Attachment.blob_hash)
+            .where(
+                Attachment.id.in_(attachments),
+                Attachment.project_id == ctx.project.id,
+                Attachment.created_by == ctx.user.id,
+            )
+        )
+        for row in db.execute(query.execution_options(populate_existing=True)):
+            sources["attachment", row.id] = row, row.title, row.Blob
+    return sources
+
+
+def _resolve(db, ctx, reference, *, sources=None):
     ref = (
         reference
         if isinstance(reference, ContextReference)
         else ContextReference.model_validate(reference)
     )
+    if sources is None:
+        sources = _sources(db, ctx, [ref])
+    source = sources.get((ref.kind, ref.id))
+    version_id = None
     if ref.kind == "media_version":
-        from app.modules.library.service import version
-
-        item, row = version(db, ctx.project.id, ref.id)
+        if not source:
+            raise NotFound(msg("library.theMaterialVersionDoesNotExist"))
+        row, name, blob = source
         if row.status != "ready" or not row.original_hash:
             raise Conflict(msg('harness.theMaterialIsStillBeingProcessedOrNoReadable'))
-        blob = db.get(Blob, row.original_hash)
-        name, typ, version_id = item.name, row.media_type, row.id
+        typ, version_id = row.media_type, row.id
         meta = {
             "duration_ms": row.duration_ms,
             "width": row.width,
@@ -50,20 +128,23 @@ def _resolve(db, ctx, reference):
             "ordinal": row.ordinal,
         }
     elif ref.kind == "generation":
-        from app.modules.generation import jobs
-
-        row = jobs.source(db, ctx.project.id, ref.id)
-        jobs.validate_target(db, ctx.project.id, row.target_type, row.target_id)
-        blob = db.get(Blob, row.output_blob_hash)
-        name, typ, version_id = "生成结果", getattr(row.output_type, "value", row.output_type), None
+        if not source:
+            raise NotFound(msg("generation.theMaterialIsNotFound"))
+        row, valid, blob = source
+        if not valid:
+            raise NotFound(msg("generation.theTargetDoesNotExist"))
+        name, typ = "生成结果", getattr(row.output_type, "value", row.output_type)
         meta = {}
     elif ref.kind == "attachment":
-        from app.modules.attachments.service import resolve
-
-        item = resolve(db, ctx, ref.id)
-        blob = db.get(Blob, item["blob_hash"])
-        name, typ, version_id = item["title"], item["kind"], None
-        meta = {key: item.get(key) for key in ("duration_ms", "width", "height", "has_audio")}
+        if not source:
+            raise NotFound(msg("attachments.theAttachmentDoesNotExistOrIsNotAccessible"))
+        row, name, blob = source
+        if row.status != "ready" or not row.blob_hash:
+            raise Conflict(msg("attachments.waitForTheAttachmentToFinishUploadingBeforeSending"))
+        typ = row.kind
+        if blob is None or not blob.mime.startswith(f"{typ}/"):
+            raise Conflict(msg("attachments.theAttachmentOriginalFileIsUnavailablePleaseUploadIt"))
+        meta = {key: getattr(row, key) for key in ("duration_ms", "width", "height", "has_audio")}
     else:
         raise CapabilityUnsupported(
             msg("harness.mediaInspectionOnlyAcceptsFixedMaterialVersionsDialogueAttachmentsOr")

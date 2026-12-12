@@ -87,5 +87,6 @@ class AgentRun(Base, TimestampMixin):
     error: Mapped[str | None] = mapped_column(String(1000))
     claim_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
     __table_args__ = (
+        Index("ix_agent_queue", "status", "updated_at", "id"),
         Index("uq_agent_request", "project_id", "created_by", "request_key", unique=True),
     )

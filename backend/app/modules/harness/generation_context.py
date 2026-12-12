@@ -11,11 +11,11 @@ import hashlib
 import json
 import re
 
-from app.core.localization import display, msg
-from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.errors import AppError, Conflict, ProviderError
+from app.core.errors import Conflict, ProviderError
+from app.core.localization import display, msg
+from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.modules.harness import schemas
 
 SYSTEM = """你负责将持续创作对话整理成一次图片/视频生成请求，不执行生成。
@@ -81,20 +81,22 @@ def key(reference):
 
 
 def packet(db, ctx, run, task):
-    from app.modules.harness.context import resolve_reference
+    from app.modules.harness.context import resolve_reference, resolve_references
 
     explicit = {
         key({"kind": ref.source_type, "id": str(ref.source_id)}) for ref in _args(task).references
     }
     candidates, omitted = [], list(run.context.get("history_reference_omissions", []))
-    for ref in run.context.get("references", []):
-        try:
-            info = resolve_reference(db, ctx, ref)
-        except AppError:
+    refs = run.context.get("references", [])
+    resolved = resolve_references(db, ctx, refs, skip_unavailable=True) if refs else []
+    for ref, info in zip(refs, resolved, strict=True):
+        if info is None:
             if key(ref) in explicit:
-                raise
-            omitted.append({"id": ref["id"], "reason": "historical_media_unavailable"})
-            continue
+                # Revalidate in strict mode to preserve the original domain error.
+                info = resolve_reference(db, ctx, ref)
+            else:
+                omitted.append({"id": ref["id"], "reason": "historical_media_unavailable"})
+                continue
         if info.get("media_type") not in {"image", "video"}:
             continue
         if ref.get("region") or ref.get("start_ms") is not None or ref.get("end_ms") is not None:
@@ -189,7 +191,7 @@ def decide(config, value, base_arguments, media_parts=()):
 
 def freeze(db, ctx, run, task, action):
     """Validate again at the leased write boundary, then persist before dispatch."""
-    from app.modules.harness.context import resolve_reference
+    from app.modules.harness.context import resolve_references
     from app.modules.harness.media_tools import GenerateArgs
 
     if isinstance(action, schemas.QuestionAction):
@@ -208,7 +210,7 @@ def freeze(db, ctx, run, task, action):
         if refs.get(f"{ref.source_type}:{ref.source_id}") != ref:
             raise Conflict(msg('harness.youCannotDiscardOrAlterTheExplicitReferenceMaterials'))
     allowed = {key(ref): ref for ref in run.context.get("references", [])}
-    pinned = []
+    selected = []
     for ref_key, ref in refs.items():
         source = allowed.get(ref_key)
         if (
@@ -220,7 +222,8 @@ def freeze(db, ctx, run, task, action):
             raise Conflict(msg('harness.thisGenerationReferenceIsOutsideTheFixedContextOf'))
         if ref not in base.references and ref.role != "reference":
             raise Conflict(msg('harness.unableToAutomaticallyChangeTheStartAndEndFrame'))
-        pinned.append(resolve_reference(db, ctx, source)["reference"])
+        selected.append(source)
+    pinned = [r["reference"] for r in resolve_references(db, ctx, selected)] if selected else []
     saved = task.state.get("generation_brief")
     if saved and saved["arguments"] != action.arguments:
         raise Conflict(msg('harness.retryUsingThePreviouslyPreparedGenerationInstructions'))

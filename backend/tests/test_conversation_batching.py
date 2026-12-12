@@ -1,0 +1,278 @@
+"""Read-only, bounded PostgreSQL conversation projections with persisted mock media."""
+
+# ruff: noqa: F811
+
+import json
+import uuid
+from contextlib import contextmanager
+
+import pytest
+from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import event
+
+from app.core.errors import AppError, Conflict, NotFound
+from app.models.attachment import Attachment
+from app.models.conversation import ConversationMessage
+from app.models.harness import ProductionRun, ProductionTask
+from app.models.work import CreativeWork
+from app.modules.attachments import service as attachments
+from app.modules.conversation import live, production, schemas, service
+from app.modules.generation import references
+from tests.test_conversation_media_progress import attach_job, persisted_job, saved_output
+from tests.test_harness_context import context
+from tests.test_harness_conversation import conversation, start
+from tests.test_media_workflow import studio  # noqa: F401
+
+
+@contextmanager
+def sql(db):
+    statements = []
+
+    def capture(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+
+def message(cid, ordinal, **fields):
+    return ConversationMessage(
+        conversation_id=cid, ordinal=ordinal, request_key=uuid.uuid4(), **fields
+    )
+
+
+def add_pair(db, ids, c, ordinal):
+    job = persisted_job(db, ids, status="succeeded")
+    output = saved_output(db, ids, job)
+    run = ProductionRun(
+        project_id=c.project_id,
+        created_by=c.created_by,
+        request_key=uuid.uuid4(),
+        conversation_id=c.id,
+        goal="mock",
+        status="succeeded",
+    )
+    db.add(run)
+    db.flush()
+    task = ProductionTask(run_id=run.id, key="main", goal="test")
+    attach_job(task, job)
+    task.status = "succeeded"
+    legacy = message(
+        c.id,
+        ordinal,
+        role="assistant",
+        execution_kind="generation",
+        execution_id=job.id,
+        status="running",
+    )
+    current = message(
+        c.id,
+        ordinal + 1,
+        role="assistant",
+        execution_kind="production",
+        execution_id=run.id,
+        status="running",
+    )
+    db.add_all([legacy, current, task])
+    db.flush()
+    return output, run
+
+
+def test_read_cost_depends_on_page_not_runs_and_does_not_overwrite_workers(studio):
+    _, sessions, ids = studio
+    with sessions() as db:
+        c = conversation(db, ids)
+        db.add(message(c.id, 1, role="user", content="initial"))
+        first, run = add_pair(db, ids, c, 2)
+        expected = [str(first.id)]
+        ctx = context(db, ids)
+        with sql(db) as single:
+            service.detail(db, ctx, c.id)
+        for ordinal in range(4, 34, 2):
+            output, _ = add_pair(db, ids, c, ordinal)
+            expected.append(str(output.id))
+        with sql(db) as multiple:
+            data = service.detail(db, ctx, c.id)
+        assert len(single) == len(multiple) <= 12
+        assert all(stmt.startswith("SELECT") for stmt in multiple)
+        assert not db.dirty
+        replies = data["messages"][1:]
+        assert all(m["status"] == "completed" for m in replies)
+        assert [[item["id"] for item in m["context"]["outputs"]] for m in replies] == [
+            [ident] for ident in expected for _ in range(2)
+        ]
+
+        with sql(db) as older:
+            page = service.detail(db, ctx, c.id, before=2)
+        assert len(older) == 2
+        assert [m["ordinal"] for m in page["messages"]] == [1]
+
+        # A terminal run can keep a stale projected status after a worker restart.
+        work = CreativeWork(project_id=c.project_id, created_by=c.created_by, title="project")
+        db.add(work)
+        run.status = "running"
+        db.flush()
+        change = schemas.Update(work_id=work.id)
+        with pytest.raises(Conflict):
+            service.update(db, ctx, c.id, change)
+        run.status = "failed"
+        db.flush()
+        assert service.update(db, ctx, c.id, change)["work_id"] == work.id
+
+
+def test_batch_history_and_reference_window_keep_order_and_ownership(studio):
+    _, sessions, ids = studio
+    with sessions() as db:
+        c = conversation(db, ids)
+        ctx = context(db, ids)
+        outputs = [add_pair(db, ids, c, n)[0] for n in range(1, 26, 2)]
+        refs = [{"generation_id": o.id} for o in outputs]
+        with sql(db) as reads:
+            result = references.resolve_many(db, c.project_id, refs)
+        assert len(reads) == 3
+        assert [item["id"] for item in result] == [o.id for o in outputs]
+
+        missing = str(uuid.uuid4())
+        history = {
+            "messages": [
+                {
+                    "media_outputs": [
+                        *[{"id": str(o.id), "blob_hash": o.output_blob_hash} for o in outputs],
+                        {"id": missing},
+                    ]
+                }
+            ]
+        }
+        resolved, omitted = production._history_references(db, ctx, history)
+        assert [r["id"] for r in resolved] == [str(o.id) for o in reversed(outputs[1:])]
+        assert omitted == [
+            {"id": missing, "reason": "historical_media_unavailable"},
+            {"id": str(outputs[0].id), "reason": "history_reference_window"},
+        ]
+        private = [
+            Attachment(
+                project_id=c.project_id,
+                created_by=c.created_by,
+                request_key=uuid.uuid4(),
+                title="image",
+                filename="image.png",
+                fingerprint="test",
+                kind="image",
+                size_bytes=100,
+                status="ready",
+                blob_hash=outputs[0].output_blob_hash,
+            )
+            for _ in range(7)
+        ]
+        user_message = message(c.id, 100, role="user", content="attach")
+        db.add_all([*private, user_message])
+        db.flush()
+        ordered = [a.id for a in reversed(private)]
+        with sql(db) as bound:
+            results = attachments.bind(db, ctx, ordered, c.id, user_message.id, limit=len(ordered))
+        assert len([stmt for stmt in bound if stmt.startswith("SELECT")]) <= 3
+        assert [str(item["id"]) for item in results] == list(map(str, ordered))
+        with pytest.raises(NotFound):
+            references.resolve_many(
+                db, c.project_id, [*refs, {"attachment_id": private[0].id}], user_id=uuid.uuid4()
+            )
+
+
+def test_unchanged_live_snapshots_skip_projection_but_reauthorize(studio, monkeypatch):
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid = c.id, c.project_id
+        reply = message(cid, 1, role="assistant", content="first", status="running")
+        db.add(reply)
+        db.commit()
+        credentials = HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=client.headers["Authorization"].split(" ", 1)[1]
+        )
+        state = live.StreamState()
+        assert live.snapshot(credentials, pid, cid, state)
+        assert state.interval == 0.5
+        state.refresh_at = float("inf")
+        with sql(db) as idle:
+            assert live.snapshot(credentials, pid, cid, state) is None
+        assert not any("conversation_message.content" in stmt for stmt in idle)
+        with pytest.raises(AppError):
+            live.snapshot(credentials, ids["other"], cid, state)
+        reply.content, reply.status = "worker result", "succeeded"
+        db.commit()
+        current = json.loads(live.snapshot(credentials, pid, cid, state))
+        assert current["messages"][0]["content"] == "worker result"
+        assert state.interval == 2.0
+        state.refresh_at = 0
+        assert live.snapshot(credentials, pid, cid, state)
+
+
+def test_other_user_replay_key_never_forks_or_blocks_an_active_turn(studio):
+    _, sessions, ids = studio
+    with sessions() as db:
+        c = conversation(db, ids)
+        _, run, _ = start(db, ids, c)
+        key = uuid.uuid4()
+        db.add(
+            ProductionRun(
+                project_id=c.project_id,
+                created_by=uuid.uuid4(),
+                request_key=uuid.uuid5(c.id, str(key)),
+                goal="unrelated",
+            )
+        )
+        db.flush()
+        reply, resumed, _ = start(db, ids, c, ordinal=4, request_key=key, content="continue")
+        assert resumed.id == run.id
+        assert reply.context["guidance_id"]
+
+
+def test_timeline_links_do_not_load_snapshots_per_work(studio):
+    from app.models.engineering import EngineeringChange, EngineeringCommit
+    from app.modules.conversation import works
+    from tests.test_engineering_timeline import prepared
+
+    _, sessions, ids, _, tid, _ = prepared(studio)
+    with sessions() as db:
+        ctx = context(db, ids)
+        rows = [
+            CreativeWork(project_id=ctx.project.id, created_by=ctx.user.id, title=f"work-{n}")
+            for n in range(24)
+        ]
+        db.add_all(rows)
+        db.flush()
+        db.add(
+            EngineeringCommit(
+                work_id=rows[0].id,
+                revision=1,
+                parent_revision=0,
+                snapshot={"timeline_captures": {str(tid): {"content": "history"}}},
+                created_by=ctx.user.id,
+            )
+        )
+        db.add(
+            EngineeringChange(
+                work_id=rows[1].id,
+                created_by=ctx.user.id,
+                request_key=uuid.uuid4(),
+                fingerprint="test",
+                base_revision=0,
+                snapshot={},
+                timeline_update={"timeline_id": str(tid)},
+            )
+        )
+        db.flush()
+        timeline_id = uuid.UUID(str(tid))
+        with sql(db) as reads:
+            linked = works.linked_works(timeline_id, ctx, db)
+        assert len(reads) <= 2
+        assert {work.id for work in linked} == {rows[0].id, rows[1].id}
+        for work in rows[:2]:
+            with sql(db) as reads:
+                assert works.timeline_ids(db, work.id) == {timeline_id}
+            assert len(reads) == 1

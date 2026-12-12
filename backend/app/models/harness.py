@@ -30,6 +30,7 @@ class ProductionRun(Base, TimestampMixin):
     result: Mapped[dict] = mapped_column(JSONB, default=dict)
     error: Mapped[dict] = mapped_column(JSONB, default=dict)
     __table_args__ = (
+        Index("ix_production_conversation", "conversation_id", "created_by", "status"),
         Index("uq_production_request", "project_id", "created_by", "request_key", unique=True),
     )
 

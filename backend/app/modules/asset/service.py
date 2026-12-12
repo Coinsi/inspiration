@@ -1,8 +1,9 @@
 """asset 业务逻辑:CRUD + 版本 + 参考图 + 回收站 + 影响分析。"""
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import cast, func, select
 from sqlalchemy import update as sql_update
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Session
 
 from app.core import audit
@@ -13,9 +14,9 @@ from app.kernel.graph import GraphService, active_asset_shot_refs
 from app.kernel.versioning import VersioningService
 from app.models.asset import Asset, AssetReferenceImage
 from app.models.consistency import VisualIdentity
+from app.models.enums import AssetType, RefMode, VersionStatus
 from app.models.generation import Generation, GenerationJob
 from app.models.material import GeneratedMaterialState
-from app.models.enums import AssetType, RefMode, VersionStatus
 from app.models.versioning import Version
 from app.modules.asset import schemas
 from app.modules.asset.usage_scope import StoryScope
@@ -27,6 +28,7 @@ ENTITY = "asset"
 
 def _snapshot(a: Asset) -> dict:
     from sqlalchemy.orm import object_session
+
     from app.modules.shot.inputs import appearance
     return {
         "name": a.name,
@@ -117,12 +119,12 @@ def list_assets(
     if status is not None:
         stmt = stmt.where(Asset.status == status)
     if q:
-        stmt = stmt.where(Asset.name.ilike(f"%{q}%"))
+        stmt = stmt.where(Asset.name.icontains(q, autoescape=True))
     if tag:
         stmt = stmt.where(Asset.tags.any(tag))
     if scope and scope.filtered:
         stmt = stmt.where(Asset.id.in_(select(scope.links().c.asset_id)))
-    return list(db.scalars(stmt.order_by(Asset.created_at.desc())))
+    return list(db.scalars(stmt.order_by(Asset.created_at.desc(), Asset.id)))
 
 
 def asset_counts(db: Session, asset_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int, int]]:
@@ -131,30 +133,43 @@ def asset_counts(db: Session, asset_ids: list[uuid.UUID]) -> dict[uuid.UUID, tup
 
     if not asset_ids:
         return {}
-    refs = dict(
-        db.execute(
-            select(AssetReferenceImage.asset_id, func.count())
-            .where(AssetReferenceImage.asset_id.in_(asset_ids))
-            .group_by(AssetReferenceImage.asset_id)
-        ).all()
+    # One array parameter avoids large repeated IN lists. Aggregate separately
+    # before joining so an asset's reference images never multiply its shot count.
+    ids = select(
+        func.unnest(cast(list(dict.fromkeys(asset_ids)), ARRAY(UUID))).label("asset_id")
+    ).cte("requested_assets")
+    refs = (
+        select(AssetReferenceImage.asset_id, func.count().label("n"))
+        .join(ids, ids.c.asset_id == AssetReferenceImage.asset_id)
+        .group_by(AssetReferenceImage.asset_id)
+        .subquery()
     )
-    gens = dict(
-        db.execute(
-            select(Generation.target_id, func.count())
-            .where(Generation.target_type == "asset", Generation.target_id.in_(asset_ids))
-            .group_by(Generation.target_id)
-        ).all()
+    gens = (
+        select(Generation.target_id, func.count().label("n"))
+        .join(ids, ids.c.asset_id == Generation.target_id)
+        .where(Generation.target_type == "asset")
+        .group_by(Generation.target_id)
+        .subquery()
     )
-    shots = dict(
-        db.execute(
-            active_asset_shot_refs(
-                ShotAssetRef.asset_id, func.count(func.distinct(ShotAssetRef.shot_id))
-            )
-            .where(ShotAssetRef.asset_id.in_(asset_ids))
-            .group_by(ShotAssetRef.asset_id)
-        ).all()
+    shots = (
+        active_asset_shot_refs(
+            ShotAssetRef.asset_id, func.count(func.distinct(ShotAssetRef.shot_id)).label("n")
+        )
+        .join(ids, ids.c.asset_id == ShotAssetRef.asset_id)
+        .group_by(ShotAssetRef.asset_id)
+        .subquery()
     )
-    return {aid: (refs.get(aid, 0), gens.get(aid, 0), shots.get(aid, 0)) for aid in asset_ids}
+    counts = (
+        select(ids.c.asset_id, refs.c.n, gens.c.n, shots.c.n)
+        .select_from(ids)
+        .outerjoin(refs, refs.c.asset_id == ids.c.asset_id)
+        .outerjoin(gens, gens.c.target_id == ids.c.asset_id)
+        .outerjoin(shots, shots.c.asset_id == ids.c.asset_id)
+    )
+    return {
+        aid: (images or 0, outputs or 0, uses or 0)
+        for aid, images, outputs, uses in db.execute(counts)
+    }
 
 
 def get(db: Session, project_id: uuid.UUID, asset_id: uuid.UUID) -> Asset:
@@ -162,7 +177,9 @@ def get(db: Session, project_id: uuid.UUID, asset_id: uuid.UUID) -> Asset:
 
 
 def soft_delete(db: Session, ctx: ProjectContext, asset_id: uuid.UUID) -> None:
-    a = _get(db, ctx.project.id, asset_id, for_update=True)
+    a = _get(db, ctx.project.id, asset_id, with_deleted=True, for_update=True)
+    if a.deleted_at is not None:
+        return
     if a.status == VersionStatus.locked:
         raise Locked(msg('asset.assetIsLockedAndCannotBeMovedToThe'))
     a.deleted_at = func.now()
@@ -213,6 +230,8 @@ def batch_soft_delete(db: Session, ctx: ProjectContext, ids: list[uuid.UUID]) ->
 
 def restore(db: Session, ctx: ProjectContext, asset_id: uuid.UUID) -> Asset:
     a = _get(db, ctx.project.id, asset_id, with_deleted=True, for_update=True)
+    if a.deleted_at is None:
+        return a
     a.deleted_at = None
     audit.record(db, action="asset.restore", user_id=ctx.user.id, project_id=ctx.project.id,
                  target_type=ENTITY, target_id=a.id)

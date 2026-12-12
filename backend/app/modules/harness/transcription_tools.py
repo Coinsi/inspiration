@@ -109,6 +109,10 @@ def preflight(db, ctx, context, args):
 def observe(db, ctx, transcription_id, *, revision=None, offset=0, limit=100):
     ctx = revalidate_context(db, ctx)
     row = service.get(db, ctx, transcription_id)
+    return observation(row, revision=revision, offset=offset, limit=limit)
+
+
+def observation(row, *, revision=None, offset=0, limit=100):
     if revision is not None and row.revision != revision:
         raise Conflict(msg('harness.theCaptionsHaveChangedLoadTheCurrentRevisionBefore'))
     data = service.out(row, False)

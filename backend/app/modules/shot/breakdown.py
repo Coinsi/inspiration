@@ -1,7 +1,7 @@
 """Shared shot drafts for chapter, script and storyboard entry points."""
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 from sqlalchemy import select
 
@@ -97,6 +97,11 @@ def save_draft(db, shot, suggestion, names):
 
     scene = db.get(Scene, shot.scene_id)
     script_sources.attach(db, shot, scene, suggestion)
+    bindings = SubjectBindings(db, scene, [shot.id]) if suggestion.subjects else None
+    apply_draft(db, scene, shot, suggestion, names, bindings)
+
+
+def apply_draft(db, scene, shot, suggestion, names, bindings):
     fields = suggestion.model_dump(
         exclude={"title", "description", "subjects", "source_quotes", "continuity_quotes"}, exclude_none=True
     )
@@ -104,21 +109,66 @@ def save_draft(db, shot, suggestion, names):
         **{k: v for k, v in fields.items() if v != ""},
         **{k: v for k, v in (shot.storyboard or {}).items() if v != ""},
     }
-    bind_subjects(db, scene, shot, board, suggestion.subjects, names)
+    if suggestion.subjects:
+        bind_subjects(db, scene, shot, board, suggestion.subjects, names, bindings)
+    else:
+        shot.storyboard = board
 
 
-def bind_subjects(db, scene, shot, board, subjects, names):
-    from app.models.asset import Asset
-    from app.modules.asset.story_sources import match_scene_use, spelling_key
-    from app.modules.narrative.scene_elements import roster, visible_lines
+class SubjectBindings:
+    """Shared reads for one scene, including aliases established by earlier shots."""
 
-    members = roster(db, scene.id) if scene.script_position is not None else []
-    stage = ["".join(line.split()) for line in visible_lines(scene)] if scene.script_position is not None else []
+    def __init__(self, db, scene, shot_ids):
+        from app.modules.narrative.scene_elements import roster, visible_lines
+
+        self.members = []
+        self.stage = []
+        if scene.script_position is not None:
+            self.members = roster(db, scene.id)
+            self.stage = ["".join(line.split()) for line in visible_lines(scene)]
+        self.linked = defaultdict(dict)
+        if shot_ids:
+            for ref in db.scalars(
+                select(ShotAssetRef).where(ShotAssetRef.shot_id.in_(shot_ids))
+                .order_by(ShotAssetRef.ordinal, ShotAssetRef.id)
+            ):
+                self.linked[ref.shot_id][ref.asset_id] = ref
+        self.aliases = defaultdict(set)
+        self.aliases_loaded = False
+
+    def remember(self, usage, asset_id):
+        from app.modules.asset.story_sources import spelling_key
+
+        for alias in (usage or {}).get("subject_names", []):
+            self.aliases[spelling_key(alias)].add((usage.get("scene_element_id"), asset_id))
+
+    def matches(self, db, scene, subject):
+        from app.modules.asset.story_sources import spelling_key
+
+        if not self.aliases_loaded:
+            for usage, aid in db.execute(
+                select(ShotAssetRef.usage, ShotAssetRef.asset_id)
+                .join(Shot, Shot.id == ShotAssetRef.shot_id)
+                .where(Shot.scene_id == scene.id, Shot.deleted_at.is_(None))
+            ):
+                self.remember(usage, aid)
+            self.aliases_loaded = True
+        prior = self.aliases.get(spelling_key(subject.name), ())
+        return [
+            m for m in self.members
+            if m.kind == subject.type and (str(m.id), m.asset_id) in prior
+        ]
+
+
+def bind_subjects(db, scene, shot, board, subjects, names, bindings):
+    from app.modules.asset.story_sources import match_scene_use
+
+    members = bindings.members
+    stage = bindings.stage
     previous_subjects = board.get("unresolved_subjects", [])
     pending = []
     processed = set()
-    linked = {r.asset_id: r for r in db.scalars(select(ShotAssetRef).where(ShotAssetRef.shot_id == shot.id))}
-    scene_aliases = None
+    linked = bindings.linked[shot.id]
     for subject in subjects:
         key = (subject.type, subject.name)
         if key in processed:
@@ -131,17 +181,7 @@ def bind_subjects(db, scene, shot, board, subjects, names):
             if len(candidates) == 1:
                 element = match_scene_use(members, subject.type, subject.name, candidates[0].id)
         if not element and not asset and not subject.scene_element_id and members:
-            if scene_aliases is None:
-                scene_aliases = {}
-                for usage, aid in db.execute(select(ShotAssetRef.usage, ShotAssetRef.asset_id)
-                    .join(Shot, Shot.id == ShotAssetRef.shot_id)
-                    .where(Shot.scene_id == scene.id, Shot.deleted_at.is_(None))):
-                    for alias in (usage or {}).get("subject_names", []):
-                        scene_aliases.setdefault(spelling_key(alias), set()).add(
-                            (usage.get("scene_element_id"), aid)
-                        )
-            prior = [m for m in members if m.kind == subject.type and
-                     (str(m.id), m.asset_id) in scene_aliases.get(spelling_key(subject.name), ())]
+            prior = bindings.matches(db, scene, subject)
             if len(prior) == 1:
                 element = prior[0]
         if subject.scene_element_id:
@@ -158,7 +198,7 @@ def bind_subjects(db, scene, shot, board, subjects, names):
             grounded = quote and any(quote in line for line in stage)
             # A missing quote does not invalidate a confirmed member of this scene.
             if element:
-                asset = db.get(Asset, element.asset_id) if element.asset_id else None
+                asset = names.by_id.get(element.asset_id)
             elif not grounded or subject.scene_element_id:
                 asset = None
             if not grounded:
@@ -189,6 +229,9 @@ def bind_subjects(db, scene, shot, board, subjects, names):
             aliases = list(usage.get("subject_names", []))
             if subject.name not in aliases:
                 ref.usage = {**usage, "subject_names": [*aliases, subject.name]}
+    if members:
+        for ref in linked.values():
+            bindings.remember(ref.usage, ref.asset_id)
     if pending or previous_subjects:
         board["unresolved_subjects"] = [
             item for item in previous_subjects if (item.get("type"), item.get("name")) not in processed
@@ -225,8 +268,9 @@ def create_drafts(db, ctx, scene, suggestions):
         db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
     )
     ordinal, code_number = next_scene_shot_numbers(db, scene)
-    for i, draft in enumerate(suggestions):
-        shot = Shot(
+    suggestions = list(suggestions)
+    shots = [
+        Shot(
             project_id=ctx.project.id,
             scene_id=scene.id,
             ordinal=ordinal + i,
@@ -235,6 +279,16 @@ def create_drafts(db, ctx, scene, suggestions):
             description=draft.description,
             created_by=ctx.user.id,
         )
-        db.add(shot)
-        db.flush()
-        save_draft(db, shot, draft, names)
+        for i, draft in enumerate(suggestions)
+    ]
+    db.add_all(shots)
+    db.flush()
+    previous = (
+        script_sources.previous_scene(db, scene)
+        if any(d.continuity_quotes for d in suggestions) else None
+    )
+    bindings = SubjectBindings(db, scene, []) if any(d.subjects for d in suggestions) else None
+    for shot, draft in zip(shots, suggestions, strict=True):
+        script_sources.attach_new(db, shot, scene, draft, previous)
+        apply_draft(db, scene, shot, draft, names, bindings)
+    db.flush()

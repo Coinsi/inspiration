@@ -69,6 +69,8 @@ def resolve(identity):
 def compile_plan(db, work_id, ref):
     import uuid
 
+    from sqlalchemy import select
+
     from app.models.storage import Blob
 
     doc, revision = documents.read_revision(db, work_id, uuid.UUID(ref["id"]), ref["revision"])
@@ -76,13 +78,13 @@ def compile_plan(db, work_id, ref):
     plan = executor.compile(db, work_id, ref)
     if plan.get("executor") != executor.id:
         raise Conflict(msg('engineering.theExecutionPlanDoesNotSpecifyTheCurrentExecutor'))
-    for node in plan["nodes"]:
-        if node["kind"] == "resource":
-            blob = db.get(Blob, node["payload"]["blob_hash"])
-            if not blob or blob.size_bytes > executor.max_source_bytes:
-                raise CapabilityUnsupported(
-                    msg("engineering.theSourceFileExceedsTheMaximumSizeAllowedBy")
-                )
+    hashes = {node["payload"]["blob_hash"] for node in plan["nodes"] if node["kind"] == "resource"}
+    if hashes:
+        sizes = db.scalars(select(Blob.size_bytes).where(Blob.hash.in_(hashes))).all()
+        if len(sizes) != len(hashes) or any(size > executor.max_source_bytes for size in sizes):
+            raise CapabilityUnsupported(
+                msg("engineering.theSourceFileExceedsTheMaximumSizeAllowedBy")
+            )
     verify(plan)
     return plan, executor.output_type
 

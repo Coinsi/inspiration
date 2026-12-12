@@ -45,6 +45,7 @@ def scope_for(db, script_id=None, chapter_id=None):
 
 class AssetNames:
     def __init__(self, db, project_id, scope):
+        self.by_id = {}
         self.by_name = defaultdict(list)
         self.other_names = defaultdict(list)
         self.spellings = {}
@@ -68,6 +69,7 @@ class AssetNames:
         for asset in db.scalars(
             select(Asset).where(Asset.project_id == project_id, Asset.deleted_at.is_(None))
         ):
+            self.by_id[asset.id] = asset
             catalog = (
                 self.other_names
                 if scope and scopes[asset.id] and scope not in scopes[asset.id]

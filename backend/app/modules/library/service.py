@@ -6,13 +6,15 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, and_, any_, cast, func, or_, select, union_all
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.orm import defer, load_only
 
 from app.core import audit
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
-from app.models.library import LibraryMedia, MediaUsage, MediaVersion
+from app.models.library import LibraryMedia, MediaReuse, MediaUsage, MediaVersion
 from app.models.media_index import MediaIndex
 from app.models.shot import Shot
 
@@ -76,13 +78,14 @@ def version_out(v):
 def pending_uploads(db, project_id):
     rows = db.execute(
         select(MediaVersion, LibraryMedia.name)
+        .options(defer(MediaVersion.chunk_hashes))
         .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
         .where(
             LibraryMedia.project_id == project_id,
             LibraryMedia.deleted_at.is_(None),
             MediaVersion.status == "uploading",
         )
-        .order_by(MediaVersion.created_at.desc())
+        .order_by(MediaVersion.created_at.desc(), MediaVersion.id)
     )
     # Independent of catalog filters and selected/current versions.
     return [{**version_out(v), "name": name} for v, name in rows]
@@ -98,7 +101,7 @@ def list_media(db, project_id, deleted=False):
                 if deleted
                 else LibraryMedia.deleted_at.is_(None),
             )
-            .order_by(LibraryMedia.created_at.desc())
+            .order_by(LibraryMedia.created_at.desc(), LibraryMedia.id)
         )
     )
     return media_entries(db, project_id, items)
@@ -187,6 +190,7 @@ def version_catalog(db, project_id, query="", offset=0, limit=24, media_type=Non
     )
     rows = db.execute(
         select(MediaVersion, LibraryMedia.name)
+        .options(defer(MediaVersion.chunk_hashes))
         .join(LibraryMedia)
         .where(*conditions)
         .order_by(LibraryMedia.created_at.desc(), LibraryMedia.id, MediaVersion.ordinal.desc())
@@ -202,34 +206,43 @@ def version_catalog(db, project_id, query="", offset=0, limit=24, media_type=Non
 
 
 def media_entries(db, project_id, items):
-    from app.modules.library.reuse import origins
-
     if not items:
         return []
-    ids = [item.id for item in items]
-    versions = list(
-        db.scalars(
-            select(MediaVersion)
-            .join(LibraryMedia)
-            .where(LibraryMedia.project_id == project_id, MediaVersion.media_id.in_(ids))
-            .order_by(MediaVersion.ordinal.desc())
+    # Legacy unpaged callers can include more versions than PostgreSQL can accept
+    # as bind parameters. Reuse the same media filter and never ship all version IDs back.
+    ids = cast([item.id for item in items], ARRAY(UUID))
+    in_page = MediaVersion.media_id == any_(ids)
+    counts = (
+        select(MediaUsage.version_id, func.count().label("uses"))
+        .join(MediaVersion, MediaVersion.id == MediaUsage.version_id)
+        .where(in_page)
+        .group_by(MediaUsage.version_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(
+            MediaVersion, counts.c.uses,
+            MediaReuse.source_version_id, MediaReuse.source_name, MediaReuse.source_ordinal,
         )
+        .options(defer(MediaVersion.chunk_hashes))
+        .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+        .outerjoin(counts, counts.c.version_id == MediaVersion.id)
+        .outerjoin(
+            MediaReuse,
+            and_(
+                MediaReuse.target_version_id == MediaVersion.id,
+                MediaReuse.target_project_id == project_id,
+            ),
+        )
+        .where(LibraryMedia.project_id == project_id, in_page)
+        .order_by(MediaVersion.ordinal.desc())
     )
-    counts = dict(
-        db.execute(
-            select(MediaVersion.media_id, func.count(MediaUsage.id))
-            .join(MediaUsage)
-            .join(LibraryMedia)
-            .where(LibraryMedia.project_id == project_id, MediaVersion.media_id.in_(ids))
-            .group_by(MediaVersion.media_id)
-        ).all()
-    )
-    source = origins(db, [v.id for v in versions])
     grouped = {}
-    for v in versions:
-        grouped.setdefault(v.media_id, []).append(
-            {**version_out(v), "reuse_origin": source.get(v.id)}
-        )
+    usage_counts = {}
+    for v, uses, source_id, name, ordinal in rows:
+        origin = {"version_id": source_id, "name": name, "ordinal": ordinal} if source_id else None
+        grouped.setdefault(v.media_id, []).append({**version_out(v), "reuse_origin": origin})
+        usage_counts[v.media_id] = usage_counts.get(v.media_id, 0) + (uses or 0)
     return [
         {
             "id": i.id,
@@ -240,7 +253,7 @@ def media_entries(db, project_id, items):
             "folder_id": i.folder_id,
             "deleted_at": i.deleted_at,
             "versions": grouped.get(i.id, []),
-            "usage_count": counts.get(i.id, 0),
+            "usage_count": usage_counts.get(i.id, 0),
         }
         for i in items
     ]
@@ -259,21 +272,25 @@ def begin_upload(db, ctx, data):
     media_type = media_types.for_filename(data.filename)
     if media_type == "image" and data.size_bytes > media_types.MAX_IMAGE_BYTES:
         raise CapabilityUnsupported(msg('library.singleImageCanBeUpTo64Mb'))
+    ordinal = 1
     if data.media_id:
         item = media(db, ctx.project.id, data.media_id, lock=True)
-        original_type = db.scalar(
-            select(MediaVersion.media_type)
-            .where(MediaVersion.media_id == item.id)
-            .order_by(MediaVersion.ordinal)
-            .limit(1)
-        )
+        same_media = MediaVersion.media_id == item.id
+        original_type, last, active = db.execute(
+            select(
+                select(MediaVersion.media_type)
+                .where(same_media)
+                .order_by(MediaVersion.ordinal)
+                .limit(1)
+                .scalar_subquery(),
+                select(func.max(MediaVersion.ordinal)).where(same_media).scalar_subquery(),
+                select(MediaVersion.id).where(same_media, MediaVersion.status.in_(ACTIVE)).exists(),
+            )
+        ).one()
+        ordinal = (last or 0) + 1
         if original_type and original_type != media_type:
             raise Conflict(msg('library.theNewVersionMustBeOfTheSameTypeAs'))
-        if db.scalar(
-            select(MediaVersion.id).where(
-                MediaVersion.media_id == item.id, MediaVersion.status.in_(ACTIVE)
-            )
-        ):
+        if active:
             raise Conflict(msg('library.thisMaterialHasAlreadyBeenUploadedOrProcessedPlease'))
     else:
         if data.folder_id:
@@ -287,10 +304,6 @@ def begin_upload(db, ctx, data):
         db.add(item)
         db.flush()
     upload_budget.reserve(db, data.size_bytes)
-    ordinal = (
-        db.scalar(select(func.max(MediaVersion.ordinal)).where(MediaVersion.media_id == item.id))
-        or 0
-    ) + 1
     v = MediaVersion(
         media_id=item.id,
         ordinal=ordinal,
@@ -379,10 +392,7 @@ def cancel_upload(db, ctx, version_id):
     staging_path(v.id).unlink(missing_ok=True)
 
 
-def usage_out(db, u):
-    v = db.get(MediaVersion, u.version_id)
-    item = db.get(LibraryMedia, v.media_id)
-    shot = db.get(Shot, u.shot_id)
+def usage_out(u, v, item, shot):
     return {
         "id": u.id,
         "version_id": v.id,
@@ -406,16 +416,26 @@ def usage_out(db, u):
 
 def usages(db, project_id, media_id=None, shot_id=None):
     query = (
-        select(MediaUsage)
-        .join(MediaVersion)
-        .join(LibraryMedia)
-        .where(LibraryMedia.project_id == project_id)
+        select(MediaUsage, MediaVersion, LibraryMedia, Shot)
+        .join(MediaVersion, MediaVersion.id == MediaUsage.version_id)
+        .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+        .join(Shot, Shot.id == MediaUsage.shot_id)
+        .where(LibraryMedia.project_id == project_id, Shot.project_id == project_id)
+        .options(
+            load_only(
+                MediaVersion.ordinal, MediaVersion.media_type, MediaVersion.poster_hash,
+                MediaVersion.duration_ms, MediaVersion.proxy_hash, MediaVersion.original_hash,
+            ),
+            load_only(LibraryMedia.name),
+            load_only(Shot.title, Shot.code, Shot.deleted_at),
+        )
     )
     if media_id:
         query = query.where(LibraryMedia.id == media_id)
     if shot_id:
         query = query.where(MediaUsage.shot_id == shot_id)
-    return [usage_out(db, u) for u in db.scalars(query.order_by(MediaUsage.created_at))]
+    rows = db.execute(query.order_by(MediaUsage.created_at, MediaUsage.id))
+    return [usage_out(*row) for row in rows]
 
 
 def create_usage(db, ctx, data):
@@ -447,7 +467,7 @@ def create_usage(db, ctx, data):
         )
     )
     if existing:
-        return usage_out(db, existing)
+        return usage_out(existing, v, item, shot)
     u = MediaUsage(**data.model_dump())
     db.add(u)
     db.flush()
@@ -459,7 +479,7 @@ def create_usage(db, ctx, data):
         target_id=item.id,
         detail={"usage_id": str(u.id), **data.model_dump(mode="json")},
     )
-    return usage_out(db, u)
+    return usage_out(u, v, item, shot)
 
 
 def remove_usage(db, ctx, usage_id):
@@ -478,102 +498,94 @@ def remove_usage(db, ctx, usage_id):
     )
 
 
-def impact(db, project_id, media_id):
-    from app.models.evidence import IdentityEvidence
+def _active_versions(project_id, media_id):
     from app.models.generation import GenerationJob
     from app.models.media_processing import MediaProcessingRun
     from app.models.transcription import TranscriptionRun
-    from app.modules.library.reuse import retained_count
 
-    evidence_count = db.scalar(
-        select(func.count())
-        .select_from(IdentityEvidence)
-        .join(MediaVersion)
-        .where(
-            MediaVersion.media_id == media_id,
-            IdentityEvidence.project_id == project_id,
-            IdentityEvidence.status.in_(["proposed", "confirmed"]),
-        )
-    )
-    refs = usages(db, project_id, media_id=media_id)
-    active = list(
-        db.scalars(
-            select(MediaVersion.id).where(
-                MediaVersion.media_id == media_id, MediaVersion.status.in_(ACTIVE)
-            )
-        )
-    )
-    active.extend(
-        db.scalars(
-            select(MediaProcessingRun.id)
+    return union_all(
+        select(MediaVersion.id).where(
+            MediaVersion.media_id == media_id, MediaVersion.status.in_(ACTIVE)
+        ),
+        *(
+            select(model.id)
             .join(MediaVersion)
-            .where(
-                MediaVersion.media_id == media_id,
-                MediaProcessingRun.status.in_(("queued", "processing", "waiting")),
+            .where(MediaVersion.media_id == media_id, model.status.in_(statuses))
+            for model, statuses in (
+                (MediaProcessingRun, ("queued", "processing", "waiting")),
+                (MediaIndex, ("queued", "processing")),
+                (TranscriptionRun, ("queued", "processing")),
             )
-        )
+        ),
+        select(GenerationJob.id).where(
+            GenerationJob.project_id == project_id,
+            GenerationJob.status.in_(("pending", "submitted", "running")),
+            GenerationJob.input_snapshot["library_origin"]["media_id"].astext == str(media_id),
+        ),
     )
-    active.extend(
-        db.scalars(
-            select(MediaIndex.id)
-            .join(MediaVersion)
-            .where(
-                MediaVersion.media_id == media_id, MediaIndex.status.in_(("queued", "processing"))
-            )
-        )
-    )
-    active.extend(
-        db.scalars(
-            select(TranscriptionRun.id)
-            .join(MediaVersion)
-            .where(
-                MediaVersion.media_id == media_id,
-                TranscriptionRun.status.in_(["queued", "processing"]),
-            )
-        )
-    )
-    active.extend(
-        db.scalars(
-            select(GenerationJob.id).where(
-                GenerationJob.project_id == project_id,
-                GenerationJob.status.in_(("pending", "submitted", "running")),
-                GenerationJob.input_snapshot["library_origin"]["media_id"].astext == str(media_id),
-            )
-        )
-    )
-    shared_count = retained_count(db, media_id)
+
+
+def _impact_counts(db, project_id, media_id, *, include_refs=False):
     from app.models.engineering import EngineeringResource
+    from app.models.evidence import IdentityEvidence
+    from app.modules.library.reuse import retained_count_query
 
-    engineering_count = db.scalar(
-        select(func.count()).select_from(EngineeringResource)
-        .join(MediaVersion, MediaVersion.id == EngineeringResource.media_version_id)
-        .where(MediaVersion.media_id == media_id)
-    )
+    checks = {
+        "evidence_count": (
+            select(func.count())
+            .select_from(IdentityEvidence)
+            .join(MediaVersion)
+            .where(
+                MediaVersion.media_id == media_id,
+                IdentityEvidence.project_id == project_id,
+                IdentityEvidence.status.in_(["proposed", "confirmed"]),
+            )
+        ),
+        "shared_count": retained_count_query(media_id),
+        "engineering_count": (
+            select(func.count()).select_from(EngineeringResource)
+            .join(MediaVersion, MediaVersion.id == EngineeringResource.media_version_id)
+            .where(MediaVersion.media_id == media_id)
+        ),
+    }
+    # A delete guard needs only counts. Avoid serializing all referenced shots
+    # and active jobs while holding the media lock.
+    if include_refs:
+        checks["reference_count"] = (
+            select(func.count()).select_from(MediaUsage)
+            .join(MediaVersion)
+            .where(MediaVersion.media_id == media_id)
+        )
+        checks["active_count"] = select(func.count()).select_from(
+            _active_versions(project_id, media_id).subquery()
+        )
+    stmt = select(*(query.scalar_subquery().label(key) for key, query in checks.items()))
+    return dict(db.execute(stmt).mappings().one())
+
+
+def impact(db, project_id, media_id):
+    counts = _impact_counts(db, project_id, media_id)
+    refs = usages(db, project_id, media_id=media_id)
+    active = list(db.scalars(_active_versions(project_id, media_id)))
     return {
         "references": refs,
         "active_versions": active,
-        "evidence_count": evidence_count,
-        "shared_count": shared_count,
-        "engineering_count": engineering_count,
-        "can_trash": not any((refs, active, evidence_count, shared_count, engineering_count)),
+        **counts,
+        "can_trash": not refs and not active and not any(counts.values()),
         "physical_delete": False,
     }
 
 
 def trash(db, ctx, media_id, restore=False):
     item = media(db, ctx.project.id, media_id, lock=True, include_deleted=True)
-    info = impact(db, ctx.project.id, media_id)
-    if not restore and not info["can_trash"]:
-        raise Conflict(
-            msg('library.thisAssetIsStillUsedByAProjectShot'),
-            {
-                "reference_count": len(info["references"]),
-                "active_count": len(info["active_versions"]),
-                "evidence_count": info["evidence_count"],
-                "shared_count": info["shared_count"],
-                "engineering_count": info["engineering_count"],
-            },
-        )
+    # A retry after commit must not conflict with its own in-flight cleanup,
+    # or queue a second cleanup once the first has finished.
+    if (item.deleted_at is None) == restore:
+        return {"restored": restore, "physical_delete": False}
+    if not restore:
+        counts = _impact_counts(db, ctx.project.id, media_id, include_refs=True)
+        if any(counts.values()):
+            raise Conflict(msg('library.thisAssetIsStillUsedByAProjectShot'), counts)
     item.deleted_at = None if restore else datetime.now(UTC)
     if not restore:
         from app.modules.library.processing import enqueue_cleanup

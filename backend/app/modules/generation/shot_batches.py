@@ -4,20 +4,26 @@ import logging
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, func, or_, select
 
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
-from app.core.deps import ProjectContext, get_project_context, require_action
+from app.core.deps import (
+    ProjectContext,
+    current_project_context,
+    get_project_context,
+    require_action,
+)
 from app.core.errors import AppError, Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.core.permissions import require
 from app.models.generation import GenerationJob
-from app.models.identity import Membership, Project, User
+from app.models.identity import Project
 from app.models.narrative import Scene
 from app.models.shot import Shot, ShotBatch, ShotBatchItem
 from app.modules.generation import jobs, schemas, service
@@ -75,30 +81,88 @@ def scheduled_retry(item, job):
 
 
 def describe(db, batch):
-    rows = db.execute(
-        select(ShotBatchItem, Shot, GenerationJob)
-        .join(Shot, Shot.id == ShotBatchItem.shot_id)
-        .outerjoin(GenerationJob, GenerationJob.id == ShotBatchItem.job_id)
-        .where(ShotBatchItem.batch_id == batch.id)
-        .order_by(Shot.ordinal)
+    return _describe_batches(db, [batch])[0]
+
+
+def _describe_batches(db, batches):
+    if not batches:
+        return []
+    results = {
+        b.id: {"id": b.id, "scene_id": b.scene_id, **b.options, "items": []} for b in batches
+    }
+    # Most entries are active or finished. Only failed ones need recovery
+    # metadata; never hydrate every frozen prompt, shot and provider response.
+    job = GenerationJob
+    failed = job.status == "failed"
+    hints = func.jsonb_build_object(
+        "retry_of",
+        job.input_snapshot["retry_of"],
+        "harness_origin",
+        job.input_snapshot["harness_origin"],
+        "model_profile",
+        func.coalesce(job.input_snapshot["model_profile"], func.jsonb_build_object()),
+        "routing",
+        func.coalesce(job.input_snapshot["routing"], func.jsonb_build_object()),
     )
-    items = []
-    for item, shot, job in rows:
-        failed = item.state == "failed"
-        items.append(
+    rows = db.execute(
+        select(
+            ShotBatchItem,
+            Shot.title,
+            Shot.code,
+            Shot.deleted_at,
+            job.status,
+            job.error,
+            job.provider,
+            job.external_job_id,
+            case((failed, job.routing_state)).label("routing_state"),
+            case((failed, hints)).label("hints"),
+        )
+        .select_from(ShotBatchItem)
+        .join(ShotBatch, ShotBatch.id == ShotBatchItem.batch_id)
+        .join(Shot, and_(Shot.id == ShotBatchItem.shot_id, Shot.project_id == ShotBatch.project_id))
+        .outerjoin(
+            job,
+            and_(
+                job.id == ShotBatchItem.job_id,
+                job.project_id == ShotBatch.project_id,
+                job.created_by == ShotBatch.created_by,
+                job.target_type == "shot",
+                job.target_id == ShotBatchItem.shot_id,
+            ),
+        )
+        .where(ShotBatchItem.batch_id.in_(results.keys()))
+        .order_by(ShotBatchItem.batch_id, Shot.ordinal, Shot.id)
+    )
+    for row in rows:
+        item = row.ShotBatchItem
+        current = (
+            SimpleNamespace(
+                status=row.status,
+                error=row.error,
+                provider=row.provider,
+                external_job_id=row.external_job_id,
+                routing_state=row.routing_state,
+                input_snapshot=row.hints or {},
+            )
+            if row.status
+            else None
+        )
+        results[item.batch_id]["items"].append(
             {
                 "id": item.id,
-                "shot_id": shot.id,
-                "title": shot.title or shot.code,
-                "job_id": item.job_id,
-                "status": "failed" if failed else job.status,
-                "error": item.error or (job.error if job else None),
-                "action": recovery(job) if job else (None if shot.deleted_at else "prepare"),
-                "auto_retry_pending": bool(scheduled_retry(item, job)),
+                "shot_id": item.shot_id,
+                "title": row.title or row.code,
+                "job_id": item.job_id if current else None,
+                "status": "failed" if item.state == "failed" or not current else row.status,
+                "error": item.error or row.error,
+                "action": recovery(current)
+                if current
+                else (None if row.deleted_at or item.job_id else "prepare"),
+                "auto_retry_pending": bool(scheduled_retry(item, current)),
                 "attempts": item.attempts,
             }
         )
-    return {"id": batch.id, "scene_id": batch.scene_id, **batch.options, "items": items}
+    return list(results.values())
 
 
 def prepare(db, ctx, batch, item):
@@ -174,13 +238,11 @@ def create(
     )
     db.add(batch)
     db.flush()
-    items = []
-    for sid in ids:
-        item = ShotBatchItem(batch_id=batch.id, shot_id=sid)
-        db.add(item)
-        db.flush()
+    items = [ShotBatchItem(batch_id=batch.id, shot_id=sid) for sid in ids]
+    db.add_all(items)
+    db.flush()
+    for item in items:
         prepare(db, ctx, batch, item)
-        items.append(item)
     db.commit()
     if settings.celery_eager:
         for item in items:
@@ -202,18 +264,32 @@ def batches(
             ShotBatch.scene_id == scene_id,
             ShotBatch.created_by == ctx.user.id,
         )
-        .order_by(ShotBatch.created_at.desc())
+        .order_by(ShotBatch.created_at.desc(), ShotBatch.id.desc())
         .limit(10)
     )
-    return [describe(db, batch) for batch in rows]
+    return _describe_batches(db, list(rows))
 
 
 def retry_one(db, ctx, item, job):
     # Other batches may follow the same job; the project lock prevents retry branches.
     db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    if (
+        not job.shot_input_key
+        or job.project_id != ctx.project.id
+        or job.created_by != ctx.user.id
+        or job.target_type != "shot"
+        or job.target_id != item.shot_id
+    ):
+        raise Conflict(msg("generation.theShotTaskDoesNotExist"))
     latest = db.scalar(
         select(GenerationJob)
-        .where(GenerationJob.shot_input_key == job.shot_input_key)
+        .where(
+            GenerationJob.project_id == ctx.project.id,
+            GenerationJob.created_by == ctx.user.id,
+            GenerationJob.target_type == "shot",
+            GenerationJob.target_id == item.shot_id,
+            GenerationJob.shot_input_key == job.shot_input_key,
+        )
         .order_by(GenerationJob.created_at.desc(), GenerationJob.id)
         .limit(1)
     )
@@ -249,27 +325,32 @@ def retry_item(
             prepare(db, ctx, batch, item)
         else:
             job = db.get(GenerationJob, item.job_id)
+            if not _owns_job(batch, item, job):
+                raise NotFound(msg("generation.theShotTaskDoesNotExist"))
             if recovery(job) not in {"retry", "receive"}:
                 raise Conflict(msg('generation.pleaseAdjustTheInputAccordingToTheCauseOf'))
             retry_one(db, ctx, item, job)
         db.commit()
-        if settings.celery_eager and item.state == "dispatch":
-            dispatch_item(db, item)
+        if settings.celery_eager:
+            if item.state == "dispatch":
+                dispatch_item(db, item)
+            elif item.state == "watch" and item.job_id:
+                current = db.get(GenerationJob, item.job_id)
+                if current.status == "running" and (current.routing_state or {}).get(
+                    "poll_receipt"
+                ):
+                    jobs.dispatch_receipt(db, current)
     return describe(db, batch)
 
 
 def process(db, item):
     job = db.get(GenerationJob, item.job_id)
     batch = db.get(ShotBatch, item.batch_id)
-    user, project = db.get(User, batch.created_by), db.get(Project, batch.project_id)
-    membership = db.scalar(
-        select(Membership).where(
-            Membership.user_id == batch.created_by, Membership.project_id == batch.project_id
-        )
-    )
-    if not user or not user.is_active or not membership or not project or project.deleted_at:
+    ctx = current_project_context(db, batch.project_id, batch.created_by)
+    if not ctx:
         raise Forbidden(msg('generation.accountOrProjectPermissionsHaveChanged'))
-    ctx = ProjectContext(project, membership, user)
+    if not _owns_job(batch, item, job):
+        raise NotFound(msg("generation.theShotTaskDoesNotExist"))
     require(ctx.role, "generation.trigger")
     if scheduled_retry(item, job):
         retry_one(db, ctx, item, job)
@@ -281,11 +362,25 @@ def process(db, item):
         db.commit()
 
 
+def _owns_job(batch, item, job):
+    return (
+        job is not None
+        and job.project_id == batch.project_id
+        and job.created_by == batch.created_by
+        and job.target_type == "shot"
+        and job.target_id == item.shot_id
+    )
+
+
 def dispatch_item(db, item):
+    item_id, job_id, attempts = item.id, item.job_id, item.attempts
     try:
         process(db, item)
     except Exception as exc:
         db.rollback()
+        item = db.get(ShotBatchItem, item_id, with_for_update=True, populate_existing=True)
+        if not item or item.job_id != job_id or item.attempts != attempts:
+            return
         if not isinstance(exc, AppError):
             log.exception("Could not dispatch shot batch item %s", item.id)
         item.state = "failed"
@@ -293,7 +388,7 @@ def dispatch_item(db, item):
         job = db.scalar(
             select(GenerationJob).where(GenerationJob.id == item.job_id).with_for_update()
         )
-        if job.status == "pending":
+        if _owns_job(db.get(ShotBatch, item.batch_id), item, job) and job.status == "pending":
             from app.modules.generation.billing import unsuccessful
 
             unsuccessful(db, job)

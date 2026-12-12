@@ -95,16 +95,53 @@ def set_items(
     return list_items(db, ctx.project.id, timeline_id)
 
 
+def generation_sources(db, project_id, ids):
+    """Only read immutable source metadata, without large prompt and input snapshots."""
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(
+            Generation.id,
+            Generation.target_type,
+            Generation.target_id,
+            Generation.output_blob_hash,
+            Generation.output_type,
+        ).where(
+            Generation.project_id == project_id,
+            Generation.id.in_(ids),
+            Generation.output_blob_hash.is_not(None),
+        )
+    )
+    sources = {row.id: row for row in rows if row.output_blob_hash}
+    if len(sources) != len(ids):
+        raise NotFound(msg("generation.theMaterialIsNotFound"))
+    return sources
+
+
+def clip_sources(db, project_id, items):
+    """Resolve pinned takes or the selected shot defaults once in document order."""
+    shots = {it.shot_id for it in items if it.shot_id}
+    selected = {}
+    if shots:
+        selected = dict(
+            db.execute(
+                select(Shot.id, Shot.selected_generation_id).where(
+                    Shot.project_id == project_id, Shot.id.in_(shots), Shot.deleted_at.is_(None)
+                )
+            ).all()
+        )
+        if len(selected) != len(shots):
+            raise NotFound(msg("generation.theTargetDoesNotExist"))
+    ids = [it.generation_id or selected.get(it.shot_id) for it in items]
+    sources = generation_sources(db, project_id, {gid for gid in ids if gid})
+    return [sources.get(gid) for gid in ids]
+
+
 def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, items):
     t = _get_timeline(db, ctx.project.id, timeline_id)
-    from app.core.errors import CapabilityUnsupported
-    from app.modules.generation.jobs import source, validate_target
-
-    for it in items:
-        if it.shot_id:
-            validate_target(db, ctx.project.id, "shot", it.shot_id)
-        if it.generation_id:
-            g = source(db, ctx.project.id, it.generation_id)
+    sources = clip_sources(db, ctx.project.id, items)
+    for it, g in zip(items, sources, strict=True):
+        if g:
             if g.output_type not in ("image", "video"):
                 raise CapabilityUnsupported(msg('timeline.theVideoClipOnlySupportsImagesOrVideos'))
             if it.shot_id and (g.target_type != "shot" or g.target_id != it.shot_id):
@@ -115,10 +152,12 @@ def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, ite
     ids = [it.id for it in items if it.id]
     if len(ids) != len(set(ids)):
         raise CapabilityUnsupported(msg('timeline.theSegmentIdentifierCannotBeRepeated'))
-    for item_id in ids:
-        other = db.get(TimelineItem, item_id)
-        if other and other.timeline_id != t.id:
-            raise Conflict(msg('timeline.theClipDoesNotBelongToThisTimeline'))
+    if ids and db.scalar(
+        select(TimelineItem.id)
+        .where(TimelineItem.id.in_(ids), TimelineItem.timeline_id != t.id)
+        .limit(1)
+    ):
+        raise Conflict(msg('timeline.theClipDoesNotBelongToThisTimeline'))
     created = []
     for i, it in enumerate(items):
         ti = existing.pop(it.id, None) if it.id else None
@@ -127,8 +166,7 @@ def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, ite
             db.add(ti)
         values = dict(
             shot_id=it.shot_id,
-            generation_id=it.generation_id
-            or validate_target(db, ctx.project.id, "shot", it.shot_id).selected_generation_id,
+            generation_id=sources[i].id if sources[i] else None,
             ordinal=i,
             in_point_ms=it.in_point_ms,
             out_point_ms=it.out_point_ms,

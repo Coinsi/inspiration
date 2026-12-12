@@ -5,6 +5,7 @@ import json
 
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.adapters.assist.cloud_llm import _chat
 from app.adapters.contracts import ReferenceImage
@@ -12,7 +13,7 @@ from app.core import audit
 from app.core.crypto import decrypt
 from app.core.errors import CapabilityUnsupported, NotFound, ProviderError
 from app.core.localization import msg
-from app.models.asset import AssetReferenceImage
+from app.models.asset import Asset, AssetReferenceImage
 from app.models.storage import Blob
 from app.modules.generation import (
     jobs,
@@ -102,25 +103,46 @@ def inpaint(db, ctx, generation_id, data):
     )
 
 
-def prompt_reference(db, project_id, ref):
-    """Resolve authorized identities, never fetch client-supplied URLs or raw hashes."""
-    if ref.kind == "generation":
-        resolved = reference_media.resolve(db, project_id, {"generation_id": ref.id})
-        blob_hash, title = resolved["blob_hash"], resolved["title"]
-    else:
-        reference = db.get(AssetReferenceImage, ref.id)
-        if reference is None:
-            raise NotFound(msg('generation.referenceImageNotFound'))
-        target = jobs.validate_target(db, project_id, "asset", reference.asset_id)
-        blob_hash, title = reference.blob_hash, target.name
-    source = {
-        "kind": ref.kind,
-        "id": str(ref.id),
-        "blob_hash": blob_hash,
-        "title": title,
-        "role": ref.role,
-    }
-    return source, prompt_visuals.image_url(db, blob_hash)
+def prompt_references(db, project_id, refs):
+    """Resolve project-owned identities before reading any image content."""
+    if not refs:
+        return []
+    generations = reference_media.resolve_many(
+        db, project_id, [{"generation_id": r.id} for r in refs if r.kind == "generation"]
+    )
+    by_id = {item["id"]: (item["blob_hash"], item["title"]) for item in generations}
+    asset_ids = {r.id for r in refs if r.kind != "generation"}
+    assets = {}
+    if asset_ids:
+        images = db.execute(
+            select(AssetReferenceImage.id, AssetReferenceImage.blob_hash, Asset.name)
+            .join(Asset, Asset.id == AssetReferenceImage.asset_id)
+            .where(
+                Asset.project_id == project_id,
+                Asset.deleted_at.is_(None),
+                AssetReferenceImage.id.in_(asset_ids),
+            )
+        )
+        assets = {image.id: (image.blob_hash, image.name) for image in images}
+    sources = []
+    for ref in refs:
+        value = (by_id if ref.kind == "generation" else assets).get(ref.id)
+        if value is None:
+            raise NotFound(msg("generation.referenceImageNotFound"))
+        blob_hash, title = value
+        sources.append(
+            {
+                "kind": ref.kind,
+                "id": str(ref.id),
+                "blob_hash": blob_hash,
+                "title": title,
+                "role": ref.role,
+            }
+        )
+    hashes = {source["blob_hash"] for source in sources}
+    blobs = {blob.hash: blob for blob in db.scalars(select(Blob).where(Blob.hash.in_(hashes)))}
+    urls = {key: prompt_visuals.image_data_url(blobs.get(key)) for key in hashes}
+    return [(source, urls[source["blob_hash"]]) for source in sources]
 
 
 def optimize_prompt(db, ctx, data):
@@ -148,7 +170,7 @@ def optimize_prompt(db, ctx, data):
         raise CapabilityUnsupported(msg('generation.selectUpToOneFirstFrameImageAndOne'))
     # Validate all references before any external model request.
     production = prompt_context.for_target(db, ctx.project.id, data) if data.target_id else None
-    references = [prompt_reference(db, ctx.project.id, r) for r in data.references]
+    references = prompt_references(db, ctx.project.id, data.references)
     visual_notes = []
     target = None
     if data.target_provider:

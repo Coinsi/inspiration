@@ -61,7 +61,8 @@ def resume_problem(job):
     if state.get("phase") not in {"accepted", "generated"}:
         return "尚未确认上游已接受且可继续查询；不会重发未知提交或上游失败的任务"
     route = _route(job)
-    if not route or not resumable_profile(route.get("model_profile", {})):
+    saved_image = state.get("manual_receipt") and state.get("poll_receipt", {}).get("saved_image")
+    if not route or not (saved_image or resumable_profile(route.get("model_profile", {}))):
         return "原服务协议不支持安全恢复查询"
     handle = state.get("external_job_id")
     if not isinstance(handle, str) or not handle or handle != job.external_job_id:
@@ -287,8 +288,15 @@ def resume_receipt(db, ctx, context, args):
         "provider_name": _route(job)["provider_name"],
         "external_job_id": job.external_job_id,
     }
-    job.routing_state, job.status, job.error = state, "pending", None
-    jobs.dispatch(db, job)
+    if state.get("manual_receipt"):
+        from app.modules.engineering import delivery
+
+        job.routing_state = state
+        delivery.resume_receipt(db, job, job)
+        jobs.dispatch_receipt(db, job)
+    else:
+        job.routing_state, job.status, job.error = state, "pending", None
+        jobs.dispatch(db, job)
     return {**observe_job(db, ctx, job), "receipt_only": True, "reused_request": False}
 
 

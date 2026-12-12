@@ -6,7 +6,7 @@ from app.core.errors import Conflict
 from app.core.localization import msg
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.attachments import service as attachments
-from app.modules.generation.references import Reference, resolve
+from app.modules.generation.references import Reference, resolve_many
 
 
 def request_context(data):
@@ -34,12 +34,18 @@ def bind_inputs(db, ctx, conversation, message, data):
     if len(references) > limit:
         raise Conflict(msg('conversation.thisTimeYouCanAddUpToLimitReference', limit=limit))
     attachment_ids = [r.attachment_id for r in references if r.attachment_id]
-    bound = attachments.bind(db, ctx, attachment_ids, conversation.id, message.id, limit=limit)
+    bound = (
+        attachments.bind(db, ctx, attachment_ids, conversation.id, message.id, limit=limit)
+        if attachment_ids
+        else []
+    )
     by_id = {str(a["id"]): a for a in bound}
     current, local_descriptors, existing_descriptors = [], [], []
     local_ids = {a.attachment_id for a in data.attachments}
-    for ref in references:
-        item = resolve(db, ctx.project.id, ref, user_id=ctx.user.id, allow_audio=not data.media)
+    items = resolve_many(
+        db, ctx.project.id, references, user_id=ctx.user.id, allow_audio=not data.media
+    )
+    for ref, item in zip(references, items, strict=True):
         descriptor = {
             **{
                 k: v
@@ -104,10 +110,11 @@ def context_references(items):
 
 def merge_run_inputs(db, ctx, run, history):
     """A steering turn can introduce files without losing the earlier fixed inputs."""
-    from app.modules.harness.context import resolve_reference
+    from app.modules.harness.context import resolve_references
 
     current = history.get("current_attachments", [])
-    refs = [resolve_reference(db, ctx, ref)["reference"] for ref in context_references(current)]
+    resolved = resolve_references(db, ctx, context_references(current)) if current else []
+    refs = [item["reference"] for item in resolved]
     seen = {(r["kind"], str(r["id"])) for r in refs}
     # Accepted tasks keep their own pinned contracts; historical chat media
     # should not exhaust the mandatory media budget on every steering turn.

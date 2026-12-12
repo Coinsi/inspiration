@@ -69,14 +69,14 @@ def queries(ctx):
     pid = ctx.project.id
     gen, title = base_query(pid)
     # Keep the generation source resolution's project isolation.
-    cols = list(gen.selected_columns)
+    cols = gen.selected_columns
     gen = gen.with_only_columns(
         Job.id.label("id"),
         literal("generation").label("kind"),
         title.label("target_name"),
         Job.target_type.label("target_type"),
         Job.target_id.label("target_id"),
-        cols[-2].label("target_available"),
+        cols.target_available,
         Job.status.label("status"),
         Job.status.label("raw_status"),
         Job.provider.label("provider"),
@@ -89,7 +89,7 @@ def queries(ctx):
             Job.input_snapshot["routing"]["name"].astext,
             Job.input_snapshot["model_profile"]["display_name"].astext,
         ).label("model_name"),
-        cols[-1].label("result_count"),
+        cols.result_count,
         case(
             (
                 func.jsonb_typeof(Job.cost_raw["warnings"]) == "array",

@@ -29,10 +29,9 @@ from sqlalchemy import select
 from app.core.errors import Conflict
 from app.core.localization import msg
 from app.models.generation import Generation, GenerationJob
-from app.models.storage import Blob
 from app.modules.generation import media_engine
+from app.modules.harness import media_context
 from app.modules.harness.context import ContextReference, revalidate_context
-from app.modules.harness.media_context import describe_media
 from app.storage import cas
 
 VALIDATOR_VERSION = "studio.media.technical@1"
@@ -107,13 +106,47 @@ def _identity(blob):
 
 def prepare_validation(db, ctx, output, *, expected=None):
     """Authorize and detach fixed identity/expectations without decoding media."""
+    return prepare_validations(db, ctx, [output], expected=expected)[0]
+
+
+def prepare_validations(db, ctx, outputs, *, expected=None):
+    refs = [_reference(output) for output in outputs]
+    return _prepare_batch(db, ctx, refs, [expected] * len(refs))
+
+
+def _prepare_batch(db, ctx, refs, requirements):
     ctx = revalidate_context(db, ctx)
-    reference = _reference(output)
-    if reference.kind == "document" or reference.start_ms is not None or reference.region:
-        raise ValueError("技术交付验收要求完整固定媒体，不能用区域或片段检查代替整份结果")
-    info = describe_media(db, ctx, reference)
+    for ref in refs:
+        if ref.kind == "document" or ref.start_ms is not None or ref.region:
+            raise ValueError("技术交付验收要求完整固定媒体，不能用区域或片段检查代替整份结果")
+    sources = media_context._sources(db, ctx, refs)
+    job_ids = {
+        row.job_id
+        for (kind, _), (row, _, _) in sources.items()
+        if kind == "generation" and row.job_id
+    }
+    cached = {}
+    if job_ids:
+        cached = dict(
+            db.execute(
+                select(GenerationJob.id, GenerationJob.cost_raw[CACHE_KEY]).where(
+                    GenerationJob.id.in_(job_ids), GenerationJob.project_id == ctx.project.id
+                )
+            ).all()
+        )
+    result = []
+    for ref, expected in zip(refs, requirements, strict=True):
+        _, blob, info, _ = media_context._resolve(db, ctx, ref, sources=sources)
+        job_id = sources[ref.kind, ref.id][0].job_id if ref.kind == "generation" else None
+        if job_id and job_id not in cached:
+            raise Conflict(msg("harness.theGenerationTaskDoesNotBelongToTheCurrentProject"))
+        stored = (cached.get(job_id) or {}).get(blob.hash)
+        result.append(_prepare_one(blob, info, job_id, stored, expected))
+    return result
+
+
+def _prepare_one(blob, info, job_id, stored, expected):
     reference = info["reference"]
-    blob = db.get(Blob, reference["expected_blob_hash"], populate_existing=True)
     metadata = info["metadata"]
     required = {
         k: metadata[k]
@@ -128,10 +161,6 @@ def prepare_validation(db, ctx, output, *, expected=None):
     required = Expectations.model_validate(required).model_dump()
     if required["media_type"] is None:
         required.pop("media_type")  # Preserve the fingerprint of existing receipts.
-    job = None
-    if reference["kind"] == "generation":
-        generation = db.get(Generation, uuid.UUID(reference["id"]))
-        job = db.get(GenerationJob, generation.job_id, populate_existing=True)
     prepared = PreparedValidation(
         reference=reference,
         blob_hash=blob.hash,
@@ -142,9 +171,8 @@ def prepare_validation(db, ctx, output, *, expected=None):
         source_fingerprint=_identity(blob),
         expected=required,
         expected_fingerprint=_digest(required),
-        job_id=job.id if job else None,
+        job_id=job_id,
     )
-    stored = (job.cost_raw or {}).get(CACHE_KEY, {}).get(blob.hash) if job else None
     if stored and receipt_matches(prepared, stored):
         return PreparedValidation(**{**prepared.__dict__, "cached_receipt": copy.deepcopy(stored)})
     return prepared
@@ -509,42 +537,68 @@ def validate_prepared(prepared, *, prior_receipt=None, canceled=lambda: False, f
 
 def record_validation(db, ctx, prepared, receipt):
     """Short write phase; caller commits. Never adopts or changes job success."""
-    # Revalidate after potentially long IO; a completed check is not retained
-    # under access that has since been revoked or a source repaired in place.
-    if (
-        receipt.get("validator_version") != VALIDATOR_VERSION
-        or receipt.get("blob_hash") != prepared.blob_hash
-        or receipt.get("source_fingerprint") != prepared.source_fingerprint
-        or receipt.get("expected_fingerprint") != prepared.expected_fingerprint
-        or receipt.get("media_type") != prepared.media_type
-    ):
-        raise Conflict(msg('harness.technicalAcceptanceReceiptDoesNotMatchTheFixedMedia'))
-    current = prepare_validation(db, ctx, prepared.reference, expected=prepared.expected)
-    if (
-        current.source_fingerprint != prepared.source_fingerprint
-        or current.blob_hash != prepared.blob_hash
-    ):
-        return _stop(
-            _receipt(current), "not_checked", "SOURCE_CHANGED", "验收期间源对象已改变，请重新检查"
-        )
-    if prepared.job_id:
-        job = db.scalar(
+    return record_validations(db, ctx, [prepared], [receipt])[0]
+
+
+def record_validations(db, ctx, prepared, receipts):
+    """Fence the entire batch again after decoding. Lock each job once in ID order."""
+    for item, receipt in zip(prepared, receipts, strict=True):
+        if (
+            receipt.get("validator_version") != VALIDATOR_VERSION
+            or receipt.get("blob_hash") != item.blob_hash
+            or receipt.get("source_fingerprint") != item.source_fingerprint
+            or receipt.get("expected_fingerprint") != item.expected_fingerprint
+            or receipt.get("media_type") != item.media_type
+        ):
+            raise Conflict(msg("harness.technicalAcceptanceReceiptDoesNotMatchTheFixedMedia"))
+    fresh = _prepare_batch(
+        db,
+        ctx,
+        [_reference(item.reference) for item in prepared],
+        [item.expected for item in prepared],
+    )
+    updates, result = {}, []
+    for item, current, receipt in zip(prepared, fresh, receipts, strict=True):
+        if (
+            current.source_fingerprint != item.source_fingerprint
+            or current.blob_hash != item.blob_hash
+            or current.job_id != item.job_id
+        ):
+            result.append(
+                _stop(
+                    _receipt(current),
+                    "not_checked",
+                    "SOURCE_CHANGED",
+                    "验收期间源对象已改变，请重新检查",
+                )
+            )
+            continue
+        if item.job_id:
+            updates.setdefault(item.job_id, {})[item.blob_hash] = copy.deepcopy(receipt)
+        result.append(receipt)
+    if updates:
+        from sqlalchemy.orm import load_only
+
+        jobs = db.scalars(
             select(GenerationJob)
             .where(
-                GenerationJob.id == prepared.job_id,
+                GenerationJob.id.in_(updates.keys()),
                 GenerationJob.project_id == ctx.project.id,
             )
+            .order_by(GenerationJob.id)
+            .options(load_only(GenerationJob.id, GenerationJob.cost_raw))
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if job:
-            raw = copy.deepcopy(job.cost_raw or {})
-            records = raw.setdefault(CACHE_KEY, {})
-            records[prepared.blob_hash] = copy.deepcopy(receipt)
-            # A job can yield several outputs; this cannot grow with every retry.
+        locked = list(jobs)
+        if len(locked) != len(updates):
+            raise Conflict(msg("harness.unableToVerifyTheSourceOfTheResultsFor"))
+        for job in locked:
+            raw = dict(job.cost_raw or {})
+            raw[CACHE_KEY] = {**raw.get(CACHE_KEY, {}), **updates[job.id]}
             job.cost_raw = raw
-            db.flush()
-    return receipt
+        db.flush()
+    return result
 
 
 def validate_output(

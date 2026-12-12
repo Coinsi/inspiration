@@ -19,7 +19,6 @@ from app.models.storage import Blob
 from app.models.timeline import Timeline
 from app.models.work import CreativeWork
 from app.modules.generation import jobs
-from app.modules.library import service as library
 
 
 class Reference(BaseModel):
@@ -62,19 +61,100 @@ class Reference(BaseModel):
 
 
 def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
-    ref = reference if isinstance(reference, Reference) else Reference.model_validate(reference)
-    if ref.attachment_id:
-        row = (
-            db.scalar(
-                select(Attachment).where(
-                    Attachment.id == ref.attachment_id,
-                    Attachment.project_id == project_id,
-                    Attachment.created_by == user_id,
+    return resolve_many(db, project_id, [reference], user_id=user_id, allow_audio=allow_audio)[0]
+
+
+def resolve_many(db, project_id, references, *, user_id=None, allow_audio=False):
+    """Authorize by source and restore caller order, including repeated references."""
+    refs = [r if isinstance(r, Reference) else Reference.model_validate(r) for r in references]
+    if not refs:
+        return []
+    attachment_ids = {r.attachment_id for r in refs if r.attachment_id}
+    version_ids = {r.media_version_id for r in refs if r.media_version_id}
+    generation_ids = {r.generation_id for r in refs if r.generation_id}
+    attachments, versions, generations = {}, {}, {}
+    if attachment_ids and user_id:
+        rows = db.execute(
+            select(
+                Attachment.id,
+                Attachment.status,
+                Attachment.blob_hash,
+                Attachment.kind,
+                Attachment.title,
+                Attachment.thumbnail_hash,
+            ).where(
+                Attachment.project_id == project_id,
+                Attachment.created_by == user_id,
+                Attachment.id.in_(attachment_ids),
+            )
+        )
+        attachments = {row.id: row for row in rows}
+    if version_ids:
+        rows = db.execute(
+            select(
+                MediaVersion.id,
+                MediaVersion.status,
+                MediaVersion.original_hash,
+                MediaVersion.media_type,
+                MediaVersion.poster_hash,
+                LibraryMedia.name,
+            )
+            .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+            .where(
+                MediaVersion.id.in_(version_ids),
+                LibraryMedia.project_id == project_id,
+                LibraryMedia.deleted_at.is_(None),
+            )
+        )
+        versions = {row.id: row for row in rows}
+    if generation_ids:
+        rows = db.execute(
+            select(
+                Generation.id,
+                Generation.target_type,
+                Generation.target_id,
+                Generation.output_blob_hash,
+                Generation.output_type,
+                Generation.input_refs["filename"].astext.label("filename"),
+                Generation.prompt_snapshot,
+                Generation.thumbnail_hash,
+                GeneratedMaterialState.deleted_at,
+                GeneratedMaterialState.name,
+                GeneratedMaterialState.poster_hash,
+            )
+            .outerjoin(
+                GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id
+            )
+            .where(Generation.project_id == project_id, Generation.id.in_(generation_ids))
+        )
+        generations = {row.id: row for row in rows}
+    targets = jobs.available_targets(db, project_id, generations.values())
+    hashes = (
+        {row.blob_hash for row in attachments.values()}
+        | {row.original_hash for row in versions.values()}
+        | {row.output_blob_hash for row in generations.values()}
+    ) - {None}
+    blobs = (
+        {
+            row.hash: row
+            for row in db.execute(
+                select(Blob.hash, Blob.mime, Blob.size_bytes, Blob.duration_ms).where(
+                    Blob.hash.in_(hashes)
                 )
             )
-            if user_id
-            else None
-        )
+        }
+        if hashes
+        else {}
+    )
+    return [
+        _resolved(ref, attachments, versions, generations, targets, blobs, allow_audio)
+        for ref in refs
+    ]
+
+
+def _resolved(ref, attachments, versions, generations, targets, blobs, allow_audio):
+    if ref.attachment_id:
+        row = attachments.get(ref.attachment_id)
         if row is None:
             raise NotFound(msg('generation.theAttachmentDoesNotExistOrDoesNotBelongTo'))
         if row.status != "ready" or not row.blob_hash:
@@ -82,30 +162,29 @@ def resolve(db, project_id, reference, *, user_id=None, allow_audio=False):
         blob_hash, kind = row.blob_hash, row.kind
         title, thumbnail = row.title, row.thumbnail_hash
     elif ref.media_version_id:
-        media, version = library.version(db, project_id, ref.media_version_id)
+        version = versions.get(ref.media_version_id)
+        if version is None:
+            raise NotFound(msg("library.theMaterialVersionDoesNotExist"))
         if version.status != "ready" or not version.original_hash:
             raise Conflict(msg('generation.theMaterialHasNotYetBeenUploadedPleaseWait'))
         blob_hash, kind = version.original_hash, version.media_type
-        title, thumbnail = media.name, version.poster_hash
+        title, thumbnail = version.name, version.poster_hash
     else:
-        item = jobs.source(db, project_id, ref.generation_id)
-        jobs.validate_target(db, project_id, item.target_type, item.target_id)
-        state = db.get(GeneratedMaterialState, item.id)
-        if state and state.deleted_at:
+        item = generations.get(ref.generation_id)
+        if item is None or not item.output_blob_hash:
+            raise NotFound(msg("generation.theMaterialIsNotFound"))
+        if (item.target_type, item.target_id) not in targets:
+            raise NotFound(msg("generation.theTargetDoesNotExist"))
+        if item.deleted_at:
             raise NotFound(msg('generation.mediaMovedToTrash'))
         blob_hash, kind = item.output_blob_hash, item.output_type
-        title = (
-            (state.name if state else None)
-            or (item.input_refs or {}).get("filename")
-            or item.prompt_snapshot
-            or "项目素材"
-        )
-        thumbnail = (state.poster_hash if state else None) or item.thumbnail_hash
+        title = item.name or item.filename or item.prompt_snapshot or "项目素材"
+        thumbnail = item.poster_hash or item.thumbnail_hash
     if kind not in (("image", "video", "audio") if allow_audio else ("image", "video")):
         raise CapabilityUnsupported(
             msg("generation.theCurrentInterfaceDoesNotSupportAudioReferencesAudio")
         )
-    blob = db.get(Blob, blob_hash)
+    blob = blobs.get(blob_hash)
     if not blob or blob.size_bytes <= 0:
         raise NotFound(msg('generation.theOriginalFileOfTheMaterialDoesNotExist'))
     if not blob.mime.startswith(kind + "/"):
@@ -311,10 +390,14 @@ def editing_catalog(db, ctx, *, query, media_type, offset, limit):
 
 def validate_snapshot(db, project_id, snapshot, *, user_id=None):
     """Recheck uploaded inputs at dispatch/retry without needing an index service."""
-    for source in snapshot.get("reference_sources", []):
-        if not (source.get("media_version_id") or source.get("attachment_id")):
-            continue  # Legacy generation references keep their existing contract.
-        item = resolve(db, project_id, source, user_id=user_id)
+    # Legacy generation references keep their existing contract.
+    sources = [
+        source
+        for source in snapshot.get("reference_sources", [])
+        if source.get("media_version_id") or source.get("attachment_id")
+    ]
+    items = resolve_many(db, project_id, sources, user_id=user_id)
+    for source, item in zip(sources, items, strict=True):
         if not any(
             r.get("blob_hash") == item["blob_hash"]
             and r.get("kind", "image") == item["kind"]

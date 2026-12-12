@@ -16,7 +16,7 @@ from sqlalchemy.orm import load_only
 from app.core.errors import AppError, NotFound
 from app.core.localization import msg
 from app.models.generation import GenerationJob
-from app.models.harness import ProductionAttempt, ProductionTask
+from app.models.harness import ProductionTask
 from app.modules.generation.error_copy import job_error_reference
 from app.modules.generation.jobs import available_targets
 from app.modules.harness import service
@@ -176,6 +176,8 @@ def poll_waiting(db, run, *, rows=None, ctx=None):
         data = job_observation(job, outputs.get(job_id, []))
         receipt = _receipt(data)
         updated = _store_receipt(task, receipt)
+        if job.status != "succeeded" and "missing_output_since" in task.state:
+            task.state = {k: v for k, v in task.state.items() if k != "missing_output_since"}
         if job.status in {"failed", "canceled"}:
             from app.modules.harness.recovery_tools import resume_problem
 

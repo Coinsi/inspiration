@@ -1,6 +1,7 @@
 """Resolve the exact version and visible details consumed by a shot."""
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
+from sqlalchemy.orm import load_only
 
 from app.adapters.contracts import ConsistencyContext, consistency_registry
 from app.core.errors import Conflict, NotFound
@@ -36,39 +37,74 @@ def dependencies(inputs, references, composed):
     return result
 
 
-def appearance(db, asset):
-    identity = db.scalar(select(VisualIdentity).where(VisualIdentity.asset_id == asset.id))
-    parts = []
-    if identity:
-        fragment = (
-            db.get(PromptFragment, identity.prompt_fragment_id)
-            if identity.prompt_fragment_id
-            else None
+def appearances(db, assets):
+    by_id = {asset.id: asset for asset in assets}
+    if not by_id:
+        return {}
+
+    parts = {}
+    identities = db.execute(
+        select(VisualIdentity, PromptFragment.project_id, PromptFragment.text)
+        .outerjoin(
+            PromptFragment,
+            and_(
+                PromptFragment.id == VisualIdentity.prompt_fragment_id,
+                PromptFragment.deleted_at.is_(None),
+            ),
         )
-        if fragment and (fragment.project_id != asset.project_id or fragment.deleted_at):
-            fragment = None
+        .where(VisualIdentity.asset_id.in_(by_id))
+    )
+    for identity, project_id, text in identities:
+        asset = by_id[identity.asset_id]
         context = ConsistencyContext(
             asset_name=asset.name,
-            prompt_fragment_text=fragment.text if fragment else None,
+            prompt_fragment_text=text if project_id == asset.project_id else None,
             lora_ref=identity.lora_ref,
             reference_set=identity.reference_set,
         )
-        parts = consistency_registry.create(identity.strategy).prompt_parts(context)
-    images = db.scalars(
-        select(AssetReferenceImage.blob_hash)
-        .where(AssetReferenceImage.asset_id == asset.id)
-        .order_by(AssetReferenceImage.ordinal, AssetReferenceImage.created_at)
-    )
+        parts[asset.id] = consistency_registry.create(identity.strategy).prompt_parts(context)
+
+    hashes = {aid: [asset.representative_blob_hash] for aid, asset in by_id.items()}
+    for aid, blob_hash in db.execute(
+        select(AssetReferenceImage.asset_id, AssetReferenceImage.blob_hash)
+        .where(AssetReferenceImage.asset_id.in_(by_id))
+        .order_by(
+            AssetReferenceImage.asset_id, AssetReferenceImage.ordinal,
+            AssetReferenceImage.created_at, AssetReferenceImage.id,
+        )
+    ):
+        hashes[aid].append(blob_hash)
     return {
-        "visual_parts": parts,
-        "reference_hashes": list(
-            dict.fromkeys(h for h in [asset.representative_blob_hash, *images] if h)
-        ),
+        aid: {
+            "visual_parts": parts.get(aid, []),
+            "reference_hashes": list(dict.fromkeys(h for h in values if h)),
+        }
+        for aid, values in hashes.items()
     }
+
+
+def appearance(db, asset):
+    return appearances(db, [asset])[asset.id]
+
+
+def pinned_versions(db, project_id, refs, *, include_content=True):
+    ids = {r.pinned_version_id for r in refs if r.ref_mode == "pinned" and r.pinned_version_id}
+    if not ids:
+        return {}
+    stmt = select(Version).where(
+        Version.project_id == project_id, Version.entity_type == "asset", Version.id.in_(ids)
+    )
+    if not include_content:
+        stmt = stmt.options(load_only(Version.project_id, Version.entity_id, Version.entity_type))
+    return {version.id: version for version in db.scalars(stmt)}
 
 
 def pinned(db, project_id, asset_id, version_id):
     version = db.get(Version, version_id) if version_id else None
+    return checked_version(version, project_id, asset_id)
+
+
+def checked_version(version, project_id, asset_id):
     if (
         not version
         or version.entity_id != asset_id
@@ -97,7 +133,10 @@ def look_image(meta, look):
 def selected_reference_hashes(data, look, scene_reference=None):
     if scene_reference:
         return [scene_reference]
-    hashes = data.get("reference_hashes", [data.get("representative_blob_hash")])
+    hashes = data.get("reference_hashes")
+    if hashes is None:
+        cover = data.get("representative_blob_hash")
+        hashes = [cover] if cover else []
     if not look:
         return hashes
     chosen = look_image(data.get("metadata") or {}, look)
@@ -106,13 +145,20 @@ def selected_reference_hashes(data, look, scene_reference=None):
 
 def resolved(db, shot, *, preview=False):
     from app.modules.narrative.scene_elements import roster
-    elements = {str(e.id): e for e in roster(db, shot.scene_id)}
     rows = db.execute(
         select(ShotAssetRef, Asset)
         .join(Asset, Asset.id == ShotAssetRef.asset_id)
         .where(ShotAssetRef.shot_id == shot.id, Asset.project_id == shot.project_id)
-        .order_by(ShotAssetRef.ordinal)
-    )
+        .order_by(ShotAssetRef.ordinal, ShotAssetRef.id)
+    ).all()
+    floating = [asset for ref, asset in rows if ref.ref_mode != "pinned" and not asset.deleted_at]
+    visuals = appearances(db, floating)
+    versions = pinned_versions(db, shot.project_id, (ref for ref, _ in rows))
+    elements = {}
+    if any(
+        ref.ref_mode != "pinned" and (ref.usage or {}).get("scene_element_id") for ref, _ in rows
+    ):
+        elements = {str(e.id): e for e in roster(db, shot.scene_id)}
     result = []
     for ref, asset in rows:
         if preview and asset.deleted_at and ref.ref_mode != "pinned":
@@ -120,7 +166,9 @@ def resolved(db, shot, *, preview=False):
                            "ref_mode": ref.ref_mode, "unavailable": True})
             continue
         if ref.ref_mode == "pinned":
-            version = pinned(db, shot.project_id, asset.id, ref.pinned_version_id)
+            version = checked_version(
+                versions.get(ref.pinned_version_id), shot.project_id, asset.id
+            )
             data = version.content
             version_id = version.id
         else:
@@ -130,7 +178,7 @@ def resolved(db, shot, *, preview=False):
                 "name": asset.name,
                 "summary": asset.summary,
                 "metadata": asset.meta,
-                **appearance(db, asset),
+                **visuals[asset.id],
             }
             version_id = asset.current_version_id
         usage = ref.usage or {}

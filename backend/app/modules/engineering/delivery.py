@@ -78,6 +78,10 @@ def _local_eligible(job):
     ordinary = snapshot.get("harness_origin") is None and snapshot.get("operation") in {
         "refine",
         "render",
+        "video_frames",
+        "video_audio",
+        "video_trim",
+        "library_materialize",
     }
     return job.provider == "local" and (engineering or process or ordinary)
 
@@ -134,15 +138,20 @@ def publish(job, *, receipt_only=False):
             },
         ) as connection:
             run_generation_job.apply_async(
-                args=[str(job.id)], kwargs={"receipt_only": True} if receipt_only else {},
-                retry=False, connection=connection,
+                args=[str(job.id)],
+                kwargs={"receipt_only": True} if receipt_only else {},
+                retry=False,
+                connection=connection,
             )
 
 
 def claim(db, job, *, receipt_only=False):
     """Caller already holds the job lock. Tokens fence late workers after recovery."""
     row = db.scalar(
-        select(EngineeringDelivery).where(EngineeringDelivery.job_id == job.id).with_for_update()
+        select(EngineeringDelivery)
+        .where(EngineeringDelivery.job_id == job.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if receipt_only and (not row or row.state != "awaiting_poll"):
         return None  # Duplicate delivery while polling, after completion, or before acceptance.
@@ -188,12 +197,28 @@ def requeue(db, job, message, *, delay=0):
     row.lease_token, row.lease_expires_at, row.image_receipt = None, None, None
 
 
-def wait_for_poll(db, job, delay):
-    """Persist a read-only continuation and release the worker in the receipt transaction."""
-    row = db.scalar(
-        select(EngineeringDelivery).where(EngineeringDelivery.job_id == job.id).with_for_update()
-    )
-    fence(db, job.id)
+def wait_for_poll(db, job_id, delay, *, receipt=None):
+    """Persist a continuation under the job and delivery locks, in that order."""
+    if receipt is None:
+        # Initial acceptance: caller owns the job lock and has unflushed receipt data.
+        job = db.get(GenerationJob, job_id)
+    else:
+        # A poll or download ran without a transaction. Refresh after re-locking
+        # to preserve concurrent cancellation and never overwrite a newer lease.
+        job = db.get(GenerationJob, job_id, with_for_update=True, populate_existing=True)
+        if job.status == "canceled":
+            delay = 0
+        else:
+            job.routing_state = {**job.routing_state, "poll_receipt": receipt}
+    row = db.get(EngineeringDelivery, job.id, with_for_update=True, populate_existing=True)
+    token = db.info.get(LEASE_CONTEXT, {}).get(job.id)
+    if token is not None and (
+        not row
+        or row.lease_token != token
+        or not row.lease_expires_at
+        or row.lease_expires_at <= datetime.now(UTC)
+    ):
+        raise LeaseLost("Generation worker lease expired; receipt belongs to a newer owner")
     if row is None or not job.external_job_id:
         raise ValueError("缺少已保存的上游任务编号或执行记录")
     row.state = "awaiting_poll"
@@ -222,6 +247,11 @@ def remote_phase(db, job_id, phase, external_job_id=None):
         .execution_options(populate_existing=True)
     )
     fence(db, job_id)
+    record_remote_phase(job, phase, external_job_id)
+
+
+def record_remote_phase(job, phase, external_job_id=None):
+    """Record a phase on an already locked job after the worker's lease check."""
     if policy(job) not in {"remote_receipt", "video_receipt", "image_receipt"}:
         return
     if phase == "dispatching" and job.status == "canceled":
@@ -236,6 +266,81 @@ def remote_phase(db, job_id, phase, external_job_id=None):
         state["external_job_id"] = external_job_id
         job.external_job_id = external_job_id
     job.routing_state = state
+
+
+def cancel_poll(db, job):
+    """Make a parked receipt immediately eligible for upstream cancellation."""
+    receipt = (job.routing_state or {}).get("poll_receipt")
+    if not receipt:
+        return
+    row = db.get(EngineeringDelivery, job.id, with_for_update=True, populate_existing=True)
+    if row:
+        if row.state == "awaiting_poll":
+            row.next_attempt_at = datetime.now(UTC)
+        if receipt.get("saved_image"):
+            row.image_receipt = None
+
+
+def retire_canceled_poll(db, job):
+    """A manual resume takes over the receipt. Old messages must not cancel it."""
+    from app.core.errors import Conflict
+
+    row = db.get(EngineeringDelivery, job.id, with_for_update=True, populate_existing=True)
+    if not row:
+        return
+    if row.lease_token and row.lease_expires_at and row.lease_expires_at > datetime.now(UTC):
+        # A worker might already be issuing the upstream cancellation. Do not hand
+        # the handle to a new receiver until it has released the original lease.
+        raise Conflict(msg("generation.thisServiceIsStillGeneratingTasksPleaseTryAgain"))
+    row.state = "acknowledged"
+    row.lease_token = row.lease_expires_at = row.poll_not_before = None
+
+
+def pause_receipt(db, job):
+    """Close the lease without deleting an accepted job's private response."""
+    row = db.get(EngineeringDelivery, job.id, with_for_update=True, populate_existing=True)
+    fence(db, job.id)
+    job.routing_state = {**job.routing_state, "manual_receipt": True}
+    row.state, row.last_error = "acknowledged", "ReceiptPaused"
+    row.lease_token = row.lease_expires_at = row.poll_not_before = None
+
+
+def resume_receipt(db, original, target):
+    """Transfer a paused receipt atomically. Never create a pending submission."""
+    from app.core.errors import Conflict
+    from app.modules.generation import billing, jobs
+
+    state = original.routing_state
+    receipt = state.get("poll_receipt", {})
+    prior = db.get(EngineeringDelivery, original.id, with_for_update=True, populate_existing=True)
+    if (
+        not state.get("manual_receipt")
+        or not receipt
+        or not original.external_job_id
+        or original.external_job_id != state.get("external_job_id")
+        or not prior
+        or prior.last_error != "ReceiptPaused"
+        or prior.lease_token
+        or (receipt.get("saved_image") and prior.image_receipt is None)
+    ):
+        raise Conflict(msg("generation.theProviderMayHaveGeneratedAResultThisProtocol"))
+    if target is original and target.input_snapshot.get(billing.KEY):
+        # An operator may have resolved the hold while the receipt was paused.
+        billing.prepare(db, target)
+    row = prior if target is original else enqueue(db, target)
+    if row is not prior and receipt.get("saved_image"):
+        row.image_receipt, prior.image_receipt = prior.image_receipt, None
+    target.routing_state = {
+        **{k: v for k, v in state.items() if k not in ("manual_receipt", "system_error")},
+        "resume": target.routing_state["resume"],
+        "poll_receipt": {**receipt, "consecutive_errors": 0, "download_errors": 0},
+    }
+    target.external_job_id, target.error = original.external_job_id, None
+    billing.accepted(target)
+    jobs.event(target, "running", "继续接收原任务结果")
+    row.state, row.last_error = "awaiting_poll", None
+    row.next_attempt_at = row.poll_not_before = datetime.now(UTC)
+    db.flush()
 
 
 def discard_image_receipt(db, job):
@@ -288,6 +393,10 @@ def _remote_lost(job, row):
     # Leave a durable uncertain marker, including for adapters without phases.
     if not known and state.get("phase") != "upstream_failed":
         state["phase"] = "submission_unknown"
+    if known and state.get("poll_receipt", {}).get("saved_image"):
+        # A manual receiver can itself lose its lease. The private response
+        # remains in the same outbox record and must never become a new POST.
+        state["manual_receipt"] = True
     job.status, job.routing_state = "failed", state
     recovery = "resume_receipt" if known and resume_problem(job) is None else "uncertain"
     state["harness_delivery"] = {
@@ -305,7 +414,20 @@ def _remote_lost(job, row):
     )
     event(job, "failed", job.error)
     row.state = "acknowledged"  # Terminal delivery; never picked by pump.
-    row.last_error = "RemoteWorkerLost"
+    row.last_error = "ReceiptPaused" if state.get("manual_receipt") else "RemoteWorkerLost"
+
+
+def status_if_owned(db, job_id, token):
+    """Read cancellation and lease ownership in one snapshot, without locking either row."""
+    query = select(GenerationJob.status).where(GenerationJob.id == job_id)
+    if token is not None:
+        query = query.join(
+            EngineeringDelivery, EngineeringDelivery.job_id == GenerationJob.id
+        ).where(
+            EngineeringDelivery.lease_token == token,
+            EngineeringDelivery.lease_expires_at > datetime.now(UTC),
+        )
+    return db.scalar(query)
 
 
 def owned(db, job_id, token):
@@ -357,33 +479,45 @@ def recover_expired(limit=20):
     from app.modules.generation.jobs import event
 
     recovered = 0
-    for _ in range(limit):
-        with SessionLocal() as db:
-            job = db.scalar(
-                select(GenerationJob)
-                .join(EngineeringDelivery, EngineeringDelivery.job_id == GenerationJob.id)
-                .where(
-                    or_(
-                        GenerationJob.status.in_(("submitted", "running")),
-                        and_(
-                            GenerationJob.status == "canceled",
-                            EngineeringDelivery.state == "polling",
-                        ),
+    if limit <= 0:
+        return 0
+    with SessionLocal() as db:
+        # Lock jobs before delivery rows, just like claim and cancel. A heartbeat
+        # may have renewed a lease between the two reads, so recheck it under lock.
+        now = datetime.now(UTC)
+        jobs = db.scalars(
+            select(GenerationJob)
+            .join(EngineeringDelivery, EngineeringDelivery.job_id == GenerationJob.id)
+            .where(
+                or_(
+                    GenerationJob.status.in_(("submitted", "running")),
+                    and_(
+                        GenerationJob.status == "canceled",
+                        EngineeringDelivery.state == "polling",
                     ),
-                    EngineeringDelivery.lease_expires_at <= datetime.now(UTC),
-                )
-                .with_for_update(of=GenerationJob, skip_locked=True)
-                .limit(1)
+                ),
+                EngineeringDelivery.lease_expires_at <= now,
             )
-            if not job:
-                break
-            row = db.scalar(
+            .order_by(EngineeringDelivery.lease_expires_at, EngineeringDelivery.job_id)
+            .with_for_update(of=GenerationJob, skip_locked=True)
+            .limit(limit)
+        ).all()
+        if not jobs:
+            return 0
+        deliveries = {
+            row.job_id: row
+            for row in db.scalars(
                 select(EngineeringDelivery)
-                .where(EngineeringDelivery.job_id == job.id)
-                .with_for_update()
+                .where(
+                    EngineeringDelivery.job_id.in_([job.id for job in jobs]),
+                    EngineeringDelivery.lease_expires_at <= now,
+                )
+                .with_for_update(skip_locked=True)
             )
-            if not row or not row.lease_expires_at or row.lease_expires_at > datetime.now(UTC):
-                db.rollback()
+        }
+        for job in jobs:
+            row = deliveries.get(job.id)
+            if not row:
                 continue
             if not eligible(job):
                 row.lease_expires_at = None
@@ -420,7 +554,7 @@ def recover_expired(limit=20):
                     job.error = None
                     event(job, "pending", "工程工作进程租约过期，已从固定输入重新排队")
                 recovered += 1
-            db.commit()
+        db.commit()
     return recovered
 
 

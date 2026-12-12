@@ -9,9 +9,9 @@ from pathlib import Path
 from sqlalchemy import or_, select
 
 from app.core.config import settings
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT
-from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.models.attachment import Attachment
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import Project
@@ -253,11 +253,30 @@ def bind(db, ctx, ids, conversation_id, message_id, *, limit=CHAT_ATTACHMENT_LIM
         raise CapabilityUnsupported(msg('attachments.youCanAddUpToLimitAttachmentAtA', limit=limit))
     # Fixed ordering avoids deadlocks when concurrent conversations reuse multiple files.
     unique = list(dict.fromkeys(uuid.UUID(str(value)) for value in ids))
-    locked = {str(value): get(db, ctx, value, lock=True) for value in sorted(unique, key=str)}
+    if not unique:
+        return []
+    rows = db.execute(
+        select(Attachment, Blob.mime)
+        .outerjoin(Blob, Blob.hash == Attachment.blob_hash)
+        .where(
+            Attachment.id.in_(unique),
+            Attachment.project_id == ctx.project.id,
+            Attachment.created_by == ctx.user.id,
+        )
+        .order_by(Attachment.id)
+        .with_for_update(of=Attachment)
+        .execution_options(populate_existing=True)
+    )
+    locked = {item.id: (item, mime) for item, mime in rows}
+    if len(locked) != len(unique):
+        raise NotFound(msg("attachments.theAttachmentDoesNotExistOrIsNotAccessible"))
     results = []
     for value in unique:
-        item = locked[str(value)]
-        resolve(db, ctx, value)
+        item, mime = locked[value]
+        if item.status != "ready" or not item.blob_hash:
+            raise Conflict(msg("attachments.waitForTheAttachmentToFinishUploadingBeforeSending"))
+        if not mime or not mime.startswith(f"{item.kind}/"):
+            raise Conflict(msg("attachments.theAttachmentOriginalFileIsUnavailablePleaseUploadIt"))
         if item.saved_at is None:
             item.saved_at = datetime.now(UTC)
             item.conversation_id, item.message_id = conversation.id, message.id

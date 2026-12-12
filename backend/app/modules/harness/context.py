@@ -12,12 +12,11 @@ import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 
-from app.core.deps import ProjectContext
-from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.deps import current_project_context
+from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden, NotFound
 from app.core.localization import display, msg
-from app.models.identity import Membership, Project, User
 
 
 class Strict(BaseModel):
@@ -92,16 +91,10 @@ class ContextBudget(Strict):
 
 def revalidate_context(db, ctx):
     """A resumed task cannot keep access using its old in-memory membership."""
-    project = db.get(Project, ctx.project.id, populate_existing=True)
-    user = db.get(User, ctx.user.id, populate_existing=True)
-    member = db.scalar(
-        select(Membership)
-        .where(Membership.project_id == ctx.project.id, Membership.user_id == ctx.user.id)
-        .execution_options(populate_existing=True)
-    )
-    if not project or project.deleted_at or not user or not user.is_active or not member:
+    current = current_project_context(db, ctx.project.id, ctx.user.id)
+    if not current:
         raise Forbidden(msg('harness.projectOrMemberPermissionsHaveChangedTaskContextCannot'))
-    return ProjectContext(project=project, membership=member, user=user)
+    return current
 
 
 def effective_facts(facts, *, scopes=None):
@@ -146,24 +139,30 @@ def effective_facts(facts, *, scopes=None):
             invalid.add(fact.id)
     # Missing dependencies and cycles are not evidence. Iteration deliberately
     # propagates invalidation through summaries of summaries.
-    pending = {f.id for f in records if f.id not in invalid}
-    resolved = set()
-    while pending:
-        ready = {fid for fid in pending if set(by_id[fid].depends_on) <= resolved}
-        if not ready:
-            invalid.update(pending)
-            break
-        resolved.update(ready)
-        pending.difference_update(ready)
+    pending = {f.id: set(f.depends_on) for f in records if f.id not in invalid}
+    dependents = {}
+    ready = [fid for fid, deps in pending.items() if not deps]
+    for fid, deps in pending.items():
+        for dep in deps:
+            dependents.setdefault(dep, []).append(fid)
+    while ready:
+        resolved = ready.pop()
+        del pending[resolved]
+        for child in dependents.get(resolved, ()):
+            pending[child].remove(resolved)
+            if not pending[child]:
+                ready.append(child)
+    invalid.update(pending)
     allowed = None if scopes is None else {"project", *scopes}
     active = [f for f in records if f.id not in invalid and (allowed is None or f.scope in allowed)]
+    active_ids = {f.id for f in active}
     omitted = [
         {
             "id": f.id,
             "reason": "superseded_or_unverifiable" if f.id in invalid else "outside_task_scope",
         }
         for f in records
-        if f not in active
+        if f.id not in active_ids
     ]
     return sorted(active, key=lambda f: f.sequence), omitted
 
@@ -173,20 +172,76 @@ def _size(value):
 
 
 def resolve_reference(db, ctx, reference):
-    ctx = revalidate_context(db, ctx)
-    ref = (
-        reference
-        if isinstance(reference, ContextReference)
-        else ContextReference.model_validate(reference)
+    return resolve_references(db, ctx, [reference])[0]
+
+
+def resolve_references(db, ctx, references, *, skip_unavailable=False):
+    """Keep positions, including unavailable historical references. Never skip authorization."""
+    return _resolve_batch(db, revalidate_context(db, ctx), references, skip_unavailable)
+
+
+def _resolve_batch(db, ctx, references, skip_unavailable=False):
+    from app.modules.harness import media_context
+
+    refs = []
+    for value in references:
+        try:
+            refs.append(
+                value
+                if isinstance(value, ContextReference)
+                else ContextReference.model_validate(value)
+            )
+        except (ValueError, TypeError):
+            if not skip_unavailable:
+                raise
+            refs.append(None)
+    valid = [r for r in refs if r is not None]
+    sources = media_context._sources(db, ctx, valid)
+    documents = _documents(db, ctx, [r for r in valid if r.kind == "document"])
+    results = []
+    for ref in refs:
+        try:
+            if ref is None:
+                results.append(None)
+            elif ref.kind == "document":
+                results.append(_document(ref, documents))
+            else:
+                results.append(media_context._resolve(db, ctx, ref, sources=sources)[2])
+        except (AppError, ValueError, TypeError):
+            if not skip_unavailable:
+                raise
+            results.append(None)
+    return results
+
+
+def _documents(db, ctx, refs):
+    if not refs:
+        return {}
+    from app.models.engineering import EngineeringDocument as Doc
+    from app.models.engineering import EngineeringDocumentRevision as Revision
+    from app.models.work import CreativeWork
+
+    query = (
+        select(Doc, Revision)
+        .join(CreativeWork, CreativeWork.id == Doc.work_id)
+        .join(Revision, Revision.document_id == Doc.id)
+        .where(
+            CreativeWork.project_id == ctx.project.id,
+            tuple_(Doc.work_id, Doc.id, Revision.revision).in_(
+                {(r.work_id, r.id, r.revision) for r in refs}
+            ),
+        )
     )
-    if ref.kind != "document":
-        from app.modules.harness.media_context import describe_media
+    return {(doc.work_id, doc.id, row.revision): (doc, row) for doc, row in db.execute(query)}
 
-        return describe_media(db, ctx, ref)
-    from app.modules.engineering import documents, service
 
-    work = service.work(db, ctx, ref.work_id)
-    doc, revision = documents.read_revision(db, work.id, ref.id, ref.revision)
+def _document(ref, documents):
+    from app.modules.engineering.documents import verified_revision
+
+    match = documents.get((ref.work_id, ref.id, ref.revision))
+    if not match:
+        raise NotFound(msg("engineering.theProjectDocumentDoesNotExistOrDoesNotBelong"))
+    doc, revision = verified_revision(*match)
     # Never silently switch to the current working projection.
     return {
         "reference": ref.model_dump(mode="json"),
@@ -207,6 +262,22 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
     A caller must narrow the task if those cannot fit. Historical chat is quoted,
     never promoted to user decisions or evidence. Binary media is inspected on demand.
     """
+    return build_context_with_pins(
+        db,
+        ctx,
+        goal=goal,
+        references=references,
+        facts=facts,
+        history=history,
+        scopes=scopes,
+        budget=budget,
+    )[0]
+
+
+def build_context_with_pins(
+    db, ctx, *, goal, references=(), facts=(), history=(), scopes=None, budget=None
+):
+    """Return all authorized source pins, even when the packet omits optional details."""
     ctx = revalidate_context(db, ctx)
     budget = (
         budget if isinstance(budget, ContextBudget) else ContextBudget.model_validate(budget or {})
@@ -232,22 +303,28 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
     }
     # Reserve the fixed content_hash field; diagnostics are outside the input budget.
     content_limit = budget.max_chars - 84
-    if _size(packet) > content_limit:
+    used = _size(packet)
+    if used > content_limit:
         raise CapabilityUnsupported(msg('harness.taskObjectivesHaveExceededTheContextBudget'))
     # Decisions outrank optional observations. Within each class retain recency.
     ordered = sorted(
         active, key=lambda f: (not (f.required or f.kind == "user_decision"), -f.sequence)
     )
 
+    # JSON array insertion costs exactly the serialized item plus a comma
+    # when the array was nonempty. Retain the original conservative fit test.
     def append_fact(fact):
+        nonlocal used
         item = fact.model_dump(mode="json")
-        if _size(packet) + _size(item) + 1 > content_limit:
+        size = _size(item)
+        if used + size + 1 > content_limit:
             if fact.required or fact.kind == "user_decision":
                 raise CapabilityUnsupported(
                     msg('harness.confirmedThatTheRequirementsExceedTheContextBudgetPlease')
                 )
             omitted.append({"id": fact.id, "reason": "context_budget"})
             return
+        used += size + bool(packet["facts"][fact.kind])
         packet["facts"][fact.kind].append(item)
 
     refs = [
@@ -255,13 +332,15 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         for r in references
     ]
 
-    def append_reference(ref):
+    resolved = _resolve_batch(db, ctx, refs)
+
+    def append_reference(ref, item):
+        nonlocal used
+        size = _size(item)
         # Validate even omitted references: callers cannot hide unauthorized reads
         # behind a zero budget and later reuse them as valid context.
-        item = resolve_reference(db, ctx, ref)
         fits = (
-            len(packet["references"]) < budget.max_references
-            and _size(packet) + _size(item) + 1 <= content_limit
+            len(packet["references"]) < budget.max_references and used + size + 1 <= content_limit
         )
         if not fits:
             if ref.required:
@@ -270,6 +349,7 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
                 )
             omitted.append({"id": str(ref.id), "reason": "context_budget"})
             return
+        used += size + bool(packet["references"])
         packet["references"].append(item)
 
     # A large optional observation must never crowd out a required source.
@@ -277,9 +357,9 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         for fact in ordered:
             if (fact.required or fact.kind == "user_decision") == required:
                 append_fact(fact)
-        for ref in refs:
+        for ref, item in zip(refs, resolved, strict=True):
             if ref.required == required:
-                append_reference(ref)
+                append_reference(ref, item)
     messages = list(history)
     selected = messages[-budget.max_history_messages :] if budget.max_history_messages else []
     omitted.extend(
@@ -304,7 +384,9 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
             item["attachments"] = history_attachments(
                 [*message.get("references", []), *message.get("attachments", [])]
             )
-        if _size(packet) + _size(item) + 1 <= content_limit:
+        size = _size(item)
+        if used + size + 1 <= content_limit:
+            used += size + bool(packet["history"])
             packet["history"].insert(0, item)
         else:
             omitted.append({"id": item["id"], "reason": "context_budget"})
@@ -314,4 +396,4 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
     ).hexdigest()
     packet["budget"] = {"unit": "characters", "used": _size(packet), "limit": budget.max_chars}
     packet["omitted"] = omitted
-    return packet
+    return packet, [item["reference"] for item in resolved]

@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -30,6 +31,13 @@ from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
 
 log = logging.getLogger(__name__)
+ASYNC_TOOLS = {
+    "media.generate",
+    "media.process",
+    "media.transcribe",
+    "media.resume_receipt",
+    "engineering.preview",
+}
 DISCOVER = {
     "name": "capabilities.discover",
     "description": "按业务组或名称查找实际可用工具",
@@ -70,21 +78,20 @@ def tool_context(run, ticket, task=None):
 
 
 def _get_locked(db, ticket):
-    run = db.scalar(
-        select(ProductionRun)
-        .where(ProductionRun.id == uuid.UUID(ticket["run_id"]))
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]), populate_existing=True)
-    attempt = db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"]))
-    if not run or not task or not attempt:
+    locked = service.lock_attempt(db, ticket)
+    if not locked:
         return None
-    if task.lease_token != uuid.UUID(ticket["lease_token"]) or task.status != "running":
+    run, task, attempt = locked
+    if (
+        run.status in service.TERMINAL
+        or task.lease_token != attempt.lease_token
+        or task.status != "running"
+        or attempt.status != "started"
+        or not task.lease_expires_at
+        or task.lease_expires_at <= service.now()
+    ):
         return None
-    if task.lease_expires_at and task.lease_expires_at < service.now():
-        return None
-    return run, task, attempt
+    return locked
 
 
 def prepare(db, ticket):
@@ -119,12 +126,28 @@ def prepare(db, ticket):
         refs = task.state["generation_brief"]["references"]
     related = {str(task.id), *task.state.get("replaces", [])}
     replanning = bool(task.state.get("replaces"))
-    ancestor = db.get(ProductionTask, task.parent_id) if task.parent_id else None
-    while ancestor:
-        related.add(str(ancestor.id))
-        related.update(ancestor.state.get("replaces", []))
-        replanning = replanning or bool(ancestor.state.get("replaces"))
-        ancestor = db.get(ProductionTask, ancestor.parent_id) if ancestor.parent_id else None
+    if task.parent_id:
+        # UNION makes a corrupt cyclic chain finite. Keep ancestors in this run
+        # and avoid fetching arbitrary state or an entire graph for each level.
+        fields = (
+            ProductionTask.id,
+            ProductionTask.parent_id,
+            ProductionTask.state["replaces"].label("replaces"),
+        )
+        lineage = (
+            select(*fields)
+            .where(ProductionTask.run_id == run.id, ProductionTask.id == task.parent_id)
+            .cte(recursive=True)
+        )
+        lineage = lineage.union(
+            select(*fields)
+            .join(lineage, ProductionTask.id == lineage.c.parent_id)
+            .where(ProductionTask.run_id == run.id)
+        )
+        for ancestor in db.execute(select(lineage)):
+            related.add(str(ancestor.id))
+            related.update(ancestor.replaces or [])
+            replanning = replanning or bool(ancestor.replaces)
     scoped_facts = [
         fact
         for fact in run.context.get("facts", [])
@@ -140,17 +163,20 @@ def prepare(db, ticket):
         facts=scoped_facts,
         history=run.context.get("history", []),
     )
-    dependencies = (
-        list(
-            db.scalars(
-                select(ProductionTask).where(
-                    ProductionTask.id.in_([uuid.UUID(value) for value in task.dependencies])
+    dependencies = []
+    if task.dependencies:
+        ids = [uuid.UUID(value) for value in task.dependencies]
+        found = {
+            item.id: item
+            for item in db.execute(
+                select(ProductionTask.id, ProductionTask.goal, ProductionTask.result).where(
+                    ProductionTask.run_id == run.id, ProductionTask.id.in_(ids)
                 )
             )
-        )
-        if task.dependencies
-        else []
-    )
+        }
+        if not set(ids) <= found.keys():
+            raise Conflict(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
+        dependencies = [found[key] for key in ids]
     context = tool_context(run, ticket, task)
     names = task.state.get("loaded_tools", task.specification.get("tools", []))
     from app.modules.harness.prompt_budget import MAX_TOOLS
@@ -554,11 +580,16 @@ def apply_action(db, ticket, action):
                         db, ticket, status="waiting_job", state=state, result=receipt
                     )
                     return
-                if failure.get("category") == "internal":
-                    service.finish_attempt(
-                        db, ticket, status="uncertain", state=state, error=failure
-                    )
-                    return
+            if action.tool in ASYNC_TOOLS and failure.get("category") == "internal":
+                # A lost receipt is not authorization to submit again on the next turn.
+                service.finish_attempt(
+                    db,
+                    ticket,
+                    status="uncertain",
+                    state=state,
+                    error={**failure, "retryable": False},
+                )
+                return
             capacity = failure.get("detail", {}).get("capacity")
             if capacity:
                 # Admission did not execute the tool. Contention between siblings
@@ -709,8 +740,7 @@ def execute(ticket, sessions=None):
                 if not alive:
                     return
             except Exception:
-                log.warning("production lease renewal unavailable")
-                return
+                log.warning("production lease renewal unavailable; retrying at next heartbeat")
 
     heartbeat_thread = threading.Thread(target=heartbeat, daemon=True, name="production-lease")
     heartbeat_thread.start()
@@ -783,6 +813,8 @@ def execute(ticket, sessions=None):
                     service.finish_attempt(db, ticket, status="queued")
                     db.commit()
                     return
+                # Access may have changed during a long detached media decode.
+                service.execution_context(db, run)
                 resources.reserve_model(run, ticket, prepared["packet"], media)
                 db.commit()
             from app.adapters.assist.streaming import progress
@@ -848,7 +880,18 @@ def execute(ticket, sessions=None):
         }
         with sessions() as db:
             locked = _get_locked(db, ticket)
-            if locked and (invalid or transient):
+            if (
+                locked
+                and locked[2].operation.get("phase") == "tool"
+                and locked[2].operation.get("tool") in ASYNC_TOOLS
+                and not isinstance(exc, AppError)
+            ):
+                # The tool may have committed before an exception (including
+                # during message projection). Reattach by persisted intent only.
+                service.finish_attempt(
+                    db, ticket, status="uncertain", error={**error, "retryable": False}
+                )
+            elif locked and (invalid or transient):
                 run, task, _ = locked
                 count = task.state.get("decision_retries", 0)
                 if count < run.policy.get("max_retries", 2):
@@ -871,52 +914,84 @@ def execute(ticket, sessions=None):
         heartbeat_stop.set()
 
 
+def _schedule(sessions, run_id, *, allow_dispatch):
+    with sessions() as db:
+        try:
+            ticket = service.claim(db, run_id, skip_locked=True, allow_dispatch=allow_dispatch)
+        except Forbidden:
+            ticket = None
+            run = db.get(ProductionRun, run_id)
+            if run and run.error.get("code") != "PERMISSION_REVOKED":
+                run.context = {**run.context, "resume_status": run.status}
+                run.status = "paused"
+                run.error = {
+                    "code": "PERMISSION_REVOKED",
+                    **error_fields(msg("worker.PERMISSION_REVOKED.paused")),
+                }
+                service.event(db, run, "run.permission_revoked")
+        db.commit()
+        return ticket
+
+
 def start(*, concurrency=4, sessions=None):
+    from app.modules.harness import scheduler
+
     sessions = sessions or SessionLocal
     stop_event = threading.Event()
     pool = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="production")
 
     def loop():
         futures = set()
-        cursor = None
+        # Maintenance has its own cursor so a saturated pool cannot starve
+        # receipts, user decisions or lease recovery, or skip queued work.
+        cursors = {True: None, False: None}
+        next_sweep = time.monotonic() + 60
+        sweeping = False
+        sweep_cursor = None
         while not stop_event.is_set():
-            futures = {f for f in futures if not f.done()}
-            if len(futures) < concurrency:
-                try:
-                    with sessions() as db:
-                        query = select(ProductionRun.id).where(
-                            ProductionRun.status.in_(
-                                ["queued", "running", "paused", "needs_attention"]
-                            )
-                        )
-                        if cursor:
-                            query = query.where(ProductionRun.id > cursor)
-                        ids = list(db.scalars(query.order_by(ProductionRun.id).limit(30)))
-                        if not ids:
-                            cursor = None
-                    for run_id in ids:
-                        if len(futures) >= concurrency:
+            for future in tuple(futures):
+                if future.done():
+                    futures.remove(future)
+                    if failure := future.exception():
+                        log.warning("production worker failed (%s)", type(failure).__name__)
+            dispatch = len(futures) < concurrency
+            try:
+                # Slow fallback catches deleted targets and repaired records even
+                # if no job timestamp changed. Do not let it replace the fast scan.
+                sweeping = sweeping or time.monotonic() >= next_sweep
+                with sessions() as db:
+                    ids = scheduler.candidates(db, cursors[dispatch], allow_dispatch=dispatch)
+                    maintenance = (
+                        scheduler.candidates(db, sweep_cursor, allow_dispatch=False, sweep=True)
+                        if sweeping
+                        else []
+                    )
+                processed = set()
+                for page, allow in ((ids, dispatch), (maintenance, False)):
+                    last = None
+                    for run_id in page:
+                        if stop_event.is_set() or (allow and len(futures) >= concurrency):
                             break
-                        cursor = run_id
-                        with sessions() as db:
-                            try:
-                                ticket = service.claim(db, run_id)
-                            except Forbidden:
-                                ticket = None
-                                run = db.get(ProductionRun, run_id)
-                                if run and run.error.get("code") != "PERMISSION_REVOKED":
-                                    run.context = {**run.context, "resume_status": run.status}
-                                    run.status = "paused"
-                                    run.error = {
-                                        "code": "PERMISSION_REVOKED",
-                                        **error_fields(msg("worker.PERMISSION_REVOKED.paused")),
-                                    }
-                                    service.event(db, run, "run.permission_revoked")
-                            db.commit()
-                        if ticket:
-                            futures.add(pool.submit(execute, ticket, sessions))
-                except Exception:
-                    log.exception("production scheduler scan failed")
+                        last = run_id
+                        if run_id in processed:
+                            continue
+                        processed.add(run_id)
+                        try:
+                            ticket = _schedule(sessions, run_id, allow_dispatch=allow)
+                            if ticket:
+                                futures.add(pool.submit(execute, ticket, sessions))
+                        except Exception as exc:
+                            log.warning("production run %s failed (%s)", run_id, type(exc).__name__)
+                    more = len(page) == scheduler.PAGE_SIZE or (page and last != page[-1])
+                    if page is ids:
+                        cursors[dispatch] = last if more else None
+                    elif sweeping:
+                        sweep_cursor = last if more else None
+                        if not more:
+                            sweeping = False
+                            next_sweep = time.monotonic() + 60
+            except Exception as exc:
+                log.warning("production scheduler scan failed (%s)", type(exc).__name__)
             stop_event.wait(0.5)
         pool.shutdown(wait=False)
 

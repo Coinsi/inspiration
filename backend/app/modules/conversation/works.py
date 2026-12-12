@@ -4,7 +4,7 @@ import uuid
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import String, case, cast, func, or_, select, union
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
@@ -16,6 +16,9 @@ from app.models.work import CreativeWork
 
 router = APIRouter(prefix="/projects/{project_id}/works", tags=["works"])
 DB = Depends(get_db, scope="function")
+READ = Depends(get_project_context)
+EDIT_WORK = Depends(require_action("narrative.edit"))
+EDIT_TIMELINE = Depends(require_action("timeline.edit"))
 
 
 class Create(BaseModel):
@@ -39,7 +42,7 @@ def get(db, project_id, work_id):
 
 
 @router.get("")
-def listing(ctx: ProjectContext = Depends(get_project_context), db=DB):
+def listing(ctx: ProjectContext = READ, db=DB):
     return list(
         db.scalars(
             select(CreativeWork)
@@ -50,7 +53,7 @@ def listing(ctx: ProjectContext = Depends(get_project_context), db=DB):
 
 
 @router.post("")
-def create(data: Create, ctx: ProjectContext = Depends(require_action("narrative.edit")), db=DB):
+def create(data: Create, ctx: ProjectContext = EDIT_WORK, db=DB):
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     if data.script_id:
         script = db.get(Script, data.script_id)
@@ -79,32 +82,73 @@ class TimelineLink(BaseModel):
 
 
 def timeline_ids(db, work_id):
+    """Historical candidates and commits count as explicit associations."""
     from app.models.engineering import EngineeringChange, EngineeringCommit
     from app.models.work import WorkTimeline
 
-    ids = set(db.scalars(select(WorkTimeline.timeline_id).where(WorkTimeline.work_id == work_id)))
-    # Historical candidates/captures already record an explicit user association.
-    for snapshot in db.scalars(
-        select(EngineeringCommit.snapshot).where(EngineeringCommit.work_id == work_id)
-    ):
-        ids.update(uuid.UUID(key) for key in snapshot.get("timeline_captures", {}))
-    for change in db.scalars(select(EngineeringChange).where(EngineeringChange.work_id == work_id)):
-        ids.update(uuid.UUID(key) for key in change.snapshot.get("timeline_captures", {}))
-        if change.timeline_update.get("timeline_id"):
-            ids.add(uuid.UUID(change.timeline_update["timeline_id"]))
-    return ids
+    def captures(model):
+        value = model.snapshot["timeline_captures"]
+        keys = func.jsonb_object_keys(case((func.jsonb_typeof(value) == "object", value)))
+        return select(keys).where(model.work_id == work_id)
+
+    query = union(
+        select(cast(WorkTimeline.timeline_id, String)).where(WorkTimeline.work_id == work_id),
+        captures(EngineeringCommit),
+        captures(EngineeringChange),
+        select(EngineeringChange.timeline_update["timeline_id"].astext).where(
+            EngineeringChange.work_id == work_id
+        ),
+    )
+    return {uuid.UUID(value) for value in db.scalars(query) if value}
+
+
+def timeline_link(work_id, timeline_id):
+    """Test a single timeline without retrieving every historical snapshot."""
+    from app.models.engineering import EngineeringChange, EngineeringCommit
+    from app.models.work import WorkTimeline
+
+    key = str(timeline_id)
+    return or_(
+        select(WorkTimeline.work_id)
+        .where(WorkTimeline.work_id == work_id, WorkTimeline.timeline_id == timeline_id)
+        .exists(),
+        select(EngineeringCommit.id)
+        .where(
+            EngineeringCommit.work_id == work_id,
+            func.jsonb_exists(EngineeringCommit.snapshot["timeline_captures"], key),
+        )
+        .exists(),
+        select(EngineeringChange.id)
+        .where(
+            EngineeringChange.work_id == work_id,
+            or_(
+                EngineeringChange.timeline_update["timeline_id"].astext == key,
+                func.jsonb_exists(EngineeringChange.snapshot["timeline_captures"], key),
+            ),
+        )
+        .exists(),
+    )
 
 
 @router.get("/timeline-links")
-def linked_works(timeline_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db=DB):
+def linked_works(timeline_id: uuid.UUID, ctx: ProjectContext = READ, db=DB):
     from app.modules.timeline.service import _get_timeline
 
     _get_timeline(db, ctx.project.id, timeline_id)
-    return [w for w in listing(ctx, db) if timeline_id in timeline_ids(db, w.id)]
+    return list(
+        db.scalars(
+            select(CreativeWork)
+            .where(
+                CreativeWork.project_id == ctx.project.id,
+                timeline_link(CreativeWork.id, timeline_id),
+            )
+            .order_by(CreativeWork.created_at.desc(), CreativeWork.id)
+        )
+    )
 
 
 @router.get("/{work_id}/timelines")
-def work_timelines(work_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db=DB):
+def work_timelines(work_id: uuid.UUID, ctx: ProjectContext = READ, db=DB):
     from app.models.timeline import Timeline
 
     get(db, ctx.project.id, work_id)
@@ -125,7 +169,7 @@ def work_timelines(work_id: uuid.UUID, ctx: ProjectContext = Depends(get_project
 def link_timeline(
     work_id: uuid.UUID,
     data: TimelineLink,
-    ctx: ProjectContext = Depends(require_action("timeline.edit")),
+    ctx: ProjectContext = EDIT_TIMELINE,
     db=DB,
 ):
     from app.models.timeline import Timeline

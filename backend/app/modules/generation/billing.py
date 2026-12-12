@@ -7,7 +7,7 @@ Retries that only receive an existing upstream job share its original reservatio
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import literal_column, select
 
 from app.adapters.contracts import GenerationRequest
 from app.core.errors import CapabilityUnsupported, Conflict
@@ -59,7 +59,8 @@ def _mark(job, phase, **detail):
 
 def has_active_receiver(db, root_id, *, exclude_job_id=None):
     query = select(GenerationJob.id).where(
-        GenerationJob.input_snapshot[KEY]["reservation_job_id"].astext == str(root_id),
+        GenerationJob.input_snapshot.op("#>>")(literal_column("'{billing,reservation_job_id}'"))
+        == str(root_id),
         GenerationJob.status.in_(("pending", "submitted", "running", "succeeded")),
     )
     if exclude_job_id is not None:

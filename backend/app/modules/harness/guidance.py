@@ -129,7 +129,7 @@ def _impact_references(run, anchor_references):
 def receive(db, ctx, run_id, request_key, text, anchor=None):
     """Record input before assessing it; no old business task is invalidated here."""
     from app.modules.harness import schemas, service
-    from app.modules.harness.context import resolve_reference
+    from app.modules.harness.context import resolve_references
 
     db.flush()
     run = service.get_run(db, ctx, run_id, True)
@@ -164,8 +164,12 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
             task_ids=previous["anchor"]["task_ids"], references=previous["anchor"]["references"]
         )
     if not set(location.task_ids) <= {t.id for t in business}:
-        raise Conflict(msg('harness.theGuidanceLocationHasBecomeInvalidPleaseSelectTheCurrent'))
-    fixed_refs = [resolve_reference(db, ctx, ref)["reference"] for ref in location.references]
+        raise Conflict(msg("harness.theGuidanceLocationHasBecomeInvalidPleaseSelectTheCurrent"))
+    fixed_refs = (
+        [item["reference"] for item in resolve_references(db, ctx, location.references)]
+        if location.references
+        else []
+    )
     impact_refs = _impact_references(run, fixed_refs)
     messages = previous["messages"] if previous else []
     messages = [*messages, {"sequence": run.event_sequence + 1, "text": text}]

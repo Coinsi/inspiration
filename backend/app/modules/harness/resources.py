@@ -1,6 +1,6 @@
 """Shared application resource ceilings; reservations survive worker restarts."""
 
-from sqlalchemy import Float, and_, case, cast, func, select, text
+from sqlalchemy import Float, and_, case, cast, func, or_, select, text
 
 from app.core.errors import QuotaExceeded
 from app.core.localization import msg
@@ -210,28 +210,26 @@ def capacity(db, run):
             )
         )
         return active_control == 0
-    query = (
-        select(func.count())
+    same_user = ProductionRun.created_by == run.created_by
+    same_project = ProductionRun.project_id == run.project_id
+    user_count, project_count, provider_count = db.execute(
+        select(
+            func.count().filter(same_user),
+            func.count().filter(same_project),
+            func.count().filter(same_project, ProductionRun.model_provider == run.model_provider),
+        )
         .select_from(ProductionTask)
         .join(ProductionRun)
-        .where(ProductionTask.status == "running")
-    )
-    if db.scalar(query.where(ProductionRun.created_by == run.created_by)) >= 3:
-        return False
-    if db.scalar(query.where(ProductionRun.project_id == run.project_id)) >= 4:
-        return False
-    if (
-        run.model_provider
-        and db.scalar(
-            query.where(
-                ProductionRun.project_id == run.project_id,
-                ProductionRun.model_provider == run.model_provider,
-            )
+        .where(
+            ProductionTask.status == "running",
+            or_(same_user, same_project),
+            or_(
+                ProductionTask.lease_expires_at.is_(None),
+                ProductionTask.lease_expires_at > func.now(),
+            ),
         )
-        >= 2
-    ):
-        return False
-    return True
+    ).one()
+    return user_count < 3 and project_count < 4 and (not run.model_provider or provider_count < 2)
 
 
 def reserve_preview(db, run, ticket, arguments):

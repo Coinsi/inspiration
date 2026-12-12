@@ -6,7 +6,7 @@ from pydantic import Field
 
 from app.core.errors import CapabilityUnsupported
 from app.core.localization import msg
-from app.modules.harness.context import ContextReference, resolve_reference, revalidate_context
+from app.modules.harness.context import ContextReference, resolve_references, revalidate_context
 from app.modules.harness.schemas import Strict
 from app.modules.library import indexing, schemas
 from app.modules.tools import capabilities, registry
@@ -72,6 +72,7 @@ def search(db, ctx, context, args):
     else:
         result = indexing.search(db, ctx, data)
     # Search hits are suggestions, not proof that the content meets the creative brief.
+    hits, refs = [], []
     for item in result.get("items", []):
         identity = item.get("version_id")
         if identity:
@@ -86,7 +87,11 @@ def search(db, ctx, context, args):
                 and item.get("end_ms") is not None
             ):
                 ref.update(start_ms=item["start_ms"], end_ms=item["end_ms"])
-            item["reference"] = resolve_reference(db, ctx, ref)["reference"]
+            hits.append(item)
+            refs.append(ref)
+    if refs:
+        for item, match in zip(hits, resolve_references(db, ctx, refs), strict=True):
+            item["reference"] = match["reference"]
     return {**result, "engine": data.engine, "mode": data.mode, "content_verified": False}
 
 

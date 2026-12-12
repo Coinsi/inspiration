@@ -51,7 +51,14 @@ def reconcile(db, run, *, rows=None):
     waiting = [t for t in rows if t.status == "waiting_candidate"]
     if not waiting:
         return
-    ids = {uuid.UUID(t.state["waiting_candidate"]["change_id"]) for t in waiting}
+    pointers = {}
+    for task in waiting:
+        try:
+            pointers[task.id] = uuid.UUID(str(task.state["waiting_candidate"]["change_id"]))
+        except (ValueError, KeyError, TypeError):
+            # Mark one damaged reference unavailable without rolling back its siblings.
+            continue
+    ids = set(pointers.values())
     changes = {
         c.id: c
         for c in db.scalars(
@@ -61,12 +68,12 @@ def reconcile(db, run, *, rows=None):
         )
     }
     for task in waiting:
-        target = task.state["waiting_candidate"]
-        change = changes.get(uuid.UUID(target["change_id"]))
+        target = task.state.get("waiting_candidate") or {}
+        change = changes.get(pointers.get(task.id))
         if (
             not change
             or change.work_id != run.work_id
-            or change.fingerprint != target["fingerprint"]
+            or change.fingerprint != target.get("fingerprint")
         ):
             task.status = "failed"
             task.error = {

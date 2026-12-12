@@ -4,13 +4,13 @@ import uuid
 from sqlalchemy import select
 
 from app.core import audit
-from app.core.deps import ProjectContext
+from app.core.deps import current_project_context
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.core.permissions import require
 from app.models.agent import AgentRun
 from app.models.conversation import ConversationMessage
-from app.models.identity import Membership, Project, User
+from app.models.identity import Project
 from app.modules.agent import tools
 from app.modules.assist.targets import get_adapter
 from app.modules.generation import jobs
@@ -47,16 +47,9 @@ def owner(ctx, run):
 
 
 def context(db, run):
-    project = db.get(Project, run.project_id)
-    user = db.get(User, run.created_by)
-    member = db.scalar(
-        select(Membership).where(
-            Membership.project_id == run.project_id, Membership.user_id == run.created_by
-        )
-    )
-    if not project or project.deleted_at or not user or not user.is_active or not member:
+    ctx = current_project_context(db, run.project_id, run.created_by)
+    if not ctx:
         raise Forbidden(msg('agent.theProjectOrInitiatorIsNoLongerAvailable'))
-    ctx = ProjectContext(project, member, user)
     require(ctx.role, "agent.run")
     return ctx
 
@@ -256,13 +249,27 @@ def control(db, ctx, run_id, data):
     elif data.action == "cancel":
         if r.status not in ACTIVE:
             raise Conflict(msg('agent.taskCompleted'))
+        from app.models.generation import GenerationJob
+
+        ids = set()
         for step in r.steps:
             if step.get("job_id"):
-                from app.models.generation import GenerationJob
-
-                job = db.get(GenerationJob, uuid.UUID(step["job_id"]))
-                if job and job.status in jobs.ACTIVE:
-                    jobs.cancel(db, ctx, job.id)
+                try:
+                    ids.add(uuid.UUID(str(step["job_id"])))
+                except ValueError:
+                    continue
+        if ids:
+            active = db.scalars(
+                select(GenerationJob.id)
+                .where(
+                    GenerationJob.id.in_(ids),
+                    GenerationJob.project_id == r.project_id,
+                    GenerationJob.status.in_(jobs.ACTIVE),
+                )
+                .order_by(GenerationJob.id)
+            ).all()
+            for job_id in active:
+                jobs.cancel(db, ctx, job_id)
         r.status = "canceled"
         r.claim_id = None
     else:

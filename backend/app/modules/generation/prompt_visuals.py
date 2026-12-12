@@ -42,7 +42,10 @@ def validate_explicit(pc, references):
 
 def image_url(db, blob_hash):
     """Only callers that have resolved a project-owned reference may read a blob."""
-    blob = db.get(Blob, blob_hash)
+    return image_data_url(db.get(Blob, blob_hash))
+
+
+def image_data_url(blob):
     if not blob or not blob.mime.startswith("image/"):
         raise CapabilityUnsupported(msg('generation.theReferenceImageIsUnavailable'))
     if blob.size_bytes > 20 * 1024 * 1024:

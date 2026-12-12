@@ -2,7 +2,17 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import String, and_, case, cast, func, literal, or_, select, union_all
+from sqlalchemy import (
+    String,
+    and_,
+    cast,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import aliased
 
 from app.core import audit
@@ -184,24 +194,26 @@ def catalog(
         .order_by(rows.c.created_at.desc(), rows.c.source, rows.c.id)
         .offset(offset)
         .limit(limit)
-        .subquery()
+        .cte("material_page")
     )
-    # Adoption is a property of a displayed result, never a catalog filter.
+    # Only inspect variants for this page. Keep the JSON key literal so PostgreSQL can
+    # use the partial expression index even for generic prepared plans.
     variant = aliased(Generation)
-    adopted = (
-        select(variant.id)
+    source_id = variant.input_refs[literal_column("'adoption_source_id'")].astext
+    adopted_ids = (
+        select(page.c.id)
+        .select_from(page)
+        .join(variant, or_(variant.id == page.c.id, source_id == cast(page.c.id, String)))
         .where(
+            page.c.source == "generated",
             variant.project_id == project_id,
-            or_(
-                variant.id == page.c.id,
-                variant.input_refs["adoption_source_id"].astext == cast(page.c.id, String),
-            ),
             or_(
                 and_(
                     variant.target_type == "shot",
                     select(Shot.id)
                     .where(
                         Shot.id == variant.target_id,
+                        Shot.project_id == project_id,
                         Shot.deleted_at.is_(None),
                         Shot.selected_generation_id == variant.id,
                     )
@@ -213,6 +225,7 @@ def catalog(
                     select(Asset.id)
                     .where(
                         Asset.id == variant.target_id,
+                        Asset.project_id == project_id,
                         Asset.deleted_at.is_(None),
                         Asset.representative_blob_hash == variant.output_blob_hash,
                     )
@@ -220,12 +233,11 @@ def catalog(
                 ),
             ),
         )
-        .correlate(page)
-        .exists()
+        .correlate(None)
     )
     result = db.execute(
         select(
-            page, case((page.c.source == "generated", adopted), else_=False).label("adopted")
+            page, and_(page.c.source == "generated", page.c.id.in_(adopted_ids)).label("adopted")
         ).order_by(page.c.created_at.desc(), page.c.source, page.c.id)
     ).mappings()
     return {
@@ -258,7 +270,9 @@ def state(db, ctx, source, item_id, *, restore=False):
     ).first()
     if not row:
         raise NotFound(msg('library.theMaterialDoesNotExist'))
-    record = db.get(GeneratedMaterialState, item_id)
+    record = db.get(GeneratedMaterialState, item_id, populate_existing=True)
+    if (record is None or record.deleted_at is None) == restore:
+        return {"restored": restore, "physical_delete": False}
     if not record:
         record = GeneratedMaterialState(generation_id=item_id)
         db.add(record)
@@ -301,7 +315,7 @@ def update_profile(db, ctx, source, item_id, data, file=None):
         record = db.get(GeneratedMaterialState, item_id)
         if record and record.deleted_at:
             raise NotFound(msg('library.mediaMovedToTrash'))
-        if file and row[0].output_type != "video":
+        if file and row.output_type != "video":
             raise CapabilityUnsupported(msg('library.onlyVideoMaterialsSupportSelectingCovers'))
         if not record:
             record = GeneratedMaterialState(generation_id=item_id, metadata_revision=1)

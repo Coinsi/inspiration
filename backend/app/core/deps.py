@@ -50,6 +50,24 @@ class ProjectContext:
         return r if isinstance(r, Role) else Role(r)
 
 
+def current_project_context(db, project_id, user_id):
+    """Read live permissions together, including when a worker reuses a session."""
+    row = db.execute(
+        select(Project, Membership, User)
+        .select_from(Membership)
+        .join(Project, Project.id == Membership.project_id)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.project_id == project_id,
+            Membership.user_id == user_id,
+            Project.deleted_at.is_(None),
+            User.is_active.is_(True),
+        )
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    return ProjectContext(*row) if row else None
+
+
 def get_project_context(
     project_id: uuid.UUID = Path(..., alias="project_id"),
     user: User = Depends(get_current_user),

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,4 +41,11 @@ class ConversationMessage(Base, TimestampMixin):
         Index("uq_conversation_ordinal", "conversation_id", "ordinal", unique=True),
         Index("uq_conversation_request", "conversation_id", "request_key", "role", unique=True),
         Index("ix_conversation_execution", "execution_id"),
+        Index(
+            "ix_conversation_active",
+            "conversation_id",
+            "status",
+            "execution_kind",
+            postgresql_where=text("role = 'assistant'"),
+        ),
     )

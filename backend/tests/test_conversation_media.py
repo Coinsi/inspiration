@@ -161,6 +161,8 @@ def test_retry_keeps_original_request_and_is_idempotent(studio, monkeypatch):
     duplicate = post_ok(client, retry_path + "/retry", key)
     assert len(duplicate["messages"]) == 4
     assert duplicate["messages"][-1]["task_id"] == result["messages"][-1]["task_id"]
+    # The same text and key cannot turn a retry into a distinct ordinary submission.
+    assert client.post(path + "/messages", json={**payload, **key}).status_code == 409
     assert (
         client.post(retry_path + "/retry", json={"request_key": str(uuid.uuid4())}).status_code
         == 409

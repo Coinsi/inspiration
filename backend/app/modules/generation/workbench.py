@@ -61,7 +61,8 @@ def prepare(db, ctx, data):
                 msg("generation.theSameMaterialCannotBeReferencedRepeatedly")
             )
         unique.add(key)
-        item = reference_media.resolve(db, ctx.project.id, ref, user_id=ctx.user.id)
+    items = reference_media.resolve_many(db, ctx.project.id, data.references, user_id=ctx.user.id)
+    for ref, item in zip(data.references, items, strict=True):
         if item["kind"] == "video" and data.request_type.value != "video":
             raise CapabilityUnsupported(
                 msg("generation.theReferenceVideoCanOnlyBeUsedForVideoGeneration")

@@ -62,6 +62,8 @@ def retry_allowed(job):
         return False
     if state.get("phase") in ("accepted", "generated"):
         receipt = state.get("poll_receipt", {})
+        if state.get("manual_receipt") and receipt:
+            return bool(job.external_job_id and state.get("external_job_id") == job.external_job_id)
         # An endpoint alone cannot reconstruct a synchronous image response.
         # Independently resumable protocols can still read their original ID.
         if job.provider == "mock" or (
@@ -124,6 +126,15 @@ class RoutedProvider(GenerationProvider):
 
         fence(self.db, self.job_id)
         state = copy.deepcopy(job.routing_state or {})
+        # A transient output download may prompt many reads of the same completed
+        # upstream job. The route transitioned to generated only once.
+        if (
+            phase == "generated"
+            and state.get("phase") == phase
+            and state.get("provider_name") == route["provider_name"]
+        ):
+            self.db.commit()
+            return
         # Recording a returned handle must still work after a concurrent local cancel.
         if phase == "dispatching" and job.status == "canceled":
             from app.modules.generation.media_engine import Canceled

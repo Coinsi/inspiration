@@ -3,6 +3,8 @@
 import copy
 import uuid
 
+from sqlalchemy import select
+
 from app.core.errors import Conflict
 from app.core.localization import msg
 from app.models.generation import GenerationJob
@@ -10,8 +12,8 @@ from app.models.harness import ProductionRun, ProductionTask
 from app.modules.harness import service
 from app.modules.harness.error_copy import error_fields
 from app.modules.harness.technical_validation import (
-    prepare_validation,
-    record_validation,
+    prepare_validations,
+    record_validations,
     validate_prepared,
 )
 
@@ -34,10 +36,7 @@ def execute_finish_validation(ticket, sessions):
                 msg("harness.deliveryAndAcceptanceRequirementsHaveChangedPleaseReconfirmThe")
             )
         outputs = artifact_outputs(db, ctx, collect_receipts(db, run, task), action.artifacts)
-        prepared = [
-            prepare_validation(db, ctx, output, expected=request["requirements"])
-            for output in outputs
-        ]
+        prepared = prepare_validations(db, ctx, outputs, expected=request["requirements"])
         prior = task.state.get("finish_technical_checks", [])
 
     def canceled():
@@ -73,10 +72,7 @@ def execute_finish_validation(ticket, sessions):
         # Edges may have been invalidated while the decoder was working. The
         # completed physical check never restores authority to obsolete outputs.
         artifact_outputs(db, ctx, collect_receipts(db, run, task), action.artifacts)
-        checks = [
-            record_validation(db, ctx, item, check)
-            for item, check in zip(prepared, checks, strict=True)
-        ]
+        checks = record_validations(db, ctx, prepared, checks)
         passed = all(check["status"] == "passed" for check in checks)
         state = copy.deepcopy(task.state)
         state.pop("validation_finish", None)
@@ -127,12 +123,9 @@ def execute_validation(ticket, sessions):
         data = receipt["data"]
         if job.status != "succeeded" or not data["outputs"]:
             raise Conflict(msg('harness.theTaskHasNotYetProducedAnyAcceptableResults'))
-        prepared = [
-            prepare_validation(
-                db, ctx, output, expected=task.specification.get("output_requirements", {})
-            )
-            for output in data["outputs"]
-        ]
+        prepared = prepare_validations(
+            db, ctx, data["outputs"], expected=task.specification.get("output_requirements", {})
+        )
         job_id = str(job.id)
 
     # No DB transaction is held while decoding. Cancellation prevents publication
@@ -158,12 +151,29 @@ def execute_validation(ticket, sessions):
         run, task, _ = locked
         from app.modules.harness.resources import settle_media
 
-        settle_media(db, run, uuid.UUID(job_id))
         ctx = service.execution_context(db, run)
-        checks = [
-            record_validation(db, ctx, item, check)
-            for item, check in zip(prepared, checks, strict=True)
-        ]
+        from app.modules.harness.media_tools import output_records
+
+        # Decoding ran without a transaction. A repair may have replaced the
+        # output set, or changed a formerly successful job in the meantime.
+        ident = uuid.UUID(job_id)
+        owned = db.scalar(
+            select(GenerationJob.id)
+            .where(
+                GenerationJob.id == ident,
+                GenerationJob.project_id == run.project_id,
+                GenerationJob.created_by == run.created_by,
+                GenerationJob.status == "succeeded",
+            )
+            .with_for_update()
+        )
+        if not owned:
+            raise Conflict(msg("harness.unableToVerifyTheSourceOfTheResultsFor"))
+        fresh = output_records(db, run.project_id, [ident]).get(ident, [])
+        if [r["reference"] for r in fresh] != [r["reference"] for r in data["outputs"]]:
+            raise Conflict(msg("harness.theScopeOrRequirementsForDeliveryDuringTheAcceptance"))
+        settle_media(db, run, ident)
+        checks = record_validations(db, ctx, prepared, checks)
         passed = all(check["status"] == "passed" for check in checks)
         for output, check in zip(data["outputs"], checks, strict=True):
             output["technical_validation"] = check

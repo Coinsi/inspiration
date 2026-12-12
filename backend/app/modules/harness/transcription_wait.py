@@ -11,15 +11,16 @@ import uuid
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 
 from app.core.errors import AppError, Conflict
 from app.core.localization import msg
 from app.models.harness import ProductionTask
+from app.models.transcription import TranscriptionRun
 from app.modules.harness import service
-from app.modules.harness.media_context import describe_media
-from app.modules.harness.transcription_tools import observe
+from app.modules.harness.context import resolve_references
+from app.modules.harness.transcription_tools import observation
 from app.modules.transcription import schemas
-from app.modules.transcription import service as transcription
 
 
 def _receipt(data):
@@ -36,30 +37,70 @@ def _receipt(data):
     )
 
 
-def _entry(run, task, ident):
-    entries = [
-        entry
-        for entry in run.context.get("transcription_reservations", {}).values()
-        if entry.get("task_id") == str(task.id) and entry.get("transcription_id") == str(ident)
-    ]
-    if len(entries) != 1:
-        raise Conflict(msg('harness.theSubmissionRecordForThisTaskIsMissingAs'))
-    return entries[0]
-
-
-def _checked(db, ctx, run, task, ident):
-    entry = _entry(run, task, ident)
-    row = transcription.get(db, ctx, ident)
-    if row.created_by != run.created_by or str(row.version_id) != entry["source"]["id"]:
-        raise Conflict(msg('harness.theTranscriptionTaskDoesNotBelongToTheCurrentProduction'))
-    describe_media(db, ctx, entry["source"])
-    if row.status == "ready":
-        data = schemas.Save(revision=row.revision, cues=row.cues)
-        if row.completed != row.total or any(c.end_ms > entry["duration_ms"] for c in data.cues):
-            raise Conflict(
-                msg("harness.theTranscriptionCheckpointOrSubtitleRangeIsIncompletePleaseReview")
+def _checked_batch(db, ctx, run, pairs):
+    # Match an exact reservation before loading drafts. Never read an arbitrary
+    # transcription ID supplied in task state or widen the pinned version.
+    entries = {}
+    for entry in run.context.get("transcription_reservations", {}).values():
+        key = (entry.get("task_id"), entry.get("transcription_id"))
+        entries.setdefault(key, []).append(entry)
+    checked, candidates = {}, []
+    for task, value in pairs:
+        try:
+            ident = uuid.UUID(str(value))
+            matched = entries.get((str(task.id), str(ident)), [])
+            if len(matched) != 1:
+                raise Conflict(msg("harness.theSubmissionRecordForThisTaskIsMissingAs"))
+            candidates.append((task.id, ident, matched[0]))
+        except (ValueError, TypeError, AppError) as exc:
+            checked[task.id] = exc
+    if not candidates:
+        return checked
+    sources = resolve_references(
+        db,
+        ctx,
+        [entry.get("source") for _, _, entry in candidates],
+        skip_unavailable=True,
+    )
+    rows = {
+        row.id: row
+        for row in db.scalars(
+            select(TranscriptionRun)
+            .where(
+                TranscriptionRun.id.in_({ident for _, ident, _ in candidates}),
+                TranscriptionRun.project_id == run.project_id,
+                TranscriptionRun.created_by == run.created_by,
             )
-    return row, observe(db, ctx, ident)
+            .options(defer(TranscriptionRun.execution_snapshot), defer(TranscriptionRun.raw_cues))
+            .execution_options(populate_existing=True)
+        )
+    }
+    for (task_id, ident, entry), source in zip(candidates, sources, strict=True):
+        try:
+            row = rows.get(ident)
+            if (
+                not row
+                or not source
+                or source["reference"]["kind"] != "media_version"
+                or str(row.version_id) != source["reference"]["id"]
+            ):
+                raise Conflict(
+                    msg("harness.theTranscriptionTaskDoesNotBelongToTheCurrentProduction")
+                )
+            if row.status == "ready":
+                data = schemas.Save(revision=row.revision, cues=row.cues)
+                if row.completed != row.total or any(
+                    c.end_ms > entry["duration_ms"] for c in data.cues
+                ):
+                    raise Conflict(
+                        msg(
+                            "harness.theTranscriptionCheckpointOrSubtitleRangeIsIncompletePleaseReview"
+                        )
+                    )
+            checked[task_id] = row
+        except (AppError, ValueError, TypeError, KeyError) as exc:
+            checked[task_id] = exc
+    return checked
 
 
 def _record(db, run, task, kind, payload):
@@ -68,20 +109,27 @@ def _record(db, run, task, kind, payload):
     return {"kind": kind, **item}
 
 
-def poll_waiting(db, run):
+def poll_waiting(db, run, *, rows=None, ctx=None):
     if run.status in {"canceled", "superseded"}:
         return []
-    ctx = service.execution_context(db, run)
-    changed = []
-    for task in db.scalars(
-        select(ProductionTask).where(
-            ProductionTask.run_id == run.id, ProductionTask.status == "waiting_transcription"
+    if rows is None:
+        rows = db.scalars(
+            select(ProductionTask).where(
+                ProductionTask.run_id == run.id, ProductionTask.status == "waiting_transcription"
+            )
         )
-    ):
-        try:
-            ident = uuid.UUID(str(task.state.get("waiting_transcription_id")))
-            row, data = _checked(db, ctx, run, task, ident)
-        except (AppError, ValueError, TypeError) as exc:
+    waiting = [t for t in rows if t.status == "waiting_transcription"]
+    if not waiting:
+        return []
+    ctx = ctx or service.execution_context(db, run)
+    checked = _checked_batch(
+        db, ctx, run, [(task, task.state.get("waiting_transcription_id")) for task in waiting]
+    )
+    changed = []
+    for task in waiting:
+        row = checked[task.id]
+        if isinstance(row, Exception):
+            exc = row
             task.status = "uncertain"
             task.error = {
                 "code": "TRANSCRIPTION_REFERENCE_INVALID",
@@ -90,7 +138,7 @@ def poll_waiting(db, run):
             }
             changed.append(_record(db, run, task, "task.transcription_unresolved", task.error))
             continue
-        receipt = _receipt(data)
+        receipt = _receipt(observation(row))
         fingerprint = hashlib.sha256(json.dumps(receipt, sort_keys=True).encode()).hexdigest()
         state = copy.deepcopy(task.state)
         updated = state.get("transcription_fingerprint") != fingerprint
@@ -183,6 +231,7 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
     ctx = ctx or service.execution_context(db, run)
     attempts = service.latest_attempts(db, [t.id for t in waiting])
     changed = []
+    recoverable = []
     for task in waiting:
         attempt = attempts.get(task.id)
         if (
@@ -194,11 +243,12 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         entry = run.context.get("transcription_reservations", {}).get(str(attempt.id))
         if not entry or entry.get("task_id") != str(task.id):
             continue
-        try:
-            ident = uuid.UUID(entry["transcription_id"])
-            _checked(db, ctx, run, task, ident)
-        except (AppError, ValueError, TypeError, KeyError):
+        recoverable.append((task, entry.get("transcription_id")))
+    checked = _checked_batch(db, ctx, run, recoverable)
+    for task, ident in recoverable:
+        if isinstance(checked[task.id], Exception):
             continue
+        attempt = attempts[task.id]
         task.status, task.error = "waiting_transcription", {}
         task.lease_token, task.lease_expires_at = None, None
         task.state = {
@@ -217,23 +267,64 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
 
 def cancel_owned(db, run, task_ids=None):
     """Cancel only ASR intents owned by selected production steps; retain drafts."""
-    ctx = service.execution_context(db, run)
+    if not run.context.get("transcription_reservations"):
+        return []
+    from app.models.library import LibraryMedia, MediaVersion
+
     selected = None if task_ids is None else {str(x) for x in task_ids}
-    canceled = []
-    for entry in run.context.get("transcription_reservations", {}).values():
+    owned = {}
+    for entry in run.context["transcription_reservations"].values():
         if selected is not None and entry.get("task_id") not in selected:
             continue
-        ident = uuid.UUID(entry["transcription_id"])
         try:
-            row = transcription.get(db, ctx, ident, lock=True)
-        except AppError:
+            owned[uuid.UUID(entry["transcription_id"])] = uuid.UUID(entry["source"]["id"])
+        except (ValueError, TypeError, KeyError, AttributeError):
             continue
-        if row.created_by != run.created_by or str(row.version_id) != entry["source"]["id"]:
+    if not owned:
+        return []
+    ctx = service.execution_context(db, run)
+    # Match the transcription service's lock order: media roots first, then drafts.
+    versions = set(
+        db.scalars(
+            select(MediaVersion.id)
+            .join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id)
+            .where(
+                MediaVersion.id.in_(set(owned.values())),
+                LibraryMedia.project_id == ctx.project.id,
+                LibraryMedia.deleted_at.is_(None),
+            )
+            .order_by(LibraryMedia.id)
+            .with_for_update(of=LibraryMedia)
+        )
+    )
+    if not versions:
+        return []
+    canceled = []
+    rows = db.scalars(
+        select(TranscriptionRun)
+        .where(
+            TranscriptionRun.id.in_(owned.keys()),
+            TranscriptionRun.project_id == ctx.project.id,
+            TranscriptionRun.created_by == run.created_by,
+            TranscriptionRun.version_id.in_(versions),
+            TranscriptionRun.status.in_(("queued", "processing")),
+            TranscriptionRun.cancel_requested.is_(False),
+        )
+        .order_by(TranscriptionRun.id)
+        .options(
+            defer(TranscriptionRun.cues),
+            defer(TranscriptionRun.raw_cues),
+            defer(TranscriptionRun.execution_snapshot),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    for row in rows:
+        if owned[row.id] != row.version_id:
             continue
-        if row.status in {"queued", "processing"} and not row.cancel_requested:
-            row.cancel_requested = True
-            if row.status == "queued":
-                row.status = "canceled"
-            canceled.append(str(ident))
+        row.cancel_requested = True
+        if row.status == "queued":
+            row.status = "canceled"
+        canceled.append(str(row.id))
     db.flush()
     return canceled

@@ -67,6 +67,14 @@ def attach(db, shot, scene, suggestion=None):
         return
     if db.scalar(select(ShotScriptSource.id).where(ShotScriptSource.shot_id == shot.id).limit(1)):
         return
+    previous = previous_scene(db, scene) if suggestion and suggestion.continuity_quotes else None
+    attach_new(db, shot, scene, suggestion, previous)
+
+
+def attach_new(db, shot, scene, suggestion, previous):
+    """Attach to a fresh shot or one verified to have no existing sources."""
+    if scene.script_position is None or not scene.script_blocks:
+        return
     quotes = suggestion.source_quotes if suggestion else []
     keys = matching_blocks(scene.script_blocks, quotes)
     if not keys and suggestion:
@@ -75,12 +83,10 @@ def attach(db, shot, scene, suggestion=None):
     if keys and scene.script_blocks[0]["block_type"] == "scene_heading":
         keys.add(scene.script_blocks[0]["id"])
     origins = [(scene, keys or {""})]
-    if suggestion and suggestion.continuity_quotes:
-        previous = previous_scene(db, scene)
-        if previous:
-            origins.append(
-                (previous, matching_blocks(previous.script_blocks, suggestion.continuity_quotes))
-            )
+    if suggestion and suggestion.continuity_quotes and previous:
+        origins.append(
+            (previous, matching_blocks(previous.script_blocks, suggestion.continuity_quotes))
+        )
     for origin, block_ids in origins:
         texts = passages(origin.script_blocks)
         for key in block_ids:

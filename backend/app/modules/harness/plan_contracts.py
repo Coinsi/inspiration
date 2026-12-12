@@ -5,15 +5,15 @@ an approved plan. Draft plans may be stored before these execution prerequisites
 are satisfied. Preflight never invokes a tool handler or starts a provider job.
 """
 
+import copy
 import hashlib
 import json
-import uuid
 from decimal import Decimal
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound, QuotaExceeded
 from app.core.localization import msg
 from app.core.permissions import require
-from app.modules.harness.context import resolve_reference, revalidate_context
+from app.modules.harness.context import resolve_references, revalidate_context
 from app.modules.tools import capabilities, registry
 from app.modules.tools.contracts import ToolContext
 
@@ -341,15 +341,23 @@ def validate_plan(db, ctx, run, plan, parent=None):
     if parent is not None and parent.run_id != run.id:
         raise NotFound(msg('harness.theParentTaskIsNotPartOfTheCurrent'))
     contracts, estimated_total = {}, Decimal(0)
+    # Inherited sources are identical across the plan. Validate once, then
+    # copy the pins into each frozen contract (never share mutable arguments).
+    inherited = None
     for task in plan.tasks:
         grants = task_grants(run, task, parent)
         context = tool_context(run, grants)
         names = list(dict.fromkeys([*task.tools, *([task.tool] if task.tool else [])]))
         available = {name: _capability(ctx, context, run, name) for name in names}
-        references = [
-            resolve_reference(db, ctx, ref)["reference"]
-            for ref in (task.references or run.context.get("references", []))
-        ]
+        if task.references:
+            references = [r["reference"] for r in resolve_references(db, ctx, task.references)]
+        else:
+            if inherited is None:
+                refs = run.context.get("references", [])
+                inherited = (
+                    [r["reference"] for r in resolve_references(db, ctx, refs)] if refs else []
+                )
+            references = copy.deepcopy(inherited)
         arguments, details = None, {}
         if task.kind == "tool":
             _, parsed = registry.parse(task.tool, task.arguments)
@@ -367,20 +375,17 @@ def validate_plan(db, ctx, run, plan, parent=None):
                         msg("harness.theEstimatedCostReturnedByTheToolIsInvalid")
                     )
                 estimated_total += amount
-            if task.tool in {"media.generate", "media.estimate"}:
-                for ref in parsed.references:
-                    references.append(
-                        resolve_reference(
-                            db,
-                            ctx,
-                            {
-                                "kind": ref.source_type,
-                                "id": str(ref.source_id),
-                                "purpose": ref.role,
-                                "required": True,
-                            },
-                        )["reference"]
-                    )
+            if task.tool in {"media.generate", "media.estimate"} and parsed.references:
+                sources = [
+                    {
+                        "kind": ref.source_type,
+                        "id": str(ref.source_id),
+                        "purpose": ref.role,
+                        "required": True,
+                    }
+                    for ref in parsed.references
+                ]
+                references.extend(r["reference"] for r in resolve_references(db, ctx, sources))
             if task.tool == "media.inspect":
                 references.append(details["reference"])
             if task.tool == "engineering.compose":

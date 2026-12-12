@@ -14,7 +14,7 @@ from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, literal_column, or_, select
 
 from app.adapters.contracts import GenerationRequest, GenerationResult, JobHandle, ReferenceImage
 from app.adapters.generation.audio_download import TemporaryDownloadError, retryable_http_status
@@ -348,7 +348,7 @@ def recover_local():
 def local_job(db, ctx, target_type, target_id, operation, snapshot, output_type, *, defer=False):
     validate_target(db, ctx.project.id, target_type, target_id)
     key = None
-    if not defer and operation in {"refine", "render"}:
+    if not defer and operation in {"refine", "render", "video_frames", "video_audio", "video_trim"}:
         from app.models.identity import Project
         from app.modules.narrative.tool_tasks import fingerprint
 
@@ -432,32 +432,33 @@ def timeline_render_snapshot(db, ctx, timeline_id, revision=None):
     if revision is not None and revision != timeline.revision:
         raise Conflict(msg('generation.theTimelineHasBeenModifiedPleaseReloadTheFile'))
 
-    data = TimelineDocumentIn.model_validate(editing.document(db, ctx.project.id, timeline_id))
-    return document_render_snapshot(db, ctx, timeline_id, data)[1]
+    current = editing.document(db, ctx.project.id, timeline_id)
+    data = TimelineDocumentIn.model_validate(current)
+    return document_render_snapshot(db, ctx, timeline_id, data, current=current)[1]
 
 
-def document_render_snapshot(db, ctx, timeline_id, data):
-    from app.modules.timeline import editing
+def document_render_snapshot(db, ctx, timeline_id, data, *, current=None):
+    from app.modules.timeline import editing, service
 
-    data, cues, audio, visuals = editing.prepare_document(db, ctx, timeline_id, data)
+    data, cues, audio, visuals = editing.prepare_document(
+        db, ctx, timeline_id, data, current=current
+    )
     clips = []
-    for item in data.items:
-        shot = validate_target(db, ctx.project.id, "shot", item.shot_id) if item.shot_id else None
-        gen_id = item.generation_id or (shot.selected_generation_id if shot else None)
-        if not gen_id:
+    sources = service.clip_sources(db, ctx.project.id, data.items)
+    for item, g in zip(data.items, sources, strict=True):
+        if not g:
             raise CapabilityUnsupported(msg('generation.theFootageHasNotBeenSelectedYet'))
-        g = source(db, ctx.project.id, gen_id)
         item.generation_id = g.id
         if g.output_type not in ("image", "video"):
             raise CapabilityUnsupported(msg('generation.theVideoClipOnlySupportsImagesOrVideos'))
-        if shot and (g.target_type != "shot" or g.target_id != shot.id):
+        if item.shot_id and (g.target_type != "shot" or g.target_id != item.shot_id):
             raise CapabilityUnsupported(msg('generation.theMaterialDoesNotBelongToThisShot'))
         duration = (item.out_point_ms - item.in_point_ms) if item.out_point_ms else item.duration_ms
         if duration <= 0:
             raise CapabilityUnsupported(msg('generation.pleaseSetThePositiveDurationOrAValidStart'))
         clips.append(
             {
-                "shot_id": str(shot.id) if shot else None,
+                "shot_id": str(item.shot_id) if item.shot_id else None,
                 "generation_id": str(g.id),
                 "blob_hash": g.output_blob_hash,
                 "output_type": g.output_type,
@@ -505,31 +506,40 @@ def render_timeline(db, ctx, timeline_id, options):
 
 def cancel(db, ctx, job_id):
     from app.models.harness import ProductionRun
-    from app.modules.harness.resources import settle_units
 
-    original = db.scalar(
-        select(GenerationJob).where(
+    run_id = db.scalar(
+        select(GenerationJob.input_snapshot["harness_origin"]["run_id"].astext).where(
             GenerationJob.id == job_id, GenerationJob.project_id == ctx.project.id
         )
     )
-    origin = (original.input_snapshot or {}).get("harness_origin", {}) if original else {}
     run = (
-        db.get(ProductionRun, origin["run_id"], with_for_update=True, populate_existing=True)
-        if origin.get("run_id")
+        db.get(ProductionRun, run_id, with_for_update=True, populate_existing=True)
+        if run_id
         else None
     )
     job = db.scalar(
         select(GenerationJob)
         .where(GenerationJob.id == job_id, GenerationJob.project_id == ctx.project.id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if not job:
+        raise NotFound(msg('generation.taskNotFound'))
+    cancel_locked(db, ctx, run, job)
+    db.flush()
+    return job
+
+
+def cancel_locked(db, ctx, run, job):
+    """Caller already holds the owning run (if any) and this job, in that order."""
+    from app.modules.harness.resources import settle_units
+
+    if job.project_id != ctx.project.id or (run and run.project_id != ctx.project.id):
         raise NotFound(msg('generation.taskNotFound'))
     if job.target_type == "timeline":
         from app.core.permissions import require
 
         require(ctx.role, "timeline.edit")
-    db.refresh(job)
     if job.status not in ACTIVE:
         raise Conflict(msg('generation.taskCompleted'))
     from app.modules.generation.billing import unsuccessful
@@ -545,9 +555,9 @@ def cancel(db, ctx, job_id):
         for key, entry in run.context.get("resource_reservations", {}).items():
             if entry.get("job_id") == str(job.id):
                 settle_units(run, key, {unit: 0 for unit in entry["reserved"]})
-    from app.modules.engineering.delivery import discard_image_receipt
+    from app.modules.engineering.delivery import cancel_poll
 
-    discard_image_receipt(db, job)
+    cancel_poll(db, job)
     event(job, "canceled", "已取消本地执行/结果接收；已发送的云端请求可能仍然计费")
     audit.record(
         db,
@@ -557,8 +567,7 @@ def cancel(db, ctx, job_id):
         target_type="job",
         target_id=job.id,
     )
-    db.flush()
-    return job
+
 
 
 def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
@@ -570,6 +579,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
         select(GenerationJob)
         .where(GenerationJob.id == job_id, GenerationJob.project_id == ctx.project.id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if not job:
         raise NotFound(msg('generation.taskNotFound'))
@@ -587,7 +597,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
         raise Conflict(msg('generation.theSubmissionStatusOfTheUpstreamIsUncertainAutomatic'))
     children = select(GenerationJob.id).where(
         GenerationJob.project_id == ctx.project.id,
-        GenerationJob.input_snapshot["retry_of"].astext == str(job.id),
+        GenerationJob.input_snapshot[literal_column("'retry_of'")].astext == str(job.id),
     )
     if child_id := db.scalar(children.limit(1)):
         child = db.get(GenerationJob, child_id)
@@ -640,7 +650,7 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
         receipt = state.get("poll_receipt", {})
         endpoint_hash = resume.get("endpoint_hash") or receipt.get("endpoint_hash")
         can_receive = (
-            job.provider == "mock" or endpoint_hash
+            job.provider == "mock" or endpoint_hash or state.get("manual_receipt")
             or (route and resumable_profile(route["model_profile"]))
         )
         if not can_receive or not resume.get("external_job_id"):
@@ -654,9 +664,13 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
                 **({"endpoint_hash": endpoint_hash} if endpoint_hash else {}),
             }
         }
+    from app.modules.engineering import delivery
     from app.modules.generation.billing import retry_snapshot
 
-    retry_snapshot(db, job, snapshot, resuming=bool(routing_state.get("resume")))
+    resuming = bool(routing_state.get("resume"))
+    if job.status == "canceled" and resuming:
+        delivery.retire_canceled_poll(db, job)
+    retry_snapshot(db, job, snapshot, resuming=resuming)
     new = GenerationJob(
         project_id=ctx.project.id,
         target_type=job.target_type,
@@ -676,9 +690,9 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
     from app.modules.generation.billing import prepare as prepare_billing
 
     prepare_billing(db, new)
-    from app.modules.engineering import delivery
-
-    if defer_dispatch and delivery.eligible(new):
+    if state.get("manual_receipt"):
+        delivery.resume_receipt(db, job, new)
+    elif defer_dispatch and delivery.eligible(new):
         delivery.enqueue(db, new)
     audit.record(
         db,
@@ -689,7 +703,18 @@ def retry(db, ctx, job_id, *, defer_dispatch=False, request_key=None):
         target_id=new.id,
         detail={"retry_of": str(job.id)},
     )
+    if not defer_dispatch and state.get("manual_receipt"):
+        return dispatch_receipt(db, new)
     return new if defer_dispatch else dispatch(db, new)
+
+
+def dispatch_receipt(db, job):
+    job_id = job.id
+    db.commit()
+    if settings.celery_eager:
+        execute(db, job_id, receipt_only=True)
+    db.refresh(job)
+    return job
 
 
 def _harness_output_limit(snapshot):
@@ -714,6 +739,13 @@ def _check_output_limit(outputs, limit):
 def _poll_endpoint(provider):
     endpoint = getattr(provider, "endpoint", None)
     return hashlib.sha256(endpoint.rstrip("/").encode()).hexdigest() if endpoint else None
+
+
+class _ReceiptPaused(Exception):
+    """The automatic read budget ended. Keep the original upstream receipt."""
+
+
+_MAX_RECEIPT_ERRORS = 8
 
 
 def _check_poll_endpoint(provider, expected):
@@ -753,9 +785,7 @@ def _submit_remote(db, job, provider, snap, materialized, materialized_mask, sub
         billing.dispatching(db, job)
         if job.shot_input_key and not hasattr(provider, "bind_job"):
             job.routing_state = {**(job.routing_state or {}), "phase": "dispatching"}
-        if delivery.policy(job) in {"video_receipt", "remote_receipt", "image_receipt"}:
-            db.flush()
-            delivery.remote_phase(db, job_id, "dispatching")
+        delivery.record_remote_phase(job, "dispatching")
     delivery.fence(db, job_id)
     db.commit()
     if provider_name == "mock" and resume:
@@ -784,8 +814,7 @@ def _submit_remote(db, job, provider, snap, materialized, materialized_mask, sub
         .execution_options(populate_existing=True)
     )
     delivery.fence(db, job_id)
-    if delivery.policy(job) in {"video_receipt", "remote_receipt", "image_receipt"}:
-        delivery.remote_phase(db, job_id, "accepted", handle.external_job_id)
+    delivery.record_remote_phase(job, "accepted", handle.external_job_id)
     job.external_job_id = handle.external_job_id
     if job.shot_input_key and not hasattr(provider, "bind_job"):
         job.routing_state = {
@@ -796,9 +825,28 @@ def _submit_remote(db, job, provider, snap, materialized, materialized_mask, sub
     return handle
 
 
+def _local_inputs(snapshot):
+    """Load source metadata once and return the DB connection before slow media I/O."""
+    hashes = set()
+    if key := snapshot.get("source_blob"):
+        hashes.add(key)
+    hashes.update(clip["blob_hash"] for clip in snapshot.get("clips", []))
+    if snapshot.get("operation") == "render":
+        options = snapshot.get("options", {})
+        for track in ("audio", "visuals"):
+            hashes.update(item["blob_hash"] for item in options.get(track, []))
+    for node in snapshot.get("engineering_plan", {}).get("nodes", []):
+        if node["kind"] == "resource":
+            hashes.add(node["payload"]["blob_hash"])
+    if not hashes:
+        return {}
+    with SessionLocal() as lookup:
+        return {row.hash: row for row in lookup.scalars(select(Blob).where(Blob.hash.in_(hashes)))}
+
+
 def execute(db, job_id, *, receipt_only=False):
     # Claim exactly once; external work runs without holding a transaction open.
-    job = db.scalar(select(GenerationJob).where(GenerationJob.id == job_id).with_for_update())
+    job = db.get(GenerationJob, job_id, with_for_update=True, populate_existing=True)
     expected = {"running", "canceled"} if receipt_only else {"pending"}
     if not job or job.status not in expected or (receipt_only and not job.external_job_id):
         db.rollback()
@@ -814,32 +862,28 @@ def execute(db, job_id, *, receipt_only=False):
         db.info.setdefault(delivery.LEASE_CONTEXT, {})[job_id] = lease_token
     if not receipt_only:
         event(job, "submitted", "正在准备输入")
+    snap = copy.deepcopy(job.input_snapshot)
+    project_id, provider_name, user_id = job.project_id, job.provider, job.created_by
+    routing = job.routing_state or {}
+    external_id = job.external_job_id
     db.commit()
     from app.modules.harness.job_authorization import SubmissionPaused
 
     release_token = lease_token
     stop_heartbeat = None
-    snap = copy.deepcopy(job.input_snapshot)
-    project_id, provider_name = job.project_id, job.provider
-    db.commit()
 
     def canceled():
         with SessionLocal() as check:
-            return check.scalar(
-                select(GenerationJob.status).where(GenerationJob.id == job_id)
-            ) == "canceled" or not delivery.owned(check, job_id, lease_token)
+            return delivery.status_if_owned(check, job_id, lease_token) in (None, "canceled")
 
-    def stop_remote(handle):
+    def check_poll(handle):
         # Losing a lease is not a user cancellation. A newer worker may already
         # be receiving this exact upstream job; never cancel it from a stale one.
-        with SessionLocal() as check:
-            if not delivery.owned(check, job_id, lease_token):
-                raise delivery.LeaseLost("Generation worker no longer owns this receipt")
-            explicit_cancel = (
-                check.scalar(select(GenerationJob.status).where(GenerationJob.id == job_id))
-                == "canceled"
-            )
-        if explicit_cancel:
+        status = delivery.status_if_owned(db, job_id, lease_token)
+        if status is None:
+            raise delivery.LeaseLost("Generation worker no longer owns this receipt")
+        if status == "canceled":
+            db.rollback()
             try:
                 provider.cancel(handle)
             except Exception:
@@ -854,14 +898,14 @@ def execute(db, job_id, *, receipt_only=False):
 
     def disk_blob(key):
         if key not in cached_files:
-            blob = db.get(Blob, key)
+            blob = inputs.get(key)
             if not blob:
                 raise ValueError("源文件不存在")
             cached_files[key] = files.enter_context(cas.local_file(blob, canceled))
         return cached_files[key]
 
     def read_blob(key):
-        blob = db.get(Blob, key)
+        blob = inputs.get(key)
         if not blob:
             raise ValueError("源文件不存在")
         try:
@@ -874,11 +918,11 @@ def execute(db, job_id, *, receipt_only=False):
         from app.modules.harness.job_authorization import validate_job
 
         submission_phase = (
-            "resume" if (job.routing_state or {}).get("harness_receipt_recovery") else "submit"
+            "resume" if routing.get("harness_receipt_recovery") else "submit"
         )
         if not receipt_only:
             validate_job(db, job, snap, phase=submission_phase)
-        db.commit()
+            db.commit()
         if lease_token:
             stop_heartbeat = delivery.heartbeat(job_id, lease_token, SessionLocal)
         from app.modules.generation.service import _materialize_references, _provider_instance
@@ -887,7 +931,7 @@ def execute(db, job_id, *, receipt_only=False):
             from app.modules.generation.references import validate_snapshot as validate_references
 
             validate_target(db, project_id, job.target_type, job.target_id)
-            validate_references(db, project_id, snap, user_id=job.created_by)
+            validate_references(db, project_id, snap, user_id=user_id)
             db.commit()
         operation = snap.get("operation", "generate")
         materialized = []
@@ -899,7 +943,7 @@ def execute(db, job_id, *, receipt_only=False):
                     db, [ReferenceImage(**r) for r in snap.get("references", [])]
                 )
             provider = _provider_instance(
-                db, project_id, provider_name, snap, user_id=job.created_by
+                db, project_id, provider_name, snap, user_id=user_id
             )
             if hasattr(provider, "bind_job"):
                 provider.bind_job(job_id)
@@ -907,19 +951,12 @@ def execute(db, job_id, *, receipt_only=False):
                 materialized_mask = _materialize_references(db, [ReferenceImage(**snap["mask"])])[0]
                 if "inpaint" not in provider.capabilities().features:
                     raise ValueError("供应商当前不支持局部重绘")
-        db.commit()
-        job = db.scalar(
-            select(GenerationJob)
-            .where(GenerationJob.id == job_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if not delivery.owned(db, job_id, lease_token) or (
-            not receipt_only and job.status == "canceled"
-        ):
-            db.rollback()
-            return
         if not receipt_only:
+            db.commit()
+            job = db.get(GenerationJob, job_id, with_for_update=True, populate_existing=True)
+            if not delivery.owned(db, job_id, lease_token) or job.status == "canceled":
+                db.rollback()
+                return
             event(
                 job,
                 "running",
@@ -935,11 +972,15 @@ def execute(db, job_id, *, receipt_only=False):
                     "character": "正在根据参考图生成角色素材",
                 }.get(operation, "正在向供应商提交并等待结果"),
             )
-        db.commit()
+            db.commit()
         cost_raw = {}
         warnings = []
         media_details = []
         output_mimes = []
+        inputs = (
+            _local_inputs(snap) if provider_name == "local" and operation != "library_materialize"
+            else {}
+        )
         if operation == "refine":
             outputs = [
                 (
@@ -985,22 +1026,27 @@ def execute(db, job_id, *, receipt_only=False):
             from app.models.engineering import EngineeringDelivery
 
             if receipt_only:
-                receipt = job.routing_state["poll_receipt"]
+                if routing.get("harness_receipt_recovery"):
+                    from app.modules.harness.recovery_tools import validate_resume_guard
+
+                    validate_resume_guard(db, job)
+                receipt = routing["poll_receipt"]
                 if hasattr(provider, "bind_receipt"):
                     provider.bind_receipt(
-                        job.routing_state["provider_name"],
+                        routing["provider_name"],
                         saved_image=bool(receipt.get("saved_image")),
                     )
                     snap["model_profile"] = provider.actual_route["model_profile"]
                 _check_poll_endpoint(provider, receipt.get("endpoint_hash"))
                 raw = (
-                    db.get(EngineeringDelivery, job_id).image_receipt
+                    db.scalar(
+                        select(EngineeringDelivery.image_receipt)
+                        .where(EngineeringDelivery.job_id == job_id)
+                    )
                     if receipt.get("saved_image")
                     else {}
                 )
-                handle = JobHandle(external_job_id=job.external_job_id, raw=raw or {})
-                if canceled():
-                    stop_remote(handle)
+                handle = JobHandle(external_job_id=external_id, raw=raw or {})
             else:
                 handle = _submit_remote(
                     db, job, provider, snap, materialized, materialized_mask, submission_phase
@@ -1040,19 +1086,17 @@ def execute(db, job_id, *, receipt_only=False):
                             "endpoint_hash": _poll_endpoint(provider),
                         },
                     }
-                    delivery.wait_for_poll(db, job, 0)
+                    delivery.wait_for_poll(db, job_id, 0)
                     db.commit()
                     release_token = None
                     return
+                receipt = (job.routing_state or {}).get("poll_receipt", {})
                 db.commit()
-            receipt = (job.routing_state or {}).get("poll_receipt", {})
             can_park = bool(lease_token and receipt and not settings.celery_eager)
             result = None
             for _ in range(600):
-                if canceled():
-                    stop_remote(handle)
+                check_poll(handle)
                 try:
-                    delivery.fence(db, job_id)
                     validate_job(db, job, snap, phase="receipt")
                     db.commit()
                 except delivery.LeaseLost:
@@ -1068,23 +1112,22 @@ def execute(db, job_id, *, receipt_only=False):
                     raise
                 try:
                     result = provider.poll(handle)
-                except (ProviderError, TimeoutError, ConnectionError):
-                    if not can_park or receipt.get("consecutive_errors", 0) >= 8:
+                except (ProviderError, ConnectionError, TimeoutError, IncompleteRead):
+                    if not can_park:
                         raise
+                    errors = receipt.get("consecutive_errors", 0) + 1
+                    if errors > _MAX_RECEIPT_ERRORS:
+                        raise _ReceiptPaused() from None
                     db.rollback()
-                    receipt = {
-                        **receipt,
-                        "consecutive_errors": receipt.get("consecutive_errors", 0) + 1,
-                    }
-                    job.routing_state = {**job.routing_state, "poll_receipt": receipt}
+                    receipt = {**receipt, "consecutive_errors": errors}
                     delivery.wait_for_poll(
-                        db, job, min(300, 5 * 2 ** receipt["consecutive_errors"])
+                        db, job_id, min(300, 5 * 2 ** min(errors, 6)), receipt=receipt
                     )
                     db.commit()
                     release_token = None
                     return
-                delivery.fence(db, job_id)
                 if result.status != "running":
+                    delivery.fence(db, job_id)
                     break
                 if can_park:
                     receipt = {
@@ -1092,9 +1135,8 @@ def execute(db, job_id, *, receipt_only=False):
                         "consecutive_errors": 0,
                         "provider_status": result.provider_status,
                     }
-                    job.routing_state = {**job.routing_state, "poll_receipt": receipt}
                     age = max(0, time.time() - receipt.get("started_at", time.time()))
-                    delivery.wait_for_poll(db, job, min(120, 5 + int(age / 60)))
+                    delivery.wait_for_poll(db, job_id, min(120, 5 + int(age / 60)), receipt=receipt)
                     db.commit()
                     release_token = None
                     return
@@ -1153,21 +1195,13 @@ def execute(db, job_id, *, receipt_only=False):
                         if not (transient and receipt and lease_token):
                             raise
                         # The paid submission already has a durable receipt. Only repeat its read.
-                        job = db.scalar(
-                            select(GenerationJob)
-                            .where(GenerationJob.id == job_id)
-                            .with_for_update()
-                            .execution_options(populate_existing=True)
-                        )
-                        delivery.fence(db, job_id)
-                        if job.status == "canceled":
-                            return
                         errors = receipt.get("download_errors", 0) + 1
-                        job.routing_state = {
-                            **job.routing_state,
-                            "poll_receipt": {**receipt, "download_errors": errors},
-                        }
-                        delivery.wait_for_poll(db, job, min(300, 5 * 2 ** min(errors, 6)))
+                        if errors > _MAX_RECEIPT_ERRORS:
+                            raise _ReceiptPaused() from None
+                        delivery.wait_for_poll(
+                            db, job_id, min(300, 5 * 2 ** min(errors, 6)),
+                            receipt={**receipt, "download_errors": errors},
+                        )
                         db.commit()
                         release_token = None
                         return
@@ -1309,9 +1343,21 @@ def execute(db, job_id, *, receipt_only=False):
                             else {}
                         ),
                         "operation": operation,
-                        **({"shot_dependencies": snap["shot_dependencies"]} if "shot_dependencies" in snap else {}),
-                        **({"script_source_revision": snap["script_source_revision"]} if snap.get("script_source_revision") else {}),
-                        **({"scene_visual_source": snap["scene_visual_source"]} if snap.get("scene_visual_source") else {}),
+                        **(
+                            {"shot_dependencies": snap["shot_dependencies"]}
+                            if "shot_dependencies" in snap
+                            else {}
+                        ),
+                        **(
+                            {"script_source_revision": snap["script_source_revision"]}
+                            if snap.get("script_source_revision")
+                            else {}
+                        ),
+                        **(
+                            {"scene_visual_source": snap["scene_visual_source"]}
+                            if snap.get("scene_visual_source")
+                            else {}
+                        ),
                         **(
                             {
                                 "engineering_plan": {
@@ -1416,10 +1462,17 @@ def execute(db, job_id, *, receipt_only=False):
                 and _wait_for_provider_capacity(db, job)
             ):
                 return
-            if rejected and not job.external_job_id and not (job.routing_state or {}).get("resume"):
+            state = job.routing_state or {}
+            if (
+                (rejected or state.get("phase") == "preparing")
+                and not job.external_job_id
+                and not state.get("resume")
+            ):
                 job.actual_cost = 0
             unsuccessful(db, job, explicitly_rejected=rejected)
             message = exc.message if isinstance(exc, AppError) else str(exc)
+            if isinstance(exc, _ReceiptPaused):
+                message = msg("harness.receptionLimitReachedPleaseCheckTheStatusOfThe")
             if (
                 isinstance(exc, ValueError)
                 and len(exc.args) == 1
@@ -1431,7 +1484,11 @@ def execute(db, job_id, *, receipt_only=False):
             from app.modules.generation.personal import record_result
 
             record_result(db, job)
-            delivery.discard_image_receipt(db, job)
+            if isinstance(exc, _ReceiptPaused):
+                delivery.pause_receipt(db, job)
+                release_token = None
+            else:
+                delivery.discard_image_receipt(db, job)
             db.commit()
     finally:
         if stop_heartbeat:

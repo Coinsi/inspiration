@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 from sqlalchemy import and_, func, literal, select
 from sqlalchemy.orm import Session
 
+# 确保一致性策略注册
+import app.adapters.consistency  # noqa: E402,F401
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import Conflict, NotFound
@@ -13,12 +15,9 @@ from app.models.asset import Asset
 from app.models.enums import AssetType, ProductionStatus
 from app.models.generation import Generation
 from app.models.library import LibraryMedia, MediaUsage, MediaVersion
-from app.models.narrative import Chapter, Novel, Scene
+from app.models.narrative import Chapter, Novel, Scene, Script
 from app.models.shot import Shot, ShotAssetRef
 from app.modules.shot import breakdown, schemas
-
-# 确保一致性策略注册
-import app.adapters.consistency  # noqa: E402,F401
 
 # 制作状态机:允许的流转
 TRANSITIONS: dict[ProductionStatus, set[ProductionStatus]] = {
@@ -132,28 +131,39 @@ def list_all_shots(
     chapter_id: uuid.UUID | None = None,
 ) -> list[schemas.ShotOut]:
     """看板镜头列表:连带场次/章节/小说上下文,支持按小说、章节筛选。"""
+    chapters = (
+        select(
+            Chapter.id, Chapter.ordinal, Chapter.title,
+            Novel.id.label("novel_id"), Novel.title.label("novel_title"),
+        )
+        .join(Novel, Chapter.novel_id == Novel.id)
+        .where(Novel.project_id == project_id)
+        .subquery()
+    )
     stmt = (
         select(
             Shot,
             Scene.code, Scene.title,
-            Chapter.id, Chapter.ordinal, Chapter.title,
-            Novel.id, Novel.title,
+            chapters.c.id, chapters.c.ordinal, chapters.c.title,
+            chapters.c.novel_id, chapters.c.novel_title,
         )
-        .join(Scene, Shot.scene_id == Scene.id)
-        .outerjoin(Chapter, Scene.adapted_from_chapter_id == Chapter.id)
-        .outerjoin(Novel, Chapter.novel_id == Novel.id)
+        .join(Scene, and_(Shot.scene_id == Scene.id, Scene.project_id == project_id))
+        .join(Script, and_(Script.id == Scene.script_id, Script.project_id == project_id))
+        .outerjoin(
+            chapters,
+            chapters.c.id == func.coalesce(Scene.adapted_from_chapter_id, Script.source_chapter_id),
+        )
         .where(Shot.project_id == project_id, Shot.deleted_at.is_(None))
     )
     if status is not None:
         stmt = stmt.where(Shot.production_status == status)
     if chapter_id is not None:
-        stmt = stmt.where(Scene.adapted_from_chapter_id == chapter_id)
+        stmt = stmt.where(chapters.c.id == chapter_id)
     if novel_id is not None:
-        stmt = stmt.where(Chapter.novel_id == novel_id)
-
+        stmt = stmt.where(chapters.c.novel_id == novel_id)
     out: list[schemas.ShotOut] = []
     for shot, sc_code, sc_title, ch_id, ch_ord, ch_title, nv_id, nv_title in db.execute(
-        stmt.order_by(Shot.code)
+        stmt.order_by(Shot.code, Shot.id)
     ):
         out.append(
             schemas.ShotOut(
@@ -215,8 +225,8 @@ def breakdown_scene(
     db: Session, ctx: ProjectContext, scene_id: uuid.UUID, strategy_name: str | None = None, *, checkpoint=None, model_provider=None,
 ) -> list[Shot]:
     """Create a sequence, or enrich existing shots without replacing their identity."""
-    from app.modules.narrative.service import _strategy
     from app.modules.asset.story_sources import AssetNames, scope_for
+    from app.modules.narrative.service import _strategy
     scene = _scene(db, ctx.project.id, scene_id, lock=True)
     existing = list_shots(db, ctx.project.id, scene_id)
     missing = [
@@ -378,9 +388,9 @@ def reorder_shots(db: Session, ctx: ProjectContext, scene_id: uuid.UUID, shot_id
 
 # ── 引用(浮动/钉死) ──
 def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -> list[schemas.AssetRefOut]:
-    from app.modules.shot.inputs import pinned
     from app.modules.asset.story_sources import match_scene_use
     from app.modules.narrative.scene_elements import roster
+    from app.modules.shot.inputs import checked_version, pinned_versions
     s = _get(db, ctx.project.id, shot_id, lock=True)
     previous = {
         (r.asset_id, r.role): r
@@ -393,10 +403,18 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
     pending = list(board.get("unresolved_subjects") or [])
     resolved_usage = {}
     retained = set()
+    assets = {
+        a.id: a for a in db.execute(
+            select(Asset.id, Asset.name, Asset.type, Asset.deleted_at)
+            .where(Asset.project_id == ctx.project.id, Asset.id.in_({r.asset_id for r in refs}))
+        )
+    } if refs else {}
+    versions = pinned_versions(db, ctx.project.id, refs, include_content=False)
+    members = roster(db, s.scene_id) if any(r.resolves_subject for r in refs) else []
     for r in refs:
         key = (r.asset_id, r.role)
-        asset = db.get(Asset, r.asset_id)
-        if not asset or asset.project_id != ctx.project.id:
+        asset = assets.get(r.asset_id)
+        if not asset:
             raise NotFound(msg('shot.theReferencedAssetDoesNotExist'))
         if asset.deleted_at:
             prior = previous.get(key)
@@ -426,12 +444,12 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
             resolved_usage[(r.asset_id, r.role)] = {
                 k: subject.get(k) for k in ("look", "evidence", "aspects") if subject.get(k)
             }
-            member = match_scene_use(roster(db, s.scene_id), asset.type, subject["name"], asset.id)
+            member = match_scene_use(members, asset.type, subject["name"], asset.id)
             if member and member.asset_id == asset.id:
                 resolved_usage[key]["scene_element_id"] = str(member.id)
             resolved_usage[key]["subject_names"] = [subject["name"]]
         if r.ref_mode == "pinned":
-            pinned(db, ctx.project.id, asset.id, r.pinned_version_id)
+            checked_version(versions.get(r.pinned_version_id), ctx.project.id, asset.id)
     for key in previous.keys() - requested:
         db.delete(previous[key])
     added_ids = {str(r.asset_id) for r in refs}
@@ -442,6 +460,7 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
         board.get("suppressed_asset_ids", [])
     ):
         s.storyboard = {**board, "unresolved_subjects": pending, "suppressed_asset_ids": sorted(suppressed)}
+    saved = []
     for i, r in enumerate(refs):
         key = (r.asset_id, r.role)
         ref = previous.get(key)
@@ -462,8 +481,9 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
                 elif not usage.get(field):
                     usage[field] = value
             ref.usage = usage
+        saved.append(ref)
     db.flush()
-    return list_asset_refs(db, ctx.project.id, s.id)
+    return [_asset_ref_out(ref, assets[ref.asset_id]) for ref in saved]
 
 
 def reconcile_references(db, ctx, scene_id):
@@ -474,36 +494,43 @@ def reconcile_references(db, ctx, scene_id):
     scene = _scene(db, ctx.project.id, scene_id, lock=True)
     if scene.status == "locked":
         raise Conflict(msg('shot.thisShotHasBeenLocked'))
-    names = AssetNames(db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id))
     shots = db.scalars(select(Shot).where(
         Shot.scene_id == scene.id, Shot.deleted_at.is_(None),
-        Shot.storyboard["unresolved_subjects"].is_not(None),
+        Shot.storyboard["unresolved_subjects"][0].is_not(None),
     ).order_by(Shot.ordinal, Shot.id).with_for_update()).all()
+    if not shots:
+        return 0
+    names = AssetNames(
+        db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
+    )
+    bindings = breakdown.SubjectBindings(db, scene, [shot.id for shot in shots])
     changed = 0
     for shot in shots:
         board = dict(shot.storyboard or {})
-        saved = board.get("unresolved_subjects") or []
-        if saved:
-            subjects = [ShotSubject.model_validate(item) for item in saved]
-            breakdown.bind_subjects(db, scene, shot, board, subjects, names)
-            changed += saved != shot.storyboard.get("unresolved_subjects", [])
-            db.flush()
+        saved = board["unresolved_subjects"]
+        subjects = [ShotSubject.model_validate(item) for item in saved]
+        breakdown.bind_subjects(db, scene, shot, board, subjects, names, bindings)
+        changed += saved != shot.storyboard.get("unresolved_subjects", [])
+    db.flush()
     return changed
 
 
-def list_asset_refs(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID) -> list[schemas.AssetRefOut]:
+def _asset_ref_out(ref, asset):
+    return schemas.AssetRefOut.model_validate(ref).model_copy(
+        update={"asset_name": asset.name, "asset_removed": asset.deleted_at is not None}
+    )
+
+
+def list_asset_refs(
+    db: Session, project_id: uuid.UUID, shot_id: uuid.UUID,
+) -> list[schemas.AssetRefOut]:
     _get(db, project_id, shot_id)
     rows = db.execute(
         select(ShotAssetRef, Asset.name, Asset.deleted_at)
         .outerjoin(Asset, (Asset.id == ShotAssetRef.asset_id) & (Asset.project_id == project_id))
-        .where(ShotAssetRef.shot_id == shot_id).order_by(ShotAssetRef.ordinal)
+        .where(ShotAssetRef.shot_id == shot_id).order_by(ShotAssetRef.ordinal, ShotAssetRef.id)
     )
-    return [
-        schemas.AssetRefOut.model_validate(ref).model_copy(
-            update={"asset_name": name, "asset_removed": deleted is not None}
-        )
-        for ref, name, deleted in rows
-    ]
+    return [_asset_ref_out(row.ShotAssetRef, row) for row in rows]
 
 
 # ── 状态机 ──

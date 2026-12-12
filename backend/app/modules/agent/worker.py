@@ -5,16 +5,16 @@ import json
 import logging
 import threading
 import uuid
-from datetime import UTC, datetime
 
 from pydantic import ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import UUID, case, cast, or_, select, text
 
 from app.adapters.assist.cloud_llm import _chat
 from app.core.database import SessionLocal, engine
 from app.core.errors import AppError
 from app.core.localization import msg
 from app.models.agent import AgentRun
+from app.models.generation import GenerationJob
 from app.modules.agent import service, tools
 from app.modules.agent.schemas import ModelAction
 from app.modules.assist.service import _engine
@@ -128,10 +128,11 @@ def advance(run_id):
         r = db.scalar(select(AgentRun).where(AgentRun.id == run_id).with_for_update())
         if not r or r.status not in ("queued", "running", "thinking", "waiting_job"):
             return False
+        before = (r.status, r.claim_id, r.updated_at)
         try:
             ctx = service.context(db, r)
             if r.status == "thinking":
-                # Scheduler holds a process-independent advisory lock for the
+                # Scheduler holds a per-run advisory lock for the
                 # full model call; reaching this state means that call was lost.
                 r.status = "paused"
                 r.claim_id = None
@@ -143,17 +144,21 @@ def advance(run_id):
                 step = steps[-1]
                 result = tools.execute(db, ctx, r, "job.read", {"id": step["job_id"]})
                 if result["status"] in ("pending", "submitted", "running"):
-                    r.updated_at = datetime.now(UTC)
-                    commit_execution(db, r)
                     return False
                 step.update(
                     status="succeeded" if result["status"] == "succeeded" else "failed",
                     execution=result,
                 )
                 r.steps = steps
-                r.status = "succeeded" if r.engine == "external" else "queued"
+                r.status = "queued"
                 if r.engine == "external":
+                    r.status = (
+                        result["status"]
+                        if result["status"] in {"succeeded", "canceled"}
+                        else "failed"
+                    )
                     r.result = "外部生成任务已结束，请查看实际结果"
+                    r.error = result.get("error") if r.status == "failed" else None
                 commit_execution(db, r)
                 return True
             if r.status == "running":
@@ -261,7 +266,14 @@ def advance(run_id):
             model_input = (config, payload, claim, current, input_contract)
         except Exception as exc:
             db.rollback()
-            r = db.get(AgentRun, run_id)
+            r = db.scalar(
+                select(AgentRun)
+                .where(AgentRun.id == run_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if not r or (r.status, r.claim_id, r.updated_at) != before:
+                return False
             r.status = "failed"
             r.error = (
                 str(exc)[:1000]
@@ -320,22 +332,50 @@ def advance(run_id):
     return False
 
 
+def _candidates(db):
+    pointer = AgentRun.steps[-1]["job_id"].astext
+    canonical = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    waiting = (
+        select(GenerationJob.id)
+        .where(
+            GenerationJob.id == case((pointer.op("~*")(canonical), cast(pointer, UUID))),
+            GenerationJob.project_id == AgentRun.project_id,
+            GenerationJob.status.in_(("pending", "submitted", "running")),
+        )
+        .exists()
+    )
+    return list(
+        db.scalars(
+            select(AgentRun.id)
+            .where(
+                AgentRun.status.in_(("queued", "running", "thinking", "waiting_job")),
+                or_(AgentRun.status != "waiting_job", ~waiting),
+            )
+            .order_by(AgentRun.updated_at, AgentRun.id)
+            .limit(32)
+        )
+    )
+
+
 def run_once():
+    with SessionLocal() as db:
+        ids = _candidates(db)
+    if not ids:
+        return False
+    # A slow model may hold its own run only. Another scheduler instance must
+    # be able to advance other users, but must never recover a live "thinking".
     with engine.connect() as connection:
-        if not connection.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": QUEUE_LOCK}):
-            return False
-        try:
-            with SessionLocal() as db:
-                run_id = db.scalar(
-                    select(AgentRun.id)
-                    .where(AgentRun.status.in_(("queued", "running", "thinking", "waiting_job")))
-                    .order_by(AgentRun.updated_at, AgentRun.id)
-                    .limit(1)
-                )
-            return advance(run_id) if run_id else False
-        finally:
-            connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": QUEUE_LOCK})
-            connection.commit()
+        for run_id in ids:
+            key = {"key": (run_id.int ^ QUEUE_LOCK) & ((1 << 63) - 1)}
+            if not connection.scalar(text("SELECT pg_try_advisory_lock(:key)"), key):
+                continue
+            try:
+                connection.commit()
+                return advance(run_id)
+            finally:
+                connection.execute(text("SELECT pg_advisory_unlock(:key)"), key)
+                connection.commit()
+    return False
 
 
 def start():

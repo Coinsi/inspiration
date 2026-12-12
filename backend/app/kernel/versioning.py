@@ -69,8 +69,17 @@ class VersioningService:
             raise NotFound(msg('kernel.versionNotFound'))
         return v
 
-    def diff(self, from_id: uuid.UUID, to_id: uuid.UUID) -> dict:
-        a, b = self.get(from_id), self.get(to_id)
+    def diff(self, from_id: uuid.UUID, to_id: uuid.UUID, *, project_id: uuid.UUID) -> dict:
+        versions = {
+            v.id: v for v in self.db.scalars(
+                select(Version).where(
+                    Version.project_id == project_id, Version.id.in_((from_id, to_id))
+                )
+            )
+        }
+        if from_id not in versions or to_id not in versions:
+            raise NotFound(msg('kernel.versionNotFound'))
+        a, b = versions[from_id], versions[to_id]
         ac, bc = a.content or {}, b.content or {}
         keys = set(ac) | set(bc)
         changed, added, removed = {}, {}, {}

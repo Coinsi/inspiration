@@ -338,14 +338,24 @@ def execute(db, ctx, run, name, args):
         return {"name": c.name, "revision": c.revision, "document": c.document}
     if name == "job.read":
         job = generation.get_job(db, ctx.project.id, a.id)
-        results = generation.list_generations(db, ctx.project.id, job.target_type, job.target_id)
+        from app.models.generation import Generation
+
+        results = db.execute(
+            select(Generation.id, Generation.output_type, Generation.output_blob_hash)
+            .where(
+                Generation.project_id == ctx.project.id,
+                Generation.job_id == job.id,
+                Generation.target_type == job.target_type,
+                Generation.target_id == job.target_id,
+            )
+            .order_by(Generation.created_at.desc(), Generation.id.desc())
+        )
         return {
             "status": job.status,
             "error": job_error_text(job),
             "outputs": [
                 {"id": str(g.id), "type": g.output_type, "blob_hash": g.output_blob_hash}
                 for g in results
-                if g.job_id == job.id
             ],
         }
     if name == "generation.request":

@@ -5,14 +5,14 @@ from sqlalchemy import select
 from app.core.errors import CapabilityUnsupported, NotFound
 from app.core.localization import msg
 from app.models.timeline import TimelineRevision
-from app.modules.conversation.works import timeline_ids
+from app.modules.conversation.works import timeline_link
 from app.modules.media.timing import duration
 from app.modules.timeline import editing, service
 
 
 def resolve(db, ctx, work_id, selection):
     timeline = service._get_timeline(db, ctx.project.id, selection.timeline_id)
-    if work_id and timeline.id not in timeline_ids(db, work_id):
+    if work_id and not db.scalar(select(timeline_link(work_id, timeline.id))):
         raise CapabilityUnsupported(
             msg("conversation.thisClipBelongsToAnotherWorkPleaseSelectADifferent")
         )

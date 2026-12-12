@@ -125,6 +125,20 @@ class GenerationJob(Base, TimestampMixin):
     __table_args__ = (
         Index("ix_job_project_status", "project_id", "status"),
         Index("ix_job_sched", "status", "priority"),
+        Index("ix_job_project_page", "project_id", "created_at", "id"),
+        Index(
+            "ix_job_project_retry",
+            "project_id",
+            text("(input_snapshot ->> 'retry_of')"),
+            postgresql_where=text("(input_snapshot ->> 'retry_of') IS NOT NULL"),
+        ),
+        Index(
+            "ix_job_billing_receiver",
+            text("(input_snapshot #>> '{billing,reservation_job_id}')"),
+            postgresql_where=text(
+                "(input_snapshot #>> '{billing,reservation_job_id}') IS NOT NULL"
+            ),
+        ),
         Index("ix_job_target_history", "project_id", "target_type", "target_id", "created_at"),
         Index(
             "ix_job_harness_run",
@@ -166,6 +180,13 @@ class Generation(Base, TimestampMixin):
 
     __table_args__ = (
         Index("ix_generation_target", "target_type", "target_id"),
+        Index("ix_generation_project_page", "project_id", text("created_at DESC"), "id"),
+        Index(
+            "ix_generation_project_adoption",
+            "project_id",
+            text("(input_refs ->> 'adoption_source_id')"),
+            postgresql_where=text("(input_refs ->> 'adoption_source_id') IS NOT NULL"),
+        ),
         Index("ix_generation_job_outputs", "job_id", "created_at", "id"),
     )
 

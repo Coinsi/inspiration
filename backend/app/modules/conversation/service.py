@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 
@@ -97,7 +98,7 @@ def message_out(m):
 
 
 def create(db, ctx, data):
-    db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     prior = db.get(Conversation, data.id)
     if prior:
         return summary(get(db, ctx, data.id))
@@ -119,18 +120,8 @@ def create(db, ctx, data):
 
 def update(db, ctx, conversation_id, data):
     c = get(db, ctx, conversation_id, True)
-    from app.modules.conversation.media import sync
-
-    sync(db, c.id)
     if "work_id" in data.model_fields_set and data.work_id != c.work_id:
-        if db.scalar(
-            select(ConversationMessage.id)
-            .where(
-                ConversationMessage.conversation_id == c.id,
-                ConversationMessage.status.in_(ACTIVE),
-            )
-            .limit(1)
-        ):
+        if _has_active(db, c, include_production=True):
             raise Conflict(msg('conversation.pleaseEndTheCurrentTaskFirstThenChangeThe'))
         if data.work_id:
             from app.modules.conversation.works import get as get_work
@@ -146,20 +137,69 @@ def update(db, ctx, conversation_id, data):
     return summary(c)
 
 
-def detail(db, ctx, conversation_id, before=None):
-    c = get(db, ctx, conversation_id)
-    from app.modules.conversation.media import sync
+def _has_active(db, c, *, include_production):
+    """Check the authoritative state even if a terminal reply has not been published."""
+    from app.models.generation import GenerationJob
+    from app.models.harness import ProductionRun
 
-    sync(db, c.id)
-    from app.modules.conversation.production import sync as sync_production
+    msg = ConversationMessage
+    query = select(msg.id).where(
+        msg.conversation_id == c.id,
+        msg.role == "assistant",
+        msg.status.in_(ACTIVE),
+        ~select(GenerationJob.id)
+        .where(
+            msg.execution_kind == "generation",
+            GenerationJob.id == msg.execution_id,
+            GenerationJob.created_by == c.created_by,
+            GenerationJob.project_id == c.project_id,
+            GenerationJob.status.in_(["succeeded", "failed", "canceled"]),
+        )
+        .exists(),
+    )
+    if include_production:
+        query = query.where(
+            ~select(ProductionRun.id)
+            .where(
+                msg.execution_kind == "production",
+                ProductionRun.id == msg.execution_id,
+                ProductionRun.conversation_id == c.id,
+                ProductionRun.created_by == c.created_by,
+                ProductionRun.project_id == c.project_id,
+                ProductionRun.status.in_(["succeeded", "failed", "canceled"]),
+            )
+            .exists()
+        )
+    else:
+        query = query.where(msg.execution_kind != "production")
+    return db.scalar(query.limit(1)) is not None
 
-    sync_production(db, c.id)
-    q = select(ConversationMessage).where(ConversationMessage.conversation_id == c.id)
+
+def _project_rows(db, c, rows):
+    from app.modules.conversation import media, production
+
+    # Reading history must not flush stale progress over a worker's newer reply.
+    # Use independent values even if the session also owns a writable message.
+    messages = [SimpleNamespace(**row) for row in rows]
+    media.refresh(db, c, messages)
+    production.refresh(db, c, messages)
+    return messages
+
+
+def _page(db, c, before=None):
+    q = select(ConversationMessage.__table__).where(ConversationMessage.conversation_id == c.id)
     if before is not None:
         q = q.where(ConversationMessage.ordinal < before)
-    rows = list(db.scalars(q.order_by(ConversationMessage.ordinal.desc()).limit(101)))
-    more = len(rows) > 100
-    messages = list(reversed(rows[:100]))
+    rows = db.execute(q.order_by(ConversationMessage.ordinal.desc()).limit(101)).mappings().all()
+    return _project_rows(db, c, reversed(rows[:100])), len(rows) > 100
+
+
+def detail(db, ctx, conversation_id, before=None):
+    return conversation_detail(db, get(db, ctx, conversation_id), before)
+
+
+def conversation_detail(db, c, before=None):
+    messages, more = _page(db, c, before)
     return {**summary(c), "messages": [message_out(m) for m in messages], "has_older": more}
 
 
@@ -211,16 +251,12 @@ def history_snapshot(messages):
     return {"messages": list(reversed(history)), "history_truncated": len(history) < len(messages)}
 
 
-def send(db, ctx, conversation_id, data, *, retry_job_id=None):
+def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=None):
     # Same lock order as agent.create; serializes sends without relying on UI.
-    db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     c = get(db, ctx, conversation_id, True)
-    from app.modules.conversation import media
+    from app.modules.conversation import media, production
 
-    media.sync(db, c.id)
-    from app.modules.conversation import production
-
-    production.sync(db, c.id)
     query = select(ConversationMessage).where(ConversationMessage.conversation_id == c.id)
     prior = db.scalar(
         query.where(
@@ -230,12 +266,15 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None):
     )
     if prior:
         expected = {
+            "retry_message_id": str(retry_message_id) if retry_message_id else None,
             "mode": data.mode,
             "model_provider": data.model_provider,
             "scope": [item.model_dump(mode="json") for item in data.scope],
             "skills": [item.model_dump(mode="json") for item in data.skills],
             "media": data.media.model_dump(mode="json") if data.media else None,
-            "cut_selection_request": data.cut_selection.model_dump(mode="json") if data.cut_selection else None,
+            "cut_selection_request": data.cut_selection.model_dump(mode="json")
+            if data.cut_selection
+            else None,
             "production_request": data.production.model_dump(mode="json")
             if data.production
             else None,
@@ -247,24 +286,16 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None):
             for k, v in expected.items()
         ):
             raise Conflict(msg('conversation.messageHasBeenSentPleaseSubmitDifferentContentOr'))
-        return detail(db, ctx, c.id)
+        return conversation_detail(db, c)
     if c.archived_at:
         raise Conflict(msg('conversation.restoreThisConversationBeforeSendingMoreMessages'))
-    if db.scalar(
-        query.where(
-            ConversationMessage.role == "assistant",
-            ConversationMessage.status.in_(ACTIVE),
-            ConversationMessage.execution_kind != "production",
-        ).limit(1)
-    ):
+    if _has_active(db, c, include_production=False):
         raise Conflict(msg('conversation.thisConversationHasAnUnfinishedTaskPleaseReviewContinue'))
     # Bound loading as well as model context, even after thousands of turns.
-    rows = list(
-        reversed(list(db.scalars(query.order_by(ConversationMessage.ordinal.desc()).limit(100))))
-    )
+    rows, more = _page(db, c)
     ordinal = rows[-1].ordinal + 1 if rows else 1
     history = history_snapshot(rows)
-    history["history_truncated"] |= bool(rows and rows[0].ordinal > 1)
+    history["history_truncated"] |= more or bool(rows and rows[0].ordinal > 1)
     user = ConversationMessage(
         conversation_id=c.id,
         ordinal=ordinal,
@@ -313,6 +344,8 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None):
         execution.start(db, ctx, c, reply, execution_data, history)
     reply.context = {**reply.context, **input_context}
     user.context = dict(reply.context)
+    if retry_message_id:
+        user.context["retry_message_id"] = str(retry_message_id)
     if not rows and c.title == "新的对话":
         c.title = data.content.replace("\n", " ")[:48]
     c.updated_at = datetime.now(UTC)
@@ -328,29 +361,44 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None):
     )
     db.flush()
     if job is not None:
-        from app.modules.generation.jobs import dispatch
+        from app.modules.generation.jobs import dispatch, dispatch_receipt
 
-        dispatch(db, job)
+        if (
+            retry_job_id
+            and job.status == "running"
+            and (job.routing_state or {}).get("poll_receipt")
+        ):
+            dispatch_receipt(db, job)
+        else:
+            dispatch(db, job)
     return detail(db, ctx, c.id)
 
 
 def retry_input(db, ctx, conversation_id, message_id, *, allow_resume=False, allow_completed=False):
     c = get(db, ctx, conversation_id)
-    from app.modules.conversation.media import sync
+    reply = _reply_row(db, c, message_id)
+    return _retry_payload(db, ctx, c, reply, allow_resume, allow_completed)
 
-    sync(db, c.id)
-    from app.modules.conversation.production import sync as sync_production
 
-    sync_production(db, c.id)
-    reply = db.scalar(
-        select(ConversationMessage).where(
-            ConversationMessage.id == message_id,
-            ConversationMessage.conversation_id == c.id,
-            ConversationMessage.role == "assistant",
+def _reply_row(db, c, message_id):
+    reply_row = (
+        db.execute(
+            select(ConversationMessage.__table__).where(
+                ConversationMessage.id == message_id,
+                ConversationMessage.conversation_id == c.id,
+                ConversationMessage.role == "assistant",
+            )
         )
+        .mappings()
+        .one_or_none()
     )
-    if not reply:
-        raise NotFound(msg('conversation.theMessageDoesNotExist'))
+    if not reply_row:
+        raise NotFound(msg("conversation.theMessageDoesNotExist"))
+    return reply_row
+
+
+def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
+    reply = _project_rows(db, c, [reply_row])[0]
     restore_completed = (
         allow_completed
         and not allow_resume
@@ -367,7 +415,12 @@ def retry_input(db, ctx, conversation_id, message_id, *, allow_resume=False, all
         from app.modules.generation.model_routing import retry_allowed
 
         job = db.get(GenerationJob, reply.execution_id)
-        if not job or job.project_id != ctx.project.id or not retry_allowed(job):
+        if (
+            not job
+            or job.project_id != ctx.project.id
+            or job.created_by != ctx.user.id
+            or not retry_allowed(job)
+        ):
             raise Conflict(msg('conversation.uploadStatusIsUncertainResendingHasBeenStoppedPlease'))
         if not allow_resume and (
             (job.routing_state or {}).get("resume")
@@ -403,26 +456,22 @@ def retry(db, ctx, conversation_id, message_id, data):
     from app.modules.conversation.schemas import Send
 
     c = get(db, ctx, conversation_id)
-    reply = db.scalar(
-        select(ConversationMessage).where(
-            ConversationMessage.id == message_id,
-            ConversationMessage.conversation_id == c.id,
-            ConversationMessage.role == "assistant",
-        )
-    )
-    if reply and reply.execution_kind == "production":
+    reply = _reply_row(db, c, message_id)
+    if reply.execution_kind == "production":
         from app.modules.conversation.production import retry as retry_production
 
         retry_production(db, ctx, reply, data)
-        return detail(db, ctx, c.id)
+        db.flush()
+        return conversation_detail(db, c)
 
-    payload = retry_input(db, ctx, conversation_id, message_id, allow_resume=True)
+    payload = _retry_payload(db, ctx, c, reply, allow_resume=True, allow_completed=False)
     return send(
         db,
         ctx,
         conversation_id,
         Send(**payload, request_key=data.request_key),
-        retry_job_id=reply.execution_id if reply and reply.execution_kind == "generation" else None,
+        retry_message_id=message_id,
+        retry_job_id=reply.execution_id if reply.execution_kind == "generation" else None,
     )
 
 
@@ -437,13 +486,17 @@ def control(db, ctx, conversation_id, message_id, data):
     )
     if not m or not m.execution_id:
         raise NotFound(msg('conversation.runNotFound'))
-    latest = db.scalar(
-        select(func.max(ConversationMessage.ordinal)).where(
-            ConversationMessage.conversation_id == c.id
-        )
-    )
     if data.action == "resume" and (
-        c.archived_at or (m.execution_kind != "production" and m.ordinal != latest)
+        c.archived_at
+        or (
+            m.execution_kind != "production"
+            and m.ordinal
+            != db.scalar(
+                select(func.max(ConversationMessage.ordinal)).where(
+                    ConversationMessage.conversation_id == c.id
+                )
+            )
+        )
     ):
         raise Conflict(msg('conversation.youCanOnlyContinueTheLastTaskInUnarchived'))
     if m.execution_kind == "production":

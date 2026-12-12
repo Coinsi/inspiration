@@ -123,23 +123,10 @@ def create(db, ctx, data):
     return {"media_id": target_item.id, "version_id": target.id, "reused": False}
 
 
-def origins(db, version_ids):
-    if not version_ids:
-        return {}
-    return {
-        r.target_version_id: {
-            "version_id": r.source_version_id,
-            "name": r.source_name,
-            "ordinal": r.source_ordinal,
-        }
-        for r in db.scalars(select(MediaReuse).where(MediaReuse.target_version_id.in_(version_ids)))
-    }
-
-
-def retained_count(db, media_id):
+def retained_count_query(media_id):
     source = aliased(MediaVersion)
     target = aliased(MediaVersion)
-    return db.scalar(
+    return (
         select(func.count())
         .select_from(MediaReuse)
         .join(source, source.id == MediaReuse.source_version_id)

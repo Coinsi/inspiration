@@ -37,26 +37,69 @@ LABELS = {
 }
 
 
-def object_link(db, ctx, kind, object_id):
-    from app.modules.assist.targets import get_adapter
+def object_links(db, ctx, targets):
+    """Fetch display fields only, with the same isolation as the object readers."""
+    from app.models.asset import Asset
+    from app.models.narrative import Chapter, Novel, Scene, Script
+    from app.models.setting import Setting
+    from app.models.shot import Shot
 
-    try:
-        obj, state = get_adapter(kind).read(db, ctx.project.id, uuid.UUID(str(object_id)))
-    except (AppError, ValueError, TypeError):
-        return {"label": display('activity.objectUnavailable'), "path": None}
-    root = f"/projects/{ctx.project.id}"
-    path = {
-        "script": f"/scripts/{obj.id}",
-        "shot": f"/shots?shot={obj.id}",
-        "asset": f"/assets/{obj.id}",
-        "scene": f"/scripts/{getattr(obj, 'script_id', '')}",
-    }.get(kind)
-    return {
-        "label": getattr(obj, "title", None)
-        or getattr(obj, "name", None)
-        or getattr(obj, "code", kind),
-        "path": root + path if path else None,
+    models = {
+        "script": Script,
+        "shot": Shot,
+        "asset": Asset,
+        "scene": Scene,
+        "chapter": Chapter,
+        "setting": Setting,
     }
+    keys, grouped = [], {}
+    for kind, raw in targets:
+        try:
+            key = (kind, uuid.UUID(str(raw)))
+            if kind in models:
+                grouped.setdefault(kind, set()).add(key[1])
+            else:
+                key = None
+        except (ValueError, TypeError):
+            key = None
+        keys.append(key)
+    links = {}
+    root = f"/projects/{ctx.project.id}"
+    for kind, ids in grouped.items():
+        model = models[kind]
+        fields = [
+            getattr(model, name) for name in ("id", "title", "name", "code") if hasattr(model, name)
+        ]
+        if kind == "scene":
+            fields.append(Scene.script_id)
+        query = select(*fields).where(model.id.in_(ids))
+        if kind == "chapter":
+            query = query.join(Novel).where(
+                Novel.project_id == ctx.project.id, Novel.deleted_at.is_(None)
+            )
+        else:
+            query = query.where(model.project_id == ctx.project.id)
+            if hasattr(model, "deleted_at"):
+                query = query.where(model.deleted_at.is_(None))
+        for obj in db.execute(query):
+            path = {
+                "script": f"/scripts/{obj.id}",
+                "shot": f"/shots?shot={obj.id}",
+                "asset": f"/assets/{obj.id}",
+                "scene": f"/scripts/{getattr(obj, 'script_id', '')}",
+            }.get(kind)
+            links[kind, obj.id] = {
+                "label": getattr(obj, "title", None)
+                or getattr(obj, "name", None)
+                or getattr(obj, "code", kind),
+                "path": root + path if path else None,
+            }
+    unavailable = {"label": display("activity.objectUnavailable"), "path": None}
+    return [links.get(key, unavailable) for key in keys]
+
+
+def object_link(db, ctx, kind, object_id):
+    return object_links(db, ctx, [(kind, object_id)])[0]
 
 
 def history(db, ctx, target_id):
@@ -79,8 +122,8 @@ def history(db, ctx, target_id):
         "library.processing.cancel": display('activity.processingStopRequested'),
         "library.retry": display('activity.importRetried'),
     }
-    rows = db.scalars(
-        select(AuditLog)
+    rows = db.execute(
+        select(AuditLog.id, AuditLog.action, AuditLog.created_at)
         .where(
             AuditLog.project_id == ctx.project.id,
             AuditLog.target_id == target_id,
@@ -133,15 +176,13 @@ def detail(db, ctx, kind, task_id):
             }
         )
 
-    def child(job_id):
-        from app.models.generation import GenerationJob
+    child_ids = []
 
+    def child(job_id):
         try:
-            job = db.get(GenerationJob, uuid.UUID(str(job_id)))
+            child_ids.append(uuid.UUID(str(job_id)))
         except (TypeError, ValueError):
             return
-        if job and job.project_id == ctx.project.id:
-            result["children"].append({"id": str(job.id), "status": job.status})
 
     if kind == "agent":
         from app.modules.agent.service import owner
@@ -185,9 +226,16 @@ def detail(db, ctx, kind, task_id):
             if run.status == "waiting_review"
             else display('activity.theRecordingIsSavedTheCompletedResponseWillBe')
         )
-        result["scope"] = [
-            object_link(db, ctx, t.get("target_type"), t.get("target_id")) for t in run.scope
+        changes = [
+            step.get("arguments") or {}
+            for step in run.steps
+            if step.get("tool") == "object.propose_edit"
         ]
+        links = object_links(
+            db, ctx, [(t.get("target_type"), t.get("target_id")) for t in [*run.scope, *changes]]
+        )
+        result["scope"] = links[: len(run.scope)]
+        change_links = iter(links[len(run.scope) :])
         result["recovery_note"] = display(
             "activity.continuingWillPreserveTheCompletedStepsStoppingATask"
         )
@@ -211,7 +259,7 @@ def detail(db, ctx, kind, task_id):
                     else "rejected"
                     if step.get("decision") == "reject"
                     else "proposed",
-                    "target": object_link(db, ctx, args.get("target_type"), args.get("target_id")),
+                    "target": next(change_links),
                     "before": preview.get("before"),
                     "after": preview.get("after"),
                 }
@@ -382,4 +430,20 @@ def detail(db, ctx, kind, task_id):
                 "activity.materialsAreInTheRecycleBinAndTheProcessing"
             )
     result["children"] = list({j["id"]: j for j in result["children"]}.values())
+    if child_ids:
+        from app.models.generation import GenerationJob
+
+        statuses = dict(
+            db.execute(
+                select(GenerationJob.id, GenerationJob.status).where(
+                    GenerationJob.project_id == ctx.project.id,
+                    GenerationJob.id.in_(set(child_ids)),
+                )
+            ).all()
+        )
+        result["children"] = [
+            {"id": str(key), "status": statuses[key]}
+            for key in dict.fromkeys(child_ids)
+            if key in statuses
+        ]
     return result

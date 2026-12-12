@@ -25,7 +25,7 @@ def diff_versions(
 ):
     from app.kernel.versioning import VersioningService
 
-    return VersioningService(db).diff(from_, to)
+    return VersioningService(db).diff(from_, to, project_id=ctx.project.id)
 
 
 # ── 资产 CRUD ──

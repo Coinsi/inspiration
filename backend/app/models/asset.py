@@ -68,6 +68,9 @@ class AssetReferenceImage(Base, TimestampMixin):
     role: Mapped[str] = mapped_column(String(32), default="ref")  # ref/turnaround/expression
     note: Mapped[str | None] = mapped_column(String(255))
     ordinal: Mapped[int] = mapped_column(Integer, default=0)
+    __table_args__ = (
+        Index("ix_asset_reference_image_order", "asset_id", "ordinal", "created_at", "id"),
+    )
 
 
 class MetadataTemplate(Base, TimestampMixin):

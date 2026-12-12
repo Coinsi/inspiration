@@ -8,16 +8,16 @@ stay as snapshots rather than being rewritten when a production is replanned.
 import copy
 import math
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.orm import load_only
 
-from app.core.errors import AppError, Conflict, NotFound
+from app.core.errors import Conflict, NotFound
 from app.core.localization import display, label_ref, msg
-from app.models.conversation import ConversationMessage
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.generation import GenerationJob
-from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
+from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
 from app.modules.conversation.reply_copy import assemble, media_reply
 from app.modules.harness import schemas, service
 from app.modules.harness.error_copy import error_metadata, error_reference
@@ -45,9 +45,9 @@ def _owned_run(db, ctx, conversation_id, run_id, *, lock=False):
 
 def _history_references(db, ctx, history):
     """Promote application-owned output IDs to references, never visual evidence."""
-    from app.modules.harness.context import resolve_reference
+    from app.modules.harness.context import resolve_references
 
-    references, omitted, seen = [], [], set()
+    references, omitted, seen, candidates = [], [], set(), []
     for message in reversed(history.get("messages", [])):
         items = [
             *message.get("media_outputs", []),
@@ -60,22 +60,29 @@ def _history_references(db, ctx, history):
             if not raw_id or (kind, raw_id) in seen:
                 continue
             seen.add((kind, raw_id))
+            ref = {
+                "kind": kind,
+                "id": str(raw_id),
+                "purpose": "先前对话中的成果；需要查看内容时先检查素材",
+            }
+            if output.get("blob_hash"):
+                ref["expected_blob_hash"] = output["blob_hash"]
+            candidates.append(ref)
+    # Optional historic inputs can be gone. Fill their places with older
+    # accessible results, without fetching every input in a long conversation.
+    for index in range(0, len(candidates), 12):
+        batch = candidates[index : index + 12]
+        if len(references) >= 12:
+            omitted.extend({"id": ref["id"], "reason": "history_reference_window"} for ref in batch)
+            continue
+        results = resolve_references(db, ctx, batch, skip_unavailable=True)
+        for ref, item in zip(batch, results, strict=True):
             if len(references) >= 12:
-                omitted.append({"id": raw_id, "reason": "history_reference_window"})
-                continue
-            try:
-                ref = {
-                    "kind": kind,
-                    "id": str(uuid.UUID(str(raw_id))),
-                    "purpose": "先前对话中的成果；需要查看内容时先检查素材",
-                }
-                if output.get("blob_hash"):
-                    ref["expected_blob_hash"] = output["blob_hash"]
-                references.append(resolve_reference(db, ctx, ref)["reference"])
-            except (AppError, ValueError, TypeError):
-                # Optional historic media may have been removed or access revoked.
-                # Explicit references are resolved separately and fail closed.
-                omitted.append({"id": str(raw_id), "reason": "historical_media_unavailable"})
+                omitted.append({"id": ref["id"], "reason": "history_reference_window"})
+            elif item is None:
+                omitted.append({"id": ref["id"], "reason": "historical_media_unavailable"})
+            else:
+                references.append(item["reference"])
     return references, omitted
 
 
@@ -104,7 +111,11 @@ def _direct_plan(db, ctx, conversation, data):
         raise Conflict(
             msg("conversation.thisGenerationExceedsTheSingleProductionBudgetLimitPlease")
         )
-    kind_keys = {"image": "conversation.kindImage", "video": "conversation.kindVideo", "audio": "conversation.kindAudio"}
+    kind_keys = {
+        "image": "conversation.kindImage",
+        "video": "conversation.kindVideo",
+        "audio": "conversation.kindAudio",
+    }
     label = label_ref(kind_keys.get(data.media.request_type, "conversation.kindMedia"))
     plan = schemas.Plan(
         summary=display("conversation.generateCandidates", kind=label),
@@ -128,9 +139,13 @@ def _archive_projection(db, run):
     publish(db, run)
     for message in db.scalars(
         select(ConversationMessage).where(
+            ConversationMessage.conversation_id == run.conversation_id,
             ConversationMessage.execution_kind == KIND,
             ConversationMessage.execution_id == run.id,
             ConversationMessage.role == "assistant",
+            ConversationMessage.context["production"]["is_current"].astext.is_distinct_from(
+                "false"
+            ),
         )
     ):
         if message.context.get("production", {}).get("is_current") is False:
@@ -164,46 +179,53 @@ def start(db, ctx, conversation, message, data, history):
     omitted = []
     # Conversation sends hold the conversation lock. Resolve a pending production
     # before creating a new run, so ordinary feedback does not fork the work.
-    continuation = None
-    if not guidance and not data.media:
-        prior_event = db.scalar(
-            select(ProductionEvent)
-            .join(ProductionRun)
-            .where(
-                ProductionRun.conversation_id == conversation.id,
+    continuation = prior = None
+    if not guidance:
+        prior = db.scalar(
+            select(ProductionRun).where(
+                ProductionRun.project_id == ctx.project.id,
                 ProductionRun.created_by == ctx.user.id,
+                ProductionRun.request_key == key,
+            )
+        )
+    if not prior and not guidance and not data.media:
+        scope = (
+            ProductionRun.conversation_id == conversation.id,
+            ProductionRun.created_by == ctx.user.id,
+            ProductionRun.project_id == ctx.project.id,
+        )
+        prior_event = db.scalar(
+            select(ProductionRun.id)
+            .join(ProductionEvent)
+            .where(
+                *scope,
                 ProductionEvent.request_key == key,
                 ProductionEvent.kind == "user.guidance_received",
             )
         )
         if prior_event:
-            continuation = db.get(ProductionRun, prior_event.run_id)
-        elif not db.scalar(select(ProductionRun.id).where(ProductionRun.request_key == key)):
-            active = list(
-                db.scalars(
-                    select(ProductionRun).where(
-                        ProductionRun.conversation_id == conversation.id,
-                        ProductionRun.created_by == ctx.user.id,
-                        ProductionRun.status.in_(
-                            [
-                                "queued",
-                                "running",
-                                "paused",
-                                "needs_plan_approval",
-                                "needs_attention",
-                            ]
-                        ),
-                    )
-                )
+            continuation = _owned_run(db, ctx, conversation.id, prior_event, lock=True)
+        else:
+            active_state = ProductionRun.status.in_(
+                ["queued", "running", "paused", "needs_plan_approval", "needs_attention"]
             )
+            active = list(db.scalars(select(ProductionRun.id).where(*scope, active_state)))
             if len(active) > 1:
                 raise Conflict(
-                    msg('conversation.thisDialogueInvolvesMultipleOngoingProductionsPleaseChooseThe'),
-                    {
-                        "run_ids": [str(run.id) for run in active],
-                    },
+                    msg(
+                        "conversation.thisDialogueInvolvesMultipleOngoingProductionsPleaseChooseThe"
+                    ),
+                    {"run_ids": [str(ident) for ident in active]},
                 )
-            continuation = active[0] if active else None
+            if active:
+                # Fence worker changes before archiving the live turn or merging
+                # attachments. A run that finished while waiting is no longer active.
+                continuation = db.scalar(
+                    select(ProductionRun)
+                    .where(*scope, active_state, ProductionRun.id == active[0])
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
     if continuation:
         from app.modules.conversation.inputs import merge_run_inputs
         from app.modules.harness import guidance as inbox
@@ -276,13 +298,6 @@ def start(db, ctx, conversation, message, data, history):
             "history_truncated": bool(history.get("history_truncated")),
         }
     else:
-        prior = db.scalar(
-            select(ProductionRun).where(
-                ProductionRun.project_id == ctx.project.id,
-                ProductionRun.created_by == ctx.user.id,
-                ProductionRun.request_key == key,
-            )
-        )
         if prior:
             if (
                 prior.conversation_id != conversation.id
@@ -434,16 +449,19 @@ def _job_ids(rows):
                 continue
             value = data.get("job_id") or data.get("preview_job_id")
             if value:
-                ids.add(uuid.UUID(str(value)))
+                try:
+                    ids.add(uuid.UUID(str(value)))
+                except (TypeError, ValueError):
+                    continue
     return ids
 
 
 def _projection_jobs(db, run, rows):
-    receipt_ids = set()
+    receipt_ids = defaultdict(set)
     task_jobs = {}
     for task in rows:
         ids = _job_ids([task])
-        receipt_ids.update(ids)
+        receipt_ids[task.run_id].update(ids)
         for key in ("waiting_job_id", "validation_job_id"):
             try:
                 ids.add(uuid.UUID(str(task.state[key])))
@@ -550,16 +568,22 @@ def _media_progress(run, rows, outputs, task_jobs, jobs):
     return {**result, "completed_outputs": len(outputs)}
 
 
-def _ui_blocks(db, rows):
+def _ui_blocks_by_run(db, rows):
     from app.modules.tools.generative_ui import validate_tree
 
+    result = defaultdict(list)
     if not rows:
-        return []
-    result = []
+        return result
+    run_ids = {task.id: task.run_id for task in rows}
     for attempt in db.scalars(
         select(ProductionAttempt)
+        .options(
+            load_only(
+                ProductionAttempt.task_id, ProductionAttempt.operation, ProductionAttempt.result
+            )
+        )
         .where(
-            ProductionAttempt.task_id.in_([t.id for t in rows]),
+            ProductionAttempt.task_id.in_(run_ids.keys()),
             ProductionAttempt.status == "succeeded",
             ProductionAttempt.result["tool"].astext == "present",
             ProductionAttempt.result["status"].astext == "succeeded",
@@ -576,24 +600,61 @@ def _ui_blocks(db, rows):
                 tree = validate_tree(attempt.operation["arguments"])
             except (KeyError, ValueError):
                 continue
-            result.append({"id": str(attempt.id), "version": 1, "tree": tree})
-    return result[-20:]
+            result[run_ids[attempt.task_id]].append(
+                {"id": str(attempt.id), "version": 1, "tree": tree}
+            )
+    return result
 
 
 def _project(db, message, run):
+    _project_many(db, [(message, run)])
+
+
+def _project_many(db, pairs):
+    """Batch one conversation's current turns without mixing outputs across runs."""
+    if not pairs:
+        return
+    from app.modules.harness import guidance as inbox
+
+    by_run = {run.id: (message, run) for message, run in pairs}
+    grouped = defaultdict(list)
+    rows = []
+    for task in db.scalars(
+        select(ProductionTask)
+        .where(ProductionTask.run_id.in_(by_run.keys()), ProductionTask.status != "superseded")
+        .order_by(ProductionTask.created_at, ProductionTask.key)
+    ):
+        message, run = by_run[task.run_id]
+        if inbox.is_impact(task) and task.state["guidance_id"] not in (
+            (message.context or {}).get("guidance_id"),
+            inbox.pending(run),
+        ):
+            continue
+        grouped[task.run_id].append(task)
+        rows.append(task)
+
+    # The owner is validated by sync or by the single-run caller.
+    scope = pairs[0][1]
+    receipt_ids, task_jobs, jobs = _projection_jobs(db, scope, rows)
+    by_job = defaultdict(list)
+    for output in _outputs(db, scope, set().union(*receipt_ids.values()), jobs):
+        by_job[output["job_id"]].append(output)
+    blocks = _ui_blocks_by_run(db, rows)
+    for message, run in by_run.values():
+        outputs = [
+            output
+            for ident in sorted(receipt_ids[run.id], key=str)
+            for output in by_job.get(str(ident), ())
+        ]
+        _apply_projection(
+            message, run, grouped[run.id], task_jobs, jobs, outputs, blocks[run.id][-20:]
+        )
+
+
+def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     from app.modules.harness import guidance as inbox
 
     current_guidance = (message.context or {}).get("guidance_id")
-    rows = [
-        t
-        for t in service.tasks(db, run)
-        if t.status != "superseded"
-        and (
-            not inbox.is_impact(t)
-            or t.state["guidance_id"] == current_guidance
-            or t.state["guidance_id"] == inbox.pending(run)
-        )
-    ]
     guidance_entry = next(
         (
             g
@@ -602,8 +663,6 @@ def _project(db, message, run):
         ),
         None,
     )
-    receipt_ids, task_jobs, jobs = _projection_jobs(db, run, rows)
-    outputs = _outputs(db, run, receipt_ids, jobs)
     if run.status == "succeeded":
         selected = [
             o["reference"]
@@ -722,7 +781,7 @@ def _project(db, message, run):
             ),
             None,
         ),
-        "ui_blocks": _ui_blocks(db, rows),
+        "ui_blocks": blocks,
         "production": {
             **(message.context or {}).get("production", {}),
             "run_id": str(run.id),
@@ -765,22 +824,44 @@ def publish(db, run):
     return message
 
 
-def sync(db, conversation_id):
-    ids = list(
-        db.scalars(
-            select(ConversationMessage.execution_id)
-            .where(
-                ConversationMessage.conversation_id == conversation_id,
-                ConversationMessage.execution_kind == KIND,
-                ConversationMessage.role == "assistant",
-                ConversationMessage.status.in_(["queued", "running", "needs_review", "paused"]),
-            )
-            .distinct()
+def refresh(db, conversation, messages):
+    current = {
+        m.execution_id: m
+        for m in messages
+        if m.conversation_id == conversation.id
+        and m.role == "assistant"
+        and m.execution_kind == KIND
+        and m.status in {"queued", "running", "needs_review", "paused"}
+        and (m.context or {}).get("production", {}).get("is_current") is not False
+    }
+    if not current:
+        return
+    runs = db.scalars(
+        select(ProductionRun).where(
+            ProductionRun.id.in_(current.keys()),
+            ProductionRun.conversation_id == conversation.id,
+            ProductionRun.created_by == conversation.created_by,
+            ProductionRun.project_id == conversation.project_id,
         )
     )
-    for run in db.scalars(select(ProductionRun).where(ProductionRun.id.in_(ids))):
-        if run.conversation_id == conversation_id:
-            publish(db, run)
+    _project_many(db, [(current[run.id], run) for run in runs])
+
+
+def sync(db, conversation_id):
+    conversation = db.get(Conversation, conversation_id)
+    if not conversation:
+        return
+    rows = db.scalars(
+        select(ConversationMessage)
+        .where(
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.execution_kind == KIND,
+            ConversationMessage.role == "assistant",
+            ConversationMessage.status.in_(["queued", "running", "needs_review", "paused"]),
+        )
+        .order_by(ConversationMessage.ordinal)
+    )
+    refresh(db, conversation, rows)
     db.flush()
 
 

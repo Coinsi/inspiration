@@ -2,6 +2,7 @@
 
 import copy
 import uuid
+from collections import defaultdict, deque
 
 from sqlalchemy import select
 
@@ -79,35 +80,46 @@ def remember(db, t, user_id, label):
         db.flush()
 
 
-def prepare_document(db, ctx, timeline_id, data):
-    """Validate and normalize without persisting; shared by drafts and accepted saves."""
+def track_sources(db, project_id, tracks):
+    """Validate audio and overlays (including hidden layers) in bounded queries."""
     from app.modules.generation import jobs
 
-    current = document(db, ctx.project.id, timeline_id)
+    sources = service.generation_sources(db, project_id, {track.generation_id for track in tracks})
+    if not sources:
+        return {}, {}
+    visible = jobs.available_targets(db, project_id, sources.values())
+    if any((g.target_type, g.target_id) not in visible for g in sources.values()):
+        raise NotFound(msg("generation.theTargetDoesNotExist"))
+    hashes = {g.output_blob_hash for g in sources.values()}
+    blobs = {blob.hash: blob for blob in db.scalars(select(Blob).where(Blob.hash.in_(hashes)))}
+    return sources, blobs
+
+
+def prepare_document(db, ctx, timeline_id, data, *, current=None):
+    """Validate and normalize without persisting; shared by drafts and accepted saves."""
+    if current is None:
+        current = document(db, ctx.project.id, timeline_id)
     data = data.model_copy(deep=True)
     for field, key in (("items", "shot_id"), ("audio", "generation_id"), ("subtitles", None)):
-        available = list(current[field])
+        # Older clients omit IDs. Match each occurrence once, in track order,
+        # even for documents with thousands of subtitle cues.
+        available = defaultdict(deque)
         used = {str(item.id) for item in getattr(data, field) if item.id}
+        for old in current[field]:
+            if old.get("id") and str(old["id"]) not in used:
+                available[str(old[key]) if key else None].append(old["id"])
         for item in getattr(data, field):
             if item.id is None:
-                match = next(
-                    (
-                        old
-                        for old in available
-                        if str(old.get("id")) not in used
-                        and (key is None or str(old[key]) == str(getattr(item, key)))
-                    ),
-                    None,
-                )
-                item.id = uuid.UUID(match["id"]) if match and match.get("id") else uuid.uuid4()
-                used.add(str(item.id))
+                choices = available[str(getattr(item, key)) if key else None]
+                item.id = uuid.UUID(str(choices.popleft())) if choices else uuid.uuid4()
         ids = [item.id for item in getattr(data, field)]
         if len(ids) != len(set(ids)):
             raise CapabilityUnsupported(msg('timeline.theUsageMarkersWithinTheSameTrackCannotBe'))
         model = {"items": TimelineItem, "audio": AudioTrack}.get(field)
-        if model:
+        if model and ids:
+            rows = {row.id: row for row in db.scalars(select(model).where(model.id.in_(ids)))}
             for item in getattr(data, field):
-                existing = db.get(model, item.id)
+                existing = rows.get(item.id)
                 if existing and existing.timeline_id != timeline_id:
                     raise Conflict(msg('timeline.theClipOrAudioTrackDoesNotBelongToThis'))
                 if field == "items" and existing:
@@ -129,7 +141,8 @@ def prepare_document(db, ctx, timeline_id, data):
         if "visuals" in data.model_fields_set
         else [schemas.VisualIn.model_validate(v) for v in current["visuals"]]
     )
-    resolved_visuals = resolve_visuals(db, ctx, visuals, total)
+    sources, blobs = track_sources(db, ctx.project.id, [*visuals, *data.audio])
+    resolved_visuals = resolve_visuals(db, ctx, visuals, total, loaded=(sources, blobs))
     cues = [c.model_dump(mode="json", exclude_none=True) for c in data.subtitles]
     if any(
         c["end_ms"] - c["start_ms"] < 100
@@ -143,11 +156,10 @@ def prepare_document(db, ctx, timeline_id, data):
         raise CapabilityUnsupported(msg('timeline.theSubtitlesAreTooLong'))
     tracks = []
     for a in data.audio:
-        g = jobs.source(db, ctx.project.id, a.generation_id)
-        jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
+        g = sources[a.generation_id]
         if g.output_type != "audio":
             raise CapabilityUnsupported(msg('timeline.forAudioTracksPleaseSelectTheAudioMaterial'))
-        blob = db.get(Blob, g.output_blob_hash)
+        blob = blobs.get(g.output_blob_hash)
         if not blob or not blob.duration_ms:
             raise CapabilityUnsupported(
                 msg("timeline.theAudioLacksDurationInformationPleaseReUploadOrExtract")
@@ -175,9 +187,6 @@ def save_document(db, ctx, timeline_id, data, label="保存剪辑"):
         a.id: a for a in db.scalars(select(AudioTrack).where(AudioTrack.timeline_id == t.id))
     }
     for ordinal, (a, blob) in enumerate(tracks):
-        other = db.get(AudioTrack, a.id)
-        if other and other.timeline_id != t.id:
-            raise Conflict(msg('timeline.theAudioTracksAreNotPartOfThisTimeline'))
         track = existing_audio.pop(a.id, None)
         if track is None:
             track = AudioTrack(id=a.id, timeline_id=t.id)
@@ -273,9 +282,9 @@ def render_tracks(db, ctx, timeline_id):
     }
 
 
-def resolve_visuals(db, ctx, visuals, total):
+def resolve_visuals(db, ctx, visuals, total, *, loaded=None):
     """Validate ownership and freeze media hashes at submission, including hidden layers."""
-    from app.modules.generation import jobs
+    sources, blobs = loaded or track_sources(db, ctx.project.id, visuals)
 
     if len({v.id for v in visuals}) != len(visuals):
         raise CapabilityUnsupported(msg('timeline.theOverlayMarkersCannotBeRepeated'))
@@ -293,11 +302,10 @@ def resolve_visuals(db, ctx, visuals, total):
             raise CapabilityUnsupported(
                 msg("timeline.theSameSceneTrackCannotOverlapPleaseUseAnother")
             )
-        g = jobs.source(db, ctx.project.id, v.generation_id)
-        jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
+        g = sources[v.generation_id]
         if g.output_type not in ("image", "video"):
             raise CapabilityUnsupported(msg('timeline.pleaseSelectAnImageOrVideoToOverlayThe'))
-        blob = db.get(Blob, g.output_blob_hash)
+        blob = blobs.get(g.output_blob_hash)
         if not blob:
             raise CapabilityUnsupported(msg('timeline.theMaterialIsNotAvailable'))
         if g.output_type == "video":

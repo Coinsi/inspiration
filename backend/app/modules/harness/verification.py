@@ -3,8 +3,9 @@
 import uuid
 
 from pydantic import ValidationError
+from sqlalchemy import select
 
-from app.core.errors import Conflict
+from app.core.errors import Conflict, NotFound
 from app.core.localization import msg
 from app.models.engineering import EngineeringChange
 from app.models.generation import GenerationJob
@@ -54,17 +55,43 @@ def _select_artifacts(available, requested):
 
 def artifact_outputs(db, ctx, receipts, artifact_refs=None):
     """Resolve selected immutable output identities using real successful jobs."""
-    available, jobs = {}, set()
+    from app.modules.generation.jobs import available_targets
+    from app.modules.harness.media_tools import output_records
+
+    available, ids = {}, {}
     for receipt in receipts:
         data = receipt.get("data")
         if receipt.get("status") != "succeeded" or not isinstance(data, dict):
             continue
-        job_id = data.get("job_id") or data.get("preview_job_id")
-        if job_id and str(job_id) not in jobs:
-            jobs.add(str(job_id))
-            actual = job_result(db, ctx, job_id)
-            if actual["status"] == "succeeded" and actual["records_ready"]:
-                for output in actual["outputs"]:
+        value = data.get("job_id") or data.get("preview_job_id")
+        if value:
+            ids[uuid.UUID(str(value))] = None
+    if ids:
+        rows = db.execute(
+            select(
+                GenerationJob.id,
+                GenerationJob.status,
+                GenerationJob.target_type,
+                GenerationJob.target_id,
+            ).where(
+                GenerationJob.id.in_(ids.keys()),
+                GenerationJob.project_id == ctx.project.id,
+            )
+        ).all()
+        if len(rows) != len(ids):
+            raise Conflict(msg("harness.theGenerationTaskDoesNotBelongToTheCurrentProject"))
+        targets = available_targets(db, ctx.project.id, rows)
+        successful = []
+        for row in rows:
+            if (row.target_type, row.target_id) not in targets:
+                raise NotFound(msg("generation.theTargetDoesNotExist"))
+            if row.status == "succeeded":
+                successful.append(row.id)
+        outputs = output_records(db, ctx.project.id, successful)
+        for job_id in ids:
+            records = outputs.get(job_id, [])
+            if all(r["record_ready"] for r in records):
+                for output in records:
                     ref = output["reference"]
                     available[(ref["id"], ref["expected_blob_hash"])] = output
     selected = _select_artifacts(available, artifact_refs)
@@ -120,14 +147,14 @@ def verify_output(
                     }
                 )
     if expected == "artifact":
-        from app.modules.harness.technical_validation import prepare_validation, receipt_matches
+        from app.modules.harness.technical_validation import prepare_validations, receipt_matches
 
         # Select only from freshly resolved receipts BEFORE applying final-film
         # requirements; intermediate pictures/audio are not the selected film.
         outputs = artifact_outputs(db, ctx, receipts, artifact_refs)
         missing = False
-        for output in outputs:
-            prepared = prepare_validation(db, ctx, output, expected=requirements)
+        inputs = prepare_validations(db, ctx, outputs, expected=requirements)
+        for output, prepared in zip(outputs, inputs, strict=True):
             check = next(
                 (r for r in validation_receipts or [] if receipt_matches(prepared, r)),
                 prepared.cached_receipt,
