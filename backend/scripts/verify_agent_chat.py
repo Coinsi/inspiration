@@ -190,6 +190,39 @@ def scripted_decision(packet):
             return discover("memory.propose")
         return tool("memory.propose", title="声音设计", content="远处的两声汽笛", scope="project")
     assert "远处的两声汽笛" in str(packet["personal_memory"])
+    if "核对字幕" in goal or "发布字幕" in goal:
+        publish = "发布字幕" in goal
+        action = "project.publish_transcription" if publish else "project.update_transcription"
+        if not steps:
+            return discover("project.browse", "media.transcription_status", action)
+        if len(steps) == 1:
+            return tool("project.browse", kind="transcription", search="码头环境录音")
+        row, = steps[1]["receipt"]["data"]["items"]
+        assert row["published_revision"] is None and row["revision"] == int(publish)
+        if len(steps) == 2:
+            return tool(
+                "media.transcription_status", transcription_id=row["id"], revision=row["revision"]
+            )
+        data = steps[2]["receipt"]["data"]
+        cue, = data["cues"]
+        assert data["version_id"] == row["parent_id"] and data["published_revision"] is None
+        assert cue["text"] == ("远处有两声汽笛。" if publish else "本地转写占位句")
+        if packet["saved_resources"]:
+            saved, = packet["saved_resources"]
+            assert saved["id"] == row["id"] and saved["revision"] == 1
+            if publish:
+                assert saved["published_revision"] == 1
+                return finish("校对后的第一版字幕已发布到项目检索。")
+            assert saved["published_revision"] is None
+            return finish("字幕草稿已修改，检索内容还没有更新。")
+        if publish:
+            return tool(action, summary="发布第一版码头录音字幕至项目检索",
+                        transcription_id=row["id"], revision=1)
+        return tool(
+            action, summary="将占位句校正为远处有两声汽笛。",
+            transcription_id=row["id"], revision=0,
+            edits=[{"id": cue["id"], "text": "远处有两声汽笛。"}],
+        )
     if "访谈录音" in goal:
         if not steps:
             return discover("project.import_attachment", "media.transcribe")
@@ -203,11 +236,14 @@ def scripted_decision(packet):
                 attachment_id=item["id"], expected_blob_hash=item["expected_blob_hash"],
                 name="码头环境录音",
             )
-        original, = packet["saved_resources"]
+        original = packet["saved_resources"][0]
         assert original["kind"] == "media_version" and original["status"] == "ready"
         result = steps[-1]["receipt"]["data"]
         if result.get("transcription_id"):
+            transcript = packet["saved_resources"][1]
+            assert transcript["kind"] == "transcription"
             assert result["draft_ready"] and result["requires_review"]
+            assert result["transcription_id"] == transcript["id"]
             assert result["version_id"] == original["id"]
             assert result["cues"][0]["text"] == "本地转写占位句"
             return finish("原声入库，转写草稿已准备好，未发布。")
@@ -772,6 +808,7 @@ def audit(logbook, requests):
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import AgentMemory, ProductionRun, SandboxExecution
     from app.models.library import LibraryMedia, MediaVersion
+    from app.models.media_index import MediaAnnotation
     from app.models.narrative import Chapter, Novel
     from app.models.review import Annotation, Review
     from app.models.shot import Shot
@@ -783,7 +820,7 @@ def audit(logbook, requests):
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
     assert logbook["asr"] == ["health", "pcm"]
-    assert Counter(logbook["decisions"])["finish"] == 12
+    assert Counter(logbook["decisions"])["finish"] == 14
     assert Counter(logbook["decisions"])["wait"] == 2
     assert Counter(logbook["images"]) == {"mask": 1, "image": 1, "sheet": 1}
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
@@ -803,9 +840,16 @@ def audit(logbook, requests):
         assert interview.status == "ready" and interview.filename == "source.wav"
         assert db.get(LibraryMedia, interview.media_id).name == "码头环境录音"
         audio = db.scalars(select(TranscriptionRun)).one()
-        assert audio.version_id == interview.id and audio.published_revision is None
+        assert audio.version_id == interview.id and audio.published_revision == audio.revision == 1
+        assert audio.cues[0]["text"] == "远处有两声汽笛。"
+        assert audio.raw_cues[0]["text"] == "本地转写占位句"
+        caption = db.scalars(select(MediaAnnotation).where(
+            MediaAnnotation.version_id == audio.version_id, MediaAnnotation.kind == "speech",
+        )).one()
+        assert caption.source["reviewed"] and caption.text == audio.cues[0]["text"]
+        assert caption.source["revision"] == 1
         assert audio.status == "ready" and audio.completed == audio.total == len(audio.cues) == 1
-        assert len(runs) == 12 and all(
+        assert len(runs) == 14 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
@@ -917,10 +961,10 @@ def audit(logbook, requests):
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
         assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
-        log("PASS 12 Temporal workflows,", len(logbook["decisions"]),
+        log("PASS 14 Temporal workflows,", len(logbook["decisions"]),
             "local SDK completions, one E2B test, 5 videos, 3 images,",
             "8 settlements, 2 previews, 1 commit, 1 approved shot, 1 export, 1 locked cut,",
-            "1 private recording shared, 1 unpublished ASR draft")
+            "1 private recording shared, 1 corrected draft and 1 separately authorized publication")
         return [str(r.id) for r in runs]
 
 
