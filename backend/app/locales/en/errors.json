@@ -1789,5 +1789,9 @@
   "mask.expired": "This preview has expired. Open the current task.",
   "mask.reviewFirst": "Check the inpainting preview and confirm with the button below it.",
   "harness.planInChatOnly": "Propose this plan from a creative conversation.",
-  "generation.referenceChanged": "The reference file has changed. Check the original and try again."
+  "generation.referenceChanged": "The reference file has changed. Check the original and try again.",
+  "harness.invalidProposal": "The approved proposal does not match this step. Review the plan again.",
+  "targetPlan.duplicate": "Identical inputs were repeated for one target. Use the count field for variations.",
+  "targetPlan.tooLarge": "This request is too large. Split it into smaller batches.",
+  "targetPlan.changed": "The target, inputs, price or model routes changed. Request a new estimate before confirming."
 }

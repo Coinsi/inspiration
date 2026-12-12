@@ -71,6 +71,44 @@ def scripted_decision(packet):
             return discover("memory.propose")
         return tool("memory.propose", title="声音设计", content="远处的两声汽笛", scope="project")
     assert "远处的两声汽笛" in str(packet["personal_memory"])
+    if "两份候选" in goal:
+        if packet.get("child_results"):
+            assert len(packet["child_results"]) == 2
+            assert all("technical_validated" in str(r) for r in packet["child_results"])
+            return finish("两份候选已保存到指定镜头和角色资产，均未采用。")
+        if not steps:
+            return discover(
+                "production.read_history", "project.browse", "media.models", "media.target_plan"
+            )
+        if len(steps) == 1:
+            return tool("production.read_history", limit=3)
+        if len(steps) == 2:
+            return tool("media.models", modality="image")
+        if len(steps) == 3:
+            return tool("project.browse", kind="shot", search="海上夜航")
+        if len(steps) == 4:
+            return tool("project.browse", kind="asset", search="阿宁")
+        assert len(steps) == 5
+        source, = [
+            r for message in steps[1]["receipt"]["data"]["messages"]
+            for r in message["resources"] if r["origin"] == "output" and r.get("job_id")
+        ]
+        assert source.get("expected_blob_hash")
+        provider = steps[2]["receipt"]["data"]["suggested"]["image"]
+        items = []
+        for index, (kind, text) in enumerate([("shot", "以灯塔为参考的夜航"), ("asset", "阿宁")]):
+            target, = steps[index + 3]["receipt"]["data"]["items"]
+            items.append({
+                "target": {
+                    "kind": kind, "id": target["id"],
+                    "expected_updated_at": target["updated_at"],
+                },
+                "generation": {
+                    "provider": provider, "prompt": text,
+                    "references": [{"generation_id": source["id"]}] if not index else [],
+                },
+            })
+        return tool("media.target_plan", items=items)
     if "局部重绘" in goal:
         if packet.get("child_results"):
             result, = packet["child_results"]
@@ -234,12 +272,16 @@ def upstream(detached_seconds=0):
             try:
                 raw = self.rfile.read(int(self.headers["content-length"]))
                 assert self.headers["Authorization"] == "Bearer test-secret"
-                if self.path == "/v1/images/edits":
+                if self.path in {"/v1/images/edits", "/v1/images/generations"}:
                     from app.modules.generation import media_engine
 
-                    assert b'name="mask"' in raw and b'name="image[]"' in raw
                     assert b"gpt-image-1" in raw
-                    logbook["images"].append(len(raw))
+                    if self.path.endswith("/edits"):
+                        assert b'name="image[]"' in raw
+                        logbook["images"].append("mask" if b'name="mask"' in raw else "image")
+                    else:
+                        assert "设定图构图" in json.loads(raw)["prompt"]
+                        logbook["images"].append("sheet")
                     result = base64.b64encode(media_engine.mock_image()).decode()
                     self.send({"data": [{"b64_json": result}]})
                     return
@@ -361,6 +403,7 @@ def seed(endpoint, password):
     from app.core.database import SessionLocal
     from app.core.security import hash_password
     from app.main import app
+    from app.models.asset import Asset
     from app.models.billing import BillingSettings
     from app.models.identity import Membership, Project, User
     from app.models.narrative import Scene, Script
@@ -402,6 +445,9 @@ def seed(endpoint, password):
             project_id=project.id, scene_id=scene.id, ordinal=1, code="SH", title="海上夜航"
         )
         db.add(shot)
+        db.add(Asset(
+            project_id=project.id, type="character", name="阿宁", code="CH-01", created_by=user.id
+        ))
         db.flush()
         shot_id = str(shot.id)
         project_id = str(project.id)
@@ -489,6 +535,7 @@ def executor():
 
 def audit(logbook, requests):
     from app.core.database import SessionLocal
+    from app.models.asset import Asset
     from app.models.billing import CreditAccount, CreditReservation
     from app.models.canvas import CanvasRun
     from app.models.conversation import ConversationMessage
@@ -499,7 +546,8 @@ def audit(logbook, requests):
 
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
-    assert Counter(logbook["decisions"])["finish"] == 7 and len(logbook["images"]) == 1
+    assert Counter(logbook["decisions"])["finish"] == 8
+    assert Counter(logbook["images"]) == {"mask": 1, "image": 1, "sheet": 1}
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
     with SessionLocal() as db:
         def count(model):
@@ -511,26 +559,30 @@ def audit(logbook, requests):
         assert db.scalar(select(Chapter.content)) == (
             "晨雾漫过了防波堤，阿宁听见远处的两声汽笛。\n她在码头停住了脚步。"
         )
-        assert len(runs) == 7 and all(
+        assert len(runs) == 8 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
         jobs = db.scalars(select(GenerationJob)).all()
-        assert len(jobs) == count(Generation) == 6
+        assert len(jobs) == count(Generation) == 8
         edit, = [job for job in jobs if job.input_snapshot.get("operation") == "inpaint"]
         assert edit.target_type == "creation" and edit.input_snapshot["mask"]["blob_hash"]
         assert not db.scalar(select(Generation).where(Generation.job_id == edit.id)).is_selected
         batch = db.scalars(select(CanvasRun)).one()
         assert batch.status == "succeeded" and batch.snapshot.get("agent_run_id")
         assert all(step["status"] == "succeeded" for step in batch.steps.values())
-        assert len([job for job in jobs if job.target_type == "shot"]) == 2
+        assert len([job for job in jobs if job.target_type == "shot"]) == 3
+        assert not db.scalar(select(Asset.representative_blob_hash))
+        assert not db.scalar(select(Generation.id).where(Generation.is_selected))
         assert all(job.input_snapshot["harness_origin"]["extended_reads"] for job in jobs)
-        assert {job.external_job_id for job in jobs if job != edit} == logbook["videos"].keys()
+        assert {j.external_job_id for j in jobs if j.request_type == "video"} == (
+            logbook["videos"].keys()
+        )
         expected = {
             str(g.job_id): g.prompt_snapshot for g in db.scalars(select(Generation))
         }
         # The assistant also has separate plan-approval messages. Verify the
-        # three output-bearing deliveries independently of approval bubbles.
+        # four output-bearing deliveries independently of approval bubbles.
         turns = db.scalars(
             select(ConversationMessage)
             .where(ConversationMessage.role == "assistant")
@@ -538,9 +590,15 @@ def audit(logbook, requests):
         ).all()
         deliveries = [m for m in turns if m.context.get("outputs")]
         log("Delivered outputs per turn", [len(m.context["outputs"]) for m in deliveries])
-        image_turn, last, prior = deliveries
+        targeted, image_turn, last, prior = deliveries
         output, = image_turn.context["outputs"]
         assert output["job_id"] == str(edit.id)
+        shot, character = [
+            db.get(GenerationJob, uuid.UUID(item["job_id"])) for item in targeted.context["outputs"]
+        ]
+        assert shot.target_type == "shot" and character.target_type == "asset"
+        assert shot.input_snapshot["reference_sources"][0]["generation_id"] == output["id"]
+        assert character.input_snapshot["asset_sheet"] == "character"
         hashes = [
             item["blob_hash"] for message in (prior, last) for item in message.context["outputs"]
         ]
@@ -558,12 +616,12 @@ def audit(logbook, requests):
             batch.steps[k]["job_id"] for k in ("light", "horizon")
         ]
         reservations = db.scalars(select(CreditReservation)).all()
-        assert len(reservations) == 6, len(reservations)
+        assert len(reservations) == 8, len(reservations)
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
-        assert (account.available, account.reserved) == (FUNDING - PRICE * 6, 0)
-        log("PASS 7 Temporal workflows,", len(logbook["decisions"]),
-            "local SDK completions, one E2B approval/run, 5 videos, 1 masked edit, 6 settlements")
+        assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
+        log("PASS 8 Temporal workflows,", len(logbook["decisions"]),
+            "local SDK completions, one E2B approval/run, 5 videos, 3 images, 8 settlements")
         return [str(r.id) for r in runs]
 
 
@@ -718,7 +776,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
                     )
-                log("All seven workflows closed successfully.")
+                log("All eight workflows closed successfully.")
                 return run_ids
             finally:
                 live.events = original_events

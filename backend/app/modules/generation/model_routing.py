@@ -90,7 +90,7 @@ def retry_allowed(job):
     return True
 
 
-def quote_providers(db, project_id, user_id, names):
+def quote_providers(db, project_id, user_id, names, *, direct_snapshots=None):
     """Load only requested profiles and routes for this plan. No credentials decrypted."""
     from app.modules.generation import channels, personal, service
 
@@ -134,6 +134,11 @@ def quote_providers(db, project_id, user_id, names):
             profile = profiles.get(name)
             live = channels.resolved(db, profile, directory=directory) if profile else None
             result[name] = service.configured_provider(name, profile, live, inspect_only=True)
+            if direct_snapshots is not None:
+                direct_snapshots[name] = (
+                    channels.connection_snapshot(live)
+                    if profile and profile.config.get("channel_id") else {}
+                )
         for name, ident in bindings.items():
             row = models[ident]
             if row.project_id == scope:

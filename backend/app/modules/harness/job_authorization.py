@@ -119,28 +119,9 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
     if not receiving and run.work_id and str(run.work_id) != str(work_id):
         raise Forbidden(msg('harness.theProductionTaskIsNoLongerConsideredAnAuthorized'))
     if tool == "media.generate":
-        binding = task.specification.get("canvas_binding")
-        if (
-            task.specification.get("inpaint_binding") or snapshot.get("mask")
-            or snapshot.get("operation") == "inpaint"
-        ):
-            from app.modules.harness.inpaint_plan import validate_job
+        from app.modules.harness import compiled_plans
 
-            if binding or snapshot.get("canvas_origin"):
-                raise Forbidden(msg("mask.changed"))
-            validate_job(task, job, snapshot)
-        if binding or snapshot.get("canvas_origin"):
-            canvas = snapshot.get("canvas_origin") or {}
-            details = task.specification.get("contract", {}).get("preflight", {}).get("canvas", {})
-            if (
-                not binding
-                or canvas.get("run_id") != binding["batch"]
-                or canvas.get("node_id") != binding["node"]
-                or details.get("target_type") != job.target_type
-                or details.get("target_id") != str(job.target_id)
-                or task.specification["arguments"].get("provider") != job.provider
-            ):
-                raise Forbidden(msg("canvas.inputsChanged"))
+        compiled_plans.validate_job(db, ctx, task, job, snapshot, receiving=receiving)
         entry = run.context.get("budget_reservations", {}).get(str(origin["request_key"]))
         if not entry or entry.get("job_id") != str(job.id):
             raise Forbidden(msg('harness.theTaskRequiresACostReservationThatIsConsistent'))

@@ -255,11 +255,10 @@ def generate(db, ctx, context, args):
     require(ctx.role, "generation.trigger")
     run, task, request_key, grant = _execution(db, ctx, context)
     data = _create_request(context, args, request_key)
-    canvas = task.specification.get("canvas_binding")
-    inpaint = task.specification.get("inpaint_binding")
-    if canvas and inpaint:
-        raise Forbidden(msg("mask.changed"))
-    if canvas or inpaint:
+    from app.modules.harness import compiled_plans
+
+    kind, binding = compiled_plans.binding(task)
+    if kind:
         previous = _bound_job(db, run, task, request_key)
     else:
         previous = _prior_job(db, ctx, data)
@@ -271,19 +270,13 @@ def generate(db, ctx, context, args):
         return observe_job(db, ctx, previous)
     quoted = (
         _points(task.specification["contract"]["preflight"]["estimated_points"])
-        if canvas or inpaint
+        if kind
         else _points(workbench.estimate(data, ctx, db).points)
     )
     # Creation and reservation roll back together if quotas/config changed.
     with db.begin_nested():
-        if canvas:
-            from app.modules.harness import canvas_plan
-
-            job = canvas_plan.submit(db, ctx, run, task, args, canvas)
-        elif inpaint:
-            from app.modules.harness import inpaint_plan
-
-            job = inpaint_plan.submit(db, ctx, run, task, args, data, inpaint)
+        if kind:
+            job = compiled_plans.submit(db, ctx, run, task, args, data, kind, binding)
         else:
             job = workbench.create_job(db, ctx, data)
         reserve_run_budget(
@@ -494,9 +487,27 @@ def preview_status(db, ctx, context, args):
 
 def register_tools():
     """Called by application composition, never by a model-supplied plugin path."""
-    from app.modules.harness import canvas_plan, inpaint_plan
+    from app.modules.harness import canvas_plan, inpaint_plan, target_plan
 
     definitions = [
+        (
+            "media.target_plan",
+            "将一批独立图片、视频或音频候选生成到指定镜头或资产，请用户先审批目标和总价。"
+            "先用 project.browse 或 project.read 读取目标。每项 target 填 kind、id、"
+            "expected_updated_at，generation 使用 media.generate 参数与明确的参考。"
+            "多份相同输入用 count，需要依赖已生成结果时分批提议。不会自动采用。",
+            target_plan.Request,
+            target_plan.propose,
+            ToolPolicy(
+                effect="read",
+                permissions=("agent.run", "generation.trigger"),
+                scope="conversation",
+                idempotency="read_only",
+                cancellation="not_applicable",
+                recovery="repeat_read",
+                output_kind="targeted_generation_proposal",
+            ),
+        ),
         (
             "media.inpaint_plan",
             "提议对一张图片局部重绘，先估价和预览，确认后只生成一张候选。"

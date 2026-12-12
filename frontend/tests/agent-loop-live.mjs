@@ -287,6 +287,24 @@ async function verifyReturn() {
   assert.deepEqual(errors, []);
   await screenshot("15-selection-result");
   console.log("PASS private attachment, reviewed real mask, single approval after refresh.");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await send("生成两份候选，海上夜航镜头参考刚才的图片，阿宁角色资产另出一张设定图。");
+  await done("查看 2 项候选的保存位置和估价", 55000);
+  const quoted = page.locator(".conversation-plan-decision details p");
+  await quoted.nth(1).waitFor();
+  assert.match(await quoted.first().innerText(), /海上夜航.*SH/);
+  assert.match(await quoted.first().innerText(), /参考素材/);
+  assert.match(await quoted.last().innerText(), /阿宁.*CH-01/);
+  assert.match(await quoted.last().innerText(), /按资产设定图构图/);
+  await button("按估价填入 3 点").click();
+  await screenshot("16-targets");
+  await confirm("确认制作计划");
+  await done("两份候选已保存到指定镜头和角色资产", 90000);
+  assert.equal(sends.length, 6);
+  assert.equal(sends[5].production.budget_points, 3);
+  assert.deepEqual(errors, []);
+  await screenshot("17-targets-result");
+  console.log("PASS reused prior approved generation and delivered explicitly priced candidates.");
 }
 
 try {

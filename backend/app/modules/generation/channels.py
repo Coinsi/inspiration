@@ -940,12 +940,15 @@ def model_snapshot(db, project_id, name):
         )
     )
     if row and row.config.get("channel_id"):
-        connection = resolved(db, row)
-        return {
-            "model_profile": copy.deepcopy(connection.config),
-            "endpoint_hash": hashlib.sha256(connection.endpoint.encode()).hexdigest(),
-        }
+        return connection_snapshot(resolved(db, row))
     return {}
+
+
+def connection_snapshot(connection):
+    return {
+        "model_profile": copy.deepcopy(connection.config),
+        "endpoint_hash": hashlib.sha256(connection.endpoint.encode()).hexdigest(),
+    }
 
 
 def discover(db, ctx, channel_id, purpose=None):

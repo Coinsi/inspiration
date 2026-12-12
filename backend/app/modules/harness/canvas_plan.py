@@ -272,16 +272,11 @@ def propose(db, ctx, context, args):
     }
 
 
-def review(db, ctx, run, parent, plan, key):
-    from app.modules.harness.plan_contracts import assert_frozen_tool, tool_context
-
+def review(db, ctx, context, parent, plan, command):
     pending = parent.state["pending_canvas"]
-    context = tool_context(run, parent.specification)
-    contract = parent.state.get("contract") or parent.specification.get("contract", {})
-    assert_frozen_tool("canvas.plan", contract, ctx=ctx, context=context)
     proposal = compile_plan(
         db, ctx, context, CanvasPlan.model_validate(pending["request"]),
-        approval_key=uuid.uuid5(parent.id, str(key)),
+        approval_key=uuid.uuid5(parent.id, str(command.request_key)),
     )
     if proposal.digest() != pending["digest"] or proposal.plan != plan:
         raise Conflict(msg("canvas.inputsChanged"))
@@ -334,15 +329,25 @@ def _reference_sources(nodes, edges, steps, data):
     return sources
 
 
-def submit(db, ctx, run, task, args, binding):
+def validate_job(task, job, snapshot):
+    binding = task.specification["canvas_binding"]
+    canvas = snapshot.get("canvas_origin") or {}
+    details = task.specification.get("contract", {}).get("preflight", {}).get("canvas", {})
+    if (
+        canvas.get("run_id") != binding["batch"]
+        or canvas.get("node_id") != binding["node"]
+        or details.get("target_type") != job.target_type
+        or details.get("target_id") != str(job.target_id)
+        or task.specification["arguments"].get("provider") != job.provider
+    ):
+        raise Forbidden(msg("canvas.inputsChanged"))
+
+
+def submit(db, ctx, run, task, args, _request, binding):
     """Called under the production lock, before dispatch, inside the budget savepoint."""
     batch_id, key = binding["batch"], binding["node"]
     link = run.context.get("canvas_batches", {}).get(batch_id, {})
-    if (
-        link.get("nodes", {}).get(str(task.id)) != key
-        or task.state.get("plan_grant") not in run.context.get("plan_grants", [])
-        or args.model_dump(mode="json") != task.specification["arguments"]
-    ):
+    if link.get("nodes", {}).get(str(task.id)) != key:
         raise Forbidden(msg("canvas.chatProposalOnly"))
     batch = db.get(CanvasRun, uuid.UUID(batch_id), populate_existing=True, with_for_update=True)
     if (

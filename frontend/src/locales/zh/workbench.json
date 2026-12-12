@@ -913,5 +913,9 @@
   "maskAmber": "橙色覆盖处将重绘。",
   "maskContrast": "高对比选区",
   "maskSeparate": "结果将另存为新创作，原图保留。",
-  "maskCandidate": "结果会加入原图所在的候选列表，由你决定是否采用。"
+  "maskCandidate": "结果会加入原图所在的候选列表，由你决定是否采用。",
+  "runTargetReview": "查看 {{n}} 项候选的保存位置和估价",
+  "runAssetSheet": "按资产设定图构图",
+  "runTargetRef": "参考素材",
+  "runTargetSkill": "技能 · {{name}}"
 }

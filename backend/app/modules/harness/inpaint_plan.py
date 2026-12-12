@@ -29,6 +29,7 @@ from app.modules.generation import schemas as generation_schemas
 from app.modules.generation import service as generation
 from app.modules.generation.model_routing import quote_providers
 from app.modules.harness import schemas
+from app.modules.harness.compiled_plans import model_identity
 from app.modules.harness.media_tools import GenerateArgs, _create_request, _points
 from app.modules.identity.preferences import guide
 from app.modules.tools.registry import fingerprint
@@ -143,29 +144,14 @@ def _selection(db, args, *, preview=False):
         ) from exc
 
 
-def _identity(snapshot):
-    """Load balancing may reorder the same eligible routes between quotes."""
-    if route := snapshot.get("routing"):
-        return fingerprint(
-            [
-                route["model_id"],
-                route["revision"],
-                sorted(
-                    (r["profile_id"], r["channel_revision"], r["endpoint_hash"], r["model_profile"])
-                    for r in route["candidates"]
-                ),
-            ]
-        )
-    return fingerprint(
-        {key: snapshot.get(key) for key in ("model_profile", "endpoint_hash", "personal_service")}
-    )
-
-
 def _compile(db, ctx, context, args):
     require(ctx.role, "agent.run")
     require(ctx.role, "generation.trigger")
     item, target = _source(db, ctx, args)
-    provider = quote_providers(db, ctx.project.id, ctx.user.id, [args.provider])[args.provider]
+    direct = {}
+    provider = quote_providers(
+        db, ctx.project.id, ctx.user.id, [args.provider], direct_snapshots=direct
+    )[args.provider]
     caps = provider.capabilities()
     if "inpaint" not in caps.features:
         raise CapabilityUnsupported(msg("generation.inpaintUnsupported"))
@@ -193,18 +179,14 @@ def _compile(db, ctx, context, args):
     request.mask = ReferenceImage(blob_hash=_sha(mask), role="mask")
     provider.validate_request(request)
     points = _points(provider.estimate_cost(request).points)
-    snapshot = (
-        provider.snapshot()
-        if hasattr(provider, "snapshot")
-        else (generation.model_snapshot(db, ctx.project.id, args.provider))
-    )
+    snapshot = provider.snapshot() if hasattr(provider, "snapshot") else direct[args.provider]
     binding = {
         "request": args.model_dump(mode="json"),
         "target_type": target[0],
         "target_id": target[1],
         "mask_hash": request.mask.blob_hash,
         "prompt_hash": fingerprint(prompt),
-        "model": _identity(snapshot),
+        "model": model_identity(snapshot),
         "points": str(points),
         "params": request.provider_params,
         "size": list(size),
@@ -288,15 +270,10 @@ def preview(db, ctx, run_id, preview_key):
     return {**image, "review_id": str(_review_id(ctx.user.id, parent, preview_key))}
 
 
-def review(db, ctx, run, parent, plan, review_id):
-    from app.modules.harness.plan_contracts import assert_frozen_tool, tool_context
-
+def review(db, ctx, context, parent, plan, command):
     pending = parent.state["pending_inpaint"]
-    if review_id != _review_id(ctx.user.id, parent.id, pending["digest"]):
+    if command.review_id != _review_id(ctx.user.id, parent.id, pending["digest"]):
         raise Conflict(msg("mask.reviewFirst"))
-    context = tool_context(run, parent.specification)
-    contract = parent.state.get("contract") or parent.specification.get("contract", {})
-    assert_frozen_tool("media.inpaint_plan", contract, ctx=ctx, context=context)
     proposal = _compile(db, ctx, context, MaskPlan.model_validate(pending["request"]))
     if proposal.digest != pending["digest"] or proposal.plan != plan:
         raise Conflict(msg("mask.changed"))
@@ -327,7 +304,7 @@ def validate_job(task, job, snapshot):
         or snapshot.get("references")
         != [{"role": "reference", "kind": "image", "blob_hash": request["expected_blob_hash"]}]
         or snapshot.get("provider_params") != binding["params"]
-        or _identity(snapshot) != binding["model"]
+        or model_identity(snapshot) != binding["model"]
         or fingerprint(snapshot.get("prompt")) != binding["prompt_hash"]
         or _points(job.estimated_cost) != _points(binding["points"])
     ):
@@ -336,9 +313,7 @@ def validate_job(task, job, snapshot):
 
 def submit(db, ctx, run, task, args, data, binding):
     if (
-        task.state.get("plan_grant") not in run.context.get("plan_grants", [])
-        or args.model_dump(mode="json") != task.specification["arguments"]
-        or fingerprint(binding)
+        fingerprint(binding)
         != task.specification["contract"]["preflight"]["inpaint"]["preview_key"]
     ):
         raise Forbidden(msg("mask.reviewFirst"))

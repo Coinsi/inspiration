@@ -529,5 +529,8 @@
   "tools.project.update_director_scene": "按 revision 修改导演场景。用 objects 的 add、change、remove 增删改对象，settings 提供要改的相机、灯光、画幅或时长。",
   "tools.project.update_skill": "为用户已选的技能保存新版，保留附件和工具权限。当前制作仍沿用原版本。",
   "mask.goal": "局部重绘 · {{title}}",
-  "mask.summary": "请确认重绘选区和费用。将生成一张新候选，保留原图。"
+  "mask.summary": "请确认重绘选区和费用。将生成一张新候选，保留原图。",
+  "targetPlan.shot": "镜头候选 · {{title}}",
+  "targetPlan.asset": "资产候选 · {{title}}",
+  "targetPlan.summary": "将 {{count}} 项生成结果加入对应的候选列表，由你决定是否采用。"
 }

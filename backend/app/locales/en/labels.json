@@ -529,5 +529,8 @@
   "tools.project.update_director_scene": "Edit a director scene at the selected revision. Use objects.add, change and remove for assets. Change camera, lighting, aspect or duration through settings.",
   "tools.project.update_skill": "Save a revision of a selected skill, preserving its files and tool requirements. This run keeps its current version.",
   "mask.goal": "Inpaint · {{title}}",
-  "mask.summary": "Review the selection and cost. This creates one candidate and preserves the original."
+  "mask.summary": "Review the selection and cost. This creates one candidate and preserves the original.",
+  "targetPlan.shot": "Shot candidate · {{title}}",
+  "targetPlan.asset": "Asset candidate · {{title}}",
+  "targetPlan.summary": "Add results from {{count}} tasks to the matching candidate lists. You choose which to use."
 }

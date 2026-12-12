@@ -1789,5 +1789,9 @@
   "mask.expired": "这次重绘预览已失效，请打开最新的任务。",
   "mask.reviewFirst": "请先查看重绘预览，再通过预览下的按钮确认。",
   "harness.planInChatOnly": "请在创作对话里发起这项制作请求。",
-  "generation.referenceChanged": "参考文件内容已变化，请检查原始素材后重试。"
+  "generation.referenceChanged": "参考文件内容已变化，请检查原始素材后重试。",
+  "harness.invalidProposal": "审批与生成步骤不匹配，请重新核对计划。",
+  "targetPlan.duplicate": "同一目标的相同输入重复出现。需要多份候选时请用生成数量。",
+  "targetPlan.tooLarge": "这批生成请求内容过长，请拆分为较小的批次。",
+  "targetPlan.changed": "生成目标、输入、价格或模型线路已变，请重新估价并确认。"
 }

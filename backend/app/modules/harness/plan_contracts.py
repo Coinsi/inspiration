@@ -22,12 +22,12 @@ from app.core.errors import (
 )
 from app.core.localization import msg
 from app.core.permissions import require
+from app.modules.harness.compiled_plans import KINDS
 from app.modules.harness.context import resolve_references, revalidate_context
 from app.modules.tools import capabilities, registry
 from app.modules.tools.contracts import ToolContext
 
 CONTRACT_VERSION = 1
-COMPILED_PLANS = {"canvas.plan": "pending_canvas", "media.inpaint_plan": "pending_inpaint"}
 _PREFLIGHTS = {}
 
 
@@ -105,6 +105,7 @@ def tool_context(run, grants=None):
         work_id=run.work_id,
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
+            "project_files": run.context.get("project_files", []),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },
@@ -379,7 +380,7 @@ def proposal_estimate(db, ctx, run, plan, parent=None, *, compiled_quotes=None):
             {
                 "key": task.key, "points": format(amount, "f"),
                 **({
-                    field: compiled_quotes[task.key][field] for field in ("canvas", "inpaint")
+                    field: compiled_quotes[task.key][field] for field in KINDS.values()
                     if field in compiled_quotes[task.key]
                 } if compiled_quotes else {}),
             }

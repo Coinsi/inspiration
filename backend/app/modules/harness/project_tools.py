@@ -206,7 +206,7 @@ def _visible(project_id, resource):
     return query
 
 
-def bind_files(db, ctx, files):
+def bind_files(db, ctx, files, *, destinations=False):
     """One scoped query for a mixed batch. Labels always come from the database."""
     if not files:
         return []
@@ -220,8 +220,14 @@ def bind_files(db, ctx, files):
     for kind, ids in batches.items():
         resource = RESOURCES[kind]
         query = _visible(ctx.project.id, resource).where(resource.model.id.in_(ids)).subquery()
+        extra = []
+        if destinations:
+            category = query.c.type if kind == "asset" else literal(None)
+            extra = [query.c.code, category.label("asset_kind")]
         queries.append(
-            select(literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at)
+            select(
+                literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at, *extra
+            )
         )
     found = {(row.kind, row.id): row for row in db.execute(union_all(*queries))}
     result = []
@@ -231,7 +237,10 @@ def bind_files(db, ctx, files):
             raise NotFound(msg("projectTools.notFound"))
         if row.updated_at != ref.expected_updated_at:
             raise Conflict(msg("projectTools.changed"))
-        result.append({**ref.model_dump(mode="json"), "name": row.name})
+        data = {**ref.model_dump(mode="json"), "name": row.name}
+        if destinations:
+            data.update(code=row.code, asset_kind=row.asset_kind)
+        result.append(data)
     return result
 
 

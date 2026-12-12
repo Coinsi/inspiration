@@ -46,6 +46,12 @@ type CanvasNodeQuote = {
   inputs: { name: string; node_id: string; type: "reference" | "prompt" }[];
 };
 
+type TargetQuote = {
+  target_type: "shot" | "asset"; target_id: string; target_name: string; code?: string;
+  inputs: { name: string; role: "first_frame" | "last_frame" | "reference" }[];
+  sheet: boolean; skills: string[];
+};
+
 export type ChatRun = Partial<AgentOptions> & {
   run_id: string;
   is_current: boolean;
@@ -64,7 +70,8 @@ export type ChatRun = Partial<AgentOptions> & {
   plan?: ProductionRun["plan"];
   plan_estimate?: {
     status: "estimated"; count: number; points: string; minimum_budget: number;
-    existing_points: string; items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote }[];
+    existing_points: string;
+    items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
 
@@ -199,6 +206,18 @@ function CanvasSources({ node }: { node: CanvasNodeQuote }) {
   </span>;
 }
 
+function TargetSources({ target }: { target: TargetQuote }) {
+  return <span className="conversation-node-sources">
+    {target.sheet && <span>{t("workbench:runAssetSheet")}</span>}
+    {target.inputs.map((input, index) => <span key={index}>
+      {input.role === "first_frame" ? t("workbench:firstFrame") :
+        input.role === "last_frame" ? t("workbench:lastFrame") : t("workbench:runTargetRef")}
+      {" · "}{input.name}
+    </span>)}
+    {target.skills.map((name, index) => <span key={index}>{t("workbench:runTargetSkill", { name })}</span>)}
+  </span>;
+}
+
 export function PlanDecision({ projectId, run, providers, disabled, onDecide, hidden }: {
   projectId: string; hidden?: boolean;
   run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate"> & { limits?: { budget_points?: number } };
@@ -214,22 +233,29 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
   const generate = run.plan.tasks?.filter(task => task.tool === "media.generate") || [];
   const quotes = new Map(estimate?.items.map(item => [item.key, item]));
   const models = new Map(providers?.map(model => [model.provider_name, modelDisplayName(model)]));
+  const targeted = estimate?.items.some(item => item.target);
   const suggested = estimate?.minimum_budget;
   const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
     {review.preview}
-    {generate.length > 0 && <details open={!!mask}>
-      <summary>{t("workbench:runViewGeneration", { n: generate.length })}</summary>
+    {generate.length > 0 && <details open={!!mask || (!!targeted && generate.length <= 4)}>
+      <summary>{targeted
+        ? t("workbench:runTargetReview", { n: generate.length })
+        : t("workbench:runViewGeneration", { n: generate.length })}</summary>
       {generate.map(step => {
         const quote = quotes.get(step.key);
         const provider = String(step.arguments?.provider || "");
         const count = Number(step.arguments?.count) || 1;
         return <p key={step.key}>
           <strong>{step.goal}</strong>
+          {quote?.target?.code && quote.target.code !== quote.target.target_name &&
+            <span> · {quote.target.code}</span>}
           {provider && <span> · {models.get(provider) || provider} × {count}</span>}
           {quote && <span> · {t("workbench:runEstimateItem", { points: quote.points })}</span>}
           {quote?.canvas && <CanvasSources node={quote.canvas} />}
+          {quote?.target && (quote.target.sheet || quote.target.inputs.length > 0 || quote.target.skills.length > 0) &&
+            <TargetSources target={quote.target} />}
           <br />{String(step.arguments?.prompt || "")}
         </p>;
       })}

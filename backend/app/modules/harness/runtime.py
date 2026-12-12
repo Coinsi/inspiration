@@ -27,7 +27,7 @@ from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
 from app.modules.harness.error_copy import error_fields
-from app.modules.harness.plan_contracts import COMPILED_PLANS
+from app.modules.harness.compiled_plans import PENDING as COMPILED_PLANS
 from app.modules.tools import capabilities
 from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
