@@ -14,7 +14,7 @@ from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-from sqlalchemy import and_, func, literal_column, or_, select
+from sqlalchemy import and_, func, literal, literal_column, or_, select, union_all
 
 from app.adapters.contracts import GenerationRequest, GenerationResult, JobHandle, ReferenceImage
 from app.adapters.generation.audio_download import TemporaryDownloadError
@@ -185,15 +185,19 @@ def available_targets(db, project_id, jobs):
     grouped = {}
     for job in jobs:
         grouped.setdefault(job.target_type, set()).add(job.target_id)
-    valid = set()
+    checks = []
     for kind, cls in _target_models().items():
         if kind not in grouped:
             continue
-        query = select(cls.id).where(cls.project_id == project_id, cls.id.in_(grouped[kind]))
+        query = select(literal(kind), cls.id).where(
+            cls.project_id == project_id, cls.id.in_(grouped[kind])
+        )
         if hasattr(cls, "deleted_at"):
             query = query.where(cls.deleted_at.is_(None))
-        valid.update((kind, ident) for ident in db.scalars(query))
-    return valid
+        checks.append(query)
+    if not checks:
+        return set()
+    return {(kind, ident) for kind, ident in db.execute(union_all(*checks))}
 
 
 def validate_target(db, project_id, target_type, target_id):

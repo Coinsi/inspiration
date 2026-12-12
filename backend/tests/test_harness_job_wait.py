@@ -307,3 +307,55 @@ def test_lost_preview_receipt_recovers_only_matching_fixed_candidate(studio):
         assert recover_uncertain(db, run)[0]["job_id"] == rendered["preview_job_id"]
         assert poll_waiting(db, run)[0]["kind"] == "task.job_completed"
         assert task.status == "validating_job"
+
+
+def test_waiting_projection_keeps_live_routes_private_and_batches_target_types(studio):
+    import json
+
+    from sqlalchemy import event
+
+    from app.modules.harness.job_wait import _observed_jobs
+
+    sessions, _, rid, *_ = prepared(studio)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        seed = db.scalar(select(GenerationJob))
+        handles = []
+        kinds = ["shot", "asset", "timeline", "work", "creation"]
+        for index in range(64):
+            job = GenerationJob(
+                project_id=run.project_id, created_by=run.created_by,
+                target_type=kinds[index % len(kinds)], target_id=seed.target_id,
+                status="running", provider="mock", external_job_id="secret-handle",
+                input_snapshot={"prompt": "private text"},
+                routing_state={"phase": "accepted", "poll_receipt": {"resume": "x" * 16384}},
+            )
+            db.add(job)
+            handles.append(job)
+        db.flush()
+        keys = {j.id for j in handles}
+        target = seed.target_id
+        db.expire_all()
+        run = db.get(ProductionRun, rid)
+        statements = []
+
+        @event.listens_for(db.connection(), "before_cursor_execute")
+        def trace(_conn, _cursor, statement, *_):
+            statements.append(statement)
+
+        rows = _observed_jobs(db, run, keys)
+        assert len(rows) == 64
+        encoded = json.dumps([dict(r._mapping) for r in rows.values()], default=str)
+        assert len(encoded) < 24000 and "secret" not in encoded and "private" not in encoded
+        assert len(statements) == 1
+        targets = jobs.available_targets(db, run.project_id, rows.values())
+        assert len(statements) == 2 and targets == {("shot", target)}
+        # Same transaction, same job. Only a failed, accepted attempt can need its route.
+        failed = handles[0]
+        assert failed.external_job_id == "secret-handle"
+        failed.status = "failed"
+        db.flush()
+        updated = _observed_jobs(db, run, keys)
+        assert updated[failed.id].input_snapshot["prompt"] == "private text"
+        assert updated[failed.id].external_job_id == "secret-handle"
+        assert sum(bool(r.routing_state) for r in updated.values()) == 1

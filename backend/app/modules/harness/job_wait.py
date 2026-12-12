@@ -10,7 +10,7 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import and_, literal_column, or_, select, tuple_
+from sqlalchemy import and_, case, literal_column, or_, select, tuple_
 from sqlalchemy.orm import load_only
 
 from app.core.errors import AppError, NotFound
@@ -43,15 +43,17 @@ def _record(db, run, task, kind, payload):
 
 
 def _store_receipt(task, receipt):
-    state = copy.deepcopy(task.state)
     fingerprint = hashlib.sha256(
         json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()
-    if state.get("waiting_job_fingerprint") == fingerprint:
+    if task.state.get("waiting_job_fingerprint") == fingerprint:
         return False
-    state["waiting_job_fingerprint"] = fingerprint
-    state["job_receipt"] = receipt
-    task.state = state
+    task.state = {
+        **task.state,
+        "waiting_job_fingerprint": fingerprint,
+        "job_receipt": receipt,
+        "job_receipt_observed_at": service.now().timestamp(),
+    }
     return True
 
 
@@ -60,6 +62,33 @@ def _waiting_job_id(task):
         return uuid.UUID(str(task.state.get("waiting_job_id")))
     except (ValueError, TypeError):
         return None
+
+
+def _observed_jobs(db, run, ids):
+    """Keep private handles and request snapshots out of routine wait cycles."""
+    if not ids:
+        return {}
+    job = GenerationJob
+    needs_route = or_(job.status.in_(("canceled", "failed")), job.error.is_not(None))
+    can_resume = and_(
+        job.status == "failed",
+        job.actual_cost.is_(None),
+        job.routing_state["phase"].astext.in_(("accepted", "generated")),
+    )
+    # Use projections instead of partially populating the session identity map.
+    # A recovery decision sees one consistent version of routing and submission.
+    rows = db.execute(
+        select(
+            job.id, job.target_id, job.target_type, job.provider, job.status,
+            job.actual_cost, job.estimated_cost, job.error,
+            case((needs_route, job.routing_state)).label("routing_state"),
+            case((can_resume, job.external_job_id)).label("external_job_id"),
+            case((can_resume, job.input_snapshot)).label("input_snapshot"),
+        ).where(
+            job.project_id == run.project_id, job.created_by == run.created_by, job.id.in_(ids)
+        )
+    )
+    return {j.id: j for j in rows}
 
 
 def poll_waiting(db, run, *, rows=None, ctx=None):
@@ -96,53 +125,7 @@ def poll_waiting(db, run, *, rows=None, ctx=None):
         service.execution_context(db, run)
     refs = {t.id: _waiting_job_id(t) for t in rows}
     ids = set(refs.values()) - {None}
-    owned = (
-        {
-            j.id: j
-            for j in db.scalars(
-                select(GenerationJob)
-                .where(
-                    GenerationJob.project_id == run.project_id,
-                    GenerationJob.created_by == run.created_by,
-                    GenerationJob.id.in_(ids),
-                )
-                .options(
-                    load_only(
-                        GenerationJob.id,
-                        GenerationJob.target_id,
-                        GenerationJob.target_type,
-                        GenerationJob.provider,
-                        GenerationJob.status,
-                        GenerationJob.actual_cost,
-                        GenerationJob.estimated_cost,
-                        GenerationJob.error,
-                        GenerationJob.routing_state,
-                        GenerationJob.external_job_id,
-                    )
-                )
-                .execution_options(populate_existing=True)
-            )
-        }
-        if ids
-        else {}
-    )
-    # Only failed jobs with a known upstream receipt need the frozen submission snapshot.
-    failed = [
-        j.id
-        for j in owned.values()
-        if j.status == "failed"
-        and j.actual_cost is None
-        and (j.routing_state or {}).get("phase") in {"accepted", "generated"}
-    ]
-    if failed:
-        list(
-            db.scalars(
-                select(GenerationJob)
-                .where(GenerationJob.id.in_(failed))
-                .options(load_only(GenerationJob.input_snapshot))
-                .execution_options(populate_existing=False)
-            )
-        )
+    owned = _observed_jobs(db, run, ids)
     targets = available_targets(db, run.project_id, owned.values())
     outputs = output_records(db, run.project_id, list(owned))
     changed = []

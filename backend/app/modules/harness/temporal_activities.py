@@ -31,7 +31,22 @@ def next_delay(rows, ready):
             after = task.state.get("retry_after", 0) - current.timestamp()
             if after > 0:
                 delays.append(after)
-        elif task.status in {"waiting_job", "waiting_candidate", "waiting_transcription"}:
+        elif task.status == "waiting_job":
+            # media.generate emits an immediate transactional completion signal.
+            # Only stretch the fallback sweep once a running receipt is stable.
+            # This does not change provider polling or consume an action slot.
+            state = task.state
+            data = state.get("job_receipt", {}).get("data", {})
+            since = state.get("job_receipt_observed_at")
+            stable = (
+                state.get("waiting_tool") == "media.generate"
+                and data.get("job_id") == state.get("waiting_job_id")
+                and data.get("status") == "running"
+                and isinstance(since, (float, int))
+                and current.timestamp() - since >= 300
+            )
+            delays.append(300 if stable else 60)
+        elif task.status in {"waiting_candidate", "waiting_transcription"}:
             delays.append(60)
         elif task.status == "uncertain":
             delays.append(120)
