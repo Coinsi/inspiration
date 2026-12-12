@@ -27,6 +27,7 @@ import { GenerationModelSelect } from "../GenerationModelSelect";
 import { refreshProjectChange } from "./project-decision";
 import { PlanDecision, RunReview, type ChatRun, type Review as ChatReview } from "./ConversationRun";
 import { differences, ReviewChanges } from "./ReviewChanges";
+import { ahead, inspectorInterval, shareInspector } from "./production-inspector";
 import "./production-task.css";
 
 type Review = {
@@ -85,6 +86,7 @@ export type ProductionRun = {
   status: string;
   revision: number;
   event_sequence: number;
+  cursor?: string;
   policy: { budget_points?: number; max_parallel?: number; [key: string]: unknown };
   resources?: Record<string, { measured: number; reserved_or_unknown: number; limit: number; remaining: number }>;
   plan_estimate?: ChatRun["plan_estimate"];
@@ -330,6 +332,10 @@ function StatusIcon({ status }: { status: string }) {
   return <Circle size={16} />;
 }
 
+function accessLost(error: unknown) {
+  return error instanceof ApiError && ["FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND"].includes(error.code);
+}
+
 export function ProductionTask({
   projectId,
   runId,
@@ -379,27 +385,31 @@ export function ProductionTask({
   const lastRequest = useRef<ProductionRequest | null>(null);
   const updateLock = useRef(false);
   // The conversation stream already delivers a compact progress snapshot. Only
-  // the open inspector, a standalone task or a legacy message needs a full read.
+  // the open inspector, a standalone task or a legacy message needs its own read.
   const useSnapshot = compact && !!projection && !detailsOpen;
   const query = useQuery({
     enabled: !useSnapshot,
     queryKey: key,
-    queryFn: () => api.get<ProductionRun>(base),
-    refetchInterval: (q) =>
-      useSnapshot || !["queued", "running"].includes(q.state.data?.status || "")
-        ? false
-        : 2500,
-    retry: (count, error) =>
-      !(
-        error instanceof ApiError &&
-        ["FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND"].includes(error.code)
-      ) && count < 2,
+    queryFn: async ({ signal }) => {
+      const cached = qc.getQueryData<ProductionRun>(key);
+      const known = cached?.cursor ? "&known=" + encodeURIComponent(cached.cursor) : "";
+      const result = await api.get<ProductionRun | undefined>(base + "?view=inspector" + known, { signal });
+      if (result) return result;
+      if (cached) return cached;
+      throw new Error(uiText("workbench:productionProgressReadingFailed"));
+    },
+    structuralSharing: shareInspector,
+    refetchInterval: ({ state }) => {
+      if (useSnapshot || accessLost(state.error)) return false;
+      if (state.error) return 15_000;
+      return inspectorInterval(state.data, projection);
+    },
+    retry: (count, error) => !accessLost(error) && count < 2,
   });
-  const run = useSnapshot ? projection : query.data;
-  useEffect(() => {
-    if (detailsOpen && projection && query.data && projection.revision > query.data.revision)
-      void query.refetch();
-  }, [detailsOpen, projection?.revision, query.data?.revision]);
+  const outdated = !useSnapshot && ahead(projection, query.data) &&
+    (query.data?.revision !== projection?.revision || query.data?.status !== projection?.status);
+  const run = accessLost(query.error) || outdated ? undefined
+    : useSnapshot && !ahead(query.data, projection) ? projection : query.data;
   const providers = useQuery({
     queryKey: ["providers", projectId],
     queryFn: () =>
@@ -430,7 +440,7 @@ export function ProductionTask({
   const update = useMutation({
     mutationFn: (control: ProductionRequest) => {
       if (control.endpoint === "kernel")
-        return api.post<ProductionRun>(`${base}/kernel`, {
+        return api.post<ProductionRun>(`${base}/kernel?view=inspector`, {
           request_key: control.request_key,
           expected_revision: control.expected_revision,
           engine: control.engine,
@@ -438,28 +448,31 @@ export function ProductionTask({
         });
       if (control.endpoint === "confirm_guidance")
         return api.post<ProductionRun>(
-          `${base}/guidance/${control.guidance_id}/confirm`,
+          `${base}/guidance/${control.guidance_id}/confirm?view=inspector`,
           {
             request_key: control.request_key,
             expected_revision: control.expected_revision,
           },
         );
       if (control.endpoint === "guidance")
-        return api.post<ProductionRun>(`${base}/guidance`, {
+        return api.post<ProductionRun>(`${base}/guidance?view=inspector`, {
           request_key: control.request_key,
           expected_revision: control.expected_revision,
           text: control.message,
           task_ids: control.task_ids,
           references: [],
         });
-      return api.post<ProductionRun>(`${base}/control`, control);
+      return api.post<ProductionRun>(`${base}/control?view=inspector`, control);
     },
     onSuccess: (result, control) => {
       if (control.action === "approve_tool") {
         const pending = run?.tasks.find(task => task.state?.review_id === control.review_id);
         refreshProjectChange(qc, projectId, pending?.result?.review || pending?.state?.review?.review);
       }
-      qc.setQueryData(key, result);
+      // Cancel an older read before publishing the new controls. It may have
+      // started at the same event sequence on a task-only transition.
+      void qc.cancelQueries({ queryKey: key, exact: true });
+      qc.setQueryData<ProductionRun>(key, old => ahead(old, result) ? old : result);
       lastRequest.current = null;
       if (control.action === "update_limits") {
         setResourceNotice(uiText("workbench:theResourceLimitHasBeenUpdatedAndTheExisting"));
@@ -507,9 +520,10 @@ export function ProductionTask({
       "waiting_candidate",
     ].includes(t.status),
   );
+  const actionableSet = new Set(actionable);
   const ordered = [...tasks].sort((a, b) => {
     const rank = (t: Task) =>
-      actionable.includes(t)
+      actionableSet.has(t)
         ? 0
         : t.status === "running"
           ? 1
@@ -587,8 +601,8 @@ export function ProductionTask({
     dispatch(request);
   };
 
-  if (!run)
-    return (
+  if (!run) {
+    const notice = (
       <section className={`production-task${compact ? " production-task-compact" : ""}`} aria-label={uiText("workbench:productionProgress")}>
         {query.isError ? (
           <div className="production-notice" role="alert">
@@ -603,6 +617,10 @@ export function ProductionTask({
         )}
       </section>
     );
+    return compact && detailsOpen
+      ? <Modal open title={detailTitle} onClose={() => onDetailsChange?.(false)}>{notice}</Modal>
+      : notice;
+  }
 
   const brief = productionBriefStatus(run);
   const statusCovered = hasMediaProgress && ["running", "queued"].includes(run.status);

@@ -188,6 +188,36 @@ async function runFirstVisit() {
   await budget.fill("2");
   assert.ok(await button("确认制作计划").isDisabled());
   await button("按估价填入 3 点").click();
+  const turn = page.locator('.conversation-message-assistant[data-run-status="needs_plan_approval"]').last();
+  const detail = page.getByRole("dialog", { name: /任务详情|生成详情/ });
+  let cursor;
+  for (const status of [200, 204]) {
+    const pending = page.waitForResponse(response => {
+      const target = new URL(response.url());
+      return target.pathname.includes("/production/runs/") && target.searchParams.get("view") === "inspector";
+    });
+    await turn.hover();
+    await turn.getByRole("button", { name: "消息操作" }).click();
+    await page.getByRole("menuitem", { name: /任务详情|生成详情/ }).click();
+    const read = await pending;
+    assert.equal(read.status(), status);
+    assert.match(read.headers()["cache-control"], /no-store/);
+    if (status === 200) {
+      const payload = await read.json();
+      assert.match(payload.cursor, /^[a-f0-9]{32}$/);
+      assert.ok(payload.plan_estimate && !payload.result);
+      cursor = payload.cursor;
+      assert.ok(payload.tasks.every(step => !step.state?.steps));
+    } else {
+      assert.equal(new URL(read.url()).searchParams.get("known"), cursor);
+      assert.equal(Number(read.headers()["content-length"] || 0), 0);
+    }
+    await detail.locator(".conversation-plan-decision").waitFor();
+    await page.keyboard.press("Escape");
+    await detail.waitFor({ state: "hidden" });
+  }
+  assert.equal(reads.length, 2);
+  console.log("PASS inspector opens on the current plan and reopens with HTTP 204.");
   await screenshot("08-graph");
   await confirm("确认制作计划");
   await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision"));
