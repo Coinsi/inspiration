@@ -6,6 +6,9 @@ import signal
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import timedelta
 
+from temporalio.api.enums.v1 import TaskQueueType
+from temporalio.api.taskqueue.v1 import TaskQueue
+from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
 from temporalio.client import Client
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.service import RPCError
@@ -68,14 +71,37 @@ async def pump(client, sessions=SessionLocal):
     return len(rows)
 
 
+async def queue_health(client, *, started=False):
+    """Verify the configured namespace and both queues, even with no user runs."""
+    queue = settings.temporal_task_queue
+
+    async def describe(name, kind):
+        return await client.workflow_service.describe_task_queue(
+            DescribeTaskQueueRequest(
+                namespace=client.namespace, task_queue=TaskQueue(name=name), task_queue_type=kind
+            ),
+            retry=True, timeout=timedelta(seconds=settings.temporal_rpc_timeout_seconds),
+        )
+
+    control, inspections, actions = await asyncio.gather(
+        describe(queue, TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW),
+        describe(queue, TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY),
+        describe(queue + "-actions", TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY),
+    )
+    # A fully occupied activity worker can legitimately stop polling while
+    # still running long actions. Require both activity queues at startup and
+    # keep checking control-plane pollers and RPC access throughout its lifetime.
+    return bool(control.pollers and (started or (inspections.pollers and actions.pollers)))
+
+
 async def health_monitor(client, sessions):
-    """An unavailable gRPC health service must not disable workflow signals."""
+    """An unavailable queue probe must not disable workflow signals."""
+    started = False
     while True:
         try:
-            if await client.service_client.check_health(
-                retry=True, timeout=timedelta(seconds=settings.temporal_rpc_timeout_seconds)
-            ):
-                await asyncio.to_thread(wake.mark_healthy, sessions, settings.temporal_task_queue)
+            if await queue_health(client, started=started):
+                await asyncio.to_thread(wake.mark_healthy, sessions)
+                started = True
         except Exception as exc:
             log.warning("Temporal health probe failed (%s)", failure_code(exc))
         await asyncio.sleep(10)

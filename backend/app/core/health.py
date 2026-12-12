@@ -96,7 +96,7 @@ def temporal_ready():
     from app.models.harness import ProductionWorker
 
     with SessionLocal() as db:
-        worker = db.get(ProductionWorker, settings.temporal_task_queue)
+        worker = db.get(ProductionWorker, settings.temporal_target)
         return bool(worker and worker.seen_at > datetime.now(UTC) - timedelta(seconds=45))
 
 

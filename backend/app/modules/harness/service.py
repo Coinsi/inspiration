@@ -41,7 +41,7 @@ def event(db, run, kind, payload=None, *, actor_id=None, request_key=None):
     if run.orchestrator == "temporal" and (actor_id or kind.startswith("user.")):
         from app.modules.harness.wake import enqueue
 
-        enqueue(db, run.id)
+        enqueue(db, run)
     return item
 
 
@@ -313,6 +313,9 @@ def create(db, ctx, data):
         goal=data.goal,
         engine=data.engine,
         orchestrator=settings.production_orchestrator,
+        temporal_target=(
+            settings.temporal_target if settings.production_orchestrator == "temporal" else None
+        ),
         model_provider=data.model_provider,
         status="needs_plan_approval" if data.plan else "queued",
         revision=1,
@@ -1069,10 +1072,13 @@ def reconcile(db, run, rows=None):
 def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
     """Lock and reconcile once, sharing the exact same state machine across schedulers."""
     db.flush()
+    query = select(ProductionRun).where(
+        ProductionRun.id == run_id, ProductionRun.orchestrator == orchestrator
+    )
+    if orchestrator == "temporal":
+        query = query.where(ProductionRun.temporal_target == settings.temporal_target)
     run = db.scalar(
-        select(ProductionRun)
-        .where(ProductionRun.id == run_id, ProductionRun.orchestrator == orchestrator)
-        .with_for_update(skip_locked=skip_locked)
+        query.with_for_update(skip_locked=skip_locked)
         .execution_options(populate_existing=True)
     )
     if not run or run.status in TERMINAL:

@@ -66,6 +66,51 @@ def test_wakes_coalesce_and_stale_ack_cannot_consume_new_intent(studio, monkeypa
         assert not db.get(ProductionWake, rid)
 
 
+@pytest.mark.parametrize(
+    ("option", "other"),
+    [("temporal_namespace", "another"), ("temporal_task_queue", "another"),
+     ("temporal_address", "another:7233")],
+)
+def test_temporal_destinations_are_isolated(studio, monkeypatch, option, other):  # noqa: F811
+    from app.core import database, health
+    from app.models.harness import ProductionWorker
+
+    monkeypatch.setattr(settings, "temporal_cluster_id", "")
+    sessions, ids, rid = create_temporal(studio, monkeypatch)
+    monkeypatch.setattr(database, "SessionLocal", sessions)
+    key = settings.temporal_target
+    wake.mark_healthy(sessions)
+    assert health.temporal_ready()
+    with monkeypatch.context() as changed:
+        changed.setattr(settings, option, other)
+        assert settings.temporal_target != key
+        assert not health.temporal_ready()
+        assert not wake.take(sessions)
+        assert inspect_run(sessions, rid)["status"] == "absent"
+        assert not dispatch_run(sessions, rid)
+        # User still controls an old run through the updated API.
+        with sessions() as db:
+            command(db, ids, rid, "pause")
+            db.commit()
+        assert not wake.take(sessions)
+        wake.mark_healthy(sessions)
+        with sessions() as db:
+            assert db.scalar(select(func.count()).select_from(ProductionWorker)) == 2
+            assert db.get(ProductionWake, rid).target == key
+            assert db.get(ProductionRun, rid).temporal_target == key
+            assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 0
+    (delivery,) = wake.take(sessions)
+    assert delivery.run_id == rid and inspect_run(sessions, rid)["status"] == "paused"
+
+
+def test_temporal_dns_and_credential_rotation(monkeypatch):
+    monkeypatch.setattr(settings, "temporal_cluster_id", "one-logical-cluster")
+    target = settings.temporal_target
+    monkeypatch.setattr(settings, "temporal_address", "replacement:7233")
+    monkeypatch.setattr(settings, "temporal_api_key", "rotated")
+    assert settings.temporal_target == target
+
+
 def test_lost_scheduler_does_not_replay_decided_actions(studio, monkeypatch):  # noqa: F811
     sessions, _, rid = create_temporal(studio, monkeypatch)
     assert inspect_run(sessions, rid)["ready"] == 1
@@ -97,7 +142,7 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
     from temporalio.worker import Replayer
 
     from app.modules.harness.temporal_flow import ProductionFlow
-    from app.modules.harness.temporal_worker import pump, workers, workflow_id
+    from app.modules.harness.temporal_worker import pump, queue_health, workers, workflow_id
 
     sessions, ids, rid = create_temporal(studio, monkeypatch)
     with sessions() as db:
@@ -108,6 +153,7 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
         dev_server_database_filename=str(tmp_path / "workflow.db"),
     ) as env:
         client = env.client
+        assert not await queue_health(client)
         handle = await client.start_workflow(
             ProductionFlow.run,
             args=[str(rid), 3],
@@ -121,6 +167,9 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
                 await asyncio.sleep(0.1)
             else:
                 pytest.fail("Workflow did not park")
+            async with asyncio.timeout(20):
+                while not await queue_health(client):
+                    await asyncio.sleep(0.25)
         # Commit user input while both workers are down. A duplicated signal
         # must wake the same chain, no second production attempt is authorized.
         with sessions() as db:
@@ -199,11 +248,15 @@ async def test_relay_delivers_while_health_service_is_blocked(studio, monkeypatc
     checking, sent, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
     class Transport:
+        namespace = "default"
+
         @property
-        def service_client(self):
+        def workflow_service(self):
             return self
 
-        async def check_health(self, *, timeout, retry):
+        async def describe_task_queue(self, request, *, timeout, retry):
+            assert request.namespace == self.namespace
+            assert request.task_queue.name.startswith(settings.temporal_task_queue)
             checking.set()
             assert timeout.total_seconds() > 0 and retry
             try:

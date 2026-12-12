@@ -1,5 +1,7 @@
 """应用配置:从环境变量 / .env 读取。"""
 
+import hashlib
+import json
 from functools import lru_cache
 from typing import Literal
 
@@ -57,8 +59,10 @@ class Settings(BaseSettings):
     production_harness_enabled: bool = True
     # A run keeps its scheduler even if deployment defaults change.
     production_orchestrator: Literal["local", "temporal"] = "local"
-    temporal_address: str = "127.0.0.1:7233"
-    temporal_namespace: str = "default"
+    temporal_address: str = Field(default="127.0.0.1:7233", min_length=1)
+    # Set the same logical ID on API/worker hosts using different DNS aliases.
+    temporal_cluster_id: str = Field(default="", max_length=255)
+    temporal_namespace: str = Field(default="default", min_length=1, max_length=255)
     temporal_task_queue: str = Field(
         default="inspiration-production-v1", min_length=1, max_length=180
     )
@@ -107,6 +111,16 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str | None = None
     llm_model: str = "gpt-4o-mini"
+
+    @property
+    def temporal_target(self) -> str:
+        """Stable identifier shared by runs, delivery routing and worker health."""
+        target = [
+            self.temporal_cluster_id or self.temporal_address.casefold(),
+            self.temporal_namespace,
+            self.temporal_task_queue,
+        ]
+        return hashlib.sha256(json.dumps(target).encode()).hexdigest()
 
     @property
     def is_dev(self) -> bool:

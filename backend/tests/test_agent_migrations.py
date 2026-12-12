@@ -7,6 +7,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from alembic import command
+from app.core.config import settings
 from app.models.harness import ProductionRun
 from app.modules.harness import resources, service
 from tests.test_library_migrations import library_migration_schema, seed_legacy_library  # noqa: F401
@@ -75,6 +76,7 @@ def test_harness_upgrade_preserves_prior_scheduler_and_usage(library_migration_s
         with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
             run = db.get(ProductionRun, rid)
             assert run.orchestrator == "local" and run.status == "paused"
+            assert run.temporal_target is None
             rows = service.tasks(db, run)
             assert len(rows) == 1 and rows[0].plan_position is None
             assert rows[0].state == {"checkpoint": 8}
@@ -83,6 +85,22 @@ def test_harness_upgrade_preserves_prior_scheduler_and_usage(library_migration_s
             assert run.active_elapsed_ms == 5100
             db.commit()
         if first:
+            command.downgrade(config, "0089_production_projection")
+            connection.execute(text("UPDATE production_run SET orchestrator = 'temporal'"))
+            connection.execute(
+                text("""
+                    INSERT INTO production_wake(run_id,token,due_at,attempts)
+                    VALUES (:id,:token,now(),2)
+                """),
+                {"id": rid, "token": uuid.uuid4()},
+            )
+            command.upgrade(config, "head")
+            assert connection.scalar(
+                text("SELECT temporal_target FROM production_run")
+            ) == settings.temporal_target
+            assert connection.execute(
+                text("SELECT target, attempts FROM production_wake")
+            ).one() == (settings.temporal_target, 2)
             command.downgrade(config, "0083_workflow_indexes")
             columns = inspect(connection).get_columns("production_run", schema=schema)
             assert not {"orchestrator", "active_elapsed_ms"} & {c["name"] for c in columns}

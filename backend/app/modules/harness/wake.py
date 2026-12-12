@@ -12,6 +12,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import object_session
 
+from app.core.config import settings
 from app.models.harness import ProductionWake as Wake
 from app.models.harness import ProductionWorker
 
@@ -23,12 +24,12 @@ def _reset():
     return dict(token=uuid.uuid4(), due_at=datetime.now(UTC), attempts=0, last_error=None)
 
 
-def enqueue(db, run_id):
+def enqueue(db, run):
     """Called with the run locked, including at creation and manual retry."""
-    values = _reset()
+    values = dict(target=run.temporal_target, **_reset())
     db.execute(
         pg_insert(Wake)
-        .values(run_id=run_id, **values)
+        .values(run_id=run.id, **values)
         .on_conflict_do_update(index_elements=[Wake.run_id], set_=values)
     )
 
@@ -60,7 +61,7 @@ def take(sessions, *, limit=BATCH, now=None):
     now = now or datetime.now(UTC)
     due = (
         select(Wake.run_id)
-        .where(Wake.due_at <= now)
+        .where(Wake.target == settings.temporal_target, Wake.due_at <= now)
         .order_by(Wake.due_at, Wake.run_id)
         .limit(limit)
         .with_for_update(skip_locked=True)
@@ -116,12 +117,12 @@ def settle(sessions, deliveries, *, now=None):
         db.commit()
 
 
-def mark_healthy(sessions, queue):
+def mark_healthy(sessions):
     now = datetime.now(UTC)
     with sessions() as db:
         db.execute(
             pg_insert(ProductionWorker)
-            .values(queue=queue, seen_at=now)
-            .on_conflict_do_update(index_elements=["queue"], set_={"seen_at": now})
+            .values(target=settings.temporal_target, seen_at=now)
+            .on_conflict_do_update(index_elements=["target"], set_={"seen_at": now})
         )
         db.commit()

@@ -279,12 +279,15 @@ def seed(users, shots, *, temporal=False):
             effects=["read", "generate"],
         )
         if temporal:
+            from app.core.config import settings
             from app.models.harness import ProductionRun
             from app.modules.harness import wake
 
             with SessionLocal() as db:
-                db.get(ProductionRun, run_id).orchestrator = "temporal"
-                wake.enqueue(db, run_id)
+                run = db.get(ProductionRun, run_id)
+                run.orchestrator = "temporal"
+                run.temporal_target = settings.temporal_target
+                wake.enqueue(db, run)
                 db.commit()
 
 

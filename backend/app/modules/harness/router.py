@@ -37,7 +37,7 @@ def runtime_status(ctx: ProjectContext = RUN, db: Session = DB):
     from app.models.harness import ProductionWorker
     from app.modules.harness.sandbox_tools import daily_usage
 
-    worker = db.get(ProductionWorker, settings.temporal_task_queue)
+    worker = db.get(ProductionWorker, settings.temporal_target)
     enabled = configured()
     return {
         "orchestrator": settings.production_orchestrator,
