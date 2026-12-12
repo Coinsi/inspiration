@@ -285,3 +285,59 @@ def test_rejects_wrong_output_type_oversize_and_appended_content():
         with pytest.raises(CapabilityUnsupported):
             runner.validate(data, kind)
     assert b"extra-data" not in runner.validate(raw.getvalue() + b"extra-data", "image").data
+
+
+@pytest.mark.parametrize("change", ["source", "role", "during_upload"])
+def test_revocation_at_external_boundaries_stops_subsequent_transfers(studio, monkeypatch, change):
+    from app.models.enums import Role
+    from app.models.identity import Membership
+    from app.models.library import LibraryMedia
+    from app.modules.harness import sandbox_execution
+
+    with server(monkeypatch) as (requests, files):
+        sessions, ids, rid, review = setup(studio, monkeypatch, image=True)
+        with sessions() as db:
+            command(db, ids, rid, "approve_tool", **review)
+            db.commit()
+        create = runner.create
+        alive = sandbox_execution._alive
+
+        def revoke():
+            with sessions() as db:
+                run = db.get(ProductionRun, rid)
+                if change == "source":
+                    db.scalars(select(LibraryMedia).where(
+                        LibraryMedia.project_id == run.project_id
+                    )).one().deleted_at = service.now()
+                else:
+                    # Writers may run an agent but cannot produce image candidates.
+                    db.scalars(select(Membership).where(
+                        Membership.project_id == run.project_id,
+                        Membership.user_id == run.created_by,
+                    )).one().role = Role.writer
+                db.commit()
+
+        def slow_create(approval):
+            box = create(approval)
+            if change != "during_upload":
+                revoke()
+            return box
+
+        def authorize(*args, **kwargs):
+            if change == "during_upload" and files:
+                revoke()
+            return alive(*args, **kwargs)
+
+        monkeypatch.setattr(runner, "create", slow_create)
+        monkeypatch.setattr(sandbox_execution, "_alive", authorize)
+        ticket = step(sessions, rid)
+        runtime.execute(ticket, sessions)
+        with sessions() as db:
+            row = db.get(SandboxExecution, review["review_id"])
+            assert row.state == "failed" and row.cleaned_at
+            assert row.sandbox_id == "test-only"
+            assert db.scalar(select(func.count()).select_from(GenerationJob)) == 0
+        assert list(files) == (["input_1.png"] if change == "during_upload" else [])
+        assert [req[1] for req in requests] == [
+            "/v2/sandboxes", *(["/files"] if files else []), "/sandboxes/test-only",
+        ]

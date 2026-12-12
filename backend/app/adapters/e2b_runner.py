@@ -120,9 +120,10 @@ def run_code(
         raise CapabilityUnsupported(msg("sandbox.inputTooLarge"))
     deadline = time.monotonic() + timeout
     stopped = threading.Event()
+    interrupted = threading.Event()
 
     def check():
-        if time.monotonic() >= deadline or not still_authorized():
+        if interrupted.is_set() or time.monotonic() >= deadline or not still_authorized():
             raise Conflict(msg("sandbox.interrupted"))
 
     def watchdog():
@@ -130,14 +131,15 @@ def run_code(
             try:
                 check()
             except Exception:
+                interrupted.set()
                 kill(box)
                 return
 
-    check()
     watcher = threading.Thread(target=watchdog, name="sandbox-lease", daemon=True)
     watcher.start()
     try:
         for name, data in [*files, ("agent.py", code.encode("utf-8"))]:
+            check()
             box.files.write(ROOT + "/" + name, data, user="user", request_timeout=15)
         check()
         box.commands.run(
@@ -151,7 +153,9 @@ def run_code(
         )
         check()
         path = ROOT + ("/result.png" if output == "image" else "/result.txt")
-        return validate(_receive(box, path, MAX_IMAGE if output == "image" else MAX_TEXT), output)
+        payload = _receive(box, path, MAX_IMAGE if output == "image" else MAX_TEXT)
+        check()
+        return validate(payload, output)
     finally:
         stopped.set()
         watcher.join(timeout=1)

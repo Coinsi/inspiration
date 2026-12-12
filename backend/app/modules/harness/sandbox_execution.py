@@ -10,9 +10,12 @@ from sqlalchemy import select
 from app.adapters import e2b_runner as runner
 from app.core.errors import AppError, Conflict
 from app.core.localization import msg
+from app.core.permissions import can
 from app.models.creation import Creation
+from app.models.enums import Role
 from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask, SandboxExecution
+from app.models.identity import Membership, Project, User
 from app.modules.harness import checkpoint, resources, runtime, sandbox_tools, service
 from app.modules.harness.error_copy import error_fields
 from app.storage import cas
@@ -81,7 +84,7 @@ def _prepare(sessions, ticket, ident):
     return program, snapshot, files
 
 
-def _connected(sessions, ticket, ident, box):
+def _connected(sessions, ticket, ident, box, program, snapshot):
     with sessions() as db:
         locked = runtime._get_locked(db, ticket)
         if not locked:
@@ -90,26 +93,46 @@ def _connected(sessions, ticket, ident, box):
         row = _approval(db, task, run, ident)
         if row.state != "creating" or run.status == "paused" or run.context.get("guidance_pending"):
             raise Conflict(msg("sandbox.interrupted"))
+        # Provisioning is an external round trip. An approval cannot authorize a
+        # transfer after the actor loses access or a source disappears during it.
+        ctx = service.execution_context(db, run)
+        if sandbox_tools.proposal(db, ctx, run, task, program)[0] != snapshot:
+            raise Conflict(msg("sandbox.changed"))
         row.sandbox_id = box.sandbox_id
         row.state = "running"
         db.commit()
 
 
-def _alive(sessions, ticket):
+def _alive(sessions, ticket, ident, *, image):
+    """One live, narrow authorization query per transfer boundary or watchdog tick."""
+    if not runner.configured():
+        return False
+    run, task, box = ProductionRun, ProductionTask, SandboxExecution
     with sessions() as db:
-        return bool(
-            db.scalar(
-                select(ProductionTask.id)
-                .join(ProductionRun)
-                .where(
-                    ProductionTask.id == uuid.UUID(ticket["task_id"]),
-                    ProductionTask.run_id == uuid.UUID(ticket["run_id"]),
-                    ProductionRun.status.not_in(service.TERMINAL),
-                    ProductionTask.status == "running",
-                    ProductionTask.lease_token == uuid.UUID(ticket["lease_token"]),
-                    ProductionTask.lease_expires_at > service.now(),
-                )
+        role = db.scalar(
+            select(Membership.role)
+            .select_from(task)
+            .join(run, run.id == task.run_id)
+            .join(box, box.task_id == task.id)
+            .join(Project, Project.id == run.project_id)
+            .join(User, User.id == run.created_by)
+            .join(
+                Membership, (Membership.project_id == Project.id) & (Membership.user_id == User.id)
             )
+            .where(
+                task.id == uuid.UUID(ticket["task_id"]),
+                run.id == uuid.UUID(ticket["run_id"]),
+                run.status.not_in(service.TERMINAL),
+                task.status == "running",
+                task.lease_token == uuid.UUID(ticket["lease_token"]),
+                task.lease_expires_at > service.now(),
+                box.id == ident, box.run_id == run.id, box.created_by == run.created_by,
+                box.state == "running", box.expires_at > service.now(),
+                Project.deleted_at.is_(None), User.is_active.is_(True),
+            )
+        )
+        return role is not None and can(Role(role), "agent.run") and (
+            not image or can(Role(role), "generation.trigger")
         )
 
 
@@ -242,13 +265,15 @@ def _complete(sessions, ticket, ident, program, snapshot, output, cleaned):
         db.commit()
 
 
-def _failed(sessions, ticket, ident, exc, cleaned):
+def _failed(sessions, ticket, ident, exc, cleaned, *, sandbox_id=None):
     with sessions() as db:
         locked = runtime._get_locked(db, ticket)
         row = db.get(SandboxExecution, ident)
         if not row or row.state == "succeeded":
             return
         row.state = "failed" if locked else "interrupted"
+        if sandbox_id and not row.sandbox_id and row.run_id == uuid.UUID(ticket["run_id"]):
+            row.sandbox_id = sandbox_id
         row.cleaned_at = service.now() if cleaned else None
         if locked:
             run, task, _ = locked
@@ -271,6 +296,7 @@ def _failed(sessions, ticket, ident, exc, cleaned):
 def execute(ticket, sessions, execution_id):
     ident = uuid.UUID(execution_id)
     cleaned = False
+    box = None
     try:
         prepared = _prepare(sessions, ticket, ident)
         if prepared is None:
@@ -278,13 +304,15 @@ def execute(ticket, sessions, execution_id):
         program, snapshot, files = prepared
         box = runner.create(ident)
         try:
-            _connected(sessions, ticket, ident, box)
+            _connected(sessions, ticket, ident, box, program, snapshot)
             output = runner.run_code(
                 box,
                 program.code,
                 files,
                 program.output,
-                still_authorized=lambda: _alive(sessions, ticket),
+                still_authorized=lambda: _alive(
+                    sessions, ticket, ident, image=program.output == "image"
+                ),
                 timeout=snapshot["timeout_seconds"] - 15,
             )
         finally:
@@ -292,4 +320,6 @@ def execute(ticket, sessions, execution_id):
         _complete(sessions, ticket, ident, program, snapshot, output, cleaned)
     except Exception as exc:
         log.warning("Sandbox execution interrupted (%s)", type(exc).__name__)
-        _failed(sessions, ticket, ident, exc, cleaned)
+        _failed(
+            sessions, ticket, ident, exc, cleaned, sandbox_id=getattr(box, "sandbox_id", None)
+        )
