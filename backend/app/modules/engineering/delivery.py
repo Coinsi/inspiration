@@ -310,7 +310,7 @@ def pause_receipt(db, job):
 def resume_receipt(db, original, target):
     """Transfer a paused receipt atomically. Never create a pending submission."""
     from app.core.errors import Conflict
-    from app.modules.generation import billing, jobs
+    from app.modules.generation import billing, jobs, receipt_retry
 
     state = original.routing_state
     receipt = state.get("poll_receipt", {})
@@ -335,7 +335,7 @@ def resume_receipt(db, original, target):
     target.routing_state = {
         **{k: v for k, v in state.items() if k not in ("manual_receipt", "system_error")},
         "resume": target.routing_state["resume"],
-        "poll_receipt": {**receipt, "consecutive_errors": 0, "download_errors": 0},
+        "poll_receipt": receipt_retry.resumed(receipt),
     }
     target.external_job_id, target.error = original.external_job_id, None
     billing.accepted(target)

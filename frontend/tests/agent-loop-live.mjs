@@ -128,6 +128,7 @@ try {
   await page.locator(".conversation-batch li").nth(2).waitFor();
   await page.waitForFunction(() => Array.from(document.querySelectorAll(".conversation-batch li"))
     .some(el => el.dataset.phase === "generating" || el.dataset.stage === "provider_queued"));
+  await page.locator(".conversation-batch li[data-stage=retrying_read]").getByText("等待重新查询").waitFor();
   await screenshot("06-restored");
   await done("三段视频已生成并通过技术检查", 160000);
   const last = page.locator(".conversation-message-assistant").last();

@@ -15,7 +15,7 @@ from app.adapters.contracts import (
     generation_registry,
     reference_error,
 )
-from app.adapters.generation import ark_models
+from app.adapters.generation import ark_models, read_errors
 from app.core.errors import CapabilityUnsupported, ProviderError
 from app.core.localization import display, msg
 
@@ -181,7 +181,7 @@ class NativeMedia(GenerationProvider):
                             from app.modules.generation.model_routing import SubmissionRejected
 
                             raise SubmissionRejected.for_status(message, response.status_code)
-                        raise ProviderError(message)
+                        raise read_errors.http_error(method, response.status_code, message)
                     body = bytearray()
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
@@ -199,10 +199,10 @@ class NativeMedia(GenerationProvider):
                     return data
         except ProviderError:
             raise
-        except Exception:
+        except Exception as exc:
             # Do not expose upstream bodies, request URLs, prompts or credentials.
-            raise ProviderError(
-                msg("adapters.theFormatOfTheServiceConnectionOrResponseIs")
+            raise read_errors.connection_error(
+                method, exc, msg("adapters.theFormatOfTheServiceConnectionOrResponseIs")
             ) from None
 
     def _image(self, ref):

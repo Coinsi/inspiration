@@ -9,7 +9,7 @@ export type MediaProgress = {
   kind: "image" | "video" | "audio";
   phase: "queued" | "generating" | "materializing" | "completed" | "failed" | "stopped";
   stage?: MediaProgress["phase"] | "preparing_brief" | "pending_dispatch" | "provider_queued" |
-    "validating" | "uncertain" | "blocked" | "queued_alternate";
+    "validating" | "uncertain" | "blocked" | "queued_alternate" | "retrying_read";
   batch?: {
     total: number;
     counts: Partial<Record<MediaProgress["phase"], number>>;
@@ -76,7 +76,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
   }
   const kind = { image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("common:audio") }[progress.kind];
   const Icon = progress.kind === "image" ? Image : progress.kind === "video" ? Film : AudioLines;
-  const stage = progress.stage && ["pending_dispatch", "provider_queued", "validating", "queued_alternate"].includes(progress.stage)
+  const stage = progress.stage && ["pending_dispatch", "provider_queued", "validating", "queued_alternate", "retrying_read"].includes(progress.stage)
     ? progress.title : progress.phase === "queued" ? uiText("workbench:submittedWaitingToStart")
     : progress.phase === "materializing" ? uiText("workbench:readingTheGeneratedResults") : uiText("workbench:generatingKind", { kind });
   return <figure className="conversation-generation" data-phase={progress.phase} aria-label={uiText("workbench:kindGenerationProgress", { kind })}>
@@ -88,6 +88,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
         {progress.phase === "queued" ? <Clock3 size={15} /> : <Loader2 size={15} className="conversation-generation-spin" />}
         <strong>{progress.stage === "preparing_brief" ? uiText("core:preparingBrief") : stage}</strong>
       </div>
+      {progress.stage === "retrying_read" && <small>{progress.message}</small>}
       {progress.completed_outputs > 0 && <small>{uiText("workbench:thereAreCompletedOutputsResultsAvailableForViewing", { completed_outputs: progress.completed_outputs })}</small>}
     </figcaption>
   </figure>;

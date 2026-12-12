@@ -300,6 +300,7 @@ def generate(db, ctx, context, args):
                 "task_id": str(task.id),
                 "request_key": str(request_key),
                 "plan_revision": task.revision,
+                "extended_reads": run.context.get("profile") == "extended",
             },
         }
         db.flush()

@@ -621,3 +621,107 @@ def test_fresh_backlog_does_not_join_each_candidate_to_every_job(studio):
             return removed + sum(rejected_pairs(child) for child in node.get("Plans", []))
 
         assert rejected_pairs(plan) < 16 * len(job_ids)
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_extended_network_outage_only_reads_the_original_receipt(studio, monkeypatch, recover):
+    from app.modules.conversation.media_progress import project
+    from app.modules.generation import receipt_retry
+
+    model = configure(studio)
+    _, sessions, ids = non_eager(studio, monkeypatch)
+    rid, tasks = setup_run(sessions, ids)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        run.context = {**run.context, "profile": "extended"}
+    with sessions() as db:
+        result = invoke(
+            db, ctx(db, ids), context(rid, tasks[0]), "media.generate",
+            args(provider=model["provider_name"]), allow_charges=True,
+        )
+        assert result.status == "succeeded"
+        jid = uuid.UUID(result.data["job_id"])
+        job = db.get(GenerationJob, jid)
+        assert job.input_snapshot["harness_origin"]["extended_reads"] is True
+
+    original_submit, original_poll = MockProvider.submit, MockProvider.poll
+    handles, reads = [], []
+
+    def submit(provider, req):
+        handle = original_submit(provider, req)
+        handles.append(handle.external_job_id)
+        return handle
+
+    def interrupted(provider, handle):
+        reads.append(handle.external_job_id)
+        raise TimeoutError("private network details")
+
+    monkeypatch.setattr(MockProvider, "submit", submit)
+    monkeypatch.setattr(MockProvider, "poll", interrupted)
+    # Simulate worker replacement by opening a new session on every delivery.
+    for index in range(11):
+        with sessions() as db:
+            if index:
+                make_poll_due(db, jid)
+            jobs.execute(db, jid, receipt_only=index > 0)
+            job = db.get(GenerationJob, jid)
+            row = db.get(EngineeringDelivery, jid)
+            assert row.state == "awaiting_poll" and not row.lease_token
+            assert job.status == "running" and job.external_job_id == handles[0]
+            assert "private network details" not in str(job.routing_state)
+            assert project("image", job=job)["stage"] == "retrying_read"
+            if index >= 8:
+                assert row.poll_not_before > datetime.now(UTC) + timedelta(minutes=14)
+    assert account(studio) == (875, 125)
+    if recover:
+        monkeypatch.setattr(MockProvider, "poll", original_poll)
+    else:
+        with sessions.begin() as db:
+            job = db.get(GenerationJob, jid)
+            receipt = {**job.routing_state["poll_receipt"]}
+            receipt["poll_error_since"] -= receipt_retry.EXTENDED_WINDOW
+            job.routing_state = {**job.routing_state, "poll_receipt": receipt}
+    with sessions() as db:
+        make_poll_due(db, jid)
+        jobs.execute(db, jid, receipt_only=True)
+        job = db.get(GenerationJob, jid)
+        assert len(handles) == 1 and set(reads) == set(handles)
+        assert job.external_job_id == handles[0]
+        assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
+        assert db.scalar(select(func.count()).select_from(Generation)) == int(recover)
+        if recover:
+            assert job.status == "succeeded" and account(studio) == (875, 0)
+        else:
+            assert job.status == "failed" and job.routing_state["manual_receipt"]
+            assert account(studio) == (875, 125)
+
+
+def test_long_read_backoff_is_bounded_and_only_transient_reads_qualify():
+    import ssl
+
+    import httpx
+
+    from app.adapters.generation import read_errors
+    from app.modules.generation import receipt_retry
+
+    for status in [408, 429, 500, 502, 503, 504]:
+        assert receipt_retry.is_temporary(read_errors.http_error("GET", status, "down"))
+        assert not receipt_retry.is_temporary(read_errors.http_error("POST", status, "down"))
+    for status in [400, 401, 403, 404, 422]:
+        assert not receipt_retry.is_temporary(read_errors.http_error("GET", status, "denied"))
+    for exc in [httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("down")]:
+        assert receipt_retry.is_temporary(read_errors.connection_error("GET", exc, "down"))
+        assert not receipt_retry.is_temporary(read_errors.connection_error("POST", exc, "down"))
+    tls = httpx.ConnectError("invalid")
+    tls.__cause__ = ssl.SSLCertVerificationError()
+    assert not receipt_retry.is_temporary(read_errors.connection_error("GET", tls, "invalid"))
+    receipts = {"download_errors": 8, "download_error_since": 0, "poll_error_since": 3}
+    def schedule(*, extended=True, temporary=True, now=1):
+        return receipt_retry.next_read(
+            uuid.uuid4(), receipts, download=True, temporary=temporary, extended=extended, now=now
+        )
+    assert not schedule(extended=False) and not schedule(temporary=False)
+    assert not schedule(now=receipt_retry.EXTENDED_WINDOW)
+    retry, delay = schedule(now=receipt_retry.EXTENDED_WINDOW - 3)
+    assert delay == 3 and retry["download_errors"] == 9
+    assert receipt_retry.resumed(retry) == {"consecutive_errors": 0, "download_errors": 0}

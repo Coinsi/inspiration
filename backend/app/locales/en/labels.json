@@ -518,5 +518,7 @@
   "conversation.stageAlternate": "Waiting for another route",
   "conversation.stageAlternateNote": "The previous route reported insufficient capacity. The approved model and budget are unchanged.",
   "conversation.planEstimate": "The {{n}} planned generation steps cost an estimated {{points}} points in total. Prices are checked again at approval.",
-  "conversation.planEstimateUnavailable": "A generation estimate is unavailable. Check the model and references. Prices are verified again at approval."
+  "conversation.planEstimateUnavailable": "A generation estimate is unavailable. Check the model and references. Prices are verified again at approval.",
+  "conversation.stageRetryRead": "Waiting to reconnect",
+  "conversation.stageRetryReadNote": "We couldn’t read the result yet. We’ll check the same job again shortly."
 }

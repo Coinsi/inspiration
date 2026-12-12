@@ -17,7 +17,8 @@ from urllib.error import HTTPError, URLError
 from sqlalchemy import and_, func, literal_column, or_, select
 
 from app.adapters.contracts import GenerationRequest, GenerationResult, JobHandle, ReferenceImage
-from app.adapters.generation.audio_download import TemporaryDownloadError, retryable_http_status
+from app.adapters.generation.audio_download import TemporaryDownloadError
+from app.adapters.generation.read_errors import retryable_http_status
 from app.core import audit
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -32,7 +33,7 @@ from app.core.errors import (
 from app.core.localization import Message, msg
 from app.models.generation import Generation, GenerationJob, Quota
 from app.models.storage import Blob
-from app.modules.generation import media_engine
+from app.modules.generation import media_engine, receipt_retry
 from app.modules.generation.error_copy import set_job_error
 from app.storage import cas
 
@@ -747,7 +748,19 @@ class _ReceiptPaused(Exception):
     """The automatic read budget ended. Keep the original upstream receipt."""
 
 
-_MAX_RECEIPT_ERRORS = 8
+def _defer_read(db, job_id, snap, receipt, *, download, temporary):
+    from app.modules.engineering import delivery
+
+    cursor = receipt_retry.next_read(
+        job_id, receipt, download=download, temporary=temporary, now=time.time(),
+        extended=(snap.get("harness_origin") or {}).get("extended_reads") is True,
+    )
+    if not cursor:
+        raise _ReceiptPaused() from None
+    state, delay = cursor
+    db.rollback()
+    delivery.wait_for_poll(db, job_id, delay, receipt=state)
+    db.commit()
 
 
 def _check_poll_endpoint(provider, expected):
@@ -1114,29 +1127,25 @@ def execute(db, job_id, *, receipt_only=False):
                     raise
                 try:
                     result = provider.poll(handle)
-                except (ProviderError, ConnectionError, TimeoutError, IncompleteRead):
+                except (ProviderError, ConnectionError, TimeoutError, IncompleteRead) as exc:
                     if not can_park:
                         raise
-                    errors = receipt.get("consecutive_errors", 0) + 1
-                    if errors > _MAX_RECEIPT_ERRORS:
-                        raise _ReceiptPaused() from None
-                    db.rollback()
-                    receipt = {**receipt, "consecutive_errors": errors}
-                    delivery.wait_for_poll(
-                        db, job_id, min(300, 5 * 2 ** min(errors, 6)), receipt=receipt
+                    _defer_read(
+                        db, job_id, snap, receipt, download=False,
+                        temporary=receipt_retry.is_temporary(exc),
                     )
-                    db.commit()
                     release_token = None
                     return
+                # A successful provider read closes the poll outage. A separate
+                # interrupted download still has its own bounded retry window.
+                if receipt:
+                    receipt = {**receipt, "consecutive_errors": 0}
+                    receipt.pop("poll_error_since", None)
                 if result.status != "running":
                     delivery.fence(db, job_id)
                     break
                 if can_park:
-                    receipt = {
-                        **receipt,
-                        "consecutive_errors": 0,
-                        "provider_status": result.provider_status,
-                    }
+                    receipt = {**receipt, "provider_status": result.provider_status}
                     age = max(0, time.time() - receipt.get("started_at", time.time()))
                     delivery.wait_for_poll(db, job_id, min(120, 5 + int(age / 60)), receipt=receipt)
                     db.commit()
@@ -1197,14 +1206,7 @@ def execute(db, job_id, *, receipt_only=False):
                         if not (transient and receipt and lease_token):
                             raise
                         # The paid submission already has a durable receipt. Only repeat its read.
-                        errors = receipt.get("download_errors", 0) + 1
-                        if errors > _MAX_RECEIPT_ERRORS:
-                            raise _ReceiptPaused() from None
-                        delivery.wait_for_poll(
-                            db, job_id, min(300, 5 * 2 ** min(errors, 6)),
-                            receipt={**receipt, "download_errors": errors},
-                        )
-                        db.commit()
+                        _defer_read(db, job_id, snap, receipt, download=True, temporary=True)
                         release_token = None
                         return
                     if len(data) > 256 * 1024 * 1024:

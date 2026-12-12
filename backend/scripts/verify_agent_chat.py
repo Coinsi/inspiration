@@ -207,6 +207,10 @@ def upstream():
                 key = self.path.split("/")[-1]
                 assert key in logbook["videos"]
                 logbook["polls"][key] += 1
+                if logbook["polls"][key] == 1 and key == next(iter(logbook["videos"])):
+                    log("Injecting HTTP 503 on a single video read")
+                    self.send_error(503)
+                    return
                 if logbook["polls"][key] == 1 or time.monotonic() - logbook["videos"][key] < 4:
                     self.send({"status": "running"})
                 else:
@@ -333,6 +337,7 @@ def audit(logbook, requests):
         )
         jobs = db.scalars(select(GenerationJob)).all()
         assert len(jobs) == count(Generation) == 3
+        assert all(job.input_snapshot["harness_origin"]["extended_reads"] for job in jobs)
         assert {job.external_job_id for job in jobs} == logbook["videos"].keys()
         expected = {
             str(g.job_id): g.prompt_snapshot for g in db.scalars(select(Generation))

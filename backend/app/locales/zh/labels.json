@@ -518,5 +518,7 @@
   "conversation.stageAlternate": "等待备用线路",
   "conversation.stageAlternateNote": "上一条线路已明确返回容量不足，将沿用已确认的模型和预算。",
   "conversation.planEstimate": "计划中 {{n}} 项生成预计共 {{points}} 点。确认时会重新核对价格。",
-  "conversation.planEstimateUnavailable": "暂时无法估算生成费用。请检查模型和参考素材，确认时会重新核价。"
+  "conversation.planEstimateUnavailable": "暂时无法估算生成费用。请检查模型和参考素材，确认时会重新核价。",
+  "conversation.stageRetryRead": "等待重新查询",
+  "conversation.stageRetryReadNote": "暂时无法读取结果，稍后会用原任务编号继续查询。"
 }

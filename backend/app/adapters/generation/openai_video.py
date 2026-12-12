@@ -14,6 +14,7 @@ from app.adapters.contracts import (
     Output,
     generation_registry,
 )
+from app.adapters.generation import read_errors
 from app.core.errors import CapabilityUnsupported, ProviderError
 from app.core.localization import display, msg
 
@@ -69,9 +70,11 @@ class OpenAIVideoProvider(GenerationProvider):
                     from app.modules.generation.model_routing import SubmissionRejected
 
                     raise SubmissionRejected.for_status(
-                        f"视频服务拒绝提交（HTTP {response.status_code}），未创建任务{suffix}", response.status_code)
-                raise ProviderError(
-                    msg(
+                        f"视频服务拒绝提交（HTTP {response.status_code}），未创建任务{suffix}",
+                        response.status_code,
+                    )
+                raise read_errors.http_error(
+                    method, response.status_code, msg(
                         "adapters.videoServiceRequestFailedHttpStatusCodeSuffix",
                         status_code=response.status_code,
                         suffix=suffix,
@@ -81,9 +84,9 @@ class OpenAIVideoProvider(GenerationProvider):
         except ProviderError:
             raise
         except Exception as exc:
-            raise ProviderError(
-                msg("adapters.theFormatOfTheVideoServiceConnectionOrResponse")
-            ) from exc
+            raise read_errors.connection_error(
+                method, exc, msg("adapters.theFormatOfTheVideoServiceConnectionOrResponse")
+            ) from None
 
     def _error_message(self, data):
         """Keep actionable vendor errors without persisting credentials or signed URLs."""
@@ -159,8 +162,8 @@ class OpenAIVideoProvider(GenerationProvider):
                     headers={"Authorization": "Bearer " + self.token},
                 ) as response:
                     if not response.is_success:
-                        raise ProviderError(
-                            msg(
+                        raise read_errors.http_error(
+                            "GET", response.status_code, msg(
                                 "adapters.videoHasBeenCompletedButDownloadFailedHttpStatus",
                                 status_code=response.status_code,
                             )
@@ -181,8 +184,9 @@ class OpenAIVideoProvider(GenerationProvider):
         except ProviderError:
             raise
         except Exception as exc:
-            raise ProviderError(
-                msg("adapters.videoCompletedButDownloadInterruptedPleaseCheckTheUpstream")
-            ) from exc
+            raise read_errors.connection_error(
+                "GET", exc,
+                msg("adapters.videoCompletedButDownloadInterruptedPleaseCheckTheUpstream"),
+            ) from None
 
     # No standard upstream cancellation contract. Local cancellation does not promise a refund.

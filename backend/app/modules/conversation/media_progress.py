@@ -13,6 +13,7 @@ def timestamp(value):
 
 _STAGES = {
     "queued": ("conversation.stageQueued", "conversation.stageQueuedNote"),
+    "retrying_read": ("conversation.stageRetryRead", "conversation.stageRetryReadNote"),
     "queued_alternate": ("conversation.stageAlternate", "conversation.stageAlternateNote"),
     "pending_dispatch": ("conversation.stagePending", "conversation.stagePendingNote"),
     "provider_queued": ("conversation.stageProviderQueue", "conversation.stageProviderQueueNote"),
@@ -72,7 +73,8 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0, localiz
         return None
     phase = "queued"
     routing = (job.routing_state or {}) if job is not None else {}
-    provider_queued = (routing.get("poll_receipt") or {}).get("provider_status") == "queued"
+    receipt = routing.get("poll_receipt") or {}
+    provider_queued = receipt.get("provider_status") == "queued"
     if job is not None:
         if job.status == "failed":
             phase = "failed"
@@ -120,6 +122,12 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0, localiz
         stage = "uncertain"
     elif phase == "stopped" and task is not None and task.status == "blocked":
         stage = "blocked"
+    if (
+        job is not None and job.status == "running" and not validating
+        and phase in {"queued", "generating", "materializing"}
+        and (receipt.get("consecutive_errors") or receipt.get("download_errors"))
+    ):
+        stage = "retrying_read"
     sources = [item for item in (run, task, job) if item is not None]
     # started_at is the durable request/task creation time, never a guessed
     # upstream start time; updated_at changes only with persisted state.

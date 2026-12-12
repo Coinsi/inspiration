@@ -189,7 +189,10 @@ def jobs(db, owner, ids):
                 "phase",
                 Job.routing_state["phase"],
                 "poll_receipt",
-                _pick(Job.routing_state["poll_receipt"], "provider_status"),
+                _pick(
+                    Job.routing_state["poll_receipt"],
+                    "provider_status", "consecutive_errors", "download_errors",
+                ),
                 type_=JSONB,
             ).label("routing_state"),
         ).where(

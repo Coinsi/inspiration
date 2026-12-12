@@ -6,16 +6,13 @@ from urllib.parse import urljoin
 
 import httpx
 
+from app.adapters.generation.read_errors import TemporaryReadError, retryable_http_status
 from app.core.errors import ProviderError
 from app.core.localization import msg
 
 
-class TemporaryDownloadError(ProviderError):
+class TemporaryDownloadError(TemporaryReadError):
     """The same accepted output can be fetched again without a new generation."""
-
-
-def retryable_http_status(status):
-    return status in {408, 429} or 500 <= status < 600
 
 
 def fetch_audio(url, limit):

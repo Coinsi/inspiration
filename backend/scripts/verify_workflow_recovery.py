@@ -3,6 +3,7 @@ From backend run python scripts/verify_workflow_recovery.py --users 4 --shots 9.
 Add --temporal for a real, isolated Temporal server. --soak-seconds staggers
 mock upstream receipts over wall time, through worker restarts and rollovers.
 --restart-rounds N restarts the full stack N more times while jobs are pending.
+--extended-outage simulates ten successive read failures for one accepted video.
 """
 
 import argparse
@@ -189,7 +190,7 @@ def infrastructure(stack):
     return broker_outage, crash
 
 
-def seed(users, shots, *, temporal=False):
+def seed(users, shots, *, temporal=False, extended=False):
     from alembic.config import Config
     from fastapi.testclient import TestClient
 
@@ -280,16 +281,19 @@ def seed(users, shots, *, temporal=False):
             budget_points=1000,
             effects=["read", "generate"],
         )
-        if temporal:
+        if temporal or extended:
             from app.core.config import settings
             from app.models.harness import ProductionRun
             from app.modules.harness import wake
 
             with SessionLocal() as db:
                 run = db.get(ProductionRun, run_id)
-                run.orchestrator = "temporal"
-                run.temporal_target = settings.temporal_target
-                wake.enqueue(db, run)
+                if extended:
+                    run.context = {**run.context, "profile": "extended"}
+                if temporal:
+                    run.orchestrator = "temporal"
+                    run.temporal_target = settings.temporal_target
+                    wake.enqueue(db, run)
                 db.commit()
 
 
@@ -317,6 +321,14 @@ def worker(interrupt):
                 pass
             else:
                 raise TimeoutError
+        if Path("unavailable-" + handle).exists():
+            # File-backed provider ledger survives all process and database restarts.
+            for seq in range(2, 11):
+                try:
+                    Path(f"outage-{seq}").touch(exist_ok=False)
+                except FileExistsError:
+                    continue
+                raise TimeoutError("Scripted provider read outage")
         finish = Path("release-" + handle)
         if finish.exists() and time.time() < float(finish.read_text()):
             return {"status": "running"}
@@ -438,23 +450,30 @@ def audit(users, shots):
     log(f"PASS {users} runs, {count} unique POSTs/outputs/settlements, {timeouts} poll timeouts.")
 
 
-async def verify_histories(users):
+async def verify_histories(run_ids):
     import asyncio
 
-    from app.modules.harness.temporal_worker import connect
+    from app.modules.harness.temporal_worker import connect, workflow_id
 
     client = await connect()
+    expected = {workflow_id(run_id) for run_id in run_ids}
     for _ in range(60):
-        states = Counter([item.status.name async for item in client.list_workflows()])
-        if states["COMPLETED"] >= users and not states["RUNNING"]:
+        histories = [(item.id, item.status.name) async for item in client.list_workflows()]
+        states = Counter(state for _, state in histories)
+        completed = {key for key, state in histories if state == "COMPLETED"}
+        if completed == expected and not states["RUNNING"]:
             assert not (states.keys() - {"COMPLETED", "CONTINUED_AS_NEW"}), states
-            log("Temporal histories", dict(states))
+            assert all(key in expected for key, _ in histories)
+            log("Temporal histories", dict(states), "unique completed workflows", len(completed))
             return
         await asyncio.sleep(1)
     raise AssertionError(f"Unfinished Temporal workflows: {states}")
 
 
-def run(users, shots, broker_outage, crash, *, restart=None, soak=0, restart_rounds=0):
+def run(
+    users, shots, broker_outage, crash, *, restart=None, soak=0,
+    restart_rounds=0, extended_outage=False,
+):
     from app.core.database import SessionLocal, engine
     from app.models.generation import GenerationJob
     from app.models.harness import ProductionRun, ProductionTask
@@ -484,7 +503,7 @@ def run(users, shots, broker_outage, crash, *, restart=None, soak=0, restart_rou
             "sample.mp4",
         ]
     )
-    seed(users, shots, temporal=bool(restart))
+    seed(users, shots, temporal=bool(restart), extended=extended_outage)
     log("Migrated and seeded", users, "runs of", shots, "shots")
     batch = users * min(8, shots)
     with ExitStack() as before:
@@ -526,19 +545,28 @@ def run(users, shots, broker_outage, crash, *, restart=None, soak=0, restart_rou
         pending = sorted(handle for handle in handles if not Path("done-" + handle).exists())
         for i, handle in enumerate(pending, 1):
             Path("release-" + handle).write_text(str(time.time() + soak * i / len(pending)))
+        if extended_outage:
+            Path("unavailable-" + pending[-1]).touch()
         log(f"Staggering {len(pending)} accepted video receipts over {soak}s")
     with ExitStack() as after:
         children = []
         begin = time.monotonic()
         interval = soak / (restart_rounds + 1)
-        rounds, last = 0, None
+        rounds, last, observed_failures = 0, None, 0
 
         def boot():
             children[:] = [launch(after, worker, False) for _ in range(2)]
             children.append(launch(after, scheduler, shots, True, bool(restart)))
 
         def complete():
-            nonlocal rounds, last
+            nonlocal rounds, last, observed_failures
+            if extended_outage:
+                failures = len(list(Path.cwd().glob("outage-*"))) + int(
+                    Path("timeout-" + pending[-1]).exists()
+                )
+                if failures != observed_failures:
+                    log("Read outage", failures, "consecutive failures on one receipt")
+                    observed_failures = failures
             snapshot = states(GenerationJob), states(ProductionTask), states(ProductionRun)
             if last != snapshot:
                 log("Recovery", snapshot)
@@ -575,9 +603,20 @@ def run(users, shots, broker_outage, crash, *, restart=None, soak=0, restart_rou
 
             from app.models.harness import ProductionWake
 
-            asyncio.run(verify_histories(users))
+            with SessionLocal() as db:
+                run_ids = list(db.scalars(select(ProductionRun.id)))
+                assert len(run_ids) == users
+            asyncio.run(verify_histories(run_ids))
             with SessionLocal() as db:
                 assert db.scalar(select(func.count()).select_from(ProductionWake)) == 0
+        if extended_outage:
+            assert observed_failures == 10
+            with SessionLocal() as db:
+                origin = db.scalar(select(GenerationJob.input_snapshot).where(
+                    GenerationJob.external_job_id == pending[-1]
+                ))["harness_origin"]
+                assert origin["extended_reads"] is True
+            log("Recovered a 10-read outage without a fresh submission")
         audit(users, shots)
         log(f"Recovery and audit took {time.monotonic() - outage:.1f}s")
     engine.dispose()
@@ -590,9 +629,12 @@ if __name__ == "__main__":
     parser.add_argument("--temporal", action="store_true")
     parser.add_argument("--soak-seconds", type=int, default=0)
     parser.add_argument("--restart-rounds", type=int, default=0)
+    parser.add_argument("--extended-outage", action="store_true")
     args = parser.parse_args()
     if args.soak_seconds < 0:
         parser.error("Soak duration cannot be negative")
+    if args.extended_outage and args.soak_seconds < 5400:
+        parser.error("Allow at least 90 minutes to test prolonged read outages")
     if args.restart_rounds < 0 or (
         args.restart_rounds and args.soak_seconds < 120 * (args.restart_rounds + 1)
     ):
@@ -606,4 +648,5 @@ if __name__ == "__main__":
         run(
             args.users, args.shots, *infrastructure(stack), restart=restart,
             soak=args.soak_seconds, restart_rounds=args.restart_rounds,
+            extended_outage=args.extended_outage,
         )
