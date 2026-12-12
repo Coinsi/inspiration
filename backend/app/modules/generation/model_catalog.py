@@ -118,14 +118,17 @@ def _identifier(raw):
 class RouteDirectory:
     """One scope, one read. Never retain channel objects across transactions."""
 
-    def __init__(self, db, project_id, routes=None, *, kind=None):
+    def __init__(self, db, project_id, routes=None, *, kind=None, provider_names=()):
         self.project_id = uuid.UUID(str(project_id)) if project_id is not None else None
         profiles = select(ProviderConfig).where(ProviderConfig.project_id == project_id)
         if kind:
             profiles = profiles.where(ProviderConfig.kind == kind)
         if routes is not None:
             ids = {ident for r in routes if (ident := _identifier(r.get("profile_id")))}
-            profiles = profiles.where(ProviderConfig.id.in_(ids))
+            matched = ProviderConfig.id.in_(ids)
+            if provider_names:
+                matched = matched | ProviderConfig.provider_name.in_(provider_names)
+            profiles = profiles.where(matched)
         profiles = profiles.order_by(ProviderConfig.created_at, ProviderConfig.id)
         self.profiles = {row.id: row for row in db.scalars(profiles)}
         channel_ids = {
@@ -530,12 +533,12 @@ def ordered(candidates):
     return result
 
 
-def plan(db, row, req):
+def plan(db, row, req, *, directory=None):
     if row.modality == "text":
         raise CapabilityUnsupported(msg('generation.theTextModelIsUsedThroughTheDefaultText'))
     if not row.enabled:
         raise CapabilityUnsupported(msg('generation.theCreationModelHasBeenDiscontinued'))
-    candidates, rejected = all_candidates(db, row)
+    candidates, rejected = all_candidates(db, row, directory=directory)
     eligible = []
     for c in candidates:
         caps = Capabilities(**c["capabilities"])

@@ -10,6 +10,7 @@ ops 应用是**原子**的:任一 op 非法则整批拒绝(抛 OpError),由服�
 """
 import uuid
 
+from sqlalchemy import literal, select, union_all
 from sqlalchemy.orm import Session
 
 from app.adapters.contracts import SCRIPT_BLOCK_TYPES
@@ -19,6 +20,7 @@ from app.core.localization import msg
 from app.kernel.versioning import VersioningService
 from app.models.asset import Asset
 from app.models.narrative import Scene, Script
+from app.models.setting import Setting
 from app.models.shot import Shot
 
 
@@ -61,12 +63,50 @@ def supported_types() -> list[str]:
     return sorted(_ADAPTERS)
 
 
+def verify_targets(db: Session, project_id: uuid.UUID, targets):
+    """Check scoped IDs in one narrow query without loading scripts or notes.
+
+    Only adapters on project-scoped rows opt into the fast path. More complex
+    visibility rules (e.g. chapters under a novel) keep their normal reader.
+    """
+    grouped = {}
+    for item in targets:
+        grouped.setdefault(item.target_type, set()).add(item.target_id)
+    queries = []
+    for kind, ids in grouped.items():
+        adapter = get_adapter(kind)
+        model = adapter.scope_model()
+        if model is None:
+            for ident in ids:
+                adapter.read(db, project_id, ident)
+            continue
+        visible = select(literal(kind).label("kind"), model.id).where(
+            model.project_id == project_id, model.id.in_(ids)
+        )
+        if hasattr(model, "deleted_at"):
+            visible = visible.where(model.deleted_at.is_(None))
+        queries.append(visible)
+    if queries:
+        for kind, ident in db.execute(union_all(*queries)):
+            grouped[kind].discard(ident)
+        for kind, missing in grouped.items():
+            adapter = get_adapter(kind)
+            if missing and adapter.scope_model() is not None:
+                raise adapter.missing()
+
+
 class TargetAdapter:
     target_type: str = ""
     object_desc: str = ""
     ops_help: str = ""
     entity_type: str = ""  # 版本内核 entity_type
     edit_action: str = "narrative.edit"  # 应用修改所需权限(按对象类型)
+
+    def scope_model(self):
+        return None
+
+    def missing(self):
+        return NotFound(msg("assist.theTargetTypeDoesNotExist", target_type=self.target_type))
 
     def read(self, db: Session, project_id: uuid.UUID, target_id: uuid.UUID):
         raise NotImplementedError
@@ -96,10 +136,16 @@ class ScriptAdapter(TargetAdapter):
         "注意:id 必须是当前状态里真实存在的块 id;新插入的块不要带 id。"
     )
 
+    def scope_model(self):
+        return Script
+
+    def missing(self):
+        return NotFound(msg("assist.theScriptDoesNotExist"))
+
     def _get(self, db, project_id, target_id) -> Script:
         s = db.get(Script, target_id)
         if s is None or s.project_id != project_id or s.deleted_at is not None:
-            raise NotFound(msg('assist.theScriptDoesNotExist'))
+            raise self.missing()
         return s
 
     def read(self, db, project_id, target_id):
@@ -225,11 +271,14 @@ class _FieldAdapter(TargetAdapter):
     fields: tuple[str, ...] = ()
     name_attr = "title"
 
+    def scope_model(self):
+        return self.model
+
     def _get(self, db, project_id, target_id):
         o = db.get(self.model, target_id)
         deleted = getattr(o, "deleted_at", None) if o else None
         if o is None or o.project_id != project_id or deleted is not None:
-            raise NotFound(msg('assist.theTargetTypeDoesNotExist', target_type=self.target_type))
+            raise self.missing()
         return o
 
     def read(self, db, project_id, target_id):
@@ -320,15 +369,10 @@ class AssetAdapter(_FieldAdapter):
 class SettingAdapter(_FieldAdapter):
     target_type = "setting"
     entity_type = "setting"
-    model = None  # 延迟绑定,避免循环导入
+    model = Setting
     fields = ("name", "content")
     object_desc = "一条故事设定(Setting,世界观/体系/人物/地点等),含 name(条目名)、content(设定内容)。"
     ops_help = _field_help(fields)
 
-    def _get(self, db, project_id, target_id):
-        from app.models.setting import Setting
-
-        o = db.get(Setting, target_id)
-        if o is None or o.project_id != project_id or getattr(o,"deleted_at",None):
-            raise NotFound(msg('assist.theSettingDoesNotExist'))
-        return o
+    def missing(self):
+        return NotFound(msg("assist.theSettingDoesNotExist"))

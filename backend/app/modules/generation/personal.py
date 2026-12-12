@@ -380,12 +380,32 @@ def text_config(db, name, user_id, *, for_request):
     )
 
 
-def resolve(db, name, user_id, snapshot=None):
+def provider_key(name):
     try:
         ident, key = name.removeprefix(PREFIX).split("_", 1)
-        row = owned(db, user_id, uuid.UUID(ident), lock=True)
+        return uuid.UUID(ident), key
     except (ValueError, AttributeError):
-        raise NotFound(msg('generation.theIndividualModelDoesNotExist')) from None
+        raise NotFound(msg("generation.theIndividualModelDoesNotExist")) from None
+
+
+def quote_services(db, user_id, names):
+    ids = {provider_key(name)[0] for name in names}
+    if not ids:
+        return {}
+    rows = db.scalars(select(PersonalModelService).where(
+        PersonalModelService.user_id == user_id, PersonalModelService.id.in_(ids)
+    ))
+    return {r.id: r for r in rows}
+
+
+def resolve(db, name, user_id, snapshot=None, *, quote_rows=None):
+    ident, key = provider_key(name)
+    if quote_rows is None:
+        row = owned(db, user_id, ident, lock=True)
+    else:
+        row = quote_rows.get(ident)
+        if not row or row.user_id != user_id:
+            raise NotFound(msg("generation.thePersonalModelServiceDoesNotExistOrDoesNot"))
     if key not in row.models:
         key = next((k for k in row.models if provider_name(row.id, k) == name), None)
     if not row.enabled or key not in row.models or not row.models[key].get("enabled", True):
@@ -414,9 +434,9 @@ def resolve(db, name, user_id, snapshot=None):
 
 
 class PersonalProvider:
-    def __init__(self, db, name, user_id, snapshot=None):
+    def __init__(self, db, name, user_id, snapshot=None, *, quote_rows=None):
         self.db, self.name, self.user_id = db, name, user_id
-        self.row, self.key = resolve(db, name, user_id, snapshot)
+        self.row, self.key = resolve(db, name, user_id, snapshot, quote_rows=quote_rows)
         self.revision = self.row.revision
         self.endpoint = self.row.endpoint
         self.config = (snapshot or {}).get("model_profile") or profile(
@@ -425,7 +445,7 @@ class PersonalProvider:
         self.adapter = generation_registry.create(
             self.config["protocol"],
             endpoint=self.row.endpoint,
-            token=decrypt(self.row.credentials_encrypted),
+            token=None if quote_rows is not None else decrypt(self.row.credentials_encrypted),
             config=self.config,
         )
         self.job_id = None

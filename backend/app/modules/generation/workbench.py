@@ -49,7 +49,12 @@ def prepare(db, ctx, data):
 
         get_work(db, ctx.project.id, data.work_id)
     provider = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id)
-    caps = provider.capabilities()
+    items = reference_media.resolve_many(db, ctx.project.id, data.references, user_id=ctx.user.id)
+    gen, refs = _prepare_input(data, provider.capabilities(), items)
+    return provider, gen, refs
+
+
+def _prepare_input(data, caps, items):
     if data.request_type.value not in caps.modalities:
         raise CapabilityUnsupported(msg('generation.theModelDoesNotSupportTheCurrentCreationType'))
     refs = []
@@ -61,7 +66,6 @@ def prepare(db, ctx, data):
                 msg("generation.theSameMaterialCannotBeReferencedRepeatedly")
             )
         unique.add(key)
-    items = reference_media.resolve_many(db, ctx.project.id, data.references, user_id=ctx.user.id)
     for ref, item in zip(data.references, items, strict=True):
         if item["kind"] == "video" and data.request_type.value != "video":
             raise CapabilityUnsupported(
@@ -94,22 +98,50 @@ def prepare(db, ctx, data):
     # The composer exposes one reference path. Avoid combining hidden legacy fields.
     if any((gen.source_generation_id, gen.first_frame_id, gen.last_frame_id)):
         raise CapabilityUnsupported(msg('generation.selectTheImageThroughTheReferenceContent'))
-    return provider, service._validated_input(gen, caps, refs), refs
+    return service._validated_input(gen, caps, refs), refs
+
+
+def estimate_many(db, ctx, requests):
+    """Resolve shared inputs once, validating each prompt and price independently."""
+    from app.modules.conversation.works import get as get_work
+    from app.modules.generation.model_routing import quote_providers
+    from app.modules.identity.preferences import guide
+    from app.modules.skill.service import compose_documents, version_batches
+
+    requests = list(requests)
+    for ident in dict.fromkeys(item.work_id for item in requests if item.work_id):
+        get_work(db, ctx.project.id, ident)
+    providers = quote_providers(
+        db, ctx.project.id, ctx.user.id, (item.provider for item in requests)
+    )
+    limits = {key: provider.capabilities() for key, provider in providers.items()}
+    skills = version_batches(
+        db, ctx.project.id,
+        [item.skills if item.request_type != "audio" else [] for item in requests],
+    )
+    media = reference_media.resolve_many(
+        db, ctx.project.id, [ref for item in requests for ref in item.references],
+        user_id=ctx.user.id,
+    )
+    costs, offset = [], 0
+    for item, documents in zip(requests, skills, strict=True):
+        end = offset + len(item.references)
+        gen, refs = _prepare_input(item, limits[item.provider], media[offset:end])
+        offset = end
+        prompt = gen.prompt_override
+        if gen.request_type != "audio":
+            prompt = guide(db, ctx.project.id, prompt, "generation")
+            prompt, _ = compose_documents(documents, prompt)
+        provider = providers[item.provider]
+        request = service._build_request(prompt, gen, refs)
+        provider.validate_request(request)
+        costs.append(provider.estimate_cost(request))
+    return costs
 
 
 @router.post("/estimate")
 def estimate(data: Create, ctx: ProjectContext = RUN, db: Session = DB):
-    from app.modules.identity.preferences import guide
-    from app.modules.skill.service import compose
-
-    provider, gen, refs = prepare(db, ctx, data)
-    prompt = gen.prompt_override
-    if gen.request_type != "audio":
-        prompt = guide(db, ctx.project.id, prompt, "generation")
-        prompt, _ = compose(db, ctx.project.id, gen.skills, prompt)
-    request = service._build_request(prompt, gen, refs)
-    provider.validate_request(request)
-    return provider.estimate_cost(request)
+    return estimate_many(db, ctx, [data])[0]
 
 
 @router.post("/generate", response_model=schemas.JobOut)

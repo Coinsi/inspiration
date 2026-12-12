@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -9,9 +10,9 @@ from sqlalchemy import select
 from app.adapters.contracts import GenerationProvider, JobHandle, generation_registry
 from app.adapters.generation import MEDIA_ADAPTERS
 from app.core.crypto import decrypt
-from app.core.errors import CapabilityUnsupported, Conflict, ProviderError
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
 from app.core.localization import msg
-from app.models.generation import GenerationJob
+from app.models.generation import CreativeModel, GenerationJob
 from app.modules.generation import model_catalog as catalog
 from app.modules.generation.minimax_models import H3_PROTOCOL
 
@@ -89,10 +90,68 @@ def retry_allowed(job):
     return True
 
 
+def quote_providers(db, project_id, user_id, names):
+    """Load only requested profiles and routes for this plan. No credentials decrypted."""
+    from app.modules.generation import channels, personal, service
+
+    names = list(dict.fromkeys(names))
+    personal_rows = personal.quote_services(
+        db, user_id, (key for key in names if key.startswith(personal.PREFIX))
+    )
+    models, bindings = {}, {}
+    direct = {project_id: set(), None: set()}
+    for name in names:
+        if name.startswith(catalog.PREFIX):
+            try:
+                bindings[name] = uuid.UUID(name.removeprefix(catalog.PREFIX))
+            except ValueError:
+                raise NotFound(msg("generation.theCreativeModelDoesNotExist")) from None
+        elif not name.startswith(personal.PREFIX):
+            direct[None if name.startswith("platform_") else project_id].add(name)
+    if bindings:
+        models = {
+            item.id: item for item in db.scalars(
+                select(CreativeModel).where(
+                    CreativeModel.id.in_(set(bindings.values())),
+                    (CreativeModel.project_id == project_id) | CreativeModel.project_id.is_(None),
+                )
+            )
+        }
+        if len(models) != len(set(bindings.values())):
+            raise NotFound(msg("generation.theCreativeModelDoesNotExist"))
+
+    result = {}
+    for scope, keys in direct.items():
+        selected = [model for model in models.values() if model.project_id == scope]
+        if not selected and not keys:
+            continue
+        directory = catalog.RouteDirectory(
+            db, scope, [r for m in selected for r in m.definition.get("routes", [])],
+            provider_names=keys,
+        )
+        profiles = {row.provider_name: row for row in directory.profiles.values()}
+        for name in keys:
+            profile = profiles.get(name)
+            live = channels.resolved(db, profile, directory=directory) if profile else None
+            result[name] = service.configured_provider(name, profile, live, inspect_only=True)
+        for name, ident in bindings.items():
+            row = models[ident]
+            if row.project_id == scope:
+                result[name] = RoutedProvider(db, project_id, name, quote_source=(row, directory))
+    for name in names:
+        if name.startswith(personal.PREFIX):
+            result[name] = personal.PersonalProvider(db, name, user_id, quote_rows=personal_rows)
+    return result
+
+
 class RoutedProvider(GenerationProvider):
-    def __init__(self, db, project_id, name, snapshot=None):
+    def __init__(self, db, project_id, name, snapshot=None, *, quote_source=None):
         self.db, self.project_id, self.name = db, project_id, name
-        self.row = catalog.get_model(db, project_id, name, allow_global=True)
+        if quote_source is None:
+            self.row = catalog.get_model(db, project_id, name, allow_global=True)
+            self._directory = None
+        else:
+            self.row, self._directory = quote_source
         self.plan = copy.deepcopy((snapshot or {}).get("routing"))
         self.job_id = None
         self.active = None
@@ -101,10 +160,10 @@ class RoutedProvider(GenerationProvider):
     def capabilities(self):
         if not self.row.enabled and not self.plan:
             raise CapabilityUnsupported(msg('generation.theCreationModelHasBeenDiscontinued'))
-        return catalog.aggregate(self.db, self.row)
+        return catalog.aggregate(self.db, self.row, directory=self._directory)
 
     def estimate_cost(self, req):
-        self.plan = catalog.plan(self.db, self.row, req)
+        self.plan = catalog.plan(self.db, self.row, req, directory=self._directory)
         return catalog.estimate_plan(self.plan)
 
     def snapshot(self):

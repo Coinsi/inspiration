@@ -93,10 +93,18 @@ def _create_request(context, args, request_key):
 
 
 def estimate(db, ctx, context, args):
+    return estimate_batch(db, ctx, [(context, args)])[0]
+
+
+def estimate_batch(db, ctx, items):
     ctx = revalidate_context(db, ctx)
     require(ctx.role, "generation.trigger")
-    data = _create_request(context, args, uuid.UUID(int=0))
-    cost = workbench.estimate(data, ctx, db)
+    requests = [_create_request(context, args, uuid.UUID(int=0)) for context, args in items]
+    costs = workbench.estimate_many(db, ctx, requests)
+    return [_estimate_result(args, cost) for (_, args), cost in zip(items, costs, strict=True)]
+
+
+def _estimate_result(args, cost):
     return {
         "estimated_points": float(_points(cost.points)),
         "detail": cost.detail,

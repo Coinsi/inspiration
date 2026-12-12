@@ -118,22 +118,17 @@ def _capability(ctx, context, run, name):
     return capability
 
 
-def _scoped_arguments(db, ctx, context, capability, parsed):
+def _scoped_arguments(ctx, context, capability, parsed):
     policy = capability.policy
     if policy.scope == "target":
         registry.scoped(context, parsed)
         from app.modules.assist.targets import get_adapter
 
-        adapter = get_adapter(parsed.target_type)
-        adapter.read(db, ctx.project.id, parsed.target_id)
         if capability.effect == "candidate":
-            require(ctx.role, adapter.edit_action)
+            require(ctx.role, get_adapter(parsed.target_type).edit_action)
     if policy.scope == "work":
         if str(parsed.work_id) != str(context.work_id):
             raise Forbidden(msg('harness.theModificationTargetsOfThePlanDoNotBelong'))
-        from app.modules.engineering.service import work
-
-        work(db, ctx, parsed.work_id)
     if policy.scope == "selected_skill":
         selected = next((s for s in context.skill_snapshot if s["id"] == str(parsed.id)), None)
         if not selected:
@@ -187,10 +182,6 @@ def _preview(db, ctx, context, args):
 def _preflight(db, ctx, context, name, parsed):
     if name in _PREFLIGHTS:
         return _PREFLIGHTS[name](db, ctx, context, parsed)
-    if name in {"media.generate", "media.estimate"}:
-        from app.modules.harness.media_tools import estimate
-
-        return estimate(db, ctx, context, parsed)
     if name == "media.inspect":
         from app.modules.harness.media_context import describe_media
 
@@ -340,49 +331,86 @@ def validate_plan(db, ctx, run, plan, parent=None):
     return validate_tasks(db, ctx, run, [(task, parent) for task in plan.tasks])
 
 
+def _prepare_task(ctx, run, task, parent):
+    grants = task_grants(run, task, parent)
+    context = tool_context(run, grants)
+    names = list(dict.fromkeys([*task.tools, *([task.tool] if task.tool else [])]))
+    available = {name: _capability(ctx, context, run, name) for name in names}
+    parsed = None
+    if task.kind == "tool":
+        _, parsed = registry.parse(task.tool, task.arguments)
+        if available[task.tool].requires_review and task.expected_output != "reply":
+            edit_candidate = task.expected_output == "candidate" and task.tool != "sandbox.run"
+            if not edit_candidate and not (
+                task.tool == "sandbox.run"
+                and parsed.output == "image"
+                and task.expected_output == "artifact"
+                and task.output_requirements.get("media_type", "image") == "image"
+            ):
+                raise CapabilityUnsupported(msg("harness.reviewIsNotAnArtifact"))
+        _scoped_arguments(ctx, context, available[task.tool], parsed)
+    return grants, context, available, parsed
+
+
 def validate_tasks(db, ctx, run, requests):
     """One authorization and source snapshot for all nodes in this transaction."""
+    from app.modules.assist.targets import verify_targets
+    from app.modules.engineering.service import work
+    from app.modules.harness.media_tools import estimate_batch
+
     ctx = revalidate_context(db, ctx)
     if run.project_id != ctx.project.id or run.created_by != ctx.user.id:
         raise NotFound(msg('harness.productionPlanDoesNotBelongToTheCurrentUser'))
     if any(parent is not None and parent.run_id != run.id for _, parent in requests):
         raise NotFound(msg("harness.theParentTaskIsNotPartOfTheCurrent"))
-    contracts, estimated_total = {}, Decimal(0)
-    # Equal source IDs may have different purpose, role or version pins.
+    prepared, targets, work_ids, quotes = {}, [], set(), {}
     sources, keys = {}, {}
-    for task, _ in requests:
-        if task.key in keys:
+    for task, parent in requests:
+        if task.key in prepared:
             raise Conflict(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
+        prepared[task.key] = _prepare_task(ctx, run, task, parent)
+        _, context, available, parsed = prepared[task.key]
+        refs = list(task.references or run.context.get("references", []))
+        if task.kind == "tool":
+            scope = available[task.tool].policy.scope
+            if scope == "target":
+                targets.append(parsed)
+            if scope == "work":
+                work_ids.add(parsed.work_id)
+            if task.tool in {"media.generate", "media.estimate"}:
+                if task.tool not in _PREFLIGHTS:
+                    quotes[task.key] = context, parsed
+                refs.extend(
+                    {
+                        "kind": ref.source_type, "id": str(ref.source_id),
+                        "purpose": ref.role, "required": True,
+                    }
+                    for ref in parsed.references
+                )
         keys[task.key] = []
-        for ref in task.references or run.context.get("references", []):
+        # Equal source IDs may have different purpose, role or version pins.
+        for ref in refs:
             key = _digest(ref.model_dump(mode="json") if hasattr(ref, "model_dump") else ref)
             sources[key] = ref
             keys[task.key].append(key)
+    verify_targets(db, ctx.project.id, targets)
+    for work_id in work_ids:
+        work(db, ctx, work_id)
     current = resolve_references(db, ctx, list(sources.values())) if sources else []
     pinned = dict(zip(sources, current, strict=True))
-    for task, parent in requests:
-        grants = task_grants(run, task, parent)
-        context = tool_context(run, grants)
-        names = list(dict.fromkeys([*task.tools, *([task.tool] if task.tool else [])]))
-        available = {name: _capability(ctx, context, run, name) for name in names}
+    costs = estimate_batch(db, ctx, list(quotes.values())) if quotes else []
+    estimates = dict(zip(quotes, costs, strict=True))
+    contracts, estimated_total = {}, Decimal(0)
+    for task, _ in requests:
+        grants, context, available, parsed = prepared[task.key]
         references = [copy.deepcopy(pinned[k]["reference"]) for k in keys[task.key]]
         arguments, details = None, {}
         if task.kind == "tool":
-            _, parsed = registry.parse(task.tool, task.arguments)
-            if available[task.tool].requires_review and task.expected_output != "reply":
-                edit_candidate = (
-                    task.expected_output == "candidate" and task.tool != "sandbox.run"
-                )
-                if not edit_candidate and not (
-                    task.tool == "sandbox.run"
-                    and parsed.output == "image"
-                    and task.expected_output == "artifact"
-                    and task.output_requirements.get("media_type", "image") == "image"
-                ):
-                    raise CapabilityUnsupported(msg("harness.reviewIsNotAnArtifact"))
-            _scoped_arguments(db, ctx, context, available[task.tool], parsed)
             arguments = parsed.model_dump(mode="json")
-            details = _preflight(db, ctx, context, task.tool, parsed)
+            if task.key in estimates:
+                details = estimates[task.key]
+            else:
+                details = _preflight(db, ctx, context, task.tool, parsed)
             if available[task.tool].policy.charges_on_invoke:
                 if "estimated_points" not in details:
                     raise CapabilityUnsupported(
@@ -394,17 +422,6 @@ def validate_tasks(db, ctx, run, requests):
                         msg("harness.theEstimatedCostReturnedByTheToolIsInvalid")
                     )
                 estimated_total += amount
-            if task.tool in {"media.generate", "media.estimate"} and parsed.references:
-                sources = [
-                    {
-                        "kind": ref.source_type,
-                        "id": str(ref.source_id),
-                        "purpose": ref.role,
-                        "required": True,
-                    }
-                    for ref in parsed.references
-                ]
-                references.extend(r["reference"] for r in resolve_references(db, ctx, sources))
             if task.tool == "media.inspect":
                 references.append(details["reference"])
             if task.tool == "engineering.compose":

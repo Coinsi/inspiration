@@ -284,12 +284,11 @@ def create(db, ctx, data):
             or conversation.archived_at
         ):
             raise NotFound(msg('harness.theDialogueDoesNotExistOrHasBeenArchived'))
-    from app.modules.assist.targets import get_adapter
+    from app.modules.assist.targets import get_adapter, verify_targets
 
-    for target in data.scope:
-        adapter = get_adapter(target.target_type)
-        adapter.read(db, ctx.project.id, target.target_id)
-        require(ctx.role, adapter.edit_action)
+    for kind in dict.fromkeys(t.target_type for t in data.scope):
+        require(ctx.role, get_adapter(kind).edit_action)
+    verify_targets(db, ctx.project.id, data.scope)
     from app.modules.harness.context import build_context_with_pins
     from app.modules.skill.service import selected_versions, snapshots
 
