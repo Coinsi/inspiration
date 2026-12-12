@@ -171,6 +171,7 @@ def _archive_projection(db, run):
             "media_progress": None,
             "production": {
                 **message.context.get("production", {}), "is_current": False, "reviews": [],
+                "candidates": [],
             },
         }
 
@@ -1005,6 +1006,18 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "plan": run.plan if run.status == "needs_plan_approval" else None,
             "plan_estimate": estimate,
             "questions": questions,
+            "candidates": [
+                {
+                    "task_id": str(t.id), "work_id": str(run.work_id),
+                    "change_id": target["change_id"], "fingerprint": target["fingerprint"],
+                    "message": target.get("message", ""),
+                }
+                for t in rows
+                if t.status == "waiting_candidate" and run.work_id
+                and (target := t.state.get("waiting_candidate"))
+                and target.get("work_id") == str(run.work_id)
+                and target.get("change_id") and target.get("fingerprint")
+            ],
             "reviews": [
                 {
                     "task_id": str(t.id), "review_id": t.state.get("review_id"),

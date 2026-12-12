@@ -1793,5 +1793,7 @@
   "harness.invalidProposal": "The approved proposal does not match this step. Review the plan again.",
   "targetPlan.duplicate": "Identical inputs were repeated for one target. Use the count field for variations.",
   "targetPlan.tooLarge": "This request is too large. Split it into smaller batches.",
-  "targetPlan.changed": "The target, inputs, price or model routes changed. Request a new estimate before confirming."
+  "targetPlan.changed": "The target, inputs, price or model routes changed. Request a new estimate before confirming.",
+  "engineering.alreadyReviewed": "This candidate has already been reviewed. The decision is final.",
+  "engineering.waitChanged": "The task awaiting review has changed. Check its latest progress."
 }

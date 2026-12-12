@@ -107,7 +107,8 @@ def pin(db, ctx, work_id, command):
 
 def _pin_many(db, ctx, work_id, commands, *, existing_only=False):
     """Resolve a mixed batch while holding the work lock, in stable library lock order."""
-    from app.models.library import LibraryMedia, MediaVersion
+    from app.models.library import MediaVersion
+    from app.modules.library.service import lock_version_roots
 
     if not commands:
         return []
@@ -116,18 +117,7 @@ def _pin_many(db, ctx, work_id, commands, *, existing_only=False):
     generations = {ident for kind, ident in keys if kind == "generation"}
     sources = {}
     if versions:
-        # Same row locks as library trash. Refresh the versions in a new statement
-        # *after* any lock wait so an upload/trash race cannot pin stale bytes.
-        locked = set(db.scalars(
-            select(LibraryMedia.id)
-            .join(MediaVersion, MediaVersion.media_id == LibraryMedia.id)
-            .where(
-                LibraryMedia.project_id == ctx.project.id, LibraryMedia.deleted_at.is_(None),
-                MediaVersion.id.in_(versions),
-            )
-            .order_by(LibraryMedia.id, MediaVersion.id)
-            .with_for_update(of=LibraryMedia)
-        ))
+        locked = lock_version_roots(db, ctx.project.id, versions)
         query = (
             select(MediaVersion.id, MediaVersion.status, MediaVersion.original_hash,
                    MediaVersion.media_type, Blob.hash)
@@ -229,6 +219,7 @@ def change_out(row):
         "fingerprint": row.fingerprint,
         "status": row.status,
         "committed_revision": row.committed_revision,
+        "decision_note": row.decision_note,
         "snapshot": row.snapshot,
         "timeline_update": row.timeline_update,
         "preview_job_id": row.preview_job_id,
@@ -523,18 +514,57 @@ def propose(db, ctx, work_id, data):
     return change_out(change)
 
 
-def accept(db, ctx, work_id, change_id, data):
+def _decision(db, ctx, work_id, change_id, data, status):
     require(ctx.role, "engineering.adopt")
+    waiting = data.waiting
+    if waiting:
+        # Acquire the run before the project/work, like the agent action path.
+        from app.modules.harness import candidate_wait
+        from app.modules.harness.service import get_run
+
+        run = get_run(db, ctx, waiting.run_id, lock=True)
     row = work(db, ctx, work_id, lock=True)
     change = db.scalar(
-        select(EngineeringChange).where(
-            EngineeringChange.id == change_id, EngineeringChange.work_id == row.id
-        )
+        select(EngineeringChange)
+        .where(EngineeringChange.id == change_id, EngineeringChange.work_id == row.id)
+        .execution_options(populate_existing=True)
     )
     if not change:
-        raise NotFound(msg('engineering.noModificationCandidatesExist'))
+        raise NotFound(msg("engineering.noModificationCandidatesExist"))
     if change.fingerprint != data.fingerprint:
-        raise Conflict(msg('engineering.reviewContentDoesNotMatch'))
+        raise Conflict(msg("engineering.reviewContentDoesNotMatch"))
+    if change.status == status:
+        if status == "rejected" and (change.decision_note or "") != data.note.strip():
+            raise Conflict(msg("engineering.alreadyReviewed"))
+        return row, change
+    if change.status != "proposed":
+        raise Conflict(msg("engineering.alreadyReviewed"))
+    if waiting:
+        candidate_wait.check_waiter(db, run, waiting, change)
+    return row, change
+
+
+def reject(db, ctx, work_id, change_id, data):
+    from app.modules.harness import wake
+
+    row, change = _decision(db, ctx, work_id, change_id, data, "rejected")
+    if change.status != "rejected":
+        change.status = "rejected"
+        change.decision_note = data.note.strip() or None
+        change.decision_by = ctx.user.id
+        audit.record(
+            db, action="engineering.reject", user_id=ctx.user.id,
+            project_id=ctx.project.id, target_id=row.id, detail={"change_id": str(change.id)},
+        )
+        db.flush()
+        wake.candidate_decided(db, row.id, change.id)
+    return change_out(change)
+
+
+def accept(db, ctx, work_id, change_id, data):
+    from app.modules.harness import wake
+
+    row, change = _decision(db, ctx, work_id, change_id, data, "accepted")
     if change.status == "accepted":
         return change_out(change)
     if change.base_revision != row.engineering_revision:
@@ -579,6 +609,7 @@ def accept(db, ctx, work_id, change_id, data):
     )
     row.engineering_revision = revision
     change.status, change.committed_revision = "accepted", revision
+    change.decision_by = ctx.user.id
     audit.record(
         db,
         action="engineering.adopt",
@@ -588,6 +619,7 @@ def accept(db, ctx, work_id, change_id, data):
         detail={"change_id": str(change.id), "revision": revision},
     )
     db.flush()
+    wake.candidate_decided(db, row.id, change.id)
     return change_out(change)
 
 

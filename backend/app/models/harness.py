@@ -60,7 +60,13 @@ class ProductionTask(Base, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    __table_args__ = (Index("uq_production_task", "run_id", "revision", "key", unique=True),)
+    __table_args__ = (
+        Index("uq_production_task", "run_id", "revision", "key", unique=True),
+        Index(
+            "ix_task_candidate", text("(state #>> '{waiting_candidate,change_id}')"), "run_id",
+            postgresql_where=text("status = 'waiting_candidate'"),
+        ),
+    )
 
 
 class ProductionAttempt(Base, TimestampMixin):

@@ -18,7 +18,10 @@ def begin(db, ctx, run, task, action):
     if not run.work_id:
         raise Conflict(msg('harness.pleaseAssociateTheCandidateSWorkFirst'))
     work(db, ctx, run.work_id)
-    change = db.get(EngineeringChange, action.change_id)
+    change = db.execute(
+        select(EngineeringChange.id, EngineeringChange.work_id, EngineeringChange.fingerprint)
+        .where(EngineeringChange.id == action.change_id, EngineeringChange.work_id == run.work_id)
+    ).one_or_none()
     if not change or change.work_id != run.work_id:
         raise NotFound(msg('harness.theProjectCandidateDoesNotBelongToRelatedWorks'))
     if change.fingerprint != action.fingerprint:
@@ -32,6 +35,29 @@ def begin(db, ctx, run, task, action):
             "message": action.message,
         },
     }
+
+
+def check_waiter(db, run, waiting, change):
+    """Bind a chat decision to the very task that was presented for review."""
+    if (
+        run.work_id != change.work_id or run.revision != waiting.revision
+        or run.status not in {"running", "needs_attention", "queued", "needs_plan_approval"}
+        or run.context.get("guidance_pending")
+    ):
+        raise Conflict(msg("engineering.waitChanged"))
+    target = db.scalar(
+        select(ProductionTask.state["waiting_candidate"]).where(
+            ProductionTask.id == waiting.task_id,
+            ProductionTask.run_id == run.id,
+            ProductionTask.status == "waiting_candidate",
+        )
+    )
+    if (
+        not target or target.get("work_id") != str(change.work_id)
+        or target.get("change_id") != str(change.id)
+        or target.get("fingerprint") != change.fingerprint
+    ):
+        raise Conflict(msg("engineering.waitChanged"))
 
 
 def reconcile(db, run, *, rows=None):
@@ -61,10 +87,14 @@ def reconcile(db, run, *, rows=None):
     ids = set(pointers.values())
     changes = {
         c.id: c
-        for c in db.scalars(
-            select(EngineeringChange)
+        for c in db.execute(
+            select(
+                EngineeringChange.id, EngineeringChange.status, EngineeringChange.work_id,
+                EngineeringChange.fingerprint, EngineeringChange.base_revision,
+                EngineeringChange.committed_revision, EngineeringChange.decision_note,
+                EngineeringChange.decision_by,
+            )
             .where(EngineeringChange.work_id == run.work_id, EngineeringChange.id.in_(ids))
-            .execution_options(populate_existing=True)
         )
     }
     for task in waiting:
@@ -89,10 +119,16 @@ def reconcile(db, run, *, rows=None):
             "status": change.status,
             "adopted": change.status == "accepted",
             "base_revision": change.base_revision,
+            "committed_revision": change.committed_revision,
+            "feedback": change.decision_note or "",
         }
         state = copy.deepcopy(task.state)
         state.pop("waiting_candidate", None)
         state["candidate_decision"] = decision
         task.state, task.status = state, "queued"
-        service.event(db, run, "candidate.decided", {"task_id": str(task.id), **decision})
+        service.event(db, run, "candidate.decided", {
+            "task_id": str(task.id),
+            "decision_by": str(change.decision_by) if change.decision_by else None,
+            **decision,
+        })
     db.flush()

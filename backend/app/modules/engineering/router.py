@@ -199,6 +199,20 @@ def change(work_id: uuid.UUID, change_id: uuid.UUID, ctx: ProjectContext = CTX, 
     return review.details(db, ctx, row)
 
 
+@router.get("/changes/{change_id}/review")
+def review_summary(work_id: uuid.UUID, change_id: uuid.UUID, ctx: ProjectContext = CTX, db=DB):
+    from app.modules.engineering import review
+
+    return review.review_summary(db, ctx, work_id, change_id)
+
+
+@router.get("/changes/{change_id}/previews")
+def preview_progress(work_id: uuid.UUID, change_id: uuid.UUID, ctx: ProjectContext = CTX, db=DB):
+    from app.modules.engineering import review
+
+    return review.preview_progress(db, ctx, work_id, change_id)
+
+
 @router.post("/changes/{change_id}/rebase")
 def rebase(
     work_id: uuid.UUID, change_id: uuid.UUID, data: schemas.Rebase, ctx: ProjectContext = CTX, db=DB
@@ -206,11 +220,32 @@ def rebase(
     return service.rebase(db, ctx, work_id, change_id, data)
 
 
+def _change_summary(result, compact):
+    # Chat has already inspected this candidate. Do not echo its snapshot,
+    # full commands or the render manifest on every acknowledgement.
+    if compact:
+        return {
+            key: result[key] for key in (
+                "id", "status", "fingerprint", "committed_revision", "preview_job_id"
+            )
+        }
+    return result
+
+
 @router.post("/changes/{change_id}/accept")
 def accept(
-    work_id: uuid.UUID, change_id: uuid.UUID, data: schemas.Accept, ctx: ProjectContext = CTX, db=DB
+    work_id: uuid.UUID, change_id: uuid.UUID, data: schemas.Accept,
+    compact: bool = False, ctx: ProjectContext = CTX, db=DB,
 ):
-    return service.accept(db, ctx, work_id, change_id, data)
+    return _change_summary(service.accept(db, ctx, work_id, change_id, data), compact)
+
+
+@router.post("/changes/{change_id}/reject")
+def reject(
+    work_id: uuid.UUID, change_id: uuid.UUID, data: schemas.Reject,
+    compact: bool = False, ctx: ProjectContext = CTX, db=DB,
+):
+    return _change_summary(service.reject(db, ctx, work_id, change_id, data), compact)
 
 
 @router.post("/changes/{change_id}/preview")
@@ -218,12 +253,13 @@ def preview(
     work_id: uuid.UUID,
     change_id: uuid.UUID,
     data: schemas.Preview,
+    compact: bool = False,
     ctx: ProjectContext = CTX,
     db=DB,
 ):
     from app.modules.engineering import review
 
-    return review.preview(db, ctx, work_id, change_id, data)
+    return _change_summary(review.preview(db, ctx, work_id, change_id, data), compact)
 
 
 @router.get("/documents")

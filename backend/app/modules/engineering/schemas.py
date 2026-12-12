@@ -188,8 +188,21 @@ class Rebase(Strict):
     expected_revision: int = Field(ge=0)
 
 
+class CandidateWait(Strict):
+    run_id: uuid.UUID
+    task_id: uuid.UUID
+    revision: int = Field(ge=1)
+
+
+class Reject(Strict):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    note: str = Field(default="", max_length=1000)
+    waiting: CandidateWait | None = None
+
+
 class Accept(Strict):
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    waiting: CandidateWait | None = None
     acknowledged_reviews: list[str] = Field(default_factory=list, max_length=2000)
 
 

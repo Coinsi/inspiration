@@ -42,6 +42,8 @@ class EngineeringChange(Base, TimestampMixin):
     snapshot: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="proposed")
     committed_revision: Mapped[int | None] = mapped_column(Integer)
+    decision_by: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    decision_note: Mapped[str | None] = mapped_column(String(1000))
     timeline_update: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     preview_job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("generation_job.id"))
     canonical_commands: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")

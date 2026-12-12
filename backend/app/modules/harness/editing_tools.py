@@ -20,13 +20,12 @@ from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.engineering import EngineeringDocument
 from app.models.harness import ProductionRun, ProductionTask
-from app.models.storage import Blob
 from app.models.timeline import Timeline
 from app.modules.engineering import documents, executors, schemas, service
 from app.modules.engineering.timing import encoded
 from app.modules.engineering.tools import scoped
+from app.modules.harness import media_context
 from app.modules.harness.context import ContextReference, revalidate_context
-from app.modules.harness.media_context import describe_media
 from app.modules.tools import capabilities, registry
 from app.modules.tools.capabilities import ToolPolicy
 
@@ -211,8 +210,56 @@ def _execution(db, ctx, context):
     return key, provenance
 
 
-def _resolve(db, ctx, source, allowed, *, start=0, duration=None):
-    info = describe_media(db, ctx, ContextReference(**source.model_dump()))
+def _source_list(recipe):
+    if isinstance(recipe, ImageRecipe):
+        for layer in recipe.layers:
+            yield layer.source
+            if layer.mask:
+                yield layer.mask
+    elif isinstance(recipe, AudioRecipe):
+        for track in recipe.tracks:
+            for clip in track.clips:
+                yield clip.source
+    else:
+        for item in (*recipe.clips, *recipe.audio, *recipe.overlays):
+            yield item.source
+
+
+def _resolve_inputs(db, ctx, recipe):
+    """One scoped material lookup per source kind and one read per unique blob."""
+    from app.storage import cas
+
+    if isinstance(recipe, AudioRecipe) and sum(len(t.clips) for t in recipe.tracks) > 64:
+        raise CapabilityUnsupported(msg("harness.theCurrentAudioExecutorSupportsUpTo64Clips"))
+    references = {}
+    for source in _source_list(recipe):
+        key = source.kind, source.id
+        if key in references:
+            if references[key].expected_blob_hash != source.expected_blob_hash:
+                raise Conflict(msg("harness.theMaterialContentDoesNotMatchTheFixedReferenceAnd"))
+        else:
+            references[key] = ContextReference(**source.model_dump())
+    sources = media_context._sources(db, ctx, references.values())
+    inputs, checked = {}, set()
+    for key, ref in references.items():
+        _, blob, inputs[key], _ = media_context._resolve(db, ctx, ref, sources=sources)
+        if blob.hash in checked:
+            continue
+        try:
+            with cas.open_range(blob, 0, 1) as stream:
+                if not stream.read(1):
+                    raise ValueError("empty source")
+        except (OSError, ValueError) as exc:
+            raise CapabilityUnsupported(
+                msg("harness.theFixedSourceMaterialFileIsUnreadable")
+            ) from exc
+        checked.add(blob.hash)
+    return inputs
+
+
+def _check_use(inputs, source, allowed, *, start=0, duration=None):
+    # Multiple trims or layers on the same file still have independent constraints.
+    info = inputs[source.kind, source.id]
     kind = info["media_type"]
     if kind not in allowed:
         raise CapabilityUnsupported(
@@ -231,26 +278,17 @@ def _resolve(db, ctx, source, allowed, *, start=0, duration=None):
             raise CapabilityUnsupported(
                 msg("harness.theEditingRangeExceedsTheFixedSourceMaterialDuration")
             )
-    blob = db.get(Blob, source.expected_blob_hash)
-    from app.storage import cas
-
-    try:
-        with cas.open_range(blob, 0, 1) as stream:
-            if not stream.read(1):
-                raise ValueError("empty source")
-    except (OSError, ValueError) as exc:
-        raise CapabilityUnsupported(msg('harness.theFixedSourceMaterialFileIsUnreadable')) from exc
     return info
 
 
-def _native(db, ctx, args, key, base):
+def _native(args, key, base, inputs):
     recipe = args.recipe
     root_id = args.document_id or uuid.uuid5(key, "output")
     commands, links, sources = [], {}, {}
     existing = {r["usage_id"]: r for r in base["resources"]}
 
     def source(ref, allowed, **bounds):
-        info = _resolve(db, ctx, ref, allowed, **bounds)
+        info = _check_use(inputs, ref, allowed, **bounds)
         identity = (ref.kind, str(ref.id), ref.expected_blob_hash)
         if identity in sources:
             return sources[identity]
@@ -307,8 +345,6 @@ def _native(db, ctx, args, key, base):
         }
         kind, version = "image.document", 1
     else:
-        if sum(len(t.clips) for t in recipe.tracks) > 64:
-            raise CapabilityUnsupported(msg('harness.theCurrentAudioExecutorSupportsUpTo64Clips'))
         tracks = []
         for ti, track in enumerate(recipe.tracks):
             clips = []
@@ -375,7 +411,7 @@ def _native(db, ctx, args, key, base):
     return commands, str(root_id), None
 
 
-def _sequence(db, ctx, args, key):
+def _sequence(db, ctx, args, key, inputs):
     from app.modules.conversation import works
     from app.modules.timeline import library_sources
     from app.modules.timeline.schemas import TimelineDocumentIn
@@ -404,19 +440,19 @@ def _sequence(db, ctx, args, key):
             )
             db.flush()
 
+    versions = {
+        ident: info["reference"]["expected_blob_hash"]
+        for (kind, ident), info in inputs.items() if kind == "media_version"
+    }
+    pins = library_sources.attach_versions(db, ctx, tid, versions) if versions else {}
+
     def source(item, allowed):
-        _resolve(
-            db, ctx, item.source, allowed, start=item.source_start_ms, duration=item.duration_ms
+        _check_use(
+            inputs, item.source, allowed, start=item.source_start_ms, duration=item.duration_ms
         )
         if item.source.kind == "generation":
             return item.source.id
-        linked = library_sources.attach(db, ctx, tid, item.source.id)
-        from app.models.generation import Generation
-
-        result = db.get(Generation, uuid.UUID(linked["id"]))
-        if result.output_blob_hash != item.source.expected_blob_hash:
-            raise Conflict(msg('harness.theConnectionOfEditingMaterialsDoesNotMatchThe'))
-        return result.id
+        return uuid.UUID(pins[item.source.id]["id"])
 
     def identity(item, label):
         return item.id or uuid.uuid5(key, label)
@@ -501,11 +537,12 @@ def compose(db, ctx, context, args):
     # A failed recipe must not leave an empty editing shell or partial documents.
     with db.begin_nested():
         service.work(db, ctx, args.work_id, lock=True)
-        base = service.snapshot_at(db, args.work_id, args.base_revision)
+        inputs = _resolve_inputs(db, ctx, args.recipe)
         if isinstance(args.recipe, SequenceRecipe):
-            commands, output_id, timeline_id = _sequence(db, ctx, args, key)
+            commands, output_id, timeline_id = _sequence(db, ctx, args, key, inputs)
         else:
-            commands, output_id, timeline_id = _native(db, ctx, args, key, base)
+            base = service.snapshot_at(db, args.work_id, args.base_revision)
+            commands, output_id, timeline_id = _native(args, key, base, inputs)
         change = service.propose(
             db,
             ctx,
@@ -519,6 +556,18 @@ def compose(db, ctx, context, args):
             ),
         )
         if output_id:
+            # The authoritative writer took media locks after the earlier metadata
+            # lookup. Refuse a replacement that won the race before those locks.
+            pinned = {
+                (r["source_kind"], r["source_id"]): r["blob_hash"]
+                for r in change["snapshot"]["resources"]
+            }
+            for (kind, ident), info in inputs.items():
+                source_kind = "library" if kind == "media_version" else "generation"
+                if pinned.get((source_kind, str(ident))) != info["reference"]["expected_blob_hash"]:
+                    raise Conflict(
+                        msg("harness.theMaterialContentDoesNotMatchTheFixedReferenceAnd")
+                    )
             ref = change["snapshot"]["native_roots"][output_id]
             plan, media_type = executors.compile_plan(db, args.work_id, ref)
             executor = plan["executor"]

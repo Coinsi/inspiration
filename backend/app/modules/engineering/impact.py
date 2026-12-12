@@ -4,12 +4,22 @@ from app.core.localization import display
 from app.modules.engineering import documents, instances
 
 
-def compare(db, work_id, before, after, derivations=()):
+def compare(db, work_id, before, after, derivations=(), *, catalog=None):
     def graph(ref):
         rows = documents.closure(db, work_id, ref) if ref else []
         return {(r["id"], r["revision"]): r for r in rows}
 
     old, new = graph(before), graph(after)
+    if catalog is not None:
+        # The review page needs display names and exact output adapter versions.
+        # Reuse the verified nodes; never read every revision in the work.
+        for graph_rows in (old, new):
+            for key, node in graph_rows.items():
+                catalog[key] = {
+                    "title": node["title"], "kind": node["kind"],
+                    "schema_version": node["schema_version"],
+                    "timeline_id": node.get("source_timeline_id"),
+                }
     old_ids = {key[0] for key in old}
     new_ids = {key[0] for key in new}
     old_versions = {}

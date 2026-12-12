@@ -1793,5 +1793,7 @@
   "harness.invalidProposal": "审批与生成步骤不匹配，请重新核对计划。",
   "targetPlan.duplicate": "同一目标的相同输入重复出现。需要多份候选时请用生成数量。",
   "targetPlan.tooLarge": "这批生成请求内容过长，请拆分为较小的批次。",
-  "targetPlan.changed": "生成目标、输入、价格或模型线路已变，请重新估价并确认。"
+  "targetPlan.changed": "生成目标、输入、价格或模型线路已变，请重新估价并确认。",
+  "engineering.alreadyReviewed": "这份候选已审阅，不能再次更改决定。",
+  "engineering.waitChanged": "等待审阅的任务已变化。请查看最新进度。"
 }

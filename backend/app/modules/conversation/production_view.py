@@ -69,6 +69,7 @@ def _pick(source, *keys):
 
 _STATE = (
     "waiting_job_id",
+    "waiting_candidate",
     "validation_job_id",
     "guidance_id",
     "guidance_confirmation",
@@ -209,6 +210,7 @@ def run_query(conversation, ids):
         select(
             Run.id,
             Run.project_id,
+            Run.work_id,
             Run.created_by,
             Run.orchestrator,
             Run.model_provider,

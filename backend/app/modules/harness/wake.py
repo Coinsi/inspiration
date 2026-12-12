@@ -8,7 +8,7 @@ No Temporal call is made inside an application transaction.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import object_session
 
@@ -50,6 +50,27 @@ def job_finished(job):
     # Update only. Inserting a missing FK here would lock the run in reverse
     # order while holding a generation_job lock (e.g. racing cancellation).
     db.execute(update(Wake).where(Wake.run_id == run_id).values(**_reset()))
+
+
+def candidate_decided(db, work_id, change_id):
+    """Signal all current waiters without taking a run lock beneath a work lock."""
+    from app.models.harness import ProductionRun as Run
+    from app.models.harness import ProductionTask as Task
+
+    pointer = Task.state.op("#>>")(literal_column("'{waiting_candidate,change_id}'"))
+    waiting = (
+        select(Task.run_id)
+        .join(Run, Run.id == Task.run_id)
+        .where(
+            Task.status == literal_column("'waiting_candidate'"),
+            pointer == str(change_id), Run.work_id == work_id, Run.orchestrator == "temporal",
+        )
+    )
+    # Update only, as in job_finished. No replacing an outbox that has been retired.
+    db.execute(
+        update(Wake).where(Wake.run_id.in_(waiting)).values(**_reset())
+        .execution_options(synchronize_session=False)
+    )
 
 
 def retire(db, run_id):

@@ -7,7 +7,7 @@ from sqlalchemy import String, literal_column, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
-from app.core.permissions import require
+from app.core.permissions import can, require
 from app.models.engineering import EngineeringChange
 from app.models.generation import Generation, GenerationJob
 from app.models.storage import Blob
@@ -201,20 +201,95 @@ def preview_info(job, output):
     }
 
 
-def details(db, ctx, change):
-    result = service.change_out(change)
+def _previews(db, ctx, change, *, timeline):
+    result = {"preview_job_id": str(change.preview_job_id) if change.preview_job_id else None}
     latest = latest_previews(db, ctx, change)
     previews = {key: preview_info(*pair) for key, pair in latest.items()}
-    if change.timeline_update:
+    if timeline:
         primary = previews.get(None)
         result["preview_job_id"] = primary["job_id"] if primary else None
     else:
         primary = next(
-            (p for p in previews.values() if p["job_id"] == str(change.preview_job_id)), None
+            (p for p in previews.values() if p["job_id"] == result["preview_job_id"]), None
         )
-    result["preview"] = primary
-    result["previews"] = list(previews.values())
-    return result
+    return {**result, "preview": primary, "previews": list(previews.values())}
+
+
+def details(db, ctx, change):
+    return {
+        **service.change_out(change),
+        **_previews(db, ctx, change, timeline=bool(change.timeline_update)),
+    }
+
+
+def preview_progress(db, ctx, work_id, change_id):
+    """Frequently polled status; never load the candidate snapshot or command history."""
+    service.work(db, ctx, work_id)
+    change = db.execute(
+        select(
+            EngineeringChange.id, EngineeringChange.work_id, EngineeringChange.status,
+            EngineeringChange.preview_job_id, EngineeringChange.fingerprint,
+            EngineeringChange.timeline_update["timeline_id"].astext.label("timeline_id"),
+        )
+        .where(EngineeringChange.id == change_id, EngineeringChange.work_id == work_id)
+    ).one_or_none()
+    if not change:
+        raise NotFound(msg("engineering.noModificationCandidatesExist"))
+    return {
+        "status": change.status, "fingerprint": change.fingerprint,
+        **_previews(db, ctx, change, timeline=bool(change.timeline_id)),
+    }
+
+
+def review_summary(db, ctx, work_id, change_id):
+    """A single review fetch for the editor and chat; no project-wide revision index."""
+    from app.modules.engineering import executors, impact
+
+    work = service.work(db, ctx, work_id)
+    change = get_change(db, work_id, change_id)
+    before = service.snapshot_at(db, work_id, change.base_revision)
+    catalog = {}
+    report = impact.compare(
+        db, work_id, before.get("manifest_ref"), change.snapshot.get("manifest_ref"),
+        change.snapshot.get("derived_documents", []), catalog=catalog,
+    )
+    available = {(e["kind"], e["schema_version"]) for e in executors.describe()}
+    titles = {ident: row["title"] for (ident, _), row in catalog.items()}
+    timelines = {
+        row["timeline_id"]: row["title"] for row in catalog.values() if row["timeline_id"]
+    }
+    outputs = []
+    for update in timeline_updates(change):
+        tid = update["timeline_id"]
+        outputs.append({
+            "value": "timeline:" + tid, "label": timelines.get(tid),
+            "summary": update.get("summary", []),
+        })
+    for key, ref in change.snapshot.get("native_roots", {}).items():
+        doc = catalog.get((ref["id"], ref["revision"]))
+        if doc and (doc["kind"], doc["schema_version"]) in available:
+            outputs.append({"value": key, "label": doc["title"]})
+    originals = {r["usage_id"]: r for r in before["resources"]}
+    proposed = {r["usage_id"]: r for r in change.snapshot["resources"]}
+    resources = []
+    for key in dict.fromkeys([*originals, *proposed]):
+        left, right = originals.get(key), proposed.get(key)
+        if left != right:
+            resources.append({
+                "before": left.get("name") if left else None,
+                "after": right.get("name") if right else None,
+            })
+    return {
+        "fingerprint": change.fingerprint, "status": change.status,
+        "decision_note": change.decision_note,
+        "base_revision": change.base_revision, "current_revision": work.engineering_revision,
+        "can_decide": can(ctx.role, "engineering.adopt"),
+        "can_preview": can(ctx.role, "engineering.edit"),
+        "outputs": outputs, "resources": resources,
+        "primary_timeline": (change.timeline_update or {}).get("timeline_id"),
+        "titles": titles, "impact": report,
+        **_previews(db, ctx, change, timeline=bool(change.timeline_update)),
+    }
 
 
 def preview(db, ctx, work_id, change_id, data, *, execution_snapshot=None):

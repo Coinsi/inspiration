@@ -51,6 +51,25 @@ def version(db, project_id, version_id, *, lock=False):
     return item, v
 
 
+def lock_version_roots(db, project_id, version_ids):
+    """Lock media before reading version metadata, in the same order for all editors.
+
+    A concurrent trash, upload or processing transaction may have committed during
+    the lock wait. The caller reads fresh versions in a new statement and scopes
+    them to these roots.
+    """
+    return set(db.scalars(
+        select(LibraryMedia.id)
+        .join(MediaVersion, MediaVersion.media_id == LibraryMedia.id)
+        .where(
+            LibraryMedia.project_id == project_id, LibraryMedia.deleted_at.is_(None),
+            MediaVersion.id.in_(version_ids),
+        )
+        .order_by(LibraryMedia.id, MediaVersion.id)
+        .with_for_update(of=LibraryMedia)
+    ))
+
+
 def version_out(v):
     fields = (
         "id",
