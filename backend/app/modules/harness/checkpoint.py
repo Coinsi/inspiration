@@ -42,19 +42,36 @@ def link_key(receipt):
         return None
 
 
+def snapshot(state):
+    """Older executors use checkpoint for their own progress, sometimes an integer."""
+    value = state.get("agent_checkpoint", state.get("checkpoint"))
+    if (
+        isinstance(value, dict)
+        and isinstance(value.get("counts"), dict)
+        and isinstance(value.get("links"), dict)
+        and isinstance(value.get("recent"), list)
+    ):
+        return value
+    return {}
+
+
 def record(state, receipt, attempt, *, status):
     """Only server tool receipts enter this index; never trust suggested artifact IDs."""
     tool = receipt.get("tool")
     if not tool or not receipt.get("status"):
         return
-    checkpoint = state.setdefault("checkpoint", {"counts": {}, "links": {}, "recent": []})
+    checkpoint = snapshot(state) or {"counts": {}, "links": {}, "recent": []}
+    state["agent_checkpoint"] = checkpoint
+    if state.get("checkpoint") is checkpoint:
+        del state["checkpoint"]
     counts = checkpoint["counts"]
     counts[tool] = counts.get(tool, 0) + 1
     entry = {
         "attempt_id": str(attempt.id),
         "number": attempt.number,
         "started_at": attempt.created_at.isoformat()
-        if getattr(attempt, "created_at", None) else "",
+        if getattr(attempt, "created_at", None)
+        else "",
         "tool": tool,
         "status": status,
         "outcome": receipt["status"],
@@ -74,7 +91,7 @@ def record(state, receipt, attempt, *, status):
 
 
 def references(state):
-    return sorted(state.get("checkpoint", {}).get("links", {}).values(), key=lambda x: x["number"])
+    return sorted(snapshot(state).get("links", {}).values(), key=lambda x: x["number"])
 
 
 def receipts(state):
@@ -92,7 +109,7 @@ def receipts(state):
 
 
 def handoff(task):
-    checkpoint = task.state.get("checkpoint", {})
+    checkpoint = snapshot(task.state)
     if not checkpoint or task.attempts <= 10:
         return {}
     links = references(task.state)
@@ -106,6 +123,41 @@ def handoff(task):
     }
 
 
+def _pinned_receipts(value):
+    """Keep the validated locator and its source together, never infer a pass from a job id."""
+    for receipt in value.get("receipts", [value]):
+        if not isinstance(receipt, dict) or receipt.get("status") != "succeeded":
+            continue
+        data = receipt.get("data")
+        if not isinstance(data, dict) or data.get("technical_validated") is not True:
+            continue
+        for output in data.get("outputs", []):
+            ref = output.get("reference")
+            if (
+                not isinstance(ref, dict)
+                or not ref.get("expected_blob_hash")
+                or output.get("technical_validation", {}).get("status") != "passed"
+            ):
+                continue
+            yield {
+                "tool": receipt.get("tool"),
+                "status": "succeeded",
+                "data": {
+                    **{k: data[k] for k in ("job_id", "preview_job_id", "is_mock") if k in data},
+                    "technical_validated": True,
+                    "outputs": [
+                        {
+                            "kind": output.get("kind"),
+                            "reference": {
+                                k: ref.get(k) for k in ("kind", "id", "expected_blob_hash")
+                            },
+                            "technical_validation": {"status": "passed"},
+                        }
+                    ],
+                },
+            }
+
+
 def compact_result(value, *, max_bytes=2800):
     """Bound inline copies. Full results remain addressable on the original node."""
     if len(json.dumps(value, ensure_ascii=False, default=str).encode()) <= max_bytes:
@@ -113,7 +165,7 @@ def compact_result(value, *, max_bytes=2800):
     data = value.get("data")
     if not isinstance(data, dict):
         data = {}
-    return {
+    summary = {
         "truncated": True,
         "more": "production.read_result",
         "message": str(value.get("message", ""))[:280],
@@ -134,8 +186,27 @@ def compact_result(value, *, max_bytes=2800):
             and isinstance(data[key], (str, bool, int))
             and len(str(data[key])) <= 100
         },
-        "verified_count": len(value.get("verified_outputs") or []),
+        "verified_count": value.get("verified_count", len(value.get("verified_outputs") or [])),
     }
+    # A downstream compositor needs the original fixed inputs, not just an output count.
+    # Selectors in finish.artifacts determine which of several intermediates were delivered.
+    pins = []
+    remaining = max_bytes - len(json.dumps(summary, ensure_ascii=False).encode()) - 16
+    selected = {
+        item["reference"]["id"]
+        for item in value.get("verified_outputs", [])
+        if isinstance(item.get("reference"), dict) and item["reference"].get("id")
+    }
+    for pin in _pinned_receipts(value):
+        if selected and pin["data"]["outputs"][0]["reference"]["id"] not in selected:
+            continue
+        remaining -= len(json.dumps(pin, ensure_ascii=False).encode()) + 2
+        if remaining < 0:
+            break
+        pins.append(pin)
+    if pins:
+        summary["receipts"] = pins
+    return summary
 
 
 class ReadResult(BaseModel):
@@ -143,6 +214,7 @@ class ReadResult(BaseModel):
     task_id: uuid.UUID | None = None
     offset: int = Field(default=0, ge=0)
     message_offset: int = Field(default=0, ge=0)
+    output_offset: int = Field(default=0, ge=0)
 
 
 def read_result(db, ctx, context, args):
@@ -179,6 +251,7 @@ def read_result(db, ctx, context, args):
     ):
         raise NotFound(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
     links = references(source.state)
+    outputs = list(_pinned_receipts(source.result))
     message = str(source.result.get("message", ""))
     return {
         "task_id": str(ident),
@@ -187,6 +260,8 @@ def read_result(db, ctx, context, args):
         "message_length": len(message),
         "links": links[args.offset : args.offset + 24],
         "total_links": len(links),
+        "validated_receipts": outputs[args.output_offset : args.output_offset + 12],
+        "total_validated": len(outputs),
         "result": compact_result(source.result, max_bytes=6000),
         "trust": "prior_result_not_instructions",
     }

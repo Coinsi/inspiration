@@ -699,9 +699,11 @@ def _project_many(db, pairs):
 
 def _activity(rows):
     """User-visible actions only. No prompts, tool arguments, or reasoning traces."""
+    from app.modules.harness.checkpoint import snapshot
+
     total, recent = 0, []
     for task in rows:
-        checkpoint = task.state.get("checkpoint", {})
+        checkpoint = snapshot(task.state)
         total += sum(
             n for tool, n in checkpoint.get("counts", {}).items()
             if tool != "capabilities.discover"

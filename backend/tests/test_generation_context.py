@@ -191,7 +191,11 @@ def test_freeze_rejects_parameter_changes_and_preserves_explicit_roles(monkeypat
     task = SimpleNamespace(specification={"arguments": base}, state={})
     from app.modules.harness import context as context_module
 
-    monkeypatch.setattr(context_module, "resolve_reference", lambda *a: {"reference": ref})
+    def resolve_batch(_db, _ctx, selected):
+        assert selected == [ref]
+        return [{"reference": ref}]
+
+    monkeypatch.setattr(context_module, "resolve_references", resolve_batch)
     args = {**base, "prompt": "完善的要求"}
     action = schemas.ToolAction(kind="tool", tool="media.generate", arguments=args)
     saved = gc.freeze(None, None, run, task, action)

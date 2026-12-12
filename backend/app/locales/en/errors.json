@@ -1762,5 +1762,6 @@
   "authoring.emptyCanvas": "Add at least one canvas node.",
   "authoring.reviewResolved": "This review has ended. Read the latest review history.",
   "projectTools.duplicate": "Attach each project file only once.",
-  "projectTools.chatOnly": "Attach project files in a production chat."
+  "projectTools.chatOnly": "Attach project files in a production chat.",
+  "harness.decisionChanged": "Execution stopped because the action differs from the saved decision."
 }

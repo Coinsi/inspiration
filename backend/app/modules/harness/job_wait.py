@@ -381,6 +381,25 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if not attempt:
             continue
         phase = attempt.operation.get("phase")
+        if phase == "decided" and attempt.operation.get("decision"):
+            # Decision was checked and persisted. No tool had begun. Revalidate
+            # its proof, access and memory in the next leased task instead of
+            # issuing a second model request.
+            proof_keys = ("engine", "context_hash", "task_revision", "run_revision", "tool_versions")
+            task.state = {
+                **task.state,
+                "pending_action": attempt.operation["decision"],
+                "pending_memory_versions": attempt.operation.get("memory_versions", {}),
+                "pending_model_context": {k: attempt.operation.get(k) for k in proof_keys},
+            }
+            task.status, task.lease_token, task.lease_expires_at, task.error = (
+                "queued", None, None, {},
+            )
+            attempt.status = "reconciled"
+            changed.append(
+                _record(db, run, task, "task.safe_recovered", {"phase": "decided"})
+            )
+            continue
         if phase == "decision" and task.state.get("decision_recoveries", 0) < run.policy.get(
             "max_retries", 2
         ):

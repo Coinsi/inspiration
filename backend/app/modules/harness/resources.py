@@ -1,6 +1,6 @@
 """Shared application resource ceilings; reservations survive worker restarts."""
 
-from sqlalchemy import Float, and_, case, cast, func, or_, select, text
+from sqlalchemy import BigInteger, cast, func, or_, select, text, tuple_
 
 from app.core.errors import QuotaExceeded
 from app.core.localization import msg
@@ -102,7 +102,7 @@ def settle_units(run, key, actual):
     run.context = {**run.context, "resource_reservations": entries}
 
 
-def reserve_model(run, ticket, packet, media):
+def reserve_model(run, ticket, packet, media, *, attempt=None):
     import json
 
     from app.modules.harness.kernel import SYSTEM
@@ -118,20 +118,57 @@ def reserve_model(run, ticket, packet, media):
         # Count the application payload sent for this observation (including
         # base64 expansion), not a claim about provider/CDN billed wire traffic.
         amounts["media_transfer_bytes"] = len(json.dumps(media, default=str).encode("utf-8"))
-    reserve_units(
-        run,
-        "model:" + ticket["attempt_id"],
-        amounts,
-    )
+    key = "model:" + ticket["attempt_id"]
+    if attempt is not None:
+        if str(attempt.id) != ticket["attempt_id"]:
+            raise ValueError("Reservation belongs to a different attempt")
+        if prior := attempt.operation.get("model_reservation"):
+            if prior["reserved"] != amounts:
+                raise QuotaExceeded(
+                    msg("harness.theSameResourceReservationCannotBeUsedForDifferentOperations")
+                )
+            return
+    reserve_units(run, key, amounts)
+    if attempt is not None:
+        attempt.operation = {
+            **attempt.operation,
+            "model_reservation": run.context["resource_reservations"][key],
+        }
 
 
-def settle_model(run, ticket, usage):
+def settle_model(run, ticket, usage, *, attempt=None):
+    """Keep individual charges on their attempt and only a small live window on the run."""
+    key = "model:" + ticket["attempt_id"]
+    if attempt is not None:
+        if str(attempt.id) != ticket["attempt_id"]:
+            raise ValueError("Settlement belongs to a different attempt")
+        if attempt.operation.get("model_reservation", {}).get("status") in {"measured", "unknown"}:
+            return
     value = (usage or {}).get("total_tokens") if isinstance(usage, dict) else None
-    settle_units(
-        run,
-        "model:" + ticket["attempt_id"],
-        {"model_tokens": value} if isinstance(value, int) else {},
-    )
+    settle_units(run, key, {"model_tokens": value} if isinstance(value, int) else {})
+    entries = dict(run.context.get("resource_reservations", {}))
+    if attempt is None or key not in entries:
+        return
+    attempt.operation = {**attempt.operation, "model_reservation": entries[key]}
+    # Only fold entries that have an immutable, individual receipt. Existing
+    # reservations from earlier versions and calls still in flight stay intact.
+    entries[key] = {**entries[key], "on_attempt": True}
+    recorded = [name for name, item in entries.items() if item.get("on_attempt")]
+    if len(recorded) > 24:
+        for name in recorded:
+            if name == key:
+                continue
+            item = entries.pop(name)
+            for unit, amount in item["reserved"].items():
+                known = unit in item["actual"]
+                bucket = "ledger:measured" if known else "ledger:unknown"
+                subtotal = dict(entries.get(bucket, {}).get("reserved", {}))
+                subtotal[unit] = subtotal.get(unit, 0) + item["actual"].get(unit, amount)
+                entries[bucket] = {
+                    "reserved": subtotal, "actual": subtotal if known else {},
+                    "status": "measured" if known else "unknown", "job_id": None,
+                }
+    run.context = {**run.context, "resource_reservations": entries}
 
 
 def settle_media(db, run, job_id):
@@ -171,31 +208,51 @@ def summary(run):
     return result
 
 
-def active_seconds(db, run):
+def active_seconds(db, run, rows=None):
+    """Closed work is charged once under the run lock. Waiting is always free."""
     from app.modules.harness.service import now
 
-    elapsed = ProductionAttempt.operation["elapsed_ms"].astext
-    active = and_(
-        ProductionAttempt.status == "started",
-        ProductionAttempt.lease_token == ProductionTask.lease_token,
-        ProductionTask.lease_expires_at.is_not(None),
-    )
-    duration = func.extract(
-        "epoch", func.least(now(), ProductionTask.lease_expires_at) - ProductionAttempt.created_at
-    )
-    seconds = case(
-        (elapsed.is_not(None), cast(elapsed, Float) / 1000),
-        (active, func.greatest(0, duration)),
-        else_=0,
-    )
-    return float(
-        db.scalar(
-            select(func.coalesce(func.sum(seconds), 0))
-            .select_from(ProductionAttempt)
-            .join(ProductionTask)
-            .where(ProductionTask.run_id == run.id)
+    if run.active_elapsed_ms is None:
+        # Only for pre-upgrade runs. This also accounts for just-expired leases.
+        db.flush()
+        run.active_elapsed_ms = int(
+            db.scalar(
+                select(func.sum(cast(ProductionAttempt.operation["elapsed_ms"].astext, BigInteger)))
+                .select_from(ProductionAttempt)
+                .join(ProductionTask)
+                .where(ProductionTask.run_id == run.id)
+            ) or 0
         )
-    )
+    elapsed = run.active_elapsed_ms / 1000
+    if rows is None:
+        rows = db.execute(
+            select(
+                ProductionTask.id, ProductionTask.attempts, ProductionTask.lease_token,
+                ProductionTask.status, ProductionTask.lease_expires_at,
+            ).where(ProductionTask.run_id == run.id, ProductionTask.status == "running")
+        )
+    running = {
+        (t.id, t.attempts): t for t in rows
+        if t.status == "running" and t.lease_token and t.lease_expires_at
+    }
+    if not running:
+        return elapsed
+    # Use the unique (task_id, number) index. Never fetch operation JSON or results.
+    current = now()
+    for attempt in db.execute(
+        select(
+            ProductionAttempt.task_id, ProductionAttempt.number, ProductionAttempt.lease_token,
+            ProductionAttempt.created_at,
+        ).where(
+            tuple_(ProductionAttempt.task_id, ProductionAttempt.number).in_(list(running)),
+            ProductionAttempt.status == "started",
+        )
+    ):
+        task = running[(attempt.task_id, attempt.number)]
+        if task.lease_token == attempt.lease_token:
+            end = min(current, task.lease_expires_at)
+            elapsed += max(0, (end - attempt.created_at).total_seconds())
+    return elapsed
 
 
 def capacity(db, run):
@@ -271,7 +328,7 @@ def reserve_preview(db, run, ticket, arguments):
         run.context = {**run.context, "preview_reservations": reservations}
 
 
-def record_elapsed(attempt, expires=None):
+def record_elapsed(attempt, expires=None, *, run=None):
     from app.modules.harness.service import now
 
     if "elapsed_ms" in attempt.operation:
@@ -279,7 +336,7 @@ def record_elapsed(attempt, expires=None):
     # After a cancellation or replacement there is no longer a matching lease.
     # A late response can only establish work through its last recorded operation.
     end = min(now(), expires or attempt.updated_at or attempt.created_at)
-    attempt.operation = {
-        **attempt.operation,
-        "elapsed_ms": max(0, round((end - attempt.created_at).total_seconds() * 1000)),
-    }
+    duration = max(0, round((end - attempt.created_at).total_seconds() * 1000))
+    attempt.operation = {**attempt.operation, "elapsed_ms": duration}
+    if run is not None and run.active_elapsed_ms is not None:
+        run.active_elapsed_ms += duration

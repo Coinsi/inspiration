@@ -282,6 +282,7 @@ def create(db, ctx, data):
         status="needs_plan_approval" if data.plan else "queued",
         revision=1,
         event_sequence=0,
+        active_elapsed_ms=0,
         policy=data.policy.model_dump(mode="json"),
         context={
             "format_version": 1,
@@ -657,7 +658,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             **{k: v for k, v in task.state.items() if k not in {"review", "review_id"}},
             "review_decision": result,
         }
-        checkpoint = task.state.get("checkpoint")
+        from app.modules.harness.checkpoint import snapshot
+
+        checkpoint = snapshot(task.state)
         if checkpoint:
             # The action log should distinguish a proposal from the recorded decision.
             outcome = "approved" if data.action == "approve_tool" else "declined"
@@ -665,7 +668,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 {**item, "outcome": outcome} if item["attempt_id"] == str(data.review_id) else item
                 for item in checkpoint["recent"]
             ]
-            task.state = {**task.state, "checkpoint": {**checkpoint, "recent": recent}}
+            task.state = {**task.state, "agent_checkpoint": {**checkpoint, "recent": recent}}
         if saved := result.get("applied", {}).get("resources"):
             task.state = {
                 **task.state,
@@ -1010,7 +1013,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
         if attempt:
             from app.modules.harness.resources import record_elapsed
 
-            record_elapsed(attempt, task.lease_expires_at)
+            record_elapsed(attempt, task.lease_expires_at, run=run)
         # An expired lease is not proof that an external call never happened.
         task.status, task.lease_token = "uncertain", None
         task.error = {
@@ -1103,7 +1106,7 @@ def claim(
             },
         )
         return None
-    if resources.active_seconds(db, run) >= run.policy.get("max_active_seconds", 7200):
+    if resources.active_seconds(db, run, rows) >= run.policy.get("max_active_seconds", 7200):
         if running:
             return None
         run.context = {**run.context, "resume_status": "queued"}
@@ -1226,7 +1229,9 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
     from app.modules.harness.resources import record_elapsed
 
     record_elapsed(
-        attempt, task.lease_expires_at if attempt.lease_token == task.lease_token else None
+        attempt,
+        task.lease_expires_at if attempt.lease_token == task.lease_token else None,
+        run=run,
     )
     if (
         task.status == "running"

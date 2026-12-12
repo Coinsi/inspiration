@@ -112,10 +112,11 @@ def prepare(db, ticket):
         attempt.operation = {"phase": "sandbox", "execution_id": execution_id}
         return {"sandbox_execution_id": execution_id}
 
+    recovered = task.state.get("pending_model_context")
     compile_generation = (
         generation_context.enabled(run, task)
         and not task.state.get("generation_brief")
-        and not task.state.get("pending_action")
+        and (not task.state.get("pending_action") or bool(recovered))
     )
     if task.state.get("validation_finish"):
         attempt.operation = {"phase": "validate", "purpose": "finish"}
@@ -317,14 +318,28 @@ def prepare(db, ticket):
             "kernel_binding": binding,
             "kernel_profile": resolved["profile"],
         }
-    attempt.operation = {
-        "phase": "decision",
+    proof = {
         "engine": run.engine,
         "context_hash": bundle["content_hash"],
         "task_revision": task.revision,
+        "run_revision": run.revision,
+        "tool_versions": {t["name"]: t.get("version") for t in packet["tools"]},
+    }
+    if recovered and recovered != proof:
+        # The old decision was made against a different version. Release this
+        # claim and rebuild a fresh decision before any tool or provider call.
+        state = {
+            k: v for k, v in task.state.items()
+            if k not in {"pending_action", "pending_memory_versions", "pending_model_context"}
+        }
+        state["decision_feedback"] = "恢复期间依据已更新，请按当前资料重新判断。"
+        service.finish_attempt(db, ticket, status="queued", state=state)
+        return None
+    attempt.operation = {
+        "phase": "decision",
+        **proof,
         "memory_versions": task.state.get("pending_memory_versions")
         or {note["id"]: note["revision"] for note in notes},
-        "tool_versions": {t["name"]: t.get("version") for t in packet["tools"]},
     }
     from app.modules.harness.attachment_context import current_references
 
@@ -374,6 +389,26 @@ def _trim_receipt(receipt):
     return value
 
 
+def save_decision(db, ticket, action, usage):
+    """Checkpoint a validated result before a worker can begin any tool."""
+    from app.modules.harness import resources
+
+    locked = service.lock_attempt(db, ticket)
+    if not locked:
+        return
+    run, task, attempt = locked
+    resources.settle_model(run, ticket, usage, attempt=attempt)
+    if (
+        attempt.status == "started" and task.status == "running"
+        and task.lease_token == attempt.lease_token and task.lease_expires_at
+        and task.lease_expires_at > service.now() and run.status not in service.TERMINAL
+        and attempt.operation.get("phase") == "decision"
+    ):
+        attempt.operation = {
+            **attempt.operation, "phase": "decided", "decision": action.model_dump(mode="json")
+        }
+
+
 def apply_action(db, ticket, action):
     locked = _get_locked(db, ticket)
     if not locked:
@@ -384,10 +419,18 @@ def apply_action(db, ticket, action):
     state = copy.deepcopy(task.state)
     from app.modules.harness import guidance, memory
 
+    if attempt.operation.get("phase") == "decided":
+        if attempt.operation["decision"] != action.model_dump(mode="json"):
+            raise Conflict(msg("harness.decisionChanged"))
+        # From here the normal output or tool receipt replaces the temporary decision.
+        attempt.operation = {
+            k: v for k, v in attempt.operation.items() if k != "decision"
+        }
     versions = attempt.operation.get("memory_versions", {})
     if versions and not memory.current(db, ctx, run, versions):
         state.pop("pending_action", None)
         state.pop("pending_memory_versions", None)
+        state.pop("pending_model_context", None)
         state["decision_feedback"] = "用户刚刚修改或移除了记忆，请按当前有效记忆重新判断。"
         service.finish_attempt(db, ticket, status="queued", state=state)
         return
@@ -409,7 +452,8 @@ def apply_action(db, ticket, action):
         service.finish_attempt(db, ticket, status="queued", state=state)
         return
     for key in (
-        "pending_action", "pending_memory_versions", "decision_feedback", "decision_retries",
+        "pending_action", "pending_memory_versions", "pending_model_context",
+        "decision_feedback", "decision_retries",
         "retry_after",
     ):
         state.pop(key, None)
@@ -560,6 +604,10 @@ def apply_action(db, ticket, action):
                 from app.modules.harness.resources import reserve_preview
 
                 reserve_preview(db, run, ticket, action.arguments)
+            if task.state.get("pending_model_context"):
+                # A recovered decision is consumed in the same transaction as the
+                # tool intent. A later crash can only enter tool-specific recovery.
+                task.state = copy.deepcopy(state)
             # Record intent before I/O and release the run lock. Long media reads
             # must not block pause/steering or unrelated workers in this run.
             db.commit()
@@ -870,7 +918,7 @@ def execute(ticket, sessions=None):
                 locked = _get_locked(db, ticket)
                 if not locked:
                     return
-                run, task, _ = locked
+                run, task, attempt = locked
                 if (run.status == "paused" or guidance.pending(run)) and not guidance.is_impact(
                     task
                 ):
@@ -879,7 +927,7 @@ def execute(ticket, sessions=None):
                     return
                 # Access may have changed during a long detached media decode.
                 service.execution_context(db, run)
-                resources.reserve_model(run, ticket, prepared["packet"], media)
+                resources.reserve_model(run, ticket, prepared["packet"], media, attempt=attempt)
                 db.commit()
             from app.adapters.assist.streaming import progress
             from app.modules.harness.live_progress import writer
@@ -901,12 +949,7 @@ def execute(ticket, sessions=None):
                     )
             deciding = False
             with sessions() as db:
-                run = db.scalar(
-                    select(ProductionRun)
-                    .where(ProductionRun.id == uuid.UUID(ticket["run_id"]))
-                    .with_for_update()
-                )
-                resources.settle_model(run, ticket, usage)
+                save_decision(db, ticket, action, usage)
                 db.commit()
         preparing_generation = False
         with sessions() as db:
@@ -944,6 +987,10 @@ def execute(ticket, sessions=None):
         }
         with sessions() as db:
             locked = _get_locked(db, ticket)
+            if locked and deciding:
+                from app.modules.harness import resources
+
+                resources.settle_model(locked[0], ticket, None, attempt=locked[2])
             if (
                 locked
                 and locked[2].operation.get("phase") == "tool"

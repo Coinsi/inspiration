@@ -233,3 +233,96 @@ async def test_relay_delivers_while_health_service_is_blocked(studio, monkeypatc
         with pytest.raises(asyncio.CancelledError):
             await task
     assert closed.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEMPORAL_TEST_SERVER"), reason="Needs Temporal's test clock")
+async def test_week_of_real_inspections_and_worker_restart_preserves_question(studio, monkeypatch):  # noqa: F811
+    """Only time and model responses are simulated. All run/lease/activity writes are real."""
+    from temporalio.testing import WorkflowEnvironment
+
+    from app.modules.harness import kernel
+    from app.modules.harness.temporal_flow import ProductionFlow
+    from app.modules.harness.temporal_worker import pump, workers, workflow_id
+
+    calls = []
+
+    def decision(_config, packet, _media):
+        calls.append(packet.get("answer"))
+        if not packet.get("answer"):
+            return {"kind": "question", "message": "Which version?"}
+        return {"kind": "finish", "message": "Use " + packet["answer"]}
+
+    # The Java test clock does not expire a sticky task after a worker exits.
+    # Require full history replay here. The real server test uses sticky workers.
+    from functools import partial
+
+    from app.modules.harness import temporal_worker
+
+    monkeypatch.setattr(
+        temporal_worker, "Worker", partial(temporal_worker.Worker, max_cached_workflows=0)
+    )
+    sessions, ids, rid = create_temporal(studio, monkeypatch)
+    monkeypatch.setitem(kernel._KERNELS, "mock", decision)
+    async with await WorkflowEnvironment.start_time_skipping(
+        test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"]
+    ) as env:
+        client = env.client
+        handle = await client.start_workflow(
+            ProductionFlow.run,
+            args=[str(rid), 40],
+            id=workflow_id(rid),
+            task_queue=settings.temporal_task_queue,
+        )
+        async with workers(client, sessions, enable_relay=False):
+            async with asyncio.timeout(60):
+                while (await handle.query(ProductionFlow.progress))["status"] != "needs_attention":
+                    await asyncio.sleep(0.1)
+            start = await env.get_current_time()
+            with sessions() as db:
+                run = db.get(ProductionRun, rid)
+                before = run.active_elapsed_ms
+                assert service.tasks(db, run)[0].status == "waiting_input"
+            # Inspect the same application run hourly through several history rollovers.
+            async with asyncio.timeout(240):
+                for _ in range(7):
+                    await env.sleep(timedelta(days=1, minutes=1))
+                    progress = await handle.query(ProductionFlow.progress)
+                    assert progress["status"] == "needs_attention"
+            assert (await env.get_current_time()) - start >= timedelta(days=7)
+            assert (await handle.describe()).run_id != handle.first_execution_run_id
+            assert (await handle.query(ProductionFlow.progress))["in_flight"] == 0
+        with sessions() as db:
+            run = db.get(ProductionRun, rid)
+            assert run.active_elapsed_ms == before
+            assert run.status == "needs_attention"
+            assert calls == [None]
+            command(db, ids, rid, "reply", message="version B")
+            db.commit()
+        assert await pump(client, sessions) == 1
+        await handle.signal(ProductionFlow.wake)
+        async with workers(client, sessions, enable_relay=False):
+            # Advance only the parked workflow. Drain real DB activities at normal speed.
+            with env.auto_time_skipping_disabled():
+                run_id = (await handle.describe()).run_id
+                current = client.get_workflow_handle(handle.id, run_id=run_id)
+                try:
+                    async with asyncio.timeout(35):
+                        while (await current.describe()).status.name == "RUNNING":
+                            await asyncio.sleep(0.1)
+                        result = await current.result()
+                except (TimeoutError, RuntimeError) as exc:
+                    history = await current.fetch_history()
+                    from temporalio.api.enums.v1 import EventType
+                    events = [EventType.Name(e.event_type) for e in history.events[-12:]]
+                    with sessions() as db:
+                        run = db.get(ProductionRun, rid)
+                        active = [(t.status, t.error.get("code")) for t in service.tasks(db, run)]
+                        raise AssertionError((run.status, active, calls, events)) from exc
+                assert result == "succeeded"
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        assert service.tasks(db, run)[0].result["message"] == "Use version B"
+        assert calls == [None, "version B"]
+        assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 2
+        assert db.get(ProductionWake, rid) is None

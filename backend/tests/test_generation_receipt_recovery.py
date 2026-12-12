@@ -1,4 +1,5 @@
 # ruff: noqa: F811
+import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -170,14 +171,18 @@ def test_migration_backfills_only_unfinished_remote_images(library_migration_sch
         owner = connection.scalar(
             text("SELECT owner_id FROM project WHERE id = :p"), {"p": project}
         )
-        run = ProductionRun(
-            project_id=project,
-            created_by=owner,
-            request_key=uuid.uuid4(),
-            goal="Legacy reservations",
+        # Use the 0080 schema. Today's ORM also maps columns added in later revisions.
+        run_id = uuid.uuid4()
+        db.execute(
+            text("""
+                INSERT INTO production_run
+                (id,project_id,created_by,request_key,goal,engine,status,revision,
+                 event_sequence,policy,context,plan,result,error)
+                VALUES (:id,:project,:owner,:key,'Legacy reservations','cloud_llm','queued',
+                        1,0,'{}','{}','{}','{}','{}')
+            """),
+            {"id": run_id, "project": project, "owner": owner, "key": uuid.uuid4()},
         )
-        db.add(run)
-        db.flush()
         legacy = {}
         for phase in ("rejected", "submission_unknown"):
             job = GenerationJob(
@@ -187,7 +192,7 @@ def test_migration_backfills_only_unfinished_remote_images(library_migration_sch
                 provider="legacy",
                 request_type="image",
                 status="failed",
-                input_snapshot={"harness_origin": {"run_id": str(run.id)}},
+                input_snapshot={"harness_origin": {"run_id": str(run_id)}},
                 routing_state={"phase": phase},
             )
             db.add(job)
@@ -198,12 +203,16 @@ def test_migration_backfills_only_unfinished_remote_images(library_migration_sch
                 "actual": {},
                 "reserved": {"output_storage_bytes": 256},
             }
-        run.context = {"resource_reservations": legacy}
-        run_id = run.id
+        db.execute(
+            text("UPDATE production_run SET context=CAST(:body AS jsonb) WHERE id=:id"),
+            {"body": json.dumps({"resource_reservations": legacy}), "id": run_id},
+        )
         db.commit()
     command.upgrade(config, "0081_generation_delivery")
     with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
-        entries = db.get(ProductionRun, run_id).context["resource_reservations"]
+        entries = db.scalar(
+            text("SELECT context FROM production_run WHERE id=:id"), {"id": run_id}
+        )["resource_reservations"]
         assert entries["rejected"]["actual"] == {"output_storage_bytes": 0}
         assert db.get(GenerationJob, uuid.UUID(legacy["rejected"]["job_id"])).actual_cost == 0
         assert entries["submission_unknown"] == legacy["submission_unknown"]

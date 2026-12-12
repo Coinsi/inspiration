@@ -98,12 +98,13 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
     discarded = []
     for task in rows:
         if (
-            task.kind == "agent"
+            (task.kind == "agent" or "pending_model_context" in task.state)
             and task.status not in service.TERMINAL
             and "pending_action" in task.state
         ):
             task.state = {
-                key: value for key, value in task.state.items() if key != "pending_action"
+                key: value for key, value in task.state.items()
+                if key not in {"pending_action", "pending_memory_versions", "pending_model_context"}
             }
             discarded.append(str(task.id))
     # Keep tasks and their original revisions intact: a switch must never replay completed work.

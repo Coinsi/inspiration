@@ -44,7 +44,7 @@ def test_oldest_output_survives_the_tool_window_and_revalidates(studio):
         task.state, task.attempts = state, 47
         db.commit()
         task = service.tasks(db, run)[0]
-        assert len(task.state["checkpoint"]["recent"]) == 24
+        assert len(checkpoint.snapshot(task.state)["recent"]) == 24
         assert _job_ids([task]) == {job_id}
         assert checkpoint.handoff(task)["latest_links"][0]["id"] == str(job_id)
         receipts = collect_receipts(db, run, task)
@@ -69,6 +69,8 @@ def test_read_result_pages_only_current_graph_edges(studio):
         for key in ("source", "unrelated"):
             rows[key].status = "succeeded"
             rows[key].result = {"message": key * 1800}
+        pins = [validated_video() for _ in range(17)]
+        rows["source"].result = {**rows["source"].result, "receipts": pins}
         ticket = service.claim(db, rid)
         db.commit()
         model = runtime.prepare(db, ticket)["packet"]
@@ -78,6 +80,10 @@ def test_read_result_pages_only_current_graph_edges(studio):
         args = checkpoint.ReadResult(task_id=rows["source"].id, message_offset=2400)
         data = checkpoint.read_result(db, ctx, execution, args)
         assert len(data["message"]) == 2400 and data["message_length"] == 10800
+        assert data["total_validated"] == 17
+        args.output_offset = 12
+        rest = checkpoint.read_result(db, ctx, execution, args)
+        assert data["validated_receipts"] + rest["validated_receipts"] == pins
         with pytest.raises(NotFound):
             checkpoint.read_result(
                 db, ctx, execution, checkpoint.ReadResult(task_id=rows["unrelated"].id)
@@ -110,3 +116,47 @@ def test_large_fan_in_fits_without_losing_ids_decisions_or_recent_steps():
     assert [d["id"] for d in value["dependencies"]] == [d["id"] for d in items]
     assert all(d["result"]["truncated"] for d in value["child_results"])
     assert len(packet["dependencies"][0]["goal"]) == 3600
+
+
+def validated_video():
+    return {
+        "tool": "media.job_observe",
+        "status": "succeeded",
+        "data": {
+            "job_id": str(uuid.uuid4()),
+            "technical_validated": True,
+            "outputs": [
+                {
+                    "kind": "video",
+                    "reference": {
+                        "kind": "generation",
+                        "id": str(uuid.uuid4()),
+                        "expected_blob_hash": "a" * 64,
+                    },
+                    "technical_validation": {"status": "passed"},
+                }
+            ],
+        },
+    }
+
+
+def test_handoff_retains_verified_selection_and_legacy_executor_progress():
+    state = {"checkpoint": 12}
+    kept, intermediate, failed = [validated_video() for _ in range(3)]
+    failed["data"]["outputs"][0]["technical_validation"]["status"] = "failed"
+    checkpoint.record(state, kept, SimpleNamespace(id=uuid.uuid4(), number=13), status="queued")
+    assert state["checkpoint"] == 12
+    assert checkpoint.snapshot(state)["counts"] == {"media.job_observe": 1}
+    assert checkpoint.snapshot({"checkpoint": 8}) == {}
+    assert len(checkpoint.references({"checkpoint": state["agent_checkpoint"]})) == 1
+    source = {
+        "message": "验证" * 9000,
+        "receipts": [intermediate, failed, kept],
+        "verified_outputs": [kept["data"]["outputs"][0]],
+    }
+    result = checkpoint.compact_result(source)
+    assert result["receipts"] == [kept]
+    assert len(json.dumps(result, ensure_ascii=False).encode()) <= 2800
+    source.pop("verified_outputs")
+    result = checkpoint.compact_result(source)
+    assert result["receipts"] == [intermediate, kept]

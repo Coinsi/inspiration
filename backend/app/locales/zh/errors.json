@@ -1762,5 +1762,6 @@
   "authoring.emptyCanvas": "请至少提供一个画布节点。",
   "authoring.reviewResolved": "这项审阅已经结束，请重新读取审阅记录。",
   "projectTools.duplicate": "同一份项目文件只能引用一次。",
-  "projectTools.chatOnly": "请在制作对话里引用项目文件。"
+  "projectTools.chatOnly": "请在制作对话里引用项目文件。",
+  "harness.decisionChanged": "这次操作与已保存的决定不一致，已停止执行。"
 }
