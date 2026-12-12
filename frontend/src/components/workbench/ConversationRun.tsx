@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { BookMarked, ChevronRight, ClipboardCheck, CodeXml, FileText, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
 import type { ProductionRun } from "./ProductionTask";
+import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
 
 export type AgentOptions = {
@@ -34,7 +35,7 @@ export type Review = {
   arguments: Record<string, unknown>;
   sandbox?: Sandbox | null;
   proposal?: Record<string, unknown> | null;
-  edit?: { before?: Record<string, unknown>; after?: Record<string, unknown> };
+  edit?: { expected?: string; before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
 };
 export type Decision = "approve_tool" | "reject_tool" | "approve_plan";
 
@@ -136,11 +137,19 @@ export function RunReview({ review, disabled, onDecide, showSummary = false }: {
   const { tool, arguments: args, sandbox, proposal } = review;
   const isSandbox = tool === "sandbox.run";
   const memory = tool === "memory.propose";
+  const editing = tool === "object.propose_edit";
+  const { edit } = review;
+  const changes = useMemo(() => editing
+    ? differences(edit?.before, edit?.after)
+    : previewChanges(proposal), [editing, edit, proposal]);
+  const needsPreview = tool === "story.edit_chapter" || tool.startsWith("project.update_");
   const Icon = memory ? BookMarked : isSandbox ? CodeXml : ClipboardCheck;
   const code = typeof args.code === "string" ? args.code : "";
   const present = isSandbox
     ? !!sandbox && !!code && sandbox.internet_access === false && !!sandbox.code_sha256
-    : memory ? !!args.content && !!args.title : !!proposal?.fingerprint;
+    : editing ? !!edit?.expected && !!edit.before && !!edit.after && !!changes.length
+    : memory ? !!args.content && !!args.title
+    : !!proposal?.fingerprint && (!needsPreview || !!changes.length);
   const scope = args.scope === "work" ? t("workbench:runHere") : t("workbench:runProject");
   const title = String(args.title || args.name || "");
   const text = String(args.content || args.opening_text || args.positive || args.comment || args.description || "");
@@ -154,9 +163,14 @@ export function RunReview({ review, disabled, onDecide, showSummary = false }: {
     {!present ? <p role="alert">{t("workbench:runCodeMissing")}</p> : isSandbox && sandbox
       ? <SandboxPreview code={code} data={sandbox} onRead={() => setInspected(true)} />
       : <>
-        {title && <strong>{title}</strong>}
-        {text && <p className="run-excerpt" tabIndex={0}>{text}</p>}
+        {!changes.length && title && <strong>{title}</strong>}
+        {!changes.length && text && <p className="run-excerpt" tabIndex={0}>{text}</p>}
         {!!affects.length && <p>{t("workbench:runReviewDetails")} · {affects.map(r => r.name).join(" · ")}</p>}
+        {!!changes.length && <ReviewChanges changes={changes}
+          total={typeof proposal?.change_count === "number" ? proposal.change_count : changes.length} />}
+        {proposal?.current_run_unchanged === true && <small>{t("workbench:reviewSkillVersion")}</small>}
+        {proposal?.starts_jobs === false && tool === "project.update_canvas" &&
+          <small>{t("workbench:reviewCanvasOnly")}</small>}
         {!memory && <details>
           <summary>{t("workbench:runViewChanges")}<ChevronRight size={15} /></summary>
           <pre tabIndex={0}>{JSON.stringify(args, null, 2)}</pre>

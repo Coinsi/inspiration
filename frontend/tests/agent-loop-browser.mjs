@@ -182,6 +182,45 @@ try {
   assert.equal(sends[3].model_provider, null);
   assert.deepEqual(sends[3].scope, []);
   assert.deepEqual(sends[3].skills, []);
+  const current = conversation.messages.at(-1);
+  const request = { task_id: "tool", review_id: "approval-2", tool: "object.propose_edit",
+    arguments: { summary: "修改场次名", target_type: "scene", target_id: "scene" },
+    edit: { before: { fields: { title: "港口" } }, after: { fields: { title: "归港" } }, expected: "a1" } };
+  const proposal = async review => {
+    current.content = review.arguments.summary;
+    current.context.production = { ...pending, reviews: [review], revision: 8 };
+    current.progress[0].tool = review.tool;
+    await load();
+    await page.locator(".conversation-decision").waitFor();
+  };
+  await proposal(request);
+  assert.equal(await page.locator(".production-diff del").innerText(), "港口");
+  assert.equal(await page.locator(".production-diff ins").innerText(), "归港");
+  await save("object-change");
+  await action("拒绝").click();
+  await page.waitForFunction(() => !document.querySelector(".conversation-decision footer button")?.disabled);
+  assert.deepEqual(sends[4].production, { run_id: "review", expected_revision: 8, action: "reject_tool", task_ids: ["tool"], review_id: "approval-2" });
+  const canvasUpdate = {
+    ...request, review_id: "approval-3", edit: null, tool: "project.update_canvas",
+    arguments: { summary: "调整画布上的提示词，保留生成参数。", canvas_id: "canvas", revision: 2, nodes: { change: [] } },
+    proposal: { fingerprint: "a2", starts_jobs: false, parent: { name: "归港" }, change_count: 14, differences: [] },
+  };
+  await proposal(canvasUpdate);
+  assert.ok(await action("确认保存").isDisabled(), "preview missing");
+  canvasUpdate.proposal.differences = Array.from({ length: 12 }, (_, i) => ({
+    field: "node", subject: "灯塔 " + (i + 1), before: "海上夜航", after: "黎明" + "海".repeat(100),
+  }));
+  await page.evaluate(() => localStorage.setItem("inspiration_lang", "en"));
+  await page.setViewportSize({ width: 320, height: 800 });
+  await proposal(canvasUpdate);
+  assert.equal(await page.locator(".production-diff").count(), 6);
+  await page.getByText("Showing 6 of 14 changes", { exact: false }).waitFor();
+  await page.locator(".conversation-decision .production-text-button").click();
+  assert.equal(await page.locator(".production-diff").count(), 12);
+  await page.getByText("Running it requires separate approval.", { exact: false }).waitFor();
+  await save("edit-english-small");
+  await page.evaluate(() => localStorage.setItem("inspiration_lang", "zh"));
+  await page.setViewportSize({ width: 1280, height: 860 });
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },
@@ -195,7 +234,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, review diff, incomplete review, rejection, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

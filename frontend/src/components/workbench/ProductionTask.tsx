@@ -25,6 +25,7 @@ import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { GenerationModelSelect } from "../GenerationModelSelect";
 import { RunReview, type Review as ChatReview } from "./ConversationRun";
+import { differences, ReviewChanges } from "./ReviewChanges";
 import "./production-task.css";
 
 type Review = {
@@ -176,65 +177,6 @@ function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boole
   </div>;
 }
 
-const fieldLabels: Record<string, string> = {
-  get fields() { return uiText("workbench:content"); },
-  get title() { return uiText("prompts.namePh"); },
-  get name() { return uiText("prompts.namePh"); },
-  get description() { return uiText("workbench:description"); },
-  get summary() { return uiText("detail.summary"); },
-  get content() { return uiText("workbench:mainText"); },
-  get text() { return uiText("workbench:text"); },
-  get blocks() { return uiText("workbench:scriptParagraphs"); },
-  get content_blocks() { return uiText("workbench:scriptParagraphs"); },
-  get prompt() { return uiText("sb.visual"); },
-  get dialogue() { return uiText("se.bt.dialogue"); },
-  get action() { return uiText("se.bt.action"); },
-  get notes() { return uiText("workbench:notes"); },
-  get setting() { return uiText("bible.title"); },
-  get visual_description() { return uiText("sb.visual"); },
-  get negative_prompt() { return uiText("workbench:excludeContent"); },
-};
-
-function differences(
-  before: unknown,
-  after: unknown,
-  path: string[] = [],
-): {
-  path: string;
-  before: unknown;
-  after: unknown;
-}[] {
-  if (JSON.stringify(before) === JSON.stringify(after)) return [];
-  if (
-    before !== null &&
-    after !== null &&
-    typeof before === "object" &&
-    typeof after === "object"
-  ) {
-    const a = before as Record<string, unknown>;
-    const b = after as Record<string, unknown>;
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((key) =>
-      differences(a[key], b[key], [
-        ...path,
-        fieldLabels[key] ||
-          (/^\d+$/.test(key) ? uiText("workbench:itemValue", { value: Number(key) + 1 }) : key),
-      ]),
-    );
-  }
-  return [{ path: path.join(" · ") || uiText("workbench:content"), before, after }];
-}
-
-function readable(value: unknown): string {
-  if (value === null || value === undefined || value === "") return uiText("workbench:notFilledIn");
-  if (typeof value === "boolean") return value ? uiText("common:yes") : uiText("common:no");
-  if (Array.isArray(value)) return value.map(readable).join("\n");
-  if (typeof value === "object")
-    return Object.entries(value)
-      .map(([key, item]) => `${fieldLabels[key] || key}：${readable(item)}`)
-      .join("\n");
-  return String(value);
-}
-
 function ProposalReview({
   task,
   projectId,
@@ -250,7 +192,6 @@ function ProposalReview({
 }) {
   const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
-  const [count, setCount] = useState(6);
   // Task.result retains the complete review even when the context receipt was trimmed.
   const review = task.result?.review || task.state?.review?.review;
   const changes = useMemo(
@@ -297,29 +238,7 @@ function ProposalReview({
               review.arguments?.summary ||
               uiText("workbench:pleaseConfirmTheFollowingChangesBeforeProceeding")}
           </p>
-          <div className="production-diff-list">
-            {changes.slice(0, count).map((change, index) => (
-              <div className="production-diff" key={`${change.path}-${index}`}>
-                <strong>{change.path}</strong>
-                <div>
-                  <span>{uiText("workbench:originalContent")}</span>
-                  <p>{readable(change.before)}</p>
-                </div>
-                <div>
-                  <span>{uiText("workbench:afterChanges")}</span>
-                  <p>{readable(change.after)}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-          {changes.length > count && (
-            <button
-              type="button"
-              className="production-text-button"
-              onClick={() => setCount(count + 12)}
-            >{uiText("workbench:continueToCheckValueForModifications", { value: changes.length - count })}</button>
-          )}
-          {!changes.length && <p>{uiText("workbench:unableToDisplayTheModificationDifferencesForNowPlease")}</p>}
+          <ReviewChanges changes={changes} />
           <div className="production-review-actions">
             <button
               type="button"

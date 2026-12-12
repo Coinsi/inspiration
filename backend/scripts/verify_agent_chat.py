@@ -68,6 +68,31 @@ def scripted_decision(packet):
             return discover("memory.propose")
         return tool("memory.propose", title="声音设计", content="远处的两声汽笛", scope="project")
     assert "远处的两声汽笛" in str(packet["personal_memory"])
+    if "改写" in goal:
+        if packet.get("review_decision"):
+            assert packet["review_decision"]["decision"] == "approve_tool"
+            saved, = packet["saved_resources"]
+            assert saved["kind"] == "chapter"
+            return finish("《归港》已按你的确认修改，声音偏好未动。")
+        if not steps:
+            return discover("project.browse", "project.read", "story.edit_chapter")
+        if len(steps) == 1:
+            return tool("project.browse", kind="chapter", search="归港")
+        saved, = steps[1]["receipt"]["data"]["items"]
+        if len(steps) == 2:
+            return tool(
+                "project.read", kind="chapter", id=saved["id"],
+                expected_updated_at=saved["updated_at"],
+            )
+        assert len(steps) == 3
+        assert "海面起雾，阿宁听见远处的两声汽笛。" in str(steps[2]["receipt"])
+        return tool(
+            "story.edit_chapter", chapter_id=saved["id"],
+            expected_updated_at=saved["updated_at"],
+            summary="把开场改到清晨，保留阿宁听见的两声汽笛。",
+            edits=[{"before": "海面起雾", "after": "晨雾漫过了防波堤"}],
+            append="\n她在码头停住了脚步。",
+        )
     if "小说" in goal:
         if packet.get("review_decision"):
             assert len(packet["saved_resources"]) == 2
@@ -425,7 +450,7 @@ def audit(logbook, requests):
 
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
-    assert Counter(logbook["decisions"])["finish"] == 5
+    assert Counter(logbook["decisions"])["finish"] == 6
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
     with SessionLocal() as db:
         def count(model):
@@ -434,7 +459,10 @@ def audit(logbook, requests):
         for model in (Novel, Chapter, AgentMemory, SandboxExecution):
             assert count(model) == 1, model
         runs = list(db.scalars(select(ProductionRun)))
-        assert len(runs) == 5 and all(
+        assert db.scalar(select(Chapter.content)) == (
+            "晨雾漫过了防波堤，阿宁听见远处的两声汽笛。\n她在码头停住了脚步。"
+        )
+        assert len(runs) == 6 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
@@ -480,7 +508,7 @@ def audit(logbook, requests):
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
         assert (account.available, account.reserved) == (FUNDING - PRICE * 5, 0)
-        log("PASS 5 Temporal workflows,", len(logbook["decisions"]),
+        log("PASS 6 Temporal workflows,", len(logbook["decisions"]),
             "local SDK completions, one E2B approval/run, 5 unique videos/settlements")
         return [str(r.id) for r in runs]
 
@@ -601,7 +629,7 @@ async def run_browser(project, token, logbook, requests, password, seconds):
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
                     )
-                log("All five histories closed successfully.")
+                log("All six histories closed successfully.")
             finally:
                 live.events = original_events
                 server.should_exit = True

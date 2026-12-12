@@ -209,6 +209,39 @@ async function verifyReturn() {
   assert.equal(sends.length, 0);
   assert.deepEqual(errors, []);
   console.log("PASS fresh profile restored dependent outputs without resubmission.");
+  await button("助手设置").click();
+  await page.getByText("标准流程", { exact: true }).click();
+  await page.getByRole("option", { name: "长流程" }).click();
+  await button("完成").click();
+  await send("把《归港》改写成清晨的场景，保留阿宁听见的声音，再追加一句。");
+  await done("修改章节", 55000);
+  const changes = page.locator(".conversation-decision .production-diff");
+  await changes.nth(1).waitFor();
+  assert.equal(await changes.count(), 2);
+  assert.equal(await changes.first().locator("del").textContent(), "海面起雾");
+  assert.equal(await changes.first().locator("ins").textContent(), "晨雾漫过了防波堤");
+  assert.equal(await changes.last().locator("ins").textContent(), "\n她在码头停住了脚步。");
+  // The active proposal must survive a reload. The file remains unchanged.
+  await page.reload();
+  await changes.nth(1).waitFor();
+  await button("查看归港").last().click();
+  await page.locator(".library-content").filter({ hasText: "海面起雾，阿宁听见远处的两声汽笛。" }).waitFor();
+  await button("收起项目文件").click();
+  await changes.first().scrollIntoViewIfNeeded();
+  await screenshot("10-chapter");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".conversation-decision").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await screenshot("11-chapter-mobile");
+  await confirm("确认保存");
+  await done("已按你的确认修改");
+  assert.equal(sends.length, 2);
+  assert.equal(sends[1].production.action, "approve_tool");
+  await page.locator(".conversation-message-assistant").last().getByRole("button", { name: "查看归港" }).click();
+  await page.locator(".library-content").filter({ hasText: "晨雾漫过了防波堤" }).waitFor();
+  assert.ok((await page.locator(".library-content").textContent()).includes("她在码头停住了脚步。"));
+  assert.deepEqual(errors, []);
+  await screenshot("12-updated-chapter");
+  console.log("PASS approved chapter edit, read before and after, mobile and restored proposal.");
 }
 
 try {

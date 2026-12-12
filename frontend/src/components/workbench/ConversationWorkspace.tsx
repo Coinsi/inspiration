@@ -1461,7 +1461,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   {canDecide && run && <>
                     <PlanDecision key={run.revision} run={run} providers={providers.data} disabled={disableDecision}
                       onDecide={budget => decide(run, "approve_plan", undefined, budget)} />
-                    {run.reviews?.map(review => review.review_id && review.tool !== "object.propose_edit" &&
+                    {run.reviews?.map(review => review.review_id &&
                       <RunReview key={review.review_id} review={review} disabled={disableDecision}
                         onDecide={action => decide(run, action, review)} />)}
                   </>}
