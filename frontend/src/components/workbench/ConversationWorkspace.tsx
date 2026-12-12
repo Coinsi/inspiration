@@ -522,8 +522,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       const previous: string[] = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
       if (latest?.status !== "completed") setCompletionNotice("");
       else if (previous.includes(latest.id) && latest.context.production?.is_current !== false &&
-        (!!latest.context.outputs?.length || latest.context.production?.status === "succeeded") &&
-        !followLatest.current) setCompletionNotice(uiText("workbench:theResultsAreReady"));
+        (!!latest.context.outputs?.length || latest.context.production?.status === "succeeded")) {
+        setCompletionNotice(uiText("workbench:theResultsAreReady"));
+      }
       sessionStorage.setItem(storageKey, JSON.stringify(messages.filter(m => ["queued", "running"].includes(m.status)).map(m => m.id)));
     } catch { /* Completion hints are optional; saved results remain in the conversation. */ }
   }, [detail.data, scopeKey]);
@@ -1316,7 +1317,6 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             const el = e.currentTarget;
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             if (!restoringScroll.current) followLatest.current = nearBottom;
-            if (nearBottom) setCompletionNotice("");
             setAtBottom(nearBottom);
             saveReadingPosition(el);
           }}
