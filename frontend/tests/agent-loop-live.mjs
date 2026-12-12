@@ -242,6 +242,51 @@ async function verifyReturn() {
   assert.deepEqual(errors, []);
   await screenshot("12-updated-chapter");
   console.log("PASS approved chapter edit, read before and after, mobile and restored proposal.");
+  await page.keyboard.press("Escape");
+  await page.locator(".library-content").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // A simple synthetic fixture for the multipart upload, selection and overlay.
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#b9d5df"; ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "#2a556a"; ctx.fillRect(0, 235, 640, 125);
+    ctx.fillStyle = "#f8faf5"; ctx.fillRect(294, 125, 52, 140);
+    ctx.fillStyle = "#466581"; ctx.fillRect(286, 99, 68, 30);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const upload = page.waitForResponse(r => r.url().endsWith("/complete") && r.ok());
+  await page.locator(".conversation-add-menu input[type=file]").setInputFiles({
+    name: "港口灯塔.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await upload;
+  await send("请局部重绘这张图，把正中间灯塔的顶部改成红色。预览后我再确认。");
+  const preview = page.locator(".conversation-mask img");
+  await preview.waitFor({ timeout: 60000 });
+  await page.waitForFunction(() => document.querySelector(".conversation-mask img")?.naturalWidth === 640);
+  await preview.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await screenshot("13-selection");
+  assert.ok(await button("确认制作计划").isDisabled());
+  await page.reload();
+  await preview.waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("高对比选区").click();
+  await done("白色区域将重绘");
+  await preview.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await screenshot("14-selection-mobile");
+  await button("按估价填入 2 点").click();
+  assert.ok(await button("确认制作计划").isEnabled());
+  await confirm("确认制作计划");
+  await done("局部重绘已完成", 90000);
+  assert.equal(sends.length, 4);
+  assert.equal(sends[2].attachments.length, 1);
+  assert.equal(sends[3].production.action, "approve_plan");
+  assert.equal(sends[3].production.budget_points, 2);
+  assert.match(sends[3].production.review_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(errors, []);
+  await screenshot("15-selection-result");
+  console.log("PASS private attachment, reviewed real mask, single approval after refresh.");
 }
 
 try {

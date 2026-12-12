@@ -8,6 +8,7 @@ Only local, deterministic OpenAI-compatible, Muse and E2B services are used.
 
 import argparse
 import asyncio
+import base64
 import json
 import os
 import socket
@@ -35,6 +36,8 @@ from scripts.verify_workflow_recovery import (  # noqa: E402
     launch,
     log,
     temporal_server,
+    verify_histories,
+    wait_for,
 )
 
 
@@ -68,6 +71,31 @@ def scripted_decision(packet):
             return discover("memory.propose")
         return tool("memory.propose", title="声音设计", content="远处的两声汽笛", scope="project")
     assert "远处的两声汽笛" in str(packet["personal_memory"])
+    if "局部重绘" in goal:
+        if packet.get("child_results"):
+            result, = packet["child_results"]
+            assert "technical_validated" in str(result)
+            return finish("局部重绘已完成，新候选保留在创作记录中。")
+        if not steps:
+            return discover("media.models", "media.inspect", "media.inpaint_plan")
+        if len(steps) == 1:
+            return tool("media.models", modality="image")
+        logical = steps[1]["receipt"]["data"]["suggested"]["image"]
+        assert logical
+        source, = [
+            item["reference"] for item in packet["context"]["references"]
+            if item["reference"]["kind"] == "attachment"
+        ]
+        if len(steps) == 2:
+            return tool("media.inspect", reference=source, metadata_only=True)
+        assert len(steps) == 3 and source["expected_blob_hash"] in str(steps[2]["receipt"])
+        return tool(
+            "media.inpaint_plan",
+            provider=logical, prompt="把灯塔顶部涂成红色，保留海水的颜色。",
+            reference={"attachment_id": source["id"]},
+            expected_blob_hash=source["expected_blob_hash"],
+            strokes=[{"radius": 0.08, "points": [[0.48, 0.33], [0.52, 0.33]]}],
+        )
     if "改写" in goal:
         if packet.get("review_decision"):
             assert packet["review_decision"]["decision"] == "approve_tool"
@@ -186,8 +214,8 @@ def scripted_decision(packet):
 
 @contextmanager
 def upstream(detached_seconds=0):
-    """Serve SDK-compatible SSE and a small asynchronous video task protocol."""
-    logbook = {"decisions": [], "videos": {}, "polls": Counter(), "errors": []}
+    """Serve SDK-compatible SSE and asynchronous media over loopback."""
+    logbook = {"decisions": [], "videos": {}, "polls": Counter(), "errors": [], "images": []}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -206,6 +234,15 @@ def upstream(detached_seconds=0):
             try:
                 raw = self.rfile.read(int(self.headers["content-length"]))
                 assert self.headers["Authorization"] == "Bearer test-secret"
+                if self.path == "/v1/images/edits":
+                    from app.modules.generation import media_engine
+
+                    assert b'name="mask"' in raw and b'name="image[]"' in raw
+                    assert b"gpt-image-1" in raw
+                    logbook["images"].append(len(raw))
+                    result = base64.b64encode(media_engine.mock_image()).decode()
+                    self.send({"data": [{"b64_json": result}]})
+                    return
                 if self.path == "/v1/videos":
                     # Independent ledger. A duplicate submission cannot reuse a receipt.
                     key = uuid.uuid4().hex
@@ -376,6 +413,7 @@ def seed(endpoint, password):
     add(
         client, root, channel, name="创作助手", model="offline-writer", modality="text",
         protocol="cloud_llm", is_default=True,
+        input_capabilities={"modalities": ["text", "image"], "max_images": 4},
     )
     # Customer-owned channels are intentionally not charged by the platform.
     # A synthetic platform route exercises the actual reservation and settlement ledger.
@@ -392,6 +430,17 @@ def seed(endpoint, password):
         protocol="muse_video", price={"mode": "per_request", "amount": "1.25"},
     )
     routed = group(client, ROOT, [profile], name="本地视频", modality="video", is_default=True)
+    image_channel = client.post(
+        ROOT + "/model-channels",
+        json={"name": "局部重绘", "endpoint": endpoint, "token": "test-secret"},
+    )
+    assert image_channel.is_success, image_channel.text
+    image_profile = add(
+        client, ROOT, image_channel.json()["id"], model="gpt-image-1",
+        protocol="gpt_image", mask_editing=True, max_reference_images=2,
+        parameters={"size": ["640x360"]}, price={"mode": "per_request", "amount": "1.25"},
+    )
+    group(client, ROOT, [image_profile], name="本地图片", is_default=True)
     # Save through the public API. The second prompt consumes the first node's
     # actual validated output, even when the user closes the browser for hours.
     base = f"/api/v1/projects/{project_id}/canvases"
@@ -450,7 +499,7 @@ def audit(logbook, requests):
 
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
-    assert Counter(logbook["decisions"])["finish"] == 6
+    assert Counter(logbook["decisions"])["finish"] == 7 and len(logbook["images"]) == 1
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
     with SessionLocal() as db:
         def count(model):
@@ -462,23 +511,26 @@ def audit(logbook, requests):
         assert db.scalar(select(Chapter.content)) == (
             "晨雾漫过了防波堤，阿宁听见远处的两声汽笛。\n她在码头停住了脚步。"
         )
-        assert len(runs) == 6 and all(
+        assert len(runs) == 7 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
         jobs = db.scalars(select(GenerationJob)).all()
-        assert len(jobs) == count(Generation) == 5
+        assert len(jobs) == count(Generation) == 6
+        edit, = [job for job in jobs if job.input_snapshot.get("operation") == "inpaint"]
+        assert edit.target_type == "creation" and edit.input_snapshot["mask"]["blob_hash"]
+        assert not db.scalar(select(Generation).where(Generation.job_id == edit.id)).is_selected
         batch = db.scalars(select(CanvasRun)).one()
         assert batch.status == "succeeded" and batch.snapshot.get("agent_run_id")
         assert all(step["status"] == "succeeded" for step in batch.steps.values())
         assert len([job for job in jobs if job.target_type == "shot"]) == 2
         assert all(job.input_snapshot["harness_origin"]["extended_reads"] for job in jobs)
-        assert {job.external_job_id for job in jobs} == logbook["videos"].keys()
+        assert {job.external_job_id for job in jobs if job != edit} == logbook["videos"].keys()
         expected = {
             str(g.job_id): g.prompt_snapshot for g in db.scalars(select(Generation))
         }
         # The assistant also has separate plan-approval messages. Verify the
-        # two deliveries, not the last two bubbles (a proposal and its result).
+        # three output-bearing deliveries independently of approval bubbles.
         turns = db.scalars(
             select(ConversationMessage)
             .where(ConversationMessage.role == "assistant")
@@ -486,7 +538,9 @@ def audit(logbook, requests):
         ).all()
         deliveries = [m for m in turns if m.context.get("outputs")]
         log("Delivered outputs per turn", [len(m.context["outputs"]) for m in deliveries])
-        last, prior = deliveries
+        image_turn, last, prior = deliveries
+        output, = image_turn.context["outputs"]
+        assert output["job_id"] == str(edit.id)
         hashes = [
             item["blob_hash"] for message in (prior, last) for item in message.context["outputs"]
         ]
@@ -504,12 +558,12 @@ def audit(logbook, requests):
             batch.steps[k]["job_id"] for k in ("light", "horizon")
         ]
         reservations = db.scalars(select(CreditReservation)).all()
-        assert len(reservations) == 5, len(reservations)
+        assert len(reservations) == 6, len(reservations)
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
-        assert (account.available, account.reserved) == (FUNDING - PRICE * 5, 0)
-        log("PASS 6 Temporal workflows,", len(logbook["decisions"]),
-            "local SDK completions, one E2B approval/run, 5 unique videos/settlements")
+        assert (account.available, account.reserved) == (FUNDING - PRICE * 6, 0)
+        log("PASS 7 Temporal workflows,", len(logbook["decisions"]),
+            "local SDK completions, one E2B approval/run, 5 videos, 1 masked edit, 6 settlements")
         return [str(r.id) for r in runs]
 
 
@@ -555,7 +609,21 @@ async def wait_detached(logbook, seconds):
     raise TimeoutError("Canvas did not finish with Chrome closed")
 
 
-async def run_browser(project, token, logbook, requests, password, seconds):
+def detached_receipt(logbook):
+    from app.core.database import SessionLocal
+    from app.models.generation import GenerationJob
+
+    handles = list(logbook["videos"])
+    if len(handles) < 4:
+        return False
+    assert len(handles) == 4, "Expected the first canvas node to be waiting"
+    with SessionLocal() as db:
+        job = db.scalar(select(GenerationJob).where(GenerationJob.external_job_id == handles[3]))
+        # Wait until the handle is durable and the submitting worker is parked.
+        return bool(job and job.status == "running" and logbook["polls"][handles[3]])
+
+
+async def run_browser(project, token, logbook, requests, password, seconds, *, phase="both"):
     import uvicorn
     from fastapi.responses import FileResponse
     from starlette.staticfiles import StaticFiles
@@ -577,16 +645,29 @@ async def run_browser(project, token, logbook, requests, password, seconds):
 
     live.events = observe
 
-    @app.get("/projects/{path:path}", include_in_schema=False)
-    def workspace(path: str):
-        return FileResponse(FRONTEND / "dist/index.html")
+    if not any(getattr(r, "name", "") == "drill_assets" for r in app.routes):
+        @app.get("/projects/{path:path}", include_in_schema=False)
+        def workspace(path: str):
+            return FileResponse(FRONTEND / "dist/index.html")
 
-    app.mount("/", StaticFiles(directory=FRONTEND / "dist", html=True))
+        app.mount("/", StaticFiles(directory=FRONTEND / "dist", html=True), name="drill_assets")
     host = "127.0.0.1"
     server = uvicorn.Server(uvicorn.Config(
-        app, host=host, lifespan="off", access_log=False, log_level="warning"
+        app, host=host, lifespan="off", access_log=False, log_level="warning",
+        timeout_graceful_shutdown=10,
     ))
-    client = await connect()
+    # The Docker restart can finish before the local namespace is serving.
+    # Mirror the standalone worker's bounded reconnect loop in this harness.
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            client = await connect()
+            break
+        except Exception as exc:
+            if time.monotonic() >= deadline:
+                raise
+            log("Waiting for Temporal", type(exc).__name__)
+            await asyncio.sleep(2)
     async with workers(client):
         with socket.socket() as sock:
             sock.bind((host, 0))
@@ -616,7 +697,15 @@ async def run_browser(project, token, logbook, requests, password, seconds):
                         diagnose()
                         raise RuntimeError("Live browser scenario failed")
 
-                await scenario(url, token, "start")
+                if phase != "return":
+                    await scenario(url, token, "start")
+                if phase == "start":
+                    await asyncio.to_thread(
+                        wait_for, "first canvas handle", lambda: detached_receipt(logbook)
+                    )
+                    log("Durable handle and first poll with Chrome closed.", frames)
+                    assert frames["snapshot"] >= 2 and frames["changes"] > 0
+                    return
                 chat = await wait_detached(logbook, seconds)
                 log("Batch finished with Chrome closed. Signing in to a fresh profile.")
                 await asyncio.to_thread(verify_expiry, token, seconds)
@@ -629,11 +718,35 @@ async def run_browser(project, token, logbook, requests, password, seconds):
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
                     )
-                log("All six histories closed successfully.")
+                log("All seven workflows closed successfully.")
+                return run_ids
             finally:
                 live.events = original_events
                 server.should_exit = True
                 await asyncio.wait_for(task, timeout=15)
+
+
+def serve(project, token, logbook, requests, password, seconds, phase="both"):
+    """Each call creates new application workers and a fresh Temporal client."""
+    from app.core.database import engine
+    from app.modules.engineering import delivery
+    from app.modules.media import renditions
+
+    with ExitStack() as services:
+        services.callback(engine.dispose)
+        services.callback(delivery.start())
+        services.callback(renditions.start())
+        launch(services, executor)
+        launch(services, executor)
+        # On Windows a Chrome socket reset can leave the proactor server in
+        # wait_closed() indefinitely. This local server uses plain TCP sockets.
+        factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+        with asyncio.Runner(loop_factory=factory) as runner:
+            run_ids = runner.run(
+                run_browser(project, token, logbook, requests, password, seconds, phase=phase)
+            )
+    if run_ids:
+        asyncio.run(verify_histories(run_ids))
 
 
 def main():
@@ -641,7 +754,14 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--detached-seconds", type=int, default=0)
-    seconds = parser.parse_args().detached_seconds
+    parser.add_argument(
+        "--restart-after-close", action="store_true",
+        help="Replace workers and restart the three local services after the fourth receipt.",
+    )
+    args = parser.parse_args()
+    seconds = args.detached_seconds
+    if args.restart_after_close:
+        seconds = max(seconds, 30)
     if not 0 <= seconds <= 7 * 86400:
         parser.error("--detached-seconds must be between zero and seven days")
     password = uuid.uuid4().hex
@@ -654,22 +774,22 @@ def main():
             ACCESS_TOKEN_EXPIRE_MINUTES="720",
             E2B_ENABLED="false", E2B_API_KEY="", NO_PROXY="127.0.0.1,localhost",
         )
-        infrastructure(stack)
-        temporal_server(stack)
+        _, crash = infrastructure(stack)
+        restart = temporal_server(stack)
         endpoint, logbook = stack.enter_context(upstream(seconds))
         project, token = seed(endpoint, password)
-        from app.core.database import engine
-        from app.modules.engineering import delivery
-        from app.modules.media import renditions
         from tests.e2b_simulator import server
 
-        stack.callback(engine.dispose)
         requests, _ = stack.enter_context(server(MonkeyPatch()))
-        stack.callback(delivery.start())
-        stack.callback(renditions.start())
-        launch(stack, executor)
-        launch(stack, executor)
-        asyncio.run(run_browser(project, token, logbook, requests, password, seconds))
+        scenario = project, token, logbook, requests, password, seconds
+        if args.restart_after_close:
+            serve(*scenario, phase="start")
+            log("Stopped API, workers and browser. Restarting the isolated services.")
+            crash(require_queued=False)
+            restart()
+            serve(*scenario, phase="return")
+        else:
+            serve(*scenario)
 
 
 if __name__ == "__main__":
