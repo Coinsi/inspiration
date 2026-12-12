@@ -4,6 +4,8 @@ Add --temporal for a real, isolated Temporal server. --soak-seconds staggers
 mock upstream receipts over wall time, through worker restarts and rollovers.
 --restart-rounds N restarts the full stack N more times while jobs are pending.
 --extended-outage simulates ten successive read failures for one accepted video.
+--shared-project makes all owners work in one project with separate wallets.
+--schedulers 2 runs competing workflow and delivery pumps after the crash.
 """
 
 import argparse
@@ -190,7 +192,7 @@ def infrastructure(stack):
     return broker_outage, crash
 
 
-def seed(users, shots, *, temporal=False, extended=False):
+def seed(users, shots, *, temporal=False, extended=False, shared_project=False):
     from alembic.config import Config
     from fastapi.testclient import TestClient
 
@@ -223,10 +225,12 @@ def seed(users, shots, *, temporal=False, extended=False):
             )
             db.add(user)
             db.flush()
-            project = Project(code=name.upper(), name=name, owner_id=user.id)
-            db.add(project)
-            db.flush()
-            db.add(Membership(project_id=project.id, user_id=user.id, role="admin"))
+            if not shared_project or number == 0:
+                project = Project(code=name.upper(), name=name, owner_id=user.id)
+                db.add(project)
+                db.flush()
+            role = "artist" if shared_project and number else "admin"
+            db.add(Membership(project_id=project.id, user_id=user.id, role=role))
             wallet.change(db, user.id, "test_funding", uuid.uuid4(), available=FUNDING)
             accounts.append({"user": user.id, "project": str(project.id)})
         db.commit()
@@ -405,7 +409,7 @@ def launch(stack, target, *args):
     return child
 
 
-def audit(users, shots):
+def audit(users, shots, shared_project=False):
     from app.core.database import SessionLocal
     from app.models.billing import CreditAccount, CreditEntry, CreditReservation
     from app.models.engineering import EngineeringDelivery
@@ -431,6 +435,14 @@ def audit(users, shots):
         owners = {j.id: j.created_by for j in jobs}
         assert len(jobs) == count and all(j.status == "succeeded" for j in jobs)
         assert Counter(j.external_job_id for j in jobs) == posts
+        runs = {str(run.id): run for run in db.scalars(select(ProductionRun))}
+        assert len({r.project_id for r in runs.values()}) == (1 if shared_project else users)
+        assert len({r.created_by for r in runs.values()}) == users
+        for job in jobs:
+            origin = job.input_snapshot["harness_origin"]
+            owner = runs[origin["run_id"]]
+            assert owner.created_by == job.created_by and owner.project_id == job.project_id
+        assert Counter(owners.values()) == Counter({r.created_by: shots for r in runs.values()})
         assert Counter(db.scalars(select(Generation.job_id))) == Counter(owners.keys())
         assert Counter(db.scalars(select(ProductionTask.status))) == {"succeeded": count + users}
         assert Counter(db.scalars(select(ProductionRun.status))) == {"succeeded": users}
@@ -453,18 +465,30 @@ def audit(users, shots):
 async def verify_histories(run_ids):
     import asyncio
 
+    from temporalio.worker import Replayer
+
+    from app.modules.harness.temporal_flow import ProductionFlow
     from app.modules.harness.temporal_worker import connect, workflow_id
 
     client = await connect()
     expected = {workflow_id(run_id) for run_id in run_ids}
     for _ in range(60):
-        histories = [(item.id, item.status.name) async for item in client.list_workflows()]
+        items = [item async for item in client.list_workflows()]
+        histories = [(item.id, item.status.name) for item in items]
         states = Counter(state for _, state in histories)
         completed = {key for key, state in histories if state == "COMPLETED"}
         if completed == expected and not states["RUNNING"]:
             assert not (states.keys() - {"COMPLETED", "CONTINUED_AS_NEW"}), states
             assert all(key in expected for key, _ in histories)
             log("Temporal histories", dict(states), "unique completed workflows", len(completed))
+            replayer = Replayer(workflows=[ProductionFlow])
+            total = 0
+            for item in items:
+                handle = client.get_workflow_handle(item.id, run_id=item.run_id)
+                history = await handle.fetch_history()
+                await replayer.replay_workflow(history)
+                total += len(history.events)
+            log(f"Replayed {total} events across {len(items)} closed histories.")
             return
         await asyncio.sleep(1)
     raise AssertionError(f"Unfinished Temporal workflows: {states}")
@@ -472,7 +496,7 @@ async def verify_histories(run_ids):
 
 def run(
     users, shots, broker_outage, crash, *, restart=None, soak=0,
-    restart_rounds=0, extended_outage=False,
+    restart_rounds=0, extended_outage=False, shared_project=False, schedulers=1,
 ):
     from app.core.database import SessionLocal, engine
     from app.models.generation import GenerationJob
@@ -503,8 +527,14 @@ def run(
             "sample.mp4",
         ]
     )
-    seed(users, shots, temporal=bool(restart), extended=extended_outage)
-    log("Migrated and seeded", users, "runs of", shots, "shots")
+    seed(
+        users, shots, temporal=bool(restart), extended=extended_outage,
+        shared_project=shared_project,
+    )
+    log(
+        "Migrated and seeded", users, "runs of", shots, "shots.",
+        1 if shared_project else users, "projects.", schedulers, "recovery schedulers.",
+    )
     batch = users * min(8, shots)
     with ExitStack() as before:
         control = launch(before, scheduler, shots, False, bool(restart))
@@ -556,7 +586,9 @@ def run(
 
         def boot():
             children[:] = [launch(after, worker, False) for _ in range(2)]
-            children.append(launch(after, scheduler, shots, True, bool(restart)))
+            children.extend(
+                launch(after, scheduler, shots, True, bool(restart)) for _ in range(schedulers)
+            )
 
         def complete():
             nonlocal rounds, last, observed_failures
@@ -617,7 +649,7 @@ def run(
                 ))["harness_origin"]
                 assert origin["extended_reads"] is True
             log("Recovered a 10-read outage without a fresh submission")
-        audit(users, shots)
+        audit(users, shots, shared_project=shared_project)
         log(f"Recovery and audit took {time.monotonic() - outage:.1f}s")
     engine.dispose()
 
@@ -630,6 +662,8 @@ if __name__ == "__main__":
     parser.add_argument("--soak-seconds", type=int, default=0)
     parser.add_argument("--restart-rounds", type=int, default=0)
     parser.add_argument("--extended-outage", action="store_true")
+    parser.add_argument("--shared-project", action="store_true")
+    parser.add_argument("--schedulers", type=int, choices=range(1, 5), default=1)
     args = parser.parse_args()
     if args.soak_seconds < 0:
         parser.error("Soak duration cannot be negative")
@@ -649,4 +683,5 @@ if __name__ == "__main__":
             args.users, args.shots, *infrastructure(stack), restart=restart,
             soak=args.soak_seconds, restart_rounds=args.restart_rounds,
             extended_outage=args.extended_outage,
+            shared_project=args.shared_project, schedulers=args.schedulers,
         )
