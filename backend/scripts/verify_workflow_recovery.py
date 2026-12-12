@@ -2,6 +2,7 @@
 From backend run python scripts/verify_workflow_recovery.py --users 4 --shots 9.
 Add --temporal for a real, isolated Temporal server. --soak-seconds staggers
 mock upstream receipts over wall time, through worker restarts and rollovers.
+--restart-rounds N restarts the full stack N more times while jobs are pending.
 """
 
 import argparse
@@ -145,9 +146,10 @@ def infrastructure(stack):
 
     wait_for("isolated services", ready)
 
-    def crash():
+    def crash(*, require_queued=True):
         queued = redis.llen("celery")
-        assert queued > 0, "No queued messages to lose"
+        if require_queued:
+            assert queued > 0, "No queued messages to lose"
         docker("kill", pg, broker)
         for cid in (pg, broker):
             assert docker("inspect", "-f", "{{.State.Running}}", cid) == "false"
@@ -452,7 +454,7 @@ async def verify_histories(users):
     raise AssertionError(f"Unfinished Temporal workflows: {states}")
 
 
-def run(users, shots, broker_outage, crash, *, restart=None, soak=0):
+def run(users, shots, broker_outage, crash, *, restart=None, soak=0, restart_rounds=0):
     from app.core.database import SessionLocal, engine
     from app.models.generation import GenerationJob
     from app.models.harness import ProductionRun, ProductionTask
@@ -526,17 +528,39 @@ def run(users, shots, broker_outage, crash, *, restart=None, soak=0):
             Path("release-" + handle).write_text(str(time.time() + soak * i / len(pending)))
         log(f"Staggering {len(pending)} accepted video receipts over {soak}s")
     with ExitStack() as after:
-        children = [launch(after, worker, False) for _ in range(2)]
-        children.append(launch(after, scheduler, shots, True, bool(restart)))
-        last = None
+        children = []
+        begin = time.monotonic()
+        interval = soak / (restart_rounds + 1)
+        rounds, last = 0, None
+
+        def boot():
+            children[:] = [launch(after, worker, False) for _ in range(2)]
+            children.append(launch(after, scheduler, shots, True, bool(restart)))
 
         def complete():
-            nonlocal last
+            nonlocal rounds, last
             snapshot = states(GenerationJob), states(ProductionTask), states(ProductionRun)
             if last != snapshot:
                 log("Recovery", snapshot)
                 last = snapshot
+            if (
+                rounds < restart_rounds
+                and time.monotonic() - begin >= interval * (rounds + 1)
+                and snapshot[1].get("waiting_job", 0)
+            ):
+                # Restart only the containers and processes owned by this drill.
+                # Preserve the provider's accepted handles and the original release times.
+                rounds += 1
+                log(f"Mid-run restart {rounds}/{restart_rounds}", snapshot)
+                after.close()
+                crash(require_queued=False)
+                if restart:
+                    restart()
+                boot()
+                return False
             return snapshot[-1] == {"succeeded": users}
+
+        boot()
 
         wait_for(
             "workflow recovery",
@@ -545,10 +569,15 @@ def run(users, shots, broker_outage, crash, *, restart=None, soak=0):
             processes=children,
             interval=15 if soak > 3600 else 0.5,
         )
+        assert rounds == restart_rounds, "Finished without the requested mid-run restarts"
         if restart:
             import asyncio
 
+            from app.models.harness import ProductionWake
+
             asyncio.run(verify_histories(users))
+            with SessionLocal() as db:
+                assert db.scalar(select(func.count()).select_from(ProductionWake)) == 0
         audit(users, shots)
         log(f"Recovery and audit took {time.monotonic() - outage:.1f}s")
     engine.dispose()
@@ -560,13 +589,21 @@ if __name__ == "__main__":
     parser.add_argument("--shots", type=int, default=9)
     parser.add_argument("--temporal", action="store_true")
     parser.add_argument("--soak-seconds", type=int, default=0)
+    parser.add_argument("--restart-rounds", type=int, default=0)
     args = parser.parse_args()
     if args.soak_seconds < 0:
         parser.error("Soak duration cannot be negative")
+    if args.restart_rounds < 0 or (
+        args.restart_rounds and args.soak_seconds < 120 * (args.restart_rounds + 1)
+    ):
+        parser.error("Allow at least 120s in each interval between restarts")
     if not 2 <= args.users <= 10 or not 4 <= args.shots <= 12:
         parser.error("Use 2-10 users and 4-12 shots per user")
     if not __debug__:
         parser.error("This drill requires Python assertions")
     with TemporaryDirectory() as directory, chdir(directory), ExitStack() as stack:
         restart = temporal_server(stack) if args.temporal else None
-        run(args.users, args.shots, *infrastructure(stack), restart=restart, soak=args.soak_seconds)
+        run(
+            args.users, args.shots, *infrastructure(stack), restart=restart,
+            soak=args.soak_seconds, restart_rounds=args.restart_rounds,
+        )
