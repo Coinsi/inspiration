@@ -20,6 +20,7 @@ from app.core.database import SessionLocal
 from app.modules.harness import wake, wake_listener
 from app.modules.harness.temporal_activities import Activities
 from app.modules.harness.temporal_flow import ProductionFlow
+from app.modules.harness.temporal_logs import sdk_runtime
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ def workflow_id(run_id):
 async def connect():
     return await Client.connect(
         settings.temporal_address,
+        runtime=sdk_runtime(),
         namespace=settings.temporal_namespace,
         tls=settings.temporal_tls or bool(settings.temporal_api_key),
         api_key=settings.temporal_api_key or None,

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 from uuid import UUID
 
@@ -10,7 +11,51 @@ from temporalio.worker import Replayer
 
 from app.core.config import settings
 from app.modules.harness.temporal_flow import ProductionFlow
+from app.modules.harness.temporal_logs import sdk_runtime
 from app.modules.harness.temporal_worker import connect, failure_code, workflow_id
+
+
+@dataclass
+class CoordinatorStats:
+    """Workflow task times from the same histories that are already being replayed."""
+
+    started: int = 0
+    completed: int = 0
+    failed: int = 0
+    timed_out: int = 0
+    longest_queue_ms: int = 0
+    longest_execution_ms: int = 0
+
+    def observe(self, events):
+        # Event IDs restart with each history. A workflow has at most one open
+        # coordinator task. Never combine a pending start with another segment.
+        scheduled, running = None, None
+        for event in events:
+            kind = event.event_type
+            if kind == EventType.EVENT_TYPE_WORKFLOW_TASK_SCHEDULED:
+                scheduled = event.event_time.ToMilliseconds()
+                running = None
+                continue
+            if kind == EventType.EVENT_TYPE_WORKFLOW_TASK_STARTED:
+                running = event.event_time.ToMilliseconds()
+                self.started += 1
+                if scheduled is not None:
+                    self.longest_queue_ms = max(self.longest_queue_ms, running - scheduled)
+                scheduled = None
+                continue
+            if kind == EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED:
+                self.completed += 1
+            elif kind == EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED:
+                self.failed += 1
+            elif kind == EventType.EVENT_TYPE_WORKFLOW_TASK_TIMED_OUT:
+                self.timed_out += 1
+            else:
+                continue
+            if running is not None:
+                self.longest_execution_ms = max(
+                    self.longest_execution_ms, event.event_time.ToMilliseconds() - running
+                )
+            scheduled, running = None, None
 
 
 class ReplayError(Exception):
@@ -49,7 +94,7 @@ async def replay_run(run_id: UUID, *, limit=128, client=None):
             raise ReplayError("Too many retained histories. Increase --max-histories")
         for row in rows.values():
             check_identity(name, row)
-        counts = []
+        counts, stats = [], CoordinatorStats()
 
         async def histories():
             # Read one history at a time. No worker polls, activity registrations,
@@ -59,6 +104,7 @@ async def replay_run(run_id: UUID, *, limit=128, client=None):
                 history = await handle.fetch_history(rpc_timeout=timeout)
                 if not history.events or history.run_id != row.run_id:
                     raise ReplayError("Missing or inconsistent workflow history")
+                stats.observe(history.events)
                 start = history.events[0].workflow_execution_started_event_attributes
                 if (
                     start.workflow_type.name != row.workflow_type
@@ -80,7 +126,8 @@ async def replay_run(run_id: UUID, *, limit=128, client=None):
                 yield history
 
         async with asyncio.timeout(30 + 15 * len(rows)):
-            await Replayer(workflows=[ProductionFlow]).replay_workflows(histories())
+            replayer = Replayer(workflows=[ProductionFlow], runtime=sdk_runtime())
+        await replayer.replay_workflows(histories())
     except ReplayError:
         raise
     except Exception as exc:
@@ -89,5 +136,6 @@ async def replay_run(run_id: UUID, *, limit=128, client=None):
         "run_id": str(run_id),
         "replayed": len(counts),
         "events": sum(item["events"] for item in counts),
+        "coordinator": asdict(stats),
         "retained_histories": counts,
     }

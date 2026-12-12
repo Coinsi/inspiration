@@ -196,6 +196,9 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
                 await asyncio.sleep(0.1)
         report = await replay_run(rid, client=client)
         assert report["replayed"] >= 2
+        timing = report["coordinator"]
+        assert timing["started"] >= timing["completed"] >= report["replayed"]
+        assert min(timing["longest_queue_ms"], timing["longest_execution_ms"]) >= 0
         assert report["events"] > len(history.events)
         assert report["retained_histories"][0]["execution"] == handle.first_execution_run_id
         assert report["retained_histories"][-1]["status"] == "COMPLETED"

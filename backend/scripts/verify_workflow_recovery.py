@@ -475,7 +475,9 @@ async def verify_histories(run_ids):
 
     from temporalio.worker import Replayer
 
+    from app.modules.harness.replay import CoordinatorStats
     from app.modules.harness.temporal_flow import ProductionFlow
+    from app.modules.harness.temporal_logs import sdk_runtime
     from app.modules.harness.temporal_worker import connect, workflow_id
 
     client = await connect()
@@ -489,13 +491,16 @@ async def verify_histories(run_ids):
             assert not (states.keys() - {"COMPLETED", "CONTINUED_AS_NEW"}), states
             assert all(key in expected for key, _ in histories)
             log("Temporal histories", dict(states), "unique completed workflows", len(completed))
-            replayer = Replayer(workflows=[ProductionFlow])
+            replayer = Replayer(workflows=[ProductionFlow], runtime=sdk_runtime())
+            stats = CoordinatorStats()
             total = 0
             for item in items:
                 handle = client.get_workflow_handle(item.id, run_id=item.run_id)
                 history = await handle.fetch_history()
+                stats.observe(history.events)
                 await replayer.replay_workflow(history)
                 total += len(history.events)
+            log("Workflow task timing", vars(stats))
             log(f"Replayed {total} events across {len(items)} closed histories.")
             return
         await asyncio.sleep(1)

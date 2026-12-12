@@ -224,3 +224,59 @@ async def test_replay_errors_hide_untrusted_diagnostics(monkeypatch):
             await replay.replay_run(uuid.uuid4(), limit=invalid)
     with pytest.raises(replay.ReplayError, match=r"^Temporal replay failed \(RuntimeError\)$"):
         await replay.replay_run(uuid.uuid4())
+
+
+def test_replay_timing_distinguishes_slow_queue_from_coordinator_timeout():
+    from temporalio.api.enums.v1 import EventType
+    from temporalio.api.history.v1 import HistoryEvent
+
+    from app.modules.harness.replay import CoordinatorStats
+
+    def item(ms, name):
+        event = HistoryEvent(event_type=EventType.Value("EVENT_TYPE_" + name))
+        event.event_time.FromMilliseconds(ms)
+        return event
+
+    stats = CoordinatorStats()
+    stats.observe([
+        item(0, "WORKFLOW_TASK_SCHEDULED"),
+        item(125, "WORKFLOW_TASK_STARTED"),
+        item(30125, "WORKFLOW_TASK_TIMED_OUT"),
+        item(30126, "WORKFLOW_TASK_SCHEDULED"),
+        item(31500, "WORKFLOW_TASK_STARTED"),
+        item(31503, "WORKFLOW_TASK_COMPLETED"),
+        item(41648, "ACTIVITY_TASK_TIMED_OUT"),
+        item(42000, "WORKFLOW_TASK_SCHEDULED"),
+    ])
+    stats.observe([
+        item(99321, "WORKFLOW_TASK_STARTED"),
+        item(99330, "WORKFLOW_TASK_FAILED"),
+        item(99331, "WORKFLOW_TASK_SCHEDULED"),
+        item(99332, "WORKFLOW_TASK_TIMED_OUT"),
+        item(99400, "WORKFLOW_TASK_SCHEDULED"),
+        item(99991, "WORKFLOW_TASK_STARTED"),
+    ])
+    assert (stats.started, stats.completed, stats.failed, stats.timed_out) == (4, 1, 1, 2)
+    assert stats.longest_queue_ms == 1374 and stats.longest_execution_ms == 30000
+
+
+def test_core_diagnostics_cannot_dump_event_payloads_to_text_or_structured_logs(caplog):
+    import logging
+    from types import SimpleNamespace
+
+    from app.modules.harness.temporal_logs import sdk_runtime
+
+    assert sdk_runtime() is sdk_runtime()
+    logger = logging.getLogger("app.modules.harness.temporal_logs.core")
+    entry = SimpleNamespace(target="sdk_core::history_update", fields={"events": "SECRET" * 10000})
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        logger.error(
+            "We expected to be able to fetch more events SECRET", extra={"temporal_log": entry}
+        )
+        logger.warning("[TMPRL1104] Workflow task duration exceeded 5 seconds. id=SECRET",
+                       extra={"temporal_log": entry})
+        logger.warning("https://SECRET", extra={"temporal_log": entry})
+    assert "SECRET" not in caplog.text
+    assert "incomplete history page" in caplog.text
+    assert "TMPRL1104 slow workflow task" in caplog.text
+    assert all("temporal_log" not in vars(record) for record in caplog.records)
