@@ -192,7 +192,9 @@ def execute_validation(ticket, sessions):
         state.pop("waiting_job_id", None)
         state["job_receipt"] = receipt
         state["technical_checks"] = checks
-        state["steps"] = [*state.get("steps", []), {"receipt": receipt}][-20:]
+        from app.modules.harness.checkpoint import effective_steps, record
+
+        state["steps"] = effective_steps([*state.get("steps", []), {"receipt": receipt}])[-20:]
         if passed:
             status, error = ("succeeded" if task.kind == "tool" else "queued"), None
         else:
@@ -205,8 +207,6 @@ def execute_validation(ticket, sessions):
                     "job_id": job_id,
                 },
             )
-        from app.modules.harness.checkpoint import record
-
         record(state, receipt, locked[2], status=status)
         service.finish_attempt(db, ticket, status=status, state=state, result=receipt, error=error)
         from app.modules.conversation.production import publish

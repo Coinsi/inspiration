@@ -206,7 +206,7 @@ def prepare(db, ticket):
             for skill in context.skill_snapshot
         ],
         "tools": [DISCOVER, *capabilities.catalogue(names=names, ctx=ctx, context=context)],
-        "steps": task.state.get("steps", [])[-10:],
+        "steps": checkpoint.effective_steps(task.state.get("steps", []))[-10:],
         "answer": task.state.get("answer"),
         "decision_feedback": task.state.get("decision_feedback"),
         "review_decision": task.state.get("review_decision"),

@@ -86,6 +86,27 @@ def claim(sessions, run_id):
         return ticket
 
 
+@pytest.mark.parametrize("passed", [True, False])
+def test_historical_model_steps_keep_distinct_jobs_and_only_final_observation(passed):
+    from app.modules.harness.checkpoint import effective_steps
+
+    def observe(job_id, **flags):
+        return {
+            "fingerprint": "old",
+            "receipt": {
+                "tool": "media.job_observe",
+                "data": {"job_id": job_id, "records_ready": True, **flags},
+            },
+        }
+
+    prior = observe("first", technical_validated=True)
+    submit = {"receipt": {"tool": "media.generate", "data": {"job_id": "second"}}}
+    final = observe("second", technical_validated=passed)
+    history = [prior, submit, observe("other"), observe("second"), final]
+    assert effective_steps(history) == [prior, submit, observe("other"), final]
+    assert len(history) == 5
+
+
 @pytest.mark.parametrize("kind", ["image", "audio", "video"])
 def test_runtime_requires_real_full_decode_before_delivering(studio, tmp_path, kind):
     data = (
@@ -117,7 +138,7 @@ def test_runtime_requires_real_full_decode_before_delivering(studio, tmp_path, k
         assert "creative_quality" in check["unassessed"]
         assert task.state["technical_checks"] == [check]
         assert "validation_job_id" not in task.state and "waiting_job_id" not in task.state
-        assert task.state["steps"][-1]["receipt"] == task.result
+        assert task.state["steps"] == [{"receipt": task.result}]
         assert (
             db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"])).operation["phase"]
             == "validate"

@@ -32,7 +32,7 @@ from tests.test_model_channels import add
 from tests.test_platform_models import ROOT, admin
 
 
-def provision(studio, monkeypatch):
+def provision(studio, monkeypatch, *, build_plan=None):
     client, sessions, ids = non_eager(studio, monkeypatch)
     admin(sessions, ids)
     response = client.post(
@@ -56,8 +56,13 @@ def provision(studio, monkeypatch):
         },
     }
     _, _, rid = seeded(
-        studio, plan(("scene", action), ("delivery", {"dependencies": ["scene"]})),
-        effects=["read", "generate"], max_active_seconds=60, budget_points=10,
+        studio,
+        build_plan(action) if build_plan else plan(
+            ("scene", action), ("delivery", {"dependencies": ["scene"]})
+        ),
+        effects=["read", "generate"],
+        max_active_seconds=360 if build_plan else 60,
+        budget_points=10,
     )
     with sessions.begin() as db:
         db.add(BillingSettings(id=1, payment_required=True))
@@ -217,5 +222,206 @@ async def test_one_week_accepted_video_uses_one_submit_and_one_charge(
         assert db.scalar(select(func.count()).select_from(CreditEntry).where(
             CreditEntry.kind == "generation_settle"
         )) == 1
+        assert db.get(ProductionRun, rid).status == "succeeded"
+        assert db.get(ProductionWake, rid) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEMPORAL_TEST_SERVER"), reason="Needs Temporal's test clock")
+async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_answer(
+    studio, tmp_path, monkeypatch
+):
+    """One actual agent task alternates model, provider, decode and human waits."""
+    from functools import partial
+
+    from temporalio.api.testservice.v1 import SleepRequest
+    from temporalio.testing import WorkflowEnvironment
+
+    from app.modules.harness import schemas, temporal_worker
+    from tests.test_harness_context import context
+
+    template = {}
+
+    def build_plan(action):
+        template.update(action["arguments"])
+        return plan(("director", {"tools": ["media.generate"]}))
+
+    sessions, rid = provision(studio, monkeypatch, build_plan=build_plan)
+    data = video(tmp_path / "stages.mp4")
+    submitted, seen, polled = [], [], []
+    available = set()
+
+    def upstream(_adapter, method, path, **kwargs):
+        if method == "POST":
+            handle = f"day-{len(submitted) + 1}"
+            submitted.append(handle)
+            return {"id": handle}
+        assert method == "GET"
+        handle = path.split("/")[-1]
+        assert handle in submitted
+        polled.append(handle)
+        if handle in available:
+            return {"status": "completed", "url": "https://media.invalid/stages.mp4"}
+        return {"status": "running"}
+
+    def download(url, timeout):
+        assert url == "https://media.invalid/stages.mp4"
+        return io.BytesIO(data)
+
+    def decision(_config, packet, _media):
+        receipts = [
+            s["receipt"]["data"] for s in packet["steps"]
+            if s["receipt"]["tool"] == "media.job_observe"
+        ]
+        assert all(r["technical_validated"] and r["materialized"] for r in receipts)
+        ids = [r["job_id"] for r in receipts]
+        answer = packet["answer"]
+        seen.append((ids, answer))
+        if len(ids) == 2 and not answer:
+            return {"kind": "question", "message": "Which ending?"}
+        if len(ids) == 3:
+            return {"kind": "finish", "message": "Three checked videos"}
+        return {
+            "kind": "tool", "tool": "media.generate",
+            "arguments": {**template, "prompt": f"Private scene {len(ids) + 1} {answer or ''}"},
+        }
+
+    monkeypatch.setattr(JsonMedia, "_request", upstream)
+    monkeypatch.setattr(urllib.request, "urlopen", download)
+    monkeypatch.setitem(kernel._KERNELS, "fixture", decision)
+    # Disable sticky tasks to force history reconstruction after stopping the worker.
+    monkeypatch.setattr(
+        temporal_worker, "Worker", partial(temporal_worker.Worker, max_cached_workflows=0)
+    )
+
+    def state():
+        with sessions() as db:
+            run = db.get(ProductionRun, rid)
+            task, = service.tasks(db, run)
+            return (
+                task.status, task.state.get("waiting_job_id"), run.active_elapsed_ms, task.attempts
+            )
+
+    async def ready(status, previous=None):
+        async with asyncio.timeout(120):
+            while True:
+                result = await asyncio.to_thread(state)
+                if result[0] == status and (not previous or result[1] != previous):
+                    return result
+                assert result[0] not in {"uncertain", "failed", "canceled"}, result
+                await asyncio.sleep(0.1)
+
+    def poll(jid):
+        with sessions() as db:
+            make_poll_due(db, jid)
+            jobs.execute(db, jid, receipt_only=True)
+
+    async with await WorkflowEnvironment.start_time_skipping(
+        test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"]
+    ) as env, asyncio.timeout(1500):
+        client = env.client
+        # Bound cold replays in this restart drill. The week-long test above
+        # exercises the default production threshold on the regular worker.
+        handle = await client.start_workflow(
+            ProductionFlow.run, args=[str(rid), 24], id=workflow_id(rid),
+            task_queue=settings.temporal_task_queue, task_timeout=timedelta(seconds=30),
+        )
+        histories, ids = set(), []
+        started = await env.get_current_time()
+
+        async def park(hours, status):
+            # Record the first observation at the live application time. The
+            # first scheduler sweep can still be reading the submit receipt.
+            assert inspect_run(sessions, rid)["status"] == status
+            before = state()
+            histories.add((await handle.describe()).run_id)
+            # Only skip the Temporal clock during quiescent periods. No SQL
+            # lease, app worker or paid call is kept open across this jump.
+            with monkeypatch.context() as aged:
+                clock = service.now() + timedelta(minutes=6)
+                aged.setattr(service, "now", lambda: clock)
+                if status == "running":
+                    assert inspect_run(sessions, rid)["delay"] == 300
+                # A cold replay per inspection can outlast the test service's
+                # default RPC deadline when skipping an entire day in one call.
+                request = SleepRequest()
+                request.duration.FromTimedelta(timedelta(hours=1))
+                for _ in range(hours):
+                    await client.test_service.unlock_time_skipping_with_sleep(
+                        request, timeout=timedelta(seconds=180)
+                    )
+                progress = await handle.query(ProductionFlow.progress)
+                assert progress["status"] == status and progress["in_flight"] == 0
+            histories.add((await handle.describe()).run_id)
+            assert state() == before
+
+        async def receive(index):
+            _, job_id, *_ = await ready("waiting_job", ids[-1] if ids else None)
+            assert job_id and job_id not in ids and len(seen) == index + int(index == 3)
+            ids.append(job_id)
+            jid = uuid.UUID(job_id)
+            with sessions() as db:
+                jobs.execute(db, jid)
+                expected = f"day-{index}"
+                assert db.get(GenerationJob, jid).external_job_id == expected
+            poll(jid)
+            assert account(studio) == (1000 - index * 125, 125)
+            assert submitted == [f"day-{i}" for i in range(1, index + 1)]
+            await park(24, "running")
+            assert polled.count(expected) == 1
+            available.add(expected)
+            poll(jid)
+            # Redeliver the same broker message and duplicate the coordinator
+            # wake. Neither may charge for or select another video.
+            with sessions() as db:
+                jobs.execute(db, jid, receipt_only=True)
+            assert account(studio) == (1000 - index * 125, 0)
+            assert await pump(client, sessions) == 1
+            await handle.signal(ProductionFlow.wake)
+
+        async with workers(client, sessions, enable_relay=False):
+            assert await pump(client, sessions) == 1
+            await receive(1)
+            await receive(2)
+            await ready("waiting_input")
+            await park(8, "needs_attention")
+        assert len(seen) == 3
+        # The scheduler is offline. Repeat the same answer after losing the
+        # HTTP acknowledgement, then start a replacement worker.
+        with sessions() as db:
+            revision = db.get(ProductionRun, rid).revision
+        reply = schemas.Control(
+            action="reply", message="dawn", request_key=uuid.uuid4(), expected_revision=revision
+        )
+        for _ in range(2):
+            with sessions.begin() as db:
+                service.control(db, context(db, studio[2]), rid, reply)
+        assert len(submitted) == 2 and len(seen) == 3
+        assert await pump(client, sessions) == 1
+        async with workers(client, sessions, enable_relay=False):
+            await receive(3)
+            await ready("succeeded")
+            with env.auto_time_skipping_disabled():
+                async with asyncio.timeout(120):
+                    while (desc := await handle.describe()).status.name == "RUNNING":
+                        await asyncio.sleep(0.2)
+                    latest = client.get_workflow_handle(handle.id, run_id=desc.run_id)
+                    assert await latest.result() == "succeeded"
+                    serialized = (await latest.fetch_history()).to_json()
+                    assert "Private scene" not in serialized and "dawn" not in serialized
+        assert await env.get_current_time() - started >= timedelta(hours=80)
+        assert len(histories) >= 4
+
+    assert submitted == ["day-1", "day-2", "day-3"]
+    assert polled == [handle for handle in submitted for _ in range(2)]
+    assert [chain for chain, _ in seen] == [[], ids[:1], ids[:2], ids[:2], ids]
+    assert seen[3][1] == "dawn"
+    assert account(studio) == (625, 0)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(GenerationJob)) == 3
+        assert db.scalar(select(func.count()).select_from(Generation)) == 3
+        assert db.scalar(select(func.count()).select_from(CreditEntry).where(
+            CreditEntry.kind == "generation_settle"
+        )) == 3
         assert db.get(ProductionRun, rid).status == "succeeded"
         assert db.get(ProductionWake, rid) is None

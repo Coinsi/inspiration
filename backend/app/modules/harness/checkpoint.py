@@ -25,6 +25,35 @@ JOB_TOOLS = {
 CANDIDATES = {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
 
 
+def effective_steps(steps):
+    """Upgrade a provisional observation in place, including pre-upgrade histories.
+
+    Keep the separate submission (and any other explicit reads). Only the
+    adjacent, unvalidated waiting receipt for the same job is superseded.
+    """
+    result = []
+    for step in steps:
+        receipt = step.get("receipt") or {}
+        if result and receipt.get("tool") == "media.job_observe":
+            previous = result[-1]
+            raw = previous.get("receipt") or {}
+            data, observed = receipt.get("data"), raw.get("data")
+            if (
+                previous.get("fingerprint")
+                and raw.get("tool") == "media.job_observe"
+                and isinstance(data, dict)
+                and isinstance(observed, dict)
+                and observed.get("job_id")
+                and observed["job_id"] == data.get("job_id")
+                and observed.get("records_ready")
+                and "technical_validated" not in observed
+                and "technical_validated" in data
+            ):
+                result.pop()
+        result.append(step)
+    return result
+
+
 def decision_inputs(packet, *, generation=None):
     """Hash semantic inputs only. Usage counters and the lease change on recovery."""
     values = {
