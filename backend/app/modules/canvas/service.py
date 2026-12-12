@@ -4,14 +4,17 @@ import copy
 import hashlib
 import json
 import uuid
+from collections import defaultdict, deque
 
 from sqlalchemy import select
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
+from app.models.asset import Asset
 from app.models.canvas import Canvas, CanvasRevision, CanvasRun
-from app.models.generation import GenerationJob
+from app.models.generation import Generation, GenerationJob
+from app.models.shot import Shot
 from app.modules.canvas.schemas import Document
 from app.modules.generation import jobs
 from app.modules.generation.schemas import ProviderConfigOut
@@ -80,10 +83,10 @@ def graph_order(document):
             raise CapabilityUnsupported(msg('canvas.thisNodeDoesNotOutputReferenceImages'))
         degree[b] += 1
         children[a].append(b)
-    ready = [k for k, v in degree.items() if v == 0]
+    ready = deque(k for k, v in degree.items() if v == 0)
     result = []
     while ready:
-        k = ready.pop(0)
+        k = ready.popleft()
         result.append(k)
         for child in children[k]:
             degree[child] -= 1
@@ -96,7 +99,62 @@ def graph_order(document):
     return result
 
 
+def load_sources(db, project_id, ids):
+    if not ids:
+        return {}
+    return {
+        row.id: row for row in db.execute(
+            select(Generation.id, Generation.output_type, Generation.output_blob_hash,
+                   Generation.target_type, Generation.target_id)
+            .where(
+                Generation.project_id == project_id,
+                Generation.output_blob_hash.is_not(None),
+                Generation.id.in_(ids),
+            )
+        ) if row.output_blob_hash
+    }
+
+
+def resolve_many(db, project_id, nodes, strict=False):
+    """Resolve all material targets/sources in at most three narrow queries."""
+    ids = defaultdict(set)
+    generations = set()
+    for node in nodes:
+        d = node["data"]
+        if d["kind"] in ("text", "group") or not d.get("target_id"):
+            continue
+        kind = d["target_type"] if d["kind"] == "generate" else d["kind"]
+        ids[kind].add(uuid.UUID(d["target_id"]))
+        if d.get("generation_id"):
+            generations.add(uuid.UUID(d["generation_id"]))
+    targets = {}
+    for kind, model, fields in [
+        ("asset", Asset, (Asset.name, Asset.summary, Asset.representative_blob_hash)),
+        ("shot", Shot, (Shot.title, Shot.description, Shot.selected_generation_id)),
+    ]:
+        if not ids[kind]:
+            continue
+        for row in db.execute(
+            select(model.id, model.current_version_id, *fields).where(
+                model.project_id == project_id, model.id.in_(ids[kind]), model.deleted_at.is_(None)
+            )
+        ):
+            targets[kind, row.id] = row
+            if kind == "shot" and row.selected_generation_id:
+                generations.add(row.selected_generation_id)
+    available = load_sources(db, project_id, generations)
+    resolved = {}
+    sources = {}
+    for node in nodes:
+        resolved[node["id"]] = _resolve(node, strict, targets, available, sources)
+    return resolved, sources
+
+
 def resolve(db, project_id, node, strict=False):
+    return resolve_many(db, project_id, [node], strict)[0][node["id"]]
+
+
+def _resolve(node, strict, targets, available, sources):
     d = node["data"]
     kind = d["kind"]
     result = {"text": d["text"], "blob_hash": None, "generation_id": None}
@@ -110,7 +168,9 @@ def resolve(db, project_id, node, strict=False):
             )
         return result
     target_type = kind if kind in ("shot", "asset") else d["target_type"]
-    target = jobs.validate_target(db, project_id, target_type, uuid.UUID(target_id))
+    target = targets.get((target_type, uuid.UUID(target_id)))
+    if not target:
+        raise NotFound(msg('generation.theTargetDoesNotExist'))
     result["text"] = "\n".join(
         filter(
             None,
@@ -128,7 +188,10 @@ def resolve(db, project_id, node, strict=False):
         else None
     )
     if generation_id:
-        g = jobs.source(db, project_id, uuid.UUID(generation_id))
+        g = available.get(uuid.UUID(generation_id))
+        if not g:
+            raise NotFound(msg('generation.theMaterialIsNotFound'))
+        sources[node["id"]] = g
         if g.target_type != target_type or g.target_id != target.id:
             raise CapabilityUnsupported(msg('canvas.thisCandidateDoesNotBelongToTheItemReferenced'))
         if g.output_type == "image":
@@ -139,22 +202,28 @@ def resolve(db, project_id, node, strict=False):
 
 
 def validate(db, project_id, document, strict=False):
+    return inspect_document(db, project_id, document, strict)[0]
+
+
+def inspect_document(db, project_id, document, strict=False):
     data = Document.model_validate(document).model_dump(mode="json")
     if len(json.dumps(data, ensure_ascii=False)) > 4_000_000:
         raise CapabilityUnsupported(msg('canvas.theCanvasContentIsTooLargeSplitItIntoMultiple'))
-    graph_order(data)
+    order = graph_order(data)
+    connections = {(edge["source"], edge["target"]) for edge in data["edges"]}
     for n in data["nodes"]:
         aliases = set()
         for mention in n["data"].get("mentions", []):
-            if mention["alias"] in aliases or not any(
-                e["source"] == mention["node_id"] and e["target"] == n["id"] for e in data["edges"]
+            if (
+                mention["alias"] in aliases
+                or (mention["node_id"], n["id"]) not in connections
             ):
                 raise CapabilityUnsupported(
                     msg("canvas.theIntelligentCitationMustCorrespondToAUniqueName")
                 )
             aliases.add(mention["alias"])
-        resolve(db, project_id, n, strict)
-    return data
+    resolved, sources = resolve_many(db, project_id, data["nodes"], strict)
+    return data, resolved, sources, order
 
 
 def save(db, ctx, canvas_id, data):
@@ -193,7 +262,10 @@ def _canvas_default_providers(db, ctx):
     available = set()
     for entry in list_providers(db, ctx.project.id, ctx.user.id):
         model = ProviderConfigOut.model_validate(entry)
-        if not model.enabled or model.kind != "generation" or model.config.get("hidden_from_catalog") or model.provider_name == "mock":
+        if (
+            not model.enabled or model.kind != "generation"
+            or model.config.get("hidden_from_catalog") or model.provider_name == "mock"
+        ):
             continue
         modality = model.config.get("modality")
         # Older connections can carry their supported modalities in capabilities only.
@@ -262,29 +334,31 @@ def start_run(db, ctx, canvas_id, data):
                 e for e in document["edges"] if e["source"] in included and e["target"] in included
             ],
         }
-    doc = validate(db, ctx.project.id, document, True)
+    doc, frozen, _, ordered = inspect_document(db, ctx.project.id, document, True)
     if not any(n["data"]["kind"] == "generate" for n in doc["nodes"]):
         raise CapabilityUnsupported(msg('canvas.addAGenerationNodeFirst'))
-    frozen = {n["id"]: resolve(db, ctx.project.id, n, True) for n in doc["nodes"]}
+    by_id = {n["id"]: n for n in doc["nodes"]}
+    incoming = defaultdict(list)
     for e in doc["edges"]:
-        source = next(n for n in doc["nodes"] if n["id"] == e["source"])
+        incoming[e["target"]].append(e)
+        source = by_id[e["source"]]
         if (
             e["sourceHandle"] == "image"
             and source["data"]["kind"] != "generate"
             and not frozen[e["source"]]["blob_hash"]
         ):
             raise CapabilityUnsupported(msg('canvas.theReferenceNodeHasNoImagesPleaseSelectAn'))
-    from app.modules.skill.service import selected_versions, compose_documents
-    from app.modules.skill.schemas import SkillUse
     from app.modules.identity.preferences import read as read_preferences
+    from app.modules.skill.schemas import SkillUse
+    from app.modules.skill.service import compose_documents, version_batches
     defaults = None
-    skill_snapshots = {}
+    choices = {}
     project_guidance = read_preferences(ctx.project).generation_guidance
     for node in doc["nodes"]:
         if node["data"]["kind"] == "generate":
             generation = node["data"]["generate"]
             if not generation["provider"]:
-                # Freeze the model before fingerprinting: a changed default must invalidate upstream reuse.
+                # Freeze the actual default before deciding which outputs can be reused.
                 if defaults is None:
                     defaults = _canvas_default_providers(db, ctx)
                 generation["provider"] = defaults.get(generation["request_type"])
@@ -292,16 +366,16 @@ def start_run(db, ctx, canvas_id, data):
                     raise CapabilityUnsupported(
                         msg("canvas.selectAModelForTheCanvasNodeOrConfigure")
                     )
-            chosen = [SkillUse(**s) for s in generation.get("skills", [])]
-            skill_snapshots[node["id"]] = selected_versions(db, ctx.project.id, chosen)
-            compose_documents(skill_snapshots[node["id"]], "")
+            choices[node["id"]] = [SkillUse(**s) for s in generation.get("skills", [])]
+    batches = version_batches(db, ctx.project.id, choices.values())
+    skill_snapshots = dict(zip(choices, batches, strict=True))
+    for items in skill_snapshots.values():
+        compose_documents(items, "")
     fingerprints, ancestors = {}, {}
-    ordered = graph_order(doc)
-    by_id = {n["id"]: n for n in doc["nodes"]}
     for key in ordered:
-        parents = [e["source"] for e in doc["edges"] if e["target"] == key]
+        parents = [e["source"] for e in incoming[key]]
         ancestors[key] = set(parents).union(*(ancestors[p] for p in parents))
-        node = next(n for n in doc["nodes"] if n["id"] == key)
+        node = by_id[key]
         payload = {
             "data": node["data"],
             "resolved": frozen[key],
@@ -309,8 +383,7 @@ def start_run(db, ctx, canvas_id, data):
             "project_guidance": project_guidance,
             "inputs": [
                 [e["sourceHandle"], e["targetHandle"], fingerprints[e["source"]]]
-                for e in doc["edges"]
-                if e["target"] == key
+                for e in incoming[key]
             ],
         }
         fingerprints[key] = hashlib.sha256(
@@ -318,14 +391,27 @@ def start_run(db, ctx, canvas_id, data):
         ).hexdigest()
     steps = {n["id"]: {"status": "waiting", "attempt": 0} for n in doc["nodes"]}
     if data.reuse_unchanged:
-        previous_runs = list(
-            db.scalars(
-                select(CanvasRun)
-                .where(CanvasRun.canvas_id == c.id)
-                .order_by(CanvasRun.created_at.desc())
-                .limit(20)
-            )
-        )
+        previous_runs = db.execute(
+            select(
+                CanvasRun.id,
+                CanvasRun.steps,
+                CanvasRun.snapshot["fingerprints"].label("fingerprints"),
+            ).where(CanvasRun.canvas_id == c.id)
+            .order_by(CanvasRun.created_at.desc(), CanvasRun.id).limit(20)
+        ).all()
+        candidate_ids = set()
+        for old in previous_runs:
+            for key, step in old.steps.items():
+                if (
+                    key in by_id and by_id[key]["data"]["kind"] == "generate"
+                    and step.get("status") == "succeeded"
+                    and (old.fingerprints or {}).get(key) == fingerprints[key]
+                ):
+                    try:
+                        candidate_ids.add(uuid.UUID(step["output"]["generation_id"]))
+                    except (KeyError, ValueError, TypeError, AttributeError):
+                        continue
+        reusable = load_sources(db, ctx.project.id, candidate_ids)
         for key in ordered:
             node = by_id[key]
             if node["data"]["kind"] != "generate" or key == data.target_node_id:
@@ -334,7 +420,7 @@ def start_run(db, ctx, canvas_id, data):
                 step = old.steps.get(key, {})
                 if (
                     step.get("status") != "succeeded"
-                    or old.snapshot.get("fingerprints", {}).get(key) != fingerprints[key]
+                    or (old.fingerprints or {}).get(key) != fingerprints[key]
                 ):
                     continue
                 # Prompt equality is insufficient after a stochastic upstream rerun.
@@ -350,15 +436,13 @@ def start_run(db, ctx, canvas_id, data):
                 ):
                     continue
                 try:
-                    result = jobs.source(
-                        db, ctx.project.id, uuid.UUID(step["output"]["generation_id"])
-                    )
+                    result = reusable[uuid.UUID(step["output"]["generation_id"])]
                     if (
                         str(result.target_id) != node["data"]["target_id"]
                         or result.target_type != node["data"]["target_type"]
                     ):
                         continue
-                except (KeyError, ValueError, NotFound):
+                except (KeyError, ValueError, TypeError, AttributeError):
                     continue
                 steps[key] = {**copy.deepcopy(step), "reused": True, "reused_from": str(old.id)}
                 break

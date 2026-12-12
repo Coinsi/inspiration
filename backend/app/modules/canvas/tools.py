@@ -12,7 +12,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.core.errors import CapabilityUnsupported, Conflict
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
 from app.core.permissions import require
 from app.models.generation import Generation
@@ -83,9 +83,9 @@ def import_file(db, ctx, canvas_id, key, file, source_id=None):
 
 def bundle(db, ctx, canvas_id):
     canvas = service.get_canvas(db, ctx.project.id, canvas_id)
-    doc = service.validate(db, ctx.project.id, canvas.document)
+    doc, resolved_by_id, pinned, _ = service.inspect_document(db, ctx.project.id, canvas.document)
     latest = db.scalar(
-        select(service.CanvasRun)
+        select(service.CanvasRun.steps)
         .where(
             service.CanvasRun.canvas_id == canvas.id,
             service.CanvasRun.revision == canvas.revision,
@@ -112,31 +112,41 @@ def bundle(db, ctx, canvas_id):
     )
     if width > 32000 or height > 32000:
         raise CapabilityUnsupported(msg('canvas.theCanvasSpanIsTooLargePleaseOrganizeTheLayout'))
-    for node in nodes.values():
+    outputs = {}
+    for key, node in nodes.items():
         d = node["data"]
-        resolved = service.resolve(db, ctx.project.id, node)
-        gid = d.get("generation_id")
-        if not gid and d["kind"] in ("asset", "shot") and d.get("target_id"):
-            target = service.jobs.validate_target(
-                db, ctx.project.id, d["kind"], uuid.UUID(d["target_id"])
-            )
-            adopted = getattr(target, "selected_generation_id", None)
-            gid = str(adopted) if adopted else None
-        if not gid and d["kind"] == "generate" and latest:
-            gid = latest.steps.get(node["id"], {}).get("output", {}).get("generation_id")
-        g = service.jobs.source(db, ctx.project.id, uuid.UUID(gid)) if gid else None
-        if g and (str(g.target_id) != d.get("target_id") or g.target_type != d["target_type"]):
+        if d["kind"] == "generate" and not d.get("generation_id"):
+            gid = (latest or {}).get(key, {}).get("output", {}).get("generation_id")
+            if gid:
+                outputs[key] = uuid.UUID(gid)
+    generated = service.load_sources(db, ctx.project.id, set(outputs.values()))
+    materials = {}
+    for key, node in nodes.items():
+        d = node["data"]
+        if d["kind"] == "generate" and not d.get("generation_id"):
+            g = generated.get(outputs.get(key))
+            if key in outputs and not g:
+                raise NotFound(msg('generation.theMaterialIsNotFound'))
+        else:
+            g = pinned.get(key)
+        expected = d["kind"] if d["kind"] in ("asset", "shot") else d["target_type"]
+        if g and (str(g.target_id) != d.get("target_id") or g.target_type != expected):
             raise CapabilityUnsupported(msg('canvas.exportMaterialOwnershipDoesNotMatch'))
         digest = (
-            g.output_blob_hash
-            if g
-            else resolved.get("blob_hash")
-            if d["kind"] != "generate"
-            else None
+            g.output_blob_hash if g else
+            resolved_by_id[key].get("blob_hash") if d["kind"] != "generate" else None
         )
+        materials[key] = g, digest
+    hashes = {digest for _, digest in materials.values() if digest}
+    loaded = {
+        blob.hash: blob for blob in db.scalars(select(Blob).where(Blob.hash.in_(hashes)))
+    } if hashes else {}
+    for key, node in nodes.items():
+        d = node["data"]
+        g, digest = materials[key]
         media = ""
         if digest:
-            blob = db.get(Blob, digest)
+            blob = loaded.get(digest)
             if blob:
                 ext = {
                     "image/png": "png",

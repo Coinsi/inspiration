@@ -1,8 +1,8 @@
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 
 from app.core import audit
 from app.core.errors import Conflict, NotFound
-from app.core.localization import label_ref, msg
+from app.core.localization import msg
 from app.models.identity import Project
 from app.models.skill import CreativeSkill, CreativeSkillVersion, SourceImport
 from app.modules.skill.methods import METHODS, template
@@ -150,25 +150,51 @@ def import_catalogue(db, ctx, data):
     return {"id": batch.id, "asset_ids": ids, "source": data.source}
 
 
-def selected_versions(db, project_id, selected):
-    """Resolve explicit immutable versions; never silently swap a user's selected skill."""
-    result = []
-    if len({s.id for s in selected}) != len(selected):
-        raise Conflict(msg('skill.theSameSkillCannotBeSelectedAgain'))
-    for item in selected:
-        skill = get(db, project_id, item.id)
-        if skill.archived:
-            raise Conflict(msg('skill.theArchivedSkillCannotBeUsedForNewTasks'))
-        version = db.scalar(
-            select(CreativeSkillVersion).where(
-                CreativeSkillVersion.skill_id == item.id,
-                CreativeSkillVersion.revision == item.revision,
+def version_batches(db, project_id, groups):
+    """Resolve selected immutable versions once for a whole canvas or conversation."""
+    groups = list(groups)
+    keys = set()
+    for selected in groups:
+        if len({s.id for s in selected}) != len(selected):
+            raise Conflict(msg('skill.theSameSkillCannotBeSelectedAgain'))
+        keys.update((s.id, s.revision) for s in selected)
+    if not keys:
+        return [[] for _ in groups]
+    skill = CreativeSkill
+    version = CreativeSkillVersion
+    versions = {
+        (row.id, row.revision): row
+        for row in db.execute(
+            select(skill.id, skill.archived, version.revision, version.document)
+            .join(version, version.skill_id == skill.id)
+            .where(
+                skill.project_id == project_id,
+                tuple_(version.skill_id, version.revision).in_(keys),
             )
         )
-        if not version:
-            raise NotFound(msg('skill.theSelectedSkillVersionDoesNotExist'))
-        result.append({"id": str(skill.id), "revision": item.revision, **version.document})
-    return result
+    }
+    if len(versions) != len(keys):
+        # Resolve "unknown skill" vs "unknown revision" only on invalid input.
+        known = set(db.scalars(select(skill.id).where(
+            skill.project_id == project_id, skill.id.in_({ident for ident, _ in keys})
+        )))
+        if any(ident not in known for ident, _ in keys):
+            raise NotFound(msg('skill.skillNotFound'))
+        raise NotFound(msg('skill.theSelectedSkillVersionDoesNotExist'))
+    if any(row.archived for row in versions.values()):
+        raise Conflict(msg('skill.theArchivedSkillCannotBeUsedForNewTasks'))
+    return [
+        [
+            {"id": str(s.id), "revision": s.revision, **versions[s.id, s.revision].document}
+            for s in selected
+        ]
+        for selected in groups
+    ]
+
+
+def selected_versions(db, project_id, selected):
+    """Resolve explicit immutable versions; never silently swap a user's selected skill."""
+    return version_batches(db, project_id, [selected])[0]
 
 
 def compose(db, project_id, selected, prompt):
