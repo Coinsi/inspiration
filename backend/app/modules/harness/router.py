@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -107,6 +107,20 @@ def listing(ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0,
 @router.get("/runs/{run_id}")
 def read(run_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
     return service.out(db, service.get_run(db, ctx, run_id))
+
+
+@router.get("/runs/{run_id}/mask-preview")
+def mask_preview(
+    run_id: uuid.UUID,
+    response: Response,
+    preview_key: Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")],
+    ctx: ProjectContext = RUN,
+    db: Session = DB,
+):
+    from app.modules.harness.inpaint_plan import preview
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return preview(db, ctx, run_id, preview_key)
 
 
 @router.get("/runs/{run_id}/events")

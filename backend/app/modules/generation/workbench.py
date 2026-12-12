@@ -178,6 +178,44 @@ def create_job(db, ctx, data):
             .order_by(GenerationJob.created_at, GenerationJob.id)
         )
     _, gen, refs = prepare(db, ctx, data)
+    return _persist_job(db, ctx, data, gen, refs, payload)
+
+
+def create_masked_job(db, ctx, data, target, mask):
+    """Called under an agent lease. Never expose a raw mask field on Create."""
+    if (
+        len(data.references) != 1 or data.references[0].role != "reference"
+        or data.request_type.value != "image" or data.count != 1
+    ):
+        raise CapabilityUnsupported(msg("mask.imageRequired"))
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    _, gen, refs = prepare(db, ctx, data)
+    payload = data.model_dump(mode="json", exclude={"request_key"})
+    payload.update(operation="inpaint", mask_hash=mask.blob_hash)
+    return _persist_job(db, ctx, data, gen, refs, payload, target=target, mask=mask)
+
+
+def _persist_job(db, ctx, data, gen, refs, payload, *, target=("creation", None), mask=None):
+    kind, ident = target
+    if kind == "creation":
+        ident = _new_creation(db, ctx, data, payload)
+    else:
+        ident = uuid.UUID(ident)
+    job = service.submit(
+        db, ctx, kind, ident, gen, extra_references=refs, defer_dispatch=True, mask=mask,
+    )
+    job.input_snapshot = {
+        **job.input_snapshot,
+        "work_id": str(data.work_id) if data.work_id else None,
+        "reference_sources": [r.model_dump(mode="json") for r in data.references],
+    }
+    if mask:
+        generation_id = data.references[0].generation_id
+        job.input_snapshot["edit_source_id"] = str(generation_id) if generation_id else None
+    return job
+
+
+def _new_creation(db, ctx, data, payload):
     row = Creation(
         project_id=ctx.project.id,
         created_by=ctx.user.id,
@@ -188,15 +226,7 @@ def create_job(db, ctx, data):
     )
     db.add(row)
     db.flush()
-    job = service.submit(
-        db, ctx, "creation", row.id, gen, extra_references=refs, defer_dispatch=True
-    )
-    job.input_snapshot = {
-        **job.input_snapshot,
-        "work_id": str(row.work_id) if row.work_id else None,
-        "reference_sources": [r.model_dump(mode="json") for r in data.references],
-    }
-    return job
+    return row.id
 
 
 @router.get("/creations")

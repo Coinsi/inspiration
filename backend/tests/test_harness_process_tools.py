@@ -285,6 +285,7 @@ def test_capability_inventory_does_not_claim_unimplemented_generation(studio, mo
             capability = limitations["audio." + kind]
             assert capability["harness_available"] and capability["domain_available"]
             assert capability["tool"] == "media.generate"
-        assert not limitations["image.semantic_inpaint"]["harness_available"]
+        assert limitations["image.semantic_inpaint"]["harness_available"]
+        assert limitations["image.semantic_inpaint"]["tool"] == "media.inpaint_plan"
         assert limitations["image.semantic_inpaint"]["domain_available"]
         assert jobs_count(db) == 0

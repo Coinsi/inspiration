@@ -120,6 +120,15 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
         raise Forbidden(msg('harness.theProductionTaskIsNoLongerConsideredAnAuthorized'))
     if tool == "media.generate":
         binding = task.specification.get("canvas_binding")
+        if (
+            task.specification.get("inpaint_binding") or snapshot.get("mask")
+            or snapshot.get("operation") == "inpaint"
+        ):
+            from app.modules.harness.inpaint_plan import validate_job
+
+            if binding or snapshot.get("canvas_origin"):
+                raise Forbidden(msg("mask.changed"))
+            validate_job(task, job, snapshot)
         if binding or snapshot.get("canvas_origin"):
             canvas = snapshot.get("canvas_origin") or {}
             details = task.specification.get("contract", {}).get("preflight", {}).get("canvas", {})
@@ -250,10 +259,12 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             )
         _engineering_sources(db, ctx, snapshot)
     else:
-        if job.provider == "local" or snapshot.get("operation", "generate") != "generate":
+        if job.provider == "local" or snapshot.get("operation", "generate") not in {
+            "generate", "inpaint"
+        }:
             raise Forbidden(msg('harness.theMediaGenerationTaskCannotBeSwitchedToUnauthorized'))
         sources, refs = snapshot.get("reference_sources", []), snapshot.get("references", [])
-        if len(sources) != len(refs) or snapshot.get("mask"):
+        if len(sources) != len(refs):
             raise Forbidden(msg('harness.generateReferentialMaterialMissingVerifiableFixedSources'))
         _generation_sources(db, ctx, snapshot, sources, refs)
     return ctx

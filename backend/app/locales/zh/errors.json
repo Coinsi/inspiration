@@ -1781,5 +1781,13 @@
   "authoring.overlappingQuotes": "多处修改引用的原文有重叠，请合并后再提交。",
   "authoring.emptyChapter": "请保留章节正文。",
   "authoring.itemChanged": "修改列表中有重复、缺失或已存在的对象，请核对当前版本和编号。",
-  "authoring.fieldNotFound": "修改列表包含无法识别的字段，请读取当前文档后再编辑。"
+  "authoring.fieldNotFound": "修改列表包含无法识别的字段，请读取当前文档后再编辑。",
+  "mask.imageRequired": "请选择一张可以读取的静态图片。",
+  "mask.imageSize": "局部重绘原图不能超过 32 MiB。",
+  "mask.orientation": "请先将图片转换为方向正确的单帧图片，以便准确预览选区。",
+  "mask.changed": "原图、选区、模型配置或估价有变化，请重新预览后再确认。",
+  "mask.expired": "这次重绘预览已失效，请打开最新的任务。",
+  "mask.reviewFirst": "请先查看重绘预览，再通过预览下的按钮确认。",
+  "harness.planInChatOnly": "请在创作对话里发起这项制作请求。",
+  "generation.referenceChanged": "参考文件内容已变化，请检查原始素材后重试。"
 }

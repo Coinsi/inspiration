@@ -237,16 +237,30 @@ def _prior_job(db, ctx, data):
     return job
 
 
+def _bound_job(db, run, task, request_key):
+    record = run.context.get("budget_reservations", {}).get(str(request_key))
+    if not record:
+        return None
+    job = db.get(GenerationJob, uuid.UUID(record["job_id"]))
+    if not job or (
+        job.project_id != run.project_id or job.created_by != run.created_by
+        or job.input_snapshot.get("harness_origin", {}).get("request_key") != str(request_key)
+    ):
+        raise Conflict(msg("harness.theSystemRequestIdentifierBelongsToAnotherExecutionStep"))
+    return job
+
+
 def generate(db, ctx, context, args):
     ctx = revalidate_context(db, ctx)
     require(ctx.role, "generation.trigger")
     run, task, request_key, grant = _execution(db, ctx, context)
     data = _create_request(context, args, request_key)
-    binding = task.specification.get("canvas_binding")
-    if binding:
-        from app.modules.harness import canvas_plan
-
-        previous = canvas_plan.existing_job(db, run, task, request_key)
+    canvas = task.specification.get("canvas_binding")
+    inpaint = task.specification.get("inpaint_binding")
+    if canvas and inpaint:
+        raise Forbidden(msg("mask.changed"))
+    if canvas or inpaint:
+        previous = _bound_job(db, run, task, request_key)
     else:
         previous = _prior_job(db, ctx, data)
     if previous:
@@ -256,13 +270,20 @@ def generate(db, ctx, context, args):
         # The receipt may have been lost after dispatch. Observe the saved job only.
         return observe_job(db, ctx, previous)
     quoted = (
-        _points(task.specification["contract"]["preflight"]["estimated_points"]) if binding
+        _points(task.specification["contract"]["preflight"]["estimated_points"])
+        if canvas or inpaint
         else _points(workbench.estimate(data, ctx, db).points)
     )
     # Creation and reservation roll back together if quotas/config changed.
     with db.begin_nested():
-        if binding:
-            job = canvas_plan.submit(db, ctx, run, task, args, binding)
+        if canvas:
+            from app.modules.harness import canvas_plan
+
+            job = canvas_plan.submit(db, ctx, run, task, args, canvas)
+        elif inpaint:
+            from app.modules.harness import inpaint_plan
+
+            job = inpaint_plan.submit(db, ctx, run, task, args, data, inpaint)
         else:
             job = workbench.create_job(db, ctx, data)
         reserve_run_budget(
@@ -473,9 +494,27 @@ def preview_status(db, ctx, context, args):
 
 def register_tools():
     """Called by application composition, never by a model-supplied plugin path."""
-    from app.modules.harness import canvas_plan
+    from app.modules.harness import canvas_plan, inpaint_plan
 
     definitions = [
+        (
+            "media.inpaint_plan",
+            "提议对一张图片局部重绘，先估价和预览，确认后只生成一张候选。"
+            "先用 media.inspect 核实 reference 的原件哈希和画面，选择支持 inpaint 的模型。"
+            "笔画点是左上角为原点的 [x,y] 比例，范围 0 到 1，半径为短边比例。"
+            "erase=true 从选区减去笔画。用户未指定要修改的区域时先询问。",
+            inpaint_plan.MaskPlan,
+            inpaint_plan.propose,
+            ToolPolicy(
+                effect="read",
+                permissions=("agent.run", "generation.trigger"),
+                scope="conversation",
+                idempotency="read_only",
+                cancellation="not_applicable",
+                recovery="repeat_read",
+                output_kind="masked_edit_proposal",
+            ),
+        ),
         (
             "canvas.plan",
             "读取已保存画布并向对话用户提交批次审批，不会生成。请先用 project.read 确认 "

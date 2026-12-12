@@ -296,7 +296,7 @@
   "harness.feedbackShouldBeProvidedUsingEitherTimePointsOr": "反馈定位应使用时间点或区间其中一种",
   "harness.forTheSameQualityRequirementOnlyOneConclusionCan": "同一质量要求只能提交一项结论",
   "harness.identifyTheEditUsingTimelineIdAndTimelineRevision": "剪辑使用 timeline_id 与 timeline_revision 定位",
-  "harness.inpaintingAvailability": "现有蒙版重绘接口只接受资产或镜头图片及声明 inpaint 的已配置模型；尚未接入本工具的预算和稳定请求契约",
+  "harness.inpaintingAvailability": "局部重绘需选择支持 inpaint 的模型，并在对话中确认图片、选区和估价。",
   "harness.maskLimitation": "透明度遮罩仅控制合成，不会生成被遮住的内容",
   "harness.musicUnavailable": "尚无接通的音乐生成供应商",
   "harness.pleaseFillInTheGuidanceOrReply": "请填写指导意见或回复",
@@ -527,5 +527,7 @@
   "tools.project.update_prompt": "修改现有提示词或片段。用 project.read 的 updated_at 核对版本，片段正文写在 positive。",
   "tools.project.update_canvas": "按 revision 修改已保存的画布。nodes、edges 的 add 为新对象，change 提供 id 和需修改的字段，remove 为 ID 数组。保留未提到的字段，不启动生成。",
   "tools.project.update_director_scene": "按 revision 修改导演场景。用 objects 的 add、change、remove 增删改对象，settings 提供要改的相机、灯光、画幅或时长。",
-  "tools.project.update_skill": "为用户已选的技能保存新版，保留附件和工具权限。当前制作仍沿用原版本。"
+  "tools.project.update_skill": "为用户已选的技能保存新版，保留附件和工具权限。当前制作仍沿用原版本。",
+  "mask.goal": "局部重绘 · {{title}}",
+  "mask.summary": "请确认重绘选区和费用。将生成一张新候选，保留原图。"
 }

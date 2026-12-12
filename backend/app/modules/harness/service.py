@@ -130,6 +130,12 @@ def out(db, run, detail=True):
     if detail:
         rows = tasks(db, run)
         blocked = blocked_generation_actions(db, run, rows)
+        if run.status == "needs_plan_approval":
+            value["plan_estimate"] = next((
+                t.state.get("pending_plan_estimate") for t in rows
+                if t.status == "waiting_plan"
+                and str(t.id) == run.context.get("pending_plan_task_id")
+            ), None)
         value["tasks"] = [
             {
                 **{
@@ -161,7 +167,7 @@ def add_plan(db, run, plan, parent=None, *, current=None, ctx=None):
     return _accept_plans(db, run, [(plan, parent)], current=current, ctx=ctx)
 
 
-def _accept_plans(db, run, proposals, *, current=None, ctx=None, canvas_quotes=None):
+def _accept_plans(db, run, proposals, *, current=None, ctx=None, compiled_quotes=None):
     from app.modules.harness.plan_contracts import validate_tasks
 
     requests = [(spec, parent) for plan, parent in proposals for spec in plan.tasks]
@@ -181,7 +187,7 @@ def _accept_plans(db, run, proposals, *, current=None, ctx=None, canvas_quotes=N
                 raise NotFound(msg("harness.theParentTaskIsNotPartOfTheCurrent"))
             ancestor = by_id.get(ancestor.parent_id)
     contracts = validate_tasks(
-        db, ctx or execution_context(db, run), run, requests, canvas_quotes=canvas_quotes
+        db, ctx or execution_context(db, run), run, requests, compiled_quotes=compiled_quotes
     )
     run.context = {**run.context, "graph_size": len(current) + len(requests)}
     inserted = []
@@ -542,21 +548,31 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         plan = schemas.Plan.model_validate(
             pending.state.get("pending_plan", run.plan) if pending else run.plan
         )
-        if pending and pending.state.get("pending_canvas"):
-            from app.modules.harness import canvas_plan
+        from app.modules.harness.plan_contracts import COMPILED_PLANS
 
-            proposal = canvas_plan.review(db, ctx, run, pending, plan, data.request_key)
+        compiler = None
+        if pending and pending.state.get("pending_inpaint"):
+            from app.modules.harness import inpaint_plan as compiler
+
+            proposal = compiler.review(db, ctx, run, pending, plan, data.review_id)
+        elif data.review_id:
+            raise Conflict(msg("mask.expired"))
+        elif pending and pending.state.get("pending_canvas"):
+            from app.modules.harness import canvas_plan as compiler
+
+            proposal = compiler.review(db, ctx, run, pending, plan, data.request_key)
+        if compiler:
             accepted = _accept_plans(
                 db, run, [(plan, pending)], current=rows, ctx=ctx,
-                canvas_quotes=proposal.estimates,
+                compiled_quotes=proposal.estimates,
             )
-            canvas_plan.bind(db, ctx, run, accepted, proposal)
+            compiler.bind(db, ctx, run, accepted, proposal)
         else:
             accepted = add_plan(db, run, plan, pending, current=rows, ctx=ctx)
         if pending:
             pending.state = {
                 k: v for k, v in pending.state.items()
-                if k not in {"pending_plan", "pending_plan_estimate", "pending_canvas"}
+                if k not in {"pending_plan", "pending_plan_estimate", *COMPILED_PLANS.values()}
             }
         if not pending:
             for task in accepted:

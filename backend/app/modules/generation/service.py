@@ -1,6 +1,7 @@
 """generation 业务:供应商/配额配置、提交生成、任务编排(溯源)、变体钦定。"""
 
 import base64
+import hashlib
 import uuid
 
 from sqlalchemy import func, select
@@ -335,8 +336,6 @@ def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
                 msg("generation.theModelChannelHasChangedPleaseSubmitYourCreation")
             )
         if (snapshot or {}).get("endpoint_hash"):
-            import hashlib
-
             if snapshot["endpoint_hash"] != hashlib.sha256(r.endpoint.encode()).hexdigest():
                 raise CapabilityUnsupported(
                     msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
@@ -445,9 +444,17 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
     """物化图片、校验视频类型；视频正文只经签名地址流式读取，不加载到内存。"""
     from app.models.storage import Blob
 
+    if not refs:
+        return []
+    blobs = {
+        blob.hash: blob
+        for blob in db.scalars(select(Blob).where(Blob.hash.in_({r.blob_hash for r in refs})))
+    }
+    # An image can be used for more than one role. Verify and encode it once.
+    images: dict[str, str] = {}
     out: list[ReferenceImage] = []
     for r in refs:
-        blob = db.get(Blob, r.blob_hash)
+        blob = blobs.get(r.blob_hash)
         if blob is None:
             raise NotFound(msg('generation.theReferenceAssetSSourceFileIsMissing'))
         if r.kind == "video":
@@ -471,13 +478,18 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
 
         if blob.size_bytes > MAX_IMAGE_BYTES:
             raise CapabilityUnsupported(msg('generation.theReferenceImageIsLargerThan50MbPlease'))
-        b64 = base64.b64encode(cas.read_bytes(blob)).decode()
+        if blob.hash not in images:
+            data = cas.read_bytes(blob)
+            if hashlib.sha256(data).hexdigest() != blob.hash:
+                raise Conflict(msg("generation.referenceChanged"))
+            images[blob.hash] = f"data:{blob.mime};base64," + base64.b64encode(data).decode()
+            del data
         out.append(
             ReferenceImage(
                 blob_hash=r.blob_hash,
                 role=r.role,
                 mime=blob.mime,
-                data_url=f"data:{blob.mime};base64,{b64}",
+                data_url=images[blob.hash],
             )
         )
     return out
@@ -768,7 +780,9 @@ def submit(
             return existing
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
-    if mask and ("inpaint" not in caps.features or not gen_in.source_generation_id):
+    if mask and (
+        "inpaint" not in caps.features or gen_in.request_type != "image" or gen_in.count != 1
+    ):
         raise CapabilityUnsupported(
             msg("generation.theSupplierDidNotIndicateSupportForPartialRedrawing")
         )
@@ -803,6 +817,11 @@ def submit(
     gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps, extra_references or [])
     refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs,
                        extra_references or [], scoped_hashes=scoped_hashes)
+    if mask and (
+        len(refs) != 1 or refs[0].kind != "image" or refs[0].role not in {"reference", "ref"}
+        or not (gen_in.source_generation_id or extra_references)
+    ):
+        raise CapabilityUnsupported(msg("mask.imageRequired"))
     sheet = None
     if mask is None:
         prompt, gen_in, sheet = asset_sheets.prepare(db, target_type, target_id, gen_in, caps, prompt, character_preset)
@@ -874,7 +893,9 @@ def submit(
                 {
                     "mask": {"blob_hash": mask.blob_hash, "role": "mask"},
                     "operation": "inpaint",
-                    "edit_source_id": str(gen_in.source_generation_id),
+                    "edit_source_id": (
+                        str(gen_in.source_generation_id) if gen_in.source_generation_id else None
+                    ),
                 }
                 if mask
                 else {}

@@ -27,6 +27,7 @@ from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, schemas, service
 from app.modules.harness.error_copy import error_fields
+from app.modules.harness.plan_contracts import COMPILED_PLANS
 from app.modules.tools import capabilities
 from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
@@ -415,13 +416,13 @@ def save_decision(db, ticket, action, usage):
         }
 
 
-def _request_plan(db, ticket, run, task, ctx, state, plan, *, canvas_quotes=None):
+def _request_plan(db, ticket, run, task, ctx, state, plan, *, compiled_quotes=None):
     state["pending_plan"] = plan.model_dump(mode="json")
     if run.conversation_id:
         from app.modules.harness.plan_contracts import proposal_estimate
 
         state["pending_plan_estimate"] = proposal_estimate(
-            db, ctx, run, plan, task, canvas_quotes=canvas_quotes
+            db, ctx, run, plan, task, compiled_quotes=compiled_quotes
         )
     if run.status != "needs_plan_approval":
         run.plan = state["pending_plan"]
@@ -528,10 +529,10 @@ def apply_action(db, ticket, action):
             "tool": action.tool,
             "arguments": action.arguments,
         }
-        if action.tool == "canvas.plan" and (
+        if action.tool in COMPILED_PLANS and (
             task.kind != "agent" or impact or not run.conversation_id
         ):
-            raise Forbidden(msg("canvas.chatProposalOnly"))
+            raise Forbidden(msg("harness.planInChatOnly"))
         if action.tool == "media.generate":
             from app.modules.harness.media_tools import GenerateArgs
 
@@ -676,19 +677,19 @@ def apply_action(db, ticket, action):
                 if len(reads) > 64:
                     raise Conflict(msg('harness.theProjectHasTooManyDependenciesToBeProcessed'))
                 state["read_preconditions"] = reads
-        canvas = (
+        approval = (
             receipt["data"].pop("approval")
-            if action.tool == "canvas.plan" and receipt["status"] == "succeeded" else None
+            if action.tool in COMPILED_PLANS and receipt["status"] == "succeeded" else None
         )
         state["steps"] = [
             *state.get("steps", []),
             {"fingerprint": fingerprint, "receipt": _trim_receipt(receipt)},
         ][-20:]
-        if canvas:
-            plan = schemas.Plan.model_validate(canvas.pop("plan"))
-            quotes = canvas.pop("estimates")
-            state["pending_canvas"] = canvas
-            _request_plan(db, ticket, run, task, ctx, state, plan, canvas_quotes=quotes)
+        if approval:
+            plan = schemas.Plan.model_validate(approval.pop("plan"))
+            quotes = approval.pop("estimates")
+            state[COMPILED_PLANS[action.tool]] = approval
+            _request_plan(db, ticket, run, task, ctx, state, plan, compiled_quotes=quotes)
             return
         if receipt["status"] == "review_required":
             # A truncated preview must never become the basis for approval. The

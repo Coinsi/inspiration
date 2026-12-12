@@ -42,7 +42,7 @@ def policy(job):
         and isinstance(origin, dict)
         and origin.get("tool", "media.generate") == "media.generate"
         and all(origin.get(key) for key in ("run_id", "task_id", "request_key"))
-        and snapshot.get("operation", "generate") == "generate"
+        and snapshot.get("operation", "generate") in {"generate", "inpaint"}
     ):
         return "remote_receipt"
     if (
@@ -96,13 +96,13 @@ def enqueue(db, job):
     if not eligible(job):
         raise ValueError("Job does not satisfy a durable production delivery contract")
     row = db.get(EngineeringDelivery, job.id)
+    origin = (job.input_snapshot or {}).get("harness_origin") or {}
+    run_id = (
+        origin.get("run_id")
+        if origin.get("tool", "media.generate") == "media.generate"
+        else None
+    )
     if row is None:
-        origin = (job.input_snapshot or {}).get("harness_origin") or {}
-        run_id = (
-            origin.get("run_id")
-            if origin.get("tool", "media.generate") == "media.generate"
-            else None
-        )
         row = EngineeringDelivery(
             job_id=job.id, dispatch_run_id=run_id, next_attempt_at=datetime.now(UTC)
         )
@@ -118,6 +118,11 @@ def enqueue(db, job):
             raise LeaseLost("The previous worker still owns this job")
         row.state, row.next_attempt_at, row.last_error = "pending", datetime.now(UTC), None
         row.lease_token, row.lease_expires_at = None, None
+    # A workbench submission can enqueue before the caller attaches the
+    # production grant. Bind on dispatch inside the same transaction so the
+    # scheduler can skip paused runs without publishing a message per job.
+    if run_id and not row.dispatch_run_id:
+        row.dispatch_run_id = run_id
     db.flush()
     return row
 

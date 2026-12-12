@@ -296,7 +296,7 @@
   "harness.feedbackShouldBeProvidedUsingEitherTimePointsOr": "Feedback should be provided using either time points or time intervals.",
   "harness.forTheSameQualityRequirementOnlyOneConclusionCan": "For the same quality requirement, only one conclusion can be submitted.",
   "harness.identifyTheEditUsingTimelineIdAndTimelineRevision": "Identify the edit using timeline_id and timeline_revision.",
-  "harness.inpaintingAvailability": "Inpainting accepts an asset or shot image and a configured model that supports inpaint. Budgeting and stable request IDs are not yet available through this tool.",
+  "harness.inpaintingAvailability": "Choose a model that supports inpainting. Review the image, selection and price in chat before running.",
   "harness.maskLimitation": "Opacity masks control compositing. They do not generate content behind a mask.",
   "harness.musicUnavailable": "No music generation provider is connected.",
   "harness.pleaseFillInTheGuidanceOrReply": "Please fill in the guidance or reply.",
@@ -527,5 +527,7 @@
   "tools.project.update_prompt": "Revise a prompt or a fragment using updated_at from project.read. Use positive for fragment text.",
   "tools.project.update_canvas": "Revise a saved canvas. For nodes and edges use add for new items, change for IDs with edited fields and remove for IDs to delete. Preserves other fields and starts no jobs.",
   "tools.project.update_director_scene": "Edit a director scene at the selected revision. Use objects.add, change and remove for assets. Change camera, lighting, aspect or duration through settings.",
-  "tools.project.update_skill": "Save a revision of a selected skill, preserving its files and tool requirements. This run keeps its current version."
+  "tools.project.update_skill": "Save a revision of a selected skill, preserving its files and tool requirements. This run keeps its current version.",
+  "mask.goal": "Inpaint · {{title}}",
+  "mask.summary": "Review the selection and cost. This creates one candidate and preserves the original."
 }

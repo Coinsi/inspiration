@@ -121,7 +121,8 @@ def inventory(db, ctx, context, args):
         "limitations": [
             {
                 "capability": "image.semantic_inpaint",
-                "harness_available": False,
+                "harness_available": "media.inpaint_plan" in registry.CATALOG,
+                "tool": "media.inpaint_plan",
                 "domain_available": True,
                 "reason": (
                     display("harness.inpaintingAvailability")

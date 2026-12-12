@@ -352,3 +352,25 @@ def test_generation_reference_hash_is_rechecked_before_provider_submission(studi
     with sessions() as db:
         jobs.execute(db, jid)
     failed_without_output(sessions, jid)
+
+
+def test_workbench_dispatch_skips_unsubmitted_paused_agent_jobs(studio, monkeypatch):
+    from app.core.config import settings
+    from app.modules.engineering import delivery
+
+    monkeypatch.setattr(settings, "celery_eager", False)
+    _, sessions, ids = studio
+    rid, tasks = setup_run(sessions, ids)
+    with sessions() as db:
+        out = invoke(
+            db, ctx(db, ids), context(rid, tasks[0]), "media.generate", args(), allow_charges=True
+        )
+        assert out.status == "succeeded", out.model_dump()
+        jid = uuid.UUID(out.data["job_id"])
+        db.get(ProductionRun, rid).status = "paused"
+        db.commit()
+        assert not delivery._ready_batch(db, datetime.now(UTC), 10)
+        db.get(ProductionRun, rid).status = "running"
+        db.commit()
+        (pair,) = delivery._ready_batch(db, datetime.now(UTC), 10)
+        assert pair[0].dispatch_run_id == rid and pair[1].id == jid

@@ -958,18 +958,19 @@ def execute(db, job_id, *, receipt_only=False):
         provider = None
         if provider_name != "local":
             if not receipt_only:
-                materialized = _materialize_references(
-                    db, [ReferenceImage(**r) for r in snap.get("references", [])]
-                )
+                refs = [ReferenceImage(**r) for r in snap.get("references", [])]
+                if snap.get("mask"):
+                    refs.append(ReferenceImage(**snap["mask"]))
+                materialized = _materialize_references(db, refs)
+                if snap.get("mask"):
+                    materialized_mask = materialized.pop()
             provider = _provider_instance(
                 db, project_id, provider_name, snap, user_id=user_id
             )
             if hasattr(provider, "bind_job"):
                 provider.bind_job(job_id)
-            if not receipt_only and snap.get("mask"):
-                materialized_mask = _materialize_references(db, [ReferenceImage(**snap["mask"])])[0]
-                if "inpaint" not in provider.capabilities().features:
-                    raise ValueError("供应商当前不支持局部重绘")
+            if materialized_mask and "inpaint" not in provider.capabilities().features:
+                raise ValueError("供应商当前不支持局部重绘")
         if not receipt_only:
             db.commit()
             job = db.get(GenerationJob, job_id, with_for_update=True, populate_existing=True)

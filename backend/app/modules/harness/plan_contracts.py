@@ -27,6 +27,7 @@ from app.modules.tools import capabilities, registry
 from app.modules.tools.contracts import ToolContext
 
 CONTRACT_VERSION = 1
+COMPILED_PLANS = {"canvas.plan": "pending_canvas", "media.inpaint_plan": "pending_inpaint"}
 _PREFLIGHTS = {}
 
 
@@ -335,7 +336,7 @@ def _reserved(db, run):
     return total
 
 
-def proposal_estimate(db, ctx, run, plan, parent=None, *, canvas_quotes=None):
+def proposal_estimate(db, ctx, run, plan, parent=None, *, compiled_quotes=None):
     """Read-only estimate of explicit generation steps, without granting any effects.
 
     The proposal can be waiting for days. Approval always runs fresh full preflight,
@@ -358,7 +359,7 @@ def proposal_estimate(db, ctx, run, plan, parent=None, *, canvas_quotes=None):
             _, args = registry.parse(task.tool, task.arguments)
             requests.append((context, args))
         quotes = (
-            [canvas_quotes[t.key] for t in steps] if canvas_quotes
+            [compiled_quotes[t.key] for t in steps] if compiled_quotes
             else estimate_batch(db, ctx, requests)
         )
         reserved = _reserved(db, run)
@@ -377,7 +378,10 @@ def proposal_estimate(db, ctx, run, plan, parent=None, *, canvas_quotes=None):
         "items": [
             {
                 "key": task.key, "points": format(amount, "f"),
-                **({"canvas": canvas_quotes[task.key]["canvas"]} if canvas_quotes else {}),
+                **({
+                    field: compiled_quotes[task.key][field] for field in ("canvas", "inpaint")
+                    if field in compiled_quotes[task.key]
+                } if compiled_quotes else {}),
             }
             for task, amount in zip(steps, costs, strict=True)
         ],
@@ -410,7 +414,7 @@ def _prepare_task(ctx, run, task, parent):
     return grants, context, available, parsed
 
 
-def validate_tasks(db, ctx, run, requests, *, canvas_quotes=None):
+def validate_tasks(db, ctx, run, requests, *, compiled_quotes=None):
     """One authorization and source snapshot for all nodes in this transaction."""
     from app.modules.assist.targets import verify_targets
     from app.modules.engineering.service import work
@@ -436,7 +440,7 @@ def validate_tasks(db, ctx, run, requests, *, canvas_quotes=None):
             if scope == "work":
                 work_ids.add(parsed.work_id)
             if task.tool in {"media.generate", "media.estimate"}:
-                if not canvas_quotes and task.tool not in _PREFLIGHTS:
+                if not compiled_quotes and task.tool not in _PREFLIGHTS:
                     quotes[task.key] = context, parsed
                 refs.extend(
                     {
@@ -457,7 +461,7 @@ def validate_tasks(db, ctx, run, requests, *, canvas_quotes=None):
     current = resolve_references(db, ctx, list(sources.values())) if sources else []
     pinned = dict(zip(sources, current, strict=True))
     costs = estimate_batch(db, ctx, list(quotes.values())) if quotes else []
-    estimates = canvas_quotes or dict(zip(quotes, costs, strict=True))
+    estimates = compiled_quotes or dict(zip(quotes, costs, strict=True))
     contracts, estimated_total = {}, Decimal(0)
     for task, _ in requests:
         grants, context, available, parsed = prepared[task.key]

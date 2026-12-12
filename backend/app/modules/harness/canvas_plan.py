@@ -317,21 +317,6 @@ def bind(db, ctx, run, tasks, proposal):
     }
 
 
-def existing_job(db, run, task, request_key):
-    from app.models.generation import GenerationJob
-
-    record = run.context.get("budget_reservations", {}).get(str(request_key))
-    if not record:
-        return None
-    job = db.get(GenerationJob, uuid.UUID(record["job_id"]))
-    if not job or (
-        job.project_id != run.project_id or job.created_by != run.created_by
-        or job.input_snapshot.get("harness_origin", {}).get("request_key") != str(request_key)
-    ):
-        raise Conflict(msg("harness.theSystemRequestIdentifierBelongsToAnotherExecutionStep"))
-    return job
-
-
 def _reference_sources(nodes, edges, steps, data):
     sources = []
     for edge in edges:

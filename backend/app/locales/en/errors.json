@@ -1781,5 +1781,13 @@
   "authoring.overlappingQuotes": "Combine overlapping excerpts before submitting.",
   "authoring.emptyChapter": "The chapter must retain some text.",
   "authoring.itemChanged": "Check the current document and item IDs for missing or duplicate entries.",
-  "authoring.fieldNotFound": "The patch contains an unknown field. Read the current document and edit that field again."
+  "authoring.fieldNotFound": "The patch contains an unknown field. Read the current document and edit that field again.",
+  "mask.imageRequired": "Choose one readable still image.",
+  "mask.imageSize": "Use an image of at most 32 MiB for inpainting.",
+  "mask.orientation": "First convert the source to a single upright frame for an accurate preview.",
+  "mask.changed": "The image, selection, model settings or price changed. Review a new preview.",
+  "mask.expired": "This preview has expired. Open the current task.",
+  "mask.reviewFirst": "Check the inpainting preview and confirm with the button below it.",
+  "harness.planInChatOnly": "Propose this plan from a creative conversation.",
+  "generation.referenceChanged": "The reference file has changed. Check the original and try again."
 }

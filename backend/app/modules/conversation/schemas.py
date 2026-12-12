@@ -81,7 +81,7 @@ class ProductionControl(BaseModel):
                 action=self.action, task_ids=self.task_ids,
                 review_id=self.review_id, limits=self.limits,
             )
-        elif self.review_id or self.limits:
+        elif (self.review_id and self.action != "approve_plan") or self.limits:
             raise ValueError(render_labels(msg("conversation.reviewId")))
         return self
 
