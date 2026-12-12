@@ -12,6 +12,7 @@ from app.models.harness import ProductionRun, ProductionTask
 from app.modules.tools import capabilities, registry
 
 JOB_TOOLS = {
+    "sandbox.run",
     "media.generate",
     "media.process",
     "media.job_observe",

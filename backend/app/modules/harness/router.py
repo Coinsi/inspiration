@@ -28,6 +28,29 @@ class GuidanceSubmission(GuidanceConfirmation):
     references: list[dict] = []
 
 
+@router.get("/runtime")
+def runtime_status(ctx: ProjectContext = RUN, db: Session = DB):
+    from app.adapters.e2b_runner import MAX_INPUT, configured
+    from app.core.config import settings
+    from app.models.harness import ProductionWorker
+    from app.modules.harness.sandbox_tools import daily_usage
+
+    worker = db.get(ProductionWorker, settings.temporal_task_queue)
+    enabled = configured()
+    return {
+        "orchestrator": settings.production_orchestrator,
+        "temporal_seen_at": worker.seen_at if worker else None,
+        "sandbox": {
+            "available": enabled,
+            "input_limit": MAX_INPUT,
+            "timeout_seconds": settings.e2b_sandbox_timeout_seconds,
+            "remaining": max(0, settings.e2b_daily_limit - daily_usage(db, ctx.user.id))
+            if enabled else 0,
+        },
+        "memory": {"available": True},
+    }
+
+
 @router.get("/memories")
 def memories(work_id: uuid.UUID | None = None, ctx: ProjectContext = RUN, db: Session = DB):
     return memory.listing(db, ctx, work_id)

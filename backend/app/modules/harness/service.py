@@ -429,6 +429,14 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         for job in unsent:
             jobs.cancel_locked(db, ctx, run, job)
         cancel_owned(db, run)
+        if run.context.get("allow_sandbox"):
+            from app.models.harness import SandboxExecution
+
+            db.execute(
+                update(SandboxExecution)
+                .where(SandboxExecution.run_id == run.id, SandboxExecution.state == "approved")
+                .values(state="canceled")
+            )
         run.status = "canceled"
         for task in rows:
             if task.status not in TERMINAL:
@@ -609,7 +617,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             proposal = attempt.result["review"]
             # Paid submissions use media.generate's persistent authorization ledger.
             # Do not let a legacy proposal create a second ungoverned submission path.
-            if proposal["tool"] not in {"object.propose_edit", "memory.propose"}:
+            if proposal["tool"] not in {"object.propose_edit", "memory.propose", "sandbox.run"}:
                 raise Conflict(msg('harness.thisProposalNeedsToBeProcessedInTheCorresponding'))
             from app.modules.tools.contracts import ToolContext
             from app.modules.tools.registry import apply_review
@@ -634,10 +642,21 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             from fastapi.encoders import jsonable_encoder
 
             result = jsonable_encoder(result)
-        task.state = {**task.state, "review_decision": result}
+        # The signed-off proposal stays in the original attempt for audit.
+        task.state = {
+            **{k: v for k, v in task.state.items() if k not in {"review", "review_id"}},
+            "review_decision": result,
+        }
+        if (
+            data.action == "approve_tool"
+            and attempt.result["review"]["tool"] == "sandbox.run"
+        ):
+            task.state = {
+                **task.state, "sandbox_execution_id": result["applied"]["sandbox_execution_id"]
+            }
         task.status = (
             "queued"
-            if task.kind == "agent"
+            if task.kind == "agent" or task.state.get("sandbox_execution_id")
             else "succeeded"
             if data.action == "approve_tool"
             else "failed"

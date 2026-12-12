@@ -96,6 +96,7 @@ def tool_context(run, grants=None):
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
+            "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },
     )
 
@@ -362,6 +363,17 @@ def validate_plan(db, ctx, run, plan, parent=None):
         arguments, details = None, {}
         if task.kind == "tool":
             _, parsed = registry.parse(task.tool, task.arguments)
+            if available[task.tool].requires_review and task.expected_output != "reply":
+                edit_candidate = (
+                    task.expected_output == "candidate" and task.tool != "sandbox.run"
+                )
+                if not edit_candidate and not (
+                    task.tool == "sandbox.run"
+                    and parsed.output == "image"
+                    and task.expected_output == "artifact"
+                    and task.output_requirements.get("media_type", "image") == "image"
+                ):
+                    raise CapabilityUnsupported(msg("harness.reviewIsNotAnArtifact"))
             _scoped_arguments(db, ctx, context, available[task.tool], parsed)
             arguments = parsed.model_dump(mode="json")
             details = _preflight(db, ctx, context, task.tool, parsed)

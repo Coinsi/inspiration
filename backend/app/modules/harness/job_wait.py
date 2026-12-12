@@ -401,6 +401,27 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
                 _record(db, run, task, "task.decision_recovered", {"attempt_id": str(attempt.id)})
             )
             continue
+        if phase == "sandbox":
+            # The grant is consumed before any network call. If the process died
+            # later, a missing artifact cannot authorize another billable command.
+            from app.models.harness import SandboxExecution
+
+            ident = uuid.UUID(attempt.operation["execution_id"])
+            sandbox = db.get(SandboxExecution, ident)
+            if sandbox and sandbox.task_id == task.id and sandbox.state == "approved":
+                task.status, task.error = "queued", {}
+                task.lease_token, task.lease_expires_at = None, None
+                attempt.status = "reconciled"
+                changed.append(_record(db, run, task, "task.safe_recovered", {"phase": phase}))
+            elif task.error.get("code") != "SANDBOX_INTERRUPTED":
+                if sandbox and sandbox.state in {"running", "creating"}:
+                    sandbox.state = "interrupted"
+                task.error = {
+                    "code": "SANDBOX_INTERRUPTED", "retryable": False,
+                    **error_fields(msg("sandbox.interrupted")),
+                }
+                changed.append(_record(db, run, task, "task.sandbox_interrupted", task.error))
+            continue
         if phase in {"claimed", "validate"}:
             # Neither phase sends a model/provider request. Revalidate using the
             # same persisted output; never submit a new generation to recover it.

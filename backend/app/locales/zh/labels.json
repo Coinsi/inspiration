@@ -482,5 +482,8 @@
   "tools.memorySearch": "按关键词查找用户保存的项目和当前作品偏好，下一轮读取匹配内容",
   "tools.memoryPropose": "提议保存用户明确要求记住的创作偏好，必须经本人确认",
   "conversation.reviewMemory": "请确认是否保存这条创作记忆。",
-  "tools.readProductionResult": "分页读取当前步骤、直接依赖或子任务的结果和产物标识"
+  "tools.readProductionResult": "分页读取当前步骤、直接依赖或子任务的结果和产物标识",
+  "tools.sandboxRun": "提议在临时 E2B 沙箱运行 Python，逐次审阅。结果写入 result.png 或 result.txt",
+  "conversation.reviewSandbox": "运行前请检查代码和将发送给 E2B 的素材。",
+  "conversation.reviewActions": "请逐项查看下面的操作。只有你确认的操作才会执行。"
 }

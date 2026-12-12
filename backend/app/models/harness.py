@@ -149,3 +149,27 @@ class MemoryRequest(Base, TimestampMixin):
     fingerprint: Mapped[str] = mapped_column(String(64))
     memory_id: Mapped[uuid.UUID] = mapped_column(UUID)
     revision: Mapped[int] = mapped_column(Integer)
+
+
+class SandboxExecution(Base, TimestampMixin):
+    """One explicit review grants at most one short, isolated remote execution."""
+
+    __tablename__ = "sandbox_execution"
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("production_attempt.id", ondelete="CASCADE"), primary_key=True
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("production_run.id", ondelete="CASCADE")
+    )
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID)
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(24))
+    sandbox_id: Mapped[str | None] = mapped_column(String(128))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict] = mapped_column(JSONB, default=dict)
+    __table_args__ = (
+        Index("ix_sandbox_owner_day", "created_by", "created_at"),
+        Index("ix_sandbox_run", "run_id"),
+    )

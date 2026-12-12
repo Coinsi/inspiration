@@ -332,6 +332,11 @@ def start(db, ctx, conversation, message, data, history):
                     : 12 - len(current)
                 ],
             ]
+            if options.allow_sandbox:
+                from app.adapters.e2b_runner import configured
+
+                if data.media or not configured():
+                    raise Conflict(msg("sandbox.unavailable"))
             plan, policy, quote = None, schemas.Policy(), None
             if options.profile == "extended" and not data.media:
                 # More graph/time headroom, never a larger model or paid generation grant.
@@ -750,7 +755,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             parts.append(
                 task.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
                 or (
-                    label_ref("conversation.reviewMemory")
+                    label_ref("conversation.reviewSandbox")
+                    if task.state.get("review", {}).get("tool") == "sandbox.run"
+                    else label_ref("conversation.reviewMemory")
                     if task.state.get("review", {}).get("tool") == "memory.propose"
                     else label_ref("conversation.reviewReady")
                 )
@@ -765,7 +772,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 "\n\n",
                 label_ref("conversation.reviewDecision")
                 if simple_review
-                else label_ref("conversation.previewCandidates"),
+                else label_ref("conversation.reviewActions"),
             )
         )
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
@@ -823,11 +830,12 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 {
                     "task_id": str(t.id), "review_id": t.state.get("review_id"),
                     "tool": review["tool"], "arguments": review["arguments"],
+                    "sandbox": review["result"] if review["tool"] == "sandbox.run" else None,
                 }
                 for t in rows
                 if t.status == "waiting_review"
                 and (review := t.state.get("review", {}).get("review"))
-                and review.get("tool") in {"memory.propose", "object.propose_edit"}
+                and review.get("tool") in {"memory.propose", "object.propose_edit", "sandbox.run"}
             ],
             "limits": {
                 "actions": sum(t.attempts for t in rows),

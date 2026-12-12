@@ -1736,5 +1736,18 @@
   "memory.disabled": "本次制作未启用个人记忆。",
   "memory.needsWork": "请先关联一个作品，再保存作品记忆。",
   "conversation.reviewId": "请选择仍在等待确认的操作。",
-  "conversation.optionsChanged": "进行中的制作会沿用启动时的设置，请完成或停止后再更改。"
+  "conversation.optionsChanged": "进行中的制作会沿用启动时的设置，请完成或停止后再更改。",
+  "sandbox.unavailable": "部署尚未启用 E2B 沙箱，请关闭本次沙箱选项后继续。",
+  "sandbox.disabled": "本次制作未获得沙箱使用权限。",
+  "sandbox.outputTooLarge": "沙箱输出超过本次允许的大小。",
+  "sandbox.missingOutput": "沙箱没有写出约定的结果文件。",
+  "sandbox.invalidOutput": "沙箱结果需要是有效的 PNG 图片或 UTF-8 纯文本。",
+  "sandbox.interrupted": "沙箱执行已中断，无法确认结果。需要重新审阅才能再次执行。",
+  "sandbox.inputTooLarge": "一次最多发送 6 个文件，合计不超过 32 MB。",
+  "sandbox.invalidInput": "只能处理本次明确引用或已产出的固定完整素材。",
+  "sandbox.invalidProgram": "请填写处理代码并移除凭据和无效字符。",
+  "sandbox.changed": "代码、素材或执行配置已经变化，请重新审阅。",
+  "sandbox.dailyLimit": "已达到最近 24 小时的沙箱使用上限。",
+  "sandbox.executionFailed": "沙箱执行或结果接收失败，未自动重复运行。",
+  "harness.reviewIsNotAnArtifact": "请将审批步骤和产物交付分开。只有输出图片的沙箱步骤可以直接交付图片。"
 }

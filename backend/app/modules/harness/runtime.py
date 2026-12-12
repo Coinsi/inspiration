@@ -65,6 +65,7 @@ def tool_context(run, ticket, task=None):
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
+            "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
             "read_preconditions": task.state.get("read_preconditions", []) if task else [],
             "execution": {
                 "request_key": ticket["attempt_id"],
@@ -105,6 +106,10 @@ def prepare(db, ticket):
         return None
     ctx = service.execution_context(db, run)
     from app.modules.harness import generation_context
+
+    if execution_id := task.state.get("sandbox_execution_id"):
+        attempt.operation = {"phase": "sandbox", "execution_id": execution_id}
+        return {"sandbox_execution_id": execution_id}
 
     compile_generation = (
         generation_context.enabled(run, task)
@@ -220,6 +225,11 @@ def prepare(db, ticket):
         "policy": run.policy,
         "resources": resource_summary(run),
     }
+    if context.input_context["allow_sandbox"]:
+        from app.adapters.e2b_runner import configured
+
+        if configured():
+            packet["sandbox"] = {"provider": "E2B", "approval": "each_command", "online": False}
     if handoff := checkpoint.handoff(task):
         packet["checkpoint"] = handoff
     if notes:
@@ -595,7 +605,12 @@ def apply_action(db, ticket, action):
             {"fingerprint": fingerprint, "receipt": _trim_receipt(receipt)},
         ][-20:]
         if receipt["status"] == "review_required":
-            state["review"] = _trim_receipt(receipt)
+            # A truncated preview must never become the basis for approval. The
+            # bounded, typed proposal is kept separately from model context.
+            state["review"] = {
+                "tool": receipt["tool"],
+                "review": copy.deepcopy(receipt["review"]),
+            }
             state["review_id"] = ticket["attempt_id"]
             attempt.result = receipt
             status = "waiting_review"
@@ -793,6 +808,11 @@ def execute(ticket, sessions=None):
         if prepared is None:
             return
         preparing_generation = bool(prepared.get("generation_preparation"))
+        if prepared.get("sandbox_execution_id"):
+            from app.modules.harness import sandbox_execution
+
+            sandbox_execution.execute(ticket, sessions, prepared["sandbox_execution_id"])
+            return
         if prepared.get("validation_finish"):
             from app.modules.harness.validation_stage import execute_finish_validation
 

@@ -1736,5 +1736,18 @@
   "memory.disabled": "Personal memory is disabled for this production.",
   "memory.needsWork": "Link a work before saving a memory for it.",
   "conversation.reviewId": "Select a pending action to review.",
-  "conversation.optionsChanged": "The current production keeps its original settings. Finish or stop it before changing them."
+  "conversation.optionsChanged": "The current production keeps its original settings. Finish or stop it before changing them.",
+  "sandbox.unavailable": "E2B is unavailable on this deployment. Turn off the sandbox option to continue.",
+  "sandbox.disabled": "This production does not have permission to use a sandbox.",
+  "sandbox.outputTooLarge": "The sandbox output exceeds the approved size limit.",
+  "sandbox.missingOutput": "The sandbox did not write the expected result file.",
+  "sandbox.invalidOutput": "The sandbox output must be a valid PNG or UTF-8 text file.",
+  "sandbox.interrupted": "The sandbox was interrupted and its result is unknown. A new execution requires a new review.",
+  "sandbox.inputTooLarge": "Send up to 6 files totaling no more than 32 MB.",
+  "sandbox.invalidInput": "Use only complete, pinned files referenced or produced in this production.",
+  "sandbox.invalidProgram": "Provide processing code without credentials or invalid characters.",
+  "sandbox.changed": "The code, inputs or execution settings changed. Review again.",
+  "sandbox.dailyLimit": "You reached your sandbox limit for the last 24 hours.",
+  "sandbox.executionFailed": "Sandbox execution or result retrieval failed. The command was not automatically repeated.",
+  "harness.reviewIsNotAnArtifact": "Separate approval and delivery steps. Only sandbox image operations can directly deliver an image."
 }

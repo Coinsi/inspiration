@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     temporal_worker_concurrency: int = Field(default=8, ge=1, le=64)
     temporal_rpc_timeout_seconds: int = Field(default=5, ge=1, le=30)
     production_action_timeout_seconds: int = Field(default=1800, ge=180, le=7200)
+    e2b_enabled: bool = False
+    e2b_api_key: str | None = Field(default=None, repr=False)
+    e2b_template: str = Field(default="code-interpreter-v1", min_length=1, max_length=128)
+    e2b_sandbox_timeout_seconds: int = Field(default=180, ge=60, le=300)
+    e2b_daily_limit: int = Field(default=12, ge=0, le=1000)
     canvas_worker_enabled: bool = True
     library_worker_enabled: bool = True
     library_indexer_url: str = "http://127.0.0.1:8011"

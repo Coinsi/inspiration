@@ -149,7 +149,17 @@ def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -
     elif ctx is not None and any(not can(ctx.role, p) for p in policy.permissions):
         reason = display('tools.roleDenied')
     elif context is not None:
-        if name.startswith("memory.") and not context.input_context.get("use_memory"):
+        if name == "sandbox.run":
+            from app.adapters.e2b_runner import configured
+
+            if not configured():
+                reason = render_labels(msg("sandbox.unavailable"))
+            elif not (
+                context.input_context.get("allow_sandbox")
+                and context.input_context.get("conversation_id")
+            ):
+                reason = render_labels(msg("sandbox.disabled"))
+        elif name.startswith("memory.") and not context.input_context.get("use_memory"):
             reason = render_labels(msg("memory.disabled"))
         elif policy.scope == "work" and not context.work_id:
             reason = display('tools.linkWork')
