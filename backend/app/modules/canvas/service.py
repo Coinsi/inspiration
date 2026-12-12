@@ -9,7 +9,7 @@ from collections import defaultdict, deque
 from sqlalchemy import select
 
 from app.core import audit
-from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.models.asset import Asset
 from app.models.canvas import Canvas, CanvasRevision, CanvasRun
@@ -311,7 +311,8 @@ def start_run(db, ctx, canvas_id, data):
     )
     if prior:
         if (
-            prior.revision != data.revision
+            prior.created_by != ctx.user.id
+            or prior.revision != data.revision
             or prior.snapshot.get("target_node_id") != data.target_node_id
             or prior.snapshot.get("reuse_unchanged", False) != data.reuse_unchanged
         ):
@@ -529,7 +530,11 @@ def control(db, ctx, canvas_id, run_id, action):
     }
     if r.status not in allowed[action]:
         raise Conflict(msg('canvas.batchStatusHasChangedPleaseRefreshThePageBefore'))
+    if action in {"resume", "retry"} and ctx.user.id != r.created_by:
+        raise Forbidden(msg("canvas.runOwnerOnly"))
     if action == "retry":
+        from app.modules.generation.model_routing import retry_allowed
+
         other = db.scalar(
             select(CanvasRun.id).where(
                 CanvasRun.canvas_id == canvas_id, CanvasRun.status.in_(["running", "paused"])
@@ -538,19 +543,51 @@ def control(db, ctx, canvas_id, run_id, action):
         if other:
             raise Conflict(msg('canvas.thereAreAlreadyActiveBatchesPleaseCompleteOrCancelThem'))
         steps = copy.deepcopy(r.steps)
-        for step in steps.values():
-            if step["status"] == "failed":
-                if step.get("job_id"):
-                    step["previous_jobs"] = [*step.get("previous_jobs", []), step["job_id"]]
-                step.update(status="waiting", job_id=None, error=None)
+        failed = [s for s in steps.values() if s["status"] == "failed"]
+        linked = {uuid.UUID(s["job_id"]) for s in failed if s.get("job_id")}
+        if linked:
+            existing = db.scalars(
+                select(GenerationJob).where(
+                    GenerationJob.id.in_(linked),
+                    GenerationJob.project_id == r.project_id,
+                    GenerationJob.created_by == r.created_by,
+                )
+            ).all()
+            for job in existing:
+                if job.status not in {"failed", "canceled"} or not retry_allowed(job):
+                    raise Conflict(
+                        msg("generation.theSubmissionStatusOfTheUpstreamIsUncertainAutomatic")
+                    )
+            if len(existing) != len(linked):
+                raise NotFound(msg("generation.taskNotFound"))
+        for step in failed:
+            if step.get("job_id"):
+                step["previous_jobs"] = [*step.get("previous_jobs", []), step["job_id"]]
+                step["retry_job_id"] = step["job_id"]
+            step.update(status="waiting", job_id=None, error=None)
         r.steps = steps
         r.error = None
     if action == "cancel":
-        for step in r.steps.values():
-            if step.get("job_id"):
-                job = db.get(GenerationJob, uuid.UUID(step["job_id"]))
-                if job and job.status in jobs.ACTIVE:
-                    jobs.cancel(db, ctx, job.id)
+        active = [
+            uuid.UUID(step["job_id"]) for step in r.steps.values()
+            if step["status"] != "succeeded" and step.get("job_id")
+        ]
+        if active:
+            pending = db.scalars(
+                select(GenerationJob)
+                .where(
+                    GenerationJob.id.in_(active),
+                    GenerationJob.project_id == r.project_id,
+                    GenerationJob.created_by == r.created_by,
+                    GenerationJob.status.in_(jobs.ACTIVE),
+                )
+                .order_by(GenerationJob.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+            for job in pending:
+                jobs.cancel_locked(db, ctx, None, job)
+    r.waiting_job_ids = r.next_inspection_at = None
     r.status = {"pause": "paused", "resume": "running", "cancel": "canceled", "retry": "running"}[
         action
     ]

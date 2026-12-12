@@ -1764,5 +1764,8 @@
   "projectTools.duplicate": "Attach each project file only once.",
   "projectTools.chatOnly": "Attach project files in a production chat.",
   "harness.decisionChanged": "Execution stopped because the action differs from the saved decision.",
-  "conversation.settingsChanged": "The current production has fixed settings. Pause it to switch models in task details. Choose other skills or editing targets in a new task."
+  "conversation.settingsChanged": "The current production has fixed settings. Pause it to switch models in task details. Choose other skills or editing targets in a new task.",
+  "canvas.runOwnerOnly": "Only the person who started this canvas batch can resume or retry it.",
+  "canvas.missingResult": "This generation has no saved result. Check the original job before proceeding.",
+  "canvas.nodeInterrupted": "The node could not be prepared. Check the target and model configuration before retrying."
 }

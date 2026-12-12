@@ -1764,5 +1764,8 @@
   "projectTools.duplicate": "同一份项目文件只能引用一次。",
   "projectTools.chatOnly": "请在制作对话里引用项目文件。",
   "harness.decisionChanged": "这次操作与已保存的决定不一致，已停止执行。",
-  "conversation.settingsChanged": "这次制作已固定模型、技能和编辑范围。更换模型请先暂停，在任务详情中切换。新的技能和编辑范围可在新任务中使用。"
+  "conversation.settingsChanged": "这次制作已固定模型、技能和编辑范围。更换模型请先暂停，在任务详情中切换。新的技能和编辑范围可在新任务中使用。",
+  "canvas.runOwnerOnly": "只有发起人可以继续或重试这个画布批次。",
+  "canvas.missingResult": "生成记录缺少产物，请先核对原任务。",
+  "canvas.nodeInterrupted": "节点准备失败，请检查目标对象和模型配置后重试。"
 }
