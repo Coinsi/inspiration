@@ -256,6 +256,11 @@ def active_seconds(db, run, rows=None):
 
 
 def capacity(db, run):
+    return available_slots(db, run, lock=True) > 0
+
+
+def available_slots(db, run, *, lock=False):
+    """Use a read-only estimate before dispatch. Only a locked check can admit work."""
     if run.context.get("guidance_pending"):
         # One reserved read-only control lane per run. It cannot generate/edit.
         active_control = db.scalar(
@@ -267,17 +272,18 @@ def capacity(db, run):
                 ProductionTask.status == "running",
             )
         )
-        return active_control == 0
-    # Serialize only contenders for the same limits. Fixed namespace/order
-    # prevents cross-project/user deadlocks; the impact lane already holds the run.
-    db.execute(
-        text(
-            "WITH owner_gate AS MATERIALIZED ("
-            " SELECT pg_advisory_xact_lock(91357, hashtext(:owner))"
-            ") SELECT pg_advisory_xact_lock(91358, hashtext(:project)) FROM owner_gate"
-        ),
-        {"owner": str(run.created_by), "project": str(run.project_id)},
-    )
+        return int(active_control == 0)
+    if lock:
+        # Serialize only contenders for the same limits. Fixed namespace/order
+        # prevents cross-project/user deadlocks; the impact lane already holds the run.
+        db.execute(
+            text(
+                "WITH owner_gate AS MATERIALIZED ("
+                " SELECT pg_advisory_xact_lock(91357, hashtext(:owner))"
+                ") SELECT pg_advisory_xact_lock(91358, hashtext(:project)) FROM owner_gate"
+            ),
+            {"owner": str(run.created_by), "project": str(run.project_id)},
+        )
     same_user = ProductionRun.created_by == run.created_by
     same_project = ProductionRun.project_id == run.project_id
     user_count, project_count, provider_count = db.execute(
@@ -297,11 +303,10 @@ def capacity(db, run):
             ),
         )
     ).one()
-    return (
-        user_count < USER_CONCURRENCY
-        and project_count < PROJECT_CONCURRENCY
-        and (not run.model_provider or provider_count < PROJECT_PROVIDER_CONCURRENCY)
-    )
+    limits = [USER_CONCURRENCY - user_count, PROJECT_CONCURRENCY - project_count]
+    if run.model_provider:
+        limits.append(PROJECT_PROVIDER_CONCURRENCY - provider_count)
+    return max(0, min(limits))
 
 
 def reserve_preview(db, run, ticket, arguments):

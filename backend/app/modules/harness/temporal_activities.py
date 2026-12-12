@@ -1,6 +1,7 @@
 """The Temporal activity boundary. Only control data crosses this interface."""
 
 import asyncio
+import contextvars
 import logging
 import math
 import uuid
@@ -12,7 +13,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.errors import Forbidden
 from app.models.harness import ProductionRun
-from app.modules.harness import runtime, service, wake
+from app.modules.harness import resources, runtime, service, wake
 
 log = logging.getLogger(__name__)
 
@@ -56,12 +57,19 @@ def inspect_run(sessions, run_id):
             result = {"status": run.status, "terminal": True}
         else:
             ready = len(service.dispatchable(run, rows))
+            delay = next_delay(rows, ready)
+            if ready:
+                ready = min(ready, resources.available_slots(db, run))
+                if not ready:
+                    # Cross-run capacity releases don't signal this workflow. Space
+                    # out contending runs without reserving a slot in the queue.
+                    delay = min(delay, 10 + run.id.int % 11)
             result = {
                 "status": run.status,
                 "terminal": False,
                 "ready": ready,
                 "parallel": run.policy["max_parallel"],
-                "delay": next_delay(rows, ready),
+                "delay": delay,
                 "action_timeout": settings.production_action_timeout_seconds,
             }
         db.commit()
@@ -87,8 +95,9 @@ def _bounded_call(fn, sessions, run_id):
 
 
 class Activities:
-    def __init__(self, sessions=SessionLocal):
+    def __init__(self, sessions=SessionLocal, *, action_pool=None):
         self.sessions = sessions
+        self.action_pool = action_pool
 
     @activity.defn(name="production.inspect.v1")
     async def inspect(self, run_id: str) -> dict:
@@ -96,11 +105,23 @@ class Activities:
 
     @activity.defn(name="production.dispatch.v1")
     async def dispatch(self, run_id: str) -> bool:
-        task = asyncio.create_task(
-            asyncio.to_thread(_bounded_call, dispatch_run, self.sessions, run_id)
+        # A long model call must never occupy the last thread used by inspection,
+        # signal delivery or readiness. Propagate locale and activity context.
+        task = asyncio.get_running_loop().run_in_executor(
+            self.action_pool,
+            contextvars.copy_context().run,
+            _bounded_call,
+            dispatch_run,
+            self.sessions,
+            run_id,
         )
-        while True:
-            activity.heartbeat()
-            done, _ = await asyncio.wait([task], timeout=15)
-            if done:
-                return task.result()
+        try:
+            while True:
+                activity.heartbeat()
+                done, _ = await asyncio.wait([task], timeout=15)
+                if done:
+                    return task.result()
+        finally:
+            # Prevent queued work from starting after activity cancellation. A
+            # thread already executing is still fenced by its database lease.
+            task.cancel()

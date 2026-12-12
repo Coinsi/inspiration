@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import signal
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import timedelta
 
@@ -124,9 +125,13 @@ async def workers(client, sessions=SessionLocal, *, enable_relay=True):
     # Register exactly the same domain tools as the API, without starting its lifespan.
     from app.main import app  # noqa: F401
 
-    actions = Activities(sessions)
     queue = settings.temporal_task_queue
     async with AsyncExitStack() as stack:
+        action_pool = ThreadPoolExecutor(
+            max_workers=settings.temporal_worker_concurrency, thread_name_prefix="temporal-action"
+        )
+        stack.callback(action_pool.shutdown, wait=False, cancel_futures=True)
+        actions = Activities(sessions, action_pool=action_pool)
         await stack.enter_async_context(
             Worker(
                 client,

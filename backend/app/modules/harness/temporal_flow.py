@@ -57,13 +57,32 @@ class ProductionFlow:
         except TimeoutError:
             pass
 
+    async def _drain(self, *, withdraw: bool):
+        # Only the coordinator's request is canceled. Already claimed work still
+        # obeys its application lease and any accepted media retains its receipt.
+        if withdraw:
+            for task in self.pending:
+                task.cancel()
+        await asyncio.gather(*self.pending, return_exceptions=withdraw)
+        self.pending.clear()
+
     @workflow.run
     async def run(self, run_id: str, rollover: int = 256) -> str:
+        drain_checks = 0
         while True:
             self.pending = [t for t in self.pending if not t.done()]
-            if self.turns >= rollover or workflow.info().is_continue_as_new_suggested():
-                if self.pending:
-                    await asyncio.gather(*self.pending)
+            rotating = self.turns >= rollover or workflow.info().is_continue_as_new_suggested()
+            if rotating and self.pending:
+                if workflow.patched("inspect-while-draining-v1"):
+                    # An offline action queue must not prevent cancellation. Stop
+                    # adding actions, but keep inspecting signals while we drain.
+                    # Bound extra history even during a prolonged queue outage.
+                    drain_checks += 1
+                    if drain_checks > 128:
+                        await self._drain(withdraw=True)
+                else:
+                    await self._drain(withdraw=False)
+            if rotating and not self.pending:
                 await workflow.wait_condition(workflow.all_handlers_finished)
                 # A signal received while draining is covered by the very first
                 # inspection of the new history, including a late manual retry.
@@ -88,11 +107,11 @@ class ProductionFlow:
             self.state = plan["status"]
             if plan["terminal"]:
                 if self.pending:
-                    await asyncio.gather(*self.pending)
+                    await self._drain(withdraw=workflow.patched("withdraw-terminal-actions-v1"))
                 if observed == self.epoch:
                     return self.state
                 continue
-            slots = min(plan["ready"], plan["parallel"] - len(self.pending))
+            slots = 0 if rotating else min(plan["ready"], plan["parallel"] - len(self.pending))
             for _ in range(slots):
                 self.pending.append(
                     asyncio.create_task(self._action(run_id, plan["action_timeout"]))
