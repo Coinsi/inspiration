@@ -4,8 +4,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.localization import display
-from app.modules.generation.workbench import Reference
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
+from app.modules.generation.workbench import Reference
 from app.modules.skill.schemas import SkillUse
 from app.modules.tools.contracts import Target
 
@@ -124,6 +124,7 @@ class Send(BaseModel):
 
 class Control(BaseModel):
     action: Literal["pause", "resume", "cancel"]
+    request_key: uuid.UUID | None = None
     additional_turns: int = Field(default=0, ge=0, le=12)
 
 

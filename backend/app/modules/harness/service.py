@@ -325,22 +325,36 @@ def affected_tasks(rows, selected):
 def control(db, ctx, run_id, data):
     db.flush()
     run = get_run(db, ctx, run_id, True)
+    control_locked(db, ctx, run, data)
+    return out(db, run)
+
+
+def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=None):
+    """Apply a command to a run already locked by get_run in this transaction."""
     require(ctx.role, "agent.run")
-    if run.created_by != ctx.user.id:
+    if run.created_by != ctx.user.id or run.project_id != ctx.project.id:
         raise Forbidden(msg('harness.iCanOnlyInitiateProductionTasksMyself'))
     prior = db.scalar(
         select(ProductionEvent).where(
-            ProductionEvent.run_id == run.id, ProductionEvent.request_key == data.request_key
+            ProductionEvent.run_id == run.id,
+            ProductionEvent.request_key == (previous_key or data.request_key),
         )
     )
     if prior:
+        if server_revision:
+            # Chat controls have no client revision. Replay the version assigned
+            # under the lock on first delivery, then check the full request.
+            data = data.model_copy(update={
+                "expected_revision": prior.payload.get("request", {}).get("expected_revision"),
+                "request_key": prior.request_key,
+            })
         if prior.kind != f"user.{data.action}" or prior.payload.get("request") != data.model_dump(
             mode="json"
         ):
             raise Conflict(
                 msg("harness.theSameRequestIdentifierCannotBeUsedForDifferentOperations")
             )
-        return out(db, run)
+        return
     if data.expected_revision != run.revision:
         raise Conflict(
             msg("harness.taskStatusHasBeenUpdatedPleaseRefreshThePageService"),
@@ -816,7 +830,6 @@ def control(db, ctx, run_id, data):
     )
     db.flush()
     reconcile(db, run)
-    return out(db, run)
 
 
 def reconcile(db, run, rows=None):

@@ -13,6 +13,7 @@ import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from kombu.exceptions import OperationalError as BrokerUnavailable
 from sqlalchemy import and_, bindparam, func, or_, select, true, update
 from sqlalchemy.orm import aliased
 
@@ -133,6 +134,7 @@ def publish(job, *, receipt_only=False):
         with celery_app.connection_for_write(
             connect_timeout=2,
             transport_options={
+                "max_retries": 0,
                 "socket_timeout": 2,
                 "socket_connect_timeout": 2,
             },
@@ -671,19 +673,28 @@ def pump(limit=20):
 
     # A crash at any point leaves the committed redelivery deadline intact.
     errors = []
+    broker_error = None
     for job, state, attempt in messages:
-        try:
-            if state == "awaiting_poll":
-                publish(job, receipt_only=True)
-            else:
-                publish(job)
-        except Exception as exc:
+        # Each sweep uses one broker. Bound a connection outage to one failed
+        # connection per batch. Other failures are specific to the message.
+        error_type = broker_error
+        if not error_type:
+            try:
+                if state == "awaiting_poll":
+                    publish(job, receipt_only=True)
+                else:
+                    publish(job)
+            except BrokerUnavailable as exc:
+                broker_error = error_type = type(exc).__name__
+            except Exception as exc:
+                error_type = type(exc).__name__
+        if error_type:
             errors.append(
                 {
                     "jid": job.id,
                     "prior_state": state,
                     "attempt_no": attempt,
-                    "error_type": type(exc).__name__,
+                    "error_type": error_type,
                     "retry_at": datetime.now(UTC)
                     + timedelta(seconds=min(300, 5 * 2 ** min(attempt, 6))),
                 }

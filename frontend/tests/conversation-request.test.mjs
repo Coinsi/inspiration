@@ -8,7 +8,7 @@ const cache = new URL('../node_modules/.cache/conversation-request/', import.met
 await mkdir(cache, { recursive: true });
 const output = new URL('request.mjs', cache);
 await build({ entryPoints: [fileURLToPath(new URL('../src/components/workbench/conversationRequest.ts', import.meta.url))], outfile: fileURLToPath(output), platform: 'node', format: 'esm' });
-const { prepareConversationRequest } = await import(output.href);
+const { createConversationControls, prepareConversationRequest } = await import(output.href);
 
 test('lost-response retry keeps its original body and key across live run revision changes', () => {
   const body = { content: '悬疑一些', media: null, production: { run_id: 'run', action: 'respond', expected_revision: 4 } };
@@ -27,4 +27,46 @@ test('changing the prompt, model or references creates a distinct request', () =
     assert.notEqual(next.request.key, sent.request.key);
     assert.deepEqual(next.body, changed);
   }
+});
+
+test('lost control responses preserve keys by user, conversation and message until acknowledged', (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const entries = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: key => entries.get(key) ?? null,
+      setItem: (key, value) => entries.set(key, value),
+      removeItem: key => entries.delete(key),
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const send = createConversationControls();
+  const first = send('alice.project.chat', 'm1', 'pause');
+  const duplicate = send('alice.project.chat', 'm1', 'pause');
+  assert.deepEqual(duplicate.body, first.body);
+  for (const [scope, message] of [
+    ['bob.project.chat', 'm1'], ['alice.project.other', 'm1'], ['alice.project.chat', 'm2'],
+  ]) {
+    assert.notEqual(send(scope, message, 'pause').body.request_key, first.body.request_key);
+  }
+  const recovered = createConversationControls();
+  assert.deepEqual(recovered('alice.project.chat', 'm1', 'pause').body, first.body);
+  const resume = recovered('alice.project.chat', 'm1', 'resume');
+  assert.notEqual(resume.body.request_key, first.body.request_key);
+  first.acknowledge();
+  assert.deepEqual(createConversationControls()('alice.project.chat', 'm1', 'resume').body, resume.body);
+  resume.acknowledge();
+  assert.notEqual(recovered('alice.project.chat', 'm1', 'resume').body.request_key, resume.body.request_key);
+});
+
+test('control retry does not require browser storage', () => {
+  const send = createConversationControls();
+  const first = send('offline-tab', 'm2', 'cancel');
+  assert.deepEqual(send('offline-tab', 'm2', 'cancel').body, first.body);
+  first.acknowledge();
+  assert.notEqual(send('offline-tab', 'm2', 'cancel').body.request_key, first.body.request_key);
 });

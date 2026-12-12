@@ -15,7 +15,7 @@ import { useConversationAttachments } from "./useConversationAttachments";
 import { ComposerAttachmentTray, ConversationAddMenu, ConversationAttachmentPicker, MessageAttachments, type MessageAttachmentItem } from "./ConversationAttachments";
 import type { ConversationAttachment, AttachmentDraft } from "./attachmentUpload";
 import { preflightAttachmentFiles } from "./attachmentSelection";
-import { prepareConversationRequest } from "./conversationRequest";
+import { createConversationControls, prepareConversationRequest } from "./conversationRequest";
 import type { UIBlock } from "./GenerativeMessage";
 import { ConversationAnswer } from "./ConversationAnswer";
 import { SelectField } from "@/components/ui/select-field";
@@ -803,11 +803,14 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
       focusComposer();
     },
   });
+  const [prepareControl] = useState(createConversationControls);
   const control = useMutation({
-    mutationFn: ({ message, action }: { message: Message; action: string }) =>
-      api.post(`${base}/${selected}/messages/${message.id}/control`, {
-        action,
-      }),
+    mutationFn: async ({ message, action }: { message: Message; action: string }) => {
+      const command = prepareControl(scopeKey, message.id, action);
+      const result = await api.post(`${base}/${selected}/messages/${message.id}/control`, command.body);
+      command.acknowledge();
+      return result;
+    },
     onSuccess: (_, { action }) => {
       if (action === "cancel") {
         setComposerUndo(null);

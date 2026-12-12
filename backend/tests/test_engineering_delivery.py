@@ -14,6 +14,56 @@ from tests.test_engineering_review import ready
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 
+def test_broker_outage_retries_the_whole_unpublished_tail_once(studio, monkeypatch):
+    from kombu.exceptions import OperationalError
+
+    from app.tasks.generation_tasks import run_generation_job
+
+    _, sessions, ids = studio
+    assert run_generation_job.ignore_result
+    monkeypatch.setattr(delivery, "SessionLocal", sessions)
+    with sessions() as db:
+        for _ in range(10):
+            job = GenerationJob(
+                project_id=ids["project"],
+                created_by=ids["user"],
+                target_id=ids["shot"],
+                provider="fixture",
+                request_type="video",
+            )
+            db.add(job)
+            db.flush()
+            delivery.enqueue(db, job)
+        db.commit()
+    sent = []
+
+    def publish(job):
+        sent.append(job.id)
+        if len(sent) == 1:
+            raise ValueError("one malformed message")
+        if len(sent) == 3:
+            raise OperationalError("private broker details")
+
+    monkeypatch.setattr(delivery, "publish", publish)
+    assert delivery.pump() == 10
+    assert len(sent) == 3
+    with sessions() as db:
+        rows = {r.job_id: r for r in db.scalars(select(EngineeringDelivery))}
+        assert rows[sent[0]].last_error == "ValueError"
+        assert rows[sent[1]].last_error is None
+        assert all(r.state == "pending" and r.attempts == 1 for r in rows.values())
+        for jid, row in rows.items():
+            if jid not in sent[:2]:
+                assert row.last_error == "OperationalError"
+            if row.last_error:
+                row.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.commit()
+    later = []
+    monkeypatch.setattr(delivery, "publish", lambda job: later.append(job.id))
+    assert delivery.pump() == 9
+    assert set(later) == set(rows) - {sent[1]}
+
+
 def test_delivery_survives_broker_failure_and_lost_ack_without_duplicate_render(
     studio, monkeypatch
 ):

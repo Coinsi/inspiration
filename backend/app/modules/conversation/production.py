@@ -873,38 +873,57 @@ def read(db, ctx, message):
     return message_out(message)
 
 
+def _apply_control(db, ctx, run, key, action, *, previous_key=None):
+    service.control_locked(
+        db,
+        ctx,
+        run,
+        schemas.Control(request_key=key, expected_revision=run.revision, action=action),
+        server_revision=True,
+        previous_key=previous_key,
+    )
+    publish(db, run)
+
+
 def control(db, ctx, message, data):
     run = _owned_run(db, ctx, message.conversation_id, message.execution_id, lock=True)
     if message.context.get("production", {}).get("is_current") is False:
-        raise Conflict(msg('conversation.thisMessageHasBeenReplacedWithTheLatestGuidance'))
+        raise Conflict(msg("conversation.thisMessageHasBeenReplacedWithTheLatestGuidance"))
     if getattr(data, "additional_turns", 0):
-        raise Conflict(msg('conversation.pleaseSendNewInstructionsToContinueTheProduction'))
-    service.control(
-        db,
-        ctx,
-        run.id,
-        schemas.Control(
-            request_key=uuid.uuid5(message.id, f"{run.revision}:{data.action}"),
-            expected_revision=run.revision,
-            action=data.action,
-        ),
-    )
-    publish(db, run)
+        raise Conflict(msg("conversation.pleaseSendNewInstructionsToContinueTheProduction"))
+    request_key = getattr(data, "request_key", None)
+    if request_key:
+        _apply_control(db, ctx, run, uuid.uuid5(message.id, str(request_key)), data.action)
+    else:
+        # Legacy clients can only distinguish consecutive identical commands.
+        _apply_control(
+            db,
+            ctx,
+            run,
+            uuid.uuid5(message.id, f"{run.revision}:{data.action}"),
+            data.action,
+            previous_key=uuid.uuid5(message.id, f"{run.revision - 1}:{data.action}"),
+        )
 
 
 def retry(db, ctx, message, data):
     """Retry only explicitly recoverable steps of the saved run, never resubmit media."""
     run = _owned_run(db, ctx, message.conversation_id, message.execution_id, lock=True)
     if message.context.get("production", {}).get("is_current") is False:
-        raise Conflict(msg('conversation.pleaseTryAgainDuringTheLatestProductionProgress'))
-    service.control(
-        db,
-        ctx,
-        run.id,
-        schemas.Control(
-            request_key=uuid.uuid5(message.conversation_id, str(data.request_key)),
-            expected_revision=run.revision,
-            action="retry",
-        ),
+        raise Conflict(msg("conversation.pleaseTryAgainDuringTheLatestProductionProgress"))
+    # A guidance turn can replace this reply between reading it and locking the run.
+    current_id = db.scalar(
+        select(ConversationMessage.id)
+        .where(
+            ConversationMessage.execution_id == run.id,
+            ConversationMessage.conversation_id == run.conversation_id,
+            ConversationMessage.execution_kind == KIND,
+            ConversationMessage.role == "assistant",
+        )
+        .order_by(ConversationMessage.ordinal.desc())
+        .limit(1)
     )
-    publish(db, run)
+    if current_id != message.id:
+        raise Conflict(msg("conversation.pleaseTryAgainDuringTheLatestProductionProgress"))
+    key = uuid.uuid5(message.conversation_id, str(data.request_key))
+    _apply_control(db, ctx, run, key, "retry")

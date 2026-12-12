@@ -1,0 +1,481 @@
+"""Opt-in crash drill using isolated Docker containers, test extras and FFmpeg.
+From backend run python scripts/verify_workflow_recovery.py --users 4 --shots 9.
+"""
+
+import argparse
+import hashlib
+import multiprocessing
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
+from collections import Counter
+from contextlib import ExitStack, chdir
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sqlalchemy import func, select
+
+BACKEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND))
+START = time.monotonic()
+FUNDING = 100_000
+PRICE = 125
+
+
+def log(*args):
+    print(f"[{time.monotonic() - START:6.1f}s]", *args, flush=True)
+
+
+def docker(*args):
+    return subprocess.check_output(
+        ["docker", *args],
+        text=True,
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).strip()
+
+
+def container(stack, port, *args):
+    # Fixed local binding so clients can reconnect across docker kill/start.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        host_port = probe.getsockname()[1]
+    cid = docker(
+        "run",
+        "--pull=never",
+        "-d",
+        "-p",
+        f"127.0.0.1:{host_port}:{port}",
+        "--label",
+        "inspiration.test=workflow-recovery",
+        *args,
+    )
+    if len(cid) != 64 or any(c not in "0123456789abcdef" for c in cid):
+        raise RuntimeError("Unexpected docker run output")
+    stack.callback(docker, "rm", "-fv", cid)
+    return cid, host_port
+
+
+def wait_for(description, ready, timeout=60, processes=()):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for child in processes:
+            if not child.is_alive():
+                raise RuntimeError(f"{child.name} exited with {child.exitcode}")
+        if ready():
+            return
+        time.sleep(0.3)
+    raise TimeoutError(description)
+
+
+def infrastructure(stack):
+    import psycopg
+    from redis import Redis, RedisError
+
+    password = uuid.uuid4().hex
+    pg, db_port = container(
+        stack, 5432, "-e", f"POSTGRES_PASSWORD={password}", "pgvector/pgvector:pg16"
+    )
+    broker, redis_port = container(
+        stack,
+        6379,
+        "redis:7.4.2-alpine",
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+    )
+    dsn = f"postgresql://postgres:{password}@127.0.0.1:{db_port}/postgres"
+    os.environ.update(
+        DATABASE_URL=dsn.replace("postgresql:", "postgresql+psycopg:"),
+        REDIS_URL=f"redis://127.0.0.1:{redis_port}/0",
+        GENERATION_EXECUTOR="celery",
+        CELERY_EAGER="false",
+        ENABLE_PGVECTOR="false",
+        STORAGE_BACKEND="fs",
+        FS_STORAGE_DIR=str(Path.cwd() / "storage"),
+        SECRET_KEY=uuid.uuid4().hex,
+        LITELLM_LOCAL_MODEL_COST_MAP="True",
+    )
+    redis = Redis(host="127.0.0.1", port=redis_port, socket_connect_timeout=1, socket_timeout=2)
+    stack.callback(redis.close)
+
+    def ready():
+        try:
+            with psycopg.connect(dsn, connect_timeout=2) as db:
+                return db.execute("SELECT 1").fetchone() == (1,) and redis.ping()
+        except (psycopg.Error, RedisError):
+            return False
+
+    wait_for("isolated services", ready)
+
+    def crash():
+        queued = redis.llen("celery")
+        assert queued > 0, "No queued messages to lose"
+        docker("kill", pg, broker)
+        for cid in (pg, broker):
+            assert docker("inspect", "-f", "{{.State.Running}}", cid) == "false"
+        docker("start", pg, broker)
+        wait_for("service restart", ready)
+        assert redis.dbsize() == 0
+        log(f"Restarted PostgreSQL and Redis. Lost {queued} queued Celery messages.")
+
+    def broker_outage(batch):
+        from app.core.database import SessionLocal
+        from app.models.engineering import EngineeringDelivery
+        from app.modules.engineering import delivery
+
+        docker("kill", broker)
+        began = time.monotonic()
+        assert delivery.pump(limit=batch) == batch
+        elapsed = time.monotonic() - began
+        with SessionLocal() as db:
+            rows = db.scalars(select(EngineeringDelivery)).all()
+            assert len(rows) == batch
+            assert all(r.state == "pending" and r.last_error and r.attempts == 1 for r in rows)
+        log(f"Broker offline. {batch} deliveries deferred in {elapsed:.2f}s.")
+        assert elapsed < 10, "Publisher blocked on broker or result backend reconnects"
+        docker("start", broker)
+        wait_for("broker restart", ready)
+
+        # Respect the database backoff instead of advancing the clock.
+        def due():
+            with SessionLocal() as db:
+                return db.scalar(
+                    select(func.max(EngineeringDelivery.next_attempt_at) <= func.now())
+                )
+
+        wait_for("redelivery", due)
+        assert delivery.pump(limit=batch) == batch
+
+    return broker_outage, crash
+
+
+def seed(users, shots):
+    from alembic.config import Config
+    from fastapi.testclient import TestClient
+
+    from alembic import command
+    from app.core.database import SessionLocal
+    from app.core.security import create_access_token
+    from app.main import app
+    from app.models.billing import BillingSettings
+    from app.models.identity import Membership, Project, User
+    from app.modules.billing import wallet
+    from tests.test_creative_models import group
+    from tests.test_harness_runtime import plan, seeded
+    from tests.test_model_channels import add
+    from tests.test_platform_models import ROOT
+
+    config = Config()
+    config.set_main_option("script_location", str(BACKEND / "alembic"))
+    command.upgrade(config, "head")
+    accounts = []
+    with SessionLocal() as db:
+        db.merge(BillingSettings(id=1, payment_required=True))
+        for number in range(users):
+            name = f"test{number}"
+            user = User(
+                username=name,
+                email=name + "@example.com",
+                password_hash="unused",
+                display_name=name,
+                is_platform_admin=number == 0,
+            )
+            db.add(user)
+            db.flush()
+            project = Project(code=name.upper(), name=name, owner_id=user.id)
+            db.add(project)
+            db.flush()
+            db.add(Membership(project_id=project.id, user_id=user.id, role="admin"))
+            wallet.change(db, user.id, "test_funding", uuid.uuid4(), available=FUNDING)
+            accounts.append({"user": user.id, "project": str(project.id)})
+        db.commit()
+
+    # Avoid the ASGI lifespan, services are launched in separate processes.
+    client = TestClient(app)
+    client.headers["Authorization"] = "Bearer " + create_access_token(str(accounts[0]["user"]))
+    channel = client.post(
+        ROOT + "/model-channels",
+        json={
+            "name": "Offline",
+            "endpoint": "https://models.invalid/v1",
+            "token": "dummy",
+            "provider_template_id": "muse",
+        },
+    )
+    assert channel.status_code == 200, channel.text
+    profile = add(
+        client,
+        ROOT,
+        channel.json()["id"],
+        model="muse-video",
+        modality="video",
+        protocol="muse_video",
+        price={"mode": "per_request", "amount": "1.25"},
+    )
+    model = group(client, ROOT, [profile], name="Offline video", modality="video")
+    client.close()
+    keys = [f"shot{i:02d}" for i in range(shots)]
+    for i, ids in enumerate(accounts):
+        specs = [
+            (
+                key,
+                {
+                    "kind": "tool",
+                    "tool": "media.generate",
+                    "expected_output": "artifact",
+                    "arguments": {
+                        "prompt": f"Scene {i} {key}",
+                        "request_type": "video",
+                        "provider": model["provider_name"],
+                    },
+                },
+            )
+            for key in keys
+        ]
+        specs.append(("join", {"dependencies": keys}))
+        seeded(
+            (None, SessionLocal, ids),
+            plan(*specs),
+            max_parallel=3,
+            budget_points=1000,
+            effects=["read", "generate"],
+        )
+
+
+def worker(interrupt):
+    from app.adapters.generation.provider_media import JsonMedia
+    from app.tasks.celery_app import celery_app
+
+    # Keep independent submission records outside the database and broker.
+    def upstream(adapter, method, path, **kwargs):
+        if method == "POST":
+            prompt = dict(kwargs["files"])["prompt"][1]
+            handle = hashlib.sha256(prompt.encode()).hexdigest()
+            Path(f"post-{uuid.uuid4().hex}").write_text(handle)
+            return {"id": handle}
+        assert method == "GET"
+        handle = path.split("/")[-1]
+        if interrupt and len(list(Path.cwd().glob("done-*"))) >= 2:
+            Path("interrupt").write_text(handle)
+            time.sleep(120)  # parent kills this worker mid-poll
+            raise TimeoutError
+        if not interrupt and not Path("done-" + handle).exists():
+            try:
+                Path("timeout-" + handle).touch(exist_ok=False)
+            except FileExistsError:
+                pass
+            else:
+                raise TimeoutError
+        Path("done-" + handle).touch()
+        return {"status": "completed", "url": "https://media.invalid/sample.mp4"}
+
+    def download(url, timeout):
+        assert url == "https://media.invalid/sample.mp4"
+        return Path("sample.mp4").open("rb")
+
+    JsonMedia._request = upstream
+    urllib.request.urlopen = download
+    celery_app.worker_main(
+        [
+            "worker",
+            "--pool=solo",
+            "--concurrency=1",
+            "--loglevel=WARNING",
+            "--without-mingle",
+            "--without-gossip",
+            "--without-heartbeat",
+            f"--hostname=drill-{os.getpid()}@%h",
+        ]
+    )
+
+
+def scheduler(shots, deliver):
+    import app.main  # noqa: F401  registers production tools
+    from app.modules.engineering import delivery
+    from app.modules.harness import kernel, runtime
+
+    def join(config, packet, media):
+        assert packet["task"]["key"] == "join"
+        assert len(packet["dependencies"]) == shots
+        assert all(d["result"]["data"]["technical_validated"] for d in packet["dependencies"])
+        return {"kind": "finish", "message": "All shots verified."}
+
+    kernel._KERNELS["fixture"] = join
+    if not deliver:
+        # Hold the original validator once its lease and input were committed.
+        from app.modules.harness import validation_stage
+
+        def stall(ticket, sessions):
+            Path("validating-" + ticket["task_id"]).touch()
+            time.sleep(120)
+            raise TimeoutError
+
+        validation_stage.execute_validation = stall
+    runtime.start()
+    if deliver:
+        delivery.start()
+    while True:
+        time.sleep(5)
+
+
+def launch(stack, target, *args):
+    child = multiprocessing.get_context("spawn").Process(target=target, args=args)
+    child.start()
+
+    def stop():
+        if child.is_alive():
+            child.kill()
+        child.join(10)
+        assert not child.is_alive()
+
+    stack.callback(stop)
+    return child
+
+
+def audit(users, shots):
+    from app.core.database import SessionLocal
+    from app.models.billing import CreditAccount, CreditEntry, CreditReservation
+    from app.models.engineering import EngineeringDelivery
+    from app.models.generation import Generation, GenerationJob
+    from app.models.harness import ProductionEvent, ProductionRun, ProductionTask
+
+    count = users * shots
+    posts = Counter(path.read_text() for path in Path.cwd().glob("post-*"))
+    timeouts = len(list(Path.cwd().glob("timeout-*")))
+    assert timeouts == count - 2
+    assert len(posts) == count and set(posts.values()) == {1}
+    with SessionLocal() as db:
+        recovered = set(
+            db.scalars(
+                select(ProductionEvent.payload["task_id"].astext).where(
+                    ProductionEvent.kind == "task.safe_recovered"
+                )
+            )
+        )
+        stalled = {p.name.removeprefix("validating-") for p in Path.cwd().glob("validating-*")}
+        assert stalled and stalled <= recovered, (stalled, recovered)
+        jobs = db.scalars(select(GenerationJob)).all()
+        owners = {j.id: j.created_by for j in jobs}
+        assert len(jobs) == count and all(j.status == "succeeded" for j in jobs)
+        assert Counter(j.external_job_id for j in jobs) == posts
+        assert Counter(db.scalars(select(Generation.job_id))) == Counter(owners.keys())
+        assert Counter(db.scalars(select(ProductionTask.status))) == {"succeeded": count + users}
+        assert Counter(db.scalars(select(ProductionRun.status))) == {"succeeded": users}
+        assert Counter(db.scalars(select(EngineeringDelivery.state))) == {"acknowledged": count}
+        reservations = db.scalars(select(CreditReservation)).all()
+        assert len(reservations) == count
+        assert all(
+            r.status == "settled" and r.settled_units == PRICE and r.user_id == owners[r.job_id]
+            for r in reservations
+        )
+        charges = db.scalars(select(CreditEntry).where(CreditEntry.kind == "generation_settle"))
+        assert Counter((e.reference_id, e.user_id) for e in charges) == Counter(owners.items())
+        accounts = db.scalars(select(CreditAccount)).all()
+        assert len(accounts) == users
+        assert all((a.available, a.reserved) == (FUNDING - PRICE * shots, 0) for a in accounts)
+    log(f"Recovered {len(stalled)} interrupted validations")
+    log(f"PASS {users} runs, {count} unique POSTs/outputs/settlements, {timeouts} poll timeouts.")
+
+
+def run(users, shots, broker_outage, crash):
+    from app.core.database import SessionLocal, engine
+    from app.models.generation import GenerationJob
+    from app.models.harness import ProductionRun, ProductionTask
+    from app.modules.engineering import delivery
+    from app.modules.generation import media_engine
+
+    def states(model):
+        with SessionLocal() as db:
+            counts = dict(
+                db.execute(select(model.status, func.count()).group_by(model.status)).all()
+            )
+            if counts.keys() & {"failed", "blocked"}:
+                error = db.scalar(select(ProductionTask.error).where(ProductionTask.error != {}))
+                raise RuntimeError(f"{model.__name__} {counts}: {error}")
+            return counts
+
+    media_engine.run(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:r=24:d=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "sample.mp4",
+        ]
+    )
+    seed(users, shots)
+    log("Migrated and seeded", users, "runs of", shots, "shots")
+    batch = users * min(8, shots)
+    with ExitStack() as before:
+        control = launch(before, scheduler, shots, False)
+        wait_for(
+            "initial dispatch",
+            lambda: states(ProductionTask).get("waiting_job") == batch,
+            processes=[control],
+        )
+        log("Before fault", states(ProductionTask))
+        broker_outage(batch)
+        with SessionLocal() as db:
+            for job in db.scalars(select(GenerationJob).limit(4)):
+                delivery.publish(job)
+        executor = launch(before, worker, True)
+        with SessionLocal() as db:
+
+            def accepted():
+                db.rollback()
+                return db.scalar(select(func.count(GenerationJob.external_job_id))) == batch
+
+            wait_for("provider acceptance", accepted, processes=[executor])
+        assert delivery.pump(limit=batch) == batch
+        wait_for("poll interruption", Path("interrupt").exists, processes=[executor])
+        wait_for(
+            "validation interruption",
+            lambda: any(Path.cwd().glob("validating-*")),
+            processes=[control, executor],
+        )
+        log("Killing scheduler and worker during validation and poll", states(GenerationJob))
+        assert states(GenerationJob).get("succeeded") == 2
+
+    outage = time.monotonic()
+    crash()
+    with ExitStack() as after:
+        children = [launch(after, worker, False) for _ in range(2)]
+        children.append(launch(after, scheduler, shots, True))
+        last = None
+
+        def complete():
+            nonlocal last
+            snapshot = states(GenerationJob), states(ProductionTask), states(ProductionRun)
+            if last != snapshot:
+                log("Recovery", snapshot)
+                last = snapshot
+            return snapshot[-1] == {"succeeded": users}
+
+        wait_for("workflow recovery", complete, timeout=300, processes=children)
+        audit(users, shots)
+        log(f"Recovery and audit took {time.monotonic() - outage:.1f}s")
+    engine.dispose()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--users", type=int, default=4)
+    parser.add_argument("--shots", type=int, default=9)
+    args = parser.parse_args()
+    if not 2 <= args.users <= 10 or not 4 <= args.shots <= 12:
+        parser.error("Use 2-10 users and 4-12 shots per user")
+    if not __debug__:
+        parser.error("This drill requires Python assertions")
+    with TemporaryDirectory() as directory, chdir(directory), ExitStack() as stack:
+        run(args.users, args.shots, *infrastructure(stack))

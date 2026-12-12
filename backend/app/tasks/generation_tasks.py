@@ -6,7 +6,9 @@ from app.core.database import SessionLocal
 from app.tasks.celery_app import celery_app
 
 
-@celery_app.task(name="generation.run_job")
+# PostgreSQL owns results. Subscribing to Redis results makes even a retry=False
+# publish wait for backend reconnects during a broker outage.
+@celery_app.task(name="generation.run_job", ignore_result=True)
 def run_generation_job(job_id: str, *, receipt_only: bool = False) -> str:
     from app.modules.generation import service
 

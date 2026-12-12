@@ -6,6 +6,10 @@ from app.core.errors import QuotaExceeded
 from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 
+USER_CONCURRENCY = 3
+PROJECT_CONCURRENCY = 4
+PROJECT_PROVIDER_CONCURRENCY = 2
+
 LIMITS = {
     "model_tokens": ("max_model_tokens", 4000000),
     "output_storage_bytes": ("max_output_storage_bytes", 2147483648),
@@ -229,7 +233,11 @@ def capacity(db, run):
             ),
         )
     ).one()
-    return user_count < 3 and project_count < 4 and (not run.model_provider or provider_count < 2)
+    return (
+        user_count < USER_CONCURRENCY
+        and project_count < PROJECT_CONCURRENCY
+        and (not run.model_provider or provider_count < PROJECT_PROVIDER_CONCURRENCY)
+    )
 
 
 def reserve_preview(db, run, ticket, arguments):

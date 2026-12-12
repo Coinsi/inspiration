@@ -288,9 +288,7 @@ def dispatch(db, job):
         pool.submit(_local, job.id)
     else:
         try:
-            from app.tasks.generation_tasks import run_generation_job
-
-            run_generation_job.apply_async(args=[str(job.id)], retry=False)
+            delivery.publish(job)
         except Exception:
             job = db.scalar(
                 select(GenerationJob)

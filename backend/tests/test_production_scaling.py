@@ -25,7 +25,7 @@ def queries(db):
     statements = []
 
     def record(conn, cursor, sql, *args):
-        if sql.lstrip().upper().startswith("SELECT"):
+        if sql.lstrip().upper().startswith(("SELECT", "WITH")):
             statements.append(sql)
 
     event.listen(conn, "before_cursor_execute", record)
@@ -33,6 +33,27 @@ def queries(db):
         yield statements
     finally:
         event.remove(conn, "before_cursor_execute", record)
+
+
+def test_locked_chat_replay_reads_only_the_original_control_event(studio):
+    from app.modules.harness import schemas
+
+    sessions, ids, rid = seeded(studio)
+    with sessions() as db:
+        ctx = make_context(db, ids)
+        run = service.get_run(db, ctx, rid, lock=True)
+        pause = schemas.Control(
+            request_key=uuid.uuid4(), expected_revision=run.revision, action="pause"
+        )
+        service.control_locked(db, ctx, run, pause, server_revision=True)
+        assert run.status == "paused" and run.revision != pause.expected_revision
+        replay = pause.model_copy(update={"expected_revision": run.revision})
+        with queries(db) as statements:
+            service.control_locked(db, ctx, run, replay, server_revision=True)
+        assert len(statements) == 1 and "production_event" in statements[0]
+        # A client-supplied version is still part of the strict API contract.
+        with pytest.raises(Conflict):
+            service.control(db, ctx, rid, replay)
 
 
 def test_last_permitted_action_can_finish_before_limit_check(studio):
