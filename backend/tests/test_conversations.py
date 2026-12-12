@@ -254,3 +254,38 @@ def test_duplicate_request_cannot_change_execution_configuration(studio, monkeyp
         ).status_code
         == 409
     )
+
+
+def test_short_history_deduplicates_approval_receipts_without_mutating_them():
+    from types import SimpleNamespace
+
+    from app.modules.conversation.service import history_snapshot
+
+    def turn(index, run_id, outputs, versions, current):
+        return SimpleNamespace(
+            id=str(index), ordinal=index, content="ok", role="assistant", status="completed",
+            context={
+                "outputs": outputs,
+                "production": {
+                    "run_id": run_id, "is_current": current,
+                    "saved_resources": [
+                        {"kind": "cut", "id": "cut1", "revision": n} for n in versions
+                    ],
+                },
+            },
+        )
+
+    movie = {"id": "movie", "blob_hash": "a"}
+    alternate = {"id": "alternate", "blob_hash": "a"}
+    first = turn(1, "other", [movie], [2], False)
+    review = turn(2, "run", [movie, alternate], [1, 2], False)
+    confirm = turn(3, "run", [movie], [2], False)
+    result = turn(4, "run", [movie], [2], True)
+    history = history_snapshot([first, review, confirm, result])["messages"]
+    assert [m.get("media_outputs") for m in history] == [[movie], [alternate], None, [movie]]
+    assert "media_note" not in history[2]
+    assert [
+        [r["revision"] for r in m.get("saved_resources", [])] for m in history
+    ] == [[2], [1], [], [2]]
+    assert review.context["outputs"] == [movie, alternate]
+    assert history_snapshot([confirm])["messages"][0]["media_outputs"] == [movie]

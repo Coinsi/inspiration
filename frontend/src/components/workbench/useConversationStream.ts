@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, replaceEqualDeep, useQueryClient } from "@tanstack/react-query";
 import { fetchApi, getToken } from "@/lib/api";
 
 export type StreamState = "idle" | "connected" | "reconnecting";
@@ -8,7 +8,7 @@ type StreamMessage = {
   id: string;
   ordinal: number;
   updated_at?: string;
-  context?: { production?: { run_id?: string; event_sequence?: number } };
+  context?: { production?: { run_id?: string; event_sequence?: number; is_current?: boolean } };
 };
 
 type Snapshot = {
@@ -21,6 +21,12 @@ function newer(current: StreamMessage | undefined, incoming: StreamMessage) {
   if (!current || current.id !== incoming.id) return incoming;
   const old = current.context?.production;
   const next = incoming.context?.production;
+  // A frozen approval turn can never acquire live controls again, even
+  // if a concurrent read projected a later event onto the old bubble.
+  if (old?.run_id && old.run_id === next?.run_id) {
+    if (old.is_current === false && next.is_current !== false) return current;
+    if (old.is_current !== false && next.is_current === false) return incoming;
+  }
   if (old?.run_id && old.run_id === next?.run_id &&
       old.event_sequence != null && next.event_sequence != null &&
       old.event_sequence !== next.event_sequence) {
@@ -52,6 +58,19 @@ function reconcile(current: Snapshot | undefined, data: Snapshot, changes: boole
   if ((tail?.ordinal ?? 0) > (data.messages[data.messages.length - 1]?.ordinal ?? 0)) return;
   const previous = new Map(current?.messages.map(item => [item.id, item]));
   return { ...data, messages: data.messages.map(item => newer(previous.get(item.id), item)) };
+}
+
+/** Apply the same ordering to GET, mutation replies and SSE cache writes.
+ * SSE can legitimately go quiet after a final delta, so the next heartbeat
+ * cannot repair a stale HTTP response which overwrote that delta. */
+export function shareConversation(current: unknown, incoming: unknown) {
+  const prev = current as Snapshot | undefined;
+  const next = incoming as Snapshot | undefined;
+  if (!prev?.messages || !next?.messages || prev.id !== next.id) {
+    return replaceEqualDeep(current, incoming);
+  }
+  const merged = reconcile(prev, next, false);
+  return merged ? replaceEqualDeep(prev, merged) : prev;
 }
 
 export function watchConversation(

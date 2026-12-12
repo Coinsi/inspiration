@@ -370,7 +370,7 @@ export function ConversationMediaCard({
     if (width > 0 && height > 0) setRatio(width / height);
   };
   if (output.type === "audio") return (
-    <figure className="conversation-media-result">
+    <figure className="conversation-media-result" data-output-id={output.id}>
       <MediaAudio src={src} label={multiple ? uiText("workbench:audioTrackValue", { value: index + 1 }) : uiText("workbench:generatedAudio")} />
       <figcaption>
         <Link to={`/projects/${projectId}/materials?generation=${output.id}${returnTo ? `&return=${encodeURIComponent(returnTo)}` : ""}`}>{uiText("workbench:assetDetails")}</Link>
@@ -381,6 +381,7 @@ export function ConversationMediaCard({
   return (
     <figure
       ref={figure}
+      data-output-id={output.id}
       className="conversation-media-result"
       onLoadedMetadataCapture={event => {
         const video = event.target;

@@ -206,8 +206,17 @@ def conversation_detail(db, c, before=None):
     return {**summary(c), "messages": [message_out(m) for m in messages], "has_older": more}
 
 
+def _receipt_key(run_id, key, item):
+    if not run_id or not item.get("id"):
+        return None
+    if key == "media_outputs":
+        return run_id, key, item["id"], item.get("blob_hash")
+    return run_id, key, item.get("kind"), item["id"], item.get("revision")
+
+
 def history_snapshot(messages):
     history, budget, shortened = [], 24000, False
+    included = set()
     for m in reversed(messages):
         content = m.content or m.error or ""
         selection = (m.context or {}).get("cut_selection")
@@ -244,6 +253,22 @@ def history_snapshot(messages):
             item["media_note"] = "这些是生成素材引用，未附画面或音轨内容，不能声称已看过。"
         if m.role == "assistant" and (m.context or {}).get("production", {}).get("saved_resources"):
             item["saved_resources"] = m.context["production"]["saved_resources"][-12:]
+        # Approval bubbles retain immutable receipts. Include overlapping
+        # results once in the prompt, keeping their newest visible occurrence.
+        run = ((m.context or {}).get("production") or {}) if m.role == "assistant" else {}
+        run_id = run.get("run_id")
+        if run_id and run.get("is_current") is False:
+            for key in ("media_outputs", "saved_resources"):
+                if key in item:
+                    unique = [
+                        v for v in item[key] if _receipt_key(run_id, key, v) not in included
+                    ]
+                    if unique:
+                        item[key] = unique
+                    else:
+                        item.pop(key)
+            if "media_outputs" not in item:
+                item.pop("media_note", None)
         for key in ("attachments", "references", "project_files"):
             if (m.context or {}).get(key) and m.role == "user":
                 item[key] = m.context[key]
@@ -264,6 +289,12 @@ def history_snapshot(messages):
             cost = len(json.dumps(item, ensure_ascii=False))
             if cost > budget:
                 break
+        if run_id:
+            for key in ("media_outputs", "saved_resources"):
+                for receipt in item.get(key, []):
+                    identity = _receipt_key(run_id, key, receipt)
+                    if identity is not None:
+                        included.add(identity)
         history.append(item)
         budget -= cost
     return {

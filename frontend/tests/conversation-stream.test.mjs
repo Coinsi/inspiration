@@ -22,7 +22,7 @@ await build({
     }
   }],
 });
-const { watchConversation } = await import(output.href);
+const { watchConversation, shareConversation } = await import(output.href);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test("a live turn only updates its localized cache and restores polling on interrupted SSE", async (t) => {
@@ -104,4 +104,36 @@ test("incremental snapshots retain history, ignore stale turns and reconnect on 
   await emit("changes", {tail_id: "t3", messages: [{id: "t4", ordinal: 4, content: "wrong page"}]});
   assert.equal(states.at(-1), "idle");
   assert.equal(client.getQueryData(key).messages.length, 3);
+});
+
+test("late GET and POST responses cannot hide a review, drop a new reply or revive obsolete controls", async () => {
+  const client = new QueryClient();
+  const key = ["conversation", "p", "chat", "zh"];
+  const turn = (ordinal, seq, status, is_current = true) => ({
+    id: "turn" + ordinal, ordinal, status,
+    context: { production: { run_id: "r", event_sequence: seq, is_current } },
+  });
+  const page = (...messages) => ({ id: "chat", messages });
+  const queued = page(turn(1, 4, "queued"));
+  const waiting = page(turn(1, 6, "needs_review"));
+  client.setQueryDefaults(key, { structuralSharing: shareConversation });
+  client.setQueryData(key, queued);
+  let finish;
+  const pending = client.fetchQuery({
+    queryKey: key, queryFn: () => new Promise(resolve => { finish = resolve; }),
+  });
+  client.setQueryData(key, waiting);
+  finish(queued);
+  await pending;
+  assert.deepEqual(client.getQueryData(key), waiting);
+  client.setQueryData(key, queued);
+  assert.deepEqual(client.getQueryData(key), waiting);
+  const answer = page(turn(1, 5, "completed", false), turn(2, 7, "running"));
+  client.setQueryData(key, answer);
+  client.setQueryData(key, waiting);
+  assert.deepEqual(client.getQueryData(key), answer);
+  const latest = turn(2, 9, "completed");
+  client.setQueryData(key, page(turn(1, 8, "running"), latest));
+  assert.deepEqual(client.getQueryData(key), page(answer.messages[0], latest));
+  client.clear();
 });

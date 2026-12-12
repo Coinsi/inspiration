@@ -6,7 +6,8 @@ import { addressTab, useConversationTabs, type ConversationTab, type Conversatio
 import { audioKind } from "@/lib/model-presentation";
 import { beginnings } from "./conversationBeginnings";
 import { AssistantConversation } from "./AssistantConversation";
-import { useConversationStream, type StreamState } from "./useConversationStream";
+import { visibleDeliveries } from "./conversation-deliveries";
+import { shareConversation, useConversationStream, type StreamState } from "./useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
 import { referenceDetailPath, referenceItemLimit, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
 import { conversationInputFields, orderedMedia, restoredMediaOrder, selectedMessageMedia } from "./conversationReferenceOrder";
@@ -405,6 +406,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     queryKey: ["conversation", projectId, selected, lang],
     queryFn: ({ signal }) => api.get<Detail>(`${base}/${selected}`, { signal }),
     enabled: isOpen && !!selected,
+    structuralSharing: shareConversation,
     refetchInterval: (q) =>
       isOpen && stream !== "connected" && q.state.data?.messages.some((m) => active.has(m.status))
         ? (visible ? 2000 : 5000)
@@ -487,7 +489,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     for (const page of [older, returnPage.data?.messages, detail.data?.messages]) {
       for (const message of page ?? []) unique.set(message.id, message);
     }
-    return Array.from(unique.values());
+    return visibleDeliveries(Array.from(unique.values()));
   }, [older, returnPage.data?.messages, detail.data?.messages]);
   const latest = messages[messages.length - 1];
   const latestAssistant = useMemo(() => {
@@ -1394,6 +1396,8 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               id={`conversation-message-${m.id}`}
               data-message={m.id}
               data-ordinal={m.ordinal}
+              data-run-status={run?.status}
+              data-run-sequence={run?.event_sequence}
               className={`conversation-message conversation-message-${m.role}`}
             >
               <div className="conversation-message-label">
