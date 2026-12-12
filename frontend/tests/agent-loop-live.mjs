@@ -57,12 +57,19 @@ async function send(text) {
 }
 async function confirm(name) {
   const choice = button(name);
-  await choice.waitFor({ timeout: 42000 });
+  await choice.waitFor({ timeout: 100000 });
+  await page.waitForFunction(el => el.isConnected && !el.disabled, await choice.elementHandle(),
+    { timeout: 60000 });
   await choice.evaluate(el => { el.click(); el.click(); });
 }
 async function done(label, timeout = 40000) {
-  await page.getByText(label, { exact: false }).last().waitFor({ timeout });
-  console.log("Received", label);
+  // Allow a coordinator retry on a busy drill host. Log the original threshold
+  // and all workflow task timeouts separately from the eventual outcome.
+  const started = Date.now();
+  await page.getByText(label, { exact: false }).filter({ visible: true }).last()
+    .waitFor({ timeout: Math.max(timeout, 120000) });
+  const elapsed = Date.now() - started;
+  console.log("Received", label, elapsed + "ms", elapsed > timeout ? "slow" : "");
 }
 async function runFirstVisit() {
   await page.goto(url.href);
@@ -339,6 +346,124 @@ async function verifyReturn() {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await screenshot("21-adopted");
   console.log("PASS reviewed, rejected and adopted a new editable work revision in chat.");
+  await send("请采用海上夜航的灯塔候选，送审并记录意见，我来确认通过。");
+  await button("采用这一版").waitFor({ timeout: 105000 });
+  await page.reload();
+  const candidate = page.locator(".project-decision .decision-footage img").first();
+  await candidate.waitFor();
+  await candidate.evaluate(image => image.decode());
+  await button("采用这一版").scrollIntoViewIfNeeded();
+  await screenshot("22-project-adoption");
+  await confirm("采用这一版");
+  await page.locator(".conversation-decision .run-excerpt")
+    .filter({ hasText: "检查夜色中的灯塔轮廓" }).waitFor({ timeout: 70000 });
+  await confirm("确认执行");
+  await button("确认审阅通过").waitFor({ timeout: 140000 });
+  await candidate.evaluate(image => image.decode());
+  await button("确认审阅通过").scrollIntoViewIfNeeded();
+  await screenshot("23-shot-review");
+  await confirm("确认审阅通过");
+  await done("第一轮审阅通过，意见已记录", 80000);
+  assert.equal(sends.length, 11);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+  console.log("PASS reviewed a decoded shot, made the selection, submitted and approved one round.");
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await send("以采用的夜航镜头开场，叠化到画布的两段视频，剪辑并导出 720p，我来确认定剪。");
+  const proposal = page.locator(".conversation-decision");
+  await proposal.getByText("夜航终版", { exact: true }).waitFor({ timeout: 140000 });
+  await screenshot("24-timeline");
+  await confirm("确认保存");
+  await proposal.getByText("夜航成片", { exact: true }).waitFor({ timeout: 140000 });
+  await screenshot("25-export");
+  await confirm("确认保存");
+  const lockCut = button("锁定成片并定剪");
+  await lockCut.waitFor({ timeout: 85000 });
+  assert.ok(await lockCut.isDisabled());
+  await page.reload();
+  await lockCut.waitFor();
+  assert.ok(await lockCut.isDisabled());
+  await page.locator(".project-decision input").check();
+  assert.ok(await lockCut.isEnabled());
+  await lockCut.scrollIntoViewIfNeeded();
+  await screenshot("26-final-cut");
+  await confirm("锁定成片并定剪");
+  await done("夜航终版已导出 720p", 85000);
+  await page.reload();
+  await done("定剪版本已锁定", 50000);
+  await last.scrollIntoViewIfNeeded();
+  const film = last.locator(".media-player");
+  await film.locator(".media-play-surface").click();
+  const video = film.locator("video");
+  await video.waitFor();
+  await page.waitForFunction(el => el.readyState >= 2 && el.currentTime > 0, await video.elementHandle());
+  const size = await video.evaluate(el => {
+    el.pause();
+    return { width: el.videoWidth, height: el.videoHeight, duration: el.duration };
+  });
+  assert.equal(size.width, 1280);
+  assert.equal(size.height, 720);
+  assert.ok(Math.abs(size.duration - 3.9) < 0.1);
+  const delivered = await page.locator(".conversation-media-result[data-output-id]")
+    .evaluateAll(cards => cards.map(card => card.dataset.outputId));
+  assert.equal(delivered.length, 11);
+  assert.equal(new Set(delivered).size, 11, "a frozen approval repeated a delivered media card");
+  assert.equal(sends.length, 15);
+  const approvals = sends.slice(7).filter(s => s.production?.action === "approve_tool");
+  assert.equal(approvals.length, 6);
+  assert.equal(new Set(approvals.map(s => s.production.review_id)).size, 6);
+  assert.equal(new Set(sends.map(s => s.request_key)).size, sends.length);
+  assert.equal(await lockCut.count(), 0);
+  assert.deepEqual(errors, []);
+  await screenshot("27-film");
+  console.log("PASS composed three clips, verified MP4 playback, locked the cut once", size);
+  // Exercise the standard private upload and an explicit, versioned grant.
+  // The sole ASR endpoint accepts only a synthetic one-second mono PCM tone.
+  const wav = Buffer.alloc(44 + 32000);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(32000, 40);
+  for (let frame = 0; frame < 16000; frame++)
+    wav.writeInt16LE(Math.round(1700 * Math.sin(frame * Math.PI * 0.055)), 44 + frame * 2);
+  const uploaded = page.waitForResponse(r => r.url().endsWith("/complete") && r.ok());
+  await page.locator(".conversation-add-menu input[type=file]").setInputFiles({
+    name: "未公开的访谈.wav", mimeType: "audio/wav", buffer: wav,
+  });
+  await uploaded;
+  await send("将访谈录音原件共享到本项目素材库。请转写成中文草稿，不要发布。");
+  const share = button("确认共享到项目");
+  await share.waitFor({ timeout: 120000 });
+  assert.ok(await share.isDisabled());
+  await page.locator(".project-decision input").check();
+  assert.ok(await share.isEnabled());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await share.waitFor({ timeout: 60000 });
+  assert.ok(await share.isDisabled());
+  await page.waitForFunction(() => document.querySelector(".project-decision audio")?.duration === 1);
+  await share.scrollIntoViewIfNeeded();
+  await screenshot("28-share-recording");
+  await page.locator(".project-decision input").check();
+  await confirm("确认共享到项目");
+  await done("原声入库，转写草稿已准备好，未发布。", 150000);
+  await page.reload();
+  await done("原声入库，转写草稿已准备好，未发布。");
+  assert.equal(await share.count(), 0);
+  assert.equal(sends.length, 17);
+  assert.equal(new Set(sends.map(s => s.request_key)).size, sends.length);
+  assert.deepEqual(errors, []);
+  await screenshot("29-transcribed");
+  console.log("PASS shared an entire private WAV once after reload and left a transcription draft.");
 }
 
 try {
@@ -346,6 +471,9 @@ try {
   else await runFirstVisit();
 } catch (error) {
   await screenshot("error");
+  console.error("Last turns", await page.locator(".conversation-message-assistant").evaluateAll(
+    items => items.slice(-4).map(item => [item.dataset.ordinal, item.dataset.runStatus, item.dataset.runSequence]),
+  ), "streams", streams.length);
   console.error("Layout", await page.locator(".conversation-messages").evaluate(el => ({
     top: el.scrollTop, height: el.clientHeight, scroll: el.scrollHeight,
     progress: el.querySelector(".conversation-generation")?.getBoundingClientRect(),

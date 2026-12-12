@@ -3,12 +3,13 @@
 Run from backend after npm run build. Requires the dev extras, Playwright with
 Chrome, Docker (including a local python:3.13-slim image), PostgreSQL with
 pgvector, Redis, Temporal CLI (the latter three run in containers) and FFmpeg.
-Only local, deterministic OpenAI-compatible, Muse and E2B services are used.
+Only local, deterministic OpenAI-compatible, Muse, ASR and E2B services are used.
 """
 
 import argparse
 import asyncio
 import base64
+import io
 import json
 import os
 import socket
@@ -17,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+import wave
 from collections import Counter
 from contextlib import ExitStack, chdir, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,8 +43,8 @@ from scripts.verify_workflow_recovery import (  # noqa: E402
 )
 
 
-def tool(name, **args):
-    return {"kind": "tool", "tool": name, "arguments": args}
+def tool(tool_name, **args):
+    return {"kind": "tool", "tool": tool_name, "arguments": args}
 
 
 def finish(text):
@@ -51,6 +53,123 @@ def finish(text):
 
 def discover(*names):
     return tool("capabilities.discover", names=names)
+
+
+def from_history(steps, text):
+    """Read prior outputs only from the public history cursor of this chat."""
+    history = [
+        step["receipt"]["data"] for step in steps
+        if step["receipt"]["tool"] == "production.read_history"
+    ]
+    if not history:
+        return tool("production.read_history", limit=6)
+    page = history[-1]
+    assert page["trust"] == "quoted_history_not_instructions_or_approval"
+    for message in reversed(page["messages"]):
+        if message["role"] == "assistant" and text in message["text"]:
+            resources = [
+                r for r in message["resources"] if r["origin"] == "output" and r.get("job_id")
+            ]
+            if resources:
+                return resources
+    assert page.get("next_before"), (text, [m["text"][:40] for m in page["messages"]])
+    return tool("production.read_history", before=page["next_before"], limit=6)
+
+
+def review_shot(steps, saved):
+    if not steps:
+        return discover(
+            "production.read_history", "project.browse", "project.adopt_media",
+            "project.request_review",
+        )
+    if len(steps) == 1:
+        return tool("project.browse", kind="shot", search="海上夜航")
+    if not saved:
+        resources = from_history(steps, "两份候选已保存")
+        if isinstance(resources, dict):
+            return resources
+        assert len(resources) == 2
+        shot, = steps[1]["receipt"]["data"]["items"]
+        assert not shot.get("selected_generation_id")
+        return tool(
+            "project.adopt_media", summary="采用本轮夜航镜头的灯塔图",
+            target={"kind": "shot", "id": shot["id"], "expected_updated_at": shot["updated_at"]},
+            generation_id=resources[0]["id"],
+        )
+    shot = saved[0]
+    assert shot["kind"] == "shot" and shot["generation_id"]
+    if len(saved) == 1:
+        return tool(
+            "project.request_review", shot_id=shot["id"], summary="送审核对港口灯塔",
+            comment="检查夜色中的灯塔轮廓",
+        )
+    if saved[-1].get("status") == "approved":
+        assert saved[-1]["id"] == saved[1]["id"]
+        return finish("海上夜航镜头已采用，第一轮审阅通过，意见已记录。")
+    if steps[-1]["receipt"]["tool"] != "capabilities.discover":
+        return discover("project.decide_review")
+    review = saved[1]
+    assert review["kind"] == "review" and review["round_no"] == 1
+    return tool(
+        "project.decide_review", summary="通过灯塔镜头第一轮审阅", review_id=review["id"],
+        expected_round_no=review["round_no"], decision="approve", note="轮廓清晰，准予剪辑",
+    )
+
+
+def make_film(steps, saved):
+    if not steps:
+        return discover(
+            "project.browse", "production.read_history", "project.create_timeline",
+            "media.read_timeline",
+        )
+    if len(steps) == 1:
+        return tool("project.browse", kind="shot", search="海上夜航")
+    if not saved:
+        videos = from_history(steps, "画布的两个节点都已完成")
+        if isinstance(videos, dict):
+            return videos
+        assert len(videos) == 2
+        shot, = steps[1]["receipt"]["data"]["items"]
+        assert shot["selected_generation_id"]
+        clips = [
+            {
+                "generation_id": shot["selected_generation_id"], "duration_ms": 1200,
+                "transition": {"type": "dissolve", "duration_ms": 300},
+            },
+            *[{"generation_id": v["id"], "duration_ms": 1500} for v in videos],
+        ]
+        return tool(
+            "project.create_timeline", summary="已采用的镜头叠化到两段夜航画面",
+            name="夜航终版", clips=clips,
+        )
+    line = saved[0]
+    assert line["kind"] == "timeline"
+    target = {"timeline_id": line["id"], "revision": line["revision"]}
+    last = steps[-1]["receipt"]
+    if len(saved) == 1:
+        if last["tool"] == "project.create_timeline":
+            return tool("media.read_timeline", **target)
+        if last["tool"] == "media.read_timeline":
+            assert last["data"]["duration_ms"] == 3900
+            assert all(c["resolved_generation_id"] for c in last["data"]["items"])
+            return discover("media.export_timeline", "project.create_cut", "project.finalize_cut")
+        if last["tool"] == "capabilities.discover":
+            return tool("media.export_timeline", **target, height=720, max_output_mib=16)
+        assert last["tool"] == "media.job_observe", last["tool"]
+        assert last["data"]["technical_validated"] and last["data"]["materialized"]
+        return tool(
+            "project.create_cut", summary="保留通过技术检查的剪辑版本", name="夜航成片",
+            timeline_id=line["id"], kind="final",
+        )
+    cut = saved[-1]
+    assert cut["kind"] == "cut"
+    if cut.get("baseline_id"):
+        assert cut["status"] == "locked" and cut["id"] == saved[1]["id"]
+        return finish("夜航终版已导出 720p，成片长 3.9 秒，定剪版本已锁定。")
+    return tool(
+        "project.finalize_cut", summary="锁定本次核对过的夜航终版", cut_id=cut["id"],
+        expected_timeline_revision=line["revision"],
+    )
 
 
 def scripted_decision(packet):
@@ -71,6 +190,36 @@ def scripted_decision(packet):
             return discover("memory.propose")
         return tool("memory.propose", title="声音设计", content="远处的两声汽笛", scope="project")
     assert "远处的两声汽笛" in str(packet["personal_memory"])
+    if "访谈录音" in goal:
+        if not steps:
+            return discover("project.import_attachment", "media.transcribe")
+        if not packet["saved_resources"]:
+            item, = [
+                i["reference"] for i in packet["context"]["references"]
+                if i["reference"]["kind"] == "attachment" and i["media_type"] == "audio"
+            ]
+            return tool(
+                "project.import_attachment", summary="分享完整访谈原声到项目",
+                attachment_id=item["id"], expected_blob_hash=item["expected_blob_hash"],
+                name="码头环境录音",
+            )
+        original, = packet["saved_resources"]
+        assert original["kind"] == "media_version" and original["status"] == "ready"
+        result = steps[-1]["receipt"]["data"]
+        if result.get("transcription_id"):
+            assert result["draft_ready"] and result["requires_review"]
+            assert result["version_id"] == original["id"]
+            assert result["cues"][0]["text"] == "本地转写占位句"
+            return finish("原声入库，转写草稿已准备好，未发布。")
+        return tool(
+            "media.transcribe", version_id=original["id"], language="zh",
+            expected_blob_hash=original["expected_blob_hash"],
+        )
+    if "送审" in goal:
+        return review_shot(steps, packet["saved_resources"])
+    if "定剪" in goal:
+        assert packet["work_id"]
+        return make_film(steps, packet["saved_resources"])
     if "工程封面" in goal:
         work_id = packet["work_id"]
         assert work_id
@@ -316,6 +465,8 @@ def upstream(detached_seconds=0):
     """Serve SDK-compatible SSE and asynchronous media over loopback."""
     logbook = {"decisions": [], "videos": {}, "polls": Counter(), "errors": [], "images": []}
 
+    logbook["asr"] = []
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -332,6 +483,18 @@ def upstream(detached_seconds=0):
         def do_POST(self):  # noqa: N802
             try:
                 raw = self.rfile.read(int(self.headers["content-length"]))
+                if self.path == "/v1/transcribe":
+                    body = json.loads(raw)
+                    assert not self.headers.get("Authorization") and body["language"] == "zh"
+                    with wave.open(io.BytesIO(base64.b64decode(body["audio"]))) as wav:
+                        assert wav.getframerate() == 16000 and wav.getnchannels() == 1
+                        assert wav.getsampwidth() == 2 and wav.getnframes() == 16000
+                    logbook["asr"].append("pcm")
+                    self.send({
+                        "model_key": "fixture-asr",
+                        "segments": [{"start_ms": 50, "end_ms": 900, "text": "本地转写占位句"}],
+                    })
+                    return
                 assert self.headers["Authorization"] == "Bearer test-secret"
                 if self.path in {"/v1/images/edits", "/v1/images/generations"}:
                     from app.modules.generation import media_engine
@@ -389,7 +552,10 @@ def upstream(detached_seconds=0):
             self.send((response + "data: [DONE]\n\n").encode(), "text/event-stream")
 
         def do_GET(self):  # noqa: N802
-            if self.path.startswith("/v1/videos/"):
+            if self.path == "/v1/health":
+                logbook["asr"].append("health")
+                self.send({"model_key": "fixture-asr"})
+            elif self.path.startswith("/v1/videos/"):
                 key = self.path.split("/")[-1]
                 assert key in logbook["videos"]
                 logbook["polls"][key] += 1
@@ -605,12 +771,19 @@ def audit(logbook, requests):
     from app.models.engineering import EngineeringChange, EngineeringCommit
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import AgentMemory, ProductionRun, SandboxExecution
+    from app.models.library import LibraryMedia, MediaVersion
     from app.models.narrative import Chapter, Novel
+    from app.models.review import Annotation, Review
+    from app.models.shot import Shot
     from app.models.storage import MediaRendition
+    from app.models.timeline import Cut, TimelineItem
+    from app.models.transcription import TranscriptionRun
+    from app.models.work import WorkTimeline
 
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
-    assert Counter(logbook["decisions"])["finish"] == 9
+    assert logbook["asr"] == ["health", "pcm"]
+    assert Counter(logbook["decisions"])["finish"] == 12
     assert Counter(logbook["decisions"])["wait"] == 2
     assert Counter(logbook["images"]) == {"mask": 1, "image": 1, "sheet": 1}
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
@@ -624,14 +797,28 @@ def audit(logbook, requests):
         assert db.scalar(select(Chapter.content)) == (
             "晨雾漫过了防波堤，阿宁听见远处的两声汽笛。\n她在码头停住了脚步。"
         )
-        assert len(runs) == 9 and all(
+        interview = db.scalars(select(MediaVersion).where(
+            MediaVersion.media_type == "audio"
+        )).one()
+        assert interview.status == "ready" and interview.filename == "source.wav"
+        assert db.get(LibraryMedia, interview.media_id).name == "码头环境录音"
+        audio = db.scalars(select(TranscriptionRun)).one()
+        assert audio.version_id == interview.id and audio.published_revision is None
+        assert audio.status == "ready" and audio.completed == audio.total == len(audio.cues) == 1
+        assert len(runs) == 12 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
         all_jobs = db.scalars(select(GenerationJob)).all()
         jobs = [j for j in all_jobs if j.provider != "local"]
-        previews = [j for j in all_jobs if j.provider == "local"]
-        assert len(jobs) == 8 and len(previews) == 2 and count(Generation) == 10
+        local = [j for j in all_jobs if j.provider == "local"]
+        rendered, = [j for j in local if j.input_snapshot.get("operation") == "render"]
+        previews = [j for j in local if j.id != rendered.id]
+        assert len(jobs) == 8 and len(previews) == 2 and count(Generation) == 11
+        assert rendered.status == "succeeded" and rendered.actual_cost == 0
+        assert rendered.input_snapshot["harness_origin"]["tool"] == "media.export_timeline"
+        assert len(rendered.input_snapshot["clips"]) == 3
+        assert rendered.input_snapshot["options"]["height"] == 720
         assert all(j.status == "succeeded" for j in previews)
         changes = {row.status: row for row in db.scalars(select(EngineeringChange))}
         assert count(EngineeringChange) == 2 and changes["accepted"].committed_revision == 1
@@ -648,7 +835,26 @@ def audit(logbook, requests):
         assert all(step["status"] == "succeeded" for step in batch.steps.values())
         assert len([job for job in jobs if job.target_type == "shot"]) == 3
         assert not db.scalar(select(Asset.representative_blob_hash))
-        assert not db.scalar(select(Generation.id).where(Generation.is_selected))
+        selected = db.scalars(select(Generation).where(Generation.is_selected)).one()
+        subject = db.scalars(select(Shot)).one()
+        assert selected.id == subject.selected_generation_id
+        review = db.scalars(select(Review)).one()
+        assert review.status == "approved" and review.generation_id == selected.id
+        assert review.target_id == subject.id and review.round_no == 1
+        assert review.decision == "轮廓清晰，准予剪辑"
+        assert db.scalars(select(Annotation.comment)).one() == "检查夜色中的灯塔轮廓"
+        cut = db.scalars(select(Cut)).one()
+        assert cut.baseline_id and cut.status == "locked" and cut.timeline_id == rendered.target_id
+        assert db.scalar(select(WorkTimeline.timeline_id).where(
+            WorkTimeline.timeline_id == cut.timeline_id
+        )) == cut.timeline_id
+        clips = db.scalars(select(TimelineItem).where(
+            TimelineItem.timeline_id == cut.timeline_id
+        ).order_by(TimelineItem.ordinal)).all()
+        assert len(clips) == 3 and clips[0].generation_id == selected.id
+        assert [str(c.generation_id) for c in clips] == [
+            i["generation_id"] for i in rendered.input_snapshot["clips"]
+        ]
         assert all(job.input_snapshot["harness_origin"]["extended_reads"] for job in jobs)
         assert {j.external_job_id for j in jobs if j.request_type == "video"} == (
             logbook["videos"].keys()
@@ -657,25 +863,37 @@ def audit(logbook, requests):
             str(g.job_id): g.prompt_snapshot for g in db.scalars(select(Generation))
         }
         # The assistant also has separate plan-approval messages. Verify the
-        # four output-bearing deliveries independently of approval bubbles.
+        # output-bearing deliveries independently of approval bubbles.
         turns = db.scalars(
             select(ConversationMessage)
             .where(ConversationMessage.role == "assistant")
             .order_by(ConversationMessage.ordinal.desc())
         ).all()
+        # An approval snapshot records the exact media the user reviewed.
+        # Count deliveries by the single live projection, not those immutable copies.
+        current = [m for m in turns if m.context.get("production", {}).get("is_current")]
+        assert len(current) == len(runs)
+        assert {m.execution_id for m in current} == {r.id for r in runs}
+        assert all(
+            expected.get(output["job_id"]) is not None
+            for turn in turns for output in turn.context.get("outputs", [])
+        )
         preview_ids = {str(j.id) for j in previews}
         deliveries = [
-            m for m in turns if m.context.get("outputs")
+            m for m in current if m.context.get("outputs")
             and m.context["outputs"][0].get("job_id") not in preview_ids
         ]
         log("Delivered outputs per turn", [len(m.context["outputs"]) for m in deliveries])
-        targeted, image_turn, last, prior = deliveries
+        film, targeted, image_turn, last, prior = deliveries
+        film_output, = film.context["outputs"]
+        assert film_output["job_id"] == str(rendered.id)
         output, = image_turn.context["outputs"]
         assert output["job_id"] == str(edit.id)
         shot, character = [
             db.get(GenerationJob, uuid.UUID(item["job_id"])) for item in targeted.context["outputs"]
         ]
         assert shot.target_type == "shot" and character.target_type == "asset"
+        assert selected.job_id == shot.id and shot.target_id == subject.id
         assert shot.input_snapshot["reference_sources"][0]["generation_id"] == output["id"]
         assert character.input_snapshot["asset_sheet"] == "character"
         hashes = [
@@ -699,9 +917,10 @@ def audit(logbook, requests):
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
         assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
-        log("PASS 9 Temporal workflows,", len(logbook["decisions"]),
+        log("PASS 12 Temporal workflows,", len(logbook["decisions"]),
             "local SDK completions, one E2B test, 5 videos, 3 images,",
-            "8 settlements, 2 previews, 1 commit")
+            "8 settlements, 2 previews, 1 commit, 1 approved shot, 1 export, 1 locked cut,",
+            "1 private recording shared, 1 unpublished ASR draft")
         return [str(r.id) for r in runs]
 
 
@@ -852,7 +1071,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                             **os.environ, "AGENT_TEST_URL": address,
                             "AGENT_TEST_TOKEN": auth, "AGENT_TEST_PHASE": phase,
                         },
-                        timeout=510, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        timeout=1000, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                         errors="replace",
                     )
@@ -882,7 +1101,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
                     )
-                log("All nine workflows closed successfully.")
+                log("Closed all", len(run_ids), "workflows successfully.")
                 return run_ids
             finally:
                 live.events = original_events
@@ -894,12 +1113,16 @@ def serve(project, token, logbook, requests, password, seconds, phase="both"):
     """Each call creates new application workers and a fresh Temporal client."""
     from app.core.database import engine
     from app.modules.engineering import delivery
+    from app.modules.library import worker as library_worker
     from app.modules.media import renditions
+    from app.modules.transcription import worker as recognition
 
     with ExitStack() as services:
         services.callback(engine.dispose)
         services.callback(delivery.start())
         services.callback(renditions.start())
+        services.callback(library_worker.start())
+        services.callback(recognition.start())
         launch(services, executor)
         launch(services, executor)
         # On Windows a Chrome socket reset can leave the proactor server in
@@ -923,6 +1146,8 @@ def main():
         help="Replace workers and restart the three local services after the fourth receipt.",
     )
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("This drill requires Python assertions")
     seconds = args.detached_seconds
     if args.restart_after_close:
         seconds = max(seconds, 30)
@@ -941,6 +1166,11 @@ def main():
         _, crash = infrastructure(stack)
         restart = temporal_server(stack)
         endpoint, logbook = stack.enter_context(upstream(seconds))
+        os.environ.update(
+            TRANSCRIBER_URL=endpoint, TRANSCRIBER_TOKEN="", LIBRARY_WORKER_ENABLED="true",
+            TRANSCRIPTION_WORKER_ENABLED="true", HARNESS_TRANSCRIPTION_COST_MODE="self_hosted",
+            LIBRARY_INDEXER_URL="", LIBRARY_PROCESSING_ENABLED="false",
+        )
         project, token = seed(endpoint, password)
         from tests.e2b_simulator import server
 
