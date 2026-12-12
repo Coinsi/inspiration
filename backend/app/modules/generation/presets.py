@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app.core.crypto import decrypt
 from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import display, label_ref, msg, render_labels
-from app.models.generation import CreativeModel, ModelChannel, ProviderConfig
+from app.models.generation import ModelChannel
 from app.modules.generation import channels, model_catalog
 from app.modules.generation.minimax_models import H3_PROTOCOL, H3_RATIOS, H3_VIDEO_MODELS
 from app.modules.generation.model_scope import lock_model_scope
@@ -295,45 +295,42 @@ def connect(db, ctx, data):
     ch = ch or channels.save_channel(db, ctx, channel_data)
     if not ch.enabled:
         raise Conflict(msg('generation.thisServiceHasBeenDiscontinuedPleaseEnableItThrough'))
+    directory = model_catalog.RouteDirectory(db, ctx.project.id)
+    profiles = {
+        (p.config.get("protocol"), p.config.get("model")): p
+        for p in directory.profiles.values() if p.config.get("channel_id") == str(ch.id)
+    }
+    selected, missing = {}, {}
+    for key in data.models:
+        spec = preset["models"][key]
+        profile = profiles.get((spec["protocol"], spec["model"]))
+        if profile:
+            if not profile.enabled:
+                raise Conflict(
+                    msg("generation.valueHasBeenDisabledPleaseEnableItInThe", value=spec["name"])
+                )
+            selected[key] = profile
+        else:
+            missing[key] = channels.ModelIn(
+                **{k: v for k, v in spec.items() if k not in ("recommended", "lifecycle_note")},
+                request_id=uuid.uuid5(ch.id, data.preset_id + ":" + key),
+            )
+    if missing:
+        ch, created = channels.save_models(db, ctx, ch.id, list(missing.values()))
+        directory.channels[ch.id] = ch
+        directory.profiles.update((p.id, p) for p in created)
+        selected.update(zip(missing, created, strict=True))
+    models = model_catalog.rows(db, ctx.project.id)
+    by_id = {m.id: m for m in models}
+    by_profile = {}
+    for model in models:
+        for route in model.definition.get("routes", []):
+            by_profile.setdefault(route["profile_id"], model)
     result = []
     for key in data.models:
         spec = preset["models"][key]
-        profiles = list(
-            db.scalars(select(ProviderConfig).where(ProviderConfig.project_id == ctx.project.id))
-        )
-        profile = next(
-            (
-                p
-                for p in profiles
-                if p.config.get("channel_id") == str(ch.id)
-                and p.config.get("protocol") == spec["protocol"]
-                and p.config.get("model") == spec["model"]
-            ),
-            None,
-        )
-        if profile and not profile.enabled:
-            raise Conflict(
-                msg("generation.valueHasBeenDisabledPleaseEnableItInThe", value=spec["name"])
-            )
-        if not profile:
-            profile = channels.save_model(
-                db,
-                ctx,
-                ch.id,
-                channels.ModelIn(
-                    **{k: v for k, v in spec.items() if k not in ("recommended", "lifecycle_note")},
-                    request_id=uuid.uuid5(ch.id, data.preset_id + ":" + key),
-                ),
-            )
-        models = model_catalog.rows(db, ctx.project.id)
-        bound = next(
-            (
-                m
-                for m in models
-                if any(r["profile_id"] == str(profile.id) for r in m.definition.get("routes", []))
-            ),
-            None,
-        )
+        profile = selected[key]
+        bound = by_profile.get(str(profile.id))
         if bound:
             if not bound.enabled:
                 raise Conflict(
@@ -341,12 +338,12 @@ def connect(db, ctx, data):
                         "generation.nameHasBeenDisabledPleaseEnableItInTheCreation", name=bound.name
                     )
                 )
-            result.append(model_catalog.public(db, bound))
+            result.append(model_catalog.public(db, bound, directory=directory))
             continue
         ident = uuid.uuid5(
             ctx.project.id or uuid.NAMESPACE_URL, "preset:" + data.preset_id + ":" + key
         )
-        existing = db.get(CreativeModel, ident)
+        existing = by_id.get(ident)
         if existing:
             if not existing.enabled:
                 raise Conflict(
@@ -367,28 +364,25 @@ def connect(db, ctx, data):
                 ],
             }
             value = model_catalog.CreativeModelIn(
-                **definition,
+                **{k: v for k, v in definition.items() if k != "audio_kind"},
                 name=existing.name,
                 modality=existing.modality,
                 revision=existing.revision,
             )
-            row = model_catalog.save(db, ctx, value, existing.id)
         else:
-            row = model_catalog.save(
-                db,
-                ctx,
-                model_catalog.CreativeModelIn(
-                    name=spec["name"],
-                    modality=spec["modality"],
-                    request_id=ident,
-                    is_default=not any(
-                        m.modality == spec["modality"] and m.definition.get("is_default")
-                        for m in models
-                    ),
-                    routes=[model_catalog.RouteIn(profile_id=profile.id)],
+            value = model_catalog.CreativeModelIn(
+                name=spec["name"],
+                modality=spec["modality"],
+                request_id=ident,
+                is_default=not any(
+                    m.modality == spec["modality"] and m.definition.get("is_default")
+                    for m in models
                 ),
+                routes=[model_catalog.RouteIn(profile_id=profile.id)],
             )
-        result.append(model_catalog.public(db, row))
+        row = model_catalog.write_model(db, ctx, value, existing, directory, models)
+        result.append(model_catalog.public(db, row, directory=directory))
+    db.flush()
     return {
         "channel_id": ch.id,
         "models": result,

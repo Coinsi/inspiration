@@ -8,13 +8,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.errors import AppError
 from app.core.localization import display, label_ref
 from app.core.permissions import can
 from app.modules.generation import schemas, service
-from app.modules.generation.model_capabilities import creator_capabilities
 from app.modules.harness.context import revalidate_context
-from app.modules.harness.kernel_modalities import resolve_cloud_input
 from app.modules.tools import registry
 from app.modules.tools.capabilities import ToolPolicy, register_contract
 
@@ -48,33 +45,27 @@ def list_models(db, ctx, context, args):
             "name": row.display_name or row.provider_name,
             "kind": row.kind,
             "modality": modality,
-            "scope": "personal" if config.get("scope") == "personal" else "project",
+            "scope": config.get("scope") if config.get("scope") in {"personal", "platform"}
+            else "project",
             "is_default": bool(config.get("is_default")),
         }
-        try:
-            if modality == "text":
-                resolved = resolve_cloud_input(db, ctx, row.provider_name)
-                item["input_capabilities"] = resolved["input_contract"]
-                item["param_schema"] = {}
-            else:
-                provider = service._provider_instance(
-                    db, ctx.project.id, row.provider_name, user_id=ctx.user.id
-                )
-                caps = creator_capabilities(provider)
-                if modality not in caps.modalities:
-                    unavailable.append(
-                        {**item, "reason": display("models.adapterModalityMismatch")}
-                    )
-                    continue
-                item["capabilities"] = caps.model_dump(mode="json")
-                item["param_schema"] = caps.param_schema
-                item["generation_allowed"] = can(ctx.role, "generation.trigger")
-                item["is_mock"] = config.get("protocol", row.provider_name) == "mock"
-            item["available"] = True
-            models.append(item)
-        except (AppError, ValueError, KeyError, TypeError):
-            # Never echo raw adapter errors: they may contain an address or key.
+        caps = row.catalog_capabilities
+        if caps is None:
             unavailable.append({**item, "reason": display("models.configurationUnavailable")})
+            continue
+        if modality == "text":
+            item["input_capabilities"] = caps
+            item["param_schema"] = {}
+        else:
+            if modality not in caps["modalities"]:
+                unavailable.append({**item, "reason": display("models.adapterModalityMismatch")})
+                continue
+            item["capabilities"] = caps
+            item["param_schema"] = caps["param_schema"]
+            item["generation_allowed"] = can(ctx.role, "generation.trigger")
+            item["is_mock"] = config.get("protocol", row.provider_name) == "mock"
+        item["available"] = True
+        models.append(item)
     defaults, suggested = {}, {}
     for modality in ("text", "image", "video", "audio"):
         selected = [item for item in models if item["modality"] == modality]

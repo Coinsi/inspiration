@@ -21,9 +21,8 @@ def create_router(prefix, manage):
     MANAGE = manage
 
     def save_model(db, ctx, channel_id, data, model_id=None):
-        row = channels.save_model(db, ctx, channel_id, data, model_id)
-        endpoint = channels.channel(db, ctx.project.id, channel_id).endpoint
-        return channels.public_model(row, endpoint)
+        channel, rows = channels.save_models(db, ctx, channel_id, [data], model_id=model_id)
+        return channels.public_model(rows[0], channel.endpoint)
 
     @router.get("")
     def catalog(
@@ -62,7 +61,8 @@ def create_router(prefix, manage):
         ctx: ProjectContext = Depends(MANAGE),
         db: Session = Depends(get_db, scope="function"),
     ):
-        return [save_model(db, ctx, channel_id, item) for item in data.models]
+        channel, rows = channels.save_models(db, ctx, channel_id, data.models)
+        return [channels.public_model(row, channel.endpoint) for row in rows]
 
     @router.post("/import-legacy")
     def import_legacy(

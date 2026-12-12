@@ -34,13 +34,18 @@ async function saveReport() {
 const videoModel = "doubao-seedance-2-5-260628";
 const frameModel = "Seedance 首帧测试线路";
 async function installVideoModel(page) {
+  const candidate = {
+    modalities: ["video"], features: ["first_frame", "reference"], max_reference_images: 1,
+    max_reference_only_images: 0,
+    param_schema: { duration: { enum: [5] }, resolution: { enum: ["480p"] } },
+  };
   const providers = `**/api/v1/projects/${projectId}/providers`;
   await page.route(providers, route => route.fulfill({ json: [{
     provider_name: videoModel, display_name: videoModel, kind: "generation", enabled: true,
     config: { model: videoModel, label: videoModel, modality: "video", is_default: true },
   }, {
     provider_name: "frame-only", display_name: frameModel, kind: "generation", enabled: true,
-    config: { modality: "video" },
+    config: { modality: "video" }, catalog_capabilities: candidate,
   }] }));
   await page.route(`${providers}/${videoModel}/capabilities`, route => route.fulfill({ json: {
     modalities: ["video"], features: ["reference", "first_frame", "last_frame", "video_reference"],
@@ -50,11 +55,7 @@ async function installVideoModel(page) {
       duration: { enum: [4, 8] },
     },
   } }));
-  await page.route(`${providers}/frame-only/capabilities`, route => route.fulfill({ json: {
-    modalities: ["video"], features: ["first_frame", "reference"], max_reference_images: 1,
-    max_reference_only_images: 0,
-    param_schema: { duration: { enum: [5] }, resolution: { enum: ["480p"] } },
-  } }));
+  await page.route(`${providers}/frame-only/capabilities`, route => route.fulfill({ json: candidate }));
 }
 
 async function checkVideoToolbar(page, variant) {

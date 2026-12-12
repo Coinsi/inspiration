@@ -81,18 +81,19 @@ def test_connect_creates_ready_directory_preserves_defaults_and_deduplicates(stu
 def test_connect_rollback_and_simulation_validates_native_combinations(studio, monkeypatch):
     client, sessions, ids = studio
     root = f"/api/v1/projects/{ids['project']}"
-    original = channels.save_model
+    original = channels._write_model
 
-    def broken(db, ctx, cid, data, model_id=None):
+    def broken(db, ctx, channel, row, data, *, editing):
+        original(db, ctx, channel, row, data, editing=editing)
+        db.flush()
         if data.modality == "video":
             raise CapabilityUnsupported("test rollback")
-        return original(db, ctx, cid, data, model_id)
 
-    monkeypatch.setattr(channels, "save_model", broken)
+    monkeypatch.setattr(channels, "_write_model", broken)
     assert client.post(root + "/model-channels/connect", json=payload()).status_code == 422
     with sessions() as db:
         assert not db.scalar(select(ModelChannel)) and not db.scalar(select(ProviderConfig))
-    monkeypatch.setattr(channels, "save_model", original)
+    monkeypatch.setattr(channels, "_write_model", original)
     result = client.post(
         root + "/model-channels/connect", json=payload(preset_id="minimax", models=["hailuo-2.3"])
     )

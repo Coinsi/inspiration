@@ -614,6 +614,7 @@ export interface ProviderConfig {
   endpoint: string | null;
   config: Record<string, unknown>;
   capabilities: Record<string, unknown>;
+  catalog_capabilities?: Record<string, unknown> | null;
 }
 
 export type MediaView = "thumbnail" | "display" | "playback";

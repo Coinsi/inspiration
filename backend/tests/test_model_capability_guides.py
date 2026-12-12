@@ -236,7 +236,7 @@ def test_creator_reference_counts_do_not_include_frame_aliases(monkeypatch):
     assert (ordinary.max_reference_images, ordinary.max_reference_only_images) == (1, 1)
     assert frames.supports_frame_pair and not ordinary.supports_frame_pair
     routes = [{"capabilities": c.model_dump(mode="json")} for c in (frames, ordinary)]
-    monkeypatch.setattr(model_catalog, "all_candidates", lambda db, row: (routes, []))
+    monkeypatch.setattr(model_catalog, "all_candidates", lambda db, row, *, directory=None: (routes, []))
     combined = model_catalog.aggregate(None, SimpleNamespace(modality="video"))
     assert (combined.max_reference_images, combined.max_reference_only_images) == (2, 1)
     assert combined.supports_frame_pair

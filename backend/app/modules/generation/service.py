@@ -16,7 +16,7 @@ from app.adapters.contracts import (
 from app.core import audit
 from app.core.crypto import decrypt, encrypt
 from app.core.deps import ProjectContext
-from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.errors import AppError, CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import display, msg
 from app.models.enums import JobStatus, QuotaScope
 from app.models.generation import Generation, GenerationJob, ProviderConfig, Quota
@@ -60,34 +60,63 @@ def configure_provider(
     return pc
 
 
-def list_providers(db: Session, project_id: uuid.UUID, user_id=None) -> list[ProviderConfig]:
+def list_providers(db: Session, project_id: uuid.UUID | None, user_id=None):
+    """Read a scope in at most three SELECTs, without opening any provider connections."""
     from app.modules.generation import model_catalog as catalog
     from app.modules.generation.channels import provider_view
 
-    creative = catalog.rows(db, project_id)
-    # Disabled routing groups must not hide independently enabled service models.
-    bound = {
-        r["profile_id"]
-        for m in creative
-        if m.enabled
-        for r in catalog.public(db, m, True)["routes"]
-        if r["available"]
-    }
-    result = [
-        provider_view(db, p)
-        for p in db.scalars(select(ProviderConfig).where(ProviderConfig.project_id == project_id))
+    directory = catalog.RouteDirectory(db, project_id)
+    creative = [
+        (row, catalog.public(db, row, True, directory=directory))
+        for row in catalog.rows(db, project_id)
     ]
-    for p in result:
-        if str(p["id"]) in bound:
-            p["config"] = {**p["config"], "hidden_from_catalog": True}
-    for row in creative:
-        info = catalog.public(db, row)
+    bound = set()
+    logical = []
+    for row, info in creative:
+        caps = None
+        if info["available"]:
+            try:
+                if row.modality == "text":
+                    caps = directory.routed_text_contract(info["routes"])
+                else:
+                    value = catalog.aggregate(db, row, directory=directory)
+                    if row.modality in value.modalities:
+                        caps = value.model_dump(mode="json")
+            except (AppError, ValueError, KeyError, TypeError):
+                pass
+        # Unavailable groups must not hide independently enabled profiles.
+        if caps is not None:
+            bound.update(r["profile_id"] for r in info["routes"] if r["available"])
+        logical.append((row, info, caps))
+
+    result = []
+    for profile in directory.profiles.values():
+        try:
+            item = provider_view(db, profile, directory=directory)
+        except NotFound:
+            # A missing or foreign channel must never resolve via a different scope.
+            continue
+        if str(profile.id) in bound:
+            item["config"] = {**item["config"], "hidden_from_catalog": True}
+        elif item["enabled"]:
+            try:
+                if profile.kind == "llm":
+                    item["catalog_capabilities"] = directory.text_contract(profile)
+                elif profile.kind == "generation":
+                    caps = directory.describe(profile)
+                    item["catalog_capabilities"] = caps.model_dump(mode="json")
+            except (AppError, ValueError, KeyError, TypeError):
+                # Legacy entries may lack an adapter. Keep them visible for repair.
+                item["catalog_capabilities"] = None
+        result.append(item)
+    for row, info, caps in logical:
         result.append(
             schemas.ProviderConfigOut(
                 id=row.id,
                 provider_name=info["provider_name"],
                 kind="llm" if row.modality == "text" else "generation",
-                enabled=info["available"],
+                enabled=caps is not None,
+                catalog_capabilities=caps,
                 endpoint=None,
                 display_name=row.name,
                 channel_name="",
@@ -95,7 +124,10 @@ def list_providers(db: Session, project_id: uuid.UUID, user_id=None) -> list[Pro
                 config={
                     "modality": row.modality,
                     "protocol": "routed",
-                    **({"audio_kind": row.definition.get("audio_kind")} if row.modality == "audio" else {}),
+                    **(
+                        {"audio_kind": row.definition.get("audio_kind")}
+                        if row.modality == "audio" else {}
+                    ),
                     "is_default": info["is_default"],
                     "description": info["description"],
                     "route_count": info["available_routes"],
@@ -103,7 +135,9 @@ def list_providers(db: Session, project_id: uuid.UUID, user_id=None) -> list[Pro
             )
         )
         if row.modality != "text":
-            result[-1].config["param_schema"] = catalog.aggregate(db, row).param_schema
+            result[-1].config["param_schema"] = (caps or {}).get("param_schema", {})
+        elif caps:
+            result[-1].config["input_capabilities"] = caps
     from app.modules.generation.personal import providers
 
     result.extend(providers(db, user_id))
@@ -276,13 +310,19 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
             ProviderConfig.provider_name == name,
         )
     )
+    from app.modules.generation.channels import resolved
+
+    return configured_provider(name, pc, resolved(db, pc) if pc is not None else None, snapshot)
+
+
+def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
+    """Apply the same protocol constraints for discovery and actual generation."""
+    from app.modules.generation.channels import missing_connection_settings
+
     kwargs = {}
     adapter_name = name
     config = {}
     if pc is not None:
-        from app.modules.generation.channels import missing_connection_settings, resolved
-
-        r = resolved(db, pc)
         if missing_connection_settings(r):
             raise CapabilityUnsupported(
                 msg("generation.modelConnectionLacksAnAddressOrKeyPleaseReconnect")
@@ -304,7 +344,7 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
         adapter_name = config.get("protocol", name)
         kwargs = {
             "endpoint": r.endpoint,
-            "token": decrypt(r.credentials_encrypted),
+            "token": None if inspect_only else decrypt(r.credentials_encrypted),
             "config": config,
         }
     try:

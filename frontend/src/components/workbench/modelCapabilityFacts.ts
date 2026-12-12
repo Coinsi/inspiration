@@ -28,7 +28,7 @@ function durationLabel(caps: MediaCapabilities) {
 }
 
 function textFacts(model: ProviderConfig): ModelFact[] {
-  const inputs = model.config.input_capabilities as {
+  const inputs = (model.catalog_capabilities ?? model.config.input_capabilities) as {
     modalities?: string[]; max_images?: number; max_audio_clips?: number;
   } | undefined;
   const types = inputs?.modalities;

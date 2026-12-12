@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 from app.adapters.generation import MEDIA_ADAPTERS, ark_models, video_specs
 from app.adapters.generation.litellm_media import SDK_PROVIDERS
@@ -352,6 +352,9 @@ def catalog(db, project_id):
             .order_by(ModelChannel.created_at)
         )
     )
+    grouped = {}
+    for model in models:
+        grouped.setdefault(model.config.get("channel_id"), []).append(model)
     return {
         "channels": [
             {
@@ -368,8 +371,7 @@ def catalog(db, project_id):
                 "revision": r.revision,
                 "models": [
                     public_model(p, r.endpoint)
-                    for p in models
-                    if p.config.get("channel_id") == str(r.id)
+                    for p in grouped.get(str(r.id), ())
                 ],
             }
             for r in rows
@@ -558,70 +560,104 @@ def apply_model_facts(channel, data, *, creating):
     return data
 
 
-def save_model(db, ctx, channel_id, data, model_id=None):
+def _model_key(row):
+    return (row.config.get("model") or "").strip(), profile_modality(row)
+
+
+def save_models(db, ctx, channel_id, models, *, model_id=None):
+    """One locked channel and one prefetched set of collisions for an atomic batch."""
     lock_model_scope(db, ctx.project.id)
     ch = channel(db, ctx.project.id, channel_id, True)
-    if data.protocol != "mock" and not ch.endpoint:
-        raise CapabilityUnsupported(msg('generation.pleaseFillInTheServiceAddressForTheChannel'))
-    if model_id:
-        row = profile(db, ctx.project.id, model_id)
-        if row.config["channel_id"] != str(ch.id):
-            raise NotFound(msg('generation.theModelDoesNotBelongToThisChannel'))
-        if data.revision != row.config.get("revision", 1):
-            raise Conflict(msg('generation.theModelHasBeenModifiedPleaseCloseTheEditor'))
-    else:
-        if data.request_id:
-            old = db.get(ProviderConfig, data.request_id)
-            if old:
-                if old.project_id != ctx.project.id or old.config.get("channel_id") != str(ch.id):
-                    raise Conflict(
-                        msg("generation.createdIdentifierHasBeenUsedPleaseCreateItAgain")
-                    )
-                return old
-        row = ProviderConfig(
-            id=data.request_id or uuid.uuid4(),
-            project_id=ctx.project.id,
-            provider_name=("platform_" if ctx.project.id is None else "model_") + uuid.uuid4().hex,
-            config={},
+    edit = profile(db, ctx.project.id, model_id) if model_id else None
+    if edit is not None:
+        if edit.config["channel_id"] != str(ch.id):
+            raise NotFound(msg("generation.theModelDoesNotBelongToThisChannel"))
+        if len(models) != 1 or models[0].revision != edit.config.get("revision", 1):
+            raise Conflict(msg("generation.theModelHasBeenModifiedPleaseCloseTheEditor"))
+    request_ids = {m.request_id for m in models if m.request_id and not model_id}
+    terms = [
+        and_(
+            ProviderConfig.project_id == ctx.project.id,
+            ProviderConfig.config["channel_id"].astext == str(ch.id),
+            func.btrim(ProviderConfig.config["model"].astext).in_({m.model for m in models}),
         )
-    validate_model_output(data, ch.provider_template_id)
-    data = apply_model_facts(ch, data, creating=model_id is None)
-    # Channel and scope locks also cover batch writes and concurrent administrators.
-    # Existing duplicates retain their IDs so linked defaults and jobs can still be edited.
-    if ((row.config.get("model") or "").strip(), profile_modality(row)) != (
-        data.model,
-        data.modality,
-    ):
-        matches = db.scalars(
-            select(ProviderConfig).where(
-                ProviderConfig.project_id == ctx.project.id,
-                ProviderConfig.config["channel_id"].astext == str(ch.id),
-                func.btrim(ProviderConfig.config["model"].astext) == data.model,
-                ProviderConfig.id != row.id,
-            )
-        )
-        if any(profile_modality(other) == data.modality for other in matches):
-            raise Conflict(msg('generation.thisModelHasBeenConfiguredForTheCurrentPurposePlease'))
-    if not model_id:
-        db.add(row)
-    if data.is_default:
-        if not data.enabled or not ch.enabled:
+    ]
+    if request_ids:
+        terms.append(ProviderConfig.id.in_(request_ids))
+    if any(m.is_default for m in models):
+        terms.append(and_(
+            ProviderConfig.project_id == ctx.project.id,
+            ProviderConfig.config["is_default"].as_boolean().is_(True),
+        ))
+    existing = list(db.scalars(select(ProviderConfig).where(or_(*terms))))
+    assigned = {row.id: row for row in existing if row.id in request_ids}
+    used = {
+        _model_key(row) for row in existing
+        if row.project_id == ctx.project.id and row.config.get("channel_id") == str(ch.id)
+    }
+    defaults = [
+        row for row in existing
+        if row.project_id == ctx.project.id and row.config.get("is_default")
+    ]
+    result = []
+    for data in models:
+        if data.protocol != "mock" and not ch.endpoint:
             raise CapabilityUnsupported(
-                msg("generation.theDefaultModelAndItsChannelsMustBeEnabled")
+                msg("generation.pleaseFillInTheServiceAddressForTheChannel")
             )
-        for other in db.scalars(
-            select(ProviderConfig).where(ProviderConfig.project_id == ctx.project.id)
-        ):
+        old = assigned.get(data.request_id)
+        if old is not None:
             if (
-                other.id != row.id
-                and other.config.get("modality") == data.modality
-                and other.config.get("is_default")
+                old.project_id != ctx.project.id or old.config.get("channel_id") != str(ch.id)
+                or _model_key(old) != (data.model, data.modality)
             ):
-                other.config = {
-                    **other.config,
-                    "is_default": False,
-                    "revision": other.config.get("revision", 1) + 1,
-                }
+                raise Conflict(msg("generation.createdIdentifierHasBeenUsedPleaseCreateItAgain"))
+            result.append(old)
+            continue
+        validate_model_output(data, ch.provider_template_id)
+        data = apply_model_facts(ch, data, creating=edit is None)
+        key = (data.model, data.modality)
+        # Existing duplicates retain their original IDs when editing in place.
+        if key in used and (edit is None or _model_key(edit) != key):
+            raise Conflict(msg("generation.thisModelHasBeenConfiguredForTheCurrentPurposePlease"))
+        used.add(key)
+        row = edit
+        if row is None:
+            prefix = "platform_" if ctx.project.id is None else "model_"
+            row = ProviderConfig(
+                id=data.request_id or uuid.uuid4(), project_id=ctx.project.id,
+                provider_name=prefix + uuid.uuid4().hex, config={},
+            )
+            db.add(row)
+            assigned[row.id] = row
+        if data.is_default:
+            if not data.enabled or not ch.enabled:
+                raise CapabilityUnsupported(
+                    msg("generation.theDefaultModelAndItsChannelsMustBeEnabled")
+                )
+            for other in defaults:
+                if (
+                    other.id != row.id and other.config.get("modality") == data.modality
+                    and other.config.get("is_default")
+                ):
+                    other.config = {
+                        **other.config,
+                        "is_default": False,
+                        "revision": other.config.get("revision", 1) + 1,
+                    }
+            defaults.append(row)
+        _write_model(db, ctx, ch, row, data, editing=edit is not None)
+        result.append(row)
+    db.flush()
+    return ch, result
+
+
+def save_model(db, ctx, channel_id, data, model_id=None):
+    _, rows = save_models(db, ctx, channel_id, [data], model_id=model_id)
+    return rows[0]
+
+
+def _write_model(db, ctx, ch, row, data, *, editing):
     old_name = row.config.get("display_name", row.provider_name)
     old_modality = row.config.get("modality")
     same_model = (
@@ -662,24 +698,23 @@ def save_model(db, ctx, channel_id, data, model_id=None):
     }
     row.endpoint = None
     row.credentials_encrypted = None
-    # Keep a simple, same-name default in sync; preserve intentionally named or multi-route groups.
-    for linked in db.scalars(
-        select(CreativeModel).where(CreativeModel.project_id == ctx.project.id).with_for_update()
-    ):
-        routes = linked.definition.get("routes", [])
-        if (
-            len(routes) == 1
-            and str(routes[0].get("profile_id")) == str(row.id)
-            and linked.name == old_name
-            and linked.modality == old_modality
+    # A newly allocated profile cannot have linked defaults. On edits, lock
+    # only simple same-name models that refer to this specific profile.
+    if editing:
+        for linked in db.scalars(
+            select(CreativeModel).where(
+                CreativeModel.project_id == ctx.project.id,
+                CreativeModel.name == old_name,
+                CreativeModel.modality == old_modality,
+                CreativeModel.definition["routes"][0]["profile_id"].astext == str(row.id),
+                func.jsonb_array_length(CreativeModel.definition["routes"]) == 1,
+            ).with_for_update()
         ):
             linked.name = data.name
             if linked.modality != data.modality:
-                # Changed capabilities invalidate the old group until it is configured again.
                 linked.enabled = False
                 linked.definition = {**linked.definition, "is_default": False}
             linked.revision += 1
-    db.flush()
     audit.record(
         db,
         action="channel_model.save",
@@ -695,7 +730,6 @@ def save_model(db, ctx, channel_id, data, model_id=None):
             "enabled": data.enabled,
         },
     )
-    return row
 
 
 def import_legacy(db, ctx):
@@ -710,6 +744,7 @@ def import_legacy(db, ctx):
             continue
         ch = ModelChannel(
             project_id=ctx.project.id,
+            id=uuid.uuid4(),
             name=row.provider_name + " · 原配置",
             endpoint=row.endpoint
             or (
@@ -728,7 +763,6 @@ def import_legacy(db, ctx):
             enabled=True,
         )
         db.add(ch)
-        db.flush()
         row.config = {
             **row.config,
             "channel_id": str(ch.id),
@@ -749,7 +783,7 @@ def import_legacy(db, ctx):
     return {"imported": count}
 
 
-def resolved(db, row):
+def resolved(db, row, *, directory=None):
     c = row.config or {}
     if not c.get("channel_id"):
         return SimpleNamespace(
@@ -761,7 +795,12 @@ def resolved(db, row):
             enabled=row.enabled,
             channel_name="",
         )
-    ch = channel(db, row.project_id, uuid.UUID(c["channel_id"]))
+    if directory is None:
+        ch = channel(db, row.project_id, uuid.UUID(c["channel_id"]))
+    else:
+        ch = directory.channel(row)
+        if ch is None or directory.project_id != row.project_id:
+            raise NotFound(msg("generation.theChannelDoesNotExist"))
     return SimpleNamespace(
         id=row.id,
         provider_name=row.provider_name,
@@ -782,11 +821,11 @@ def missing_connection_settings(resolved_model):
     )
 
 
-def provider_view(db, row):
+def provider_view(db, row, *, directory=None):
     from app.modules.generation.schemas import ProviderConfigOut
 
     result = ProviderConfigOut.model_validate(row).model_dump()
-    r = resolved(db, row)
+    r = resolved(db, row, directory=directory)
     result.update(
         config=r.config,
         enabled=r.enabled and not missing_connection_settings(r),
@@ -805,6 +844,7 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
         return text_config(db, name, user_id, for_request=for_request)
     from app.modules.generation import model_catalog as catalog
 
+    directory = None
     if name.startswith(catalog.PREFIX):
         try:
             model_id = uuid.UUID(name[len(catalog.PREFIX) :])
@@ -813,12 +853,15 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
         model = catalog.get_model(db, project_id, model_id, allow_global=True)
         if model.modality != "text" or not model.enabled:
             raise CapabilityUnsupported(msg('generation.pleaseSelectTheEnabledTextModel'))
-        candidates, _ = catalog.all_candidates(db, model)
+        directory = catalog.RouteDirectory(
+            db, model.project_id, model.definition.get("routes", []), kind="llm"
+        )
+        candidates, _ = catalog.all_candidates(db, model, directory=directory)
         if not candidates:
             raise CapabilityUnsupported(
                 msg("generation.theSelectedTextModelDoesNotHaveAnyAvailable")
             )
-        row = db.get(ProviderConfig, uuid.UUID(catalog.ordered(candidates)[0]["profile_id"]))
+        row = directory.profiles[uuid.UUID(catalog.ordered(candidates)[0]["profile_id"])]
     else:
         row = db.scalar(
             select(ProviderConfig).where(
@@ -828,7 +871,7 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
         )
     if not row or row.kind != "llm":
         raise NotFound(msg('generation.theTextModelDoesNotBelongToTheCurrentProject'))
-    value = resolved(db, row)
+    value = resolved(db, row, directory=directory)
     if not value.enabled or not value.endpoint or not value.credentials_encrypted:
         raise CapabilityUnsupported(msg('generation.theSelectedTextModelHasNotBeenConnectedOrHas'))
     return value
@@ -843,38 +886,39 @@ def validate_text_override(db, ctx, name):
 def llm_config(db, project_id):
     from app.modules.generation import model_catalog as catalog
 
-    logical = [
-        m
-        for m in catalog.rows(db, project_id)
-        if m.modality == "text" and m.definition.get("is_default")
-    ]
-    if logical:
-        model = logical[0]
+    model = db.scalar(
+        select(CreativeModel)
+        .where(
+            CreativeModel.project_id == project_id,
+            CreativeModel.modality == "text",
+            CreativeModel.definition.contains({"is_default": True}),
+        )
+        .order_by(CreativeModel.created_at, CreativeModel.id)
+        .limit(1)
+    )
+    if model:
         if not model.enabled:
             raise CapabilityUnsupported(
                 msg("generation.theDefaultTextModelHasBeenDisabledPleaseAdjustIt")
             )
-        candidates, _ = catalog.all_candidates(db, model)
+        directory = catalog.RouteDirectory(
+            db, model.project_id, model.definition.get("routes", []), kind="llm"
+        )
+        candidates, _ = catalog.all_candidates(db, model, directory=directory)
         if not candidates:
             raise CapabilityUnsupported(
                 msg("generation.theDefaultTextModelDoesNotHaveAnyAvailable")
             )
         selected = catalog.ordered(candidates)[0]
-        row = db.get(ProviderConfig, uuid.UUID(selected["profile_id"]))
-        return resolved(db, row)
-    rows = list(
-        db.scalars(
-            select(ProviderConfig)
-            .where(
-                ProviderConfig.project_id == project_id,
-                ProviderConfig.kind == "llm",
-            )
-            .order_by(ProviderConfig.created_at, ProviderConfig.id)
-        )
-    )
+        row = directory.profiles[uuid.UUID(selected["profile_id"])]
+        return resolved(db, row, directory=directory)
+    directory = catalog.RouteDirectory(db, project_id, kind="llm")
+    rows = list(directory.profiles.values())
     rows.sort(key=lambda p: not p.config.get("is_default", False))
     for row in rows:
-        r = resolved(db, row)
+        if not row.enabled:
+            continue
+        r = resolved(db, row, directory=directory)
         if r.enabled:
             if missing_connection_settings(r):
                 raise CapabilityUnsupported(
@@ -1100,15 +1144,20 @@ def locked_channel_profiles(db, ctx, channel_id, revision):
         )
     )
     names = {p.provider_name for p in profiles}
-    for job in db.scalars(
-        select(GenerationJob).where(
+    in_use = db.scalar(
+        select(GenerationJob.id).where(
             (GenerationJob.project_id == ctx.project.id) if ctx.project.id is not None else True,
             GenerationJob.status.in_(["pending", "submitted", "running"]),
-        )
-    ):
-        candidates = job.input_snapshot.get("routing", {}).get("candidates", [])
-        if job.provider in names or any(r.get("channel_id") == str(row.id) for r in candidates):
-            raise Conflict(msg('generation.thisConnectionIsStillGeneratingTasksPleaseTryAgain'))
+            or_(
+                GenerationJob.provider.in_(names),
+                GenerationJob.input_snapshot.contains(
+                    {"routing": {"candidates": [{"channel_id": str(row.id)}]}}
+                ),
+            ),
+        ).limit(1)
+    )
+    if in_use:
+        raise Conflict(msg("generation.thisConnectionIsStillGeneratingTasksPleaseTryAgain"))
     return row, profiles
 
 

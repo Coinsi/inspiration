@@ -102,7 +102,7 @@ try{
  assert.equal(await tray.count(),0);
  assert.equal(await composer.inputValue(),'这段草稿先保留。');
  await page.getByRole('button',{name:'再次引用 图片',exact:true}).click();
- await tray.getByRole('button',{name:'预览 角色参考.webp',exact:true}).waitFor();
+ await tray.getByRole('button',{name:'预览 图片 1 角色参考.webp',exact:true}).waitFor();
  await page.getByRole('button',{name:'撤销',exact:true}).click();
  assert.equal(await tray.count(),0);
  await page.getByRole('button',{name:'再次引用 图片',exact:true}).click();
@@ -111,14 +111,14 @@ try{
  await menu.click();
  await page.getByRole('menuitem',{name:'调整后再生成',exact:true}).click();
  await page.waitForFunction(text=>document.querySelector('textarea')?.value===text,retryInput.content);
- await tray.getByRole('button',{name:'预览 原始构图.webp',exact:true}).waitFor();
- await tray.getByRole('button',{name:'预览 原始生成图',exact:true}).waitFor();
+ await tray.getByRole('button',{name:'预览 图片 2 原始构图.webp',exact:true}).waitFor();
+ await tray.getByRole('button',{name:'预览 图片 1 原始生成图',exact:true}).waitFor();
  assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/图片/);
  await page.getByRole('button',{name:'撤销',exact:true}).click();
  assert.equal(await composer.inputValue(),'这段草稿先保留。');
  assert.equal(await tray.locator('.conversation-attachment-card').count(),2);
- await tray.getByRole('button',{name:'预览 角色参考.webp',exact:true}).waitFor();
- assert.equal(await tray.getByRole('button',{name:'预览 原始构图.webp',exact:true}).count(),0);
+ await tray.getByRole('button',{name:'预览 图片 1 角色参考.webp',exact:true}).waitFor();
+ assert.equal(await tray.getByRole('button',{name:'预览 图片 2 原始构图.webp',exact:true}).count(),0);
  assert.match(await page.getByRole('button',{name:/^本轮创作方式/}).innerText(),/对话/);
  assert.equal(writes.length,0);
  await page.screenshot({path:resolve(out,'restored-undo-desktop.png'),fullPage:true});
@@ -202,9 +202,9 @@ try{
  await writeFile(resolve(out,'mobile-discussion-contrast.json'),JSON.stringify({initial:initialDiscussionStyle,settled:settledDiscussionStyle,contrast:discussionContrast},null,2));
  await page.screenshot({path:resolve(out,'mobile-chat-dark.png'),fullPage:true});
  // Real projection in the full chat, then a refresh with completed output.
- conversation={...conversation,messages:[message('waiting-user','user','按角色参考生成一个雨夜回头镜头。'),message('waiting-answer','assistant','',{production:{run_id:'run',status:'running',revision:1,is_current:true},media_progress:{kind:'video',phase:'generating',title:'正在生成雨夜镜头',message:'正在按参考图生成，完成后会显示在这里。',started_at:timestamp,updated_at:timestamp,completed_outputs:0}},{status:'running',execution_kind:'production',task_id:'run'})]};
+ conversation={...conversation,messages:[message('waiting-user','user','按角色参考生成一个雨夜回头镜头。'),message('waiting-answer','assistant','',{production:{run_id:'run',status:'running',revision:1,is_current:true},media_progress:{kind:'video',phase:'generating',title:'正在生成视频',message:'正在按参考图生成，完成后会显示在这里。',started_at:timestamp,updated_at:timestamp,completed_outputs:0}},{status:'running',execution_kind:'production',task_id:'run'})]};
  await page.reload();
- await page.getByText('正在生成雨夜镜头',{exact:true}).waitFor();
+ await page.locator('.conversation-generation[data-phase=generating]').getByText('正在生成视频',{exact:true}).waitFor();
   await page.getByRole('button',{name:'消息操作',exact:true}).waitFor();
  assert.equal(await page.locator('.production-brief-toggle').count(),0);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -222,7 +222,7 @@ try{
  assert.equal(await page.locator('.conversation-generation').count(),0);
  await page.getByRole('button',{name:'讨论这张',exact:true}).waitFor();
   // Old production records must not revive a media placeholder or a completion hint.
-  conversation={...conversation,messages:[conversation.messages[0],{...conversation.messages[1],status:'running',context:{production:{run_id:'run',status:'running',revision:3,is_current:true},media_progress:{kind:'video',phase:'generating',title:'正在生成雨夜镜头',message:'正在生成。',started_at:timestamp,updated_at:timestamp,completed_outputs:0}}}]};
+  conversation={...conversation,messages:[conversation.messages[0],{...conversation.messages[1],status:'running',context:{production:{run_id:'run',status:'running',revision:3,is_current:true},media_progress:{kind:'video',phase:'generating',title:'正在生成视频',message:'正在生成。',started_at:timestamp,updated_at:timestamp,completed_outputs:0}}}]};
   run={...run,status:'running',revision:3,tasks:run.tasks.map(task=>({...task,status:'waiting_job'}))};
   await page.reload();await page.locator('.conversation-generation').waitFor();
   conversation={...conversation,messages:[conversation.messages[0],{...conversation.messages[1],status:'completed',context:{...conversation.messages[1].context,production:{run_id:'run',status:'succeeded',revision:4,is_current:false},outputs:[{id:'archived-output',type:'image',blob_hash:'image'}]}}]};
@@ -246,7 +246,7 @@ try{
   assert.equal(await composer.inputValue(),'配乐轻一些。');
   const originalRequest=sends.at(-1);
   assert.equal(originalRequest.production.expected_revision,10);
-  await page.waitForFunction(()=>window.fixtureQueryClient.getQueryData(['conversation','fixture','chat'])?.messages.at(-1)?.context.production?.revision===11);
+  await page.waitForFunction(()=>window.fixtureQueryClient.getQueryData(['conversation','fixture','chat','zh'])?.messages.at(-1)?.context.production?.revision===11);
   await page.getByRole('button',{name:'发送消息',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('textarea')?.value==='');
   assert.deepEqual(sends.at(-1),originalRequest,'same semantic retry must preserve request key AND the original expected revision');
@@ -260,7 +260,8 @@ async function checkMobileModelSelection(page, url) {
   const catalog = [
     { provider_name: 'text-model', kind: 'llm', display_name: '对话模型', config: {} },
     { provider_name: 'image-model', kind: 'generation', display_name: imageName, config: { modality: 'image' } },
-    { provider_name: 'image-alternative', kind: 'generation', display_name: 'Imagen · 创作团队的概念图模型', config: { modality: 'image' } },
+    { provider_name: 'image-alternative', kind: 'generation', display_name: 'Imagen · 创作团队的概念图模型', config: { modality: 'image' },
+      catalog_capabilities: { modalities: ['image'], features: [], max_reference_images: 0, param_schema: { size: { enum: ['1024x1024'] } } } },
     { provider_name: 'video-model', kind: 'generation', display_name: '视频模型', config: { modality: 'video' } },
   ].map(model => ({ ...model, enabled: true, capabilities: {} }));
   const draft = '保留草稿，用横构图画海边的灯塔。';
@@ -313,6 +314,9 @@ async function checkMobileModelSelection(page, url) {
   const search = dialog.getByRole('searchbox', { name: '搜索模型' });
   await search.fill('创作团队');
   assert.equal(await dialog.getByRole('option').count(), 2, 'search exposes matching models from every family');
+  const alternative = dialog.getByRole('option').filter({ hasText: 'Imagen' });
+  await alternative.locator('.composer-option-full').getByText(/1024/).waitFor();
+  assert.deepEqual(requestedCapabilities, [], 'list previews come from the catalog');
   await search.fill('没有这个模型');
   await dialog.getByText('没有匹配的模型，试试其他名称。').waitFor();
   await search.fill('Seedream');

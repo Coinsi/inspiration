@@ -15,7 +15,7 @@ from app.core import audit
 from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_action
-from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.errors import AppError, CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import display, msg
 from app.models.generation import GenerationJob, ProviderConfig
 from app.models.identity import User
@@ -312,6 +312,21 @@ def adopt(channel_id: uuid.UUID, ctx=MANAGE, db: Session = DB):
     return public(row)
 
 
+def _catalog_capabilities(config, endpoint):
+    from app.modules.generation.model_capabilities import normalize_creator_capabilities
+    from app.modules.harness.kernel_modalities import input_contract
+
+    try:
+        if config["modality"] == "text":
+            return input_contract("cloud_llm", config)
+        protocol = config["protocol"]
+        adapter = generation_registry.create(protocol, endpoint=endpoint, token=None, config=config)
+        caps = PersonalProvider.limits(adapter, config)
+        return normalize_creator_capabilities(caps, config, protocol).model_dump(mode="json")
+    except (AppError, ValueError, KeyError, TypeError):
+        return None
+
+
 def providers(db, user_id):
     if not user_id:
         return []
@@ -326,9 +341,11 @@ def providers(db, user_id):
         for key, spec in row.models.items():
             if not spec.get("enabled", True):
                 continue
+            config = profile(spec, row.endpoint)
             result.append(
                 {
                     "id": uuid.uuid5(row.id, key),
+                    "catalog_capabilities": _catalog_capabilities(config, row.endpoint),
                     "provider_name": provider_name(row.id, key),
                     "kind": "llm" if spec["modality"] == "text" else "generation",
                     "enabled": row.enabled,
@@ -337,7 +354,7 @@ def providers(db, user_id):
                     "channel_name": row.name + " · 个人服务",
                     "capabilities": {},
                     "config": {
-                        **profile(spec, row.endpoint),
+                        **config,
                         "scope": "personal",
                         "verification": row.verification.get(key, {"status": "unverified"}),
                     },
@@ -424,19 +441,23 @@ class PersonalProvider:
         }
 
     def capabilities(self):
-        caps = self.adapter.capabilities()
+        return self.limits(self.adapter, self.config)
+
+    @staticmethod
+    def limits(adapter, config):
+        caps = adapter.capabilities()
         caps.strict_parameters = True
-        caps.modalities &= {self.config["modality"]}
-        caps.param_schema = self.config["param_schema"]
+        caps.modalities &= {config["modality"]}
+        caps.param_schema = config["param_schema"]
         caps.max_reference_images = min(
-            caps.max_reference_images, self.config.get("max_reference_images", 0)
+            caps.max_reference_images, config.get("max_reference_images", 0)
         )
         caps.max_reference_videos = min(
-            caps.max_reference_videos, self.config.get("max_reference_videos", 0)
+            caps.max_reference_videos, config.get("max_reference_videos", 0)
         )
         if caps.max_video_seconds is not None:
             caps.max_video_seconds = min(
-                caps.max_video_seconds, self.config.get("max_video_seconds", caps.max_video_seconds)
+                caps.max_video_seconds, config.get("max_video_seconds", caps.max_video_seconds)
             )
         if not caps.max_reference_images:
             caps.features -= {"reference", "img2img", "inpaint", "first_frame", "last_frame"}

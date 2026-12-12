@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 
 from app.adapters.contracts import Capabilities, CostEstimate
 from app.core import audit
@@ -106,23 +107,104 @@ def rows(db, project_id):
     )
 
 
-def route_profile(db, project_id, route):
-    row = db.scalar(
-        select(ProviderConfig).where(
-            ProviderConfig.id == uuid.UUID(str(route["profile_id"])),
-            ProviderConfig.project_id == project_id,
-        )
-    )
+def _identifier(raw):
+    try:
+        return uuid.UUID(str(raw))
+    except ValueError:
+        # A stale JSON binding must not block the rest of the directory.
+        return None
+
+
+class RouteDirectory:
+    """One scope, one read. Never retain channel objects across transactions."""
+
+    def __init__(self, db, project_id, routes=None, *, kind=None):
+        self.project_id = uuid.UUID(str(project_id)) if project_id is not None else None
+        profiles = select(ProviderConfig).where(ProviderConfig.project_id == project_id)
+        if kind:
+            profiles = profiles.where(ProviderConfig.kind == kind)
+        if routes is not None:
+            ids = {ident for r in routes if (ident := _identifier(r.get("profile_id")))}
+            profiles = profiles.where(ProviderConfig.id.in_(ids))
+        profiles = profiles.order_by(ProviderConfig.created_at, ProviderConfig.id)
+        self.profiles = {row.id: row for row in db.scalars(profiles)}
+        channel_ids = {
+            ident
+            for p in self.profiles.values()
+            if (ident := _identifier(p.config.get("channel_id")))
+        }
+        self.channels = {}
+        if channel_ids:
+            self.channels = {
+                ch.id: ch for ch in db.scalars(
+                    select(ModelChannel).options(defer(ModelChannel.directory_capabilities)).where(
+                        ModelChannel.project_id == project_id, ModelChannel.id.in_(channel_ids)
+                    )
+                )
+            }
+        self._capabilities = {}
+
+    def channel(self, profile):
+        ident = profile.config.get("channel_id")
+        return self.channels.get(_identifier(ident)) if ident else None
+
+    def text_contract(self, profile):
+        from app.modules.generation.channels import resolved
+        from app.modules.harness.kernel_modalities import input_contract
+
+        live = resolved(None, profile, directory=self)
+        if not (
+            profile.kind == "llm" and live.enabled and live.endpoint
+            and live.credentials_encrypted and live.config.get("model")
+        ):
+            raise CapabilityUnsupported(
+                msg("generation.theSelectedTextModelHasNotBeenConnectedOrHas")
+            )
+        return input_contract("cloud_llm", live.config)
+
+    def routed_text_contract(self, routes):
+        # Tied routes are randomly weighted at execution. Advertise only inputs
+        # supported regardless of which eligible primary route is selected.
+        priority = max(r["priority"] for r in routes if r["available"])
+        contracts = [
+            self.text_contract(self.profiles[_identifier(r["profile_id"])])
+            for r in routes if r["available"] and r["priority"] == priority
+        ]
+        common = dict(contracts[0])
+        common["modalities"] = [
+            m for m in common["modalities"] if all(m in c["modalities"] for c in contracts)
+        ]
+        for key in ("max_images", "max_audio_clips", "max_audio_seconds", "max_media_bytes"):
+            common[key] = min(c[key] for c in contracts)
+        return common
+
+    def describe(self, profile):
+        from app.modules.generation.channels import resolved
+        from app.modules.generation.model_capabilities import creator_capabilities
+        from app.modules.generation.service import configured_provider
+
+        if profile.id not in self._capabilities:
+            live = resolved(None, profile, directory=self)
+            adapter = configured_provider(profile.provider_name, profile, live, inspect_only=True)
+            self._capabilities[profile.id] = creator_capabilities(adapter)
+        return self._capabilities[profile.id]
+
+
+def route_profile(db, project_id, route, *, directory=None):
+    if directory is None:
+        directory = RouteDirectory(db, project_id, [route])
+    if directory.project_id != _identifier(project_id):
+        raise NotFound(msg("generation.theChannelDoesNotExist"))
+    row = directory.profiles.get(_identifier(route.get("profile_id")))
     if not row or not row.config.get("channel_id"):
         return None, None, display("generation.profileMissing")
-    channel = db.scalar(
-        select(ModelChannel).where(
-            ModelChannel.id == uuid.UUID(row.config["channel_id"]),
-            ModelChannel.project_id == project_id,
-        )
-    )
+    channel = directory.channel(row)
     if not channel:
         return row, None, display("generation.channelMissing")
+    return _route_status(row, channel, route)
+
+
+def _route_status(row, channel, route):
     reason = ""
     if not route.get("enabled", True):
         reason = display("generation.routeDisabled")
@@ -135,11 +217,12 @@ def route_profile(db, project_id, route):
     return row, channel, reason
 
 
-def public(db, row, admin=False):
+def public(db, row, admin=False, *, directory=None):
     definition = row.definition
+    directory = directory or RouteDirectory(db, row.project_id, definition.get("routes", []))
     routes = []
     for route in definition.get("routes", []):
-        p, ch, reason = route_profile(db, row.project_id, route)
+        p, ch, reason = route_profile(db, row.project_id, route, directory=directory)
         if p and p.config.get("modality") != row.modality:
             reason = display("generation.channelTypeChanged")
         elif (
@@ -183,17 +266,26 @@ def public(db, row, admin=False):
 def save(db, ctx, data, model_id=None):
     lock_model_scope(db, ctx.project.id)
     row = get_model(db, ctx.project.id, model_id, True) if model_id else None
-    if row and row.revision != data.revision:
-        raise Conflict(msg('generation.theModelHasBeenModifiedPleaseReadTheContent'))
     if not row and data.request_id:
         existing = db.get(CreativeModel, data.request_id)
         if existing:
             if existing.project_id != ctx.project.id:
                 raise Conflict(msg('generation.createAMarkerForUsed'))
             return existing
+    directory = RouteDirectory(db, ctx.project.id, [r.model_dump() for r in data.routes])
+    models = rows(db, ctx.project.id) if data.is_default else []
+    row = write_model(db, ctx, data, row, directory, models)
+    db.flush()
+    return row
+
+
+def write_model(db, ctx, data, row, directory, models):
+    """Write under the existing scope lock. The caller flushes the whole batch."""
+    if row and (row.project_id != ctx.project.id or row.revision != data.revision):
+        raise Conflict(msg("generation.theModelHasBeenModifiedPleaseReadTheContent"))
     audio_kinds = set()
-    for route in data.routes:
-        p, _, _ = route_profile(db, ctx.project.id, route.model_dump(mode="json"))
+    for route in (r.model_dump(mode="json") for r in data.routes):
+        p, _, _ = route_profile(db, ctx.project.id, route, directory=directory)
         if not p:
             raise NotFound(msg('generation.theBoundChannelModelDoesNotBelongToTheCurrent'))
         if p.config.get("modality") != data.modality:
@@ -209,8 +301,9 @@ def save(db, ctx, data, model_id=None):
             id=data.request_id or uuid.uuid4(), project_id=ctx.project.id, revision=0
         )
         db.add(row)
+        models.append(row)
     if data.is_default:
-        for other in rows(db, ctx.project.id):
+        for other in models:
             if (
                 other.id != row.id
                 and other.modality == data.modality
@@ -225,7 +318,6 @@ def save(db, ctx, data, model_id=None):
     )
     if audio_kinds:
         row.definition = {**row.definition, "audio_kind": audio_kinds.pop()}
-    db.flush()
     audit.record(
         db,
         action="creative_model.save",
@@ -241,21 +333,19 @@ def save(db, ctx, data, model_id=None):
 def import_profiles(db, ctx):
     """Explicit, idempotent adoption; never infer that equal names imply equal models."""
     lock_model_scope(db, ctx.project.id)
+    models = rows(db, ctx.project.id)
+    directory = RouteDirectory(db, ctx.project.id)
     bound = {
-        r["profile_id"] for m in rows(db, ctx.project.id) for r in m.definition.get("routes", [])
+        r["profile_id"] for m in models for r in m.definition.get("routes", [])
     }
     count = 0
-    for p in db.scalars(
-        select(ProviderConfig)
-        .where(ProviderConfig.project_id == ctx.project.id)
-        .order_by(ProviderConfig.created_at)
-    ):
-        if not p.config.get("channel_id") or str(p.id) in bound:
+    for p in directory.profiles.values():
+        if str(p.id) in bound or not directory.channel(p):
             continue
         modality = p.config.get("modality")
         if modality not in ("image", "video", "text", "audio"):
             continue
-        save(
+        write_model(
             db,
             ctx,
             CreativeModelIn(
@@ -265,8 +355,12 @@ def import_profiles(db, ctx):
                 routes=[RouteIn(profile_id=p.id)],
                 is_default=bool(p.config.get("is_default")) and p.enabled,
             ),
+            None,
+            directory,
+            models,
         )
         count += 1
+    db.flush()
     return {"imported": count}
 
 
@@ -360,14 +454,13 @@ def select_default(db, ctx, data):
     return save(db, ctx, value, row.id)
 
 
-def all_candidates(db, row):
+def all_candidates(db, row, *, directory=None):
     from app.modules.generation.channels import video_profile
-    from app.modules.generation.model_capabilities import creator_capabilities
-    from app.modules.generation.service import _provider_instance
 
+    directory = directory or RouteDirectory(db, row.project_id, row.definition.get("routes", []))
     candidates, rejected = [], []
     for route in row.definition.get("routes", []):
-        p, ch, reason = route_profile(db, row.project_id, route)
+        p, ch, reason = route_profile(db, row.project_id, route, directory=directory)
         if p and p.config.get("modality") != row.modality:
             reason = display("generation.channelTypeChanged")
         elif (
@@ -379,9 +472,14 @@ def all_candidates(db, row):
         caps = None
         if not reason and row.modality != "text":
             try:
-                caps = creator_capabilities(_provider_instance(db, row.project_id, p.provider_name))
+                caps = directory.describe(p)
             except CapabilityUnsupported as exc:
                 reason = exc.message
+            except (ValueError, TypeError, KeyError):
+                reason = display("models.configurationUnavailable")
+            else:
+                if row.modality not in caps.modalities:
+                    reason = display("models.adapterModalityMismatch")
         if reason:
             rejected.append({"profile_id": route["profile_id"], "reason": reason})
             continue
@@ -493,10 +591,10 @@ def plan(db, row, req):
     }
 
 
-def aggregate(db, row):
-    candidates, _ = all_candidates(db, row)
+def aggregate(db, row, *, directory=None):
+    candidates, _ = all_candidates(db, row, directory=directory)
     caps = Capabilities(
-        modalities={row.modality} if row.modality != "text" else set(),
+        modalities={row.modality} if candidates and row.modality != "text" else set(),
         strict_parameters=True,
         max_reference_only_images=0,
         supports_frame_pair=False,

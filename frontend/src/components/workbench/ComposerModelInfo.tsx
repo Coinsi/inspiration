@@ -6,7 +6,7 @@ import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName } from "@/lib/model-presentation";
 import { useInViewport } from "@/lib/use-in-viewport";
 import type { CreationMode } from "./ConversationMedia";
-import { mediaCapabilitiesQuery } from "./mediaParameters";
+import { mediaCapabilitiesQuery, type MediaCapabilities } from "./mediaParameters";
 import { modelCapabilityFacts } from "./modelCapabilityFacts";
 
 type ModelInfo = { projectId: string; mode: CreationMode; model: ProviderConfig; current?: boolean };
@@ -15,16 +15,23 @@ type ModelInfo = { projectId: string; mode: CreationMode; model: ProviderConfig;
 function ModelDetails({ projectId, mode, model, current, inline = false, side = "top" }:
   ModelInfo & { inline?: boolean; side?: "top" | "right" }) {
   const { t } = useI18n();
+  // Catalog previews make browsing a read of the list, even with hundreds of models.
+  // A selected model always uses the composer's live capability query for submission.
+  const catalog = model.catalog_capabilities;
+  const preview = mode !== "text" && Array.isArray(catalog?.modalities)
+    && Array.isArray(catalog.features) ? catalog as MediaCapabilities : undefined;
   const query = useQuery({
     ...mediaCapabilitiesQuery(projectId, model.provider_name),
-    enabled: mode !== "text" && model.enabled,
+    enabled: mode !== "text" && model.enabled && !inline && !current && !preview,
     staleTime: 60_000,
     refetchOnMount: !current,
     refetchOnWindowFocus: false,
     retry: false,
   });
-  const facts = modelCapabilityFacts(model, mode, query.data);
-  const status = mode !== "text" && query.isError ? t("models:capability.unavailable") :
+  const capabilities = current ? query.data ?? preview : preview ?? query.data;
+  const facts = modelCapabilityFacts(model, mode, capabilities);
+  if (inline && !current && !facts.length) return null;
+  const status = mode !== "text" && query.isError && (current || !preview) ? t("models:capability.unavailable") :
     facts.length ? "" : t("models:capability.loading");
   const content = status ? <span className="composer-capability-status">{status}</span> :
     <span className="composer-capability-facts">

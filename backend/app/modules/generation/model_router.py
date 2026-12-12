@@ -18,7 +18,11 @@ def create_router(prefix, manage):
     def listing(
         ctx: ProjectContext = Depends(MANAGE), db: Session = Depends(get_db, scope="function")
     ):
-        return [catalog.public(db, row, True) for row in catalog.rows(db, ctx.project.id)]
+        directory = catalog.RouteDirectory(db, ctx.project.id)
+        return [
+            catalog.public(db, row, True, directory=directory)
+            for row in catalog.rows(db, ctx.project.id)
+        ]
 
     @router.post("")
     def create(

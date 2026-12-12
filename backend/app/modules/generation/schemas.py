@@ -29,6 +29,8 @@ class ProviderConfigOut(BaseModel):
     endpoint: str | None
     config: dict
     capabilities: dict
+    # Derived for the picker only. Never accepted as a submission contract.
+    catalog_capabilities: dict | None = None
     display_name: str = ""
     channel_name: str = ""
     # 注意:不返回 token

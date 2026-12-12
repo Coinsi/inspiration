@@ -5,9 +5,8 @@ from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 
-from app.adapters.generation import video_specs
+from app.adapters.generation import MEDIA_ADAPTERS, video_specs
 from app.adapters.generation.ark_models import ARK_MULTIMODAL, official_video_model
-from app.adapters.generation import MEDIA_ADAPTERS
 from app.core.localization import display
 from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.modules.generation import minimax_models
@@ -110,7 +109,12 @@ def route_limits(protocol, model, modality):
 
 
 def creator_capabilities(provider):
-    caps = provider.capabilities()
+    return normalize_creator_capabilities(
+        provider.capabilities(), getattr(provider, "config", {}), getattr(provider, "name", "")
+    )
+
+
+def normalize_creator_capabilities(caps, profile, name):
     if caps.supports_frame_pair is None:
         caps.supports_frame_pair = (
             caps.max_reference_images >= 2 and {"first_frame", "last_frame"} <= caps.features
@@ -118,9 +122,8 @@ def creator_capabilities(provider):
     if caps.max_reference_only_images is None:
         ordinary = bool(caps.features & {"reference", "img2img"})
         if ordinary and caps.modalities == {"video"}:
-            profile = getattr(provider, "config", {})
             _, _, image_use = route_limits(
-                profile.get("protocol") or provider.name, profile.get("model"), "video"
+                profile.get("protocol") or name, profile.get("model"), "video"
             )
             # Several transports accept the old generic image role as an alias for a keyframe.
             ordinary = image_use not in {"frames", "first_frame"}
