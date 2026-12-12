@@ -58,13 +58,13 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => { if (request.method() !== 'GET') writes.push(request.url()); });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.getByText('等待生成雨夜镜头', {exact:true}).waitFor();
+  await page.locator('.conversation-generation[data-phase=queued]').getByText('已提交，等待开始', {exact:true}).waitFor();
   const labels = await page.evaluate(() => ['queued','waiting_job','validating_job','running'].map(status => window.summary({status:status==='queued'?'queued':'running',tasks:[{status,role:'generator'}]}).label));
   assert.deepEqual(labels, ['已提交，等待开始','正在等待生成结果','正在检查生成结果','正在创作']);
   assert.equal(await page.evaluate(() => window.summary({status:'running',tasks:[{role:'impact',status:'running'}]}).label), '正在处理你的补充');
   await page.screenshot({ path: resolve(out, 'waiting-light.png'), fullPage: true });
   await page.evaluate(() => window.changePhase('generating'));
-  await page.getByText('正在生成雨夜镜头', {exact:true}).waitFor();
+  await page.locator('.conversation-generation[data-phase=generating]').getByText('正在生成视频', {exact:true}).waitFor();
   await page.evaluate(() => document.documentElement.className='dark');
   await page.screenshot({ path: resolve(out, 'waiting-dark.png'), fullPage: true });
   await page.setViewportSize({ width:390,height:844 });
@@ -73,7 +73,7 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await page.locator('.conversation-generation-spin').evaluate(el => getComputedStyle(el).animationName), 'none');
   await page.evaluate(() => window.changePhase('materializing'));
-  await page.getByText('正在接收雨夜镜头', {exact:true}).waitFor();
+  await page.locator('.conversation-generation[data-phase=materializing]').getByText('正在读取生成结果', {exact:true}).waitFor();
   await page.evaluate(() => {window.changeKind('image');window.changePhase('completed');});
   await page.getByRole('button',{name:'讨论这张',exact:true}).first().waitFor();
   assert.equal(await page.locator('.conversation-generation').count(),0);
