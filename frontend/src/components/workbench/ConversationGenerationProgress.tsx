@@ -1,13 +1,20 @@
 import { useI18n } from "@/lib/i18n";
 
-import { AudioLines, Clock3, Film, Image, Loader2 } from "lucide-react";
+import { AudioLines, Check, CircleAlert, CirclePause, Clock3, Film, Image, Loader2 } from "lucide-react";
+import type { ChatStep } from "./ConversationRun";
 import "./conversation-generation-progress.css";
 
 /** A projection of persisted generation state, never a simulated progress estimate. */
 export type MediaProgress = {
   kind: "image" | "video" | "audio";
   phase: "queued" | "generating" | "materializing" | "completed" | "failed" | "stopped";
-  stage?: MediaProgress["phase"] | "preparing_brief";
+  stage?: MediaProgress["phase"] | "preparing_brief" | "pending_dispatch" | "provider_queued" |
+    "validating" | "uncertain" | "blocked" | "queued_alternate";
+  batch?: {
+    total: number;
+    counts: Partial<Record<MediaProgress["phase"], number>>;
+    items: (Pick<MediaProgress, "kind" | "phase" | "stage" | "task_id" | "title"> & { position: number })[];
+  };
   title: string;
   message: string;
   started_at: string | null;
@@ -17,12 +24,60 @@ export type MediaProgress = {
   task_id?: string;
 };
 
-export function ConversationGenerationProgress({ progress }: { progress: MediaProgress }) {
+function BatchProgress({ progress, steps, onDetails }: {
+  progress: MediaProgress;
+  steps: ChatStep[];
+  onDetails?: () => void;
+}) {
+  const { t: uiText } = useI18n();
+  const batch = progress.batch!;
+  const titles = new Map(steps.map(step => [step.id, step.message]));
+  const kinds = { image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("common:audio") };
+  const issues = batch.counts.failed || 0;
+  return <figure className="conversation-generation conversation-batch" data-phase={progress.phase}
+    aria-label={uiText("workbench:productionProgress")}>
+    <figcaption role="status" aria-atomic="true">
+      <strong>{uiText("workbench:productionProgress")}</strong>
+      <span>{uiText("workbench:batchDone", { done: batch.counts.completed || 0, total: batch.total })}</span>
+      {issues > 0 && <span className="conversation-batch-issue">{uiText("workbench:batchIssues", { count: issues })}</span>}
+    </figcaption>
+    <ol>
+      {batch.items.map(item => {
+        const spinning = item.phase === "generating" || item.phase === "materializing";
+        const Icon = spinning ? Loader2 : item.phase === "completed" ? Check :
+          item.phase === "failed" ? CircleAlert : item.phase === "stopped" ? CirclePause : Clock3;
+        const label = (item.task_id && titles.get(item.task_id)) ||
+          uiText("workbench:batchUntitled", { kind: kinds[item.kind], position: item.position });
+        return <li key={item.position} data-stage={item.stage} data-phase={item.phase}>
+          <span className="conversation-batch-index">{item.position}</span>
+          <span className="conversation-batch-goal" title={label}>{label}</span>
+          <span className="conversation-batch-stage">
+            <Icon size={14} aria-hidden="true" className={spinning ? "conversation-generation-spin" : undefined} />
+            {item.title}
+          </span>
+        </li>;
+      })}
+    </ol>
+    {batch.total > batch.items.length && onDetails && <button type="button" onClick={onDetails}>
+      {uiText("workbench:batchAllTasks", { total: batch.total })}
+    </button>}
+  </figure>;
+}
+
+export function ConversationGenerationProgress({ progress, steps = [], onDetails }: {
+  progress: MediaProgress;
+  steps?: ChatStep[];
+  onDetails?: () => void;
+}) {
   const { t: uiText } = useI18n();
   if (!["queued", "generating", "materializing"].includes(progress.phase)) return null;
+  if (progress.batch && progress.batch.total > 1) {
+    return <BatchProgress progress={progress} steps={steps} onDetails={onDetails} />;
+  }
   const kind = { image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("common:audio") }[progress.kind];
   const Icon = progress.kind === "image" ? Image : progress.kind === "video" ? Film : AudioLines;
-  const stage = progress.phase === "queued" ? uiText("workbench:submittedWaitingToStart")
+  const stage = progress.stage && ["pending_dispatch", "provider_queued", "validating", "queued_alternate"].includes(progress.stage)
+    ? progress.title : progress.phase === "queued" ? uiText("workbench:submittedWaitingToStart")
     : progress.phase === "materializing" ? uiText("workbench:readingTheGeneratedResults") : uiText("workbench:generatingKind", { kind });
   return <figure className="conversation-generation" data-phase={progress.phase} aria-label={uiText("workbench:kindGenerationProgress", { kind })}>
     <div className="conversation-generation-viewport" aria-hidden="true">

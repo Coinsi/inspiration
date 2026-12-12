@@ -20,11 +20,14 @@ import './src/components/workbench/conversations.css';
 window.calls=[]; window.summary=productionBriefStatus;
 function Fixture(){
  const [phase,setPhase]=useState('queued'),[kind,setKind]=useState('video');
- window.changePhase=setPhase; window.changeKind=setKind;
+ const [batch,setBatch]=useState(undefined);
+ window.changePhase=setPhase; window.changeKind=setKind; window.changeBatch=setBatch;
  const outputs=[1,2].map(i=>({id:kind+i,type:kind,blob_hash:kind+i}));
  const title=phase==='queued'?'等待生成雨夜镜头':phase==='materializing'?'正在接收雨夜镜头':'正在生成雨夜镜头';
  return <main><p className="fixture-assistant">创作助理</p>
- <ConversationGenerationProgress progress={{kind,phase,title,message:phase==='queued'?'生成请求已提交，正在等待开始。':phase==='materializing'?'生成服务已返回，正在保存并检查媒体文件。':'正在按参考图生成，完成后会显示在这里。',started_at:null,updated_at:null,completed_outputs:0}}/>
+ <ConversationGenerationProgress onDetails={()=>window.details=true}
+ steps={(batch?.items||[]).map((item,i)=>({id:item.task_id,message:['雾中的港口','系缆绳的手','远处的航道','汽笛','船尾灯','堤岸的灯光和潮水一同消失在远方的雾里，镜头缓缓拉远'][i]}))}
+ progress={{kind,phase,title,batch,message:phase==='queued'?'生成请求已提交，正在等待开始。':phase==='materializing'?'生成服务已返回，正在保存并检查媒体文件。':'正在按参考图生成，完成后会显示在这里。',started_at:null,updated_at:null,completed_outputs:0}}/>
  {phase==='completed'&&<ConversationMediaResults projectId="fixture" outputs={outputs} disabled={false}
  reuse={(output,mode)=>window.calls.push({action:'reuse',id:output.id,mode})}
  onRecreate={output=>window.calls.push({action:'recreate',id:output.id})}
@@ -72,7 +75,27 @@ try {
   await page.screenshot({ path: resolve(out, 'waiting-mobile.png'), fullPage: true });
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await page.locator('.conversation-generation-spin').evaluate(el => getComputedStyle(el).animationName), 'none');
-  await page.evaluate(() => window.changePhase('materializing'));
+  await page.evaluate(() => window.changeBatch({
+    total: 36, counts: { completed: 29, generating: 1, failed: 1, queued: 4, materializing: 1 },
+    items: [
+      ['completed', 'completed', '结果已就绪'], ['generating', 'generating', '正在生成视频'],
+      ['materializing', 'validating', '正在校验'], ['failed', 'uncertain', '待核对'],
+      ['queued', 'provider_queued', '服务商排队中'], ['queued', 'pending_dispatch', '等待提交'],
+    ].map(([phase,stage,title],i) => ({position: i+28, task_id: 's'+i, phase, stage, title, kind:'video'})),
+  }));
+  const batch = page.locator('.conversation-batch');
+  await batch.getByText('已完成 29 / 36 项').waitFor();
+  await batch.getByText('1 项需处理').waitFor();
+  assert.equal(await batch.locator('li[data-stage=uncertain]').innerText().then(t=>t.includes('待核对')),true);
+  for (const width of [320,390,1080]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await batch.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+    await page.screenshot({ path: resolve(out, 'batch-' + width + '.png'), fullPage: true });
+  }
+  await batch.getByRole('button', { name: '查看全部 36 项' }).click();
+  assert.ok(await page.evaluate(() => window.details));
+  await page.setViewportSize({ width:390,height:844 });
+  await page.evaluate(() => { window.changeBatch(undefined); window.changePhase('materializing'); });
   await page.locator('.conversation-generation[data-phase=materializing]').getByText('正在读取生成结果', {exact:true}).waitFor();
   await page.evaluate(() => {window.changeKind('image');window.changePhase('completed');});
   await page.getByRole('button',{name:'讨论这张',exact:true}).first().waitFor();

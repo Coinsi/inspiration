@@ -24,3 +24,36 @@
 .conversation-generation-spin { animation: conversation-generation-spin 1.4s linear infinite; }
 @keyframes conversation-generation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .conversation-generation-spin { animation: none; } }
+
+.conversation-generation.conversation-batch { width: min(100%, 600px); font-size: 13px; }
+.conversation-batch figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 0 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-batch strong { color: hsl(var(--fg)); font-size: 14px; font-weight: 500; }
+.conversation-batch ol { list-style: none; margin: 0; padding: 0; border-block: 1px solid hsl(var(--border) / .65); }
+.conversation-batch li {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+}
+.conversation-batch li + li { border-top: 1px solid hsl(var(--border) / .35); }
+.conversation-batch-index { font-variant-numeric: tabular-nums; text-align: end; }
+.conversation-batch-goal { color: hsl(var(--fg)); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.conversation-batch-stage { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.conversation-batch-stage svg { flex-shrink: 0; }
+.conversation-batch-issue,
+.conversation-batch [data-phase=failed] .conversation-batch-stage { color: hsl(var(--danger)); }
+.conversation-batch button { min-height: 36px; color: hsl(var(--primary)); font-size: 12px; }
+.conversation-batch button:hover { text-decoration: underline; }
+@media (max-width: 540px) {
+  .conversation-batch li { gap: 8px; padding-block: 11px; }
+  .conversation-batch-stage { max-width: 9em; overflow-wrap: anywhere; }
+  .conversation-batch button { min-height: 44px; }
+}

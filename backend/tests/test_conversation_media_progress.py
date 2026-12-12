@@ -277,3 +277,68 @@ def test_completed_legacy_restore_does_not_enable_retry_execution(studio, monkey
     )
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
+
+
+def test_parallel_progress_uses_producers_not_reads_or_unsubmitted_work():
+    from types import SimpleNamespace
+
+    from app.modules.conversation.media_progress import localized_progress
+
+    def item(**values):
+        return SimpleNamespace(id=uuid.uuid4(), created_at=None, updated_at=None, **values)
+
+    run = item(status="running", context={})
+    parent = item(status="waiting_children", parent_id=None, specification={}, state={})
+    children = [
+        item(
+            status="waiting_job", parent_id=parent.id, state={},
+            specification={"tool": "media.generate", "arguments": {"request_type": "video"}},
+        )
+        for _ in range(8)
+    ]
+    jobs = [item(request_type="video", status="running", routing_state={}) for _ in range(7)]
+    task_jobs = {parent.id: [j.id for j in reversed(jobs)]}
+    for task, job in zip(children, jobs, strict=False):
+        task_jobs[task.id] = [job.id]
+        task.state = {"waiting_job_id": str(job.id)}
+    jobs[0].routing_state = {"poll_receipt": {"provider_status": "queued"}, "secret": "hide"}
+    jobs[1].status, children[1].status = "succeeded", "succeeded"
+    jobs[2].status, children[2].status = "succeeded", "validating_job"
+    children[2].state = {"validation_job_id": str(jobs[2].id)}
+    jobs[3].routing_state = {"phase": "queued_alternate"}
+    children[4].status = "uncertain"
+    jobs[5].status = "failed"
+    children[-1].status, task_jobs[children[-1].id] = "queued", []
+    outputs = [{"job_id": str(jobs[1].id)}, {"job_id": str(jobs[2].id)}]
+    progress = production._media_progress(
+        run, [parent, *children], outputs, task_jobs, {j.id: j for j in jobs}
+    )
+    assert progress["job_id"] == str(jobs[6].id) and progress["completed_outputs"] == 2
+    batch = progress["batch"]
+    assert batch["total"] == 8 and batch["counts"] == {
+        "queued": 3, "completed": 1, "materializing": 1, "failed": 2, "generating": 1,
+    }
+    assert [s["task_id"] for s in batch["items"]] == [str(task.id) for task in children]
+    assert [s["stage"] for s in batch["items"]] == [
+        "provider_queued", "completed", "validating", "queued_alternate", "uncertain",
+        "failed", "generating", "pending_dispatch",
+    ]
+    assert "secret" not in str(progress)
+    en = localized_progress(progress, "en")["batch"]
+    assert en["items"][0]["title"] == "In provider queue"
+    assert batch["items"][0]["title"] == "服务商排队中"
+    assert en["items"][2]["title"] == "Checking output"
+    assert en["items"][-1]["title"] == "Awaiting submission"
+    # Large plans keep exact totals, plan positions and the active sample.
+    for _ in range(152):
+        task = item(
+            status="blocked", parent_id=parent.id, state={}, specification=children[0].specification
+        )
+        children.insert(0, task)
+        task_jobs[task.id] = []
+    big = production._media_progress(
+        run, [parent, *children], outputs, task_jobs, {j.id: j for j in jobs}
+    )["batch"]
+    assert big["total"] == 160 and len(big["items"]) == 8
+    assert big["counts"]["stopped"] == 152
+    assert 159 in [s["position"] for s in big["items"]]

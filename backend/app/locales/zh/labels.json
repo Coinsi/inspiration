@@ -504,5 +504,17 @@
   "tools.project.create_skill": "把已确认方法整理成项目技能，保存后由用户自行选择使用。",
   "conversation.requestBudget": "如需生成，请在计划中填写预算上限并确认。",
   "tools.readHistory": "回查当前对话的早期消息和文件，按消息序号读取详情",
-  "conversation.readSelectedFiles": "请查看这些附件，概括内容并告诉我可以怎样继续使用。"
+  "conversation.readSelectedFiles": "请查看这些附件，概括内容并告诉我可以怎样继续使用。",
+  "conversation.stagePending": "等待提交",
+  "conversation.stagePendingNote": "这一步还没有提交生成。",
+  "conversation.stageProviderQueue": "服务商排队中",
+  "conversation.stageProviderQueueNote": "生成服务已接收请求，尚未开始生成。",
+  "conversation.stageValidating": "正在校验",
+  "conversation.stageValidatingNote": "正在检查生成文件能否正常使用。",
+  "conversation.stageUnknown": "待核对",
+  "conversation.stageUnknownNote": "执行结果还不确定，请先核对回执。",
+  "conversation.stageBlocked": "等待前一步",
+  "conversation.stageBlockedNote": "前一步尚未完成，恢复后可继续。",
+  "conversation.stageAlternate": "等待备用线路",
+  "conversation.stageAlternateNote": "上一条线路已明确返回容量不足，将沿用已确认的模型和预算。"
 }

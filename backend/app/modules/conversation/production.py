@@ -642,28 +642,45 @@ def _outputs(db, run, receipt_ids, owned):
 
 
 def _media_progress(run, rows, outputs, task_jobs, jobs):
-    from app.modules.conversation.media_progress import project
+    from app.modules.conversation.media_progress import localized_progress, project
 
     counts = Counter(o["job_id"] for o in outputs)
+    # A coordinator can read a child's receipt again in a different order.
+    # Promote the actual producer or current waiter and count that job once.
+    owners = {}
+    for task in rows:
+        linked = {
+            task.state.get("waiting_job_id"), task.state.get("validation_job_id")
+        }
+        for ident in task_jobs[task.id]:
+            if ident not in jobs:
+                continue
+            rank = (
+                str(ident) in linked,
+                task.specification.get("tool") in {"media.generate", "media.process"},
+                bool(task.parent_id),
+            )
+            if ident not in owners or rank > owners[ident][0]:
+                owners[ident] = (rank, task.id)
+
     candidates = []
     for task in rows:
-        owned = [jobs[ident] for ident in task_jobs[task.id] if ident in jobs]
-        for job in owned:
+        owned = [ident for ident in task_jobs[task.id] if ident in owners]
+        for ident in owned:
+            if owners[ident][1] != task.id:
+                continue
+            job = jobs[ident]
             candidates.append(
                 project(
-                    job.request_type,
-                    job=job,
-                    task=task,
-                    run=run,
-                    completed_outputs=counts[str(job.id)],
+                    job.request_type, job=job, task=task, run=run,
+                    completed_outputs=counts[str(ident)], localize=False,
                 )
             )
         if not owned and task.specification.get("tool") == "media.generate":
             candidates.append(
                 project(
                     task.specification.get("arguments", {}).get("request_type"),
-                    task=task,
-                    run=run,
+                    task=task, run=run, localize=False,
                 )
             )
     candidates = [value for value in candidates if value]
@@ -680,7 +697,24 @@ def _media_progress(run, rows, outputs, task_jobs, jobs):
         "completed": 5,
     }
     result = min(candidates, key=lambda value: (order[value["phase"]], value["started_at"] or ""))
-    return {**result, "completed_outputs": len(outputs)}
+    result = {**result, "completed_outputs": len(outputs)}
+    if len(candidates) > 1 and run.status in {"running", "queued"}:
+        # Stable plan positions with a bounded sample. Do not copy task titles,
+        # routing state or provider receipts into every streamed update.
+        priority = sorted(range(len(candidates)), key=lambda i: order[candidates[i]["phase"]])
+        indexes = sorted(priority[:8])
+        result["batch"] = {
+            "total": len(candidates),
+            "counts": dict(Counter(item["phase"] for item in candidates)),
+            "items": [
+                {
+                    "position": i + 1,
+                    **{key: candidates[i][key] for key in ("kind", "phase", "stage", "task_id")},
+                }
+                for i in indexes
+            ],
+        }
+    return localized_progress(result, "zh")
 
 
 def _ui_blocks_by_run(db, rows):

@@ -1439,7 +1439,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     setMode("text"); setDraft(next); focusComposer();
                   }}
                 >
-                  {mediaWaiting && <ConversationGenerationProgress progress={mediaStage} />}
+                  {mediaWaiting && <ConversationGenerationProgress
+                    progress={mediaStage} steps={m.progress} onDetails={() => setDetailsId(m.id)}
+                  />}
                   {!!m.context.outputs?.length && <ConversationMediaResults
                     projectId={projectId}
                     outputs={m.context.outputs}

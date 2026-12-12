@@ -841,5 +841,9 @@
   "submittingMessageLabel": "Outgoing message",
   "run.production.read_history": "Read earlier messages",
   "runFixedSettings": "This run keeps its original skills and editing targets. To change models, pause and switch in task details.",
-  "readSelectedFiles": "Review the selected project files, summarize them and suggest the next step."
+  "readSelectedFiles": "Review the selected project files, summarize them and suggest the next step.",
+  "batchDone": "{{done}} of {{total}} completed",
+  "batchIssues": "{{count}} need attention",
+  "batchAllTasks": "View all {{total}} items",
+  "batchUntitled": "{{kind}} {{position}}"
 }

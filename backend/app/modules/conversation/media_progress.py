@@ -13,6 +13,12 @@ def timestamp(value):
 
 _STAGES = {
     "queued": ("conversation.stageQueued", "conversation.stageQueuedNote"),
+    "queued_alternate": ("conversation.stageAlternate", "conversation.stageAlternateNote"),
+    "pending_dispatch": ("conversation.stagePending", "conversation.stagePendingNote"),
+    "provider_queued": ("conversation.stageProviderQueue", "conversation.stageProviderQueueNote"),
+    "validating": ("conversation.stageValidating", "conversation.stageValidatingNote"),
+    "uncertain": ("conversation.stageUnknown", "conversation.stageUnknownNote"),
+    "blocked": ("conversation.stageBlocked", "conversation.stageBlockedNote"),
     "generating": ("conversation.stageGenerating", "conversation.stageGeneratingNote"),
     "materializing": ("conversation.stageMaterializing", "conversation.stageMaterializingNote"),
     "completed": ("conversation.stageCompleted", "conversation.stageCompletedNote"),
@@ -35,11 +41,26 @@ def localized_progress(row, locale=None):
     if not keys or not kind:
         return row
     label = label_ref(kind)
-    return {**row, "title": render_labels(label_ref(keys[0], kind=label), locale),
-            "message": render_labels(label_ref(keys[1], kind=label), locale)}
+    result = {
+        **row,
+        "title": render_labels(label_ref(keys[0], kind=label), locale),
+        "message": render_labels(label_ref(keys[1], kind=label), locale),
+    }
+    if row.get("batch"):
+        result["batch"] = {
+            **row["batch"],
+            "items": [
+                {**item, "title": render_labels(label_ref(
+                    _STAGES.get(item["stage"], _STAGES[item["phase"]])[0],
+                    kind=label_ref(_KINDS[item["kind"]]),
+                ), locale)}
+                for item in row["batch"]["items"]
+            ],
+        }
+    return result
 
 
-def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
+def project(kind, *, job=None, task=None, run=None, completed_outputs=0, localize=True):
     if kind not in {"image", "video", "audio"}:
         return None
     if job is None and (
@@ -50,6 +71,8 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
         # is the actual state, not an indefinitely spinning image placeholder.
         return None
     phase = "queued"
+    routing = (job.routing_state or {}) if job is not None else {}
+    provider_queued = (routing.get("poll_receipt") or {}).get("provider_status") == "queued"
     if job is not None:
         if job.status == "failed":
             phase = "failed"
@@ -57,22 +80,25 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
             phase = "stopped"
         elif job.status == "succeeded":
             phase = "completed" if completed_outputs else "materializing"
-        elif (job.routing_state or {}).get("phase") == "generated":
+        elif routing.get("phase") == "generated":
             phase = "materializing"
-        elif (job.routing_state or {}).get("poll_receipt", {}).get("provider_status") == "queued":
+        elif routing.get("phase") == "queued_alternate" or provider_queued:
             phase = "queued"
         elif job.status in {"running", "submitted"}:
             # Some synchronous adapters generate inside submit(). Neither
             # dispatching nor accepted establishes an upstream queue percentage.
             phase = "generating"
-    if task is not None and (
+    validating = task is not None and (
         task.status == "validating_job"
         or (task.status == "running" and task.state.get("validation_job_id"))
-    ):
+    ) and (
+        not job or task.state.get("validation_job_id") in (None, str(job.id))
+    )
+    if validating:
         phase = "materializing"
     if task is not None and task.status in {"failed", "uncertain"}:
         phase = "failed"
-    elif task is not None and task.status == "canceled":
+    elif task is not None and task.status in {"canceled", "blocked"}:
         phase = "stopped"
     if run is not None and run.status == "canceled":
         phase = "stopped"
@@ -80,8 +106,20 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
     if phase == "queued" and job is None and task is not None and run is not None:
         from app.modules.harness.generation_context import enabled
 
+        stage = "pending_dispatch"
         if enabled(run, task) and not task.state.get("generation_brief"):
             stage = "preparing_brief"
+    elif phase == "queued" and job is not None:
+        if routing.get("phase") == "queued_alternate":
+            stage = "queued_alternate"
+        elif provider_queued:
+            stage = "provider_queued"
+    elif phase == "materializing" and validating:
+        stage = "validating"
+    elif phase == "failed" and task is not None and task.status == "uncertain":
+        stage = "uncertain"
+    elif phase == "stopped" and task is not None and task.status == "blocked":
+        stage = "blocked"
     sources = [item for item in (run, task, job) if item is not None]
     # started_at is the durable request/task creation time, never a guessed
     # upstream start time; updated_at changes only with persisted state.
@@ -99,4 +137,4 @@ def project(kind, *, job=None, task=None, run=None, completed_outputs=0):
         result["job_id"] = str(job.id)
     if task is not None:
         result["task_id"] = str(task.id)
-    return localized_progress(result, "zh")
+    return localized_progress(result, "zh") if localize else result

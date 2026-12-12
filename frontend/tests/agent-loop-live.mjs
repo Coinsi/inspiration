@@ -109,10 +109,18 @@ try {
     const compose = document.querySelector(".conversation-compose").getBoundingClientRect();
     return view && view.top < compose.top && view.bottom > 120;
   }, undefined, { timeout: 6000 });
+  const parts = progress.locator("li");
+  await parts.nth(2).waitFor();
+  assert.deepEqual(await parts.locator(".conversation-batch-goal").allTextContents(),
+    ["雾中的港口", "系缆绳的手", "远处的航道"]);
   await screenshot("06-progress");
   const current = page.url();
   await page.reload();
   assert.equal(page.url(), current);
+  await page.locator(".conversation-batch li").nth(2).waitFor();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll(".conversation-batch li"))
+    .some(el => el.dataset.phase === "generating" || el.dataset.stage === "provider_queued"));
+  await screenshot("06-restored");
   await done("三段视频已生成并通过技术检查", 160000);
   const last = page.locator(".conversation-message-assistant").last();
   const activity = last.locator(".conversation-run-log summary");
