@@ -515,7 +515,46 @@ async function verifyReturn() {
   assert.equal(new Set(captions).size, 2);
   assert.deepEqual(errors, []);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByText("1–1 / 1 个版本", { exact: true }).waitFor();
+  const source = page.getByRole("button", { name: /^转写素材版本 · 码头环境录音/ });
+  assert.ok((await source.boundingBox()).width > 260);
   await screenshot("33-editor");
+  await button("播放字幕 1").click();
+  const player = page.locator('audio[aria-label="字幕对应音轨片段"]');
+  await player.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => {
+    const audio = document.querySelector('audio[aria-label="字幕对应音轨片段"]');
+    return audio?.readyState >= 2 && audio.currentTime >= 0.05;
+  });
+  await screenshot("34-audio-editor");
+  // Deliver the first write to the real API but lose its response in transit.
+  const saves = [];
+  let accepted;
+  await page.route("**/api/v1/projects/*/transcriptions/*", async route => {
+    const req = route.request();
+    if (req.method() !== "PUT" || new URL(req.url()).origin !== url.origin) return route.fallback();
+    saves.push(req.postDataJSON());
+    if (saves.length !== 1) return route.fallback();
+    accepted = await route.fetch({ maxRedirects: 0 });
+    return route.abort("failed");
+  });
+  const save = button("保存字幕");
+  await editorCue.fill("远处又响起汽笛。");
+  await save.click();
+  await page.getByRole("alert").first().waitFor();
+  assert.ok(accepted.ok(), String(accepted.status()));
+  assert.equal((await accepted.json()).revision, 2);
+  await save.click();
+  await page.getByText("字幕草稿已保存", { exact: true }).waitFor();
+  assert.equal(saves.length, 2);
+  assert.ok(saves[0].request_key);
+  assert.deepEqual(saves[0], saves[1]);
+  await page.reload();
+  await page.getByText("版本 2", { exact: true }).waitFor();
+  assert.equal(await editorCue.inputValue(), "远处又响起汽笛。");
+  assert.ok(await button("核对完成，发布到检索").isEnabled());
+  assert.deepEqual(errors, []);
+  console.log("PASS audio source, playback and lost PUT acknowledgment. One edit with no republish.");
   console.log("PASS pinned transcript correction, verified publication and idle editor query budget.");
 }
 

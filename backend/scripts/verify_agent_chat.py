@@ -814,7 +814,7 @@ def audit(logbook, requests):
     from app.models.shot import Shot
     from app.models.storage import MediaRendition
     from app.models.timeline import Cut, TimelineItem
-    from app.models.transcription import TranscriptionRun
+    from app.models.transcription import TranscriptionRequest, TranscriptionRun
     from app.models.work import WorkTimeline
 
     assert not logbook["errors"], logbook["errors"]
@@ -840,13 +840,15 @@ def audit(logbook, requests):
         assert interview.status == "ready" and interview.filename == "source.wav"
         assert db.get(LibraryMedia, interview.media_id).name == "码头环境录音"
         audio = db.scalars(select(TranscriptionRun)).one()
-        assert audio.version_id == interview.id and audio.published_revision == audio.revision == 1
-        assert audio.cues[0]["text"] == "远处有两声汽笛。"
+        receipt = db.scalars(select(TranscriptionRequest)).one()
+        assert receipt.run_id == audio.id and receipt.revision == audio.revision == 2
+        assert audio.version_id == interview.id and audio.published_revision == 1
+        assert audio.cues[0]["text"] == "远处又响起汽笛。"
         assert audio.raw_cues[0]["text"] == "本地转写占位句"
         caption = db.scalars(select(MediaAnnotation).where(
             MediaAnnotation.version_id == audio.version_id, MediaAnnotation.kind == "speech",
         )).one()
-        assert caption.source["reviewed"] and caption.text == audio.cues[0]["text"]
+        assert caption.source["reviewed"] and caption.text == "远处有两声汽笛。"
         assert caption.source["revision"] == 1
         assert audio.status == "ready" and audio.completed == audio.total == len(audio.cues) == 1
         assert len(runs) == 14 and all(
