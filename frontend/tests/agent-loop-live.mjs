@@ -64,7 +64,7 @@ async function done(label, timeout = 40000) {
   await page.getByText(label, { exact: false }).last().waitFor({ timeout });
   console.log("Received", label);
 }
-try {
+async function runFirstVisit() {
   await page.goto(url.href);
   await button("助手设置").click();
   await page.getByText("标准流程", { exact: true }).click();
@@ -168,7 +168,50 @@ try {
   assert.equal(reads.length, 0);
   assert.ok(streams.length >= 2 && streams.every(v => v === "1"));
   assert.deepEqual(errors, []);
-  console.log("PASS browser through reload, 8 idempotent chat requests including 4 approvals.");
+  await send("请按画布《夜航》的依赖顺序运行至最后一个节点。");
+  await budget.waitFor({ timeout: 55000 });
+  await done("2 项生成预计共 2.5");
+  await page.locator(".conversation-plan-decision summary").click();
+  const targets = page.locator(".conversation-node-sources");
+  await targets.nth(1).waitFor();
+  assert.equal(await targets.filter({ hasText: "镜头 · 海上夜航" }).count(), 2);
+  assert.match(await targets.nth(1).innerText(), /提示词 · 远处的灯塔/);
+  assert.equal(await page.locator(".conversation-plan-decision p").filter({ hasText: "本地视频" }).count(), 2);
+  await budget.fill("2");
+  assert.ok(await button("确认制作计划").isDisabled());
+  await button("按估价填入 3 点").click();
+  await screenshot("08-graph");
+  await confirm("确认制作计划");
+  await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision"));
+  await page.locator(".conversation-generation").last().waitFor({ timeout: 45000 });
+  assert.equal(sends.length, 10);
+  assert.equal(new Set(sends.map(s => s.request_key)).size, sends.length);
+  assert.equal(sends[9].production.budget_points, 3);
+  assert.deepEqual(errors, []);
+  console.log("PASS through reload, 10 idempotent messages with 5 approvals. Closing browser.");
+}
+
+async function verifyReturn() {
+  await page.goto(url.href);
+  await done("画布的两个节点都已完成", 55000);
+  const last = page.locator(".conversation-message-assistant").last();
+  await last.scrollIntoViewIfNeeded();
+  await last.locator(".media-player").nth(1).waitFor();
+  assert.equal(await last.locator(".media-player").count(), 2);
+  await page.waitForFunction(() => {
+    const message = [...document.querySelectorAll(".conversation-message-assistant")].at(-1);
+    const covers = [...message.querySelectorAll(".media-player-poster img")];
+    return covers.length === 2 && covers.every(el => el.complete && el.naturalWidth > 0);
+  }, undefined, { timeout: 48000 });
+  await screenshot("09-restored-graph");
+  assert.equal(sends.length, 0);
+  assert.deepEqual(errors, []);
+  console.log("PASS fresh profile restored dependent outputs without resubmission.");
+}
+
+try {
+  if (process.env.AGENT_TEST_PHASE === "return") await verifyReturn();
+  else await runFirstVisit();
 } catch (error) {
   await screenshot("error");
   console.error("Layout", await page.locator(".conversation-messages").evaluate(el => ({

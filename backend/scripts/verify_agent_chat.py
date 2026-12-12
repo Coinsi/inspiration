@@ -6,6 +6,7 @@ pgvector, Redis, Temporal CLI (the latter three run in containers) and FFmpeg.
 Only local, deterministic OpenAI-compatible, Muse and E2B services are used.
 """
 
+import argparse
 import asyncio
 import json
 import os
@@ -103,6 +104,26 @@ def scripted_decision(packet):
         if "5050" in str(steps):
             return finish("已读《归港》，沙箱求和结果为 5050。")
         return tool("sandbox.run", summary="在隔离环境里求和", code=TEXT, output="text")
+    if "画布" in goal:
+        if packet.get("child_results"):
+            assert len(packet["child_results"]) == 2
+            assert all("technical_validated" in str(r) for r in packet["child_results"])
+            return finish("画布的两个节点都已完成，候选已保存到镜头。")
+        if not steps:
+            return discover("project.browse", "project.read", "canvas.plan")
+        if len(steps) == 1:
+            return tool("project.browse", kind="canvas", search="夜航")
+        saved, = steps[1]["receipt"]["data"]["items"]
+        if len(steps) == 2:
+            return tool(
+                "project.read", kind="canvas", id=saved["id"],
+                expected_updated_at=saved["updated_at"], limit=800,
+            )
+        assert len(steps) == 3
+        return tool(
+            "canvas.plan", canvas_id=saved["id"], revision=saved["revision"],
+            target_node_id="horizon",
+        )
     assert "三段视频" in goal, goal
     if packet.get("child_results"):
         assert len(packet["child_results"]) == 3
@@ -139,7 +160,7 @@ def scripted_decision(packet):
 
 
 @contextmanager
-def upstream():
+def upstream(detached_seconds=0):
     """Serve SDK-compatible SSE and a small asynchronous video task protocol."""
     logbook = {"decisions": [], "videos": {}, "polls": Counter(), "errors": []}
 
@@ -161,7 +182,7 @@ def upstream():
                 raw = self.rfile.read(int(self.headers["content-length"]))
                 assert self.headers["Authorization"] == "Bearer test-secret"
                 if self.path == "/v1/videos":
-                    # Independent ledger. Any duplicate submit produces a fourth entry.
+                    # Independent ledger. A duplicate submission cannot reuse a receipt.
                     key = uuid.uuid4().hex
                     logbook["videos"][key] = time.monotonic()
                     log("Video accepted", len(logbook["videos"]))
@@ -211,12 +232,16 @@ def upstream():
                     log("Injecting HTTP 503 on a single video read")
                     self.send_error(503)
                     return
-                if logbook["polls"][key] == 1 or time.monotonic() - logbook["videos"][key] < 4:
+                index = list(logbook["videos"]).index(key)
+                delay = max(4, detached_seconds) if index == 3 else 4
+                if (
+                    logbook["polls"][key] == 1
+                    or time.monotonic() - logbook["videos"][key] < delay
+                ):
                     self.send({"status": "running"})
                 else:
-                    index = list(logbook["videos"]).index(key)
                     self.send({"status": "completed", "url": endpoint + f"/sample{index}.mp4"})
-            elif self.path in ("/v1/sample0.mp4", "/v1/sample1.mp4", "/v1/sample2.mp4"):
+            elif self.path in [f"/v1/sample{i}.mp4" for i in range(5)]:
                 self.send(Path(self.path.split("/")[-1]).read_bytes(), "video/mp4")
             else:
                 self.send_error(404)
@@ -233,16 +258,34 @@ def upstream():
         thread.join(5)
 
 
-def seed(endpoint):
+def login(password):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    try:
+        result = client.post(
+            "/api/v1/auth/login", json={"email": "offline@example.com", "password": password}
+        )
+        assert result.status_code == 200, result.status_code
+        return result.json()["access_token"]
+    finally:
+        client.close()
+
+
+def seed(endpoint, password):
     from alembic.config import Config
     from fastapi.testclient import TestClient
 
     from alembic import command
     from app.core.database import SessionLocal
-    from app.core.security import create_access_token
+    from app.core.security import hash_password
     from app.main import app
     from app.models.billing import BillingSettings
     from app.models.identity import Membership, Project, User
+    from app.models.narrative import Scene, Script
+    from app.models.shot import Shot
     from app.modules.billing import wallet
     from app.modules.generation import media_engine
     from tests.test_creative_models import group
@@ -257,7 +300,7 @@ def seed(endpoint):
         user = User(
             username="offline",
             email="offline@example.com",
-            password_hash="unused",
+            password_hash=hash_password(password),
             display_name="阿宁",
             is_platform_admin=True,
         )
@@ -268,9 +311,23 @@ def seed(endpoint):
         db.flush()
         db.add(Membership(project_id=project.id, user_id=user.id, role="admin"))
         wallet.change(db, user.id, "test_funding", uuid.uuid4(), available=FUNDING)
-        token = create_access_token(str(user.id))
+        script = Script(project_id=project.id, code="S", title="港湾")
+        db.add(script)
+        db.flush()
+        scene = Scene(
+            project_id=project.id, script_id=script.id, ordinal=1, code="SC", title="海上"
+        )
+        db.add(scene)
+        db.flush()
+        shot = Shot(
+            project_id=project.id, scene_id=scene.id, ordinal=1, code="SH", title="海上夜航"
+        )
+        db.add(shot)
+        db.flush()
+        shot_id = str(shot.id)
         project_id = str(project.id)
         db.commit()
+    token = login(password)
     client = TestClient(app)
     client.headers["Authorization"] = "Bearer " + token
     root, channel = setup(client, project_id, name="本机协议验收", endpoint=endpoint)
@@ -292,9 +349,37 @@ def seed(endpoint):
         client, ROOT, channel.json()["id"], model="muse-video", modality="video",
         protocol="muse_video", price={"mode": "per_request", "amount": "1.25"},
     )
-    group(client, ROOT, [profile], name="本地视频", modality="video", is_default=True)
+    routed = group(client, ROOT, [profile], name="本地视频", modality="video", is_default=True)
+    # Save through the public API. The second prompt consumes the first node's
+    # actual validated output, even when the user closes the browser for hours.
+    base = f"/api/v1/projects/{project_id}/canvases"
+    draft = client.post(base, json={"name": "夜航"})
+    assert draft.is_success, draft.text
+    nodes = [
+        {
+            "id": key, "position": {"x": i * 500, "y": 0},
+            "data": {
+                "kind": "generate", "label": label, "target_type": "shot", "target_id": shot_id,
+                "generate": {
+                    "provider": routed["provider_name"], "request_type": "video",
+                    "prompt_override": label,
+                },
+            },
+        }
+        for i, (key, label) in enumerate([("light", "远处的灯塔"), ("horizon", "驶向地平线")])
+    ]
+    saved = client.put(
+        base + "/" + draft.json()["id"],
+        json={
+            "name": "夜航", "revision": 0,
+            "document": {
+                "nodes": nodes, "edges": [{"id": "link", "source": "light", "target": "horizon"}],
+            },
+        },
+    )
+    assert saved.is_success, saved.text
     client.close()
-    for i, color in enumerate(["navy", "teal", "gray"]):
+    for i, color in enumerate(["navy", "teal", "gray", "indigo", "coral"]):
         media_engine.run([
             "-f", "lavfi", "-i", f"color=c={color}:s=320x180:r=24:d=2",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", f"sample{i}.mp4",
@@ -314,6 +399,7 @@ def executor():
 def audit(logbook, requests):
     from app.core.database import SessionLocal
     from app.models.billing import CreditAccount, CreditReservation
+    from app.models.canvas import CanvasRun
     from app.models.conversation import ConversationMessage
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import AgentMemory, ProductionRun, SandboxExecution
@@ -321,8 +407,8 @@ def audit(logbook, requests):
     from app.models.storage import MediaRendition
 
     assert not logbook["errors"], logbook["errors"]
-    assert len(logbook["videos"]) == 3 and min(logbook["polls"].values()) >= 2
-    assert Counter(logbook["decisions"])["finish"] == 4
+    assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
+    assert Counter(logbook["decisions"])["finish"] == 5
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
     with SessionLocal() as db:
         def count(model):
@@ -331,37 +417,54 @@ def audit(logbook, requests):
         for model in (Novel, Chapter, AgentMemory, SandboxExecution):
             assert count(model) == 1, model
         runs = list(db.scalars(select(ProductionRun)))
-        assert len(runs) == 4 and all(
+        assert len(runs) == 5 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
         jobs = db.scalars(select(GenerationJob)).all()
-        assert len(jobs) == count(Generation) == 3
+        assert len(jobs) == count(Generation) == 5
+        batch = db.scalars(select(CanvasRun)).one()
+        assert batch.status == "succeeded" and batch.snapshot.get("agent_run_id")
+        assert all(step["status"] == "succeeded" for step in batch.steps.values())
+        assert len([job for job in jobs if job.target_type == "shot"]) == 2
         assert all(job.input_snapshot["harness_origin"]["extended_reads"] for job in jobs)
         assert {job.external_job_id for job in jobs} == logbook["videos"].keys()
         expected = {
             str(g.job_id): g.prompt_snapshot for g in db.scalars(select(Generation))
         }
-        last = db.scalar(
+        # The assistant also has separate plan-approval messages. Verify the
+        # two deliveries, not the last two bubbles (a proposal and its result).
+        turns = db.scalars(
             select(ConversationMessage)
             .where(ConversationMessage.role == "assistant")
-            .order_by(ConversationMessage.ordinal.desc()).limit(1)
-        )
-        hashes = [item["blob_hash"] for item in last.context["outputs"]]
+            .order_by(ConversationMessage.ordinal.desc())
+        ).all()
+        deliveries = [m for m in turns if m.context.get("outputs")]
+        log("Delivered outputs per turn", [len(m.context["outputs"]) for m in deliveries])
+        last, prior = deliveries
+        hashes = [
+            item["blob_hash"] for message in (prior, last) for item in message.context["outputs"]
+        ]
+        assert len(set(hashes)) == 5
         assert db.scalar(
             select(func.count()).select_from(MediaRendition).where(
                 MediaRendition.source_hash.in_(hashes), MediaRendition.thumbnail_hash.is_not(None),
             )
-        ) == 3
-        prompts = [expected[item["job_id"]] for item in last.context["outputs"]]
+        ) == 5
+        prompts = [expected[item["job_id"]] for item in prior.context["outputs"]]
         assert prompts == ["归港 0 雾中的港口", "归港 1 系缆绳的手", "归港 2 远处的航道"], prompts
+        prompts = [expected[item["job_id"]] for item in last.context["outputs"]]
+        assert prompts == ["远处的灯塔", "远处的灯塔\n驶向地平线"], prompts
+        assert [item["job_id"] for item in last.context["outputs"]] == [
+            batch.steps[k]["job_id"] for k in ("light", "horizon")
+        ]
         reservations = db.scalars(select(CreditReservation)).all()
-        assert len(reservations) == 3, len(reservations)
+        assert len(reservations) == 5, len(reservations)
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
-        assert (account.available, account.reserved) == (FUNDING - PRICE * 3, 0)
-        log("PASS 4 Temporal workflows,", len(logbook["decisions"]),
-            "local SDK completions, one E2B approval/run, 3 unique videos/settlements")
+        assert (account.available, account.reserved) == (FUNDING - PRICE * 5, 0)
+        log("PASS 5 Temporal workflows,", len(logbook["decisions"]),
+            "local SDK completions, one E2B approval/run, 5 unique videos/settlements")
         return [str(r.id) for r in runs]
 
 
@@ -376,7 +479,38 @@ def diagnose():
             log("Task", task.key, task.status, task.error, task.attempts)
 
 
-async def run_browser(project, token, logbook, requests):
+def detached_status():
+    from app.core.database import SessionLocal
+    from app.models.canvas import CanvasRun
+    from app.models.harness import ProductionRun
+
+    with SessionLocal() as db:
+        agent_id = db.scalar(select(CanvasRun.snapshot["agent_run_id"].astext))
+        if not agent_id:
+            return None, None
+        run = db.get(ProductionRun, uuid.UUID(agent_id))
+        return run.status, run.conversation_id
+
+
+async def wait_detached(logbook, seconds):
+    deadline = time.monotonic() + seconds + 480
+    report = 0
+    while time.monotonic() < deadline:
+        status, chat = await asyncio.to_thread(detached_status)
+        if time.monotonic() >= report:
+            log("No browser attached. Chat", status, "videos", len(logbook["videos"]),
+                "receipt checks", sum(logbook["polls"].values()))
+            report = time.monotonic() + 900
+        if status == "succeeded":
+            return chat
+        if status in ("canceled", "failed", "paused", "needs_attention"):
+            diagnose()
+            raise RuntimeError("Canvas execution requires attention")
+        await asyncio.sleep(2 if not seconds or len(logbook["videos"]) >= 5 else 30)
+    raise TimeoutError("Canvas did not finish with Chrome closed")
+
+
+async def run_browser(project, token, logbook, requests, password, seconds):
     import uvicorn
     from fastapi.responses import FileResponse
     from starlette.staticfiles import StaticFiles
@@ -420,18 +554,28 @@ async def run_browser(project, token, logbook, requests):
                     await asyncio.sleep(0.05)
                 url = f"http://{host}:{sock.getsockname()[1]}/projects/{project}/workbench"
                 log("Running Chrome against isolated API")
-                result = await asyncio.to_thread(
-                    subprocess.run, ["node", "tests/agent-loop-live.mjs"],
-                    cwd=FRONTEND,
-                    env={**os.environ, "AGENT_TEST_URL": url, "AGENT_TEST_TOKEN": token},
-                    timeout=450, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
-                    errors="replace",
-                )
-                log("Chrome", result.stdout[-4000:].replace(token, "[redacted]"))
-                if result.returncode:
-                    diagnose()
-                    raise RuntimeError("Live browser scenario failed")
+                async def scenario(address, auth, phase):
+                    result = await asyncio.to_thread(
+                        subprocess.run, ["node", "tests/agent-loop-live.mjs"],
+                        cwd=FRONTEND,
+                        env={
+                            **os.environ, "AGENT_TEST_URL": address,
+                            "AGENT_TEST_TOKEN": auth, "AGENT_TEST_PHASE": phase,
+                        },
+                        timeout=510, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                        errors="replace",
+                    )
+                    log("Chrome", result.stdout[-4000:].replace(auth, "[redacted]"))
+                    if result.returncode:
+                        diagnose()
+                        raise RuntimeError("Live browser scenario failed")
+
+                await scenario(url, token, "start")
+                chat = await wait_detached(logbook, seconds)
+                log("Batch finished with Chrome closed. Signing in to a fresh profile.")
+                auth = await asyncio.to_thread(login, password)
+                await scenario(f"{url}?view=chat&conversation={chat}", auth, "return")
                 log("SSE frames including reload", frames)
                 assert frames["snapshot"] >= 2 and frames["changes"] > 0
                 run_ids = audit(logbook, requests)
@@ -439,7 +583,7 @@ async def run_browser(project, token, logbook, requests):
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
                     )
-                log("All four histories closed successfully.")
+                log("All five histories closed successfully.")
             finally:
                 live.events = original_events
                 server.should_exit = True
@@ -449,6 +593,12 @@ async def run_browser(project, token, logbook, requests):
 def main():
     from pytest import MonkeyPatch
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--detached-seconds", type=int, default=0)
+    seconds = parser.parse_args().detached_seconds
+    if not 0 <= seconds <= 7 * 86400:
+        parser.error("--detached-seconds must be between zero and seven days")
+    password = uuid.uuid4().hex
     assert (FRONTEND / "dist/index.html").is_file(), "Build the frontend first"
     with ExitStack() as stack:
         root = stack.enter_context(TemporaryDirectory(prefix="inspiration-local-chat-"))
@@ -459,8 +609,8 @@ def main():
         )
         infrastructure(stack)
         temporal_server(stack)
-        endpoint, logbook = stack.enter_context(upstream())
-        project, token = seed(endpoint)
+        endpoint, logbook = stack.enter_context(upstream(seconds))
+        project, token = seed(endpoint, password)
         from app.core.database import engine
         from app.modules.engineering import delivery
         from app.modules.media import renditions
@@ -472,7 +622,7 @@ def main():
         stack.callback(renditions.start())
         launch(stack, executor)
         launch(stack, executor)
-        asyncio.run(run_browser(project, token, logbook, requests))
+        asyncio.run(run_browser(project, token, logbook, requests, password, seconds))
 
 
 if __name__ == "__main__":
