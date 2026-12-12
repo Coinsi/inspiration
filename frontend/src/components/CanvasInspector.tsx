@@ -384,6 +384,17 @@ export function CanvasInspector({
                 </StudioSelect>
                 {run && (
                   <>
+                    {run.managed_in_chat ? (
+                      <p className="text-xs text-muted-foreground">
+                        {uiText("canvas:managedInChat")}
+                        {run.conversation_id && (
+                          <Link
+                            className="ml-2 text-primary hover:underline"
+                            to={`${base}/workbench?view=chat&conversation=${run.conversation_id}`}
+                          >{uiText("canvas:openChat")}</Link>
+                        )}
+                      </p>
+                    ) : <>
                     <div className="flex flex-wrap gap-2">
                       {run.status === "running" && (
                         <Button
@@ -453,6 +464,7 @@ export function CanvasInspector({
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">{uiText("canvas:pausingWillPreserveTheOngoingGenerationAndPreventSubsequent", { revision: run.revision })}</p>
+                    </>}
                     {run.error && (
                       <p role="alert" className="text-xs text-danger">
                         {run.error}

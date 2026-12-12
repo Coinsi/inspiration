@@ -372,7 +372,23 @@ function Editor({
   });
   const runs = useQuery({
     queryKey: ["canvas-runs", canvasId, runOffset],
-    queryFn: () => api.get<Run[]>(`${path}/runs?offset=${runOffset}`),
+    queryFn: async ({ queryKey }) => {
+      const previous = qc.getQueryData<Run[]>(queryKey) || [];
+      const versions = new Map(previous.flatMap(r => r.stamp ? [[r.stamp, r] as const] : []));
+      const known = [...versions.keys()].join(",");
+      const url = `${path}/runs?offset=${runOffset}`;
+      type Cached = { unchanged: true; id: string; stamp: string };
+      const changes = await api.get<(Run | Cached)[]>(known ? `${url}&known=${known}` : url);
+      const page: Run[] = [];
+      for (const delta of changes) {
+        if ("unchanged" in delta) {
+          const row = versions.get(delta.stamp);
+          if (!row || row.id !== delta.id) return api.get<Run[]>(url);
+          page.push(row);
+        } else page.push(delta);
+      }
+      return page;
+    },
     // Keep active runs responsive; still discover runs started from another tab.
     refetchInterval: (query) =>
       query.state.data?.some((run) => ["running", "queued"].includes(run.status))
@@ -559,7 +575,7 @@ function Editor({
     graph.nodes.find((n) => n.selected && n.data.kind !== "group") ||
     graph.nodes.find((n) => n.selected);
   const active = runs.data?.find((r) =>
-    ["running", "paused"].includes(r.status),
+    !r.inactive && ["running", "paused"].includes(r.status),
   );
   const run = runs.data?.find((r) => r.id === viewRun) || runs.data?.[0];
   const decorated = useMemo(

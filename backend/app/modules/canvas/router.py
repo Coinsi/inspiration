@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.core.errors import NotFound
 from app.core.localization import msg
-from app.models.canvas import Canvas, CanvasRevision, CanvasRun
+from app.models.canvas import Canvas, CanvasRevision
 from app.modules.canvas import schemas, service
 
 router = APIRouter(prefix="/projects/{project_id}/canvases", tags=["canvas"])
@@ -124,19 +124,13 @@ def start_run(
 
 @router.get("/{canvas_id}/runs")
 def runs(
-    canvas_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0, ge=0)
+    canvas_id: uuid.UUID,
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+    offset: int = Query(0, ge=0),
+    known: str = Query("", max_length=659, pattern=r"^([0-9a-f]{32}(,[0-9a-f]{32}){0,19})?$"),
 ):
-    service.get_canvas(db, ctx.project.id, canvas_id)
-    return [
-        service.run_out(r)
-        for r in db.scalars(
-            select(CanvasRun)
-            .where(CanvasRun.canvas_id == canvas_id)
-            .order_by(CanvasRun.created_at.desc(), CanvasRun.id)
-            .offset(offset)
-            .limit(20)
-        )
-    ]
+    return service.run_page(db, ctx, canvas_id, offset, known.split(",") if known else ())
 
 
 @router.post("/{canvas_id}/runs/{run_id}/control")

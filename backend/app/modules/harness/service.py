@@ -161,7 +161,7 @@ def add_plan(db, run, plan, parent=None, *, current=None, ctx=None):
     return _accept_plans(db, run, [(plan, parent)], current=current, ctx=ctx)
 
 
-def _accept_plans(db, run, proposals, *, current=None, ctx=None):
+def _accept_plans(db, run, proposals, *, current=None, ctx=None, canvas_quotes=None):
     from app.modules.harness.plan_contracts import validate_tasks
 
     requests = [(spec, parent) for plan, parent in proposals for spec in plan.tasks]
@@ -180,7 +180,9 @@ def _accept_plans(db, run, proposals, *, current=None, ctx=None):
             if ancestor.id not in by_id:
                 raise NotFound(msg("harness.theParentTaskIsNotPartOfTheCurrent"))
             ancestor = by_id.get(ancestor.parent_id)
-    contracts = validate_tasks(db, ctx or execution_context(db, run), run, requests)
+    contracts = validate_tasks(
+        db, ctx or execution_context(db, run), run, requests, canvas_quotes=canvas_quotes
+    )
     run.context = {**run.context, "graph_size": len(current) + len(requests)}
     inserted = []
     for plan, parent in proposals:
@@ -537,20 +539,24 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         run.context = {**run.context, "plan_grants": [*run.context.get("plan_grants", []), grant]}
         if pending:
             pending.state = {**pending.state, "plan_grant": grant}
-        accepted = add_plan(
-            db,
-            run,
-            schemas.Plan.model_validate(
-                pending.state.get("pending_plan", run.plan) if pending else run.plan
-            ),
-            pending,
-            current=rows,
-            ctx=ctx,
+        plan = schemas.Plan.model_validate(
+            pending.state.get("pending_plan", run.plan) if pending else run.plan
         )
+        if pending and pending.state.get("pending_canvas"):
+            from app.modules.harness import canvas_plan
+
+            proposal = canvas_plan.review(db, ctx, run, pending, plan, data.request_key)
+            accepted = _accept_plans(
+                db, run, [(plan, pending)], current=rows, ctx=ctx,
+                canvas_quotes=proposal.estimates,
+            )
+            canvas_plan.bind(db, ctx, run, accepted, proposal)
+        else:
+            accepted = add_plan(db, run, plan, pending, current=rows, ctx=ctx)
         if pending:
             pending.state = {
                 k: v for k, v in pending.state.items()
-                if k not in {"pending_plan", "pending_plan_estimate"}
+                if k not in {"pending_plan", "pending_plan_estimate", "pending_canvas"}
             }
         if not pending:
             for task in accepted:
@@ -992,6 +998,14 @@ def _load_results(db, run, rows):
 def reconcile(db, run, rows=None):
     if rows is None:
         rows = _graph_rows(db, run)
+    _reconcile(db, run, rows)
+    if run.context.get("canvas_batches"):
+        from app.modules.harness.canvas_plan import sync
+
+        sync(db, run, rows)
+
+
+def _reconcile(db, run, rows):
     by_id = {str(t.id): t for t in rows}
     aggregations = []
     for task in rows:
@@ -1221,6 +1235,8 @@ def claim(
                 **error_fields(msg("worker.TOTAL_ACTION_LIMIT.reached")),
             },
         )
+        if run.context.get("canvas_batches"):
+            reconcile(db, run, rows)
         return None
     if resources.active_seconds(db, run, rows) >= run.policy.get("max_active_seconds", 7200):
         if running:
@@ -1230,6 +1246,8 @@ def claim(
             "paused",
             {"code": "ACTIVE_TIME_LIMIT", **error_fields(msg("worker.ACTIVE_TIME_LIMIT.reached"))},
         )
+        if run.context.get("canvas_batches"):
+            reconcile(db, run, rows)
         return None
     if not resources.capacity(db, run):
         return None

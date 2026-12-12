@@ -323,7 +323,9 @@ def detail(db, ctx, kind, task_id):
                 child(step["job_id"])
             for previous in step.get("previous_jobs", []):
                 child(previous)
-        if can(ctx.role, "generation.trigger"):
+        if run.snapshot.get("agent_run_id"):
+            result["recovery_note"] = display("canvas.chatControl")
+        elif can(ctx.role, "generation.trigger"):
             for name, states in {
                 "pause": ("running",),
                 "resume": ("paused",),

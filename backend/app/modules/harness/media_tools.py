@@ -242,23 +242,34 @@ def generate(db, ctx, context, args):
     require(ctx.role, "generation.trigger")
     run, task, request_key, grant = _execution(db, ctx, context)
     data = _create_request(context, args, request_key)
-    previous = _prior_job(db, ctx, data)
+    binding = task.specification.get("canvas_binding")
+    if binding:
+        from app.modules.harness import canvas_plan
+
+        previous = canvas_plan.existing_job(db, run, task, request_key)
+    else:
+        previous = _prior_job(db, ctx, data)
     if previous:
         origin = (previous.input_snapshot or {}).get("harness_origin", {})
         if origin.get("run_id") != str(run.id) or origin.get("task_id") != str(task.id):
             raise Conflict(msg('harness.theSystemRequestIdentifierBelongsToAnotherExecutionStep'))
         # The receipt may have been lost after dispatch. Observe the saved job only.
         return observe_job(db, ctx, previous)
-    quoted = workbench.estimate(data, ctx, db)
-    _points(quoted.points)
+    quoted = (
+        _points(task.specification["contract"]["preflight"]["estimated_points"]) if binding
+        else _points(workbench.estimate(data, ctx, db).points)
+    )
     # Creation and reservation roll back together if quotas/config changed.
     with db.begin_nested():
-        job = workbench.create_job(db, ctx, data)
+        if binding:
+            job = canvas_plan.submit(db, ctx, run, task, args, binding)
+        else:
+            job = workbench.create_job(db, ctx, data)
         reserve_run_budget(
             db,
             run,
             request_key,
-            max(_points(quoted.points), _points(job.estimated_cost)),
+            max(quoted, _points(job.estimated_cost)),
             job,
             limit=grant.get("budget_limit_points"),
         )
@@ -437,7 +448,26 @@ def preview_status(db, ctx, context, args):
 
 def register_tools():
     """Called by application composition, never by a model-supplied plugin path."""
+    from app.modules.harness import canvas_plan
+
     definitions = [
+        (
+            "canvas.plan",
+            "读取已保存画布并向对话用户提交批次审批，不会生成。请先用 project.read 确认 "
+            "canvas_id 和 revision。可指定 target_node_id 只执行该节点及上游，"
+            "reuse_unchanged 可复用不变的上游。用户确认后自动按依赖执行并在画布同步候选。",
+            canvas_plan.CanvasPlan,
+            canvas_plan.propose,
+            ToolPolicy(
+                effect="read",
+                permissions=("agent.run", "generation.trigger"),
+                scope="conversation",
+                idempotency="read_only",
+                cancellation="not_applicable",
+                recovery="repeat_read",
+                output_kind="canvas_proposal",
+            ),
+        ),
         (
             "media.estimate",
             "校验图片或视频生成输入与参考，返回估价；不会提交生成。",

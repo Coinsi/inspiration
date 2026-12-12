@@ -377,5 +377,7 @@
   "writeStoriesShotsOrInspirations": "写下故事、镜头或灵感…",
   "youCanCreateItInTheProjectFirst": "，可先到项目中创建。",
   "youCanImportAMaximumOf20FilesAt": "每次最多导入20个文件，且画布不能超过500个节点",
-  "zoomInOnLabel": "放大 {{label}}"
+  "zoomInOnLabel": "放大 {{label}}",
+  "managedInChat": "这个批次由对话管理。",
+  "openChat": "回到原对话"
 }

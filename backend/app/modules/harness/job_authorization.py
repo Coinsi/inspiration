@@ -119,6 +119,19 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
     if not receiving and run.work_id and str(run.work_id) != str(work_id):
         raise Forbidden(msg('harness.theProductionTaskIsNoLongerConsideredAnAuthorized'))
     if tool == "media.generate":
+        binding = task.specification.get("canvas_binding")
+        if binding or snapshot.get("canvas_origin"):
+            canvas = snapshot.get("canvas_origin") or {}
+            details = task.specification.get("contract", {}).get("preflight", {}).get("canvas", {})
+            if (
+                not binding
+                or canvas.get("run_id") != binding["batch"]
+                or canvas.get("node_id") != binding["node"]
+                or details.get("target_type") != job.target_type
+                or details.get("target_id") != str(job.target_id)
+                or task.specification["arguments"].get("provider") != job.provider
+            ):
+                raise Forbidden(msg("canvas.inputsChanged"))
         entry = run.context.get("budget_reservations", {}).get(str(origin["request_key"]))
         if not entry or entry.get("job_id") != str(job.id):
             raise Forbidden(msg('harness.theTaskRequiresACostReservationThatIsConsistent'))
@@ -242,11 +255,46 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
         sources, refs = snapshot.get("reference_sources", []), snapshot.get("references", [])
         if len(sources) != len(refs) or snapshot.get("mask"):
             raise Forbidden(msg('harness.generateReferentialMaterialMissingVerifiableFixedSources'))
-        for source, ref in zip(sources, refs, strict=True):
-            from app.modules.generation.references import Reference
-
-            selected = Reference.model_validate(source)
-            if source.get("role", "reference") != ref.get("role", "reference"):
-                raise Conflict(msg('harness.thePurposeOfTheReferenceMaterialsDoesNotMatch'))
-            _reference(db, ctx, selected.source_type, selected.source_id, ref["blob_hash"])
+        _generation_sources(db, ctx, snapshot, sources, refs)
     return ctx
+
+
+def _generation_sources(db, ctx, snapshot, sources, refs):
+    """Validate the full reference set once per side-effect boundary."""
+    from sqlalchemy import select
+
+    from app.models.storage import Blob
+    from app.modules.generation.references import Reference, resolve_many
+
+    selected, expected, assets = [], [], {}
+    canvas = snapshot.get("canvas_origin")
+    for source, ref in zip(sources, refs, strict=True):
+        role = ref.get("role", "reference")
+        if canvas and role == "ref":
+            role = "reference"  # legacy explicit source_generation_id
+        if source.get("role", "reference") != role:
+            raise Conflict(msg("harness.thePurposeOfTheReferenceMaterialsDoesNotMatch"))
+        if not ref.get("blob_hash"):
+            raise Forbidden(msg("harness.theProductionTaskLacksADetailedMediaSummary"))
+        if canvas and source.get("asset_id") and role == "reference":
+            assets.setdefault(uuid.UUID(source["asset_id"]), set()).add(ref["blob_hash"])
+        else:
+            selected.append(Reference.model_validate(source))
+            expected.append(ref)
+    if assets:
+        pinned = dict(db.execute(
+            select(Asset.id, Asset.representative_blob_hash)
+            .join(Blob, Blob.hash == Asset.representative_blob_hash)
+            .where(
+                Asset.project_id == ctx.project.id, Asset.id.in_(assets),
+                Asset.deleted_at.is_(None), Blob.mime.like("image/%"), Blob.size_bytes > 0,
+            )
+        ).all())
+        if any({pinned.get(ident)} != hashes for ident, hashes in assets.items()):
+            raise Conflict(msg("canvas.inputsChanged"))
+    media = resolve_many(db, ctx.project.id, selected, user_id=ctx.user.id)
+    if any(
+        item["blob_hash"] != ref["blob_hash"] or item["kind"] != ref.get("kind", "image")
+        for item, ref in zip(media, expected, strict=True)
+    ):
+        raise Conflict(msg("harness.theMaterialContentDoesNotMatchTheFixedReferenceAnd"))

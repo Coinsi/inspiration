@@ -40,6 +40,10 @@ def prepare(db, target_type, target_id, data, caps, prompt, preset=None):
         kind = db.get(Asset, target_id).type
     else:
         return prompt, data, None
+    return prepare_kind(kind, data, caps, prompt, preset)
+
+
+def prepare_kind(kind, data, caps, prompt, preset=None):
     brief = BRIEFS.get(kind)
     if not brief:
         return prompt, data, None

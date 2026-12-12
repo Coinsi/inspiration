@@ -848,5 +848,9 @@
   "runEstimateBudget": "按估价填入 {{n}} 点",
   "runEstimateExisting": "已用和已预留 {{points}} 点，已计入建议上限。",
   "runEstimateShort": "低于估算所需的 {{n}} 点。确认时将按最新价格校验。",
-  "runEstimateLimit": "预计超过可设置的上限，请减少生成任务或调整参数。"
+  "runEstimateLimit": "预计超过可设置的上限，请减少生成任务或调整参数。",
+  "runCanvasAsset": "资产 · {{target}}",
+  "runCanvasShot": "镜头 · {{target}}",
+  "runCanvasImage": "参考图 · {{name}}",
+  "runCanvasText": "提示词 · {{name}}"
 }

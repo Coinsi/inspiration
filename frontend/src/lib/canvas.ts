@@ -31,6 +31,10 @@ export type CanvasDoc = {
   document: Graph;
 };
 export type Run = {
+  managed_in_chat?: boolean;
+  inactive?: boolean;
+  stamp?: string;
+  conversation_id?: string | null;
   target_node_id?: string | null;
   id: string;
   revision: number;

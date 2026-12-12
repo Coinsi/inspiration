@@ -850,5 +850,9 @@
   "runEstimateBudget": "Use {{n}} points",
   "runEstimateExisting": "The suggested limit includes {{points}} points already spent or reserved.",
   "runEstimateShort": "Below the estimated requirement of {{n}} points. Current prices will be checked at confirmation.",
-  "runEstimateLimit": "The estimate exceeds the maximum budget. Reduce the number of steps or adjust the settings."
+  "runEstimateLimit": "The estimate exceeds the maximum budget. Reduce the number of steps or adjust the settings.",
+  "runCanvasAsset": "Asset · {{target}}",
+  "runCanvasShot": "Shot · {{target}}",
+  "runCanvasImage": "Image · {{name}}",
+  "runCanvasText": "Prompt · {{name}}"
 }

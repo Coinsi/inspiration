@@ -2,6 +2,8 @@ import { useState } from "react";
 import { BookMarked, ChevronRight, ClipboardCheck, CodeXml, FileText, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { ProviderConfig } from "@/lib/api";
+import { modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
 import type { ProductionRun } from "./ProductionTask";
 import "./conversation-run.css";
@@ -36,6 +38,12 @@ export type Review = {
 };
 export type Decision = "approve_tool" | "reject_tool" | "approve_plan";
 
+type CanvasNodeQuote = {
+  canvas_id: string; revision: number; node_id: string;
+  target_type: "shot" | "asset"; target_id: string; target_name: string;
+  inputs: { name: string; node_id: string; type: "reference" | "prompt" }[];
+};
+
 export type ChatRun = Partial<AgentOptions> & {
   run_id: string;
   is_current: boolean;
@@ -54,7 +62,7 @@ export type ChatRun = Partial<AgentOptions> & {
   plan?: ProductionRun["plan"];
   plan_estimate?: {
     status: "estimated"; count: number; points: string; minimum_budget: number;
-    existing_points: string; items: { key: string; points: string }[];
+    existing_points: string; items: { key: string; points: string; canvas?: CanvasNodeQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
 
@@ -164,26 +172,46 @@ export function RunReview({ review, disabled, onDecide, showSummary = false }: {
   </section>;
 }
 
-export function PlanDecision({ run, disabled, onDecide }: {
-  run: ChatRun; disabled: boolean; onDecide: (budget: number) => void;
+function CanvasSources({ node }: { node: CanvasNodeQuote }) {
+  const target = node.target_name || node.target_id;
+  return <span className="conversation-node-sources">
+    {node.target_type === "asset" ? t("workbench:runCanvasAsset", { target }) : t("workbench:runCanvasShot", { target })}
+    {node.inputs.map(input => <span key={input.node_id + input.type}>
+      {input.type === "reference"
+        ? t("workbench:runCanvasImage", { name: input.name || input.node_id })
+        : t("workbench:runCanvasText", { name: input.name || input.node_id })}
+    </span>)}
+  </span>;
+}
+
+export function PlanDecision({ run, providers, disabled, onDecide }: {
+  run: ChatRun; providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number) => void;
 }) {
   const [value, setValue] = useState(String(run.limits?.budget_points ?? 0));
   const budget = Number(value);
   if (run.limits?.budget_points === undefined || !run.plan || run.status !== "needs_plan_approval") return null;
   const generate = run.plan.tasks?.filter(task => task.tool === "media.generate") || [];
   const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;
-  const prices = new Map(estimate?.items.map(item => [item.key, item.points]));
+  const quotes = new Map(estimate?.items.map(item => [item.key, item]));
+  const models = new Map(providers?.map(model => [model.provider_name, modelDisplayName(model)]));
   const suggested = estimate?.minimum_budget;
   const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
     {generate.length > 0 && <details>
       <summary>{t("workbench:runViewGeneration", { n: generate.length })}</summary>
-      {generate.map(step => <p key={step.key}>
-        <strong>{step.goal}</strong>
-        {prices.has(step.key) && <span> · {t("workbench:runEstimateItem", { points: prices.get(step.key) })}</span>}
-        <br />{String(step.arguments?.prompt || "")}
-      </p>)}
+      {generate.map(step => {
+        const quote = quotes.get(step.key);
+        const provider = String(step.arguments?.provider || "");
+        const count = Number(step.arguments?.count) || 1;
+        return <p key={step.key}>
+          <strong>{step.goal}</strong>
+          {provider && <span> · {models.get(provider) || provider} × {count}</span>}
+          {quote && <span> · {t("workbench:runEstimateItem", { points: quote.points })}</span>}
+          {quote?.canvas && <CanvasSources node={quote.canvas} />}
+          <br />{String(step.arguments?.prompt || "")}
+        </p>;
+      })}
     </details>}
     {estimate && Number(estimate.existing_points) > 0 &&
       <span>{t("workbench:runEstimateExisting", { points: estimate.existing_points })}</span>}
@@ -196,7 +224,7 @@ export function PlanDecision({ run, disabled, onDecide }: {
         onClick={() => setValue(String(suggested))}>
         {t("workbench:runEstimateBudget", { n: suggested })}
       </Button>}
-    <Button type="button" size="sm" disabled={disabled || !valid || blocked} onClick={() => onDecide(budget)}>
+    <Button type="button" size="sm" disabled={disabled || !valid || blocked || (suggested != null && budget < suggested)} onClick={() => onDecide(budget)}>
       {t("workbench:runPlanApprove")}
     </Button>
     <span role="status">{!valid ? t("workbench:enterAWholeNumberBetween0And1000")

@@ -520,5 +520,7 @@
   "conversation.planEstimate": "The {{n}} planned generation steps cost an estimated {{points}} points in total. Prices are checked again at approval.",
   "conversation.planEstimateUnavailable": "A generation estimate is unavailable. Check the model and references. Prices are verified again at approval.",
   "conversation.stageRetryRead": "Waiting to reconnect",
-  "conversation.stageRetryReadNote": "We couldn’t read the result yet. We’ll check the same job again shortly."
+  "conversation.stageRetryReadNote": "We couldn’t read the result yet. We’ll check the same job again shortly.",
+  "canvas.chatSummary": "Canvas “{{name}}” at revision {{revision}} will run {{count}} generation nodes and reuse {{reused}} results. Outputs remain candidates.",
+  "canvas.chatControl": "This batch started in chat. Pause, resume or retry it there."
 }

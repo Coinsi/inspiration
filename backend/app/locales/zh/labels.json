@@ -520,5 +520,7 @@
   "conversation.planEstimate": "计划中 {{n}} 项生成预计共 {{points}} 点。确认时会重新核对价格。",
   "conversation.planEstimateUnavailable": "暂时无法估算生成费用。请检查模型和参考素材，确认时会重新核价。",
   "conversation.stageRetryRead": "等待重新查询",
-  "conversation.stageRetryReadNote": "暂时无法读取结果，稍后会用原任务编号继续查询。"
+  "conversation.stageRetryReadNote": "暂时无法读取结果，稍后会用原任务编号继续查询。",
+  "canvas.chatSummary": "画布「{{name}}」第 {{revision}} 版将执行 {{count}} 个生成节点，复用 {{reused}} 个已有结果。产物保存为候选。",
+  "canvas.chatControl": "这批任务由对话发起，暂停、继续或重试请回到原对话。"
 }

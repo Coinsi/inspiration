@@ -1459,7 +1459,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                 <>
                   <FileChips files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
-                    <PlanDecision key={run.revision} run={run} disabled={disableDecision}
+                    <PlanDecision key={run.revision} run={run} providers={providers.data} disabled={disableDecision}
                       onDecide={budget => decide(run, "approve_plan", undefined, budget)} />
                     {run.reviews?.map(review => review.review_id && review.tool !== "object.propose_edit" &&
                       <RunReview key={review.review_id} review={review} disabled={disableDecision}

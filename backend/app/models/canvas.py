@@ -46,6 +46,7 @@ class CanvasRun(Base, TimestampMixin):
     next_inspection_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         Index("uq_canvas_run_request", "canvas_id", "request_key", unique=True),
+        Index("ix_canvas_run_history", "canvas_id", text("created_at DESC"), "id"),
         Index(
             "ix_canvas_running_updated", "updated_at", "id",
             postgresql_where=text("status = 'running'"),

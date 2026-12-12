@@ -335,7 +335,7 @@ def _reserved(db, run):
     return total
 
 
-def proposal_estimate(db, ctx, run, plan, parent=None):
+def proposal_estimate(db, ctx, run, plan, parent=None, *, canvas_quotes=None):
     """Read-only estimate of explicit generation steps, without granting any effects.
 
     The proposal can be waiting for days. Approval always runs fresh full preflight,
@@ -357,7 +357,10 @@ def proposal_estimate(db, ctx, run, plan, parent=None):
             context = tool_context(run, task_grants(run, task, parent))
             _, args = registry.parse(task.tool, task.arguments)
             requests.append((context, args))
-        quotes = estimate_batch(db, ctx, requests)
+        quotes = (
+            [canvas_quotes[t.key] for t in steps] if canvas_quotes
+            else estimate_batch(db, ctx, requests)
+        )
         reserved = _reserved(db, run)
     except (AppError, ValidationError):
         # A missing model or stale reference must not imply a zero-cost plan.
@@ -372,7 +375,10 @@ def proposal_estimate(db, ctx, run, plan, parent=None):
         "existing_points": format(reserved, "f"),
         "minimum_budget": max(1, int((total + reserved).to_integral_value(rounding=ROUND_CEILING))),
         "items": [
-            {"key": task.key, "points": format(amount, "f")}
+            {
+                "key": task.key, "points": format(amount, "f"),
+                **({"canvas": canvas_quotes[task.key]["canvas"]} if canvas_quotes else {}),
+            }
             for task, amount in zip(steps, costs, strict=True)
         ],
     }
@@ -404,7 +410,7 @@ def _prepare_task(ctx, run, task, parent):
     return grants, context, available, parsed
 
 
-def validate_tasks(db, ctx, run, requests):
+def validate_tasks(db, ctx, run, requests, *, canvas_quotes=None):
     """One authorization and source snapshot for all nodes in this transaction."""
     from app.modules.assist.targets import verify_targets
     from app.modules.engineering.service import work
@@ -430,7 +436,7 @@ def validate_tasks(db, ctx, run, requests):
             if scope == "work":
                 work_ids.add(parsed.work_id)
             if task.tool in {"media.generate", "media.estimate"}:
-                if task.tool not in _PREFLIGHTS:
+                if not canvas_quotes and task.tool not in _PREFLIGHTS:
                     quotes[task.key] = context, parsed
                 refs.extend(
                     {
@@ -451,7 +457,7 @@ def validate_tasks(db, ctx, run, requests):
     current = resolve_references(db, ctx, list(sources.values())) if sources else []
     pinned = dict(zip(sources, current, strict=True))
     costs = estimate_batch(db, ctx, list(quotes.values())) if quotes else []
-    estimates = dict(zip(quotes, costs, strict=True))
+    estimates = canvas_quotes or dict(zip(quotes, costs, strict=True))
     contracts, estimated_total = {}, Decimal(0)
     for task, _ in requests:
         grants, context, available, parsed = prepared[task.key]

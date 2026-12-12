@@ -377,5 +377,7 @@
   "writeStoriesShotsOrInspirations": "Write stories, shots, or inspirations...",
   "youCanCreateItInTheProjectFirst": "You can create it in the project first.",
   "youCanImportAMaximumOf20FilesAt": "You can import a maximum of 20 files at a time. The number of nodes on the canvas should not exceed 500.",
-  "zoomInOnLabel": "Zoom in on {{label}}"
+  "zoomInOnLabel": "Zoom in on {{label}}",
+  "managedInChat": "This batch is managed in chat.",
+  "openChat": "Open original chat"
 }

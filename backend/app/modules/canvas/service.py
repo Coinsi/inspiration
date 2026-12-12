@@ -6,7 +6,7 @@ import json
 import uuid
 from collections import defaultdict, deque
 
-from sqlalchemy import select
+from sqlalchemy import func, select, true
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
@@ -318,11 +318,19 @@ def start_run(db, ctx, canvas_id, data):
         ):
             raise Conflict(msg('canvas.thisRuntimeRequestHasBeenUsedForOtherVersions'))
         return run_out(prior)
+    run = prepare_run(db, ctx, c, data)
+    record_run(db, ctx, run)
+    return run_out(run)
+
+
+def prepare_run(db, ctx, c, data):
+    """Freeze the same inputs for a direct batch or a read-only chat proposal."""
     if c.revision != data.revision:
         raise Conflict(msg('canvas.saveAndReloadTheLatestCanvasBeforeRunningIt'))
     active = db.scalar(
-        select(CanvasRun).where(
-            CanvasRun.canvas_id == c.id, CanvasRun.status.in_(["running", "paused"])
+        select(CanvasRun.id).where(
+            CanvasRun.canvas_id == c.id,
+            CanvasRun.status.in_(["running", "paused", "agent_running"]),
         )
     )
     if active:
@@ -467,7 +475,7 @@ def start_run(db, ctx, canvas_id, data):
                     continue
                 steps[key] = {**copy.deepcopy(step), "reused": True, "reused_from": str(old.id)}
                 break
-    run = CanvasRun(
+    return CanvasRun(
         project_id=ctx.project.id,
         canvas_id=c.id,
         revision=c.revision,
@@ -485,6 +493,9 @@ def start_run(db, ctx, canvas_id, data):
         },
         steps=steps,
     )
+
+
+def record_run(db, ctx, run):
     db.add(run)
     db.flush()
     audit.record(
@@ -493,18 +504,67 @@ def start_run(db, ctx, canvas_id, data):
         user_id=ctx.user.id,
         project_id=ctx.project.id,
         target_type="canvas",
-        target_id=c.id,
-        detail={"run_id": str(run.id), "revision": c.revision},
+        target_id=run.canvas_id,
+        detail={"run_id": str(run.id), "revision": run.revision},
     )
-    return run_out(run)
 
 
-def run_out(run):
+def run_page(db, ctx, canvas_id, offset, known=()):
+    """One authorized query. Do not fetch the document or immutable run snapshots."""
+    stamp = func.md5(func.concat(
+        CanvasRun.id, ":", func.extract("epoch", CanvasRun.updated_at), ":", str(ctx.user.id)
+    ))
+    page = (
+        select(
+            CanvasRun.id.label("batch"), CanvasRun.created_at.label("started"),
+            stamp.label("stamp"),
+        )
+        .where(CanvasRun.canvas_id == Canvas.id, CanvasRun.project_id == ctx.project.id)
+        .order_by(CanvasRun.created_at.desc(), CanvasRun.id)
+        .offset(offset).limit(20).correlate(Canvas).lateral()
+    )
+    changed = CanvasRun.id == page.c.batch
+    if known:
+        changed &= page.c.stamp.not_in(known)
+    query = (
+        select(
+            page.c.batch, page.c.stamp,
+            CanvasRun.id, CanvasRun.canvas_id, CanvasRun.revision, CanvasRun.status,
+            CanvasRun.steps, CanvasRun.created_by, CanvasRun.error,
+            CanvasRun.created_at, CanvasRun.updated_at,
+            func.jsonb_build_object(
+                "agent_run_id", CanvasRun.snapshot["agent_run_id"].astext,
+                "conversation_id", CanvasRun.snapshot["conversation_id"].astext,
+                "target_node_id", CanvasRun.snapshot["target_node_id"].astext,
+            ).label("snapshot"),
+        )
+        .select_from(Canvas).outerjoin(page, true()).outerjoin(CanvasRun, changed)
+        .where(Canvas.id == canvas_id, Canvas.project_id == ctx.project.id)
+        .order_by(page.c.started.desc(), page.c.batch)
+    )
+    rows = db.execute(query).all()
+    if not rows:
+        raise NotFound(msg("canvas.theCanvasDoesNotExist"))
+    return [
+        {"stamp": row.stamp, **run_out(row, ctx.user.id)}
+        if row.id else {"id": row.batch, "stamp": row.stamp, "unchanged": True}
+        for row in rows if row.batch
+    ]
+
+
+def run_out(run, user_id=None):
     return {
         "id": run.id,
         "canvas_id": run.canvas_id,
         "revision": run.revision,
-        "status": run.status,
+        "status": {
+            "agent_running": "running", "agent_inactive": "paused"
+        }.get(run.status, run.status),
+        "inactive": run.status == "agent_inactive",
+        "managed_in_chat": bool(run.snapshot.get("agent_run_id")),
+        "conversation_id": (
+            run.snapshot.get("conversation_id") if user_id == run.created_by else None
+        ),
         "steps": run.steps,
         "target_node_id": run.snapshot.get("target_node_id"),
         "error": run.error,
@@ -522,6 +582,8 @@ def control(db, ctx, canvas_id, run_id, action):
     )
     if not r:
         raise NotFound(msg('canvas.theBatchDoesNotExist'))
+    if r.snapshot.get("agent_run_id"):
+        raise Conflict(msg("canvas.manageInChat"))
     allowed = {
         "pause": ("running",),
         "resume": ("paused",),
@@ -537,7 +599,8 @@ def control(db, ctx, canvas_id, run_id, action):
 
         other = db.scalar(
             select(CanvasRun.id).where(
-                CanvasRun.canvas_id == canvas_id, CanvasRun.status.in_(["running", "paused"])
+                CanvasRun.canvas_id == canvas_id,
+                CanvasRun.status.in_(["running", "paused", "agent_running"]),
             )
         )
         if other:

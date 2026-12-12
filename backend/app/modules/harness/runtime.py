@@ -415,6 +415,21 @@ def save_decision(db, ticket, action, usage):
         }
 
 
+def _request_plan(db, ticket, run, task, ctx, state, plan, *, canvas_quotes=None):
+    state["pending_plan"] = plan.model_dump(mode="json")
+    if run.conversation_id:
+        from app.modules.harness.plan_contracts import proposal_estimate
+
+        state["pending_plan_estimate"] = proposal_estimate(
+            db, ctx, run, plan, task, canvas_quotes=canvas_quotes
+        )
+    if run.status != "needs_plan_approval":
+        run.plan = state["pending_plan"]
+        run.context = {**run.context, "pending_plan_task_id": str(task.id)}
+    run.status = "needs_plan_approval"
+    service.finish_attempt(db, ticket, status="waiting_plan", state=state)
+
+
 def apply_action(db, ticket, action):
     locked = _get_locked(db, ticket)
     if not locked:
@@ -513,6 +528,10 @@ def apply_action(db, ticket, action):
             "tool": action.tool,
             "arguments": action.arguments,
         }
+        if action.tool == "canvas.plan" and (
+            task.kind != "agent" or impact or not run.conversation_id
+        ):
+            raise Forbidden(msg("canvas.chatProposalOnly"))
         if action.tool == "media.generate":
             from app.modules.harness.media_tools import GenerateArgs
 
@@ -657,10 +676,20 @@ def apply_action(db, ticket, action):
                 if len(reads) > 64:
                     raise Conflict(msg('harness.theProjectHasTooManyDependenciesToBeProcessed'))
                 state["read_preconditions"] = reads
+        canvas = (
+            receipt["data"].pop("approval")
+            if action.tool == "canvas.plan" and receipt["status"] == "succeeded" else None
+        )
         state["steps"] = [
             *state.get("steps", []),
             {"fingerprint": fingerprint, "receipt": _trim_receipt(receipt)},
         ][-20:]
+        if canvas:
+            plan = schemas.Plan.model_validate(canvas.pop("plan"))
+            quotes = canvas.pop("estimates")
+            state["pending_canvas"] = canvas
+            _request_plan(db, ticket, run, task, ctx, state, plan, canvas_quotes=quotes)
+            return
         if receipt["status"] == "review_required":
             # A truncated preview must never become the basis for approval. The
             # bounded, typed proposal is kept separately from model context.
@@ -763,16 +792,7 @@ def apply_action(db, ticket, action):
         )
     elif isinstance(action, schemas.PlanAction):
         if action.kind == "plan":
-            state["pending_plan"] = action.plan.model_dump(mode="json")
-            if run.conversation_id:
-                from app.modules.harness.plan_contracts import proposal_estimate
-
-                state["pending_plan_estimate"] = proposal_estimate(db, ctx, run, action.plan, task)
-            if run.status != "needs_plan_approval":
-                run.plan = state["pending_plan"]
-                run.context = {**run.context, "pending_plan_task_id": str(task.id)}
-            run.status = "needs_plan_approval"
-            service.finish_attempt(db, ticket, status="waiting_plan", state=state)
+            _request_plan(db, ticket, run, task, ctx, state, action.plan)
         else:
             # Delegation only subdivides an explicitly approved production plan.
             approved = task.state.get("plan_grant") in run.context.get("plan_grants", [])
@@ -1043,6 +1063,10 @@ def revoke(db, run_id):
             "code": "PERMISSION_REVOKED",
             **error_fields(msg("worker.PERMISSION_REVOKED.paused")),
         }
+        if run.context.get("canvas_batches"):
+            from app.modules.harness.canvas_plan import sync
+
+            sync(db, run, service._graph_rows(db, run))
         service.event(db, run, "run.permission_revoked")
 
 

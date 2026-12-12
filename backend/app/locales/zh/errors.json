@@ -1767,5 +1767,13 @@
   "conversation.settingsChanged": "这次制作已固定模型、技能和编辑范围。更换模型请先暂停，在任务详情中切换。新的技能和编辑范围可在新任务中使用。",
   "canvas.runOwnerOnly": "只有发起人可以继续或重试这个画布批次。",
   "canvas.missingResult": "生成记录缺少产物，请先核对原任务。",
-  "canvas.nodeInterrupted": "节点准备失败，请检查目标对象和模型配置后重试。"
+  "canvas.nodeInterrupted": "节点准备失败，请检查目标对象和模型配置后重试。",
+  "canvas.manageInChat": "这个批次由对话发起，请回到原对话管理进度。",
+  "canvas.imageSourceRequired": "画布参考图需要能读取的图片来源。",
+  "canvas.inputsChanged": "画布、输入或估价已变化，请重新生成计划再确认。",
+  "canvas.allReusable": "可执行的节点都已有相同输入的结果。指定目标节点可重新生成。",
+  "canvas.planTooLarge": "一次计划最多包含 64 个生成节点，请选定目标节点或缩短输入。",
+  "canvas.chatPromptLength": "每个画布节点合并后的提示词须为 1–6000 字，请调整节点或上游输入。",
+  "canvas.chatProposalOnly": "请在对话中提出画布运行计划，确认预算和节点后再执行。",
+  "canvas.chatNodeFailed": "部分节点未完成，请回原对话查看原因并处理。"
 }

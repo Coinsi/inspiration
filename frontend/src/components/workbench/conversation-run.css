@@ -93,6 +93,8 @@
 .conversation-plan-decision label input { width: 96px; }
 .conversation-plan-decision details { width: 100%; font-size: 13px; color: hsl(var(--muted)); }
 .conversation-plan-decision summary { cursor: pointer; }
+.conversation-node-sources { display: flex; flex-wrap: wrap; column-gap: 12px; margin-block: 4px; }
+.conversation-node-sources + br { display: none; }
 .conversation-plan-decision details p { padding-block: 6px; max-height: 140px; overflow: auto; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   :is(.conversation-run-log, .conversation-decision) summary > svg:last-child { transition: transform 150ms ease; }

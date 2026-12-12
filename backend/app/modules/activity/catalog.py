@@ -127,6 +127,11 @@ def queries(ctx):
             Canvas.id.is_not(None),
             literal(display('activity.canvas')),
             literal("canvas"),
+            status=case(
+                (CanvasRun.status == "agent_running", "running"),
+                (CanvasRun.status == "agent_inactive", "paused"),
+                else_=CanvasRun.status,
+            ),
         )
         .join(Canvas, (Canvas.id == CanvasRun.canvas_id) & (Canvas.project_id == pid))
         .where(CanvasRun.project_id == pid)

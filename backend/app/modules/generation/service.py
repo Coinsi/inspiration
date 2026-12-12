@@ -721,6 +721,12 @@ def edit_request(db, ctx, source_id, operation, data):
     return existing, intent
 
 
+def frozen_prompt(prompt, project_guidance):
+    if not project_guidance:
+        return prompt
+    return "【项目创作偏好】\n" + project_guidance + "\n\n【本次要求】\n" + (prompt or "")
+
+
 def submit(
     db: Session,
     ctx: ProjectContext,
@@ -783,8 +789,8 @@ def submit(
         skill_snapshot = []
     elif project_guidance is None:
         prompt = guide(db, ctx.project.id, prompt, "generation")
-    elif project_guidance:
-        prompt = "【项目创作偏好】\n" + project_guidance + "\n\n【本次要求】\n" + (prompt or "")
+    else:
+        prompt = frozen_prompt(prompt, project_guidance)
     from app.modules.skill.service import compose as compose_skills
 
     if skill_snapshot is None:
