@@ -487,5 +487,19 @@
   "conversation.reviewSandbox": "Review the code and files to be sent to E2B before running.",
   "conversation.reviewActions": "Review the actions below. Only the ones you approve will run.",
   "tools.projectBrowse": "Find creative project resources by title or code. Use parent_id for child resources and next_after to continue.",
-  "tools.projectRead": "Read a page of project content. Continue with expected_updated_at and next_offset. Browse scenes to read a screenplay. Skill files require a selected version."
+  "tools.projectRead": "Read a page of project content. Continue with expected_updated_at and next_offset. Browse scenes to read a screenplay. Skill files require a selected version.",
+  "tools.story.create_novel": "Propose a novel including the first chapter.",
+  "tools.story.append_chapter": "Propose a new chapter at the end of an existing novel.",
+  "tools.story.create_script": "Propose a structured screenplay, optionally linked to a source chapter and the current work.",
+  "tools.story.append_shots": "Propose additional shots with timing, movement and prompts for an existing scene.",
+  "tools.project.create_asset": "Propose a character, location, prop, costume, vehicle or style asset with its first revision.",
+  "tools.project.create_setting": "Propose a story bible entry for the project or a novel.",
+  "tools.project.save_prompt": "Propose a reusable prompt or fragment. Put fragment text in positive.",
+  "tools.project.create_canvas": "Propose a canvas with nodes, groups and connections. No jobs start.",
+  "tools.project.create_director_scene": "Propose a director scene with actor positions, lights and camera movement.",
+  "tools.project.create_timeline": "Propose a new timeline of pinned images or videos. Use engineering.compose for ongoing or multi-track edits.",
+  "tools.project.create_cut": "Propose a cut for an existing timeline without locking a baseline.",
+  "tools.project.request_review": "Propose submitting the current shot for review, with an optional comment.",
+  "tools.project.add_comment": "Propose a comment or a timecoded annotation on a pending review.",
+  "tools.project.create_skill": "Propose a project skill from a confirmed method. Users choose whether to use it later."
 }

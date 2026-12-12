@@ -367,7 +367,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             msg("harness.taskStatusHasBeenUpdatedPleaseRefreshThePageService"),
             {"revision": run.revision},
         )
-    execution_context(db, run)
+    ctx = execution_context(db, run)
     if run.context.get("guidance_pending") and data.action in {"steer", "reply"}:
         # An impact decision uses its system-derived apply key; other control
         # requests must go through the pending inbox so it cannot remain orphaned.
@@ -617,28 +617,34 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             proposal = attempt.result["review"]
             # Paid submissions use media.generate's persistent authorization ledger.
             # Do not let a legacy proposal create a second ungoverned submission path.
-            if proposal["tool"] not in {"object.propose_edit", "memory.propose", "sandbox.run"}:
+            from app.modules.harness.authoring import chat_reviews
+            from app.modules.harness.plan_contracts import assert_frozen_tool
+
+            if proposal["tool"] not in chat_reviews():
                 raise Conflict(msg('harness.thisProposalNeedsToBeProcessedInTheCorresponding'))
             from app.modules.tools.contracts import ToolContext
             from app.modules.tools.registry import apply_review
 
-            result["applied"] = apply_review(
-                db,
-                ctx,
-                ToolContext(
-                    scope=task.specification.get("scope") or [],
-                    work_id=str(run.work_id) if run.work_id else None,
-                    skill_snapshot=run.context.get("skills", []),
-                    input_context={
-                        "conversation_id": (
-                            str(run.conversation_id) if run.conversation_id else None
-                        ),
-                        "use_memory": bool(run.context.get("use_memory")),
-                        "approval_key": str(data.review_id),
-                    },
-                ),
-                proposal,
+            if run.context.get("guidance_pending") or run.status == "paused":
+                raise Conflict(msg("authoring.pending"))
+            if "candidate" not in run.policy["effects"]:
+                raise Forbidden(msg('harness.theProductionPlanIncludesUnauthorizedActions'))
+            context = ToolContext(
+                scope=task.specification.get("scope") or [],
+                work_id=str(run.work_id) if run.work_id else None,
+                skill_snapshot=run.context.get("skills", []),
+                input_context={
+                    "conversation_id": str(run.conversation_id) if run.conversation_id else None,
+                    "use_memory": bool(run.context.get("use_memory")),
+                    "allow_sandbox": bool(run.context.get("allow_sandbox")),
+                    "approval_key": str(data.review_id),
+                },
             )
+            frozen = task.state.get("contract") or task.specification.get("contract", {})
+            current = assert_frozen_tool(proposal["tool"], frozen, ctx=ctx, context=context)
+            if proposal.get("version") != current.version:
+                raise Conflict(msg("harness.theToolVersionOrExecutionContractHasChangedConfirm"))
+            result["applied"] = apply_review(db, ctx, context, proposal)
             from fastapi.encoders import jsonable_encoder
 
             result = jsonable_encoder(result)
@@ -647,6 +653,11 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             **{k: v for k, v in task.state.items() if k not in {"review", "review_id"}},
             "review_decision": result,
         }
+        if saved := result.get("applied", {}).get("resources"):
+            task.state = {
+                **task.state,
+                "saved_resources": [*task.state.get("saved_resources", []), *saved][-64:],
+            }
         if (
             data.action == "approve_tool"
             and attempt.result["review"]["tool"] == "sandbox.run"

@@ -292,3 +292,4 @@ def create_drafts(db, ctx, scene, suggestions):
         script_sources.attach_new(db, shot, scene, draft, previous)
         apply_draft(db, scene, shot, draft, names, bindings)
     db.flush()
+    return shots

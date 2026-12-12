@@ -487,5 +487,19 @@
   "conversation.reviewSandbox": "运行前请检查代码和将发送给 E2B 的素材。",
   "conversation.reviewActions": "请逐项查看下面的操作。只有你确认的操作才会执行。",
   "tools.projectBrowse": "分页按名称或编码查找项目作品、小说、章节、剧本、场次、镜头、资产、设定、提示词、素材、画布、导演场景、剪辑、审阅和技能。用 parent_id 查下级，用 next_after 继续。",
-  "tools.projectRead": "读取项目资料的指定片段。续读传 expected_updated_at 和 next_offset。剧本按场次读，技能正文仅能读取已选版本。"
+  "tools.projectRead": "读取项目资料的指定片段。续读传 expected_updated_at 和 next_offset。剧本按场次读，技能正文仅能读取已选版本。",
+  "tools.story.create_novel": "创建小说和第一章正文，确认后保存。",
+  "tools.story.append_chapter": "在已有小说末尾追加一个新章节，保留已有内容。",
+  "tools.story.create_script": "创建分场剧本，可指定原文章节并关联当前未绑定剧本的作品。",
+  "tools.story.append_shots": "在指定场次末尾批量添加有时长、运镜和画面提示词的分镜草稿。",
+  "tools.project.create_asset": "新建角色、场景、道具、服装、载具或风格资产及首个版本。",
+  "tools.project.create_setting": "将一条故事设定保存到项目或指定小说。",
+  "tools.project.save_prompt": "保存提示词或可复用片段，片段正文放在 positive。",
+  "tools.project.create_canvas": "按指定节点、分组和连线保存新画布，不会提交生成。",
+  "tools.project.create_director_scene": "保存带角色站位、灯光和镜头运动的导演场景。",
+  "tools.project.create_timeline": "用固定画面版本和转场创建新剪辑。多轨或持续编辑用 engineering.compose。",
+  "tools.project.create_cut": "基于现有剪辑创建成片版本，不锁定基线。",
+  "tools.project.request_review": "将当前镜头版本送审，可附文字意见，决定由审阅人做出。",
+  "tools.project.add_comment": "给待审版本添加文字或时间点批注。",
+  "tools.project.create_skill": "把已确认方法整理成项目技能，保存后由用户自行选择使用。"
 }

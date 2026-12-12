@@ -678,6 +678,7 @@ def _project_many(db, pairs):
 
 
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
+    from app.modules.harness import authoring
     from app.modules.harness import guidance as inbox
 
     current_guidance = (message.context or {}).get("guidance_id")
@@ -831,12 +832,16 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                     "task_id": str(t.id), "review_id": t.state.get("review_id"),
                     "tool": review["tool"], "arguments": review["arguments"],
                     "sandbox": review["result"] if review["tool"] == "sandbox.run" else None,
+                    "proposal": review["result"] if review["tool"] in authoring.tools() else None,
                 }
                 for t in rows
                 if t.status == "waiting_review"
                 and (review := t.state.get("review", {}).get("review"))
-                and review.get("tool") in {"memory.propose", "object.propose_edit", "sandbox.run"}
+                and review.get("tool") in authoring.chat_reviews()
             ],
+            "saved_resources": [
+                item for t in rows for item in t.state.get("saved_resources", [])
+            ][-64:],
             "limits": {
                 "actions": sum(t.attempts for t in rows),
                 "max_total_actions": run.policy.get("max_total_actions", 240),

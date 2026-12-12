@@ -1,6 +1,6 @@
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -57,24 +57,7 @@ def listing(
 
 @router.post("")
 def create(data: schemas.Create, ctx: ProjectContext = EDIT, db: Session = DB):
-    c = Canvas(
-        project_id=ctx.project.id,
-        name=data.name,
-        revision=0,
-        document=schemas.Document().model_dump(),
-        created_by=ctx.user.id,
-    )
-    db.add(c)
-    db.flush()
-    db.add(
-        CanvasRevision(
-            canvas_id=c.id,
-            revision=0,
-            document={"name": c.name, **c.document},
-            created_by=ctx.user.id,
-        )
-    )
-    return service.out(c)
+    return service.out(service.create_canvas(db, ctx, data.name))
 
 
 @router.get("/{canvas_id}")
@@ -170,9 +153,9 @@ def control(
 @router.post("/{canvas_id}/import")
 def import_media(
     canvas_id: uuid.UUID,
-    file: UploadFile = File(...),
-    request_key: uuid.UUID = Form(...),
-    source_generation_id: uuid.UUID | None = Form(None),
+    file: Annotated[UploadFile, File()],
+    request_key: Annotated[uuid.UUID, Form()],
+    source_generation_id: Annotated[uuid.UUID | None, Form()] = None,
     ctx: ProjectContext = EDIT,
     db: Session = DB,
 ):

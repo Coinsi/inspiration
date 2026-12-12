@@ -1752,5 +1752,13 @@
   "harness.reviewIsNotAnArtifact": "请将审批步骤和产物交付分开。只有输出图片的沙箱步骤可以直接交付图片。",
   "projectTools.noParent": "该类资料没有上级对象，请移除上级筛选。",
   "projectTools.notFound": "这份项目资料不存在或已移除。",
-  "projectTools.changed": "项目资料已经更新，请重新读取后再确认。"
+  "projectTools.changed": "项目资料已经更新，请重新读取后再确认。",
+  "authoring.pending": "请先处理新指示或恢复制作，再确认这项操作。",
+  "authoring.chatOnly": "请在发起这项操作的对话中逐项确认。",
+  "authoring.selectWork": "请先关联作品，或单独创建剧本。",
+  "authoring.alreadyLinked": "当前作品已关联剧本，不能用新剧本替换。",
+  "authoring.locked": "这份资料已锁定或归档，暂时不能添加内容。",
+  "authoring.promptFields": "片段只保存分类和文本，完整提示词可以另存反向词和标签。",
+  "authoring.emptyCanvas": "请至少提供一个画布节点。",
+  "authoring.reviewResolved": "这项审阅已经结束，请重新读取审阅记录。"
 }

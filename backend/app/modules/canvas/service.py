@@ -21,6 +21,26 @@ from app.modules.generation.schemas import ProviderConfigOut
 from app.modules.generation.service import list_providers
 
 
+def create_canvas(db, ctx, name, *, document=None):
+    doc = document if document is not None else Document().model_dump()
+    canvas = Canvas(
+        project_id=ctx.project.id,
+        name=name,
+        revision=0,
+        document=doc,
+        created_by=ctx.user.id,
+    )
+    db.add(canvas)
+    db.flush()
+    db.add(CanvasRevision(
+        canvas_id=canvas.id,
+        revision=0,
+        document={"name": canvas.name, **doc},
+        created_by=ctx.user.id,
+    ))
+    return canvas
+
+
 def get_canvas(db, project_id, canvas_id, lock=False):
     q = select(Canvas).where(Canvas.id == canvas_id, Canvas.project_id == project_id)
     if lock:

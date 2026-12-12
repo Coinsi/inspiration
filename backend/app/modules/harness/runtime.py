@@ -216,6 +216,7 @@ def prepare(db, ticket):
         "answer": task.state.get("answer"),
         "decision_feedback": task.state.get("decision_feedback"),
         "review_decision": task.state.get("review_decision"),
+        "saved_resources": task.state.get("saved_resources", [])[-24:],
         "candidate_decision": task.state.get("candidate_decision"),
         "child_results": task.state.get("child_results", []),
         "dependencies": [

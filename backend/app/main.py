@@ -20,6 +20,7 @@ from app.modules.evidence.router import router as evidence_router
 from app.modules.transcription.router import router as transcription_router
 from app.modules.agent.router import router as agent_router
 from app.modules.harness.router import router as production_router
+from app.modules.harness.authoring import register_tools as register_authoring_tools
 from app.modules.harness.media_tools import register_tools as register_production_tools
 from app.modules.harness.memory import register_tools as register_memory_tools
 from app.modules.harness.sandbox_tools import register_tools as register_sandbox_tools
@@ -65,6 +66,7 @@ register_production_tools()
 register_memory_tools()
 register_sandbox_tools()
 register_project_tools()
+register_authoring_tools()
 register_checkpoint_tools()
 register_editing_tools()
 register_search_tools()

@@ -1,0 +1,387 @@
+"""Typed human-reviewed project changes. The kernel can only propose.
+
+All effects use the same project services as the editors, inside the production
+control transaction. No domain writes, asset uploads or jobs happen at preview.
+"""
+
+import json
+import uuid
+from typing import Annotated, ClassVar, Literal
+
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import func, select
+
+from app.adapters.contracts import StoryboardShotSuggestion
+from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, Locked, NotFound
+from app.core.localization import label_ref, msg, render_labels
+from app.core.permissions import require
+from app.models.narrative import Chapter, Scene
+from app.models.shot import Shot
+from app.models.work import CreativeWork
+from app.modules.harness import project_tools
+from app.modules.narrative import schemas as narrative_schemas
+from app.modules.narrative import service as narrative
+from app.modules.tools import capabilities, registry
+
+Title = Annotated[str, Field(min_length=1, max_length=255)]
+Tag = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+def source(db, ctx, kind, ident, lock=False):
+    resource = project_tools.RESOURCES[kind]
+    query = project_tools._visible(ctx.project.id, resource).where(resource.model.id == ident)
+    if lock:
+        query = query.with_for_update(of=resource.model)
+    row = db.execute(query).mappings().one_or_none()
+    if row is None:
+        raise NotFound(msg("projectTools.notFound"))
+    return jsonable_encoder({"kind": kind, **row})
+
+
+def ref(kind, row):
+    name = getattr(row, "title", None) or getattr(row, "name", None)
+    result = {"kind": kind, "id": str(row.id), "name": name}
+    if hasattr(row, "code"):
+        result["code"] = row.code
+    if hasattr(row, "revision"):
+        result["revision"] = row.revision
+    return result
+
+
+def writable(item):
+    if item.get("status") in {"locked", "archived"}:
+        raise Locked(msg("authoring.locked"))
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+
+
+class Change(Model):
+    summary: str = Field(min_length=1, max_length=280)
+    permission: ClassVar[str]
+
+    def preview(self, db, ctx, context, *, lock):
+        return {}
+
+    def apply(self, db, ctx, context, snapshot):
+        raise NotImplementedError
+
+
+class NovelDraft(Change):
+    permission = "narrative.edit"
+    title: Title
+    opening_title: Title
+    opening_text: str = Field(min_length=1, max_length=30000)
+
+    def apply(self, db, ctx, context, snapshot):
+        novel = narrative.create_novel(db, ctx, self.title)
+        first = db.scalar(select(Chapter).where(Chapter.novel_id == novel.id, Chapter.ordinal == 1))
+        chapter = narrative.edit_chapter(
+            db,
+            ctx,
+            first.id,
+            narrative_schemas.ChapterEdit(
+                title=self.opening_title,
+                content=self.opening_text,
+                expected_revision=first.content_revision,
+            ),
+        )
+        return [ref("novel", novel), ref("chapter", chapter)]
+
+
+class NewChapter(Change):
+    permission = "narrative.edit"
+    novel_id: uuid.UUID
+    title: Title
+    content: str = Field(min_length=1, max_length=30000)
+
+    def preview(self, db, ctx, context, *, lock):
+        parent = source(db, ctx, "novel", self.novel_id, lock)
+        writable(parent)
+        last = db.scalar(select(func.max(Chapter.ordinal)).where(Chapter.novel_id == self.novel_id))
+        return {"parent": parent, "ordinal": (last or 0) + 1}
+
+    def apply(self, db, ctx, context, snapshot):
+        chapter = narrative.add_chapter(db, ctx, self.novel_id, self.title)
+        narrative.edit_chapter(
+            db,
+            ctx,
+            chapter.id,
+            narrative_schemas.ChapterEdit(
+                title=self.title,
+                content=self.content,
+                expected_revision=chapter.content_revision,
+            ),
+        )
+        return [ref("chapter", chapter)]
+
+
+class Block(Model):
+    block_type: Literal["action", "character", "dialogue", "parenthetical", "transition"]
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class SceneDraft(Model):
+    heading: Title
+    blocks: list[Block] = Field(min_length=1, max_length=80)
+
+
+class Screenplay(Change):
+    permission = "narrative.edit"
+    title: Title
+    scenes: list[SceneDraft] = Field(min_length=1, max_length=20)
+    source_chapter_id: uuid.UUID | None = None
+    link_to_current_work: bool = False
+
+    def preview(self, db, ctx, context, *, lock):
+        result = {"scene_count": len(self.scenes)}
+        if self.source_chapter_id:
+            result["source"] = source(db, ctx, "chapter", self.source_chapter_id, lock)
+        if self.link_to_current_work:
+            if not context.work_id:
+                raise Conflict(msg("authoring.selectWork"))
+            work = source(db, ctx, "work", uuid.UUID(str(context.work_id)), lock)
+            if work["script_id"]:
+                raise Conflict(msg("authoring.alreadyLinked"))
+            result["work"] = work
+        return result
+
+    def apply(self, db, ctx, context, snapshot):
+        script = narrative.create_script(db, ctx, self.title)
+        script.source_chapter_id = self.source_chapter_id
+        db.flush()
+        blocks = []
+        for scene in self.scenes:
+            blocks.append({"block_type": "scene_heading", "text": scene.heading})
+            blocks.extend(block.model_dump() for block in scene.blocks)
+        narrative.update_script_blocks(db, ctx, script.id, blocks, script.content_revision)
+        if self.link_to_current_work:
+            work = db.get(CreativeWork, uuid.UUID(str(context.work_id)), populate_existing=True)
+            work.script_id = script.id
+        scenes = db.scalars(
+            select(Scene)
+            .where(Scene.script_id == script.id, Scene.deleted_at.is_(None))
+            .order_by(Scene.script_position)
+        )
+        return [ref("script", script), *(ref("scene", scene) for scene in scenes)]
+
+
+class DraftShot(StoryboardShotSuggestion):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+    title: Title
+    description: str = Field(min_length=1, max_length=3000)
+    duration_sec: float | None = Field(default=None, gt=0, le=1800)
+
+
+class Storyboard(Change):
+    permission = "shot.edit"
+    scene_id: uuid.UUID
+    shots: list[DraftShot] = Field(min_length=1, max_length=40)
+
+    def preview(self, db, ctx, context, *, lock):
+        scene = source(db, ctx, "scene", self.scene_id)
+        script = source(db, ctx, "script", uuid.UUID(scene["parent_id"]), lock)
+        if lock:
+            # Screenplay saves take the script lock before scene locks.
+            scene = source(db, ctx, "scene", self.scene_id, True)
+            if scene["parent_id"] != script["id"]:
+                raise Conflict(msg("projectTools.changed"))
+        writable(scene)
+        writable(script)
+        # No existing shot is rewritten. Pin both the text and the append position.
+        current = db.execute(
+            select(func.count(), func.max(Shot.ordinal), func.max(Shot.updated_at)).where(
+                Shot.scene_id == self.scene_id
+            )
+        ).one()
+        return {
+            "parent": scene,
+            "script": script,
+            "previous_shots": current[0],
+            "last_ordinal": current[1] or 0,
+            "latest_change": current[2],
+            "shot_count": len(self.shots),
+        }
+
+    def apply(self, db, ctx, context, snapshot):
+        from app.modules.shot.breakdown import create_drafts
+
+        scene = db.get(Scene, self.scene_id, populate_existing=True)
+        shots = create_drafts(db, ctx, scene, self.shots)
+        return [ref("shot", shot) for shot in shots]
+
+
+class NewAsset(Change):
+    permission = "asset.edit"
+    type: Literal["character", "prop", "location", "costume", "vehicle", "style"]
+    name: Title
+    description: str = Field(min_length=1, max_length=12000)
+    tags: list[Tag] = Field(default_factory=list, max_length=32)
+
+    def apply(self, db, ctx, context, snapshot):
+        from app.modules.asset import schemas, service
+
+        asset = service.create(
+            db,
+            ctx,
+            schemas.AssetIn(
+                type=self.type,
+                name=self.name,
+                summary=self.description,
+                tags=self.tags,
+            ),
+        )
+        return [ref("asset", asset)]
+
+
+class NewSetting(Change):
+    permission = "narrative.edit"
+    novel_id: uuid.UUID | None = None
+    category: str = Field(min_length=1, max_length=32)
+    name: Title
+    content: str = Field(min_length=1, max_length=16000)
+
+    def preview(self, db, ctx, context, *, lock):
+        if not self.novel_id:
+            return {}
+        parent = source(db, ctx, "novel", self.novel_id, lock)
+        writable(parent)
+        return {"parent": parent}
+
+    def apply(self, db, ctx, context, snapshot):
+        from app.modules.setting import schemas, service
+
+        return [
+            ref(
+                "setting",
+                service.create_setting(
+                    db,
+                    ctx,
+                    schemas.SettingIn(**self.model_dump(exclude={"summary"})),
+                ),
+            )
+        ]
+
+
+class NewPrompt(Change):
+    permission = "prompt.edit"
+    kind: Literal["prompt", "fragment"]
+    name: Title
+    positive: str = Field(min_length=1, max_length=16000)
+    negative: str = Field(default="", max_length=8000)
+    tags: list[Tag] = Field(default_factory=list, max_length=32)
+    category: str | None = Field(default=None, min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def prompt_fields(self):
+        if (self.kind == "fragment" and (self.negative or self.tags)) or (
+            self.kind == "prompt" and self.category
+        ):
+            raise ValueError(render_labels(msg("authoring.promptFields")))
+        return self
+
+    def apply(self, db, ctx, context, snapshot):
+        from app.modules.prompt import schemas, service
+
+        if self.kind == "fragment":
+            prompt = service.create_fragment(
+                db,
+                ctx,
+                schemas.FragmentIn(
+                    name=self.name,
+                    text=self.positive,
+                    category=self.category or "custom",
+                ),
+            )
+        else:
+            prompt = service.create_prompt(
+                db,
+                ctx,
+                schemas.PromptIn(
+                    name=self.name,
+                    positive=self.positive,
+                    negative=self.negative,
+                    tags=self.tags,
+                ),
+            )
+        return [ref(self.kind, prompt)]
+
+
+STORY_TOOLS = {
+    "story.create_novel": NovelDraft,
+    "story.append_chapter": NewChapter,
+    "story.create_script": Screenplay,
+    "story.append_shots": Storyboard,
+    "project.create_asset": NewAsset,
+    "project.create_setting": NewSetting,
+    "project.save_prompt": NewPrompt,
+}
+
+
+def tools():
+    from app.modules.harness.studio_changes import STUDIO_TOOLS
+
+    return {**STORY_TOOLS, **STUDIO_TOOLS}
+
+
+def chat_reviews():
+    return {"object.propose_edit", "memory.propose", "sandbox.run", *tools()}
+
+
+def _snapshot(db, ctx, context, args, *, lock=False):
+    if not context.input_context.get("conversation_id"):
+        raise Forbidden(msg("authoring.chatOnly"))
+    require(ctx.role, "agent.run")
+    require(ctx.role, args.permission)
+    # Default-expanded nested DTOs (e.g. canvas nodes) must still fit the
+    # registry on approval. Never offer a change that cannot be replayed.
+    if len(json.dumps(args.model_dump(mode="json"), ensure_ascii=False)) > 64000:
+        raise CapabilityUnsupported(msg("tools.theToolParametersAreTooLarge"))
+    return jsonable_encoder(
+        {
+            "summary": args.summary,
+            "fingerprint": registry.fingerprint(args.model_dump(mode="json")),
+            **args.preview(db, ctx, context, lock=lock),
+        }
+    )
+
+
+def propose(db, ctx, context, args):
+    return _snapshot(db, ctx, context, args)
+
+
+def approve(db, ctx, context, args, snapshot):
+    # Only the versioned production command can supply a review ID. It holds
+    # the run lock and records the decision and its domain changes atomically.
+    if not context.input_context.get("approval_key"):
+        raise Forbidden(msg("authoring.chatOnly"))
+    if _snapshot(db, ctx, context, args, lock=True) != snapshot:
+        raise Conflict(msg("projectTools.changed"))
+    created = args.apply(db, ctx, context, snapshot)
+    db.flush()
+    return {"status": "saved", "resources": created, "summary": args.summary}
+
+
+def register_tools():
+    for name, schema in tools().items():
+        if name in registry.CATALOG:
+            continue
+        registry.register(
+            registry.Tool(name, label_ref("tools." + name), schema, review=True, group="authoring"),
+            propose,
+            approve,
+        )
+        capabilities.register_contract(
+            name,
+            capabilities.ToolPolicy(
+                effect="candidate",
+                permissions=("agent.run", schema.permission),
+                scope="conversation",
+                idempotency="proposal_only",
+                cancellation="not_applicable",
+                recovery="repeat_proposal",
+                output_kind="project_draft",
+            ),
+        )

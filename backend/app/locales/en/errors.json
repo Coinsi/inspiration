@@ -1752,5 +1752,13 @@
   "harness.reviewIsNotAnArtifact": "Separate approval and delivery steps. Only sandbox image operations can directly deliver an image.",
   "projectTools.noParent": "Remove the parent filter for this type of resource.",
   "projectTools.notFound": "This project resource is missing or was removed.",
-  "projectTools.changed": "The project resource changed. Read the latest version before confirming."
+  "projectTools.changed": "The project resource changed. Read the latest version before confirming.",
+  "authoring.pending": "Resolve pending instructions or resume production before confirming this action.",
+  "authoring.chatOnly": "Confirm each proposed change in its original conversation.",
+  "authoring.selectWork": "Link a work first or create a standalone script.",
+  "authoring.alreadyLinked": "This work is already linked to a script. A new script cannot replace it.",
+  "authoring.locked": "This resource is locked or archived. New content cannot be added.",
+  "authoring.promptFields": "Fragments contain a category and text. Full prompts can include negative prompts and tags.",
+  "authoring.emptyCanvas": "Add at least one canvas node.",
+  "authoring.reviewResolved": "This review has ended. Read the latest review history."
 }

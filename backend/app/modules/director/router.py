@@ -17,6 +17,7 @@ from app.models.director import DirectorReference, DirectorRevision, DirectorSce
 from app.models.generation import Generation, GenerationJob
 from app.models.shot import Shot
 from app.modules.director import schemas
+from app.modules.director.service import create_scene, remember
 from app.modules.generation.schemas import GenerationOut
 from app.storage import cas
 
@@ -45,26 +46,6 @@ def out(c):
     return {"id": c.id, "name": c.name, "revision": c.revision, "document": c.document}
 
 
-def remember(db, ctx, c):
-    db.add(
-        DirectorRevision(
-            scene_id=c.id,
-            revision=c.revision,
-            document={"name": c.name, "document": c.document},
-            created_by=ctx.user.id,
-        )
-    )
-    audit.record(
-        db,
-        action="director.save",
-        user_id=ctx.user.id,
-        project_id=ctx.project.id,
-        target_type="director",
-        target_id=c.id,
-        detail={"revision": c.revision},
-    )
-
-
 @router.get("")
 def listing(ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0, ge=0)):
     return [
@@ -81,17 +62,7 @@ def listing(ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0,
 
 @router.post("")
 def create(data: schemas.Create, ctx: ProjectContext = EDIT, db: Session = DB):
-    c = DirectorScene(
-        project_id=ctx.project.id,
-        name=data.name,
-        revision=0,
-        document=schemas.Document().model_dump(mode="json"),
-        created_by=ctx.user.id,
-    )
-    db.add(c)
-    db.flush()
-    remember(db, ctx, c)
-    return out(c)
+    return out(create_scene(db, ctx, data.name, schemas.Document()))
 
 
 @router.get("/{scene_id}")

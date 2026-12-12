@@ -1,0 +1,230 @@
+"""Conversation, persistent tool contracts, separate approvals and domain results."""
+
+# ruff: noqa: F811
+import uuid
+
+import pytest
+from sqlalchemy import func, select
+
+from app.core.errors import Conflict, Forbidden, NotFound
+from app.models.canvas import Canvas, CanvasRun
+from app.models.conversation import ConversationMessage
+from app.models.harness import ProductionRun, ProductionTask
+from app.models.narrative import Chapter, Novel, Scene, Script
+from app.models.shot import Shot
+from app.models.skill import CreativeSkill
+from app.models.timeline import TimelineItem
+from app.modules.conversation.production import publish
+from app.modules.harness import authoring, kernel, runtime, service
+from app.modules.tools import capabilities
+from app.modules.tools.contracts import ToolContext
+from tests.test_canvas import node
+from tests.test_harness_context import context
+from tests.test_harness_conversation import conversation, start
+from tests.test_harness_editing_tools import png, source
+from tests.test_harness_runtime import command
+from tests.test_media_workflow import studio  # noqa: F401
+
+
+class Author:
+    """Each turn uses new sessions, as a replacement worker does."""
+
+    def __init__(self, studio, monkeypatch):
+        _, self.sessions, self.ids = studio
+        with self.sessions() as db:
+            chat = conversation(db, self.ids)
+            message, run, _ = start(db, self.ids, chat)
+            self.run_id, self.message_id = run.id, message.id
+            db.commit()
+        self.packets = []
+        self.called = set()
+        self.monkeypatch = monkeypatch
+
+    def action(self, **data):
+        def decide(config, packet, media):
+            self.packets.append(packet)
+            return data
+
+        self.monkeypatch.setitem(kernel._KERNELS, "mock", decide)
+        with self.sessions() as db:
+            ticket = service.claim(db, self.run_id)
+            db.commit()
+            assert ticket, db.get(ProductionRun, self.run_id).status
+        runtime.execute(ticket, self.sessions)
+        return uuid.UUID(ticket["task_id"])
+
+    def propose(self, tool, **arguments):
+        self.called.add(tool)
+        self.action(kind="tool", tool="capabilities.discover", arguments={"names": [tool]})
+        args = {"summary": "确认后保留这次制作", **arguments}
+        task_id = self.action(kind="tool", tool=tool, arguments=args)
+        with self.sessions() as db:
+            task = db.get(ProductionTask, task_id)
+            assert task.status == "waiting_review", (
+                task.status,
+                task.error,
+                task.state.get("steps", [{}])[-1].get("receipt", {}).get("error"),
+            )
+            prod = db.get(ConversationMessage, self.message_id).context["production"]
+            (review,) = prod["reviews"]
+            assert review["tool"] == tool and review["proposal"]["summary"] == args["summary"]
+            assert not service.claim(db, self.run_id)
+            return {
+                "expected_revision": prod["revision"],
+                "review_id": review["review_id"],
+                "task_ids": [task_id],
+                "request_key": uuid.uuid4(),
+            }
+
+    def save(self, tool, **arguments):
+        review = self.propose(tool, **arguments)
+        with self.sessions() as db:
+            command(db, self.ids, self.run_id, "approve_tool", **review)
+            db.commit()
+        with self.sessions() as db:
+            command(db, self.ids, self.run_id, "approve_tool", **review)
+            db.commit()
+            task = db.get(ProductionTask, review["task_ids"][0])
+            result = task.state["review_decision"]["applied"]
+            assert result["status"] == "saved"
+            return result["resources"]
+
+
+def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
+    author = Author(studio, monkeypatch)
+    novel, chapter = author.save(
+        "story.create_novel", title="入海", opening_title="雨夜", opening_text="河口的雨停了。"
+    )
+    author.save(
+        "story.append_chapter", novel_id=novel["id"], title="回声", content="远处传来汽笛声。"
+    )
+    author.save(
+        "project.create_setting",
+        name="海港",
+        novel_id=novel["id"],
+        category="world",
+        content="桥下的旧港口。",
+    )
+    script, scene = author.save(
+        "story.create_script",
+        title="入海",
+        source_chapter_id=chapter["id"],
+        scenes=[
+            {
+                "heading": "外景 河口 夜",
+                "blocks": [
+                    {"block_type": "action", "text": "河口的雨停了。"},
+                    {"block_type": "character", "text": "安"},
+                    {"block_type": "dialogue", "text": "听。"},
+                ],
+            }
+        ],
+    )
+    first, second = author.save(
+        "story.append_shots",
+        scene_id=scene["id"],
+        shots=[
+            {
+                "title": "全景",
+                "description": "展现河口",
+                "duration_sec": 3,
+                "motion_prompt": "推进",
+            },
+            {"title": "近景", "description": "安抬头倾听", "dialogue": "听。"},
+        ],
+    )
+    (asset,) = author.save(
+        "project.create_asset", type="character", name="安", description="灰色外套，抬头倾听"
+    )
+    author.save("project.save_prompt", kind="prompt", name="夜色", positive="雨后河口", tags=["夜"])
+    author.save("project.save_prompt", kind="fragment", name="色调", positive="灰蓝色")
+    author.save(
+        "project.create_canvas",
+        name="镜头选择",
+        document={"nodes": [node("a", "shot", first["id"]), node("b", "asset", asset["id"])]},
+    )
+    author.save(
+        "project.create_director_scene",
+        name="排练",
+        document={
+            "objects": [{"name": "安", "id": str(uuid.uuid4())}],
+        },
+    )
+    image = source(author.sessions, author.ids, png("teal"))
+    (timeline,) = author.save(
+        "project.create_timeline",
+        name="开场",
+        clips=[{"generation_id": image["id"], "duration_ms": 4000}],
+    )
+    author.save("project.create_cut", name="粗剪", kind="rough", timeline_id=timeline["id"])
+    review, _ = author.save("project.request_review", shot_id=second["id"], comment="检查节奏")
+    author.save("project.add_comment", review_id=review["id"], comment="建议缩短前奏")
+    author.save(
+        "project.create_skill",
+        name="雨夜分镜",
+        category="shot",
+        description="分镜流程",
+        instructions="先给出环境全景，再切近景。",
+    )
+    assert author.called == authoring.tools().keys()
+    author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
+    assert len(author.packets) == 31
+    assert author.packets[-1]["saved_resources"][-1]["kind"] == "skill"
+    with author.sessions() as db:
+        run = db.get(ProductionRun, author.run_id)
+        assert run.status == "succeeded" and not run.context.get("skills")
+        assert db.scalar(select(func.count()).select_from(Novel)) == 1
+        assert db.scalar(select(func.count()).select_from(Chapter)) == 2
+        assert db.get(Script, uuid.UUID(script["id"])).content_blocks[2]["text"] == "安"
+        assert db.get(Shot, uuid.UUID(first["id"])).storyboard["motion_prompt"] == "推进"
+        assert db.scalar(select(func.count()).select_from(Canvas)) == 1
+        assert not db.scalar(select(CanvasRun))
+        assert str(db.scalar(select(TimelineItem.generation_id))) == image["id"]
+        assert db.scalar(select(func.count()).select_from(CreativeSkill)) == 1
+        prod = db.get(ConversationMessage, author.message_id).context["production"]
+        assert len(prod["saved_resources"]) >= 17 and not prod["reviews"]
+
+
+def test_authoring_waits_for_the_original_parent_and_explicit_review(studio, monkeypatch):
+    author = Author(studio, monkeypatch)
+    with author.sessions() as db:
+        scene_id = db.scalar(select(Scene.id))
+    control = author.propose(
+        "story.append_shots",
+        scene_id=str(scene_id),
+        shots=[{"title": "新镜头", "description": "尚未批准"}],
+    )
+    with author.sessions() as db:
+        assert not db.scalar(select(Shot.id).where(Shot.title == "新镜头"))
+        parent = db.get(Scene, scene_id)
+        parent.title = "并发改名"
+        db.commit()
+        with pytest.raises(Conflict):
+            command(db, author.ids, author.run_id, "approve_tool", **control)
+        db.rollback()
+        command(db, author.ids, author.run_id, "reject_tool", **control)
+        publish(db, db.get(ProductionRun, author.run_id))
+        db.commit()
+        assert not db.scalar(select(Shot.id).where(Shot.title == "新镜头"))
+        parent.project_id = author.ids["other"]
+        db.flush()
+        with pytest.raises(NotFound):
+            authoring.source(db, context(db, author.ids), "scene", scene_id)
+
+
+def test_authoring_creates_nothing_outside_chat_or_without_an_approval(studio):
+    _, sessions, ids = studio
+    with sessions() as db:
+        ctx = context(db, ids)
+        args = authoring.NovelDraft(
+            title="书名", opening_title="开场", opening_text="内容", summary="保存"
+        )
+        cap = capabilities.get_capability("story.create_novel", ctx=ctx, context=ToolContext())
+        assert not cap.available
+        with pytest.raises(Forbidden):
+            authoring.propose(db, ctx, ToolContext(), args)
+        scope = ToolContext(input_context={"conversation_id": str(uuid.uuid4())})
+        snapshot = authoring.propose(db, ctx, scope, args)
+        with pytest.raises(Forbidden):
+            authoring.approve(db, ctx, scope, args, snapshot)
+        assert not db.scalar(select(Novel))
