@@ -145,9 +145,12 @@ def observation(row, *, revision=None, offset=0, limit=100):
 
 
 def status(db, ctx, context, args):
-    return observe(
-        db, ctx, args.transcription_id, revision=args.revision, offset=args.offset, limit=args.limit
-    )
+    from app.modules.harness.project_changes import _pin
+
+    ctx = revalidate_context(db, ctx)
+    row = service.page(db, ctx, args.transcription_id, args.offset, args.limit)
+    _pin(context, "transcription", row)
+    return observation(row, revision=args.revision, offset=args.offset, limit=args.limit)
 
 
 def transcribe(db, ctx, context, args):

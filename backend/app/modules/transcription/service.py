@@ -56,17 +56,20 @@ def visible(query, project_id):
     )
 
 
+def cue_slice(offset, limit):
+    return func.jsonb_path_query_array(
+        TranscriptionRun.cues, cast("$[$first to $last]", JSONPATH),
+        func.jsonb_build_object("first", offset, "last", offset + limit - 1), type_=JSONB,
+    )
+
+
 def projection(*, offset=None, limit=100, verify_ready=False):
     """List metadata only, or fetch an actual page of recorded captions."""
     t = TranscriptionRun
     fields = [getattr(t, key) for key in PUBLIC]
     fields.append(func.jsonb_array_length(t.cues).label("cue_count"))
     if offset is not None:
-        page = func.jsonb_path_query_array(
-            t.cues, cast("$[$first to $last]", JSONPATH),
-            func.jsonb_build_object("first", offset, "last", offset + limit - 1),
-            type_=JSONB,
-        )
+        page = cue_slice(offset, limit)
         # Validate every cue exactly once when the draft becomes ready. Idle
         # polls need only the same bounded preview that enters the receipt.
         if verify_ready:
@@ -76,7 +79,9 @@ def projection(*, offset=None, limit=100, verify_ready=False):
 
 
 def page(db, ctx, ident, offset, limit):
-    query = visible(projection(offset=offset, limit=limit), ctx.project.id)
+    query = visible(projection(offset=offset, limit=limit), ctx.project.id).add_columns(
+        TranscriptionRun.updated_at
+    )
     row = db.execute(query.where(TranscriptionRun.id == ident)).one_or_none()
     if not row:
         raise NotFound(msg("transcription.transcriptionTaskNotFound"))

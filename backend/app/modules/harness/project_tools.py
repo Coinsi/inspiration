@@ -26,6 +26,7 @@ from app.models.setting import Setting
 from app.models.shot import Shot
 from app.models.skill import CreativeSkill
 from app.models.timeline import Cut, Timeline, TimelineItem
+from app.models.transcription import TranscriptionRun
 from app.models.work import CreativeWork
 from app.modules.tools import capabilities, registry
 
@@ -42,6 +43,7 @@ Kind = Literal[
     "fragment",
     "media",
     "media_version",
+    "transcription",
     "canvas",
     "director",
     "timeline",
@@ -124,6 +126,9 @@ RESOURCES = {
         (),
         "media_id",
     ),
+    "transcription": Resource(
+        TranscriptionRun, "name", ("revision", "published_revision", "language"), (), "version_id",
+    ),
     "canvas": Resource(Canvas, "name", ("revision",), ("document",)),
     "director": Resource(DirectorScene, "name", ("revision",), ("document",)),
     "timeline": Resource(
@@ -152,11 +157,17 @@ RESOURCES = {
 }
 
 
+def _title(resource):
+    if resource.model is TranscriptionRun:
+        return LibraryMedia.name
+    return getattr(resource.model, resource.title)
+
+
 def _visible(project_id, resource):
     model = resource.model
     fields = [
         model.id,
-        func.left(cast(getattr(model, resource.title), Text), 255).label("name"),
+        func.left(cast(_title(resource), Text), 255).label("name"),
         model.updated_at,
         *(getattr(model, key).label(key) for key in resource.attributes),
     ]
@@ -186,7 +197,10 @@ def _visible(project_id, resource):
             Script.deleted_at.is_(None),
             or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)),
         )
-    elif model is MediaVersion:
+    elif model in (MediaVersion, TranscriptionRun):
+        if model is TranscriptionRun:
+            query = query.join(MediaVersion, MediaVersion.id == TranscriptionRun.version_id)
+            query = query.where(TranscriptionRun.status == "ready")
         query = query.join(LibraryMedia, LibraryMedia.id == MediaVersion.media_id).where(
             LibraryMedia.project_id == project_id,
             LibraryMedia.deleted_at.is_(None),
@@ -254,7 +268,7 @@ def browse(db, ctx, context, args):
         query = query.where(getattr(model, resource.parent) == args.parent_id)
     if args.search:
         filters = [
-            cast(getattr(model, resource.title), Text).icontains(args.search, autoescape=True)
+            cast(_title(resource), Text).icontains(args.search, autoescape=True)
         ]
         if hasattr(model, "code"):
             filters.append(model.code.icontains(args.search, autoescape=True))
@@ -283,6 +297,15 @@ def read(db, ctx, context, args):
     resource = RESOURCES[args.kind]
     model = resource.model
     query = _visible(ctx.project.id, resource).where(model.id == args.id)
+    if model is TranscriptionRun:
+        from app.modules.transcription.service import cue_slice
+
+        # Show a small, human-readable preview. The specialized tool pages
+        # structured cues and revalidates the revision without fetching raw ASR.
+        query = query.add_columns(
+            func.jsonb_array_length(model.cues).label("cue_count"),
+            cue_slice(0, 4).label("preview"),
+        )
     if len(resource.contents) == 1:
         value = cast(getattr(model, resource.contents[0]), Text)
     elif resource.contents:
@@ -312,6 +335,14 @@ def read(db, ctx, context, args):
     content = result.pop("excerpt") or ""
     if args.kind == "script":
         result["scenes"] = {"tool": "project.browse", "kind": "scene", "parent_id": str(args.id)}
+    if args.kind == "transcription":
+        result["preview"] = [
+            {**cue, "text": cue["text"][:400]} for cue in result["preview"]
+        ]
+        result["transcript"] = {
+            "tool": "media.transcription_status",
+            "transcription_id": str(args.id), "revision": row.revision,
+        }
     if args.kind == "media_version":
         result["reference"] = {
             "kind": "media_version",

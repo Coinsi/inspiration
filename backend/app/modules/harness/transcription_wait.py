@@ -16,6 +16,7 @@ from sqlalchemy.orm import defer
 from app.core.errors import AppError, Conflict
 from app.core.localization import msg
 from app.models.harness import ProductionTask
+from app.models.library import LibraryMedia
 from app.models.transcription import TranscriptionRun
 from app.modules.harness import service
 from app.modules.harness.context import resolve_references
@@ -66,7 +67,9 @@ def _checked_batch(db, ctx, run, pairs):
     rows = {
         row.id: row
         for row in db.execute(
-            drafts.projection(offset=0, verify_ready=True).where(
+            drafts.visible(
+                drafts.projection(offset=0, verify_ready=True), run.project_id
+            ).add_columns(LibraryMedia.name, TranscriptionRun.updated_at).where(
                 TranscriptionRun.id.in_({ident for _, ident, _ in candidates}),
                 TranscriptionRun.project_id == run.project_id,
                 TranscriptionRun.created_by == run.created_by,
@@ -175,6 +178,12 @@ def poll_waiting(db, run, *, rows=None, ctx=None):
                     }
                     changed.append(_record(db, run, task, "task.transcription_failed", task.error))
                     continue
+            resource = {
+                "kind": "transcription", "id": str(row.id), "name": row.name,
+                "version_id": str(row.version_id), "revision": row.revision,
+                "cue_count": row.cue_count, "updated_at": row.updated_at.isoformat(),
+            }
+            state["saved_resources"] = [*state.get("saved_resources", []), resource][-64:]
             state["steps"] = [
                 *state.get("steps", []),
                 {"fingerprint": fingerprint, "receipt": receipt},
