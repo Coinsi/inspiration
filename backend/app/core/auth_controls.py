@@ -2,7 +2,8 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import delete
+from jwt.utils import base64url_decode, base64url_encode
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -21,16 +22,22 @@ def token_hash(token):
 
 def revocation_key(token):
     """Call after JWT verification; base64url aliases must identify the same token."""
-    from jwt.utils import base64url_decode
-
     return hashlib.sha256(base64url_decode(token.rsplit(".", 1)[1])).hexdigest()
 
 
+def revoked_token(token):
+    """SQL predicate shared by REST, media and live authorization after JWT verification."""
+    prefix, encoded = token.rsplit(".", 1)
+    signature = base64url_decode(encoded)
+    # Older logouts stored a hash of the entire issued token. A different but
+    # valid Base64 spelling of the signature must hit those records as well.
+    canonical = prefix + "." + base64url_encode(signature).decode("ascii")
+    keys = {hashlib.sha256(signature).hexdigest(), token_hash(token), token_hash(canonical)}
+    return select(1).select_from(RevokedToken).where(RevokedToken.token_hash.in_(keys)).exists()
+
+
 def is_revoked(db, token):
-    return (
-        db.get(RevokedToken, revocation_key(token)) is not None
-        or db.get(RevokedToken, token_hash(token)) is not None
-    )
+    return db.scalar(select(revoked_token(token)))
 
 
 def validate_user_session(user, payload):
@@ -44,7 +51,8 @@ def validate_user_session(user, payload):
 def limit_auth(db, request: Request, action):
     # Use the trusted ASGI peer address; never trust a caller-supplied forwarding header.
     peer = request.client.host if request.client else "unknown"
-    window, limit = (60, 30) if action in {"login", "google_start", "google_exchange"} else (3600, 10)
+    login = action in {"login", "google_start", "google_exchange"}
+    window, limit = (60, 30) if login else (3600, 10)
     now = datetime.now(UTC)
     bucket = int(now.timestamp()) // window
     key = token_hash(f"{action}:{peer}:{bucket}")

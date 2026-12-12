@@ -1,18 +1,23 @@
 """Authenticated SSE snapshots backed by durable messages, across worker processes."""
 
 import asyncio
+import hashlib
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select
+from sqlalchemy import and_, func, select, true
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.orm import load_only
 
+from app.core.auth_controls import revoked_token, validate_user_session
 from app.core.database import SessionLocal
-from app.core.deps import current_project_context, get_current_user
-from app.core.errors import Forbidden
+from app.core.deps import verified_identity
+from app.core.errors import Forbidden, NotFound, Unauthorized
 from app.core.localization import msg
-from app.models.conversation import ConversationMessage
+from app.models.conversation import Conversation, ConversationMessage
+from app.models.identity import Membership, Project, User
 from app.modules.conversation import service
 
 
@@ -21,28 +26,132 @@ class StreamState:
     stamp: tuple | None = None
     refresh_at: float = 0
     interval: float = 0.5
+    updates: bool = False
+    event: str = "snapshot"
+    messages: dict = field(default_factory=dict)
+
+
+def _encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _changes(db, conversation, state, stamp):
+    """Re-read changed or currently active messages only. Retain hashes, never their text."""
+    now = time.monotonic()
+    previous = state.stamp
+    versions = dict(stamp[1])
+    old = dict(previous[1]) if previous else {}
+    reset = not previous or previous[0] != stamp[0] or tuple(old) != tuple(versions)
+    expired = now >= state.refresh_at
+    if reset:
+        data = service.conversation_detail(db, conversation)
+        items = data.pop("messages")
+        state.messages.clear()
+    else:
+        changed = {
+            key for key, updated in versions.items()
+            if updated != old[key] or (expired and state.messages[str(key)][1] in service.ACTIVE)
+        }
+        if not changed:
+            state.refresh_at = now + 10
+            return None
+        rows = db.execute(
+            select(ConversationMessage.__table__).where(
+                ConversationMessage.conversation_id == conversation.id,
+                ConversationMessage.id.in_(changed),
+            ).order_by(ConversationMessage.ordinal)
+        ).mappings().all()
+        if len(rows) != len(changed):
+            # A concurrent deletion invalidated the page. Rebuild the entire
+            # localized snapshot on the next tick without emitting a partial page.
+            state.stamp = None
+            return None
+        items = [service.message_out(m) for m in service._project_rows(db, conversation, rows)]
+        data = {"id": conversation.id, "tail_id": next(iter(versions))}
+
+    payload = []
+    for message in items:
+        value = jsonable_encoder(message)
+        digest = hashlib.sha256(_encode(value).encode()).digest()
+        entry = (digest, value["status"])
+        if state.messages.get(value["id"]) != entry:
+            payload.append(value)
+        state.messages[value["id"]] = entry
+    # Keep the metadata read and full snapshot race benign. An insert between
+    # them triggers another complete snapshot, not a patch against the wrong page.
+    state.stamp = stamp if set(state.messages) == {str(key) for key in versions} else None
+    statuses = {status for _, status in state.messages.values()}
+    state.interval = 0.5 if statuses & {"queued", "running"} else 2.0
+    if reset or expired or statuses & service.ACTIVE and state.refresh_at > now + 2:
+        state.refresh_at = now + (2 if statuses & service.ACTIVE else 10)
+    state.event = "snapshot" if reset else "changes"
+    if not reset and not payload:
+        return None
+    return _encode({**jsonable_encoder(data), "messages": payload})
+
+
+def _probe(db, credentials, project_id, conversation_id):
+    """Authorize and version a bounded window in one read, including idle polls."""
+    user_id, payload = verified_identity(credentials)
+    page = (
+        select(ConversationMessage.id, ConversationMessage.updated_at, ConversationMessage.ordinal)
+        .where(ConversationMessage.conversation_id == Conversation.id)
+        .correlate(Conversation)
+        .order_by(ConversationMessage.ordinal.desc())
+        .limit(service.PAGE_SIZE)
+        .subquery()
+    )
+    order = page.c.ordinal.desc()
+    stamp = select(
+        func.array_agg(aggregate_order_by(page.c.id, order)).label("ids"),
+        func.array_agg(aggregate_order_by(page.c.updated_at, order)).label("versions"),
+    ).lateral()
+    row = db.execute(
+        select(User, revoked_token(credentials.credentials), Project.id, Conversation,
+               stamp.c.ids, stamp.c.versions)
+        .select_from(User)
+        .outerjoin(
+            Membership,
+            and_(Membership.project_id == project_id, Membership.user_id == User.id),
+        )
+        .outerjoin(
+            Project, and_(Project.id == Membership.project_id, Project.deleted_at.is_(None))
+        )
+        .outerjoin(
+            Conversation,
+            and_(
+                Conversation.project_id == Project.id, Conversation.created_by == User.id,
+                Conversation.id == conversation_id,
+            ),
+        )
+        .outerjoin(stamp, true())
+        .options(load_only(User.id, User.auth_version, User.is_active))
+        .where(User.id == user_id)
+    ).one_or_none()
+    if not row:
+        raise Unauthorized(msg("core.userDoesNotExistOrHasBeenDisabled"))
+    user, revoked, project, conversation, ids, versions = row
+    if revoked:
+        raise Unauthorized(msg("core.loginFailedPleaseTryAgain"))
+    validate_user_session(user, payload)
+    if not project:
+        raise Forbidden(msg("core.theItemDoesNotExistOrIsNotAccessible"))
+    if not conversation:
+        raise NotFound(msg("conversation.theConversationDoesNotExistOrDoesNotBelongTo"))
+    window = tuple(zip(ids or [], versions or [], strict=True))
+    return conversation, (conversation.updated_at, window)
 
 
 def snapshot(credentials, project_id, conversation_id, state=None):
     with SessionLocal() as db:
-        user = get_current_user(cred=credentials, db=db)
-        ctx = current_project_context(db, project_id, user.id)
-        if not ctx:
-            raise Forbidden(msg("core.theItemDoesNotExistOrIsNotAccessible"))
-        conversation = service.get(db, ctx, conversation_id)
+        conversation, stamp = _probe(db, credentials, project_id, conversation_id)
         if state is not None:
-            # Stream-local and checked only after fresh authorization. Worker
-            # writes invalidate immediately. Standalone job changes may not
-            # touch a message, so force a fresh projection every two seconds.
-            page = db.execute(
-                select(ConversationMessage.id, ConversationMessage.updated_at)
-                .where(ConversationMessage.conversation_id == conversation.id)
-                .order_by(ConversationMessage.ordinal.desc())
-                .limit(100)
-            )
-            stamp = (conversation.updated_at, tuple(page))
+            # Worker writes invalidate immediately. Standalone job changes may
+            # not touch a message, so force periodic active projections.
             if state.stamp == stamp and time.monotonic() < state.refresh_at:
                 return None
+            if state.updates:
+                return _changes(db, conversation, state, stamp)
             state.stamp = stamp
         value = service.conversation_detail(db, conversation)
         if state is not None:
@@ -58,9 +167,9 @@ def snapshot(credentials, project_id, conversation_id, state=None):
         return json.dumps(jsonable_encoder(value), ensure_ascii=False, separators=(",", ":"))
 
 
-async def events(request, credentials, project_id, conversation_id):
+async def events(request, credentials, project_id, conversation_id, *, updates=False):
     previous, heartbeat = None, time.monotonic()
-    state = StreamState()
+    state = StreamState(updates=updates)
     # Reconnect periodically to re-establish proxy/auth state. No DB session held while waiting.
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
@@ -73,9 +182,10 @@ async def events(request, credentials, project_id, conversation_id):
         except Exception:
             yield "event: unavailable\ndata: {}\n\n"
             return
-        if current is not None and current != previous:
-            yield f"event: snapshot\ndata: {current}\n\n"
-            previous = current
+        if current is not None and (updates or current != previous):
+            yield f"event: {state.event}\ndata: {current}\n\n"
+            if not updates:
+                previous = current
         elif time.monotonic() - heartbeat > 10:
             yield ": heartbeat\n\n"
             heartbeat = time.monotonic()

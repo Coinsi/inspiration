@@ -4,10 +4,55 @@ import { fetchApi, getToken } from "@/lib/api";
 
 export type StreamState = "idle" | "connected" | "reconnecting";
 
+type StreamMessage = {
+  id: string;
+  ordinal: number;
+  updated_at?: string;
+  context?: { production?: { run_id?: string; event_sequence?: number } };
+};
+
 type Snapshot = {
   id: string;
-  messages: { ordinal: number }[];
+  messages: StreamMessage[];
+  tail_id?: string;
 };
+
+function newer(current: StreamMessage | undefined, incoming: StreamMessage) {
+  if (!current || current.id !== incoming.id) return incoming;
+  const old = current.context?.production;
+  const next = incoming.context?.production;
+  if (old?.run_id && old.run_id === next?.run_id &&
+      old.event_sequence != null && next.event_sequence != null &&
+      old.event_sequence !== next.event_sequence) {
+    return old.event_sequence > next.event_sequence ? current : incoming;
+  }
+  return current.updated_at && incoming.updated_at &&
+    Date.parse(current.updated_at) > Date.parse(incoming.updated_at) ? current : incoming;
+}
+
+function reconcile(current: Snapshot | undefined, data: Snapshot, changes: boolean) {
+  const tail = current?.messages[current.messages.length - 1];
+  if (changes) {
+    // A new send, eviction, or missed page cannot be reconstructed from a delta.
+    // Fall back to polling and a fresh SSE snapshot on the next connection.
+    if (!current || !tail || !data.tail_id || tail.id !== data.tail_id) {
+      throw new Error("Conversation page changed");
+    }
+    const changed = new Map(data.messages.map(item => [item.id, item]));
+    const messages = current.messages.map(item => {
+      const patch = changed.get(item.id);
+      if (!patch || patch.ordinal !== item.ordinal) return item;
+      changed.delete(item.id);
+      return newer(item, patch);
+    });
+    if (changed.size) throw new Error("Missing conversation message");
+    return { ...current, messages };
+  }
+  // A send may already have returned while an older snapshot was in flight.
+  if ((tail?.ordinal ?? 0) > (data.messages[data.messages.length - 1]?.ordinal ?? 0)) return;
+  const previous = new Map(current?.messages.map(item => [item.id, item]));
+  return { ...data, messages: data.messages.map(item => newer(previous.get(item.id), item)) };
+}
 
 export function watchConversation(
   client: QueryClient,
@@ -36,7 +81,7 @@ export function watchConversation(
     armTimeout();
     try {
       const response = await fetchApi(
-        `/api/v1/projects/${projectId}/conversations/${conversationId}/events`,
+        `/api/v1/projects/${projectId}/conversations/${conversationId}/events?updates=1`,
         { headers: { Authorization: `Bearer ${token}` }, signal: request.signal },
       );
       if ([401, 403, 404].includes(response.status)) return;
@@ -55,17 +100,17 @@ export function watchConversation(
             const event = buffer.slice(0, boundary);
             buffer = buffer.slice(boundary + 2);
             if (event.startsWith("event: unavailable")) throw new Error("Stream unavailable");
-            if (!event.startsWith("event: snapshot")) continue;
+            const changes = event.startsWith("event: changes\n");
+            if (!changes && !event.startsWith("event: snapshot\n")) continue;
             const data: Snapshot = JSON.parse(event.slice(event.indexOf("data: ") + 6));
             if (data.id !== conversationId || getToken() !== token) throw new Error("Session changed");
             const current = client.getQueryData<Snapshot>(key);
-            // A send may already have returned while an older snapshot was in flight.
-            const previousOrdinal = current?.messages[current.messages.length - 1]?.ordinal ?? 0;
-            if (previousOrdinal > (data.messages[data.messages.length - 1]?.ordinal ?? 0)) continue;
+            const next = reconcile(current, data, changes);
+            if (!next) continue;
             clearTimeout(warning);
             warning = undefined;
             void client.cancelQueries({ queryKey: key, exact: true }, { silent: true });
-            client.setQueryData(key, data);
+            client.setQueryData(key, next);
             setState("connected");
           }
         }

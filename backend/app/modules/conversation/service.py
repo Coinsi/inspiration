@@ -17,6 +17,7 @@ from app.modules.conversation.media_progress import localized_progress
 from app.modules.conversation.reply_copy import localize_reply
 from app.modules.harness.error_copy import localized_error
 
+PAGE_SIZE = 100
 ACTIVE = {"queued", "running", "needs_review", "paused"}
 
 
@@ -85,6 +86,7 @@ def message_out(m):
         if system_error and m.role == "assistant"
         else m.error,
         "created_at": m.created_at,
+        "updated_at": m.updated_at,
         "task_id": m.execution_id,
         "execution_kind": m.execution_kind,
         "task_path": (
@@ -190,8 +192,9 @@ def _page(db, c, before=None):
     q = select(ConversationMessage.__table__).where(ConversationMessage.conversation_id == c.id)
     if before is not None:
         q = q.where(ConversationMessage.ordinal < before)
-    rows = db.execute(q.order_by(ConversationMessage.ordinal.desc()).limit(101)).mappings().all()
-    return _project_rows(db, c, reversed(rows[:100])), len(rows) > 100
+    window = q.order_by(ConversationMessage.ordinal.desc()).limit(PAGE_SIZE + 1)
+    rows = db.execute(window).mappings().all()
+    return _project_rows(db, c, reversed(rows[:PAGE_SIZE])), len(rows) > PAGE_SIZE
 
 
 def detail(db, ctx, conversation_id, before=None):

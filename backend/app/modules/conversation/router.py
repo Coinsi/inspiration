@@ -17,19 +17,23 @@ READ = Depends(get_project_context)
 WRITE = Depends(require_action("agent.run"))
 
 
+CREDENTIALS = Depends(_bearer)
+
+
 @router.get("/{conversation_id}/events")
 def live_events(
     conversation_id: uuid.UUID,
     request: Request,
     ctx: ProjectContext = READ,
     db: Session = DB,
-    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
+    credentials: HTTPAuthorizationCredentials = CREDENTIALS,
+    updates: bool = False,
 ):
     from app.modules.conversation.live import events
 
     service.get(db, ctx, conversation_id)
     return StreamingResponse(
-        events(request, credentials, ctx.project.id, conversation_id),
+        events(request, credentials, ctx.project.id, conversation_id, updates=updates),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
     )

@@ -55,3 +55,53 @@ test("a live turn only updates its localized cache and restores polling on inter
   assert.equal(client.getQueryData(key).messages[0].ordinal, 6);
   assert.deepEqual(states, ["connected", "idle"]);
 });
+
+
+test("incremental snapshots retain history, ignore stale turns and reconnect on missing rows", async (t) => {
+  const client = new QueryClient();
+  const states = [];
+  const key = ["conversation", "project", "chat", "zh"];
+  let stream, url;
+  t.mock.method(globalThis, "fetch", path => {
+    url = path;
+    return Promise.resolve(new Response(new ReadableStream({
+      start(controller) { stream = controller; },
+    })));
+  });
+  const close = watchConversation(client, "project", "chat", "zh", value => states.push(value));
+  t.after(() => { close(); client.clear(); });
+  const emit = async (event, data) => {
+    const frame = "event: " + event + "\ndata: " + JSON.stringify({id: "chat", ...data}) + "\n\n";
+    const bytes = new TextEncoder().encode(frame);
+    stream.enqueue(bytes.slice(0, bytes.length - 4));
+    await tick();
+    stream.enqueue(bytes.slice(bytes.length - 4));
+    await tick();
+  };
+  await tick();
+  assert.ok(url.endsWith("/events?updates=1"));
+  const turn = (value, sequence, second = 0) => ({
+    id: "t2", ordinal: 2, content: value,
+    context: {production: {run_id: "w", event_sequence: sequence}},
+    updated_at: "2026-12-12T10:00:0" + second + "Z",
+  });
+  const page = { title: "project name", has_older: true, messages: [
+    {id: "t1", ordinal: 1, content: "first"}, turn("半", 2),
+    {id: "t3", ordinal: 3, content: "next"},
+  ] };
+  await emit("snapshot", page);
+  const first = client.getQueryData(key).messages[0];
+  await emit("changes", {tail_id: "t3", messages: [turn("完成", 4, 3)]});
+  const value = client.getQueryData(key);
+  assert.equal(value.title, page.title);
+  assert.ok(value.has_older && value.messages[0] === first);
+  assert.deepEqual(value.messages.map(item => item.content), ["first", "完成", "next"]);
+  await emit("changes", {tail_id: "t3", messages: [turn("older", 3, 4)]});
+  await emit("changes", {tail_id: "t3", messages: [turn("older", 4, 1)]});
+  await emit("snapshot", page);
+  assert.equal(client.getQueryData(key).messages[1].content, "完成");
+  assert.equal(states.at(-1), "connected");
+  await emit("changes", {tail_id: "t3", messages: [{id: "t4", ordinal: 4, content: "wrong page"}]});
+  assert.equal(states.at(-1), "idle");
+  assert.equal(client.getQueryData(key).messages.length, 3);
+});

@@ -97,3 +97,67 @@ def test_ordinary_chat_initial_request_contains_no_business_tool_schemas(studio)
     assert [tool["name"] for tool in packet["tools"]] == ["capabilities.discover"]
     wire = json.dumps(packet, ensure_ascii=False).encode("utf-8")
     assert len(wire) < 16000
+
+
+@pytest.mark.parametrize(
+    "change", ["revoke", "legacy_revoke", "version", "disabled", "removed", "deleted", "other"]
+)
+def test_idle_stream_auth_is_rechecked_before_every_read(studio, monkeypatch, change):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import delete
+
+    from app.core.auth_controls import revoke, token_hash
+    from app.core.deps import get_current_user, get_project_context
+    from app.core.security import create_access_token, decode_access_token
+    from app.models.auth import RevokedToken
+    from app.models.identity import Membership, Project, User
+    from tests.test_conversation_batching import sql
+
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    token = client.headers["Authorization"].split(" ", 1)[1]
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid, uid = c.id, c.project_id, c.created_by
+        db.commit()
+        with sql(db) as checks:
+            user = get_current_user(credentials, db)
+            assert get_project_context(pid, user, db).project.id == pid
+        assert len(checks) == 2
+        state = live.StreamState(updates=True)
+        assert json.loads(live.snapshot(credentials, pid, cid, state))["messages"] == []
+        state.refresh_at = float("inf")
+        with sql(db) as statements:
+            assert live.snapshot(credentials, pid, cid, state) is None
+        assert len(statements) == 1
+        if change == "revoke":
+            revoke(db, token, decode_access_token(token))
+            # The same signed token with padding must not bypass revocation.
+            credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token + "=")
+            assert decode_access_token(credentials.credentials)["sub"] == str(uid)
+        elif change == "legacy_revoke":
+            db.add(RevokedToken(
+                token_hash=token_hash(token), expires_at=datetime.now(UTC) + timedelta(hours=1)
+            ))
+            credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token + "=")
+        elif change == "version":
+            db.get(User, uid).auth_version += 1
+        elif change == "disabled":
+            db.get(User, uid).is_active = False
+        elif change == "removed":
+            db.execute(delete(Membership).where(
+                Membership.user_id == uid, Membership.project_id == pid
+            ))
+        elif change == "deleted":
+            db.get(Project, pid).deleted_at = datetime.now(UTC)
+        else:
+            credentials = HTTPAuthorizationCredentials(
+                scheme="Bearer", credentials=create_access_token(str(uuid.uuid4()))
+            )
+        db.commit()
+        with sql(db) as denied, pytest.raises(AppError):
+            live.snapshot(credentials, pid, cid, state)
+        assert len(denied) == 1
+        assert "conversation_message.content" not in denied[0]

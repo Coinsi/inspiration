@@ -4,9 +4,10 @@ from dataclasses import dataclass
 
 from fastapi import Depends, Path
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from app.core.auth_controls import revoked_token, validate_user_session
 from app.core.database import get_db
 from app.core.errors import Forbidden, Unauthorized
 from app.core.localization import msg
@@ -14,15 +15,12 @@ from app.core.permissions import require
 from app.core.security import decode_access_token
 from app.models.enums import Role
 from app.models.identity import Membership, Project, User
-from app.core.auth_controls import is_revoked, validate_user_session
 
 _bearer = HTTPBearer(auto_error=False)
 
 
-def get_current_user(
-    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    db: Session = Depends(get_db, scope="function"),
-) -> User:
+def verified_identity(cred: HTTPAuthorizationCredentials | None):
+    """Verify expiry and signature before using a subject or a revocation key."""
     if cred is None:
         raise Unauthorized(msg('core.authenticationTokenMissing'))
     try:
@@ -30,9 +28,21 @@ def get_current_user(
         user_id = uuid.UUID(payload["sub"])
     except Exception as exc:  # noqa: BLE001
         raise Unauthorized(msg('core.tokenIsInvalidOrHasExpired')) from exc
-    if is_revoked(db, cred.credentials):
+    return user_id, payload
+
+
+def get_current_user(
+    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db, scope="function"),
+) -> User:
+    user_id, payload = verified_identity(cred)
+    row = db.execute(
+        select(User, revoked_token(cred.credentials)).where(User.id == user_id)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    user, revoked = row if row else (None, False)
+    if revoked:
         raise Unauthorized(msg('core.loginFailedPleaseTryAgain'))
-    user = db.get(User, user_id)
     validate_user_session(user, payload)
     return user
 
@@ -73,12 +83,18 @@ def get_project_context(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> ProjectContext:
-    project = db.get(Project, project_id)
-    if project is None or project.deleted_at is not None:
+    row = db.execute(
+        select(Project, Membership)
+        .outerjoin(
+            Membership,
+            and_(Membership.project_id == Project.id, Membership.user_id == user.id),
+        )
+        .where(Project.id == project_id, Project.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if not row:
         raise Forbidden(msg('core.theItemDoesNotExistOrIsNotAccessible'))
-    membership = db.scalar(
-        select(Membership).where(Membership.project_id == project_id, Membership.user_id == user.id)
-    )
+    project, membership = row
     if membership is None:
         raise Forbidden(msg('core.youAreNotAMemberOfThisProject'))
     return ProjectContext(project=project, membership=membership, user=user)

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 import pytest
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.core.errors import AppError, Conflict, NotFound
 from app.models.attachment import Attachment
@@ -200,6 +200,7 @@ def test_unchanged_live_snapshots_skip_projection_but_reauthorize(studio, monkey
         state.refresh_at = float("inf")
         with sql(db) as idle:
             assert live.snapshot(credentials, pid, cid, state) is None
+        assert len(idle) == 1
         assert not any("conversation_message.content" in stmt for stmt in idle)
         with pytest.raises(AppError):
             live.snapshot(credentials, ids["other"], cid, state)
@@ -276,3 +277,105 @@ def test_timeline_links_do_not_load_snapshots_per_work(studio):
             with sql(db) as reads:
                 assert works.timeline_ids(db, work.id) == {timeline_id}
             assert len(reads) == 1
+
+
+def test_opted_in_stream_reads_one_changed_row_and_recovers_full_page(studio, monkeypatch):
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=client.headers["Authorization"].split(" ", 1)[1]
+    )
+    state = live.StreamState(updates=True)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid = c.id, c.project_id
+        for ordinal in range(1, 101):
+            db.add(message(cid, ordinal, role="user", content="history " * 1000))
+        reply = message(cid, 101, role="assistant", content="first", status="running")
+        db.add(reply)
+        db.commit()
+        full = live.snapshot(credentials, pid, cid, state)
+        first = json.loads(full)
+        assert state.event == "snapshot"
+        assert len(first["messages"]) == 100 and first["has_older"]
+        assert len(state.messages) == 100 and "history " not in repr(state)
+        assert state.interval == 0.5
+        with pytest.raises(AppError):
+            live.snapshot(credentials, ids["other"], cid, state)
+        state.refresh_at = float("inf")
+        counted = []
+        project = service._project_rows
+
+        def count(db, conversation, rows):
+            rows = list(rows)
+            counted.append(len(rows))
+            return project(db, conversation, rows)
+
+        monkeypatch.setattr(service, "_project_rows", count)
+        assert live.snapshot(credentials, pid, cid, state) is None
+        assert not counted
+        reply.content = "second"
+        db.commit()
+        delta = live.snapshot(credentials, pid, cid, state)
+        changes = json.loads(delta)
+        assert state.event == "changes" and changes["tail_id"] == str(reply.id)
+        assert [m["content"] for m in changes["messages"]] == ["second"]
+        assert counted == [1]
+        assert len(delta) * 100 < len(full)
+        print("SSE payload bytes for one changed message", len(full.encode()), len(delta.encode()))
+        state.refresh_at = 0
+        assert live.snapshot(credentials, pid, cid, state) is None
+        assert counted == [1, 1]
+        # A new send changes the page boundaries and must replace the entire snapshot.
+        db.add(message(cid, 102, role="user", content="next"))
+        db.commit()
+        shifted = json.loads(live.snapshot(credentials, pid, cid, state))
+        assert state.event == "snapshot" and counted[-1] == 100
+        assert shifted["messages"][0]["ordinal"] == 3
+        assert shifted["messages"][-1]["ordinal"] == 102
+        # The earlier reply is still allowed to finish while the user is typing.
+        reply.content, reply.status = "done", "completed"
+        db.commit()
+        delta = json.loads(live.snapshot(credentials, pid, cid, state))
+        assert state.event == "changes" and counted[-1] == 1
+        assert delta["messages"][0]["ordinal"] == 101
+        assert delta["tail_id"] == shifted["messages"][-1]["id"]
+        assert state.interval == 2
+        state.refresh_at = 0
+        with sql(db) as idle:
+            assert live.snapshot(credentials, pid, cid, state) is None
+        assert not any("conversation_message.content" in query for query in idle)
+        reconnected = live.StreamState(updates=True)
+        value = json.loads(live.snapshot(credentials, pid, cid, reconnected))
+        assert reconnected.event == "snapshot" and len(value["messages"]) == 100
+        assert value["messages"][-2]["content"] == "done"
+
+
+def test_stream_projects_unpublished_provider_change_without_a_stale_write(studio, monkeypatch):
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=client.headers["Authorization"].split(" ", 1)[1]
+    )
+    state = live.StreamState(updates=True)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid = c.id, c.project_id
+        reply, run, _ = start(
+            db, ids, c, mode="standard", media={"provider": "mock", "request_type": "image"}
+        )
+        job = persisted_job(db, ids)
+        task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == run.id))
+        attach_job(task, job)
+        run.status = "running"
+        db.commit()
+        original = reply.updated_at
+        data = json.loads(live.snapshot(credentials, pid, cid, state))
+        assert data["messages"][-1]["context"]["media_progress"]["phase"] == "generating"
+        job.routing_state = {"phase": "generated"}
+        db.commit()
+        state.refresh_at = 0
+        data = json.loads(live.snapshot(credentials, pid, cid, state))
+        assert state.event == "changes"
+        assert data["messages"][-1]["context"]["media_progress"]["phase"] == "materializing"
+        assert reply.updated_at == original
