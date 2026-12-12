@@ -23,6 +23,11 @@ from app.modules.harness.temporal_flow import ProductionFlow
 
 log = logging.getLogger(__name__)
 
+# Explicit start input so even a replay by an older worker uses this boundary.
+# A cold worker replays an entire segment before it can process a signal.
+# Existing histories started with just the run ID keep their original default.
+HISTORY_TURNS = 128
+
 
 def workflow_id(run_id):
     return f"inspiration-production-{run_id}"
@@ -47,9 +52,12 @@ async def deliver(client, delivery, queue):
     try:
         await client.start_workflow(
             ProductionFlow.run,
-            str(delivery.run_id),
+            args=[str(delivery.run_id), HISTORY_TURNS],
             id=workflow_id(delivery.run_id),
             task_queue=queue,
+            # Time for one coordinator task, including cold replay. Does not
+            # extend execution leases, model timeouts or external job deadlines.
+            task_timeout=timedelta(seconds=30),
             start_signal="wake",
             id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
             id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,

@@ -17,7 +17,18 @@ class ReplayError(Exception):
     """Operator-safe error. Never include history, endpoints or activity arguments."""
 
 
-async def replay_run(run_id: UUID, *, limit=64, client=None):
+def check_identity(name, row):
+    if (
+        row.id != name
+        or row.namespace != settings.temporal_namespace
+        or row.task_queue != settings.temporal_task_queue
+        or row.workflow_type != "InspirationProductionV1"
+        or not row.run_id
+    ):
+        raise ReplayError("Unexpected workflow identity or Temporal destination")
+
+
+async def replay_run(run_id: UUID, *, limit=128, client=None):
     if not 1 <= limit <= 256:
         raise ReplayError("Choose a history limit between 1 and 256")
     name = workflow_id(UUID(str(run_id)))
@@ -37,14 +48,7 @@ async def replay_run(run_id: UUID, *, limit=64, client=None):
         if len(rows) > limit:
             raise ReplayError("Too many retained histories. Increase --max-histories")
         for row in rows.values():
-            if (
-                row.id != name
-                or row.namespace != settings.temporal_namespace
-                or row.task_queue != settings.temporal_task_queue
-                or row.workflow_type != "InspirationProductionV1"
-                or not row.run_id
-            ):
-                raise ReplayError("Unexpected workflow identity or Temporal destination")
+            check_identity(name, row)
         counts = []
 
         async def histories():

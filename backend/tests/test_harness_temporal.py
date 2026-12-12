@@ -283,8 +283,9 @@ async def test_relay_delivers_while_health_service_is_blocked(studio, monkeypatc
             finally:
                 closed.set()
 
-        async def start_workflow(self, fn, run_id, **kwargs):
-            assert kwargs["start_signal"] == "wake" and run_id == str(rid)
+        async def start_workflow(self, fn, *, args, **kwargs):
+            assert kwargs["start_signal"] == "wake" and args == [str(rid), 128]
+            assert kwargs["task_timeout"].total_seconds() == 30
             await checking.wait()
             sent.set()
             raise RPCError("private details", RPCStatusCode.UNAVAILABLE, b"")

@@ -3,9 +3,9 @@
 python -m app.maintenance backup DEST --pg-dump /path/to/pg_dump
 python -m app.maintenance verify DEST
 python -m app.maintenance inventory
-python -m app.maintenance agent-status [--run-id UUID]
+python -m app.maintenance agent-status [--run-id UUID [--temporal]]
 python -m app.maintenance agent-wake UUID [--apply]
-python -m app.maintenance agent-replay UUID [--max-histories 64]
+python -m app.maintenance agent-replay UUID [--max-histories 128]
 """
 
 import argparse
@@ -270,6 +270,9 @@ def main():
     sub.add_parser("migrate-fs-to-minio")
     status = sub.add_parser("agent-status", help="Inspect active agent runs and signal delivery")
     status.add_argument("--run-id", type=UUID)
+    status.add_argument(
+        "--temporal", action="store_true", help="Describe pending activities of one Temporal run"
+    )
     signal = sub.add_parser("agent-wake", help="Requeue one Temporal inspection signal")
     signal.add_argument("run_id", type=UUID)
     signal.add_argument("--apply", action="store_true", help="Commit the signal (default dry run)")
@@ -277,7 +280,7 @@ def main():
         "agent-replay", help="Check the worker against retained Temporal histories, read only"
     )
     check_history.add_argument("run_id", type=UUID)
-    check_history.add_argument("--max-histories", default=64, type=int)
+    check_history.add_argument("--max-histories", default=128, type=int)
     args = parser.parse_args()
     if args.command == "backup":
         result = backup(args.destination, args.pg_dump, args.database_only, args.allow_missing)
@@ -297,6 +300,9 @@ def main():
     elif args.command in {"agent-status", "agent-wake"}:
         from app.modules.harness import operations
 
+        inspect_remote = args.command == "agent-status" and args.temporal
+        if inspect_remote and not args.run_id:
+            parser.error("--temporal requires --run-id")
         with SessionLocal() as db:
             try:
                 if args.command == "agent-wake":
@@ -305,9 +311,18 @@ def main():
                         db.commit()
                 elif args.run_id:
                     result = operations.describe(db, args.run_id)
+                    if inspect_remote and not result.get("configured_here"):
+                        parser.error("Choose a Temporal run served by the configured cluster")
                 else:
                     result = operations.overview(db)
             except ValueError as exc:
+                parser.error(str(exc))
+        if inspect_remote:
+            from app.modules.harness import replay, temporal_status
+
+            try:
+                result["execution"] = asyncio.run(temporal_status.inspect_pending(args.run_id))
+            except replay.ReplayError as exc:
                 parser.error(str(exc))
     elif args.command == "audit":
         result = audit_storage()

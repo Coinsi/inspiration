@@ -152,7 +152,7 @@ def test_status_queries_are_bounded_do_not_read_content(studio, monkeypatch):
 def test_cli_replay_checks_identity_and_releases_connection_before_network(
     studio, monkeypatch, capsys
 ):
-    from app.modules.harness import replay
+    from app.modules.harness import replay, temporal_status
 
     sessions, _, rid = create_temporal(studio, monkeypatch)
     monkeypatch.setattr(maintenance, "SessionLocal", sessions)
@@ -178,7 +178,30 @@ def test_cli_replay_checks_identity_and_releases_connection_before_network(
     maintenance.main()
     assert json.loads(capsys.readouterr().out) == {"replayed": 2}
     assert attempts == [(rid, 4)]
+
+    inspections = []
+
+    async def inspect(run_id):
+        assert not checked_out
+        inspections.append(run_id)
+        return {"status": "running"}
+
+    monkeypatch.setattr(temporal_status, "inspect_pending", inspect)
+    monkeypatch.setattr(sys, "argv", ["maintenance", "agent-status", "--temporal"])
+    with pytest.raises(SystemExit):
+        maintenance.main()
+    assert "requires --run-id" in capsys.readouterr().err
+    monkeypatch.setattr(
+        sys, "argv", ["maintenance", "agent-status", "--run-id", str(rid), "--temporal"]
+    )
+    maintenance.main()
+    assert json.loads(capsys.readouterr().out)["execution"] == {"status": "running"}
     monkeypatch.setattr(settings, "temporal_task_queue", "foreign")
+    with pytest.raises(SystemExit):
+        maintenance.main()
+    assert "configured cluster" in capsys.readouterr().err
+    assert inspections == [rid]
+    monkeypatch.setattr(sys, "argv", args)
     with pytest.raises(SystemExit) as failure:
         maintenance.main()
     assert failure.value.code == 2

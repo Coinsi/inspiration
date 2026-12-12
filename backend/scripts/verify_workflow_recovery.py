@@ -403,7 +403,15 @@ def launch(stack, target, *args):
         if child.is_alive():
             child.kill()
         child.join(10)
-        assert not child.is_alive()
+        if child.is_alive():
+            # A loaded Windows host can take longer to reap a hard-killed
+            # process. Never restart the broker or boot another worker until
+            # the original has actually exited.
+            log("Waiting for process exit after hard kill", child.pid)
+            child.join(120)
+        if child.is_alive():
+            raise RuntimeError(f"Child {child.pid} still alive after hard kill")
+        child.close()
 
     stack.callback(stop)
     return child
