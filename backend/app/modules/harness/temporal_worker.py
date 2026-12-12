@@ -17,7 +17,7 @@ from temporalio.worker import Worker
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.modules.harness import wake
+from app.modules.harness import wake, wake_listener
 from app.modules.harness.temporal_activities import Activities
 from app.modules.harness.temporal_flow import ProductionFlow
 
@@ -69,15 +69,21 @@ async def deliver(client, delivery, queue):
 
 
 async def pump(client, sessions=SessionLocal):
+    count, _ = await _pump_batch(client, sessions)
+    return count
+
+
+async def _pump_batch(client, sessions):
     queue = settings.temporal_task_queue
-    rows = await asyncio.to_thread(wake.take, sessions)
+    rows, next_due = await asyncio.to_thread(wake.take_batch, sessions)
     if rows:
         results = await asyncio.gather(*(deliver(client, row, queue) for row in rows))
-        await asyncio.to_thread(wake.settle, sessions, results)
+        following = await asyncio.to_thread(wake.settle, sessions, results)
+        next_due = min(next_due, following) if next_due else following
         if failed := sum(error is not None for _, error in results):
             codes = sorted({code for _, code in results if code})
             log.warning("Temporal signals delayed for %s runs (%s)", failed, ", ".join(codes))
-    return len(rows)
+    return len(rows), next_due
 
 
 async def queue_health(client, *, started=False):
@@ -117,12 +123,15 @@ async def health_monitor(client, sessions):
 
 
 async def relay(client, sessions):
-    async with asyncio.TaskGroup() as tasks:
+    async with wake_listener.watch(sessions) as hints, asyncio.TaskGroup() as tasks:
         tasks.create_task(health_monitor(client, sessions))
         while True:
             try:
-                count = await pump(client, sessions)
-                await asyncio.sleep(0 if count == wake.BATCH else 0.75)
+                # Never clear a notification received during an in-flight RPC.
+                hints.changed.clear()
+                count, next_due = await _pump_batch(client, sessions)
+                if count < wake.BATCH:
+                    await hints.wait(next_due)
             except Exception as exc:
                 log.warning("Temporal delivery outbox unavailable (%s)", failure_code(exc))
                 await asyncio.sleep(3)

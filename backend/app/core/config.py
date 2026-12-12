@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     )
     temporal_tls: bool = False
     temporal_api_key: str | None = Field(default=None, repr=False)
+    temporal_wake_listen: bool = True
     temporal_worker_concurrency: int = Field(default=8, ge=1, le=64)
     temporal_rpc_timeout_seconds: int = Field(default=5, ge=1, le=30)
     production_action_timeout_seconds: int = Field(default=1800, ge=180, le=7200)

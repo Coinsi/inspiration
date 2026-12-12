@@ -8,7 +8,7 @@ No Temporal call is made inside an application transaction.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, literal_column, select, update
+from sqlalchemy import delete, func, literal, literal_column, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import object_session
 
@@ -17,6 +17,8 @@ from app.models.harness import ProductionWake as Wake
 from app.models.harness import ProductionWorker
 
 BATCH = 32
+CHANNEL_PREFIX = "inspiration_wake_"
+CHANNEL_LENGTH = 40
 REDRIVE = timedelta(hours=2)
 
 
@@ -24,11 +26,20 @@ def _reset():
     return dict(token=uuid.uuid4(), due_at=datetime.now(UTC), attempts=0, last_error=None)
 
 
+def _send(db, statement):
+    # Transactional, empty notice, one per destination even when a change
+    # wakes many runs. The outbox row and its token remain authoritative.
+    if settings.temporal_wake_listen:
+        channel = literal(CHANNEL_PREFIX).concat(func.substr(Wake.target, 1, CHANNEL_LENGTH))
+        statement = statement.returning(func.pg_notify(channel, ""))
+    db.execute(statement)
+
+
 def enqueue(db, run):
     """Called with the run locked, including at creation and manual retry."""
     values = dict(target=run.temporal_target, **_reset())
-    db.execute(
-        pg_insert(Wake)
+    _send(
+        db, pg_insert(Wake)
         .values(run_id=run.id, **values)
         .on_conflict_do_update(index_elements=[Wake.run_id], set_=values)
     )
@@ -49,7 +60,7 @@ def job_finished(job):
         return
     # Update only. Inserting a missing FK here would lock the run in reverse
     # order while holding a generation_job lock (e.g. racing cancellation).
-    db.execute(update(Wake).where(Wake.run_id == run_id).values(**_reset()))
+    _send(db, update(Wake).where(Wake.run_id == run_id).values(**_reset()))
 
 
 def candidate_decided(db, work_id, change_id):
@@ -67,8 +78,8 @@ def candidate_decided(db, work_id, change_id):
         )
     )
     # Update only, as in job_finished. No replacing an outbox that has been retired.
-    db.execute(
-        update(Wake).where(Wake.run_id.in_(waiting)).values(**_reset())
+    _send(
+        db, update(Wake).where(Wake.run_id.in_(waiting)).values(**_reset())
         .execution_options(synchronize_session=False)
     )
 
@@ -79,6 +90,12 @@ def retire(db, run_id):
 
 
 def take(sessions, *, limit=BATCH, now=None):
+    rows, _ = take_batch(sessions, limit=limit, now=now)
+    return rows
+
+
+def take_batch(sessions, *, limit=BATCH, now=None):
+    """Claim a batch and get the next timer in the same database round trip."""
     now = now or datetime.now(UTC)
     due = (
         select(Wake.run_id)
@@ -87,21 +104,29 @@ def take(sessions, *, limit=BATCH, now=None):
         .limit(limit)
         .with_for_update(skip_locked=True)
     )
+    claimed = (
+        update(Wake)
+        .where(Wake.run_id.in_(due))
+        # Fence each claim, including redelivery after a worker disappears.
+        .values(
+            due_at=now + timedelta(seconds=60), attempts=Wake.attempts + 1, token=uuid.uuid4(),
+        )
+        .returning(Wake.run_id, Wake.token, Wake.attempts)
+        .cte("claimed")
+    )
+    # ix_production_wake_target_due covers the next future retry. Skip due
+    # rows being claimed by peers. Preserve the timer even on an empty batch.
+    timer = (
+        select(func.min(Wake.due_at).label("next_due"))
+        .where(Wake.target == settings.temporal_target, Wake.due_at > now)
+        .subquery()
+    )
     with sessions() as db:
         rows = db.execute(
-            update(Wake)
-            .where(Wake.run_id.in_(due))
-            # Renew the fence on every claim, including redelivery of the same
-            # intent after a worker disappears. The key includes run_id.
-            .values(
-                due_at=now + timedelta(seconds=60), attempts=Wake.attempts + 1,
-                token=uuid.uuid4(),
-            )
-            .returning(Wake.run_id, Wake.token, Wake.attempts)
-            .execution_options(synchronize_session=False)
+            select(claimed, timer.c.next_due).select_from(timer.outerjoin(claimed, true()))
         ).all()
         db.commit()
-        return rows
+        return (rows if rows[0].run_id else []), rows[0].next_due
 
 
 def settle(sessions, deliveries, *, now=None):
@@ -136,6 +161,7 @@ def settle(sessions, deliveries, *, now=None):
             .execution_options(synchronize_session=False)
         )
         db.commit()
+    return min(row["due_at"] for row in rows)
 
 
 def mark_healthy(sessions):
