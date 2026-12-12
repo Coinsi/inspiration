@@ -478,5 +478,9 @@
   "admin.serviceIndex": "Media indexing",
   "admin.serviceProcessing": "Media processing",
   "admin.serviceTranscription": "Media transcription",
-  "admin.serviceAgent": "Agent production"
+  "admin.serviceAgent": "Agent production",
+  "tools.memorySearch": "Find preferences for this project and work by keyword. Read matches in the next turn.",
+  "tools.memoryPropose": "Suggest saving a creative preference the user asked to remember. The user must confirm.",
+  "conversation.reviewMemory": "Confirm whether to save this creative preference.",
+  "tools.readProductionResult": "Page through a step, direct dependency or child result and its output references"
 }

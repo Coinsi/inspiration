@@ -201,6 +201,9 @@ def execute_validation(ticket, sessions):
                     "job_id": job_id,
                 },
             )
+        from app.modules.harness.checkpoint import record
+
+        record(state, receipt, locked[2], status=status)
         service.finish_attempt(db, ticket, status=status, state=state, result=receipt, error=error)
         from app.modules.conversation.production import publish
 

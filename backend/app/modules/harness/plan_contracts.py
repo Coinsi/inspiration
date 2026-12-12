@@ -94,7 +94,8 @@ def tool_context(run, grants=None):
         skill_snapshot=run.context.get("skills", []),
         work_id=run.work_id,
         input_context={
-            "conversation_id": str(run.conversation_id) if run.conversation_id else None
+            "conversation_id": str(run.conversation_id) if run.conversation_id else None,
+            "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
         },
     )
 

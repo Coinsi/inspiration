@@ -116,6 +116,7 @@ def verify_output(
     if expected == "reply":
         return []
     verified = []
+    candidates = {}
     for receipt in receipts:
         data = receipt.get("data")
         if receipt.get("status") != "succeeded" or not isinstance(data, dict):
@@ -136,16 +137,29 @@ def verify_output(
             in {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
             and (data.get("id") or data.get("change_id"))
         ):
-            change = db.get(EngineeringChange, uuid.UUID(str(data.get("change_id") or data["id"])))
-            if change and str(change.work_id) == str(work_id) and change.status != "rejected":
-                verified.append(
-                    {
-                        "kind": "engineering_candidate",
-                        "id": str(change.id),
-                        "base_revision": change.base_revision,
-                        "fingerprint": change.fingerprint,
-                    }
+            candidates[uuid.UUID(str(data.get("change_id") or data["id"]))] = None
+    if candidates and work_id:
+        changes = {
+            change.id: change
+            for change in db.execute(
+                select(
+                    EngineeringChange.id, EngineeringChange.base_revision,
+                    EngineeringChange.fingerprint,
+                ).where(
+                    EngineeringChange.id.in_(candidates.keys()),
+                    EngineeringChange.work_id == uuid.UUID(str(work_id)),
+                    EngineeringChange.status != "rejected",
                 )
+            )
+        }
+        verified.extend(
+            {
+                "kind": "engineering_candidate", "id": str(ident),
+                "base_revision": changes[ident].base_revision,
+                "fingerprint": changes[ident].fingerprint,
+            }
+            for ident in candidates if ident in changes
+        )
     if expected == "artifact":
         from app.modules.harness.technical_validation import prepare_validations, receipt_matches
 

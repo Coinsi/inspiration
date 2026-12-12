@@ -68,7 +68,10 @@ def respond(db, ctx, run, key, content, expected_revision):
                 return None
             if task.status == "waiting_review" and (yes or no):
                 review = task.state.get("review", {}).get("review", {})
-                if review.get("tool") == "object.propose_edit" and task.state.get("review_id"):
+                if (
+                    review.get("tool") in {"object.propose_edit", "memory.propose"}
+                    and task.state.get("review_id")
+                ):
                     control(
                         "approve_tool" if yes else "reject_tool",
                         [task],

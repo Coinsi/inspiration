@@ -609,7 +609,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             proposal = attempt.result["review"]
             # Paid submissions use media.generate's persistent authorization ledger.
             # Do not let a legacy proposal create a second ungoverned submission path.
-            if proposal["tool"] != "object.propose_edit":
+            if proposal["tool"] not in {"object.propose_edit", "memory.propose"}:
                 raise Conflict(msg('harness.thisProposalNeedsToBeProcessedInTheCorresponding'))
             from app.modules.tools.contracts import ToolContext
             from app.modules.tools.registry import apply_review
@@ -621,6 +621,13 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                     scope=task.specification.get("scope") or [],
                     work_id=str(run.work_id) if run.work_id else None,
                     skill_snapshot=run.context.get("skills", []),
+                    input_context={
+                        "conversation_id": (
+                            str(run.conversation_id) if run.conversation_id else None
+                        ),
+                        "use_memory": bool(run.context.get("use_memory")),
+                        "approval_key": str(data.review_id),
+                    },
                 ),
                 proposal,
             )
@@ -847,9 +854,13 @@ def reconcile(db, run, rows=None):
         if task.status in {"waiting_children", "blocked"} and task.state.get("children"):
             children = [by_id[k] for k in task.state.get("children", [])]
             if children and all(c.status == "succeeded" for c in children):
+                from app.modules.harness.checkpoint import compact_result
+
                 task.state = {
                     **task.state,
-                    "child_results": [{"id": str(c.id), "result": c.result} for c in children],
+                    "child_results": [
+                        {"id": str(c.id), "result": compact_result(c.result)} for c in children
+                    ],
                 }
                 task.status = "queued"
             elif any(c.status in {"failed", "superseded", "canceled"} for c in children):

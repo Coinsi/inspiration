@@ -64,6 +64,7 @@ def tool_context(run, ticket, task=None):
         work_id=str(run.work_id) if run.work_id else None,
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
+            "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "read_preconditions": task.state.get("read_preconditions", []) if task else [],
             "execution": {
                 "request_key": ticket["attempt_id"],
@@ -116,11 +117,20 @@ def prepare(db, ticket):
     if task.state.get("validation_job_id"):
         attempt.operation = {"phase": "validate", "job_id": task.state["validation_job_id"]}
         return {"validation_job_id": task.state["validation_job_id"]}
+    from app.modules.harness import checkpoint, memory
     from app.modules.harness.context import build_context
     from app.modules.harness.resources import summary as resource_summary
 
+    deciding = compile_generation or (
+        task.kind == "agent" and not task.state.get("pending_action")
+    )
+    notes = (
+        memory.recall(db, ctx, run, task.goal, task.state.get("memory_selection", []))
+        if deciding else []
+    )
     generation_packet = (
-        generation_context.packet(db, ctx, run, task) if compile_generation else None
+        generation_context.packet(db, ctx, run, task, memories=notes)
+        if compile_generation else None
     )
     refs = task.specification.get("references") or run.context.get("references", [])
     if generation_packet:
@@ -204,11 +214,16 @@ def prepare(db, ticket):
         "candidate_decision": task.state.get("candidate_decision"),
         "child_results": task.state.get("child_results", []),
         "dependencies": [
-            {"id": str(t.id), "goal": t.goal, "result": t.result} for t in dependencies
+            {"id": str(t.id), "goal": t.goal, "result": checkpoint.compact_result(t.result)}
+            for t in dependencies
         ],
         "policy": run.policy,
         "resources": resource_summary(run),
     }
+    if handoff := checkpoint.handoff(task):
+        packet["checkpoint"] = handoff
+    if notes:
+        packet["personal_memory"] = notes
     if replanning:
         all_tasks = service.tasks(db, run)
 
@@ -293,6 +308,8 @@ def prepare(db, ticket):
         "engine": run.engine,
         "context_hash": bundle["content_hash"],
         "task_revision": task.revision,
+        "memory_versions": task.state.get("pending_memory_versions")
+        or {note["id"]: note["revision"] for note in notes},
         "tool_versions": {t["name"]: t.get("version") for t in packet["tools"]},
     }
     from app.modules.harness.attachment_context import current_references
@@ -351,8 +368,15 @@ def apply_action(db, ticket, action):
     run, task, attempt = locked
     ctx = service.execution_context(db, run)
     state = copy.deepcopy(task.state)
-    from app.modules.harness import guidance
+    from app.modules.harness import guidance, memory
 
+    versions = attempt.operation.get("memory_versions", {})
+    if versions and not memory.current(db, ctx, run, versions):
+        state.pop("pending_action", None)
+        state.pop("pending_memory_versions", None)
+        state["decision_feedback"] = "用户刚刚修改或移除了记忆，请按当前有效记忆重新判断。"
+        service.finish_attempt(db, ticket, status="queued", state=state)
+        return
     impact = guidance.is_impact(task)
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
@@ -362,13 +386,18 @@ def apply_action(db, ticket, action):
         )
     if run.status == "paused" and not impact:
         state["pending_action"] = action.model_dump(mode="json")
+        state["pending_memory_versions"] = versions
         service.finish_attempt(db, ticket, status="queued", state=state)
         return
     if guidance.pending(run) and not impact:
         state["pending_action"] = action.model_dump(mode="json")
+        state["pending_memory_versions"] = versions
         service.finish_attempt(db, ticket, status="queued", state=state)
         return
-    for key in ("pending_action", "decision_feedback", "decision_retries", "retry_after"):
+    for key in (
+        "pending_action", "pending_memory_versions", "decision_feedback", "decision_retries",
+        "retry_after",
+    ):
         state.pop(key, None)
     from app.modules.harness import generation_context
 
@@ -545,6 +574,8 @@ def apply_action(db, ticket, action):
                     k: v for k, v in action.arguments.items() if k != "metadata_only"
                 }
                 state["inspection"]["reference"] = receipt["data"]["reference"]
+            if action.tool == "memory.search" and receipt["status"] == "succeeded":
+                state["memory_selection"] = receipt["data"]["matches"]
             if action.tool == "engineering.read" and receipt["status"] == "succeeded":
                 from app.modules.harness.read_tracking import track
 
@@ -600,6 +631,7 @@ def apply_action(db, ticket, action):
                 state["steps"] = state["steps"][:-1]
                 state["waiting_capacity"] = capacity
                 state["pending_action"] = action.model_dump(mode="json")
+                state["pending_memory_versions"] = versions
                 service.finish_attempt(db, ticket, status="queued", state=state)
                 return
             budget_blocked = failure.get("code") == "QUOTA_EXCEEDED"
@@ -646,6 +678,9 @@ def apply_action(db, ticket, action):
                     work_id=run.work_id,
                     requirements=task.specification.get("output_requirements"),
                 )
+        from app.modules.harness.checkpoint import record
+
+        record(state, receipt, attempt, status=status)
         service.finish_attempt(
             db,
             ticket,

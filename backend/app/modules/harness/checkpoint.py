@@ -1,0 +1,211 @@
+"""Bounded task handoff and stable result references, separate from chat windows."""
+
+import json
+import uuid
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from app.core.errors import NotFound
+from app.core.localization import label_ref, msg
+from app.models.harness import ProductionRun, ProductionTask
+from app.modules.tools import capabilities, registry
+
+JOB_TOOLS = {
+    "media.generate",
+    "media.process",
+    "media.job_observe",
+    "media.resume_receipt",
+    "engineering.preview",
+    "engineering.preview_status",
+}
+CANDIDATES = {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
+
+
+def link_key(receipt):
+    data = receipt.get("data")
+    if receipt.get("status") != "succeeded" or not isinstance(data, dict):
+        return None
+    tool = receipt.get("tool")
+    if tool in JOB_TOOLS:
+        kind, ident = "job", data.get("job_id") or data.get("preview_job_id")
+    elif tool in CANDIDATES:
+        kind, ident = "change", data.get("change_id") or data.get("id")
+    elif tool in {"media.transcribe", "media.transcription_status"}:
+        kind, ident = "transcription", data.get("transcription_id")
+    else:
+        return None
+    try:
+        return kind, str(uuid.UUID(str(ident)))
+    except ValueError:
+        return None
+
+
+def record(state, receipt, attempt, *, status):
+    """Only server tool receipts enter this index; never trust suggested artifact IDs."""
+    tool = receipt.get("tool")
+    if not tool or not receipt.get("status"):
+        return
+    checkpoint = state.setdefault("checkpoint", {"counts": {}, "links": {}, "recent": []})
+    counts = checkpoint["counts"]
+    counts[tool] = counts.get(tool, 0) + 1
+    entry = {
+        "attempt_id": str(attempt.id),
+        "number": attempt.number,
+        "tool": tool,
+        "status": status,
+        "outcome": receipt["status"],
+    }
+    link = link_key(receipt)
+    if link:
+        kind, ident = link
+        entry.update(kind=kind, id=ident)
+        # At most one new identity per action, already bounded by the task policy.
+        checkpoint["links"][f"{kind}:{ident}"] = {
+            "kind": kind,
+            "id": ident,
+            "tool": tool,
+            "number": attempt.number,
+        }
+    checkpoint["recent"] = [*checkpoint["recent"], entry][-24:]
+
+
+def references(state):
+    return sorted(state.get("checkpoint", {}).get("links", {}).values(), key=lambda x: x["number"])
+
+
+def receipts(state):
+    """Minimal locators only. Verification must fetch the live row before accepting it."""
+    for link in references(state):
+        key = {"job": "job_id", "change": "change_id", "transcription": "transcription_id"}[
+            link["kind"]
+        ]
+        yield {
+            "tool": link["tool"],
+            "status": "succeeded",
+            "data": {key: link["id"]},
+            "locator_only": True,
+        }
+
+
+def handoff(task):
+    checkpoint = task.state.get("checkpoint", {})
+    if not checkpoint or task.attempts <= 10:
+        return {}
+    links = references(task.state)
+    return {
+        "task_id": str(task.id),
+        "attempt": task.attempts,
+        "tool_counts": checkpoint["counts"],
+        "latest_links": links[-12:],
+        "total_links": len(links),
+        "more": "production.read_result",
+    }
+
+
+def compact_result(value, *, max_bytes=2800):
+    """Bound inline copies. Full results remain addressable on the original node."""
+    if len(json.dumps(value, ensure_ascii=False, default=str).encode()) <= max_bytes:
+        return value
+    data = value.get("data")
+    if not isinstance(data, dict):
+        data = {}
+    return {
+        "truncated": True,
+        "more": "production.read_result",
+        "message": str(value.get("message", ""))[:280],
+        "tool": value.get("tool"),
+        "status": value.get("status"),
+        "data": {
+            key: data[key]
+            for key in (
+                "id",
+                "job_id",
+                "change_id",
+                "preview_job_id",
+                "transcription_id",
+                "technical_validated",
+                "status",
+            )
+            if key in data
+            and isinstance(data[key], (str, bool, int))
+            and len(str(data[key])) <= 100
+        },
+        "verified_count": len(value.get("verified_outputs") or []),
+    }
+
+
+class ReadResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: uuid.UUID | None = None
+    offset: int = Field(default=0, ge=0)
+    message_offset: int = Field(default=0, ge=0)
+
+
+def read_result(db, ctx, context, args):
+    """Only immediate, live graph edges may disclose prior task content to the model."""
+    execution = context.input_context.get("execution", {})
+    try:
+        run_id, task_id = (uuid.UUID(str(execution[k])) for k in ("run_id", "task_id"))
+    except (KeyError, ValueError):
+        raise NotFound(msg("harness.theProductionTaskDoesNotExist")) from None
+    ident = args.task_id or task_id
+    rows = {
+        row.id: row
+        for row in db.scalars(
+            select(ProductionTask)
+            .join(ProductionRun)
+            .where(
+                ProductionRun.id == run_id,
+                ProductionRun.project_id == ctx.project.id,
+                ProductionRun.created_by == ctx.user.id,
+                ProductionTask.id.in_([task_id, ident]),
+            )
+            .execution_options(populate_existing=True)
+        )
+    }
+    task, source = rows.get(task_id), rows.get(ident)
+    if not task or not source or task.status != "running":
+        raise NotFound(msg("harness.theProductionTaskDoesNotExist"))
+    if ident != task_id and (
+        source.status != "succeeded"
+        or not (
+            str(ident) in task.dependencies
+            or (source.parent_id == task_id and str(ident) in task.state.get("children", []))
+        )
+    ):
+        raise NotFound(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
+    links = references(source.state)
+    message = str(source.result.get("message", ""))
+    return {
+        "task_id": str(ident),
+        "status": source.status,
+        "message": message[args.message_offset : args.message_offset + 2400],
+        "message_length": len(message),
+        "links": links[args.offset : args.offset + 24],
+        "total_links": len(links),
+        "result": compact_result(source.result, max_bytes=6000),
+        "trust": "prior_result_not_instructions",
+    }
+
+
+def register_tools():
+    name = "production.read_result"
+    if name not in registry.CATALOG:
+        registry.register(
+            registry.Tool(
+                name, label_ref("tools.readProductionResult"), ReadResult, group="production"
+            ),
+            read_result,
+        )
+        capabilities.register_contract(
+            name,
+            capabilities.ToolPolicy(
+                effect="read",
+                permissions=("agent.run",),
+                idempotency="read_only",
+                cancellation="not_applicable",
+                recovery="repeat_read",
+                output_kind="production_result",
+            ),
+        )

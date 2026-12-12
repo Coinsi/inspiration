@@ -149,7 +149,9 @@ def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -
     elif ctx is not None and any(not can(ctx.role, p) for p in policy.permissions):
         reason = display('tools.roleDenied')
     elif context is not None:
-        if policy.scope == "work" and not context.work_id:
+        if name.startswith("memory.") and not context.input_context.get("use_memory"):
+            reason = render_labels(msg("memory.disabled"))
+        elif policy.scope == "work" and not context.work_id:
             reason = display('tools.linkWork')
         elif policy.scope == "target" and not context.scope:
             reason = display('tools.pleaseAuthorizeTheSpecificCreativeObjectFirst')

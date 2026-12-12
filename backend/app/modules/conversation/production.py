@@ -174,6 +174,9 @@ def start(db, ctx, conversation, message, data, history):
     db.flush()
     key = uuid.uuid5(conversation.id, str(data.request_key))
     request = data.model_dump(mode="json")
+    from app.modules.conversation.schemas import AgentOptions
+
+    options = getattr(data, "agent_options", None) or AgentOptions()
     guidance = getattr(data, "production", None)
     received_guidance = None
     omitted = []
@@ -226,6 +229,14 @@ def start(db, ctx, conversation, message, data, history):
                     .with_for_update()
                     .execution_options(populate_existing=True)
                 )
+    if continuation and data.agent_options:
+        original = AgentOptions(
+            profile=continuation.context.get("profile", "standard"),
+            use_memory=bool(continuation.context.get("use_memory")),
+            allow_sandbox=bool(continuation.context.get("allow_sandbox")),
+        )
+        if original != options:
+            raise Conflict(msg("conversation.optionsChanged"))
     if continuation:
         from app.modules.conversation.inputs import merge_run_inputs
         from app.modules.harness import guidance as inbox
@@ -288,6 +299,8 @@ def start(db, ctx, conversation, message, data, history):
                     task_ids=guidance.task_ids,
                     message=data.content,
                     budget_points=getattr(guidance, "budget_points", None),
+                    review_id=getattr(guidance, "review_id", None),
+                    limits=getattr(guidance, "limits", {}),
                 ),
             )
         # The actual decision is preserved by harness.control; the conversation
@@ -320,6 +333,12 @@ def start(db, ctx, conversation, message, data, history):
                 ],
             ]
             plan, policy, quote = None, schemas.Policy(), None
+            if options.profile == "extended" and not data.media:
+                # More graph/time headroom, never a larger model or paid generation grant.
+                policy = schemas.Policy(
+                    max_tasks=192, max_actions=120, max_total_actions=1500,
+                    max_active_seconds=7 * 86400,
+                )
             from app.modules.harness.generation_context import needed as needs_generation_context
 
             contextual_media = bool(
@@ -373,6 +392,9 @@ def start(db, ctx, conversation, message, data, history):
             run.context = {
                 **run.context,
                 "conversation_request": request,
+                "use_memory": options.use_memory,
+                "profile": options.profile if not data.media else "standard",
+                "allow_sandbox": bool(options.allow_sandbox and not data.media),
                 "history": copy.deepcopy(history.get("messages", [])),
                 "history_truncated": bool(history.get("history_truncated")),
                 "history_reference_omissions": omitted,
@@ -431,21 +453,20 @@ def start(db, ctx, conversation, message, data, history):
 
 
 def _job_ids(rows):
+    from app.modules.harness import checkpoint
+
     ids = set()
     for task in rows:
-        receipts = [task.result, *task.result.get("receipts", [])]
+        receipts = [
+            task.result, *task.result.get("receipts", []), *checkpoint.receipts(task.state),
+        ]
         receipts.extend(s.get("receipt", {}) for s in task.state.get("steps", []))
         for receipt in receipts:
             data = receipt.get("data")
             if receipt.get("status") != "succeeded" or not isinstance(data, dict):
                 continue
             # These tool receipts contain owned business jobs, not model suggestions.
-            if receipt.get("tool") not in {
-                "media.generate",
-                "media.job_observe",
-                "engineering.preview",
-                "engineering.preview_status",
-            }:
+            if receipt.get("tool") not in checkpoint.JOB_TOOLS:
                 continue
             value = data.get("job_id") or data.get("preview_job_id")
             if value:
@@ -728,12 +749,16 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 parts.append("\n\n")
             parts.append(
                 task.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
-                or label_ref("conversation.reviewReady")
+                or (
+                    label_ref("conversation.reviewMemory")
+                    if task.state.get("review", {}).get("tool") == "memory.propose"
+                    else label_ref("conversation.reviewReady")
+                )
             )
         simple_review = (
             len(reviews) == 1
             and reviews[0].state.get("review", {}).get("review", {}).get("tool")
-            == "object.propose_edit"
+            in {"object.propose_edit", "memory.propose"}
         )
         parts.extend(
             (
@@ -785,11 +810,32 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         "production": {
             **(message.context or {}).get("production", {}),
             "run_id": str(run.id),
+            "orchestrator": run.orchestrator,
+            "profile": run.context.get("profile", "standard"),
+            "use_memory": bool(run.context.get("use_memory")),
+            "allow_sandbox": bool(run.context.get("allow_sandbox")),
             "revision": run.revision,
             "status": run.status,
             "is_current": True,
             "plan": run.plan if run.status == "needs_plan_approval" else None,
             "questions": questions,
+            "reviews": [
+                {
+                    "task_id": str(t.id), "review_id": t.state.get("review_id"),
+                    "tool": review["tool"], "arguments": review["arguments"],
+                }
+                for t in rows
+                if t.status == "waiting_review"
+                and (review := t.state.get("review", {}).get("review"))
+                and review.get("tool") in {"memory.propose", "object.propose_edit"}
+            ],
+            "limits": {
+                "actions": sum(t.attempts for t in rows),
+                "max_total_actions": run.policy.get("max_total_actions", 240),
+                "max_active_seconds": run.policy.get("max_active_seconds", 7200),
+                "max_tasks": run.policy.get("max_tasks", 64),
+                "budget_points": run.policy.get("budget_points", 0),
+            },
             "guidance": {
                 "id": guidance_entry["id"],
                 "status": guidance_entry["status"],

@@ -1725,5 +1725,16 @@
   "methods.updated": "创作方法已更新，请刷新查看当前版本",
   "methods.requireInput": "请选择{{input}}",
   "methods.exampleTrashed": "示例剧本已移入回收站。可以恢复剧本或选择自己的镜头。",
-  "methods.exampleEdited": "这个示例已被编辑，请选择项目中的两个镜头。"
+  "methods.exampleEdited": "这个示例已被编辑，请选择项目中的两个镜头。",
+  "memory.changed": "这条记忆已经更新，请刷新后再决定。",
+  "memory.noSecrets": "请移除密钥、密码或无效字符后再保存。",
+  "memory.sourceMissing": "找不到可用的原对话消息。",
+  "memory.missing": "找不到这条记忆。",
+  "memory.duplicate": "同一范围内已有同名记忆，请编辑原记忆。",
+  "memory.limit": "每个项目最多保存 {{total}} 条个人记忆，可置顶 {{pins}} 条。",
+  "memory.keyReused": "此请求标识已经用于其他记忆操作。",
+  "memory.disabled": "本次制作未启用个人记忆。",
+  "memory.needsWork": "请先关联一个作品，再保存作品记忆。",
+  "conversation.reviewId": "请选择仍在等待确认的操作。",
+  "conversation.optionsChanged": "进行中的制作会沿用启动时的设置，请完成或停止后再更改。"
 }

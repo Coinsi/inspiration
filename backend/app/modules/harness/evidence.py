@@ -10,14 +10,28 @@ import uuid
 from sqlalchemy import select
 
 from app.models.harness import ProductionTask
+from app.modules.harness import checkpoint
 
 
 def evidence_tasks(db, run, task):
-    rows = list(db.scalars(select(ProductionTask).where(ProductionTask.run_id == run.id)))
-    by_id = {str(row.id): row for row in rows}
-    if str(task.id) not in by_id or task.run_id != run.id:
+    if task.run_id != run.id:
         return []
-    found, pending = {}, [task]
+    if not task.dependencies and not task.state.get("children"):
+        return [task]
+    # Traverse compact edges first. Do not pull every unrelated task's prompts,
+    # receipts, histories and technical checks into each leaf's transaction.
+    by_id = {
+        str(row.id): row
+        for row in db.execute(
+            select(
+                ProductionTask.id, ProductionTask.parent_id, ProductionTask.status,
+                ProductionTask.dependencies, ProductionTask.state["children"].label("children"),
+            ).where(ProductionTask.run_id == run.id)
+        )
+    }
+    if str(task.id) not in by_id:
+        return []
+    found, pending = {}, [by_id[str(task.id)]]
     while pending:
         current = pending.pop()
         if current.id in found:
@@ -29,11 +43,22 @@ def evidence_tasks(db, run, task):
             dependency = by_id.get(str(ident))
             if dependency and dependency.status == "succeeded":
                 pending.append(dependency)
-        for ident in current.state.get("children", []):
+        for ident in current.children or []:
             child = by_id.get(str(ident))
             if child and child.parent_id == current.id and child.status == "succeeded":
                 pending.append(child)
-    return list(found.values())
+    selected = {task.id: task}
+    if len(found) > 1:
+        selected.update({
+            row.id: row
+            for row in db.scalars(
+                select(ProductionTask).where(
+                    ProductionTask.run_id == run.id, ProductionTask.id.in_(found.keys()),
+                    ProductionTask.id != task.id,
+                )
+            )
+        })
+    return [selected[ident] for ident in found if ident in selected]
 
 
 def collect_receipts(db, run, task, *, state=None):
@@ -41,7 +66,10 @@ def collect_receipts(db, run, task, *, state=None):
     result = {}
     for source in evidence_tasks(db, run, task):
         current = state if source.id == task.id and state is not None else source.state
-        values = [step.get("receipt") for step in current.get("steps", [])]
+        values = [
+            *checkpoint.receipts(current),
+            *(step.get("receipt") for step in current.get("steps", [])),
+        ]
         values.append(current.get("job_receipt"))
         if source.status == "succeeded":
             values.append(source.result)
@@ -59,6 +87,8 @@ def collect_receipts(db, run, task, *, state=None):
                 except (ValueError, TypeError):
                     continue
             else:
-                key = json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str)
-            result[key] = receipt
+                link = checkpoint.link_key(receipt)
+                key = link or json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str)
+            if not receipt.get("locator_only") or key not in result:
+                result[key] = receipt
     return list(result.values())

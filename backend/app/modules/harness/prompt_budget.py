@@ -28,16 +28,64 @@ def bounded(packet, system):
         receipt = step.get("receipt", {})
         if receipt.get("tool") == "capabilities.discover" and isinstance(receipt.get("data"), list):
             receipt["data"] = [brief(t) for t in receipt["data"]]
-    while size() > MAX_BYTES and value.get("steps"):
-        value["steps"].pop(0)
-        removed += 1
-    history = value.get("context", {}).get("history", [])
-    while size() > MAX_BYTES and history:
-        history.pop(0)
-        removed += 1
-    if removed:
-        value["prompt_omissions"] = {"older_steps_or_history": removed}
-    # Never silently discard current user decisions, dependencies or fixed references.
+    # Bound inline fan-in before evicting recent working context. Keep every
+    # dependency id and expose an authenticated drill-down for compacted nodes.
+    if size() <= MAX_BYTES:
+        return value
+    from app.modules.harness.checkpoint import compact_result
+
+    limit = MAX_BYTES - 128  # leave space for omission counts
+    groups = ("preserved_results", "replaced_results", "child_results", "dependencies")
+    for key in groups:
+        for item in value.get(key, []):
+            if isinstance(item.get("result"), dict):
+                item["result"] = compact_result(item["result"], max_bytes=1200)
+            if len(item.get("goal", "")) > 240:
+                item["goal"] = item["goal"][:240]
+                item["goal_truncated"] = True
+
+    # JSON arrays use ", " between items. Measure each removed item just once,
+    # not an entire many-turn prompt for every history message.
+    used = size()
+
+    def trim(items, keep=0, *, oldest=True):
+        nonlocal used
+        count = 0
+        for item in (items if oldest else reversed(items)):
+            if used <= limit or len(items) - count <= keep:
+                break
+            count += 1
+            used -= len(json.dumps(item, ensure_ascii=False).encode())
+            if count < len(items):
+                used -= 2
+        if count:
+            if oldest:
+                del items[:count]
+            else:
+                del items[-count:]
+        return count
+
+    steps = value.get("steps", [])
+    removed += trim(steps, keep=2)
+    removed += trim(value.get("context", {}).get("history", []))
+    for key in groups:
+        if used <= limit:
+            break
+        for item in value.get(key, []):
+            if not item.get("id"):
+                continue
+            item["result"] = {"truncated": True}
+            if key in ("child_results", "dependencies"):
+                item["result"]["more"] = "production.read_result"
+            item.pop("goal", None)
+        used = size()
+    notes = trim(value.get("personal_memory", []), oldest=False)
+    removed += trim(steps)
+    if removed or notes:
+        value["prompt_omissions"] = {
+            "older_steps_or_history": removed, "personal_memory": notes,
+        }
+    # Never silently discard current user decisions, dependency IDs or fixed references.
     if size() > MAX_BYTES:
         raise CapabilityUnsupported(
             msg("harness.currentTaskContextExceedsRequestBudgetPleaseReduceThe")

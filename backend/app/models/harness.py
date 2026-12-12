@@ -113,3 +113,39 @@ class ProductionWorker(Base):
     __tablename__ = "production_worker"
     queue: Mapped[str] = mapped_column(String(255), primary_key=True)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AgentMemory(Base, TimestampMixin):
+    """Private, revocable preferences. Never part of the shared project document."""
+
+    __tablename__ = "agent_memory"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    project_id: Mapped[uuid.UUID] = ProjectScopedMixin.project_fk()
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID)
+    work_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID, ForeignKey("creative_work.id", ondelete="CASCADE")
+    )
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID, ForeignKey("conversation_message.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(String(72))
+    content: Mapped[str] = mapped_column(Text)
+    pinned: Mapped[bool] = mapped_column(default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    __table_args__ = (
+        Index("ix_memory_owner", "project_id", "created_by", "work_id", "updated_at"),
+    )
+
+
+class MemoryRequest(Base, TimestampMixin):
+    """Idempotency receipts survive erasure, without retaining the erased text."""
+
+    __tablename__ = "agent_memory_request"
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("project.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    request_key: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    memory_id: Mapped[uuid.UUID] = mapped_column(UUID)
+    revision: Mapped[int] = mapped_column(Integer)

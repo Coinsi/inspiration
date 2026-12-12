@@ -1725,5 +1725,16 @@
   "methods.updated": "The creative method has been updated. Refresh to view the current revision.",
   "methods.requireInput": "Please select {{input}}.",
   "methods.exampleTrashed": "The example script is in the trash. Restore it or select your own shots.",
-  "methods.exampleEdited": "This example has been edited. Select two shots from your project."
+  "methods.exampleEdited": "This example has been edited. Select two shots from your project.",
+  "memory.changed": "This memory has changed. Refresh before deciding.",
+  "memory.noSecrets": "Remove credentials, passwords or invalid characters before saving.",
+  "memory.sourceMissing": "The original conversation message is unavailable.",
+  "memory.missing": "This memory was not found.",
+  "memory.duplicate": "A memory with this title already exists in this scope. Edit the original.",
+  "memory.limit": "You can save {{total}} personal memories per project and pin {{pins}}.",
+  "memory.keyReused": "This request ID was already used for another memory change.",
+  "memory.disabled": "Personal memory is disabled for this production.",
+  "memory.needsWork": "Link a work before saving a memory for it.",
+  "conversation.reviewId": "Select a pending action to review.",
+  "conversation.optionsChanged": "The current production keeps its original settings. Finish or stop it before changing them."
 }

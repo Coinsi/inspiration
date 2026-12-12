@@ -1,0 +1,112 @@
+"""Long actions, bounded handoffs, immutable delivery evidence and graph boundaries."""
+
+# ruff: noqa: F811
+import copy
+import json
+import uuid
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.errors import Conflict, NotFound
+from app.models.generation import GenerationJob
+from app.models.harness import ProductionRun
+from app.modules.conversation.production import _job_ids
+from app.modules.harness import checkpoint, kernel, runtime, service
+from app.modules.harness.evidence import collect_receipts
+from app.modules.harness.prompt_budget import MAX_BYTES, bounded
+from app.modules.harness.verification import artifact_outputs
+from tests.test_harness_context import context
+from tests.test_harness_evidence import produced
+from tests.test_harness_runtime import plan, registered_fixture_kernel, seeded  # noqa: F401
+from tests.test_media_workflow import studio  # noqa: F401
+
+
+def test_oldest_output_survives_the_tool_window_and_revalidates(studio):
+    sessions, ids, rid = seeded(studio)
+    with sessions() as db:
+        ctx = context(db, ids)
+        reference, receipt = produced(db, ctx, ids)
+        job_id = uuid.UUID(receipt["data"]["job_id"])
+        run = db.get(ProductionRun, rid)
+        task = service.tasks(db, run)[0]
+        state = {}
+        for i in range(1, 48):
+            value = (
+                receipt
+                if i == 1
+                else {"tool": "project.overview", "status": "succeeded", "data": {"step": i}}
+            )
+            checkpoint.record(
+                state, value, SimpleNamespace(id=uuid.uuid4(), number=i), status="queued"
+            )
+            state["steps"] = [*state.get("steps", []), {"receipt": value}][-20:]
+        task.state, task.attempts = state, 47
+        db.commit()
+        task = service.tasks(db, run)[0]
+        assert len(task.state["checkpoint"]["recent"]) == 24
+        assert _job_ids([task]) == {job_id}
+        assert checkpoint.handoff(task)["latest_links"][0]["id"] == str(job_id)
+        receipts = collect_receipts(db, run, task)
+        assert (
+            artifact_outputs(db, ctx, receipts, [reference])[0]["reference"]["id"]
+            == reference["id"]
+        )
+        db.get(GenerationJob, job_id).status = "canceled"
+        db.flush()
+        with pytest.raises(Conflict):
+            artifact_outputs(db, ctx, receipts, [reference])
+
+
+def test_read_result_pages_only_current_graph_edges(studio):
+    sessions, ids, rid = seeded(
+        studio,
+        plan(("source", {}), ("unrelated", {}), ("next", {"dependencies": ["source"]})),
+    )
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        rows = {task.key: task for task in service.tasks(db, run)}
+        for key in ("source", "unrelated"):
+            rows[key].status = "succeeded"
+            rows[key].result = {"message": key * 1800}
+        ticket = service.claim(db, rid)
+        db.commit()
+        model = runtime.prepare(db, ticket)["packet"]
+        assert model["dependencies"][0]["result"]["truncated"]
+        execution = runtime.tool_context(run, ticket, rows["next"])
+        ctx = context(db, ids)
+        args = checkpoint.ReadResult(task_id=rows["source"].id, message_offset=2400)
+        data = checkpoint.read_result(db, ctx, execution, args)
+        assert len(data["message"]) == 2400 and data["message_length"] == 10800
+        with pytest.raises(NotFound):
+            checkpoint.read_result(
+                db, ctx, execution, checkpoint.ReadResult(task_id=rows["unrelated"].id)
+            )
+        rows["source"].status = "superseded"
+        db.flush()
+        with pytest.raises(NotFound):
+            checkpoint.read_result(db, ctx, execution, args)
+
+
+def test_large_fan_in_fits_without_losing_ids_decisions_or_recent_steps():
+    items = [
+        {
+            "id": str(uuid.uuid4()),
+            "goal": "镜头合成" * 900,
+            "result": {"message": "交付记录" * 900, "receipts": [{"data": "x" * 9000}]},
+        }
+        for _ in range(64)
+    ]
+    packet = {
+        "dependencies": items,
+        "child_results": copy.deepcopy(items),
+        "context": {"facts": {"user_decision": [{"text": "不要改结尾"}]}},
+        "steps": [{"receipt": {"tool": "project.overview", "status": "succeeded"}}],
+    }
+    value = bounded(packet, kernel.SYSTEM)
+    assert len((kernel.SYSTEM + json.dumps(value, ensure_ascii=False)).encode()) <= MAX_BYTES
+    assert value["context"] == packet["context"]
+    assert value["steps"] == packet["steps"]
+    assert [d["id"] for d in value["dependencies"]] == [d["id"] for d in items]
+    assert all(d["result"]["truncated"] for d in value["child_results"])
+    assert len(packet["dependencies"][0]["goal"]) == 3600

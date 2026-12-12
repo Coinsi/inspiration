@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.localization import display
+from app.core.localization import display, msg, render_labels
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.generation.workbench import Reference
 from app.modules.skill.schemas import SkillUse
@@ -53,11 +53,30 @@ class AttachmentInput(BaseModel):
 class ProductionControl(BaseModel):
     model_config = ConfigDict(extra="forbid")
     run_id: uuid.UUID
-    action: Literal["steer", "reply", "approve_plan", "guidance", "confirm_guidance", "respond"]
+    action: Literal[
+        "steer", "reply", "approve_plan", "guidance", "confirm_guidance", "respond",
+        "approve_tool", "reject_tool", "update_limits", "resume_receipt",
+    ]
+    review_id: uuid.UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    limits: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
     expected_revision: int = Field(ge=1)
     task_ids: list[uuid.UUID] = Field(default_factory=list, max_length=256)
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     guidance_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def operation(self):
+        from app.modules.harness.schemas import Control as RunControl
+
+        if self.action in {"approve_tool", "reject_tool", "resume_receipt", "update_limits"}:
+            RunControl(
+                request_key=uuid.UUID(int=0), expected_revision=self.expected_revision,
+                action=self.action, task_ids=self.task_ids,
+                review_id=self.review_id, limits=self.limits,
+            )
+        elif self.review_id or self.limits:
+            raise ValueError(render_labels(msg("conversation.reviewId")))
+        return self
 
 
 class CutSelection(BaseModel):
@@ -71,7 +90,15 @@ class CutSelection(BaseModel):
     end_ms: int = Field(gt=0, le=1_800_000)
 
 
+class AgentOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile: Literal["standard", "extended"] = "standard"
+    use_memory: bool = True
+    allow_sandbox: bool = False
+
+
 class Send(BaseModel):
+    agent_options: AgentOptions | None = Field(default=None, exclude_if=lambda v: v is None)
     content: str = Field(default="", max_length=8000)
     request_key: uuid.UUID
     model_provider: str | None = Field(default=None, max_length=120)

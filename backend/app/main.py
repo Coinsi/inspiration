@@ -21,6 +21,8 @@ from app.modules.transcription.router import router as transcription_router
 from app.modules.agent.router import router as agent_router
 from app.modules.harness.router import router as production_router
 from app.modules.harness.media_tools import register_tools as register_production_tools
+from app.modules.harness.memory import register_tools as register_memory_tools
+from app.modules.harness.checkpoint import register_tools as register_checkpoint_tools
 from app.modules.harness.editing_tools import register_tools as register_editing_tools
 from app.modules.harness.search_tools import register_tools as register_search_tools
 from app.modules.harness.work_tools import register_tools as register_work_tools
@@ -58,6 +60,8 @@ from app.modules.timeline.router import router as timeline_router
 from app.modules.narrative.tool_tasks import router as creative_tool_router
 
 register_production_tools()
+register_memory_tools()
+register_checkpoint_tools()
 register_editing_tools()
 register_search_tools()
 register_work_tools()

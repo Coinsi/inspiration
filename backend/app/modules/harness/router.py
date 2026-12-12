@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.models.harness import ProductionEvent, ProductionRun
-from app.modules.harness import schemas, service
+from app.modules.harness import memory, schemas, service
 from app.modules.harness.error_copy import localized_error
 from app.modules.harness.kernel_control import SwitchKernelRequest, switch
 
@@ -26,6 +26,16 @@ class GuidanceSubmission(GuidanceConfirmation):
     text: str
     task_ids: list[uuid.UUID] = []
     references: list[dict] = []
+
+
+@router.get("/memories")
+def memories(work_id: uuid.UUID | None = None, ctx: ProjectContext = RUN, db: Session = DB):
+    return memory.listing(db, ctx, work_id)
+
+
+@router.post("/memories")
+def update_memory(data: memory.Mutation, ctx: ProjectContext = RUN, db: Session = DB):
+    return memory.mutate(db, ctx, data)
 
 
 @router.post("/runs")

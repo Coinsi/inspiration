@@ -268,6 +268,7 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         expected = {
             "retry_message_id": str(retry_message_id) if retry_message_id else None,
             "mode": data.mode,
+            "agent_options": data.agent_options.model_dump() if data.agent_options else None,
             "model_provider": data.model_provider,
             "scope": [item.model_dump(mode="json") for item in data.scope],
             "skills": [item.model_dump(mode="json") for item in data.skills],
@@ -344,6 +345,8 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         execution.start(db, ctx, c, reply, execution_data, history)
     reply.context = {**reply.context, **input_context}
     user.context = dict(reply.context)
+    if data.agent_options:
+        user.context["agent_options"] = data.agent_options.model_dump()
     if retry_message_id:
         user.context["retry_message_id"] = str(retry_message_id)
     if not rows and c.title == "新的对话":
@@ -442,6 +445,7 @@ def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
     return {
         "content": source.content,
         "mode": context.get("mode", "standard"),
+        "agent_options": context.get("agent_options"),
         "model_provider": context.get("model_provider"),
         "scope": context.get("scope", []),
         "skills": context.get("skills", []),

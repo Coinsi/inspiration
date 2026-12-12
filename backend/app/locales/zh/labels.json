@@ -478,5 +478,9 @@
   "admin.serviceIndex": "素材索引",
   "admin.serviceProcessing": "媒体处理",
   "admin.serviceTranscription": "音视频转写",
-  "admin.serviceAgent": "Agent 制作"
+  "admin.serviceAgent": "Agent 制作",
+  "tools.memorySearch": "按关键词查找用户保存的项目和当前作品偏好，下一轮读取匹配内容",
+  "tools.memoryPropose": "提议保存用户明确要求记住的创作偏好，必须经本人确认",
+  "conversation.reviewMemory": "请确认是否保存这条创作记忆。",
+  "tools.readProductionResult": "分页读取当前步骤、直接依赖或子任务的结果和产物标识"
 }
