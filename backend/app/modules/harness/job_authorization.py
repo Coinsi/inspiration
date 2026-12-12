@@ -14,9 +14,7 @@ from app.core.permissions import require
 from app.models.asset import Asset
 from app.models.creation import Creation
 from app.models.engineering import EngineeringChange
-from app.models.generation import Generation
 from app.models.harness import ProductionRun, ProductionTask
-from app.models.library import LibraryMedia, MediaVersion
 from app.models.shot import Shot
 from app.models.timeline import Timeline
 from app.models.work import CreativeWork
@@ -44,32 +42,28 @@ def _target(db, ctx, kind, ident):
     return row
 
 
-def _reference(db, ctx, kind, ident, blob_hash):
-    """Refresh source identity, including soft-deleted library and generation owners."""
-    from app.modules.harness.media_context import describe_media
+def _references(db, ctx, pins):
+    """One live read per kind. Never collapse two hashes for the same source."""
+    from app.modules.harness import media_context
+    from app.modules.harness.context import ContextReference
 
-    ident = uuid.UUID(str(ident))
-    if kind == "media_version":
-        row = db.get(MediaVersion, ident, populate_existing=True)
-        if row:
-            db.get(LibraryMedia, row.media_id, populate_existing=True)
-    elif kind == "generation":
-        row = db.get(Generation, ident, populate_existing=True)
-        if row:
-            _target(db, ctx, row.target_type, row.target_id)
-    elif kind == "attachment":
-        from app.models.attachment import Attachment
-
-        # Refresh even when the same session materialized the source earlier.
-        # describe_media rechecks its live owner/project, readiness and hash.
-        db.get(Attachment, ident, populate_existing=True)
-    else:
-        raise Forbidden(msg('harness.theProductionTaskLacksVerifiableFixedMediaSources'))
-    if not blob_hash:
-        raise Forbidden(msg('harness.theProductionTaskLacksADetailedMediaSummary'))
-    return describe_media(
-        db, ctx, {"kind": kind, "id": str(ident), "expected_blob_hash": blob_hash}
-    )
+    refs = []
+    for kind, ident, blob_hash in dict.fromkeys(pins):
+        if kind not in {"generation", "media_version", "attachment"}:
+            raise Forbidden(msg("harness.theProductionTaskLacksVerifiableFixedMediaSources"))
+        if not blob_hash:
+            raise Forbidden(msg("harness.theProductionTaskLacksADetailedMediaSummary"))
+        refs.append(ContextReference(kind=kind, id=ident, expected_blob_hash=blob_hash))
+    # ctx was freshly authorized by validate_job. The queries scope soft-deleted
+    # identities, generation targets, attachment owners and refresh all blob metadata.
+    sources = media_context._sources(db, ctx, refs)
+    for ref in refs:
+        if ref.kind == "generation" and (source := sources.get((ref.kind, ref.id))):
+            if not source[1]:
+                raise Forbidden(
+                    msg("harness.productionObjectivesAreNoLongerAvailableExecutionHasBeen")
+                )
+        media_context._resolve(db, ctx, ref, sources=sources)
 
 
 class SubmissionPaused(Exception):
@@ -153,21 +147,17 @@ def _engineering_sources(db, ctx, snapshot):
             for node in closure(db, work_id, change.snapshot["manifest_ref"])
             if node["kind"] == "resource"
         )
-    seen = set()
-    for item in sources:
-        key = (item["source_kind"], item["source_id"], item["blob_hash"])
-        if key in seen:
-            continue
-        seen.add(key)
-        _reference(
-            db, ctx, "media_version" if key[0] == "library" else "generation", key[1], key[2]
-        )
+    kinds = {"library": "media_version", "generation": "generation"}
+    pins = [
+        (kinds.get(item["source_kind"]), item["source_id"], item["blob_hash"]) for item in sources
+    ]
     # Legacy editable timeline documents also freeze their generation references.
     if snapshot.get("operation") == "render":
         opts = snapshot.get("options", {})
         for item in [*snapshot.get("clips", []), *opts.get("audio", []), *opts.get("visuals", [])]:
             if item.get("generation_id"):
-                _reference(db, ctx, "generation", item["generation_id"], item.get("blob_hash"))
+                pins.append(("generation", item["generation_id"], item.get("blob_hash")))
+    _references(db, ctx, pins)
 
 
 def validate_job(db, job, snapshot=None, *, phase="submit"):
@@ -228,7 +218,7 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             raise Conflict(
                 msg("harness.handleInconsistenciesBetweenTheSourceFileAndFixedReferences")
             )
-        _reference(db, ctx, ref.get("kind"), ref.get("id"), ref.get("expected_blob_hash"))
+        _references(db, ctx, [(ref.get("kind"), ref.get("id"), ref.get("expected_blob_hash"))])
     elif tool == "engineering.preview":
         if job.provider != "local" or snapshot.get("operation") not in {
             "render",

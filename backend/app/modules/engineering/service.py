@@ -9,7 +9,7 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
@@ -102,88 +102,123 @@ def read(db, ctx, work_id):
 
 
 def pin(db, ctx, work_id, command):
-    # Lock library identity using the same lock as trash; pins and trash serialize.
-    if command.source_kind == "library":
-        from app.modules.library.service import version
+    return _pin_many(db, ctx, work_id, [command])[0]
 
-        _, src = version(db, ctx.project.id, command.source_id, lock=True)
-        if src.status != "ready" or not src.original_hash:
-            raise CapabilityUnsupported(msg('engineering.theMaterialsAreNotReadyYet'))
-        blob_hash, media_type = src.original_hash, src.media_type
-    else:
-        src = db.get(Generation, command.source_id)
-        if not src or src.project_id != ctx.project.id:
-            raise NotFound(msg('engineering.theGeneratedResultDoesNotExist'))
-        blob_hash, media_type = src.output_blob_hash, src.output_type
-    if not blob_hash or not db.get(Blob, blob_hash):
-        raise CapabilityUnsupported(msg('engineering.theSourceFileIsUnavailable'))
-    row = db.scalar(
-        select(EngineeringResource).where(
-            EngineeringResource.work_id == work_id,
-            EngineeringResource.source_kind == command.source_kind,
-            EngineeringResource.source_id == command.source_id,
+
+def _pin_many(db, ctx, work_id, commands, *, existing_only=False):
+    """Resolve a mixed batch while holding the work lock, in stable library lock order."""
+    from app.models.library import LibraryMedia, MediaVersion
+
+    if not commands:
+        return []
+    keys = [(c.source_kind, c.source_id) for c in commands]
+    versions = {ident for kind, ident in keys if kind == "library"}
+    generations = {ident for kind, ident in keys if kind == "generation"}
+    sources = {}
+    if versions:
+        # Same row locks as library trash. Refresh the versions in a new statement
+        # *after* any lock wait so an upload/trash race cannot pin stale bytes.
+        locked = set(db.scalars(
+            select(LibraryMedia.id)
+            .join(MediaVersion, MediaVersion.media_id == LibraryMedia.id)
+            .where(
+                LibraryMedia.project_id == ctx.project.id, LibraryMedia.deleted_at.is_(None),
+                MediaVersion.id.in_(versions),
+            )
+            .order_by(LibraryMedia.id, MediaVersion.id)
+            .with_for_update(of=LibraryMedia)
+        ))
+        query = (
+            select(MediaVersion.id, MediaVersion.status, MediaVersion.original_hash,
+                   MediaVersion.media_type, Blob.hash)
+            .outerjoin(Blob, Blob.hash == MediaVersion.original_hash)
+            .where(MediaVersion.id.in_(versions), MediaVersion.media_id.in_(locked))
         )
+        for ident, status, original, kind, blob in db.execute(query):
+            if status != "ready" or not original:
+                raise CapabilityUnsupported(msg("engineering.theMaterialsAreNotReadyYet"))
+            sources["library", ident] = blob, kind
+        if len(sources) != len(versions):
+            raise NotFound(msg("library.theMaterialVersionDoesNotExist"))
+    if generations:
+        query = (
+            select(Generation.id, Generation.output_type, Blob.hash)
+            .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
+            .where(Generation.project_id == ctx.project.id, Generation.id.in_(generations))
+        )
+        for ident, kind, blob in db.execute(query):
+            sources["generation", ident] = blob, kind
+        if len(sources) != len(versions) + len(generations):
+            raise NotFound(msg("engineering.theGeneratedResultDoesNotExist"))
+    Resource = EngineeringResource
+    resource_query = (
+        select(Resource)
+        .where(
+            Resource.work_id == work_id,
+            tuple_(Resource.source_kind, Resource.source_id).in_(sources.keys()),
+        )
+        .execution_options(populate_existing=True)
     )
-    if row:
-        if row.blob_hash != blob_hash or row.media_type != media_type:
-            raise Conflict(msg('engineering.theSourceVersionContentHasChangedAndCannotBe'))
-        return row
-    row = EngineeringResource(
-        work_id=work_id,
-        source_kind=command.source_kind,
-        source_id=command.source_id,
-        blob_hash=blob_hash,
-        media_type=media_type,
-        media_version_id=command.source_id if command.source_kind == "library" else None,
-        generation_id=command.source_id if command.source_kind == "generation" else None,
-    )
-    db.add(row)
-    db.flush()
-    return row
+    found = {(r.source_kind, r.source_id): r for r in db.scalars(resource_query)}
+    created = []
+    for key in dict.fromkeys(keys):
+        source_kind, source_id = key
+        blob_hash, media_type = sources[key]
+        if not blob_hash:
+            raise CapabilityUnsupported(msg("engineering.theSourceFileIsUnavailable"))
+        if row := found.get(key):
+            if row.blob_hash != blob_hash or row.media_type != media_type:
+                raise Conflict(msg("engineering.theSourceVersionContentHasChangedAndCannotBe"))
+            continue
+        if existing_only:
+            raise Conflict(msg("engineering.projectReferenceAndFixedSourcesDoNotMatch"))
+        found[key] = Resource(
+            work_id=work_id,
+            source_kind=source_kind,
+            source_id=source_id,
+            blob_hash=blob_hash,
+            media_type=media_type,
+            media_version_id=source_id if source_kind == "library" else None,
+            generation_id=source_id if source_kind == "generation" else None,
+        )
+        created.append(found[key])
+    if created:
+        db.add_all(created)
+        db.flush()
+    return [found[key] for key in keys]
 
 
-def source_order(db, item):
-    from app.models.library import MediaVersion
+def pin_items(db, ctx, work_id, items, *, existing_only=False):
+    commands = [
+        schemas.Add(
+            operation="resource.add",
+            **{k: item[k] for k in ("usage_id", "source_kind", "source_id", "name")},
+        )
+        for item in items
+    ]
+    return _pin_many(db, ctx, work_id, commands, existing_only=existing_only)
 
-    src = (
-        db.get(MediaVersion, uuid.UUID(item["source_id"]))
-        if item["source_kind"] == "library"
-        else None
-    )
-    return (item["source_kind"], str(src.media_id) if src else item["source_id"], item["source_id"])
 
-
-def validate_sources(db, ctx, work_id, snapshot):
-    # Recheck ownership/readiness at adoption, including restored historical sources.
-    items = list(snapshot["resources"])
-    if snapshot.get("manifest_ref"):
+def validate_sources(db, ctx, work_id, snapshot, *, reachable=None):
+    # A nested document may retain sources no longer listed at the top level.
+    if reachable is None:
         from app.modules.engineering.documents import closure
 
-        # A nested document can retain a resource no longer listed as a top-level
-        # usage. Validate every reachable leaf, not only the visible material list.
-        for node in closure(db, work_id, snapshot["manifest_ref"]):
-            if node["kind"] == "resource":
-                items.append({**node["payload"], "usage_id": node["id"], "name": node["title"]})
-    checked = set()
-    for item in sorted(items, key=lambda x: source_order(db, x)):
-        key = (item["resource_id"], item["blob_hash"])
-        if key in checked:
-            continue
-        row = pin(
-            db,
-            ctx,
-            work_id,
-            schemas.Add(
-                operation="resource.add",
-                usage_id=item["usage_id"],
-                source_kind=item["source_kind"],
-                source_id=item["source_id"],
-                name=item["name"],
-            ),
-        )
-        if str(row.id) != item["resource_id"] or row.blob_hash != item["blob_hash"]:
-            raise Conflict(msg('engineering.projectReferenceAndFixedSourcesDoNotMatch'))
-        checked.add(key)
+        ref = snapshot.get("manifest_ref")
+        reachable = closure(db, work_id, ref) if ref else []
+    items = list(snapshot["resources"])
+    items.extend(
+        {**node["payload"], "usage_id": node["id"], "name": node["title"]}
+        for node in reachable if node["kind"] == "resource"
+    )
+    rows = pin_items(db, ctx, work_id, items, existing_only=True)
+    for item, row in zip(items, rows, strict=True):
+        if (
+            str(row.id) != item["resource_id"] or row.blob_hash != item["blob_hash"]
+            or row.media_type != item.get("media_type", row.media_type)
+        ):
+            raise Conflict(msg("engineering.projectReferenceAndFixedSourcesDoNotMatch"))
+    return reachable
 
 
 def change_out(row):
@@ -416,16 +451,8 @@ def propose(db, ctx, work_id, data):
         raise CapabilityUnsupported(msg('engineering.atThisStageAMaximumOf1000MaterialsCan'))
     if len({i["usage_id"] for i in candidate["resources"]}) != len(candidate["resources"]):
         raise Conflict(msg('engineering.materialUsageIdentifiersAreDuplicated'))
-    for item in sorted(candidate["resources"], key=lambda i: source_order(db, i)):
-        src = pin(
-            db,
-            ctx,
-            row.id,
-            schemas.Add(
-                operation="resource.add",
-                **{k: item[k] for k in ("usage_id", "source_kind", "source_id", "name")},
-            ),
-        )
+    pins = pin_items(db, ctx, row.id, candidate["resources"])
+    for item, src in zip(candidate["resources"], pins, strict=True):
         if "resource_id" in item and (
             item["resource_id"] != str(src.id) or item["blob_hash"] != src.blob_hash
         ):
@@ -457,7 +484,7 @@ def propose(db, ctx, work_id, data):
         not c.publish_output and str(c.document_id) not in reachable_ids for c in native_commands
     ):
         raise Conflict(msg('engineering.theDependentDocumentationMustBeCitedInTheWork'))
-    validate_sources(db, ctx, row.id, candidate)
+    validate_sources(db, ctx, row.id, candidate, reachable=reachable)
     from app.modules.engineering.native_v2 import review_items
 
     candidate["sync_reviews"] = review_items(reachable)
@@ -519,26 +546,27 @@ def accept(db, ctx, work_id, change_id, data):
         raise Conflict(
             msg("engineering.theSelectedReadOrWritePremiseHasChangedPlease"), {"conflicts": changed}
         )
-    validate_sources(db, ctx, row.id, change.snapshot)
-    from app.modules.engineering.documents import closure
+    reachable = validate_sources(db, ctx, row.id, change.snapshot)
 
     if change.snapshot.get("manifest_ref"):
         from app.modules.engineering.native_v2 import review_items
 
-        issues = review_items(closure(db, row.id, change.snapshot["manifest_ref"]))
+        issues = review_items(reachable)
         required = {item["key"] for item in issues}
         if required - set(data.acknowledged_reviews):
             raise Conflict(
                 msg("engineering.thereAreSynchronizationChangesThatNeedReviewPleaseCheckAnd")
             )
     committed_snapshot = copy.deepcopy(change.snapshot)
-    from app.modules.engineering.review import pin_native_artifacts
+    from app.modules.engineering import review
 
-    pin_native_artifacts(db, ctx, change, committed_snapshot)
+    previews = (
+        review.latest_previews(db, ctx, change)
+        if change.timeline_update or committed_snapshot.get("native_roots") else {}
+    )
+    review.pin_native_artifacts(committed_snapshot, previews)
     if change.timeline_update:
-        from app.modules.engineering.review import adopt_timeline
-
-        adopt_timeline(db, ctx, change, committed_snapshot)
+        review.adopt_timeline(db, ctx, change, committed_snapshot, previews)
     revision = row.engineering_revision + 1
     db.add(
         EngineeringCommit(

@@ -8,8 +8,9 @@ import copy
 import hashlib
 import json
 import uuid
+from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, column, func, select, tuple_, values
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
@@ -33,6 +34,18 @@ def digest(inputs, payload):
     ).hexdigest()
 
 
+@dataclass(frozen=True)
+class Draft:
+    document_id: uuid.UUID
+    kind: str
+    title: str
+    inputs: dict
+    payload: dict
+    timeline_id: uuid.UUID | None = None
+    schema_version: int | None = None
+    preserve_unknown: bool = False
+
+
 def append(
     db,
     ctx,
@@ -46,59 +59,99 @@ def append(
     schema_version=None,
     preserve_unknown=False,
 ):
-    if kind not in SUPPORTED and not preserve_unknown:
+    draft = Draft(
+        document_id, kind, title, inputs, payload, timeline_id, schema_version, preserve_unknown
+    )
+    return append_batch(db, ctx, work_id, [draft])[document_id]
+
+
+def _validate(draft):
+    if draft.kind not in SUPPORTED and not draft.preserve_unknown:
         raise CapabilityUnsupported(
             msg("engineering.noVerifierOrExecutionAdapterRegisteredForThisEditing")
         )
-    schema_version = schema_version or SUPPORTED.get(kind)
+    version = draft.schema_version or SUPPORTED.get(draft.kind)
     try:
-        if preserve_unknown:
-            document_types.validate_stored(kind, schema_version, inputs, payload)
+        if draft.preserve_unknown:
+            document_types.validate_stored(draft.kind, version, draft.inputs, draft.payload)
         else:
-            document_types.adapter(kind, schema_version).validate(inputs, payload)
+            document_types.adapter(draft.kind, version).validate(draft.inputs, draft.payload)
     except ValueError as exc:
         raise CapabilityUnsupported(
             msg("engineering.invalidProjectDocumentStructure"), {"reason": str(exc)}
         ) from exc
-    doc = db.get(Document, document_id)
-    if doc and (
-        doc.work_id != work_id or doc.kind != kind or doc.source_timeline_id != timeline_id
-    ):
-        raise Conflict(msg('engineering.theDocumentIdentityDoesNotMatchTheTypeOrAffiliation'))
-    if not doc:
-        doc = Document(
-            id=document_id, work_id=work_id, kind=kind, title=title, source_timeline_id=timeline_id
+    return version, digest(draft.inputs, draft.payload)
+
+
+def append_batch(db, ctx, work_id, drafts):
+    """Append one dependency level under the caller's work lock; reuse exact revisions."""
+    if not drafts:
+        return {}
+    signatures = {}
+    by_id = {}
+    for draft in drafts:
+        key = draft.document_id
+        signature = _validate(draft)
+        if key in by_id:
+            previous = by_id[key]
+            if (
+                previous.kind != draft.kind or previous.timeline_id != draft.timeline_id
+                or signatures[key] != signature
+            ):
+                raise Conflict(msg("engineering.oneChangeCannotOverwriteTheSameDocument"))
+            continue  # Multiple names may reference a single, immutable resource.
+        by_id[key], signatures[key] = draft, signature
+    wanted = values(
+        column("id", Document.id.type), column("version", Revision.schema_version.type),
+        column("digest", Revision.content_hash.type), name="wanted",
+    ).data([(key, *signature) for key, signature in signatures.items()])
+    # Join the requested keys only. Avoid loading any previous JSON or scanning
+    # all revisions into Python to allocate numbers and find prior exact matches.
+    match = and_(
+        Revision.schema_version == wanted.c.version, Revision.content_hash == wanted.c.digest
+    )
+    query = (
+        select(
+            Document.id, Document.work_id, Document.kind, Document.source_timeline_id,
+            func.max(Revision.revision).label("latest"),
+            func.max(Revision.revision).filter(match).label("prior"),
         )
-        db.add(doc)
+        .select_from(Document)
+        .join(wanted, Document.id == wanted.c.id)
+        .outerjoin(Revision, Revision.document_id == Document.id)
+        .group_by(Document.id)
+    )
+    stored = {row.id: row for row in db.execute(query)}
+    documents, revisions, output = [], [], {}
+    for key, draft in by_id.items():
+        doc = stored.get(key)
+        if doc and (
+            doc.work_id != work_id or doc.kind != draft.kind
+            or doc.source_timeline_id != draft.timeline_id
+        ):
+            raise Conflict(msg("engineering.theDocumentIdentityDoesNotMatchTheTypeOrAffiliation"))
+        if not doc:
+            documents.append(Document(
+                id=key, work_id=work_id, kind=draft.kind,
+                title=draft.title, source_timeline_id=draft.timeline_id,
+            ))
+        number = doc.prior if doc else None
+        if number is None:
+            number = ((doc.latest if doc else None) or 0) + 1
+            version, fingerprint = signatures[key]
+            revisions.append(Revision(
+                document_id=key, revision=number, schema_version=version, content_hash=fingerprint,
+                inputs=copy.deepcopy(draft.inputs), payload=copy.deepcopy(draft.payload),
+                created_by=ctx.user.id,
+            ))
+        output[key] = {"id": str(key), "revision": number}
+    if documents:
+        db.add_all(documents)
         db.flush()
-    fingerprint = digest(inputs, payload)
-    prior = db.scalar(
-        select(Revision)
-        .where(
-            Revision.document_id == doc.id,
-            Revision.content_hash == fingerprint,
-            Revision.schema_version == schema_version,
-        )
-        .order_by(Revision.revision.desc())
-    )
-    if prior:
-        return {"id": str(doc.id), "revision": prior.revision}
-    number = (
-        db.scalar(select(func.max(Revision.revision)).where(Revision.document_id == doc.id)) or 0
-    ) + 1
-    db.add(
-        Revision(
-            document_id=doc.id,
-            revision=number,
-            schema_version=schema_version,
-            content_hash=fingerprint,
-            inputs=copy.deepcopy(inputs),
-            payload=copy.deepcopy(payload),
-            created_by=ctx.user.id,
-        )
-    )
-    db.flush()
-    return {"id": str(doc.id), "revision": number}
+    if revisions:
+        db.add_all(revisions)
+        db.flush()
+    return output
 
 
 def read_revision(db, work_id, document_id, revision):
@@ -118,64 +171,98 @@ def verified_revision(doc, row):
     return doc, row
 
 
+def _key(reference):
+    return uuid.UUID(str(reference["id"])), reference["revision"]
+
+
+def _fixed(db, work_id, keys):
+    """Load exactly the referenced revisions in this work, validating each only once."""
+    keys = set(keys)
+    if not keys:
+        return {}
+    if len(keys) > 2000:
+        raise CapabilityUnsupported(
+            msg("engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable")
+        )
+    query = (
+        select(Document, Revision)
+        .join(Revision, Document.id == Revision.document_id)
+        .where(
+            Document.work_id == work_id,
+            tuple_(Revision.document_id, Revision.revision).in_(keys),
+        )
+        .execution_options(populate_existing=True)
+    )
+    rows = {
+        (doc.id, row.revision): verified_revision(doc, row) for doc, row in db.execute(query)
+    }
+    if len(rows) != len(keys):
+        # Distinguish a missing revision without exposing a foreign document.
+        missing, _ = next(iter(keys - rows.keys()))
+        if db.scalar(
+            select(Document.id).where(Document.id == missing, Document.work_id == work_id)
+        ):
+            raise NotFound(msg("engineering.noDocumentRevisionsExist"))
+        raise NotFound(msg("engineering.theProjectDocumentDoesNotExistOrDoesNotBelong"))
+    return rows
+
+
 def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
     """Create resource leaves then sequence roots atomically with the candidate."""
-    resource_refs = {}
+    leaves, roots = [], {}
     for item in snapshot["resources"]:
         resource_id = uuid.uuid5(
             work_id, "resource:" + item["source_kind"] + ":" + item["source_id"]
         )
-        resource_refs[item["usage_id"]] = append(
-            db,
-            ctx,
-            work_id,
-            resource_id,
-            "resource",
-            item["name"],
-            {},
-            {
-                "source_kind": item["source_kind"],
-                "source_id": item["source_id"],
-                "resource_id": item["resource_id"],
-                "blob_hash": item["blob_hash"],
-                "media_type": item["media_type"],
-            },
-        )
+        roots[item["usage_id"]] = resource_id
+        leaves.append(Draft(
+            resource_id, "resource", item["name"], {},
+            {key: item[key] for key in (
+                "source_kind", "source_id", "resource_id", "blob_hash", "media_type"
+            )},
+        ))
+    resources = append_batch(db, ctx, work_id, leaves)
+    resource_refs = {usage: resources[ident] for usage, ident in roots.items()}
     snapshot["resource_roots"] = resource_refs
     refs = copy.deepcopy(snapshot.get("document_roots", {}))
-    for tid, capture in snapshot.get("timeline_captures", {}).items():
-        timeline_id = uuid.UUID(tid)
-        inputs = {}
-        for item in snapshot["resources"]:
-            if item.get("timeline_capture") != tid:
-                continue
-            inputs[item["usage_id"]] = {
+    captures = snapshot.get("timeline_captures", {})
+    timeline_ids = {uuid.UUID(tid) for tid in captures}
+    names = {}
+    if timeline_ids:
+        names = dict(db.execute(
+            select(Timeline.id, Timeline.name)
+            .where(Timeline.id.in_(timeline_ids), Timeline.project_id == ctx.project.id)
+        ).all())
+    prior = _fixed(db, work_id, (
+        _key(refs[tid]) for tid in captures if tid in refs and not (aspects or {}).get(tid)
+    ))
+    by_timeline = {}
+    for item in snapshot["resources"]:
+        if tid := item.get("timeline_capture"):
+            by_timeline.setdefault(tid, {})[item["usage_id"]] = {
                 "target": resource_refs[item["usage_id"]],
                 "media_type": item["media_type"],
             }
+    sequences, keys = [], {}
+    for tid, capture in captures.items():
+        timeline_id = uuid.UUID(tid)
         editor = copy.deepcopy(capture["document"])
         editor.pop("revision", None)
         frozen = copy.deepcopy(capture["render_snapshot"])
         frozen["tracks"].pop("timeline_revision", None)
-        existing = refs.get(tid)
         aspect = (aspects or {}).get(tid)
-        if not aspect and existing:
-            _, previous = read_revision(
-                db, work_id, uuid.UUID(existing["id"]), existing["revision"]
-            )
+        if not aspect and tid in refs:
+            _, previous = prior[_key(refs[tid])]
             aspect = previous.payload["aspect_ratio"]
-        t = db.get(Timeline, timeline_id)
-        refs[tid] = append(
-            db,
-            ctx,
-            work_id,
-            uuid.uuid5(work_id, "sequence:" + tid),
-            "sequence.timeline",
-            t.name if t else "剪辑文档",
-            inputs,
+        keys[tid] = uuid.uuid5(work_id, "sequence:" + tid)
+        sequences.append(Draft(
+            keys[tid], "sequence.timeline", names.get(timeline_id, "剪辑文档"),
+            by_timeline.get(tid, {}),
             {"editor": editor, "render_snapshot": frozen, "aspect_ratio": aspect or "16:9"},
             timeline_id,
-        )
+        ))
+    stored = append_batch(db, ctx, work_id, sequences)
+    refs.update({tid: stored[key] for tid, key in keys.items()})
     snapshot["document_roots"] = refs
     inputs = {
         "sequence:" + tid: {"target": ref, "accepts": "sequence.timeline"}
@@ -188,8 +275,10 @@ def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
         }
     )
     outputs = {tid: {"input": "sequence:" + tid, "streams": ["picture", "sound"]} for tid in refs}
-    for key, ref in snapshot.get("native_roots", {}).items():
-        doc, content = read_revision(db, work_id, uuid.UUID(ref["id"]), ref["revision"])
+    native = snapshot.get("native_roots", {})
+    fixed = _fixed(db, work_id, (_key(ref) for ref in native.values()))
+    for key, ref in native.items():
+        doc, content = fixed[_key(ref)]
         port = "document:" + key
         inputs[port] = {"target": ref, "accepts": doc.kind}
         outputs[key] = {
@@ -225,14 +314,13 @@ def compile_sequence(db, work_id, reference):
     frozen = copy.deepcopy(row.payload["render_snapshot"])
     leaves = [*frozen["clips"], *frozen["tracks"]["audio"], *frozen["tracks"]["visuals"]]
     used = set()
+    resources = _fixed(db, work_id, (_key(link["target"]) for link in row.inputs.values()))
     for item in leaves:
         usage = item.get("usage_id")
         link = row.inputs.get(usage)
         if not link:
             raise Conflict(msg('engineering.theEngineeringDocumentLacksReferencesToFixedMaterials'))
-        child, resource = read_revision(
-            db, work_id, uuid.UUID(link["target"]["id"]), link["target"]["revision"]
-        )
+        child, resource = resources[_key(link["target"])]
         if child.kind != "resource" or resource.inputs:
             raise CapabilityUnsupported(
                 msg("engineering.theCurrentEditingAdapterOnlyAcceptsInputFromFixed")
@@ -249,7 +337,10 @@ def compile_sequence(db, work_id, reference):
 
 
 def sequence_view(db, work_id, document_id, revision):
-    doc, row = read_revision(db, work_id, document_id, revision)
+    return _view(*read_revision(db, work_id, document_id, revision))
+
+
+def _view(doc, row):
     return {
         "id": str(doc.id),
         "title": doc.title,
@@ -266,52 +357,54 @@ def sequence_view(db, work_id, document_id, revision):
 
 
 def index(db, work_id):
+    """The revision picker needs neither document payloads nor their input graphs."""
     from app.models.work import WorkTimeline
 
-    result = []
-    for doc in db.scalars(
-        select(Document).where(Document.work_id == work_id).order_by(Document.created_at)
-    ):
-        revisions = list(
-            db.scalars(
-                select(Revision)
-                .where(Revision.document_id == doc.id)
-                .order_by(Revision.revision.desc())
-            )
+    query = (
+        select(
+            Document.id, Document.title, Document.kind, Document.source_timeline_id,
+            WorkTimeline.document_revision, Revision.revision, Revision.schema_version,
+            Revision.content_hash, Revision.created_at,
         )
-        link = (
-            db.get(WorkTimeline, (work_id, doc.source_timeline_id))
-            if doc.source_timeline_id
-            else None
+        .outerjoin(Revision, Revision.document_id == Document.id)
+        .outerjoin(
+            WorkTimeline,
+            and_(
+                WorkTimeline.work_id == Document.work_id,
+                WorkTimeline.timeline_id == Document.source_timeline_id,
+            ),
         )
-        result.append(
-            {
-                "working_revision": link.document_revision if link else None,
-                "id": str(doc.id),
-                "title": doc.title,
-                "kind": doc.kind,
-                "source_timeline_id": str(doc.source_timeline_id)
-                if doc.source_timeline_id
-                else None,
-                "revisions": [
-                    {
-                        "revision": r.revision,
-                        "schema_version": r.schema_version,
-                        "adapter_available": document_types.available(doc.kind, r.schema_version),
-                        "content_hash": r.content_hash,
-                        "created_at": r.created_at,
-                    }
-                    for r in revisions
-                ],
+        .where(Document.work_id == work_id)
+        .order_by(Document.created_at, Document.id, Revision.revision.desc())
+    )
+    documents = {}
+    for row in db.execute(query):
+        if row.id not in documents:
+            documents[row.id] = {
+                "working_revision": row.document_revision,
+                "id": str(row.id),
+                "title": row.title,
+                "kind": row.kind,
+                "source_timeline_id": (
+                    str(row.source_timeline_id) if row.source_timeline_id else None
+                ),
+                "revisions": [],
             }
-        )
-    return result
+        if row.revision is not None:
+            documents[row.id]["revisions"].append({
+                "revision": row.revision,
+                "schema_version": row.schema_version,
+                "adapter_available": document_types.available(row.kind, row.schema_version),
+                "content_hash": row.content_hash,
+                "created_at": row.created_at,
+            })
+    return list(documents.values())
 
 
 def sync_working(db, ctx, work_id, timeline_id):
     """Persist an editable revision without promoting it to adopted content."""
     from app.models.work import WorkTimeline
-    from app.modules.engineering import schemas, service, timeline
+    from app.modules.engineering import service, timeline
     from app.modules.generation.jobs import document_render_snapshot
     from app.modules.timeline import editing
     from app.modules.timeline.schemas import TimelineDocumentIn
@@ -330,16 +423,8 @@ def sync_working(db, ctx, work_id, timeline_id):
         frozen = {"clips": [], "tracks": {"audio": [], "visuals": [], "subtitles": []}}
     snapshot = {"resources": []}
     timeline.store(snapshot, timeline_id, document, frozen)
-    for item in sorted(snapshot["resources"], key=lambda i: service.source_order(db, i)):
-        src = service.pin(
-            db,
-            ctx,
-            work_id,
-            schemas.Add(
-                operation="resource.add",
-                **{k: item[k] for k in ("usage_id", "source_kind", "source_id", "name")},
-            ),
-        )
+    pins = service.pin_items(db, ctx, work_id, snapshot["resources"])
+    for item, src in zip(snapshot["resources"], pins, strict=True):
         if src.blob_hash != item["blob_hash"]:
             raise Conflict(msg('engineering.theWorkingDocumentMediaSourceHasChanged'))
         item.update(resource_id=str(src.id), blob_hash=src.blob_hash, media_type=src.media_type)
@@ -388,44 +473,63 @@ def initialize(db, ctx, work_id):
 
 
 def closure(db, work_id, reference):
-    """Resolve a fixed dependency closure; metadata only, no untrusted file paths."""
+    return dependencies(db, work_id, [reference])
+
+
+def dependencies(db, work_id, references):
+    """Fetch dependencies by depth, then check edges in the original post-order."""
+    roots = list(dict.fromkeys(_key(ref) for ref in references))
+    pending, nodes = set(roots), {}
+    for _ in range(32):
+        if not pending:
+            break
+        if len(nodes) + len(pending) > 2000:
+            raise CapabilityUnsupported(
+                msg("engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable")
+            )
+        level = _fixed(db, work_id, pending)
+        nodes.update(level)
+        pending = {
+            _key(link["target"]) for _, row in level.values() for link in row.inputs.values()
+        } - nodes.keys()
+    if pending:
+        raise CapabilityUnsupported(
+            msg("engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable")
+        )
+    valid_media = {
+        "image.document": {"image"},
+        "audio.document": {"audio", "video"},
+        "composition.document": {"image", "video"},
+    }
     result, active, seen = [], set(), set()
 
-    def visit(ref):
-        key = (ref["id"], ref["revision"])
+    def visit(key):
         if key in active:
-            raise Conflict(msg('engineering.theProjectDependenciesHaveLoops'))
+            raise Conflict(msg("engineering.theProjectDependenciesHaveLoops"))
         if key in seen:
             return
-        if len(seen) >= 2000 or len(active) >= 32:
+        if len(active) >= 32:
             raise CapabilityUnsupported(
                 msg("engineering.thisProjectRequiresMoreResourcesThanCurrentlyAvailable")
             )
         active.add(key)
-        doc, row = read_revision(db, work_id, uuid.UUID(ref["id"]), ref["revision"])
+        doc, row = nodes[key]
         for link in row.inputs.values():
-            child, _ = read_revision(
-                db, work_id, uuid.UUID(link["target"]["id"]), link["target"]["revision"]
-            )
+            target = _key(link["target"])
+            child, resource = nodes[target]
             if link.get("accepts") and child.kind != link["accepts"]:
-                raise Conflict(msg('engineering.theProjectDependencyTypeDoesNotMatch'))
-            if child.kind == "resource" and doc.kind in {
-                "image.document",
-                "audio.document",
-                "composition.document",
-            }:
-                _, resource = read_revision(db, work_id, child.id, link["target"]["revision"])
-                allowed = {
-                    "image.document": {"image"},
-                    "audio.document": {"audio", "video"},
-                    "composition.document": {"image", "video"},
-                }[doc.kind]
-                if resource.payload["media_type"] not in allowed:
-                    raise Conflict(msg('engineering.theMediaStreamTypeIsNotApplicableToThis'))
-            visit(link["target"])
+                raise Conflict(msg("engineering.theProjectDependencyTypeDoesNotMatch"))
+            if (
+                child.kind == "resource"
+                and doc.kind in valid_media
+                and resource.payload["media_type"] not in valid_media[doc.kind]
+            ):
+                raise Conflict(msg("engineering.theMediaStreamTypeIsNotApplicableToThis"))
+            visit(target)
         active.remove(key)
         seen.add(key)
-        result.append(sequence_view(db, work_id, doc.id, row.revision))
+        result.append(_view(doc, row))
 
-    visit(reference)
+    for root in roots:
+        visit(root)
     return result

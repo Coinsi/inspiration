@@ -139,6 +139,15 @@ class GenerationJob(Base, TimestampMixin):
                 "(input_snapshot #>> '{billing,reservation_job_id}') IS NOT NULL"
             ),
         ),
+        Index(
+            "ix_job_engineering_preview",
+            "project_id",
+            text("(input_snapshot ->> 'engineering_change_id')"),
+            text("(input_snapshot ->> 'engineering_output_id')"),
+            text("created_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("(input_snapshot ->> 'engineering_change_id') IS NOT NULL"),
+        ),
         Index("ix_job_target_history", "project_id", "target_type", "target_id", "created_at"),
         Index(
             "ix_job_harness_run",

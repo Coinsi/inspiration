@@ -70,6 +70,10 @@ def test_harness_upgrade_preserves_prior_scheduler_and_usage(library_migration_s
         } <= tables
         assert connection.scalar(text("SELECT count(*) FROM production_wake")) == 0
         assert any(
+            index["name"] == "ix_job_engineering_preview"
+            for index in inspect(connection).get_indexes("generation_job", schema=schema)
+        )
+        assert any(
             index["name"] == "ix_attempt_present"
             for index in inspect(connection).get_indexes("production_attempt", schema=schema)
         )

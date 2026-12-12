@@ -3,7 +3,7 @@
 import copy
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import String, literal_column, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
@@ -116,16 +116,25 @@ def get_change(db, work_id, change_id):
     return change
 
 
+# Use literal keys in the indexed expressions, including on prepared statements.
+_CHANGE = GenerationJob.input_snapshot.op("->>", return_type=String)(
+    literal_column("'engineering_change_id'")
+)
+_OUTPUT = GenerationJob.input_snapshot.op("->>", return_type=String)(
+    literal_column("'engineering_output_id'")
+)
+
+
 def preview_query(ctx, change):
     return select(GenerationJob).where(
         GenerationJob.project_id == ctx.project.id,
-        GenerationJob.input_snapshot["engineering_change_id"].astext == str(change.id),
+        _CHANGE == str(change.id),
         GenerationJob.input_snapshot["engineering_work_id"].astext == str(change.work_id),
     )
 
 
 def find_preview(db, ctx, change, output_id=None):
-    key = GenerationJob.input_snapshot["engineering_output_id"].astext
+    key = _OUTPUT
     return db.scalar(
         preview_query(ctx, change)
         .where(key == output_id if output_id else key.is_(None))
@@ -147,45 +156,64 @@ def timeline_output_id(change, update):
     )
 
 
-def preview_info(db, ctx, job):
-    output = (
-        db.scalar(
-            select(Generation).where(
-                Generation.job_id == job.id,
-                Generation.project_id == ctx.project.id,
-            )
+def latest_previews(db, ctx, change):
+    """Select the latest attempt per output *before* checking for success.
+
+    Do not load the render plans or duplicate one media query per preview.
+    """
+    query = (
+        preview_query(ctx, change)
+        .with_only_columns(
+            GenerationJob.id, GenerationJob.status, GenerationJob.error,
+            GenerationJob.routing_state, _OUTPUT.label("output_id"),
         )
-        if job and job.status == "succeeded"
-        else None
+        .distinct(_OUTPUT)
+        .order_by(_OUTPUT, GenerationJob.created_at.desc(), GenerationJob.id.desc())
     )
-    return (
-        {
-            "job_id": str(job.id),
-            "status": job.status,
-            "error": job_error_text(job),
-            "blob_hash": output.output_blob_hash if output else None,
-            "output_type": output.output_type if output else None,
-            "output_id": job.input_snapshot.get("engineering_output_id"),
-        }
-        if job
-        else None
-    )
+    latest = {job.output_id: job for job in db.execute(query)}
+    succeeded = [job.id for job in latest.values() if job.status == "succeeded"]
+    outputs = {}
+    if succeeded:
+        plan = Generation.input_refs["engineering_plan"]
+        items = db.execute(
+            select(
+                Generation.id, Generation.job_id, Generation.output_blob_hash,
+                Generation.output_type, plan["root"].label("root"),
+                plan["executor"].label("executor"), Blob.hash.label("available"),
+            )
+            .outerjoin(Blob, Generation.output_blob_hash == Blob.hash)
+            .where(Generation.job_id.in_(succeeded), Generation.project_id == ctx.project.id)
+            .distinct(Generation.job_id)
+            .order_by(Generation.job_id, Generation.created_at, Generation.id)
+        )
+        outputs = {item.job_id: item for item in items}
+    return {key: (job, outputs.get(job.id)) for key, job in latest.items()}
+
+
+def preview_info(job, output):
+    return {
+        "job_id": str(job.id),
+        "status": job.status,
+        "error": job_error_text(job),
+        "blob_hash": output.output_blob_hash if output else None,
+        "output_type": output.output_type if output else None,
+        "output_id": job.output_id,
+    }
 
 
 def details(db, ctx, change):
     result = service.change_out(change)
-    job = db.get(GenerationJob, change.preview_job_id) if change.preview_job_id else None
+    latest = latest_previews(db, ctx, change)
+    previews = {key: preview_info(*pair) for key, pair in latest.items()}
     if change.timeline_update:
-        job = find_preview(db, ctx, change)
-        result["preview_job_id"] = str(job.id) if job else None
-    result["preview"] = preview_info(db, ctx, job)
-    key = GenerationJob.input_snapshot["engineering_output_id"].astext
-    latest = db.scalars(
-        preview_query(ctx, change)
-        .distinct(key)
-        .order_by(key, GenerationJob.created_at.desc(), GenerationJob.id.desc())
-    )
-    result["previews"] = [preview_info(db, ctx, item) for item in latest]
+        primary = previews.get(None)
+        result["preview_job_id"] = primary["job_id"] if primary else None
+    else:
+        primary = next(
+            (p for p in previews.values() if p["job_id"] == str(change.preview_job_id)), None
+        )
+    result["preview"] = primary
+    result["previews"] = list(previews.values())
     return result
 
 
@@ -296,26 +324,19 @@ def preview_native(db, ctx, work_id, change, data, *, execution_snapshot=None):
     return service.change_out(change)
 
 
-def adopt_timeline(db, ctx, change, committed_snapshot):
+def adopt_timeline(db, ctx, change, committed_snapshot, previews):
     require(ctx.role, "timeline.edit")
     for update in sorted(timeline_updates(change), key=lambda u: u["timeline_id"]):
-        adopt_one_timeline(db, ctx, change, committed_snapshot, update)
+        pair = previews.get(timeline_output_id(change, update))
+        if not pair or pair[0].status != "succeeded":
+            raise Conflict(
+                msg("engineering.completeTheCandidatePreviewFirstThenConfirmTheAdoption")
+            )
+        adopt_one_timeline(db, ctx, change, committed_snapshot, update, pair[1])
 
 
-def adopt_one_timeline(db, ctx, change, committed_snapshot, update):
-    job = find_preview(db, ctx, change, timeline_output_id(change, update))
-    if not job or job.status != "succeeded":
-        raise Conflict(msg('engineering.completeTheCandidatePreviewFirstThenConfirmTheAdoption'))
-    if (job.input_snapshot or {}).get("engineering_change_id") != str(change.id):
-        raise Conflict(msg('engineering.thePreviewDoesNotBelongToThisCandidate'))
-    output = db.scalar(
-        select(Generation).where(
-            Generation.job_id == job.id,
-            Generation.project_id == ctx.project.id,
-            Generation.output_type == "video",
-        )
-    )
-    if not output or not output.output_blob_hash or not db.get(Blob, output.output_blob_hash):
+def adopt_one_timeline(db, ctx, change, committed_snapshot, update, output):
+    if not output or output.output_type != "video" or not output.available:
         raise Conflict(msg('engineering.theCandidatePreviewResultIsNotAvailablePleaseRegenerate'))
     tid = uuid.UUID(update["timeline_id"])
     t = editing.lock(db, ctx.project.id, tid)
@@ -353,7 +374,7 @@ def adopt_one_timeline(db, ctx, change, committed_snapshot, update):
     capture["document"] = result
 
 
-def pin_native_artifacts(db, ctx, change, snapshot):
+def pin_native_artifacts(snapshot, previews):
     """Freeze adopted render identities; later previews cannot change a saved work."""
     previous = snapshot.get("native_artifacts", {})
     pinned = {}
@@ -361,26 +382,15 @@ def pin_native_artifacts(db, ctx, change, snapshot):
         old = previous.get(key)
         if old and old.get("document_ref") == ref:
             pinned[key] = old
-        job = find_preview(db, ctx, change, key)
-        if not job or job.status != "succeeded":
-            continue
-        output = db.scalar(
-            select(Generation)
-            .where(
-                Generation.job_id == job.id,
-                Generation.project_id == ctx.project.id,
-            )
-            .order_by(Generation.created_at, Generation.id)
-            .limit(1)
-        )
-        plan = (output.input_refs or {}).get("engineering_plan", {}) if output else {}
-        if output and plan.get("root") == ref:
+        pair = previews.get(key)
+        output = pair[1] if pair else None
+        if output and output.available and output.root == ref and output.executor:
             pinned[key] = {
                 "document_ref": ref,
                 "generation_id": str(output.id),
                 "blob_hash": output.output_blob_hash,
                 "output_type": output.output_type,
-                "executor": plan["executor"],
+                "executor": output.executor,
             }
     if pinned:
         snapshot["native_artifacts"] = pinned
