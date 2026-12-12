@@ -328,11 +328,66 @@ def _recover_preview(db, ctx, run, attempt):
     return [job] if job and job.created_by == run.created_by else []
 
 
+def _retry_local_intent(run, task, attempt):
+    """Retry only before a durable outbox entry exists, under the run lock.
+
+    The original lease must pass that same lock before it can enqueue. A late
+    worker either committed a visible job already, or can no longer enqueue.
+    These two tools have no external side effect before that transaction.
+    """
+    from app.modules.harness.checkpoint import decision_proof
+    from app.modules.harness.process_tools import local_request_key
+
+    op = attempt.operation
+    name, args = op.get("tool"), op.get("arguments")
+    if (
+        name not in {"media.process", "media.export_timeline"}
+        or task.error.get("code") not in {"LEASE_EXPIRED", "EXECUTION_ERROR"}
+        or op.get("task_revision") != task.revision
+        or not isinstance(args, dict)
+        or not op.get("request_key")
+        or op["request_key"] != local_request_key(task, name, args)
+    ):
+        return False
+    key = op["request_key"]
+    if any(
+        prefix + key in run.context.get("resource_reservations", {})
+        for prefix in ("preview:", "process:")
+    ) or key in run.context.get("preview_reservations", {}):
+        return False  # A previous binding survived. Never manufacture its replacement.
+    retries = task.state.get("local_dispatch_retries", {})
+    if retries.get(key, 0) >= run.policy.get("max_retries", 2):
+        return False
+    state = {
+        **task.state,
+        "local_dispatch_retries": {**retries, key: retries.get(key, 0) + 1},
+    }
+    if task.kind == "agent":
+        if not op.get("input_hash"):
+            return False
+        state.update(
+            pending_action={"kind": "tool", "tool": name, "arguments": args},
+            pending_memory_versions=op.get("memory_versions", {}),
+            pending_model_context=decision_proof(op),
+        )
+    elif (
+        task.kind != "tool"
+        or task.specification.get("tool") != name
+        or task.specification.get("arguments") != args
+    ):
+        return False
+    task.state = state
+    task.status, task.error, task.lease_token, task.lease_expires_at = "queued", {}, None, None
+    attempt.status = "reconciled"
+    return True
+
+
 def recover_uncertain(db, run, *, rows=None, ctx=None):
     """Reattach only an unambiguous persisted job matching the original operation.
 
     A missing match is not proof that no external submission occurred. Leave it
     uncertain rather than creating a fresh attempt or replacing a request key.
+    Local operations backed by a single transaction have a narrower retry path.
     """
     if run.status in {"canceled", "superseded"}:
         return []
@@ -355,9 +410,24 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         [
             a
             for a in attempts.values()
-            if a.operation.get("tool") in {"media.generate", "media.process"}
+            if a.operation.get("tool") in {
+                "media.generate", "media.process", "media.export_timeline"
+            }
         ],
     )
+    # Scheduler rows normally omit specifications. Load only interrupted local
+    # tool contracts in one batch when recovery has to compare their arguments.
+    missing = [
+        t.id for t in rows
+        if t.kind == "tool" and t.id not in media and t.id in attempts
+        and attempts[t.id].operation.get("tool") in {"media.process", "media.export_timeline"}
+        and "specification" not in vars(t)
+    ]
+    if missing:
+        db.scalars(
+            select(ProductionTask).where(ProductionTask.id.in_(missing))
+            .options(load_only(ProductionTask.specification))
+        ).all()
     changed = []
     for task in rows:
         attempt = attempts.get(task.id)
@@ -495,7 +565,7 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
             attempt.status = "reconciled"
             changed.append(_record(db, run, task, "task.safe_recovered", {"tool": name}))
             continue
-        if name in {"media.generate", "media.process"}:
+        if name in {"media.generate", "media.process", "media.export_timeline"}:
             matches = media.get(task.id, [])
         elif name == "media.resume_receipt":
             matches = _recover_generation(db, run, task, attempt)
@@ -513,6 +583,9 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
                 task.lease_token, task.lease_expires_at = None, None
                 attempt.status = "reconciled"
                 changed.append(_record(db, run, task, "task.safe_recovered", {"tool": name}))
+            continue
+        if not matches and _retry_local_intent(run, task, attempt):
+            changed.append(_record(db, run, task, "task.safe_recovered", {"tool": name}))
             continue
         if len(matches) != 1:
             continue
@@ -545,6 +618,7 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         task.state = {
             **task.state,
             "waiting_job_id": str(job.id),
+            "waiting_tool": name,
             "recovered_attempt_id": str(attempt.id),
         }
         attempt.status = "reconciled"

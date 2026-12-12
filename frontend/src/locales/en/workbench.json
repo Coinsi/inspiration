@@ -950,5 +950,7 @@
   "decisionApprove": "Approve this version",
   "decisionReturn": "Request changes",
   "decisionSkip": "Dismiss proposal",
-  "decisionPreviewFirst": "Wait for the preview to load before confirming. Press play to view a video."
+  "decisionPreviewFirst": "Wait for the preview to load before confirming. Press play to view a video.",
+  "run.media.read_timeline": "Read timeline tracks",
+  "run.media.export_timeline": "Export timeline"
 }

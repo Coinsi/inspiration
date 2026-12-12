@@ -334,24 +334,32 @@ def shared_capacity(db, run, *, lock=False):
 
 
 def reserve_preview(db, run, ticket, arguments):
+    reserve_render(run, ticket["attempt_id"], {
+        "change_id": arguments.get("change_id"), "output_id": arguments.get("output_id")
+    })
+
+
+def reserve_render(run, key, selected, *, job_id=None, cap=512 * 1024 * 1024):
     # Conservatively retain failed/unknown reservations; a crash is not a refund.
     reservations = dict(run.context.get("preview_reservations", {}))
-    key = ticket["attempt_id"]
-    selected = {
-        "change_id": arguments.get("change_id"),
-        "output_id": arguments.get("output_id"),
-    }
     if key in reservations and reservations[key] != selected:
         raise QuotaExceeded(
             msg("harness.theSamePreviewReservationCannotBeUsedForDifferentCandidates")
         )
+    if key in reservations and job_id:
+        # Timeline exports insert the job and both reservations atomically.
+        # Only a previously bound exact match may reuse that reservation.
+        entry = run.context.get("resource_reservations", {}).get("preview:" + key, {})
+        if entry.get("job_id") != str(job_id):
+            raise QuotaExceeded(msg("harness.theSameResourceCannotBeReservedForAnotherTask"))
     if key not in reservations:
         if len(reservations) >= run.policy.get("max_preview_jobs", 12):
             raise QuotaExceeded(msg('harness.theNumberOfPreviewAttemptsForThisProductionHas'))
         reserve_units(
             run,
             "preview:" + key,
-            {"output_storage_bytes": 512 * 1024 * 1024, "media_transfer_bytes": 512 * 1024 * 1024},
+            {"output_storage_bytes": cap, "media_transfer_bytes": cap},
+            job_id=job_id,
         )
         reservations[key] = selected
         run.context = {**run.context, "preview_reservations": reservations}

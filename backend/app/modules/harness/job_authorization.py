@@ -30,6 +30,7 @@ _TARGETS = {
 _EFFECTS = {
     "media.generate": "generate",
     "media.process": "candidate",
+    "media.export_timeline": "preview",
     "engineering.preview": "preview",
 }
 
@@ -98,7 +99,7 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
         raise Forbidden(msg('harness.theProductionTaskHasBeenCanceledOrItsAttribution'))
     if (
         not receiving
-        and tool == "media.generate"
+        and (tool == "media.generate" or (job.provider == "local" and job.status == "submitted"))
         and (run.status == "paused" or run.context.get("guidance_pending"))
     ):
         raise SubmissionPaused()
@@ -112,6 +113,10 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
         work_id = str(job.target_id)
     if not receiving and run.work_id and str(run.work_id) != str(work_id):
         raise Forbidden(msg('harness.theProductionTaskIsNoLongerConsideredAnAuthorized'))
+    if tool == "media.export_timeline":
+        from app.modules.harness.timeline_tools import validate_render
+
+        validate_render(db, ctx, run, job, snapshot, origin["request_key"])
     if tool == "media.generate":
         from app.modules.harness import compiled_plans
 
@@ -185,7 +190,10 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             project=SimpleNamespace(id=job.project_id), user=SimpleNamespace(id=job.created_by)
         ),
     )
-    require(ctx.role, "engineering.edit" if tool == "engineering.preview" else "generation.trigger")
+    permission = {
+        "engineering.preview": "engineering.edit", "media.export_timeline": "timeline.edit"
+    }
+    require(ctx.role, permission.get(tool, "generation.trigger"))
     if tool == "media.process":
         require(ctx.role, "engineering.edit")
     _target(db, ctx, job.target_type, job.target_id)
@@ -203,6 +211,8 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
             raise Forbidden(msg('harness.oldTasksAreRestoredWithAClearAuthorizationTo'))
         validate_resume_guard(db, job)
     _run(db, ctx, job, snapshot, origin, tool, receiving=receiving)
+    if tool == "media.export_timeline":
+        return ctx  # validate_render authenticated all tracks against the render reservation.
     if tool == "media.process":
         if job.provider != "local" or snapshot.get("operation") not in {
             "refine",

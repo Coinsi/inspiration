@@ -117,7 +117,10 @@ class Sequence(Change):
             raise CapabilityUnsupported(str(exc)) from exc
         if total > 1_800_000:
             raise CapabilityUnsupported(msg("timeline.theTimelineIsUpTo30MinutesLong"))
-        return {"duration_ms": total, "clip_count": len(refs), "sources": fingerprint(pins)}
+        snapshot = {"duration_ms": total, "clip_count": len(refs), "sources": fingerprint(pins)}
+        if context.work_id:
+            snapshot["work"] = source(db, ctx, "work", uuid.UUID(str(context.work_id)))
+        return snapshot
 
     def apply(self, db, ctx, context, snapshot):
         result = timeline.create_timeline(db, ctx, timeline_schemas.TimelineIn(name=self.name))
@@ -128,6 +131,12 @@ class Sequence(Change):
             [timeline_schemas.TimelineItemIn(**clip.model_dump()) for clip in self.clips],
             result.revision,
         )
+        if context.work_id:
+            from app.modules.conversation.works import TimelineLink, link_timeline
+
+            link_timeline(
+                uuid.UUID(str(context.work_id)), TimelineLink(timeline_id=result.id), ctx, db
+            )
         return [ref("timeline", result)]
 
 

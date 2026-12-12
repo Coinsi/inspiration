@@ -444,11 +444,11 @@ def timeline_render_snapshot(db, ctx, timeline_id, revision=None):
     return document_render_snapshot(db, ctx, timeline_id, data, current=current)[1]
 
 
-def document_render_snapshot(db, ctx, timeline_id, data, *, current=None):
+def document_render_snapshot(db, ctx, timeline_id, data, *, current=None, allow_probe=True):
     from app.modules.timeline import editing, service
 
     data, cues, audio, visuals = editing.prepare_document(
-        db, ctx, timeline_id, data, current=current
+        db, ctx, timeline_id, data, current=current, allow_probe=allow_probe
     )
     clips = []
     sources = service.clip_sources(db, ctx.project.id, data.items)

@@ -948,5 +948,7 @@
   "decisionApprove": "确认审阅通过",
   "decisionReturn": "提交退改意见",
   "decisionSkip": "放弃这次提议",
-  "decisionPreviewFirst": "预览加载后才能确认。视频可以点播放查看。"
+  "decisionPreviewFirst": "预览加载后才能确认。视频可以点播放查看。",
+  "run.media.read_timeline": "查看剪辑轨道",
+  "run.media.export_timeline": "导出时间线"
 }

@@ -661,7 +661,9 @@ def _media_progress(run, rows, outputs, task_jobs, jobs):
                 continue
             rank = (
                 str(ident) in linked,
-                task.specification.get("tool") in {"media.generate", "media.process"},
+                task.specification.get("tool") in {
+                    "media.generate", "media.process", "media.export_timeline"
+                },
                 bool(task.parent_id),
             )
             if ident not in owners or rank > owners[ident][0]:

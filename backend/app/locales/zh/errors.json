@@ -1795,5 +1795,9 @@
   "targetPlan.tooLarge": "这批生成请求内容过长，请拆分为较小的批次。",
   "targetPlan.changed": "生成目标、输入、价格或模型线路已变，请重新估价并确认。",
   "engineering.alreadyReviewed": "这份候选已审阅，不能再次更改决定。",
-  "engineering.waitChanged": "等待审阅的任务已变化。请查看最新进度。"
+  "engineering.waitChanged": "等待审阅的任务已变化。请查看最新进度。",
+  "timelineTools.chooseWork": "请在对话中引用这条时间线，或先将它关联到当前作品",
+  "timelineTools.metadata": "有叠加视频缺少时长，请在剪辑室检查素材并保存时间线后重新导出。",
+  "timelineTools.decodeLimit": "这条时间线超出了全片解码验收的像素预算，请改用 720p 或分段导出。",
+  "timelineTools.mismatch": "导出设置与任务要求的尺寸、时长或音视频轨不一致，请先核对要求。"
 }

@@ -27,6 +27,8 @@ def authorize(db, ctx, context):
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    # Refresh only after the run lock: a paused/replaced task may have
+    # relinquished its lease while this transaction waited for the lock.
     task = db.get(ProductionTask, task_id, populate_existing=True)
     if (
         not run
@@ -45,3 +47,4 @@ def authorize(db, ctx, context):
         or task.lease_expires_at <= now()
     ):
         raise Conflict(msg('harness.taskPausedReceivedNewInstructionsOrLeaseExpiredThe'))
+    return run, task

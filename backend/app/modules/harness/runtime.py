@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 ASYNC_TOOLS = {
     "media.generate",
     "media.process",
+    "media.export_timeline",
     "media.transcribe",
     "media.resume_receipt",
     "engineering.preview",
@@ -553,6 +554,12 @@ def apply_action(db, ticket, action):
                 key = str(legacy)
             context.input_context["execution"]["request_key"] = key
             attempt.operation = {**attempt.operation, "request_key": key}
+        if action.tool in {"media.process", "media.export_timeline"}:
+            from app.modules.harness.process_tools import local_request_key
+
+            key = local_request_key(task, action.tool, action.arguments)
+            context.input_context["execution"]["request_key"] = key
+            attempt.operation = {**attempt.operation, "request_key": key}
         if action.tool == "capabilities.discover":
             from app.modules.harness.prompt_budget import MAX_TOOLS, brief
 
@@ -695,7 +702,7 @@ def apply_action(db, ticket, action):
             # Budget/credit recovery requires an explicit user decision, also
             # when an agent chose the operation. Do not loop and resubmit it.
             failure = receipt.get("error") or {}
-            if action.tool == "media.generate":
+            if action.tool in {"media.generate", "media.process", "media.export_timeline"}:
                 from app.modules.harness.job_wait import _recover_generation
 
                 matches = _recover_generation(db, run, task, attempt)
@@ -740,6 +747,7 @@ def apply_action(db, ticket, action):
                 "media.generate",
                 "engineering.preview",
                 "media.process",
+                "media.export_timeline",
                 "media.resume_receipt",
             }:
                 if action.tool == "engineering.preview":

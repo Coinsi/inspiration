@@ -132,9 +132,12 @@ def execute_validation(ticket, sessions):
         data = receipt["data"]
         if job.status != "succeeded" or not data["outputs"]:
             raise Conflict(msg('harness.theTaskHasNotYetProducedAnyAcceptableResults'))
-        prepared = prepare_validations(
-            db, ctx, data["outputs"], expected=task.specification.get("output_requirements", {})
-        )
+        required = task.specification.get("output_requirements", {})
+        if (job.input_snapshot.get("harness_origin") or {}).get("tool") == "media.export_timeline":
+            from app.modules.harness.timeline_tools import output_requirements
+
+            required = output_requirements(job.input_snapshot, required)
+        prepared = prepare_validations(db, ctx, data["outputs"], expected=required)
         job_id = str(job.id)
 
     # No DB transaction is held while decoding. Cancellation prevents publication

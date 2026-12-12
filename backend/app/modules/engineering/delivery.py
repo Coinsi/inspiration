@@ -76,6 +76,10 @@ def _local_eligible(job):
         "video_audio",
         "video_trim",
     }
+    timeline = (
+        (snapshot.get("harness_origin") or {}).get("tool") == "media.export_timeline"
+        and snapshot.get("operation") == "render"
+    )
     ordinary = snapshot.get("harness_origin") is None and snapshot.get("operation") in {
         "refine",
         "render",
@@ -84,7 +88,7 @@ def _local_eligible(job):
         "video_trim",
         "library_materialize",
     }
-    return job.provider == "local" and (engineering or process or ordinary)
+    return job.provider == "local" and (engineering or process or timeline or ordinary)
 
 
 def eligible(job):
@@ -97,11 +101,9 @@ def enqueue(db, job):
         raise ValueError("Job does not satisfy a durable production delivery contract")
     row = db.get(EngineeringDelivery, job.id)
     origin = (job.input_snapshot or {}).get("harness_origin") or {}
-    run_id = (
-        origin.get("run_id")
-        if origin.get("tool", "media.generate") == "media.generate"
-        else None
-    )
+    run_id = origin.get("run_id") if origin.get("tool", "media.generate") in {
+        "media.generate", "media.process", "media.export_timeline", "engineering.preview",
+    } else None
     if row is None:
         row = EngineeringDelivery(
             job_id=job.id, dispatch_run_id=run_id, next_attempt_at=datetime.now(UTC)

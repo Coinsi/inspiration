@@ -142,7 +142,7 @@ def track_sources(db, project_id, tracks):
     return sources, blobs
 
 
-def prepare_document(db, ctx, timeline_id, data, *, current=None):
+def prepare_document(db, ctx, timeline_id, data, *, current=None, allow_probe=True):
     """Validate and normalize without persisting; shared by drafts and accepted saves."""
     if current is None:
         current = document(db, ctx.project.id, timeline_id)
@@ -189,7 +189,9 @@ def prepare_document(db, ctx, timeline_id, data, *, current=None):
         else [schemas.VisualIn.model_validate(v) for v in current["visuals"]]
     )
     sources, blobs = track_sources(db, ctx.project.id, [*visuals, *data.audio])
-    resolved_visuals = resolve_visuals(db, ctx, visuals, total, loaded=(sources, blobs))
+    resolved_visuals = resolve_visuals(
+        db, ctx, visuals, total, loaded=(sources, blobs), allow_probe=allow_probe
+    )
     cues = [c.model_dump(mode="json", exclude_none=True) for c in data.subtitles]
     if any(
         c["end_ms"] - c["start_ms"] < 100
@@ -329,7 +331,7 @@ def render_tracks(db, ctx, timeline_id):
     }
 
 
-def resolve_visuals(db, ctx, visuals, total, *, loaded=None):
+def resolve_visuals(db, ctx, visuals, total, *, loaded=None, allow_probe=True):
     """Validate ownership and freeze media hashes at submission, including hidden layers."""
     sources, blobs = loaded or track_sources(db, ctx.project.id, visuals)
 
@@ -357,6 +359,9 @@ def resolve_visuals(db, ctx, visuals, total, *, loaded=None):
             raise CapabilityUnsupported(msg('timeline.theMaterialIsNotAvailable'))
         if g.output_type == "video":
             if not blob.duration_ms:
+                if not allow_probe:
+                    # Agent planning must never decode remote media or mutate a blob.
+                    raise CapabilityUnsupported(msg("timelineTools.metadata"))
                 # Legacy uploads and rendered films may predate duration metadata.
                 from app.modules.generation.video_tools import metadata
 

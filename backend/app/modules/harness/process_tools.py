@@ -10,14 +10,13 @@ import json
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import literal_column, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
 from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.generation import GenerationJob
-from app.models.harness import ProductionRun, ProductionTask
 from app.models.work import CreativeWork
 from app.modules.generation import jobs, schemas, video_tools
 from app.modules.harness.context import ContextReference, revalidate_context
@@ -102,6 +101,13 @@ def inventory(db, ctx, context, args):
             "output": "unselected_immutable_generation",
             "automatic_adoption": False,
         },
+        "timeline_export": {
+            "tool": "media.export_timeline", "read": "media.read_timeline",
+            "available": capabilities.get_capability(
+                "media.export_timeline", ctx=ctx, context=context
+            ).available,
+            "model_charge_points": 0, "format": "mp4", "locks_cut": False,
+        },
         "editable_composition": {
             "tool": "engineering.compose",
             "available": "engineering.compose" in registry.CATALOG,
@@ -184,11 +190,8 @@ def _execution(db, ctx, context, args):
         ) from exc
     if str(args.work_id) != str(context.work_id):
         raise Forbidden(msg('harness.theProcessingResultMustBeRelatedToTheCurrent'))
-    authorize(db, ctx, context)
-    run, task = None, None
-    if grant.get("run_id"):
-        run = db.get(ProductionRun, uuid.UUID(str(grant["run_id"])))
-        task = db.get(ProductionTask, uuid.UUID(str(grant["task_id"])))
+    run, task = authorize(db, ctx, context) or (None, None)
+    if run:
         if str(run.work_id) != str(args.work_id) or "candidate" not in run.policy.get(
             "effects", []
         ):
@@ -275,6 +278,40 @@ def preflight(db, ctx, context, args):
     }
 
 
+def local_request_key(task, tool, arguments):
+    """Keep one local job per task revision even if defaults were omitted."""
+    if tool == "media.export_timeline":
+        from app.modules.harness.timeline_tools import ExportTimeline
+
+        parser = ExportTimeline
+    elif tool == "media.process":
+        parser = ProcessArgs
+    else:
+        raise ValueError("Unsupported local job type")
+    try:
+        normalized = parser.model_validate(arguments).model_dump(mode="json")
+    except ValidationError:
+        # Return the actionable schema error from the standard invocation path.
+        normalized = arguments
+    intent = json.dumps(normalized, sort_keys=True)
+    return str(uuid.uuid5(task.id, f"{task.revision}:{tool}:{intent}"))
+
+
+def prior_local_job(db, ctx, origin):
+    """Probe the immutable execution key under the caller's run or work lock."""
+    previous = db.scalar(
+        select(GenerationJob).where(
+            GenerationJob.project_id == ctx.project.id,
+            GenerationJob.created_by == ctx.user.id,
+            GenerationJob.input_snapshot.op("#>>")(literal_column("'{harness_origin,request_key}'"))
+            == str(origin["request_key"]),
+        )
+    )
+    if previous and previous.input_snapshot.get("harness_origin") != origin:
+        raise Conflict(msg('harness.theSystemRequestIdentifierHasBeenUsedForOtherProcessing'))
+    return previous
+
+
 def process(db, ctx, context, args):
     ctx = revalidate_context(db, ctx)
     require(ctx.role, "generation.trigger")
@@ -294,17 +331,8 @@ def process(db, ctx, context, args):
         "task_id": str(task.id) if task else None,
         "plan_revision": task.revision if task else None,
     }
-    previous = db.scalar(
-        select(GenerationJob).where(
-            GenerationJob.project_id == ctx.project.id,
-            GenerationJob.created_by == ctx.user.id,
-            GenerationJob.input_snapshot.op("#>>")(literal_column("'{harness_origin,request_key}'"))
-            == str(key),
-        )
-    )
+    previous = prior_local_job(db, ctx, origin)
     if previous:
-        if previous.input_snapshot.get("harness_origin") != origin:
-            raise Conflict(msg('harness.theSystemRequestIdentifierHasBeenUsedForOtherProcessing'))
         return {**observe_job(db, ctx, previous), "operation": args.operation.mode, "reused": True}
     with db.begin_nested():
         job = jobs.local_job(
@@ -349,6 +377,9 @@ def process(db, ctx, context, args):
 
 
 def register_tools():
+    from app.modules.harness import timeline_tools
+
+    timeline_tools.register_tools()
     definitions = [
         (
             "media.process",

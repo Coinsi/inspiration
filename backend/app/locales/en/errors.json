@@ -1795,5 +1795,9 @@
   "targetPlan.tooLarge": "This request is too large. Split it into smaller batches.",
   "targetPlan.changed": "The target, inputs, price or model routes changed. Request a new estimate before confirming.",
   "engineering.alreadyReviewed": "This candidate has already been reviewed. The decision is final.",
-  "engineering.waitChanged": "The task awaiting review has changed. Check its latest progress."
+  "engineering.waitChanged": "The task awaiting review has changed. Check its latest progress.",
+  "timelineTools.chooseWork": "Select this timeline in the conversation or link it to this work first.",
+  "timelineTools.metadata": "An overlay video has no duration. Check the media in the editor and save the timeline before exporting it again.",
+  "timelineTools.decodeLimit": "This timeline exceeds the pixel budget for full decoding. Export at 720p or split the timeline.",
+  "timelineTools.mismatch": "The export settings do not match the required dimensions, duration or streams. Check the requirements first."
 }

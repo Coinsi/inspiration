@@ -16,6 +16,7 @@ JOB_TOOLS = {
     "sandbox.run",
     "media.generate",
     "media.process",
+    "media.export_timeline",
     "media.job_observe",
     "media.resume_receipt",
     "engineering.preview",
