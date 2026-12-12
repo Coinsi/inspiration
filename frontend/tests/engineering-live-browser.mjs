@@ -18,7 +18,15 @@ const errors = [],
   requests = [];
 let lostUploadReceipt = false;
 let rejectNextRender = false;
-page.on("pageerror", (e) => errors.push(e.message));
+page.on("pageerror", (e) => errors.push(e.stack || e.message));
+const savedDocuments = [];
+async function savedDocument() {
+  // The editor now autosaves and hides its manual button after persistence.
+  await page.getByText(/^已保存 · v\d+$/).waitFor();
+  const saved = savedDocuments.at(-1);
+  assert.ok(saved, "expected a successful document PUT");
+  return saved;
+}
 await context.addInitScript((token) => {
   localStorage.setItem("inspiration_token", token);
   localStorage.setItem("inspiration_lang", "zh");
@@ -44,6 +52,9 @@ await context.route("**/api/**", async (route) => {
       ),
     },
   );
+  if (request.method() === "PUT" && url.pathname.endsWith("/document") && response.ok()) {
+    savedDocuments.push(request);
+  }
   requests.push({
     path: url.pathname,
     method: request.method(),
@@ -171,21 +182,11 @@ try {
     false,
   );
   await page.getByRole("button", { name: "添加素材", exact: true }).click();
-  await page.getByRole("button", { name: "素材库", exact: true }).click();
-  await page
-    .getByRole("option")
-    .filter({ hasText: "直接剪辑测试图片" })
-    .click();
+  await page.getByRole("dialog").getByRole("button", { name: /^直接剪辑测试图片/ }).click();
   await page.getByRole("button", { name: "加入剪辑", exact: true }).click();
-  await Promise.all([
-    page.waitForResponse(
-      (r) =>
-        r.request().method() === "PUT" &&
-        r.url().includes("/document") &&
-        r.status() === 200,
-    ),
-    page.getByRole("button", { name: "保存时间线", exact: true }).click(),
-  ]);
+  await page.getByRole("dialog", { name: "添加素材" }).waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "画面 1 · 裁切终点", exact: true }).waitFor();
+  await savedDocument();
   await page.reload();
   await page.getByText("素材库 ·", { exact: false }).waitFor();
   const frame = page.locator(".timeline-composition-frame");
@@ -200,25 +201,27 @@ try {
   const transportBox = await page
     .locator(".timeline-live-controls")
     .boundingBox();
-  assert(Math.abs(frameBox.width - transportBox.width) < 3);
+  assert(Math.abs(frameBox.x + frameBox.width / 2 - transportBox.x - transportBox.width / 2) < 3);
+  assert(Math.abs(Math.min(frameBox.width, 640) - transportBox.width) < 3);
   assert.equal(await page.locator("[data-visual-track]").count(), 0);
   await page.getByRole("button", { name: "显示叠加轨", exact: true }).click();
   assert.equal(await page.locator("[data-visual-track]").count(), 3);
-  await page.getByRole("button", { name: "收起空叠加轨", exact: true }).click();
+  await page.getByRole("button", { name: "显示叠加轨", exact: true }).click();
   assert.equal(
     await page
       .getByRole("slider", { name: "合成预览位置", exact: true })
       .getAttribute("aria-valuetext"),
-    "00:00 / 00:03",
+    "00:00:00 / 00:03:00",
   );
-  const endHandle = page.getByRole("button", { name: "裁切终点 items 1", exact: true });
-  // Source metadata may still be loading; retry the outward edit until ready.
-  await page.waitForTimeout(1000);
+  const endHandle = page.getByRole("button", { name: "画面 1 · 裁切终点", exact: true });
+  // Arrow keys move one 24 fps frame (rounded to integer milliseconds).
   await endHandle.focus();
   await endHandle.press("ArrowRight");
-  await page.waitForFunction(() => document.querySelector('[aria-label="时长 1"]')?.value === "3.1");
+  await page.waitForFunction(() => document.querySelector('[aria-label="时长 1"]')?.value === "3.042");
   await endHandle.press("ArrowLeft");
   await page.waitForFunction(() => document.querySelector('[aria-label="时长 1"]')?.value === "3");
+  await savedDocument();
+  await page.getByRole("button",{name:"回到开头",exact:true}).click();
   await page.getByRole("button",{name:"播放时间线",exact:true}).click();
   await page.getByRole("button",{name:"暂停时间线",exact:true}).waitFor();
   const playbackSeek = page.getByRole("slider",{name:"合成预览位置",exact:true});
@@ -238,50 +241,37 @@ try {
   await page.getByRole("button", {name:"撤销剪辑",exact:true}).click();
   assert.equal(await durationField.inputValue(), "3");
   await page.getByRole("button", {name:"复制",exact:true}).click();
-  assert.equal(await page.getByRole("button", {name:/裁切终点 items/}).count(), 2);
-  const [copySave] = await Promise.all([
-    page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/document") && r.status() === 200),
-    page.getByRole("button",{name:"保存时间线",exact:true}).click()
-  ]);
-  const copied = copySave.request().postDataJSON().items;
+  assert.equal(await page.getByRole("button", {name:/^画面 \d+ · 裁切终点$/}).count(), 2);
+  const copySave = await savedDocument();
+  const copied = copySave.postDataJSON().items;
   assert.equal(new Set(copied.map(c => c.id)).size, 2);
   await page.getByRole("button", {name:"撤销剪辑",exact:true}).click();
   const seek = page.getByRole("slider", {name:"合成预览位置",exact:true});
   const seekBox = await seek.boundingBox();
   await seek.click({position:{x:seekBox.width / 2,y:seekBox.height / 2}});
-  await page.getByRole("button", {name:"在播放头处拆分",exact:true}).click();
-  assert.equal(await page.getByRole("button", {name:/裁切终点 items/}).count(), 2);
+  await page.getByRole("button", {name:"拆分",exact:true}).click();
+  assert.equal(await page.getByRole("button", {name:/^画面 \d+ · 裁切终点$/}).count(), 2);
   await page.getByRole("button", {name:"撤销剪辑",exact:true}).click();
-  await Promise.all([
-    page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/document") && r.status() === 200),
-    page.getByRole("button",{name:"保存时间线",exact:true}).click()
-  ]);
-  await page.getByRole("tab", {name:"声音与字幕",exact:true}).click();
+  await savedDocument();
+  await page.getByRole("tab", {name:"音频/字幕",exact:true}).click();
   await page.getByRole("button", {name:"从素材库添加音频",exact:true}).click();
-  await page.getByRole("button", {name:"素材库",exact:true}).click();
-  await page.getByRole("option").filter({hasText:"剪辑测试配乐"}).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^剪辑测试配乐/ }).click();
   await page.getByRole("button", {name:"加入剪辑",exact:true}).click();
-  await page.getByRole("button", {name:"裁切终点 audio 1",exact:true}).waitFor();
-  const [audioSave] = await Promise.all([
-    page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/document") && r.status() === 200),
-    page.getByRole("button",{name:"保存时间线",exact:true}).click()
-  ]);
-  assert.equal(audioSave.request().postDataJSON().audio[0].name, "剪辑测试配乐");
+  await page.getByRole("button", {name:"声音 1 · 裁切终点",exact:true}).waitFor();
+  const audioSave = await savedDocument();
+  assert.equal(audioSave.postDataJSON().audio[0].name, "剪辑测试配乐");
   await page.reload();
-  await page.getByRole("button", {name:"裁切终点 audio 1",exact:true}).waitFor();
-  await page.getByRole("tab", {name:"声音与字幕",exact:true}).click();
+  await page.getByRole("button", {name:"声音 1 · 裁切终点",exact:true}).waitFor();
+  await page.getByRole("tab", {name:"音频/字幕",exact:true}).click();
   const wave = Buffer.alloc(16044);
   wave.write("RIFF",0); wave.writeUInt32LE(16036,4); wave.write("WAVEfmt ",8);
   wave.writeUInt32LE(16,16); wave.writeUInt16LE(1,20); wave.writeUInt16LE(1,22);
   wave.writeUInt32LE(8000,24); wave.writeUInt32LE(16000,28); wave.writeUInt16LE(2,32); wave.writeUInt16LE(16,34);
   wave.write("data",36); wave.writeUInt32LE(16000,40);
   await page.getByLabel("上传音频文件",{exact:true}).setInputFiles({name:"local-music.wav",mimeType:"audio/wav",buffer:wave});
-  await page.getByRole("button", {name:"裁切终点 audio 2",exact:true}).waitFor();
-  await Promise.all([
-    page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/document") && r.status() === 200),
-    page.getByRole("button",{name:"保存时间线",exact:true}).click()
-  ]);
-  await page.getByRole("tab", {name:"片段调整",exact:true}).click();
+  await page.getByRole("button", {name:"声音 2 · 裁切终点",exact:true}).waitFor();
+  await savedDocument();
+  await page.getByRole("tab", {name:"片段",exact:true}).click();
   await page.getByRole("button", { name: "全屏预览", exact: true }).click();
   await page.getByRole("button", { name: "退出全屏预览", exact: true }).click();
   await page.setViewportSize({ width: 768, height: 900 });
@@ -308,35 +298,33 @@ try {
   assert(mediaPane.x + mediaPane.width <= previewPane.x);
   assert(previewPane.x + previewPane.width <= propertiesPane.x);
   assert(timelinePane.y + timelinePane.height <= 1000);
-  const heightControl = page.getByRole("slider",{name:"时间线高度",exact:true});
-  await heightControl.focus(); await heightControl.press("End");
-  await page.waitForFunction(() => document.querySelector(".timeline-overview").getBoundingClientRect().height >= 319);
-  await heightControl.press("Home");
-  await page.waitForFunction(() => document.querySelector(".timeline-overview").getBoundingClientRect().height <= 141);
-  await heightControl.press("ArrowRight");
+  const zoom = page.locator(".timeline-overview > header");
+  await zoom.getByRole("button", { name: "放大时间线", exact: true }).click();
+  await zoom.getByText("2×", { exact: true }).waitFor();
+  await zoom.getByRole("button", { name: "缩小时间线", exact: true }).click();
+  await zoom.getByText("1×", { exact: true }).waitFor();
   await page.getByRole("button", {name:"作品版本",exact:true}).click();
   await page.getByRole("dialog", {name:"作品版本与审核",exact:true}).getByRole("button", {name:"关闭",exact:true}).click();
   await page.getByRole("button", {name:"历史导出",exact:true}).click();
   await page.getByRole("dialog", {name:"历史导出",exact:true}).getByRole("button", {name:"关闭",exact:true}).click();
   await page.getByRole("button",{name:"添加素材",exact:true}).click();
-  await page.getByRole("button",{name:"素材库",exact:true}).click();
-  await page.getByRole("option").filter({hasText:"剪辑测试视频"}).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^剪辑测试视频/ }).click();
   await page.getByRole("button",{name:"加入剪辑",exact:true}).click();
-  await page.getByRole("button",{name:"裁切终点 items 2",exact:true}).waitFor();
-  await page.getByRole("tab",{name:"叠加画面",exact:true}).click();
-  await page.getByRole("button",{name:"叠加素材版本",exact:true}).click();
+  await page.getByRole("button",{name:"画面 2 · 裁切终点",exact:true}).waitFor();
+  await page.getByRole("tab",{name:"画面",exact:true}).click();
+  await page.getByRole("button",{name:/^叠加素材版本 · 选择图片或视频版本/}).click();
   await page.getByRole("option").filter({hasText:"直接剪辑测试图片"}).click();
   await page.getByRole("button",{name:"添加叠加画面",exact:true}).click();
-  await page.getByRole("button",{name:"裁切终点 visuals 1",exact:true}).waitFor();
-  await page.getByRole("tab",{name:"声音与字幕",exact:true}).click();
+  await page.getByRole("button",{name:"叠加画面 1 · 裁切终点",exact:true}).waitFor();
+  await page.getByRole("tab",{name:"音频/字幕",exact:true}).click();
   await page.getByRole("tab",{name:/^字幕/}).click();
   await page.getByRole("button",{name:"添加字幕",exact:true}).click();
   await page.getByRole("textbox",{name:"字幕文字 1",exact:true}).fill("混合剪辑回归测试");
-  await page.getByRole("tab",{name:"片段调整",exact:true}).click();
+  await page.getByRole("tab",{name:"片段",exact:true}).click();
   await page.getByRole("button",{name:"移除片段",exact:true}).click();
-  assert.equal(await page.getByRole("button",{name:/裁切终点 items/}).count(),1);
+  assert.equal(await page.getByRole("button",{name:/^画面 \d+ · 裁切终点$/}).count(),1);
   await page.getByRole("button",{name:"撤销剪辑",exact:true}).click();
-  await page.getByRole("button",{name:"裁切终点 items 2",exact:true}).waitFor();
+  await page.getByRole("button",{name:"画面 2 · 裁切终点",exact:true}).waitFor();
   rejectNextRender = true;
   await page.getByRole("button",{name:"导出成片",exact:true}).click();
   const exportDialog = page.getByRole("dialog",{name:"导出成片",exact:true});
@@ -346,13 +334,15 @@ try {
     page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/render") && r.status() === 200, {timeout:60000}),
     exportDialog.getByRole("button",{name:"保存并导出 MP4",exact:true}).click()
   ]);
-  assert.equal((await renderResult.json()).status, "succeeded");
+  const render = await renderResult.json();
+  assert.equal(render.status, "succeeded");
+  await writeFile(`${output}/render.json`, JSON.stringify({ job: render.id }));
   await exportDialog.waitFor({state:"hidden"});
   await page.reload();
-  await page.getByRole("button",{name:"裁切终点 items 2",exact:true}).waitFor();
-  await page.getByRole("button",{name:"裁切终点 audio 2",exact:true}).waitFor();
-  await page.getByRole("button",{name:"裁切终点 subtitles 1",exact:true}).waitFor();
-  await page.getByRole("button",{name:"裁切终点 visuals 1",exact:true}).waitFor();
+  await page.getByRole("button",{name:"画面 2 · 裁切终点",exact:true}).waitFor();
+  await page.getByRole("button",{name:"声音 2 · 裁切终点",exact:true}).waitFor();
+  await page.getByRole("button",{name:"字幕 1 · 裁切终点",exact:true}).waitFor();
+  await page.getByRole("button",{name:"叠加画面 1 · 裁切终点",exact:true}).waitFor();
   await page.screenshot({
     path: `${output}/editing-simplified.png`,
     fullPage: true,
@@ -379,6 +369,7 @@ try {
     `${output}/failure.txt`,
     (await page.locator("body").innerText()) + "\n" + JSON.stringify(requests),
   );
+  await writeFile(`${output}/failure-aria.txt`, await page.locator("body").ariaSnapshot());
   throw error;
 } finally {
   await context.unrouteAll({ behavior: "ignoreErrors" });

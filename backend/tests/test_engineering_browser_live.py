@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.models.engineering import EngineeringCommit
 from app.models.generation import Generation
-from tests.test_media_workflow import post_ok, studio, changing_video  # noqa: F401
+from tests.test_media_workflow import changing_video, post_ok, studio  # noqa: F401
 
 
 def test_browser_creates_previews_adopts_and_reloads_real_engineering(
@@ -34,15 +34,31 @@ def test_browser_creates_previews_adopts_and_reloads_real_engineering(
     from app.models.library import LibraryMedia, MediaVersion
     from app.modules.generation import media_engine
     from app.storage import cas
+
     with sessions() as db:
         blob = cas.put_bytes(db, media_engine.mock_image(), "image/png")
         media = LibraryMedia(project_id=uuid.UUID(ids["project"]), name="直接剪辑测试图片")
         db.add(media)
         db.flush()
-        db.add(MediaVersion(media_id=media.id, ordinal=1, filename="edit.png", fingerprint="c" * 64,
-            size_bytes=100, uploaded_bytes=100, status="ready", media_type="image",
-            original_hash=blob.hash, poster_hash=blob.hash, width=320, height=180))
-        import io, wave
+        db.add(
+            MediaVersion(
+                media_id=media.id,
+                ordinal=1,
+                filename="edit.png",
+                fingerprint="c" * 64,
+                size_bytes=100,
+                uploaded_bytes=100,
+                status="ready",
+                media_type="image",
+                original_hash=blob.hash,
+                poster_hash=blob.hash,
+                width=320,
+                height=180,
+            )
+        )
+        import io
+        import wave
+
         audio_data = io.BytesIO()
         with wave.open(audio_data, "wb") as wav:
             wav.setnchannels(1)
@@ -53,16 +69,40 @@ def test_browser_creates_previews_adopts_and_reloads_real_engineering(
         audio_media = LibraryMedia(project_id=uuid.UUID(ids["project"]), name="剪辑测试配乐")
         db.add(audio_media)
         db.flush()
-        db.add(MediaVersion(media_id=audio_media.id, ordinal=1, filename="music.wav", fingerprint="d" * 64,
-            size_bytes=len(audio_data.getvalue()), uploaded_bytes=len(audio_data.getvalue()), status="ready", media_type="audio",
-            original_hash=sound.hash, duration_ms=1000))
+        db.add(
+            MediaVersion(
+                media_id=audio_media.id,
+                ordinal=1,
+                filename="music.wav",
+                fingerprint="d" * 64,
+                size_bytes=len(audio_data.getvalue()),
+                uploaded_bytes=len(audio_data.getvalue()),
+                status="ready",
+                media_type="audio",
+                original_hash=sound.hash,
+                duration_ms=1000,
+            )
+        )
         video = cas.put_bytes(db, changing_video, "video/mp4", duration_ms=2003)
         video_media = LibraryMedia(project_id=uuid.UUID(ids["project"]), name="剪辑测试视频")
         db.add(video_media)
         db.flush()
-        db.add(MediaVersion(media_id=video_media.id, ordinal=1, filename="clip.mp4", fingerprint="e" * 64,
-            size_bytes=100, uploaded_bytes=100, status="ready", media_type="video",
-            original_hash=video.hash, duration_ms=2003, width=320, height=180))
+        db.add(
+            MediaVersion(
+                media_id=video_media.id,
+                ordinal=1,
+                filename="clip.mp4",
+                fingerprint="e" * 64,
+                size_bytes=100,
+                uploaded_bytes=100,
+                status="ready",
+                media_type="video",
+                original_hash=video.hash,
+                duration_ms=2003,
+                width=320,
+                height=180,
+            )
+        )
         db.commit()
 
     class Bridge(BaseHTTPRequestHandler):
@@ -127,12 +167,47 @@ def test_browser_creates_previews_adopts_and_reloads_real_engineering(
         assert client.get(root + f"/works/{import_work['id']}/engineering").json()["revision"] == 0
         linked = client.get(root + f"/works/{work['id']}/timelines").json()
         assert len(linked) == 1
-        assert client.get(root + f"/timelines/{linked[0]['id']}/document").status_code == 200
+        doc = client.get(root + f"/timelines/{linked[0]['id']}/document")
+        assert doc.status_code == 200
+        saved = doc.json()
+        assert [len(saved[k]) for k in ("items", "audio", "visuals", "subtitles")] == [2, 2, 1, 1]
+        assert saved["subtitles"][0]["text"] == "混合剪辑回归测试"
+        output = frontend / "test-results" / "engineering-live"
+        job_id = uuid.UUID(json.loads((output / "render.json").read_text())["job"])
+        from app.models.storage import Blob
+
         with sessions() as db:
             commits = list(db.scalars(select(EngineeringCommit)))
             results = list(db.scalars(select(Generation)))
             assert len(commits) == 1 and len(results) == 6
             assert any(g.input_refs.get("engineering_plan", {}).get("executor") for g in results)
+            (render,) = [item for item in results if item.job_id == job_id]
+            assert str(render.target_id) == linked[0]["id"] and render.output_type == "video"
+            video = db.get(Blob, render.output_blob_hash)
+            movie = tmp_path / "browser-export.mp4"
+            movie.write_bytes(cas.read_bytes(video))
+        # Decode both streams of the exact export accepted after the injected 503.
+        progress = tmp_path / "decode.txt"
+        media_engine.run(
+            [
+                "-xerror",
+                "-i",
+                str(movie),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-progress",
+                str(progress),
+                "-f",
+                "null",
+                "-",
+            ]
+        )
+        decoded = dict(line.split("=", 1) for line in progress.read_text().splitlines())
+        assert decoded["progress"] == "end"
+        assert 119 <= int(decoded["frame"]) <= 123
+        assert 4_950_000 <= int(decoded["out_time_us"]) <= 5_150_000
         # Inspect the file downloaded by the browser, not a second API export.
         from app.modules.engineering import packages
 
@@ -209,6 +284,8 @@ def test_browser_creates_previews_adopts_and_reloads_real_engineering(
         (frontend / "test-results" / "engineering-live" / "database.json").write_text(
             json.dumps(
                 {
+                    "decoded_frames": int(decoded["frame"]),
+                    "decoded_us": int(decoded["out_time_us"]),
                     "initial_commits": 1,
                     "initial_renders": 1,
                     "final_revision": 2,
