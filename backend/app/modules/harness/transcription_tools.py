@@ -6,19 +6,16 @@ import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
 from app.core.localization import msg
 from app.core.permissions import require
 from app.models.harness import ProductionRun, ProductionTask
-from app.models.transcription import TranscriptionRun
 from app.modules.harness.context import ContextReference, revalidate_context
 from app.modules.harness.execution_guard import authorize
 from app.modules.harness.media_context import describe_media
 from app.modules.harness.resources import reserve_units
-from app.modules.library import service as library
 from app.modules.tools import capabilities, registry
 from app.modules.tools.capabilities import ToolPolicy
 from app.modules.transcription import schemas, service
@@ -187,18 +184,6 @@ def transcribe(db, ctx, context, args):
         # is down, the config changed, or a completed draft was subsequently edited.
         return {**observe(db, ctx, uuid.UUID(prior["transcription_id"])), "reused": True}
     info = preflight(db, ctx, context, args)
-    library.version(db, ctx.project.id, args.version_id, lock=True)
-    active = db.scalar(
-        select(TranscriptionRun).where(
-            TranscriptionRun.version_id == args.version_id,
-            TranscriptionRun.status.in_(["queued", "processing"]),
-        )
-    )
-    if active:
-        raise Conflict(
-            msg('harness.theMaterialAlreadyHasATranscriptionTaskPleaseRead'),
-            {"transcription_id": str(active.id)},
-        )
     with db.begin_nested():
         transfer = info["source_bytes"] + int(info["duration_ms"] * 32 * 4 / 3) + 4096
         reserve_units(

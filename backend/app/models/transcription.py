@@ -33,3 +33,17 @@ class TranscriptionRun(Base, TimestampMixin, MediaLeaseMixin):
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(UUID)
+
+
+class TranscriptionRequest(Base, TimestampMixin):
+    """A replay never needs to store the audio, transcript or original command."""
+
+    __tablename__ = "transcription_request"
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("project.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    request_key: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID)
+    revision: Mapped[int] = mapped_column(Integer)

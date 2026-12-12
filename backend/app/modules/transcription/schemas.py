@@ -6,7 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.core.localization import display
 
 
-class Create(BaseModel):
+class Mutation(BaseModel):
+    request_key: uuid.UUID | None = None
+
+
+class Create(Mutation):
     version_id: uuid.UUID
     language: Literal["zh", "en", "ja", "ko", "fr", "de", "es"] | None = None
     new_run: bool = False
@@ -26,7 +30,7 @@ class Cue(BaseModel):
         return self
 
 
-class Save(BaseModel):
+class Save(Mutation):
     revision: int = Field(ge=0)
     cues: list[Cue] = Field(max_length=10000)
 
@@ -39,9 +43,9 @@ class Save(BaseModel):
         return self
 
 
-class Revision(BaseModel):
+class Revision(Mutation):
     revision: int = Field(ge=0)
 
 
-class Control(BaseModel):
+class Control(Mutation):
     action: Literal["cancel", "retry"]

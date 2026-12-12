@@ -1803,5 +1803,8 @@
   "importAttachment.notSelected": "Select a complete original in this turn. A crop, range or past reference does not authorize sharing.",
   "importAttachment.unavailable": "The original changed, was hidden or is unavailable. Select it again.",
   "importAttachment.repair": "The project version is unavailable or its preview failed. Check the original version in the library before continuing.",
-  "importAttachment.disabled": "The library preview worker is disabled. This attachment cannot be imported."
+  "importAttachment.disabled": "The library preview worker is disabled. This attachment cannot be imported.",
+  "transcription.requestChanged": "This request ID belongs to another transcription action. Refresh and try again.",
+  "transcription.publicationReplaced": "Another version replaced the published captions. Review the current version before publishing again.",
+  "transcription.commandChanged": "The transcription changed during the service check. Refresh and try again."
 }

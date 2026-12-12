@@ -17,6 +17,9 @@ from app.models.enums import Role
 from app.models.identity import Membership, Project, User
 
 _bearer = HTTPBearer(auto_error=False)
+_session = Depends(get_db, scope="function")
+_project_param = Path(..., alias="project_id")
+_credential = Depends(_bearer)
 
 
 def verified_identity(cred: HTTPAuthorizationCredentials | None):
@@ -32,8 +35,8 @@ def verified_identity(cred: HTTPAuthorizationCredentials | None):
 
 
 def get_current_user(
-    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    db: Session = Depends(get_db, scope="function"),
+    cred: HTTPAuthorizationCredentials | None = _credential,
+    db: Session = _session,
 ) -> User:
     user_id, payload = verified_identity(cred)
     row = db.execute(
@@ -78,10 +81,13 @@ def current_project_context(db, project_id, user_id):
     return ProjectContext(*row) if row else None
 
 
+_user = Depends(get_current_user)
+
+
 def get_project_context(
-    project_id: uuid.UUID = Path(..., alias="project_id"),
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db, scope="function"),
+    project_id: uuid.UUID = _project_param,
+    user: User = _user,
+    db: Session = _session,
 ) -> ProjectContext:
     row = db.execute(
         select(Project, Membership)
@@ -100,11 +106,32 @@ def get_project_context(
     return ProjectContext(project=project, membership=membership, user=user)
 
 
+_project = Depends(get_project_context)
+
+
 def require_action(action: str):
     """依赖工厂:要求当前用户在项目内具备某动作权限。"""
 
-    def _checker(ctx: ProjectContext = Depends(get_project_context)) -> ProjectContext:
+    def _checker(ctx: ProjectContext = _project) -> ProjectContext:
         require(ctx.role, action)
         return ctx
 
     return _checker
+
+
+def recheck_action(action: str):
+    """Revalidate the same bearer and project after releasing a read transaction."""
+
+    def _factory(
+        project_id: uuid.UUID = _project_param,
+        cred: HTTPAuthorizationCredentials | None = _credential,
+        db: Session = _session,
+    ):
+        def recheck():
+            ctx = get_project_context(project_id, get_current_user(cred, db), db)
+            require(ctx.role, action)
+            return ctx
+
+        return recheck
+
+    return _factory

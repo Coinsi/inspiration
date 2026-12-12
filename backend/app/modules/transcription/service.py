@@ -100,6 +100,19 @@ def get(db, ctx, id, lock=False):
     return r
 
 
+def retry_target(db, ctx, run_id):
+    t = TranscriptionRun
+    row = db.execute(visible(
+        select(t.model_key, t.completed, t.execution_snapshot, t.updated_at, t.status),
+        ctx.project.id,
+    ).where(t.id == run_id)).one_or_none()
+    if not row:
+        raise NotFound(msg("transcription.transcriptionTaskNotFound"))
+    if row.status not in {"failed", "canceled"}:
+        raise Conflict(msg("transcription.ifTheTaskFailsOrIsCanceledItCan"))
+    return row
+
+
 def out(r, detail=True):
     data = {k: getattr(r, k) for k in PUBLIC}
     data["cue_count"] = r.cue_count if hasattr(r, "cue_count") else len(r.cues)
@@ -112,7 +125,8 @@ DEFERRED_MODEL_KEY = "__pending_health_check__"
 
 
 def resolve_model_key():
-    key = inference("/health").get("model_key")
+    health = inference("/health")
+    key = health.get("model_key") if isinstance(health, dict) else None
     if not isinstance(key, str) or not key or len(key) > 255 or key == DEFERRED_MODEL_KEY:
         raise ProviderError(msg('transcription.speechRecognitionServiceAgreementIsNotCompatible'))
     return key
@@ -195,34 +209,64 @@ def validate_execution_snapshot(db, run, lease):
     require(Role(current.role), "asset.edit")
 
 
-def start(db, ctx, data, *, defer_health=False):
-    _, v = library.version(db, ctx.project.id, data.version_id, lock=True)
-    if v.media_type == "image" or not v.duration_ms:
-        raise Conflict(msg('transcription.pleaseSelectAudioAndVideoMaterialsThatIncludeAudio'))
-    if v.status != "ready":
-        raise Conflict(msg('transcription.finishProcessingTheVideoPreviewBeforeTranscribingIt'))
-    r = db.scalar(
-        select(TranscriptionRun).where(
-            TranscriptionRun.version_id == v.id,
-            TranscriptionRun.status.in_(["queued", "processing"]),
+def source(db, ctx, version_id, *, lock=False):
+    """Read only the original recording identity and the active draft ID."""
+    if lock and not library.lock_version_roots(db, ctx.project.id, [version_id]):
+        raise NotFound(msg("library.theMaterialVersionDoesNotExist"))
+    v, t = MediaVersion, TranscriptionRun
+    active = (
+        select(t.id)
+        .where(
+            t.project_id == ctx.project.id, t.version_id == v.id,
+            t.status.in_(["queued", "processing"]),
         )
+        .limit(1).scalar_subquery()
     )
-    if r:
-        return out(r)
-    # Harness callers persist the intent first; worker health/model resolution
-    # happens after the caller releases its production/media locks. Legacy API
-    # calls preserve synchronous health checks and completed-result reuse.
-    key = DEFERRED_MODEL_KEY if defer_health else resolve_model_key()
+    row = db.execute(
+        select(
+            v.id, v.original_hash, v.media_type, v.duration_ms, v.status,
+            active.label("active_id"),
+        )
+        .select_from(v)
+        .join(LibraryMedia, LibraryMedia.id == v.media_id)
+        .where(
+            v.id == version_id, LibraryMedia.project_id == ctx.project.id,
+            LibraryMedia.deleted_at.is_(None),
+        )
+    ).one_or_none()
+    if not row:
+        raise NotFound(msg("library.theMaterialVersionDoesNotExist"))
+    if row.media_type == "image" or not row.duration_ms:
+        raise Conflict(msg("transcription.pleaseSelectAudioAndVideoMaterialsThatIncludeAudio"))
+    if row.status != "ready":
+        raise Conflict(msg("transcription.finishProcessingTheVideoPreviewBeforeTranscribingIt"))
+    return row
+
+
+def start(db, ctx, data, *, defer_health=False, model_key=None):
+    # The HTTP boundary resolves health with no database connection. Harness
+    # callers persist the intent first and check the model in the worker.
+    key = DEFERRED_MODEL_KEY if defer_health else model_key or resolve_model_key()
+    v = source(db, ctx, data.version_id, lock=True)
+    if v.active_id:
+        if defer_health:
+            raise Conflict(
+                msg("harness.theMaterialAlreadyHasATranscriptionTaskPleaseRead"),
+                {"transcription_id": str(v.active_id)},
+            )
+        return out(get(db, ctx, v.active_id))
     if not data.new_run:
         old = db.scalar(
             select(TranscriptionRun)
+            .options(defer(TranscriptionRun.raw_cues))
             .where(
+                TranscriptionRun.project_id == ctx.project.id,
                 TranscriptionRun.version_id == v.id,
                 TranscriptionRun.model_key == key,
                 TranscriptionRun.language == data.language,
                 TranscriptionRun.status == "ready",
             )
-            .order_by(TranscriptionRun.created_at.desc())
+            .order_by(TranscriptionRun.created_at.desc(), TranscriptionRun.id)
             .limit(1)
         )
         if old:

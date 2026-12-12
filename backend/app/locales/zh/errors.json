@@ -1803,5 +1803,8 @@
   "importAttachment.notSelected": "请在本轮对话中选择要共享的完整原件，截取范围或历史引用不能授权共享。",
   "importAttachment.unavailable": "附件已变化、被隐藏或不可读，请重新选择原件。",
   "importAttachment.repair": "项目素材已失效或预览未生成。请检查素材库中的原版本，再继续制作。",
-  "importAttachment.disabled": "未启用素材预览处理，无法导入附件。"
+  "importAttachment.disabled": "未启用素材预览处理，无法导入附件。",
+  "transcription.requestChanged": "这个请求编号已用于另一项转写操作。请刷新后再试。",
+  "transcription.publicationReplaced": "检索字幕已被其他版本替换。请重新核对后再发布。",
+  "transcription.commandChanged": "这条转写记录在检查服务期间已发生变化。请刷新后再试。"
 }
