@@ -529,5 +529,8 @@
   "yourInputHasChangedSendItAgain": "输入内容已变化，请重新发送",
   "filteredScripts_other": "{{visible}} / {{count}} 部剧本",
   "scriptCount_other": "{{count}} 部剧本",
-  "novelCount_other": "{{count}} 部小说"
+  "novelCount_other": "{{count}} 部小说",
+  "wrongRecording": "这份草稿对应另一个素材版本。",
+  "openRecording": "打开对应原件",
+  "staleLocalDraft": "本地草稿来自其他版本，恢复会替换编辑器里的字幕。核对内容并保存后才会更新项目。"
 }

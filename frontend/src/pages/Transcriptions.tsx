@@ -2,11 +2,12 @@ import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Captions, Download, Plus, Save, Trash2, Undo2 } from "lucide-react";
 import { fetchApi, api, blobUrl, getToken } from "@/lib/api";
+import { fetchTranscript, recognizing, transcriptCommand } from "@/lib/transcriptionCommands";
 import { mediaTime } from "@/lib/library";
 import {
   LibraryVersionPicker,
@@ -32,6 +33,20 @@ type Run = {
   error: string | null;
   cues: Cue[];
 };
+type Summary = Omit<Run, "cues">;
+type Recovery = { cues: Cue[]; revision?: number };
+
+function storedDraft(key: string): Recovery | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "null");
+    const draft = Array.isArray(value) ? { cues: value } : value;
+    if (Array.isArray(draft?.cues) && draft.cues.length <= 10000 && draft.cues.every(
+      (cue: Cue) => cue && typeof cue.text === "string" && typeof cue.id === "string" &&
+        Number.isFinite(cue.start_ms) && Number.isFinite(cue.end_ms),
+    )) return draft;
+  } catch { /* A broken local copy must not hide the server draft. */ }
+  return null;
+}
 const field =
   "w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary";
 const labels: Record<string, string> = {
@@ -48,6 +63,9 @@ export default function Transcriptions() {
 }
 function Workspace({ projectId }: { projectId: string }) {
   const { t: uiText } = useI18n();
+  const { me } = useAuth();
+  const post = (path: string, body: object) =>
+    transcriptCommand(me!.user.id, path, body, data => api.post<Run>(path, data));
   const [params] = useSearchParams(),
     root = `/projects/${projectId}`,
     base = root + "/transcriptions",
@@ -63,25 +81,29 @@ function Workspace({ projectId }: { projectId: string }) {
     queryKey: ["library-version-catalog", projectId, "availability"],
     queryFn: () =>
       api.get<{ total: number }>(`${root}/library/version-catalog?limit=1`),
-    refetchInterval: 5000,
+    enabled: !version,
+    refetchInterval: query => query.state.data?.total === 0 ? 5000 : false,
   });
   const emptyLibrary = !version && available.data?.total === 0;
   const runs = useQuery({
     queryKey: ["transcriptions", projectId, version],
-    queryFn: () => api.get<Run[]>(`${base}?version_id=${version}`),
+    queryFn: () => api.get<Summary[]>(`${base}?version_id=${version}`),
     enabled: !!version,
-    refetchInterval: 2000,
+    refetchInterval: q => q.state.data?.some(item => recognizing(item.status)) ? 2000 : false,
   });
   const runId = selected || runs.data?.[0]?.id;
+  const head = runs.data?.find(item => item.id === runId);
   const run = useQuery({
     queryKey: ["transcription", projectId, runId],
     queryFn: () => api.get<Run>(`${base}/${runId}`),
-    enabled: !!runId,
-    refetchInterval: (query) =>
-      ["queued", "processing"].includes(query.state.data?.status ?? "")
-        ? 1500
-        : false,
+    enabled: fetchTranscript(runId, !!version && runs.isPending, head?.status),
+    refetchInterval: q => !head && recognizing(q.state.data?.status) ? 2000 : false,
   });
+  const current = head ?? run.data;
+  const sourceMismatch = current && !!version && current.version_id !== version;
+  useEffect(() => {
+    if (!version && selected && run.data?.version_id) setVersion(run.data.version_id);
+  }, [version, selected, run.data?.version_id]);
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -166,10 +188,10 @@ function Workspace({ projectId }: { projectId: string }) {
               </StudioSelect>
             </label>
             <Button
-              disabled={busy || v?.status !== "ready"}
+              disabled={busy || v?.status !== "ready" || runs.data?.some(item => recognizing(item.status))}
               onClick={() =>
                 void perform(async () => {
-                  const r = await api.post<Run>(base, {
+                  const r = await post(base, {
                     version_id: version,
                     language: language || null,
                   });
@@ -197,8 +219,8 @@ function Workspace({ projectId }: { projectId: string }) {
               <option key={r.id} value={r.id}>
                 {i === 0 ? uiText("writing:latest") : ""}
                 {
-                  labels[r.id === run.data?.id ? run.data.status : r.status]
-                } · {r.id === run.data?.id ? run.data.cue_count : r.cue_count}{uiText("writing:itemsValue", { value: r.language ?? uiText("writing:automaticLanguage") })}</option>
+                  labels[r.id === current?.id ? current.status : r.status]
+                } · {r.id === current?.id ? current.cue_count : r.cue_count}{uiText("writing:itemsValue", { value: r.language ?? uiText("writing:automaticLanguage") })}</option>
             ))}
           </StudioSelect>
           <Button
@@ -206,11 +228,11 @@ function Workspace({ projectId }: { projectId: string }) {
             disabled={
               busy ||
               v?.status !== "ready" ||
-              ["queued", "processing"].includes(run.data?.status ?? "")
+              runs.data.some(item => recognizing(item.status))
             }
             onClick={() =>
               void perform(async () => {
-                const r = await api.post<Run>(base, {
+                const r = await post(base, {
                   version_id: version,
                   language: language || null,
                   new_run: true,
@@ -224,47 +246,53 @@ function Workspace({ projectId }: { projectId: string }) {
       {run.isError && (
         <Button onClick={() => void run.refetch()}>{uiText("writing:reReadTheTranscriptionResult")}</Button>
       )}
-      {run.data && (
+      {sourceMismatch && (
+        <p role="alert" className="studio-empty">
+          {uiText("writing:wrongRecording")}
+          <Button onClick={() => setVersion(current.version_id)}>{uiText("writing:openRecording")}</Button>
+        </p>
+      )}
+      {current && !sourceMismatch && (
         <section className="space-y-3 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-medium">
-              {labels[run.data.status] ?? run.data.status}
+              {labels[current.status] ?? current.status}
             </h2>
-            <span className="text-xs text-muted-foreground">{uiText("writing:completedTotalSegmentsProcessedCueCountSubtitles", { completed: run.data.completed, total: run.data.total, cue_count: run.data.cue_count })}</span>
+            <span className="text-xs text-muted-foreground">{uiText("writing:completedTotalSegmentsProcessedCueCountSubtitles", { completed: current.completed, total: current.total, cue_count: current.cue_count })}</span>
           </div>
           <progress
             aria-label={uiText("writing:translationProgressOfTheTranscriptionTask")}
             className="h-2 w-full accent-primary"
-            max={run.data.total || 1}
-            value={run.data.completed}
+            max={current.total || 1}
+            value={current.completed}
           />
-          {run.data.error && (
+          {current.error && (
             <p role="alert" className="text-sm text-danger">
-              {run.data.error}
+              {current.error}
             </p>
           )}
-          {["queued", "processing"].includes(run.data.status) && (
+          {["queued", "processing"].includes(current.status) && (
             <Button
               variant="outline"
-              disabled={busy || run.data.cancel_requested}
+              disabled={busy || current.cancel_requested}
               onClick={() =>
                 void perform(async () => {
-                  await api.post(`${base}/${runId}/control`, {
+                  await post(`${base}/${runId}/control`, {
                     action: "cancel",
                   });
                 })
               }
             >
-              {run.data.cancel_requested ? uiText("writing:endingTheCurrentSegment") : uiText("writing:cancelTranscription")}
+              {current.cancel_requested ? uiText("writing:endingTheCurrentSegment") : uiText("writing:cancelTranscription")}
             </Button>
           )}
-          {["failed", "canceled"].includes(run.data.status) && (
+          {["failed", "canceled"].includes(current.status) && (
             <Button
               variant="outline"
               disabled={busy}
               onClick={() =>
                 void perform(async () => {
-                  await api.post(`${base}/${runId}/control`, {
+                  await post(`${base}/${runId}/control`, {
                     action: "retry",
                   });
                 })
@@ -273,11 +301,11 @@ function Workspace({ projectId }: { projectId: string }) {
           )}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">{uiText("writing:identifyTheSourceAndVersion")}</summary>
-            <p className="mt-2 break-all">{run.data.model_key}</p>
+            <p className="mt-2 break-all">{current.model_key}</p>
           </details>
         </section>
       )}
-      {run.data?.status === "ready" && v && (
+      {current?.status === "ready" && run.data?.status === "ready" && run.data.version_id === version && v && (
         <Editor
           key={run.data.id}
           projectId={projectId}
@@ -288,8 +316,7 @@ function Workspace({ projectId }: { projectId: string }) {
       )}{" "}
       {!runId &&
         !emptyLibrary &&
-        !available.isPending &&
-        !available.isError && (
+        (!!version || (!available.isPending && !available.isError)) && (
           <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">{uiText("writing:selectAVideoToStartTranscriptionOrEnterFrom")}</div>
         )}
     </div>
@@ -313,32 +340,39 @@ function Editor({
     qc = useQueryClient(),
     key = `transcript-draft:${me?.user.id}:${run.id}`;
   const [cues, setCues] = useState(run.cues),
-    [saved, setSaved] = useState(JSON.stringify(run.cues)),
+    [saved, setSaved] = useState(run.cues),
     [revision, setRevision] = useState(run.revision),
     [offset, setOffset] = useState(0),
     [active, setActive] = useState<Cue | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
-    [recovery, setRecovery] = useState<Cue[] | null>(null);
+    [recovery, setRecovery] = useState(() => storedDraft(key));
   const undo = useRef<Cue[][]>([]);
-  const dirty = JSON.stringify(cues) !== saved;
+  const dirty = useMemo(() => cues.length !== saved.length || cues.some((cue, i) => {
+    const old = saved[i];
+    return old.id !== cue.id || old.text !== cue.text ||
+      old.start_ms !== cue.start_ms || old.end_ms !== cue.end_ms;
+  }), [cues, saved]);
+  // Refetch can bring an edit from another tab. Refresh a clean editor but
+  // keep a dirty one pinned to the revision the user actually started from.
+  useEffect(() => {
+    if (dirty || busy || run.revision <= revision) return;
+    setCues(run.cues);
+    setSaved(run.cues);
+    setRevision(run.revision);
+    setActive(null);
+    setOffset(0);
+    undo.current = [];
+  }, [run, dirty, busy, revision]);
   useEffect(() => {
     try {
-      const d = JSON.parse(localStorage.getItem(key) || "null");
-      if (Array.isArray(d)) setRecovery(d);
-    } catch {
-      /* unavailable */
-    }
-  }, [key]);
-  useEffect(() => {
-    try {
-      if (dirty) localStorage.setItem(key, JSON.stringify(cues));
-      else localStorage.removeItem(key);
+      if (dirty) localStorage.setItem(key, JSON.stringify({ revision, cues }));
+      else if (!recovery) localStorage.removeItem(key);
     } catch {
       setError(uiText("writing:browserSDraftSpaceIsInsufficientPleaseSaveYour"));
     }
-  }, [cues, dirty, key]);
+  }, [cues, dirty, key, revision, recovery]);
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
       if (dirty) {
@@ -397,10 +431,13 @@ function Editor({
           disabled={busy || !dirty || invalid}
           onClick={() =>
             void perform(async () => {
-              const next = await api.put<Run>(base, { revision, cues });
+              const next = await transcriptCommand(
+                me!.user.id, base, { revision, cues }, data => api.put<Run>(base, data),
+              );
               setCues(next.cues);
               setRevision(next.revision);
-              setSaved(JSON.stringify(next.cues));
+              setSaved(next.cues);
+              setRecovery(null);
               setMessage(uiText("writing:theSubtitlesDraftHasBeenSaved"));
             })
           }
@@ -438,7 +475,9 @@ function Editor({
                 }))
               )
                 return;
-              await api.post(base + "/publish", { revision });
+              await transcriptCommand(
+                me!.user.id, base + "/publish", { revision }, data => api.post(base + "/publish", data),
+              );
               await qc.invalidateQueries({
                 queryKey: ["library-annotations", projectId],
               });
@@ -467,9 +506,14 @@ function Editor({
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 p-3 text-sm">
           <span>{uiText("writing:foundASubtitleDraftThatWasnTSaved")}</span>
           <Button
-            onClick={() => {
-              change(recovery);
+            onClick={async () => {
+              if (recovery.revision !== revision && !(await confirm({
+                title: uiText("writing:restoreSubtitleDraft"),
+                message: uiText("writing:staleLocalDraft"),
+              }))) return;
+              change(recovery.cues);
               setRecovery(null);
+              setOffset(0);
             }}
           >{uiText("writing:restoreSubtitleDraft")}</Button>
           <Button variant="ghost" onClick={() => setRecovery(null)}>{uiText("writing:ignore")}</Button>

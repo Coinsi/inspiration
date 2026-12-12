@@ -532,5 +532,8 @@
   "scriptCount_one": "{{count}} script",
   "scriptCount_other": "{{count}} scripts",
   "novelCount_one": "{{count}} novel",
-  "novelCount_other": "{{count}} novels"
+  "novelCount_other": "{{count}} novels",
+  "wrongRecording": "This draft belongs to a different source version.",
+  "openRecording": "Open source",
+  "staleLocalDraft": "The local draft uses a different revision. Restoring it replaces the cues in this editor. The project changes only when you save."
 }
