@@ -32,7 +32,7 @@ class SwitchKernelRequest(schemas.Strict):
         return value
 
 
-def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
+def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full"):
     data = SwitchKernelRequest.model_validate(request)
     live = revalidate_context(db, ctx)
     require(live.role, "agent.run")
@@ -51,7 +51,7 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
     if prior:
         if prior.kind != "user.switch_kernel" or prior.payload.get("request") != payload:
             raise Conflict(msg('harness.theSameRequestIdentifierCannotBeUsedForSwitchingTo'))
-        return {**service.out(db, run), "model_provider": run.model_provider}
+        return service.response(db, live, run, view)
     if run.revision != data.expected_revision:
         raise Conflict(
             msg("harness.taskStatusHasBeenUpdatedPleaseRefreshThePage"), {"revision": run.revision}
@@ -125,4 +125,4 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict):
         request_key=data.request_key,
     )
     db.flush()
-    return {**service.out(db, run), "model_provider": run.model_provider}
+    return service.response(db, live, run, view)

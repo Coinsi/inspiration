@@ -89,14 +89,20 @@ def latest_attempts(db, task_ids):
     return {attempt.task_id: attempt for attempt in db.scalars(query)}
 
 
-def get_run(db, ctx, run_id, lock=False):
-    query = select(ProductionRun).where(
-        ProductionRun.id == run_id, ProductionRun.project_id == ctx.project.id
+def visible_run(ctx, run_id):
+    return (
+        ProductionRun.id == run_id,
+        ProductionRun.project_id == ctx.project.id,
+        ProductionRun.conversation_id.is_(None) | (ProductionRun.created_by == ctx.user.id),
     )
+
+
+def get_run(db, ctx, run_id, lock=False):
+    query = select(ProductionRun).where(*visible_run(ctx, run_id))
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     run = db.scalar(query)
-    if not run or (run.conversation_id and run.created_by != ctx.user.id):
+    if not run:
         raise NotFound(msg('harness.theProductionTaskDoesNotExist'))
     return run
 
@@ -383,11 +389,20 @@ def affected_tasks(rows, selected):
         affected |= more
 
 
-def control(db, ctx, run_id, data):
+def response(db, ctx, run, view):
+    if view == "inspector":
+        from app.modules.harness import inspector
+
+        db.flush()
+        return inspector.read(db, ctx, run.id)
+    return out(db, run)
+
+
+def control(db, ctx, run_id, data, *, view="full"):
     db.flush()
     run = get_run(db, ctx, run_id, True)
     control_locked(db, ctx, run, data)
-    return out(db, run)
+    return response(db, ctx, run, view)
 
 
 def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=None):

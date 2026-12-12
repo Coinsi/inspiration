@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/projects/{project_id}/production", tags=["production
 DB = Depends(get_db, scope="function")
 READ = Depends(get_project_context)
 RUN = Depends(require_action("agent.run"))
+View = Literal["full", "inspector"]
 
 
 class GuidanceConfirmation(schemas.Strict):
@@ -105,7 +106,22 @@ def listing(ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0,
 
 
 @router.get("/runs/{run_id}")
-def read(run_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
+def read(
+    run_id: uuid.UUID,
+    response: Response,
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+    view: View = "full",
+    known: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    if view == "inspector":
+        from app.modules.harness.inspector import read as inspect_run
+
+        data = inspect_run(db, ctx, run_id, known)
+        if data is None:
+            return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+        return data
     return service.out(db, service.get_run(db, ctx, run_id))
 
 
@@ -127,7 +143,11 @@ def mask_preview(
 def events(
     run_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB, after: int = Query(0, ge=0)
 ):
-    service.get_run(db, ctx, run_id)
+    from app.core.errors import NotFound
+    from app.core.localization import msg
+
+    if db.scalar(select(ProductionRun.id).where(*service.visible_run(ctx, run_id))) is None:
+        raise NotFound(msg("harness.theProductionTaskDoesNotExist"))
     rows = db.scalars(
         select(ProductionEvent)
         .where(ProductionEvent.run_id == run_id, ProductionEvent.sequence > after)
@@ -149,15 +169,19 @@ def events(
 
 
 @router.post("/runs/{run_id}/control")
-def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = RUN, db: Session = DB):
-    return service.control(db, ctx, run_id, data)
+def control(
+    run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = RUN, db: Session = DB,
+    view: View = "full",
+):
+    return service.control(db, ctx, run_id, data, view=view)
 
 
 @router.post("/runs/{run_id}/kernel")
 def switch_kernel(
-    run_id: uuid.UUID, data: SwitchKernelRequest, ctx: ProjectContext = RUN, db: Session = DB
+    run_id: uuid.UUID, data: SwitchKernelRequest, ctx: ProjectContext = RUN, db: Session = DB,
+    view: View = "full",
 ):
-    return switch(db, ctx, run_id, data)
+    return switch(db, ctx, run_id, data, view=view)
 
 
 @router.post("/runs/{run_id}/guidance/{guidance_id}/confirm")
@@ -167,15 +191,19 @@ def confirm_guidance(
     data: GuidanceConfirmation,
     ctx: ProjectContext = RUN,
     db: Session = DB,
+    view: View = "full",
 ):
     from app.modules.harness.guidance import confirm
 
-    return confirm(db, ctx, run_id, guidance_id, data.request_key, data.expected_revision)
+    return confirm(
+        db, ctx, run_id, guidance_id, data.request_key, data.expected_revision, view=view
+    )
 
 
 @router.post("/runs/{run_id}/guidance")
 def submit_guidance(
-    run_id: uuid.UUID, data: GuidanceSubmission, ctx: ProjectContext = RUN, db: Session = DB
+    run_id: uuid.UUID, data: GuidanceSubmission, ctx: ProjectContext = RUN, db: Session = DB,
+    view: View = "full",
 ):
     from app.modules.harness.guidance import receive
 
@@ -189,4 +217,9 @@ def submit_guidance(
         data.text,
         {"task_ids": data.task_ids, "references": data.references},
     )
+    if view == "inspector":
+        from app.modules.harness.inspector import read as inspect_run
+
+        db.flush()
+        return inspect_run(db, ctx, run_id)
     return service.out(db, service.get_run(db, ctx, run_id))

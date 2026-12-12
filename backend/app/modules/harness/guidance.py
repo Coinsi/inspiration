@@ -519,7 +519,7 @@ def resolve(db, ticket, decision):
     )
 
 
-def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision):
+def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision, *, view="full"):
     """Human-only confirmation of an assessed global change; no kernel auto-approval."""
     from app.modules.harness import service
 
@@ -538,7 +538,7 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision):
     if prior:
         if prior.kind != "user.guidance_confirmed" or prior.payload.get("request") != request:
             raise Conflict(msg('harness.theSameConfirmationMarkCannotBeUsedForDifferent'))
-        return service.out(db, run)
+        return service.response(db, ctx, run, view)
     entry = _entry(run, guidance_id)
     if (
         run.revision != expected_revision
@@ -562,4 +562,4 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision):
     )
     db.flush()
     service.reconcile(db, run)
-    return service.out(db, run)
+    return service.response(db, ctx, run, view)

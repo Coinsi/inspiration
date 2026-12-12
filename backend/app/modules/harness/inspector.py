@@ -1,0 +1,139 @@
+"""Read only the fields needed by an open production inspector, in a single snapshot."""
+
+import uuid
+from types import SimpleNamespace
+
+from sqlalchemy import and_, case, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
+
+from app.core.errors import NotFound
+from app.core.localization import current_language, msg
+from app.models.harness import ProductionRun as Run
+from app.models.harness import ProductionTask as Task
+from app.modules.harness import resources, retry, service
+from app.modules.harness.error_copy import localized_error
+
+
+def _stamp():
+    # A receipt can update a task without changing the run revision. Include all
+    # task versions, without fetching state, prompts, results or attempt data.
+    versions = (
+        select(func.string_agg(
+            func.concat_ws("/", Task.id, Task.updated_at, Task.status),
+            aggregate_order_by(literal(","), Task.id),
+        ))
+        .where(Task.run_id == Run.id)
+        .correlate(Run)
+        .scalar_subquery()
+    )
+    # This checksum is only a conditional read hint. Access checks run every time.
+    return func.md5(func.concat_ws(
+        "/", "inspector-v1", current_language(), Run.id, Run.updated_at, Run.status,
+        Run.revision, Run.event_sequence, versions,
+    )).label("cursor")
+
+
+def _fields(*keys):
+    return func.jsonb_build_object(*(item for key in keys for item in (key, Task.state[key])))
+
+
+def _steps():
+    # CASE avoids decompressing the large checkpoint for ordinary running/done tasks.
+    # Keep the full approval payload, even when the model-facing receipt was trimmed.
+    state = case(
+        (Task.status == "waiting_plan", _fields("pending_plan_estimate")),
+        (Task.status == "waiting_candidate", _fields("waiting_candidate")),
+        (Task.status == "waiting_input", _fields("question", "guidance_confirmation")),
+        (Task.status == "waiting_review", _fields("review_id")),
+        (
+            Task.status == "failed",
+            _fields("waiting_job_id", "authorized_receipt_job_id", "retries"),
+        ),
+    )
+    review = case((Task.status == "waiting_review", func.coalesce(
+        func.nullif(Task.result["review"], literal(None, type_=JSONB)),
+        Task.state["review"]["review"],
+    )))
+    step = func.jsonb_build_object(
+        "id", Task.id, "parent_id", Task.parent_id, "key", Task.key, "role", Task.role,
+        "goal", Task.goal, "status", Task.status, "error", Task.error,
+        "state", state, "review", review,
+    )
+    return (
+        select(func.jsonb_agg(aggregate_order_by(step, *service.task_order()), type_=JSONB))
+        .where(Task.run_id == Run.id)
+        .correlate(Run)
+        .scalar_subquery()
+    )
+
+
+def _snapshot(ctx, run_id, known):
+    # Materialize this single, authorized row once. On a cache hit the outer
+    # join has no run and PostgreSQL skips the expensive scalar task projection.
+    head = (
+        select(Run.id, _stamp())
+        .where(*service.visible_run(ctx, run_id))
+        .cte("visible_run")
+        .prefix_with("MATERIALIZED")
+    )
+    changed = Run.id == head.c.id
+    if known:
+        changed = and_(changed, head.c.cursor != known)
+    awaiting = Run.status == "needs_plan_approval"
+    return (
+        select(
+            head.c.cursor, Run.id, Run.project_id, Run.created_by, Run.work_id, Run.goal,
+            Run.engine, Run.orchestrator, Run.model_provider, Run.status, Run.revision,
+            Run.event_sequence, Run.policy, Run.error,
+            Run.context["resource_reservations"].label("reservations"),
+            case((awaiting, Run.context["pending_plan_task_id"].astext)).label("pending"),
+            case((awaiting, Run.plan)).label("plan"),
+            case((Run.id.is_not(None), _steps())).label("tasks"),
+        )
+        .select_from(head)
+        .outerjoin(Run, changed)
+    )
+
+
+def read(db, ctx, run_id, known=None):
+    row = db.execute(_snapshot(ctx, run_id, known)).mappings().one_or_none()
+    if row is None:
+        raise NotFound(msg("harness.theProductionTaskDoesNotExist"))
+    if row.id is None:
+        return None
+
+    value = dict(row)
+    run = SimpleNamespace(
+        id=row.id, project_id=value.pop("project_id"), created_by=value.pop("created_by"),
+        policy=row.policy, status=row.status,
+        context={"resource_reservations": value.pop("reservations") or {}},
+    )
+    value["error"] = localized_error(row.error)
+    value["resources"] = resources.summary(run)
+    pending = value.pop("pending")
+    tasks = []
+    for step in value.pop("tasks") or []:
+        state = step.pop("state") or {}
+        review = step.pop("review")
+        if review:
+            step["result"] = {"review": review}
+        if step["id"] == pending and step["status"] == "waiting_plan":
+            value["plan_estimate"] = state.get("pending_plan_estimate")
+        if step["status"] == "failed":
+            # Internal fields are needed for the receipt check only.
+            state = {k: v for k, v in state.items() if v is not None}
+        elif state and step["status"] != "waiting_plan":
+            step["state"] = state
+        tasks.append(SimpleNamespace(
+            id=uuid.UUID(step["id"]), status=step["status"], state=state, error=step["error"],
+            output=step,
+        ))
+
+    blocked = retry.blocked_generation_actions(db, run, tasks)
+    for task in tasks:
+        if task.error.get("code") == "QUOTA_EXCEEDED":
+            # Retry eligibility also depends on the generation/creation ledgers.
+            value.pop("cursor", None)
+        task.output["error"] = retry.error_view(db, run, task, blocked_actions=blocked)
+    value["tasks"] = [task.output for task in tasks]
+    return value

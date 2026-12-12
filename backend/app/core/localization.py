@@ -17,6 +17,10 @@ LANGUAGES = json.loads((ROOT / "languages.json").read_text(encoding="utf-8"))
 TOKEN = re.compile(r"{{\s*(\w+)\s*}}")
 
 
+def current_language() -> str:
+    return _request_language.get()
+
+
 def match_language(tag: str) -> str | None:
     tag = tag.strip().replace("_", "-").lower()
     while tag:
