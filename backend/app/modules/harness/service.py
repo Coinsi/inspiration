@@ -8,7 +8,8 @@ import copy
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import literal_column, select, text, update
+from sqlalchemy import case, func, literal_column, select, text, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import load_only
 
 from app.core.config import settings
@@ -1095,8 +1096,8 @@ def _reconcile(db, run, rows):
         run.status = "failed"
 
 
-def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
-    """Lock and reconcile once, sharing the exact same state machine across schedulers."""
+def _locked_run(db, run_id, *, skip_locked, orchestrator):
+    """Authorize after acquiring the run lock, including for delayed activity tickets."""
     db.flush()
     query = select(ProductionRun).where(
         ProductionRun.id == run_id, ProductionRun.orchestrator == orchestrator
@@ -1108,7 +1109,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
         .execution_options(populate_existing=True)
     )
     if not run or run.status in TERMINAL:
-        return run, []
+        return run, None
     if (
         run.context.get("format_version", 1) != 1
         or run.context.get("kernel_protocol_version", 1) != 1
@@ -1118,8 +1119,15 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
             "code": "FORMAT_VERSION_UNSUPPORTED",
             **error_fields(msg("worker.FORMAT_VERSION_UNSUPPORTED.migration")),
         }
+        return run, None
+    return run, execution_context(db, run)
+
+
+def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
+    """Lock and reconcile once, sharing the exact same state machine across schedulers."""
+    run, ctx = _locked_run(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
+    if ctx is None:
         return run, []
-    ctx = execution_context(db, run)
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
     rows = _graph_rows(db, run, maintenance=True)
@@ -1180,7 +1188,37 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
     return run, rows
 
 
-def dispatchable(run, rows):
+def _admission_rows(db, run):
+    """Temporal inspection owns reconciliation. Re-read the live graph for each claim
+    but do not copy other tasks' prompts, receipts, checkpoints or large documents.
+    """
+    t = ProductionTask
+    metadata = case(
+        (t.status.in_(("queued", "validating_job")), func.jsonb_strip_nulls(
+            func.jsonb_build_object(
+                "retry_after", t.state["retry_after"],
+                "waiting_capacity", t.state["waiting_capacity"],
+            ),
+            type_=JSONB,
+        )),
+    )
+    rows, hints = [], {}
+    for task, data in db.execute(
+        select(t, metadata)
+        .where(t.run_id == run.id)
+        .order_by(*task_order())
+        .options(load_only(
+            t.id, t.run_id, t.role, t.status, t.revision, t.dependencies,
+            t.attempts, t.lease_token, t.lease_expires_at,
+        ))
+        .execution_options(populate_existing=True)
+    ):
+        rows.append(task)
+        hints[task.id] = data or {}
+    return rows, hints
+
+
+def dispatchable(run, rows, *, hints=None):
     """Preview only. The worker must recheck admission under the run lock at execution."""
     from app.modules.harness import guidance
 
@@ -1197,21 +1235,26 @@ def dispatchable(run, rows):
         return []
     completed = {str(t.id) for t in rows if t.status == "succeeded"}
     pending_count = running + sum(t.status in {"waiting_job", "validating_job"} for t in rows)
+
+    def metadata(task):
+        return task.state if hints is None else hints[task.id]
+
     check_capacity = any(
-        t.status in {"queued", "validating_job"} and t.state.get("waiting_capacity") for t in rows
+        t.status in {"queued", "validating_job"} and metadata(t).get("waiting_capacity")
+        for t in rows
     )
     available = resources.summary(run) if check_capacity else {}
     timestamp = now().timestamp()
 
     def ready(task):
-        waiting = task.state.get("waiting_capacity", {})
+        waiting = metadata(task).get("waiting_capacity", {})
         if waiting:
             pending = pending_count > int(task.status == "validating_job")
             if pending and any(
                 amount > available[unit]["remaining"] for unit, amount in waiting.items()
             ):
                 return False
-        return task.state.get("retry_after", 0) <= timestamp
+        return metadata(task).get("retry_after", 0) <= timestamp
 
     slots = 1 if impact_pending else run.policy["max_parallel"] - running
     return [
@@ -1227,12 +1270,28 @@ def dispatchable(run, rows):
 
 
 def claim(
-    db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=True, orchestrator="local"
+    db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=True, orchestrator="local",
+    inspected=False,
 ):
     from app.modules.harness import resources
 
-    run, rows = maintain(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
-    if not run or not allow_dispatch or not (ready := dispatchable(run, rows)):
+    hints = None
+    if inspected and orchestrator == "temporal" and allow_dispatch:
+        run, ctx = _locked_run(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
+        if ctx is None:
+            return None
+        rows, hints = _admission_rows(db, run)
+        current = now()
+        if any(
+            t.status == "running" and (not t.lease_expires_at or t.lease_expires_at <= current)
+            for t in rows
+        ):
+            # Refuse to claim across a lost lease. An unclaimed activity asks
+            # the coordinator to inspect, recover and charge elapsed time first.
+            return None
+    else:
+        run, rows = maintain(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
+    if not run or not allow_dispatch or not (ready := dispatchable(run, rows, hints=hints)):
         return None
     was_paused = run.status == "paused"
     task = ready[0]
@@ -1249,7 +1308,7 @@ def claim(
             },
         )
         if run.context.get("canvas_batches"):
-            reconcile(db, run, rows)
+            reconcile(db, run, None if hints is not None else rows)
         return None
     if resources.active_seconds(db, run, rows) >= run.policy.get("max_active_seconds", 7200):
         if running:
@@ -1260,7 +1319,7 @@ def claim(
             {"code": "ACTIVE_TIME_LIMIT", **error_fields(msg("worker.ACTIVE_TIME_LIMIT.reached"))},
         )
         if run.context.get("canvas_batches"):
-            reconcile(db, run, rows)
+            reconcile(db, run, None if hints is not None else rows)
         return None
     if not resources.capacity(db, run):
         return None
@@ -1275,7 +1334,7 @@ def claim(
         )
         reconcile(db, run)
         return None
-    if "waiting_capacity" in task.state:
+    if "waiting_capacity" in (task.state if hints is None else hints[task.id]):
         task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}
     token = uuid.uuid4()
     task.status, task.lease_token, task.lease_expires_at = (

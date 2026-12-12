@@ -1075,6 +1075,7 @@ def _schedule(sessions, run_id, *, allow_dispatch, orchestrator="local"):
             ticket = service.claim(
                 db, run_id, skip_locked=orchestrator == "local",
                 allow_dispatch=allow_dispatch, orchestrator=orchestrator,
+                inspected=orchestrator == "temporal",
             )
         except Forbidden:
             ticket = None
