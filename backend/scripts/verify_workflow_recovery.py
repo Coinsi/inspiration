@@ -40,7 +40,8 @@ def docker(*args):
     return subprocess.check_output(
         ["docker", *args],
         text=True,
-        timeout=60,
+        # Container teardown can outlast CLI startup on a busy Docker Desktop VM.
+        timeout=240 if args[0] == "rm" else 60,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).strip()
 
