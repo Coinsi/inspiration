@@ -537,5 +537,6 @@
   "tools.project.decide_review": "为指定待审轮次提议通过或退改。仅当用户明确给出决定和意见时使用，仍需有权限的审阅人确认。",
   "tools.project.finalize_cut": "提议按指定时间线修订锁定成片、冻结基线。只有明确要求定剪时使用，需有锁版权限的用户单独确认。",
   "tools.media.read_timeline": "分页查看已有剪辑的修订号、片段、叠加画面、音频、字幕和时长，获取导出所需的时间线版本。",
-  "tools.media.export_timeline": "按指定的时间线修订号，连同各轨道导出 MP4 候选。使用本地渲染和预览额度，不收费、不定剪。返回 job_id，等待技术校验后交付。"
+  "tools.media.export_timeline": "按指定的时间线修订号，连同各轨道导出 MP4 候选。使用本地渲染和预览额度，不收费、不定剪。返回 job_id，等待技术校验后交付。",
+  "tools.project.import_attachment": "经单独确认后把本轮所选完整原件共享到项目素材库，等待固定版本就绪。"
 }

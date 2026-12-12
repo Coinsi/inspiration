@@ -278,8 +278,8 @@ def media_entries(db, project_id, items):
     ]
 
 
-def begin_upload(db, ctx, data):
-    from app.modules.library import folders, media_types, upload_budget
+def validate_upload(data):
+    from app.modules.library import media_types
 
     if data.size_bytes > settings.library_max_upload_bytes:
         raise CapabilityUnsupported(
@@ -291,6 +291,37 @@ def begin_upload(db, ctx, data):
     media_type = media_types.for_filename(data.filename)
     if media_type == "image" and data.size_bytes > media_types.MAX_IMAGE_BYTES:
         raise CapabilityUnsupported(msg('library.singleImageCanBeUpTo64Mb'))
+    return media_type
+
+
+def queue_verified_original(db, ctx, data, *, media_id, name, original_hash):
+    """Reference an authorized immutable original. No client upload or staging copy."""
+    from app.modules.library import upload_budget
+
+    media_type = validate_upload(data)
+    upload_budget.reserve(db, data.size_bytes)
+    item = LibraryMedia(id=media_id, project_id=ctx.project.id, name=name)
+    db.add(item)
+    db.flush()
+    version = MediaVersion(
+        media_id=item.id, ordinal=1, filename=data.filename, media_type=media_type,
+        fingerprint=data.fingerprint, size_bytes=data.size_bytes,
+        original_hash=original_hash, uploaded_bytes=data.size_bytes, status="queued",
+    )
+    db.add(version)
+    db.flush()
+    audit.record(
+        db, action="library.import.original", user_id=ctx.user.id,
+        project_id=ctx.project.id, target_id=item.id,
+        detail={"version_id": str(version.id), "size_bytes": version.size_bytes},
+    )
+    return version
+
+
+def begin_upload(db, ctx, data):
+    from app.modules.library import folders, media_types, upload_budget
+
+    media_type = validate_upload(data)
     ordinal = 1
     if data.media_id:
         item = media(db, ctx.project.id, data.media_id, lock=True)

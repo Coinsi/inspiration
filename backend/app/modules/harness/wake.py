@@ -84,6 +84,20 @@ def candidate_decided(db, work_id, change_id):
     )
 
 
+def import_finished(db, version_id):
+    """Wake exact waiters in the same transaction as the final library state."""
+    from app.models.harness import ProductionTask as Task
+
+    pointer = Task.state.op("#>>")(literal_column("'{waiting_import_id}'"))
+    waiting = select(Task.run_id).where(
+        Task.status == literal_column("'waiting_import'"), pointer == str(version_id),
+    )
+    _send(
+        db, update(Wake).where(Wake.run_id.in_(waiting)).values(**_reset())
+        .execution_options(synchronize_session=False)
+    )
+
+
 def retire(db, run_id):
     """Called only with the terminal run locked. A later retry upserts a fresh row."""
     db.execute(delete(Wake).where(Wake.run_id == run_id))

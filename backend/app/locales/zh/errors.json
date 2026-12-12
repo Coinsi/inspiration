@@ -1799,5 +1799,9 @@
   "timelineTools.chooseWork": "请在对话中引用这条时间线，或先将它关联到当前作品",
   "timelineTools.metadata": "有叠加视频缺少时长，请在剪辑室检查素材并保存时间线后重新导出。",
   "timelineTools.decodeLimit": "这条时间线超出了全片解码验收的像素预算，请改用 720p 或分段导出。",
-  "timelineTools.mismatch": "导出设置与任务要求的尺寸、时长或音视频轨不一致，请先核对要求。"
+  "timelineTools.mismatch": "导出设置与任务要求的尺寸、时长或音视频轨不一致，请先核对要求。",
+  "importAttachment.notSelected": "请在本轮对话中选择要共享的完整原件，截取范围或历史引用不能授权共享。",
+  "importAttachment.unavailable": "附件已变化、被隐藏或不可读，请重新选择原件。",
+  "importAttachment.repair": "项目素材已失效或预览未生成。请检查素材库中的原版本，再继续制作。",
+  "importAttachment.disabled": "未启用素材预览处理，无法导入附件。"
 }

@@ -186,9 +186,11 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
         description="分镜流程",
         instructions="先给出环境全景，再切近景。",
     )
+    from app.modules.harness.library_import import IMPORT
     from app.modules.harness.project_changes import EDITS
 
-    assert author.called == authoring.tools().keys() - EDITS.keys()
+    # Import requires a separate turn with a real, owner-bound private upload.
+    assert author.called == authoring.tools().keys() - EDITS.keys() - {IMPORT}
     author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
     assert len(author.packets) == 37
     assert author.packets[-1]["saved_resources"][-1]["kind"] == "skill"

@@ -46,7 +46,7 @@ def next_delay(rows, ready):
                 and current.timestamp() - since >= 300
             )
             delays.append(300 if stable else 60)
-        elif task.status in {"waiting_candidate", "waiting_transcription"}:
+        elif task.status in {"waiting_candidate", "waiting_transcription", "waiting_import"}:
             delays.append(60)
         elif task.status == "uncertain":
             delays.append(120)

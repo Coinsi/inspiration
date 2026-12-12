@@ -16,6 +16,7 @@ from app.core.database import SessionLocal, engine
 from app.models.library import MediaVersion
 from app.models.storage import Blob
 from app.modules.generation import media_engine
+from app.modules.harness.wake import import_finished
 from app.modules.library.media_ingest import build_preview, check_canceled, probe_media
 from app.modules.library.service import staging_path
 from app.storage import cas
@@ -29,26 +30,34 @@ def process(version_id, canceled=lambda: False):
         v = db.get(MediaVersion, version_id)
         if not v or v.status not in ("queued", "processing"):
             return
+        # Library imports and restarts already have retained originals.
+        # Normal first uploads need no production-task lookup.
+        retained = bool(v.original_hash)
         v.status, v.error = "processing", None
         db.commit()
         try:
             with tempfile.TemporaryDirectory(prefix="inspiration-proxy-") as tmp:
                 folder = Path(tmp)
                 source = staging_path(v.id)
-                if not source.exists():
+                from_store = not source.exists()
+                if from_store:
                     if not v.original_hash:
                         raise ValueError("原始暂存文件缺失，请重新上传")
                     source = folder / "source"
                     blob = db.get(Blob, v.original_hash)
                     if blob is None:
                         raise ValueError("原始素材记录缺失，请重新上传")
+                    digest = hashlib.sha256()
                     with cas.open_range(blob) as stream, source.open("wb") as output:
                         while chunk := stream.read(1024 * 1024):
                             check_canceled(canceled)
+                            digest.update(chunk)
                             output.write(chunk)
+                    if digest.hexdigest() != v.original_hash:
+                        raise ValueError("原始素材内容发生变化，请重新上传")
                 if source.stat().st_size != v.size_bytes:
                     raise ValueError("源文件长度发生变化，请重新上传")
-                if v.original_hash:
+                if not from_store and v.original_hash:
                     digest = hashlib.sha256()
                     with source.open("rb") as stream:
                         while chunk := stream.read(1024 * 1024):
@@ -63,15 +72,14 @@ def process(version_id, canceled=lambda: False):
                     info["width"],
                     info["height"],
                 )
-                original = cas.put_file(
-                    db,
-                    source,
-                    info["mime"],
-                    duration_ms=v.duration_ms,
-                    width=v.width,
-                    height=v.height,
-                )
-                v.original_hash = original.hash
+                # The retained object was fully read and verified above. No
+                # second hash pass, object existence probe or CAS rewrite.
+                if not from_store:
+                    original = cas.put_file(
+                        db, source, info["mime"], duration_ms=v.duration_ms,
+                        width=v.width, height=v.height,
+                    )
+                    v.original_hash = original.hash
                 db.commit()  # Keep immutable original even if deriving a preview fails.
                 previews = build_preview(source, folder, info, canceled)
                 path, mime, metadata = previews["proxy"]
@@ -83,6 +91,8 @@ def process(version_id, canceled=lambda: False):
                     v.poster_hash = None
                 check_canceled(canceled)
                 v.status, v.error = "ready", None
+                if retained:
+                    import_finished(db, v.id)
                 db.commit()
             try:
                 staging_path(v.id).unlink(missing_ok=True)
@@ -100,6 +110,8 @@ def process(version_id, canceled=lambda: False):
                 v.error = "素材文件缺失、不完整、实际类型不符或格式不支持，请取消此版本后重新上传。"
             if isinstance(exc, media_engine.Canceled):
                 v.error = None
+            elif retained:
+                import_finished(db, v.id)
             db.commit()
             log.warning("Library version %s failed: %s", version_id, type(exc).__name__)
 

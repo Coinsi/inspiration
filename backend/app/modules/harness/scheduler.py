@@ -10,6 +10,7 @@ from app.models.engineering import EngineeringChange
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
+from app.models.library import MediaVersion
 from app.models.transcription import TranscriptionRun
 
 PAGE_SIZE = 30
@@ -113,6 +114,7 @@ def candidates(db, cursor=None, *, allow_dispatch=True, sweep=False):
     actionable = select(Task.id).where(Task.run_id == Run.id)
     waiting = Task.status == "waiting_job"
     transcription = Task.status == "waiting_transcription"
+    importing = Task.status == "waiting_import"
     candidate = Task.status == "waiting_candidate"
     uncertain = Task.status == "uncertain"
     if not sweep:
@@ -151,6 +153,10 @@ def candidates(db, cursor=None, *, allow_dispatch=True, sweep=False):
                 == progress["cancel_requested"].astext,
             ),
         )
+        importing &= _changed(
+            MediaVersion, Task.state["waiting_import_id"].astext,
+            MediaVersion.status.in_(("queued", "processing")),
+        )
         candidate &= _changed(
             EngineeringChange,
             Task.state["waiting_candidate"]["change_id"].astext,
@@ -167,6 +173,7 @@ def candidates(db, cursor=None, *, allow_dispatch=True, sweep=False):
     actions = [
         waiting,
         transcription,
+        importing,
         candidate,
         uncertain,
         and_(

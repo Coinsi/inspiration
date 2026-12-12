@@ -118,6 +118,21 @@ def task_context(run, task):
     """Use identical grants and chat pins during execution and delayed approval."""
     scope = task.specification.get("scope") if task else None
     context = tool_context(run, {"scope": scope} if scope is not None else None)
+    if run.conversation_id and run.context.get("current_attachments"):
+        from app.modules.harness.attachment_context import current_references
+
+        selected = task.specification.get("references") if task else None
+        # Restrict sharing to complete, current-turn files explicitly available
+        # in this task. A range, crop, history entry or raw hash grants nothing.
+        pins = current_references(
+            run.context["current_attachments"],
+            available=selected or run.context.get("references", []),
+        )
+        context.input_context["shareable_attachments"] = {
+            ref["id"]: ref["expected_blob_hash"] for ref in pins
+            if ref["kind"] == "attachment"
+            and all(ref.get(field) is None for field in ("region", "start_ms", "end_ms"))
+        }
     # Worker packets and persisted proposal arguments use serialized work IDs.
     context.work_id = str(run.work_id) if run.work_id else None
     return context

@@ -718,7 +718,13 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 for item in checkpoint["recent"]
             ]
             task.state = {**task.state, "agent_checkpoint": {**checkpoint, "recent": recent}}
-        if saved := result.get("applied", {}).get("resources"):
+        from app.modules.harness.library_import import IMPORT
+
+        importing = data.action == "approve_tool" and attempt.result["review"]["tool"] == IMPORT
+        if importing:
+            resource, = result["applied"]["resources"]
+            task.state = {**task.state, "waiting_import_id": resource["id"]}
+        elif saved := result.get("applied", {}).get("resources"):
             task.state = {
                 **task.state,
                 "saved_resources": [*task.state.get("saved_resources", []), *saved][-64:],
@@ -731,7 +737,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 **task.state, "sandbox_execution_id": result["applied"]["sandbox_execution_id"]
             }
         task.status = (
-            "queued"
+            "waiting_import"
+            if importing
+            else "queued"
             if task.kind == "agent" or task.state.get("sandbox_execution_id")
             else "succeeded"
             if data.action == "approve_tool"
@@ -962,7 +970,7 @@ def _graph_rows(db, run, *, maintenance=False):
     if maintenance:
         states.update({
             "waiting_job", "validating_job", "queued", "waiting_candidate",
-            "waiting_transcription", "uncertain", "running",
+            "waiting_transcription", "waiting_import", "uncertain", "running",
         })
     pending = run.context.get("guidance_pending")
     active = [
@@ -1067,7 +1075,10 @@ def _reconcile(db, run, rows):
         }
     elif any(
         (
-            t.status in {"running", "waiting_job", "validating_job", "waiting_transcription"}
+            t.status in {
+                "running", "waiting_job", "validating_job",
+                "waiting_transcription", "waiting_import",
+            }
             or (
                 t.status == "queued" and all(by_id[d].status == "succeeded" for d in t.dependencies)
             )
@@ -1157,6 +1168,10 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
         transcription_wait.recover_uncertain(db, run, rows=rows, ctx=ctx)
     if any(t.status == "waiting_transcription" for t in rows):
         transcription_wait.poll_waiting(db, run, rows=rows, ctx=ctx)
+    if any(t.status == "waiting_import" for t in rows):
+        from app.modules.harness.library_import import reconcile as reconcile_imports
+
+        reconcile_imports(db, ctx, run, rows)
     from app.modules.harness.candidate_wait import reconcile as reconcile_candidates
 
     if any(t.status == "waiting_candidate" for t in rows):

@@ -537,5 +537,6 @@
   "tools.project.decide_review": "Propose approval or changes on a pending review round only when the user specifies their decision and note. Requires a reviewer’s confirmation.",
   "tools.project.finalize_cut": "Propose locking a cut and freezing the baseline at a specified timeline revision. Use only on explicit request with separate confirmation by an authorized user.",
   "tools.media.read_timeline": "Read one revision of a timeline by track, including clips, overlays, audio, subtitles and duration.",
-  "tools.media.export_timeline": "Export one timeline revision and its tracks as an MP4 candidate. Uses the local render allowance, incurs no model charge and leaves the cut editable. Wait for the returned job to pass validation."
+  "tools.media.export_timeline": "Export one timeline revision and its tracks as an MP4 candidate. Uses the local render allowance, incurs no model charge and leaves the cut editable. Wait for the returned job to pass validation.",
+  "tools.project.import_attachment": "Request explicit approval to share a selected whole original with this project and wait for a pinned library version."
 }
