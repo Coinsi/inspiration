@@ -64,6 +64,10 @@ export type ChatRun = Partial<AgentOptions> & {
   skills?: { id: string; revision: number; name?: string }[];
   orchestrator?: "local" | "temporal";
   reviews?: Review[];
+  guidance?: { confirmation?: { expected_revision: number } | null } | null;
+  candidates?: {
+    task_id: string; work_id: string; change_id: string; fingerprint: string; message?: string;
+  }[];
   saved_resources?: SavedResource[];
   activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
   limits?: { budget_points: number; actions: number; max_total_actions: number };

@@ -190,5 +190,18 @@
   "workCandidatesPreview": "Work Candidates Preview",
   "workContent": "Work content",
   "workEditing": " · Work Editing",
-  "worksOfTheAuthor": "Works of the Author"
+  "worksOfTheAuthor": "Works of the Author",
+  "reviewChanged": "The candidate changed. Review it again.",
+  "inspectCandidate": "Review changes and previews",
+  "changedResources": "{{n}} resource changes",
+  "declined": "Candidate declined.",
+  "directorDecision": "A project administrator or director can make this decision.",
+  "reviewStale": "This candidate is based on revision {{before}}. The work is now at {{now}}. Request an update or decline this version.",
+  "allPreviewRequired": "Finish the preview of every timeline before adopting.",
+  "declineNote": "Feedback (optional, visible to project members)",
+  "declineHint": "For example, trim two seconds from the opening and keep the ambient sound.",
+  "declineFinal": "Declining closes this candidate permanently. The work and its history stay intact.",
+  "confirmDecline": "Confirm decline",
+  "backToReview": "Back to review",
+  "declineCandidate": "Decline this version"
 }

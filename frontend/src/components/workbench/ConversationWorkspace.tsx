@@ -111,6 +111,9 @@ import "./composer.css";
 import "./conversations.css";
 import "./conversation-layout.css";
 
+const DocumentChangeReview = lazy(() =>
+  import("@/components/DocumentChangeReview").then(m => ({ default: m.DocumentChangeReview })),
+);
 const TaskInspector = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
 );
@@ -1468,6 +1471,22 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                       <RunReview key={review.review_id} review={review} disabled={disableDecision}
                         onDecide={action => decide(run, action, review)} />)}
                   </>}
+                  {canDecide && run && !!run.candidates?.length && !detailsOpen && (
+                    <Suspense fallback={<p>{uiText("workbench:readingExecutionProcess")}</p>}>
+                      {run.candidates.map(candidate => (
+                        <section key={candidate.task_id} className="conversation-decision">
+                          {candidate.message && candidate.message !== m.content && <p>{candidate.message}</p>}
+                          <DocumentChangeReview
+                            projectId={projectId} workId={candidate.work_id} changeId={candidate.change_id}
+                            expectedFingerprint={candidate.fingerprint}
+                            waiting={{ run_id: run.run_id, revision: run.revision, task_id: candidate.task_id }}
+                            disabled={disableDecision || !!run.guidance?.confirmation}
+                            onDecision={() => void refresh()}
+                          />
+                        </section>
+                      ))}
+                    </Suspense>
+                  )}
                   {currentRun && decision.isError && decision.variables.run.run_id === run?.run_id &&
                     <p className="production-brief-note" role="alert">{decision.error.message}</p>}
                   {currentRun && (run?.status !== "succeeded" || detailsOpen) ? (

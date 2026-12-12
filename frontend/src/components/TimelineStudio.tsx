@@ -242,7 +242,7 @@ function TimelineDraft({
   const [exportOpen, setExportOpen] = useState(false);
   const [addingMedia, setAddingMedia] = useState(false);
   const [compositionTime, setCompositionTime] = useState(0);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(() => params.get("review") === "1");
   const [addingType, setAddingType] = useState<"all" | "audio">("all");
   const [exportsOpen, setExportsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -1773,13 +1773,9 @@ function TimelineDraft({
           </div>
         </div>
       )}
-      <Modal
-        open={reviewOpen}
-        onClose={() => setReviewOpen(false)}
-        title={uiText("editing:workVersionAndReview")}
-        width={1000}
-      >
+      {reviewOpen && (
         <EngineeringReview
+          onClose={() => setReviewOpen(false)}
           projectId={projectId}
           timelineId={timelineId}
           document={{ ...content, revision }}
@@ -1795,7 +1791,7 @@ function TimelineDraft({
             });
           }}
         />
-      </Modal>
+      )}
     </div>
   );
 }

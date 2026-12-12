@@ -190,5 +190,18 @@
   "workCandidatesPreview": "作品候选预览",
   "workContent": "作品内容",
   "workEditing": " · 工作剪辑",
-  "worksOfTheAuthor": "所属作品"
+  "worksOfTheAuthor": "所属作品",
+  "reviewChanged": "候选版本已变化，请重新查看。",
+  "inspectCandidate": "查看工程修改与预览",
+  "changedResources": "{{n}} 处素材变更",
+  "declined": "已拒绝这版候选。",
+  "directorDecision": "由项目管理员或导演决定是否采用。",
+  "reviewStale": "候选基于第 {{before}} 版，作品已更新到第 {{now}} 版。请重新制作或拒绝这版。",
+  "allPreviewRequired": "采用前，请先完成每条剪辑的预览。",
+  "declineNote": "修改意见（选填，项目成员可见）",
+  "declineHint": "例如，片头再短两秒，保留环境声。",
+  "declineFinal": "拒绝后不能再采用这一版。作品和历史版本会保留。",
+  "confirmDecline": "确认不采用",
+  "backToReview": "返回审阅",
+  "declineCandidate": "不采用这版"
 }

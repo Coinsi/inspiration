@@ -3,7 +3,7 @@ import { formatLocale } from "@/lib/localization";
 import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, History, Loader2, Play } from "lucide-react";
+import { History, Loader2, Play } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
 import type { TimelineDocument } from "@/lib/timeline-edit";
 import { usePersistentState } from "@/lib/usePersistentState";
@@ -48,6 +48,7 @@ export function EngineeringReview({
   aspect,
   disabled,
   onApplied,
+  onClose,
 }: {
   projectId: string;
   timelineId: string;
@@ -55,10 +56,10 @@ export function EngineeringReview({
   aspect: string;
   disabled: boolean;
   onApplied: (doc: TimelineDocument) => void;
+  onClose: () => void;
 }) {
   const { t: uiText } = useI18n();
   const [search] = useSearchParams();
-  const [open, setOpen] = useState(search.get("review") === "1");
   const [workId, setWorkId] = usePersistentState(
     `timeline.work.${projectId}.${timelineId}`,
     search.get("work") || "",
@@ -77,22 +78,22 @@ export function EngineeringReview({
   const current = useQuery({
     queryKey: ["engineering", projectId, workId],
     queryFn: () => api.get<{ revision: number }>(path),
-    enabled: open && !!workId,
+    enabled: !!workId,
   });
   const changes = useQuery({
     queryKey: ["engineering-changes", projectId, workId],
     queryFn: () => api.get<Change[]>(`${path}/changes`),
-    enabled: open && !!workId,
+    enabled: !!workId,
   });
   const history = useQuery({
     queryKey: ["engineering-history", projectId, workId],
     queryFn: () => api.get<Commit[]>(`${path}/history`),
-    enabled: open && !!workId && showHistory,
+    enabled: !!workId && showHistory,
   });
   const detail = useQuery({
     queryKey: ["engineering-change", projectId, workId, selected],
     queryFn: () => api.get<Change>(`${path}/changes/${selected}`),
-    enabled: open && !!workId && !!selected,
+    enabled: !!workId && !!selected,
     refetchInterval: (q) =>
       q.state.data?.preview && active.has(q.state.data.preview.status)
         ? 2000
@@ -216,17 +217,10 @@ export function EngineeringReview({
   const queryError =
     current.error || changes.error || detail.error || history.error;
   return (
-    <>
-      <div className="flex items-center justify-end py-2">
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-          <Check className="h-4 w-4" />{uiText("interface:workReview")}</Button>
-      </div>
       <Modal
-        open={open}
-        onClose={() => {
-          if (!busy) setOpen(false);
-        }}
-        title={uiText("interface:workReviewEngineeringreview")}
+        open
+        onClose={() => { if (!busy) onClose(); }}
+        title={uiText("editing:workVersionAndReview")}
         width={1020}
       >
         <div className="space-y-5">
@@ -339,7 +333,7 @@ export function EngineeringReview({
                       <span className="block font-medium">
                         {c.status === "accepted"
                           ? uiText("interface:usedVersionCommittedRevision", { committed_revision: c.committed_revision })
-                          : uiText("interface:inReview")}
+                          : c.status === "rejected" ? uiText("works:declined") : uiText("interface:inReview")}
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
                         {new Date(c.created_at).toLocaleString(formatLocale())}
@@ -386,14 +380,15 @@ export function EngineeringReview({
                       {preview.error}
                     </p>
                   )}
-                  {needsEngineeringReview && candidate && (
+                  {candidate?.status === "rejected" && <p role="status">{uiText("works:declined")}</p>}
+                  {needsEngineeringReview && candidate && candidate.status !== "rejected" && (
                     <DocumentChangeReview
                       projectId={projectId}
                       workId={workId}
                       changeId={candidate.id}
                     />
                   )}
-                  {applicable && !needsEngineeringReview && (
+                  {applicable && !needsEngineeringReview && candidate?.status !== "rejected" && (
                     <>
                       {candidate?.timeline_update.summary?.map(
                         (line, index) => (
@@ -457,6 +452,5 @@ export function EngineeringReview({
           )}
         </div>
       </Modal>
-    </>
   );
 }

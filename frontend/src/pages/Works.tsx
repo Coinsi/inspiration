@@ -211,7 +211,7 @@ function WorkDetail({
         ? history.error
         : null);
   const editLink = (id: string, review = false) =>
-    `${base}/cuts?timeline=${encodeURIComponent(id)}&work=${workId}${review ? "&review=1" : ""}`;
+    `${base}/cuts?timeline=${encodeURIComponent(id)}&work=${workId}${review ? "&review=1" : ""}${review && selected && tab === "candidates" ? "&change=" + encodeURIComponent(selected) : ""}`;
   const retry = () => {
     void current.refetch();
     void timelines.refetch();
@@ -392,7 +392,7 @@ function WorkDetail({
                 <span className="block text-sm font-medium">
                   {c.status === "accepted"
                     ? uiText("works:usedVersionCommittedRevision", { committed_revision: c.committed_revision })
-                    : uiText("works:pendingReviewCandidate")}
+                    : c.status === "rejected" ? uiText("works:declined") : uiText("works:pendingReviewCandidate")}
                 </span>
                 <span className="mt-2 block text-xs text-muted-foreground">
                   {date(c.created_at)}
@@ -401,10 +401,7 @@ function WorkDetail({
             ))}
           </div>
           <section className="min-w-0 space-y-4">
-            {detail.data &&
-              (!detail.data.timeline_update.timeline_id ||
-                !!detail.data.timeline_update.additional_updates?.length ||
-                !!detail.data.snapshot?.sync_reviews?.length) && (
+            {detail.data && (
                 <DocumentChangeReview
                   key={selected}
                   projectId={projectId}

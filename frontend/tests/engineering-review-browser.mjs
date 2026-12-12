@@ -72,7 +72,7 @@ await context.addInitScript(() => {
   localStorage.setItem("inspiration_lang", "zh");
   localStorage.setItem("timeline.work.p.t", '"w"');
 });
-page.on("pageerror", (e) => errors.push(e.message));
+page.on("pageerror", (e) => errors.push(e.stack || e.message));
 await context.route("**/api/**", async (route) => {
   const req = route.request(),
     url = new URL(req.url()),
@@ -347,8 +347,8 @@ await context.route("**/api/**", async (route) => {
       inputs: {},
       payload: nativePayload,
     });
-  if (path.endsWith("/impact"))
-    return respond({
+  if (path.endsWith("/impact") || path.endsWith("/review") || path.endsWith("/previews")) {
+    const impact = {
       affected_outputs: [{ output: "native" }],
       temporal_impacts: [
         {
@@ -400,7 +400,32 @@ await context.route("**/api/**", async (route) => {
           after: { revision: 2 },
         },
       ],
+    };
+    if (path.endsWith("/impact")) return respond(impact);
+    const change = changes.find(c => path.split("/").at(-2) === c.id);
+    assert.ok(change, path);
+    const progress = {
+      status: change.status, fingerprint: change.fingerprint,
+      preview_job_id: change.preview_job_id, preview: change.preview,
+      previews: change.previews || (change.preview ? [{
+        ...change.preview, output_id: change.nativePayload ? "native" : null,
+      }] : []),
+    };
+    if (path.endsWith("/previews")) return respond(progress);
+    const timeline = change.timeline_update;
+    return respond({
+      ...progress, impact,
+      can_decide: true, can_preview: true, current_revision: revision,
+      base_revision: change.base_revision ?? revision,
+      titles: { native: "角色海报", t: "样片时间线" },
+      resources: [], primary_timeline: timeline?.timeline_id,
+      outputs: timeline?.timeline_id
+        ? [timeline, ...(timeline.additional_updates || [])].map(item => ({
+            value: "timeline:" + item.timeline_id, label: item.timeline_id === "t" ? "样片时间线" : null,
+          }))
+        : [{ value: "native", label: "角色海报" }],
     });
+  }
   if (path.endsWith("/package"))
     return respond({
       format: "studio.editable-package@1",
@@ -450,8 +475,13 @@ await context.route("**/api/**", async (route) => {
 });
 try {
   await page.goto(`${base}/projects/p/cuts?timeline=t`);
-  await page.getByRole("button", { name: "作品审阅", exact: true }).click();
-  const modal = page.getByRole("dialog", { name: "作品审阅", exact: true });
+  try {
+    await page.getByRole("button", { name: "作品版本", exact: true }).click({ timeout: 10000 });
+  } catch (error) {
+    console.error("Timeline view", page.url(), (await page.locator("body").innerText()).slice(-600), errors);
+    throw error;
+  }
+  const modal = page.getByRole("dialog", { name: "作品版本与审核", exact: true });
   await modal
     .getByRole("button", { name: "将当前剪辑保存为候选", exact: true })
     .click();
@@ -527,7 +557,7 @@ try {
   await page
     .getByRole("button", { name: "从此修订创建候选", exact: true })
     .click();
-  await page.getByRole("dialog", { name: "作品审阅", exact: true }).waitFor();
+  await page.getByRole("dialog", { name: "作品版本与审核", exact: true }).waitFor();
   await page.goto(`${base}/projects/p/works/w`);
   await page.getByRole("button", { name: "工程内容", exact: true }).click();
   await page.getByLabel("画布宽度").fill("1000");
@@ -562,11 +592,11 @@ try {
     .getByRole("img", { name: "固定工程修订的图像预览", exact: true })
     .waitFor();
   const adopted = page.waitForResponse(
-    (r) => r.url().endsWith("/accept") && r.request().method() === "POST",
+    (r) => r.url().endsWith("/accept?compact=true") && r.request().method() === "POST",
   );
   await page
     .getByRole("button", { name: "确认采用工程内容", exact: true })
-    .click();
+    .evaluate((button) => { button.click(); button.click(); });
   await adopted;
   await page.getByText("工程内容修改", { exact: true }).waitFor();
   await page.screenshot({ path: `${out}/native-document-mobile.png` });
@@ -592,7 +622,7 @@ try {
     .getByRole("button", { name: "导出工程引用包", exact: true })
     .click();
   assert.match((await download).suggestedFilename(), /inspiration\.json$/);
-  await page.getByRole("button", { name: "编辑文档", exact: true }).click();
+  await page.getByRole("button", { name: /^编辑文档 · / }).click();
   await page
     .getByRole("option", { name: "未来效果 · extension.future-effect" })
     .click();
@@ -622,7 +652,7 @@ try {
   );
   await page.goto(`${base}/projects/p/works/w`);
   await page.getByRole("button", { name: "工程内容", exact: true }).click();
-  await page.getByRole("button", { name: "编辑文档", exact: true }).click();
+  await page.getByRole("button", { name: /^编辑文档 · / }).click();
   await page
     .getByRole("option", { name: "配音同步 · 同步规则", exact: true })
     .click();
@@ -630,7 +660,7 @@ try {
     .getByText("画面合成 · 修订 1 / 配音工程 · 修订 1", { exact: true })
     .waitFor();
   await page.getByLabel("同步规则名称").fill("片头音画对齐");
-  await page.getByRole("button", { name: "同步要求", exact: true }).click();
+  await page.getByRole("button", { name: /^同步要求 · / }).click();
   await page
     .getByRole("option", { name: "变化后需要人工复核", exact: true })
     .click();
@@ -665,7 +695,7 @@ try {
     .first()
     .click();
   await page.getByRole("button", { name: "检查修改影响", exact: true }).click();
-  await page.getByRole("button", { name: "预览输出", exact: true }).click();
+  await page.getByRole("button", { name: /^预览输出 · / }).click();
   await page.getByRole("option", { name: "剪辑 2", exact: true }).click();
   await page.getByRole("button", { name: "生成工程预览", exact: true }).click();
   await page.locator("video").waitFor();
