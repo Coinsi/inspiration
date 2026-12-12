@@ -321,9 +321,10 @@ STORY_TOOLS = {
 
 
 def tools():
+    from app.modules.harness.project_changes import EDITS
     from app.modules.harness.studio_changes import STUDIO_TOOLS
 
-    return {**STORY_TOOLS, **STUDIO_TOOLS}
+    return {**STORY_TOOLS, **STUDIO_TOOLS, **EDITS}
 
 
 def chat_reviews():

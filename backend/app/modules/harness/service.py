@@ -693,6 +693,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                     "conversation_id": str(run.conversation_id) if run.conversation_id else None,
                     "use_memory": bool(run.context.get("use_memory")),
                     "allow_sandbox": bool(run.context.get("allow_sandbox")),
+                    "project_files": run.context.get("project_files", []),
                     "approval_key": str(data.review_id),
                 },
             )

@@ -225,8 +225,10 @@ def validate(db, project_id, document, strict=False):
     return inspect_document(db, project_id, document, strict)[0]
 
 
-def inspect_document(db, project_id, document, strict=False):
-    data = Document.model_validate(document).model_dump(mode="json")
+def inspect_document(db, project_id, document, strict=False, *, forbid_extra=False):
+    data = Document.model_validate(
+        document, extra="forbid" if forbid_extra else None
+    ).model_dump(mode="json")
     if len(json.dumps(data, ensure_ascii=False)) > 4_000_000:
         raise CapabilityUnsupported(msg('canvas.theCanvasContentIsTooLargeSplitItIntoMultiple'))
     order = graph_order(data)
@@ -251,6 +253,13 @@ def save(db, ctx, canvas_id, data):
     if c.revision != data.revision:
         raise Conflict(msg('canvas.theCanvasHasBeenModifiedInAnotherWindowReloadIt'))
     doc = validate(db, ctx.project.id, data.document.model_dump(mode="json"))
+    return save_validated(db, ctx, c, data, doc)
+
+
+def save_validated(db, ctx, c, data, doc):
+    """The caller locked the current canvas and validated the whole graph."""
+    if c.revision != data.revision:
+        raise Conflict(msg("canvas.theCanvasHasBeenModifiedInAnotherWindowReloadIt"))
     if c.document == doc and c.name == data.name:
         return out(c)
     c.document = doc

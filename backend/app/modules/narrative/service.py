@@ -137,11 +137,15 @@ def add_chapter(db, ctx, novel_id, title):
 
 
 def edit_chapter(db, ctx, chapter_id, data):
-    chapter = _get_chapter(db, ctx.project.id, chapter_id)
-    db.refresh(chapter, with_for_update=True)
-    if chapter.content_revision != data.expected_revision:
+    chapter = _get_chapter(db, ctx.project.id, chapter_id, lock=True)
+    return save_chapter(db, chapter, data.title, data.content, data.expected_revision)
+
+
+def save_chapter(db, chapter, title, content, expected_revision):
+    """Apply a version-checked edit to the locked chapter."""
+    if chapter.content_revision != expected_revision:
         raise Conflict(msg('narrative.thisChapterHasANewVersionPleaseSaveThe'))
-    chapter.title, chapter.content = data.title, data.content
+    chapter.title, chapter.content = title, content
     db.flush()
     return chapter
 
@@ -259,13 +263,15 @@ def chapters_of(db: Session, novel_id: uuid.UUID) -> list[Chapter]:
 
 
 def _get_chapter(
-    db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, *, allow_archived=False
+    db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, *, allow_archived=False, lock=False
 ) -> Chapter:
     query = (
         select(Chapter).join(Novel).where(Chapter.id == chapter_id, Novel.project_id == project_id)
     )
     if not allow_archived:
         query = query.where(Novel.deleted_at.is_(None))
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
     ch = db.scalar(query)
     if ch is None:
         raise NotFound(msg('narrative.theChapterDoesNotExist'))

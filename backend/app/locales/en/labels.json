@@ -522,5 +522,10 @@
   "conversation.stageRetryRead": "Waiting to reconnect",
   "conversation.stageRetryReadNote": "We couldn’t read the result yet. We’ll check the same job again shortly.",
   "canvas.chatSummary": "Canvas “{{name}}” at revision {{revision}} will run {{count}} generation nodes and reuse {{reused}} results. Outputs remain candidates.",
-  "canvas.chatControl": "This batch started in chat. Pause, resume or retry it there."
+  "canvas.chatControl": "This batch started in chat. Pause, resume or retry it there.",
+  "tools.story.edit_chapter": "Revise a chapter by unique, exact excerpts. Read the current text and updated_at with project.read. Use append for a continuation.",
+  "tools.project.update_prompt": "Revise a prompt or a fragment using updated_at from project.read. Use positive for fragment text.",
+  "tools.project.update_canvas": "Revise a saved canvas. For nodes and edges use add for new items, change for IDs with edited fields and remove for IDs to delete. Preserves other fields and starts no jobs.",
+  "tools.project.update_director_scene": "Edit a director scene at the selected revision. Use objects.add, change and remove for assets. Change camera, lighting, aspect or duration through settings.",
+  "tools.project.update_skill": "Save a revision of a selected skill, preserving its files and tool requirements. This run keeps its current version."
 }

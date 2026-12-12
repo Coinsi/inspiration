@@ -29,11 +29,11 @@ from tests.test_media_workflow import studio  # noqa: F401
 class Author:
     """Each turn uses new sessions, as a replacement worker does."""
 
-    def __init__(self, studio, monkeypatch):
+    def __init__(self, studio, monkeypatch, **options):
         _, self.sessions, self.ids = studio
         with self.sessions() as db:
             chat = conversation(db, self.ids)
-            message, run, _ = start(db, self.ids, chat)
+            message, run, _ = start(db, self.ids, chat, **options)
             self.run_id, self.message_id = run.id, message.id
             db.commit()
         self.packets = []
@@ -166,7 +166,9 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
         description="分镜流程",
         instructions="先给出环境全景，再切近景。",
     )
-    assert author.called == authoring.tools().keys()
+    from app.modules.harness.project_changes import EDITS
+
+    assert author.called == authoring.tools().keys() - EDITS.keys()
     author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
     assert len(author.packets) == 31
     assert author.packets[-1]["saved_resources"][-1]["kind"] == "skill"

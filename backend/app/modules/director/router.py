@@ -17,7 +17,7 @@ from app.models.director import DirectorReference, DirectorRevision, DirectorSce
 from app.models.generation import Generation, GenerationJob
 from app.models.shot import Shot
 from app.modules.director import schemas
-from app.modules.director.service import create_scene, remember
+from app.modules.director.service import create_scene, get, save_scene
 from app.modules.generation.schemas import GenerationOut
 from app.storage import cas
 
@@ -32,16 +32,6 @@ SHOT_ID = Form(..., alias="shot_id")
 REQUEST_KEY = Form(..., alias="request_key")
 
 
-def get(db, ctx, id, lock=False):
-    q = select(DirectorScene).where(
-        DirectorScene.id == id, DirectorScene.project_id == ctx.project.id
-    )
-    c = db.scalar(q.with_for_update() if lock else q)
-    if not c:
-        raise NotFound(msg('director.theRehearsalSceneDoesNotExist'))
-    return c
-
-
 def out(c):
     return {"id": c.id, "name": c.name, "revision": c.revision, "document": c.document}
 
@@ -50,8 +40,8 @@ def out(c):
 def listing(ctx: ProjectContext = READ, db: Session = DB, offset: int = Query(0, ge=0)):
     return [
         {"id": c.id, "name": c.name, "revision": c.revision}
-        for c in db.scalars(
-            select(DirectorScene)
+        for c in db.execute(
+            select(DirectorScene.id, DirectorScene.name, DirectorScene.revision)
             .where(DirectorScene.project_id == ctx.project.id)
             .order_by(DirectorScene.created_at.desc(), DirectorScene.id)
             .offset(offset)
@@ -72,15 +62,7 @@ def read(scene_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
 
 @router.put("/{scene_id}")
 def save(scene_id: uuid.UUID, data: schemas.Save, ctx: ProjectContext = EDIT, db: Session = DB):
-    c = get(db, ctx, scene_id, True)
-    if c.revision != data.revision:
-        raise Conflict(msg('director.theSceneAlreadyHasANewVersionPleaseKeepThe'))
-    c.name = data.name
-    c.document = data.document.model_dump(mode="json")
-    c.revision += 1
-    remember(db, ctx, c)
-    db.flush()
-    return out(c)
+    return out(save_scene(db, ctx, get(db, ctx, scene_id, True), data))
 
 
 @router.get("/{scene_id}/history")
@@ -90,8 +72,8 @@ def history(
     get(db, ctx, scene_id)
     return [
         {"revision": r.revision, "created_at": r.created_at}
-        for r in db.scalars(
-            select(DirectorRevision)
+        for r in db.execute(
+            select(DirectorRevision.revision, DirectorRevision.created_at)
             .where(DirectorRevision.scene_id == scene_id)
             .order_by(DirectorRevision.revision.desc())
             .offset(offset)
@@ -118,7 +100,7 @@ def restore(
     )
     if not r:
         raise NotFound(msg('director.historicalVersionsDoNotExist'))
-    return save(scene_id, schemas.Save(revision=c.revision, **r.document), ctx, db)
+    return out(save_scene(db, ctx, c, schemas.Save(revision=c.revision, **r.document)))
 
 
 @router.post("/{scene_id}/previsualization")

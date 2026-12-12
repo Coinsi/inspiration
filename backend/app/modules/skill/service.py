@@ -81,6 +81,10 @@ def record(db, ctx, s):
 
 def save(db, ctx, skill_id, data):
     s = get(db, ctx.project.id, skill_id, True)
+    return save_locked(db, ctx, s, data)
+
+
+def save_locked(db, ctx, s, data):
     if s.revision != data.revision:
         raise Conflict(msg('skill.thisSkillHasChangedReloadItBeforeSaving'))
     s.document = data.model_dump(exclude={"revision"})

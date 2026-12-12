@@ -522,5 +522,10 @@
   "conversation.stageRetryRead": "等待重新查询",
   "conversation.stageRetryReadNote": "暂时无法读取结果，稍后会用原任务编号继续查询。",
   "canvas.chatSummary": "画布「{{name}}」第 {{revision}} 版将执行 {{count}} 个生成节点，复用 {{reused}} 个已有结果。产物保存为候选。",
-  "canvas.chatControl": "这批任务由对话发起，暂停、继续或重试请回到原对话。"
+  "canvas.chatControl": "这批任务由对话发起，暂停、继续或重试请回到原对话。",
+  "tools.story.edit_chapter": "按原文片段修改章节。先用 project.read 读取当前 updated_at 和原文，edits 必须逐字匹配且唯一，可以用 append 续写。",
+  "tools.project.update_prompt": "修改现有提示词或片段。用 project.read 的 updated_at 核对版本，片段正文写在 positive。",
+  "tools.project.update_canvas": "按 revision 修改已保存的画布。nodes、edges 的 add 为新对象，change 提供 id 和需修改的字段，remove 为 ID 数组。保留未提到的字段，不启动生成。",
+  "tools.project.update_director_scene": "按 revision 修改导演场景。用 objects 的 add、change、remove 增删改对象，settings 提供要改的相机、灯光、画幅或时长。",
+  "tools.project.update_skill": "为用户已选的技能保存新版，保留附件和工具权限。当前制作仍沿用原版本。"
 }

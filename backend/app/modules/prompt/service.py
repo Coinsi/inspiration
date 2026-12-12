@@ -29,6 +29,10 @@ def update_prompt(db: Session, ctx: ProjectContext, prompt_id: uuid.UUID, data: 
     p = db.get(Prompt, prompt_id)
     if p is None or p.project_id != ctx.project.id or p.deleted_at is not None:
         raise NotFound(msg('prompt.promptDoesNotExist'))
+    return save_prompt(db, p, data)
+
+
+def save_prompt(db: Session, p: Prompt, data: schemas.PromptUpdate) -> Prompt:
     for f in ("name", "positive", "negative", "tags", "cover_image"):
         v = getattr(data, f)
         if v is not None:
@@ -74,6 +78,12 @@ def get_fragment_for_update(db: Session, project_id: uuid.UUID, fragment_id: uui
 
 def update_fragment(db: Session, ctx: ProjectContext, fragment_id: uuid.UUID, data: schemas.FragmentUpdate) -> PromptFragment:
     fragment = get_fragment_for_update(db, ctx.project.id, fragment_id)
+    return save_fragment(db, fragment, data)
+
+
+def save_fragment(
+    db: Session, fragment: PromptFragment, data: schemas.FragmentUpdate
+) -> PromptFragment:
     if fragment.updated_at != data.expected_updated_at:
         raise Conflict(msg('prompt.thisSegmentHasBeenUpdatedByOtherOperationsPlease'))
     fragment.name, fragment.text, fragment.category = data.name.strip(), data.text, data.category

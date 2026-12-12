@@ -1775,5 +1775,11 @@
   "canvas.planTooLarge": "一次计划最多包含 64 个生成节点，请选定目标节点或缩短输入。",
   "canvas.chatPromptLength": "每个画布节点合并后的提示词须为 1–6000 字，请调整节点或上游输入。",
   "canvas.chatProposalOnly": "请在对话中提出画布运行计划，确认预算和节点后再执行。",
-  "canvas.chatNodeFailed": "部分节点未完成，请回原对话查看原因并处理。"
+  "canvas.chatNodeFailed": "部分节点未完成，请回原对话查看原因并处理。",
+  "authoring.noChanges": "修改前后的内容相同。",
+  "authoring.uniqueQuote": "引用的原文需要在章节中完整出现一次，请核对原文或补充上下文。",
+  "authoring.overlappingQuotes": "多处修改引用的原文有重叠，请合并后再提交。",
+  "authoring.emptyChapter": "请保留章节正文。",
+  "authoring.itemChanged": "修改列表中有重复、缺失或已存在的对象，请核对当前版本和编号。",
+  "authoring.fieldNotFound": "修改列表包含无法识别的字段，请读取当前文档后再编辑。"
 }

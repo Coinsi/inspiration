@@ -1775,5 +1775,11 @@
   "canvas.planTooLarge": "One plan supports up to 64 generation nodes. Select a target node or shorten its inputs.",
   "canvas.chatPromptLength": "Each combined prompt must contain 1–6000 characters. Adjust the node or its inputs.",
   "canvas.chatProposalOnly": "Request a canvas plan in chat and approve its budget and nodes before running it.",
-  "canvas.chatNodeFailed": "Some nodes are incomplete. Return to the original chat to review them."
+  "canvas.chatNodeFailed": "Some nodes are incomplete. Return to the original chat to review them.",
+  "authoring.noChanges": "The proposed edit makes no changes.",
+  "authoring.uniqueQuote": "Each excerpt must match exactly once. Check the chapter or include more context.",
+  "authoring.overlappingQuotes": "Combine overlapping excerpts before submitting.",
+  "authoring.emptyChapter": "The chapter must retain some text.",
+  "authoring.itemChanged": "Check the current document and item IDs for missing or duplicate entries.",
+  "authoring.fieldNotFound": "The patch contains an unknown field. Read the current document and edit that field again."
 }
