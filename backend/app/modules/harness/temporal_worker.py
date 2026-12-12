@@ -5,7 +5,8 @@ import logging
 import signal
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from temporalio.api.enums.v1 import TaskQueueType
 from temporalio.api.taskqueue.v1 import TaskQueue
@@ -28,6 +29,8 @@ log = logging.getLogger(__name__)
 # A cold worker replays an entire segment before it can process a signal.
 # Existing histories started with just the run ID keep their original default.
 HISTORY_TURNS = 128
+HEALTH_INTERVAL = 10
+RELAY_RESTART_DELAY = 3
 
 
 def workflow_id(run_id):
@@ -111,32 +114,58 @@ async def queue_health(client, *, started=False):
     return bool(control.pollers and (started or (inspections.pollers and actions.pollers)))
 
 
-async def health_monitor(client, sessions):
-    """An unavailable queue probe must not disable workflow signals."""
-    started = False
+@dataclass
+class DeliveryProgress:
+    last_sweep: datetime | None = None
+
+
+async def health_monitor(client, sessions, progress):
+    """Probe independently. Pollers alone cannot prove that signals can leave the DB."""
+    published = None
     while True:
+        delay = HEALTH_INTERVAL
         try:
-            if await queue_health(client, started=started):
-                await asyncio.to_thread(wake.mark_healthy, sessions)
-                started = True
+            if await queue_health(client, started=published is not None):
+                checked = progress.last_sweep
+                if checked is not None and checked != published:
+                    # Preserve the time of the sweep even after a slow health RPC.
+                    await asyncio.to_thread(wake.mark_healthy, sessions, seen_at=checked)
+                    published = checked
+                elif checked is None:
+                    # The initial RPC may win the race with the first outbox read.
+                    delay = min(1, delay)
         except Exception as exc:
             log.warning("Temporal health probe failed (%s)", failure_code(exc))
-        await asyncio.sleep(10)
+        await asyncio.sleep(delay)
 
 
 async def relay(client, sessions):
     async with wake_listener.watch(sessions) as hints, asyncio.TaskGroup() as tasks:
-        tasks.create_task(health_monitor(client, sessions))
+        progress = DeliveryProgress()
+        tasks.create_task(health_monitor(client, sessions, progress))
         while True:
             try:
                 # Never clear a notification received during an in-flight RPC.
                 hints.changed.clear()
                 count, next_due = await _pump_batch(client, sessions)
+                progress.last_sweep = datetime.now(UTC)
                 if count < wake.BATCH:
                     await hints.wait(next_due)
             except Exception as exc:
                 log.warning("Temporal delivery outbox unavailable (%s)", failure_code(exc))
                 await asyncio.sleep(3)
+
+
+async def supervise_relay(client, sessions):
+    """Restart the publisher independently, leaving ongoing action leases untouched."""
+    while True:
+        try:
+            await relay(client, sessions)
+        except Exception as exc:
+            log.error("Temporal relay restarting (%s)", failure_code(exc))
+        else:
+            log.error("Temporal relay stopped unexpectedly, restarting")
+        await asyncio.sleep(RELAY_RESTART_DELAY)
 
 
 @asynccontextmanager
@@ -170,7 +199,9 @@ async def workers(client, sessions=SessionLocal, *, enable_relay=True):
                 graceful_shutdown_timeout=timedelta(seconds=30),
             )
         )
-        publisher = asyncio.create_task(relay(client, sessions)) if enable_relay else None
+        publisher = (
+            asyncio.create_task(supervise_relay(client, sessions)) if enable_relay else None
+        )
         try:
             yield
         finally:

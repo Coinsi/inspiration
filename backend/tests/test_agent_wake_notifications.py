@@ -195,3 +195,80 @@ async def test_idle_relay_wakes_on_commit_during_rpc_and_respects_retry_timer(st
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+@pytest.mark.asyncio
+async def test_relay_is_supervised_even_when_startup_raises_or_returns(monkeypatch, caplog):
+    calls = []
+    running = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def publisher(client, sessions):
+        calls.append((client, sessions))
+        if len(calls) == 1:
+            raise RuntimeError("private details from a disconnected database")
+        if len(calls) == 2:
+            return
+        running.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(temporal_worker, "relay", publisher)
+    monkeypatch.setattr(temporal_worker, "RELAY_RESTART_DELAY", 0)
+    task = asyncio.create_task(temporal_worker.supervise_relay(1, 2))
+    try:
+        await asyncio.wait_for(running.wait(), timeout=3)
+        assert calls == [(1, 2)] * 3
+        assert "RuntimeError" in caplog.text and "private details" not in caplog.text
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert stopped.is_set() and len(calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_poller_success_cannot_mask_a_stuck_or_broken_outbox(monkeypatch):
+    probes, marks = [], []
+    progress = temporal_worker.DeliveryProgress()
+
+    async def healthy(client, *, started):
+        probes.append(started)
+        return True
+
+    def record(sessions, *, seen_at):
+        marks.append(seen_at)
+
+    monkeypatch.setattr(temporal_worker, "queue_health", healthy)
+    monkeypatch.setattr(wake, "mark_healthy", record)
+    monkeypatch.setattr(temporal_worker, "HEALTH_INTERVAL", 0.01)
+    task = asyncio.create_task(temporal_worker.health_monitor(None, None, progress))
+    try:
+        await until(lambda: len(probes) >= 2)
+        assert not marks and not any(probes)
+        old = service.now() - timedelta(minutes=2)
+        progress.last_sweep = old
+        await until(lambda: probes[-1])
+        before = len(probes)
+        await until(lambda: len(probes) > before + 2)
+        assert marks == [old]
+        progress.last_sweep = service.now()
+        await until(lambda: len(marks) == 2)
+        assert marks == [old, progress.last_sweep]
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+def test_delayed_heartbeat_cannot_rewind_a_healthy_peer(studio):
+    from app.models.harness import ProductionWorker
+
+    _, sessions, _ = studio
+    now = service.now()
+    wake.mark_healthy(sessions, seen_at=now)
+    wake.mark_healthy(sessions, seen_at=now - timedelta(minutes=2))
+    with sessions() as db:
+        assert db.get(ProductionWorker, settings.temporal_target).seen_at == now

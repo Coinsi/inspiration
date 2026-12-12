@@ -193,12 +193,15 @@ def settle(sessions, deliveries, *, now=None):
     return min(row["due_at"] for row in rows)
 
 
-def mark_healthy(sessions):
-    now = datetime.now(UTC)
+def mark_healthy(sessions, *, seen_at=None):
+    now = seen_at or datetime.now(UTC)
     with sessions() as db:
         db.execute(
             pg_insert(ProductionWorker)
             .values(target=settings.temporal_target, seen_at=now)
-            .on_conflict_do_update(index_elements=["target"], set_={"seen_at": now})
+            .on_conflict_do_update(
+                index_elements=["target"], set_={"seen_at": now},
+                where=ProductionWorker.seen_at < now,
+            )
         )
         db.commit()
