@@ -48,6 +48,10 @@ def event(job, status, message):
         {"at": datetime.now(UTC).isoformat(), "status": status, "message": message},
     ][-100:]
     job.cost_raw = raw
+    if status in {"succeeded", "failed", "canceled"}:
+        from app.modules.harness.wake import job_finished
+
+        job_finished(job)
 
 
 def _finish_failed_receipt(db, job_id, handle, result):

@@ -89,8 +89,21 @@ def service_ready(url, token=None):
         return response.status == 200
 
 
+def temporal_ready():
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.database import SessionLocal
+    from app.models.harness import ProductionWorker
+
+    with SessionLocal() as db:
+        worker = db.get(ProductionWorker, settings.temporal_task_queue)
+        return bool(worker and worker.seen_at > datetime.now(UTC) - timedelta(seconds=45))
+
+
 def readiness():
     checks = {"database": database_ready, "storage": storage_ready}
+    if settings.production_orchestrator == "temporal":
+        checks["temporal_worker"] = temporal_ready
     if settings.generation_executor == "celery" and not settings.celery_eager:
         checks["queue"] = queue_ready
         checks["generation_worker"] = worker_ready

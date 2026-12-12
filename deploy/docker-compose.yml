@@ -35,6 +35,18 @@ services:
       timeout: 3s
       retries: 10
 
+  # Development only. Production connects to a separately operated cluster.
+  temporal:
+    image: temporalio/temporal:1.10.2
+    command: [server, start-dev, --headless, --ip, 0.0.0.0, --db-filename, /home/temporal/dev.db]
+    ports: ["127.0.0.1:7233:7233"]
+    volumes: ["temporal-data:/home/temporal"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   api:
     build:
       context: ../backend
@@ -44,6 +56,7 @@ services:
       DATABASE_URL: postgresql+psycopg://inspiration:inspiration@postgres:5432/inspiration
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
+      TEMPORAL_ADDRESS: temporal:7233
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     command: ["./docker-entrypoint.sh"]
     ports: ["127.0.0.1:8000:8000"]
@@ -51,6 +64,22 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
       minio: { condition: service_started }
+
+  temporal-worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    env_file: ../backend/.env.example
+    environment:
+      DATABASE_URL: postgresql+psycopg://inspiration:inspiration@postgres:5432/inspiration
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      TEMPORAL_ADDRESS: temporal:7233
+    command: ["python", "-m", "app.modules.harness.temporal_worker"]
+    restart: unless-stopped
+    depends_on:
+      temporal: { condition: service_healthy }
+      api: { condition: service_started }
 
   worker:
     build:
@@ -74,5 +103,6 @@ services:
       api: { condition: service_started }
 
 volumes:
+  temporal-data:
   pgdata:
   minio:

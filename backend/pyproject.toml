@@ -17,6 +17,8 @@ dependencies = [
     "cryptography>=42",
     "python-multipart>=0.0.9",
     "celery>=5.3",
+    "temporalio==1.38.0",
+    "e2b==2.67.1",
     "redis>=5.0",
     "minio>=7.2",
     "pgvector>=0.2.5",

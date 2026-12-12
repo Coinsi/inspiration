@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     attachment_draft_ttl_days: int = Field(default=30, ge=1)
     agent_worker_enabled: bool = True
     production_harness_enabled: bool = True
+    # A run keeps its scheduler even if deployment defaults change.
+    production_orchestrator: Literal["local", "temporal"] = "local"
+    temporal_address: str = "127.0.0.1:7233"
+    temporal_namespace: str = "default"
+    temporal_task_queue: str = Field(
+        default="inspiration-production-v1", min_length=1, max_length=180
+    )
+    temporal_tls: bool = False
+    temporal_api_key: str | None = Field(default=None, repr=False)
+    temporal_worker_concurrency: int = Field(default=8, ge=1, le=64)
+    temporal_rpc_timeout_seconds: int = Field(default=5, ge=1, le=30)
+    production_action_timeout_seconds: int = Field(default=1800, ge=180, le=7200)
     canvas_worker_enabled: bool = True
     library_worker_enabled: bool = True
     library_indexer_url: str = "http://127.0.0.1:8011"

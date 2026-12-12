@@ -199,9 +199,6 @@ def active_seconds(db, run):
 
 
 def capacity(db, run):
-    # A short admission lock makes the cross-run count atomic between API workers.
-    # Never hold it while a provider or renderer is running.
-    db.execute(text("SELECT pg_advisory_xact_lock(91357, 12)"))
     if run.context.get("guidance_pending"):
         # One reserved read-only control lane per run. It cannot generate/edit.
         active_control = db.scalar(
@@ -214,6 +211,16 @@ def capacity(db, run):
             )
         )
         return active_control == 0
+    # Serialize only contenders for the same limits. Fixed namespace/order
+    # prevents cross-project/user deadlocks; the impact lane already holds the run.
+    db.execute(
+        text(
+            "WITH owner_gate AS MATERIALIZED ("
+            " SELECT pg_advisory_xact_lock(91357, hashtext(:owner))"
+            ") SELECT pg_advisory_xact_lock(91358, hashtext(:project)) FROM owner_gate"
+        ),
+        {"owner": str(run.created_by), "project": str(run.project_id)},
+    )
     same_user = ProductionRun.created_by == run.created_by
     same_project = ProductionRun.project_id == run.project_id
     user_count, project_count, provider_count = db.execute(

@@ -79,9 +79,12 @@ import json
 from urllib.parse import urlsplit
 from app.core.config import settings as s
 d, r = urlsplit(s.database_url), urlsplit(s.redis_url)
+t = urlsplit('//' + s.temporal_address)
 m = urlsplit(('https://' if s.minio_secure else 'http://') + s.minio_endpoint)
 print(json.dumps({
     'app_name': s.app_name,
+    'temporal': [t.hostname, t.port or 7233] if s.production_orchestrator == 'temporal' else None,
+    'temporal_dev': s.is_dev and not s.temporal_tls and not s.temporal_api_key,
     'database': [d.hostname, d.port or 5432],
     'compose_database': d.username == 'inspiration' and d.password == 'inspiration'
                         and d.path == '/inspiration',
@@ -499,6 +502,10 @@ import jwt, bcrypt, multipart, email_validator, app
         wait_for(name, lambda: port_open(host, port))
 
     def dependencies(self, config):
+        if config.get("temporal"):
+            self.ensure_service(
+                "temporal", config["temporal"], default_port=7233, allowed=config["temporal_dev"]
+            )
         self.ensure_service(
             "postgres",
             config["database"],
@@ -581,6 +588,28 @@ import jwt, bcrypt, multipart, email_validator, app
             ) from error
         say(f"[复用] {label}已经运行。")
         return True
+
+    def temporal_worker(self):
+        def ready():
+            result = self.command(
+                [
+                    str(self.python), "-c",
+                    "from app.core.health import temporal_ready; "
+                    "raise SystemExit(0 if temporal_ready() else 1)",
+                ],
+                check=False, capture=True, timeout=15,
+            )
+            return result.returncode == 0
+
+        if ready():
+            say("[复用] Temporal 工作流服务已就绪。")
+            return
+        say("[启动] Temporal 工作流服务……")
+        process = self.spawn(
+            [str(self.python), "-m", "app.modules.harness.temporal_worker"],
+            self.backend, "temporal-worker",
+        )
+        wait_for("Temporal Worker", ready, process=process, timeout=90)
 
     def worker(self):
         suffix = hashlib.sha256(str(self.root).encode()).hexdigest()[:12]
@@ -1104,6 +1133,8 @@ import jwt, bcrypt, multipart, email_validator, app
             self.command([str(self.python), "-m", "app.seed"])
         if not config["eager"]:
             self.worker()
+        if config.get("temporal"):
+            self.temporal_worker()
         if not api_exists:
             say("[启动] 后端……")
             process = self.spawn(

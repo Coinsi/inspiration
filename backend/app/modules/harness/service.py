@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import literal_column, select, update
 
+from app.core.config import settings
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.core.permissions import require
@@ -37,6 +38,10 @@ def event(db, run, kind, payload=None, *, actor_id=None, request_key=None):
         payload=payload or {},
     )
     db.add(item)
+    if run.orchestrator == "temporal" and (actor_id or kind.startswith("user.")):
+        from app.modules.harness.wake import enqueue
+
+        enqueue(db, run.id)
     return item
 
 
@@ -95,6 +100,7 @@ def out(db, run, detail=True):
             "conversation_id",
             "goal",
             "engine",
+            "orchestrator",
             "model_provider",
             "status",
             "revision",
@@ -267,6 +273,7 @@ def create(db, ctx, data):
         conversation_id=data.conversation_id,
         goal=data.goal,
         engine=data.engine,
+        orchestrator=settings.production_orchestrator,
         model_provider=data.model_provider,
         status="needs_plan_approval" if data.plan else "queued",
         revision=1,
@@ -900,16 +907,17 @@ def reconcile(db, run, rows=None):
         run.status = "failed"
 
 
-def claim(db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=True):
+def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
+    """Lock and reconcile once, sharing the exact same state machine across schedulers."""
     db.flush()
     run = db.scalar(
         select(ProductionRun)
-        .where(ProductionRun.id == run_id)
+        .where(ProductionRun.id == run_id, ProductionRun.orchestrator == orchestrator)
         .with_for_update(skip_locked=skip_locked)
         .execution_options(populate_existing=True)
     )
     if not run or run.status in TERMINAL:
-        return None
+        return run, []
     if (
         run.context.get("format_version", 1) != 1
         or run.context.get("kernel_protocol_version", 1) != 1
@@ -919,7 +927,7 @@ def claim(db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=Tr
             "code": "FORMAT_VERSION_UNSUPPORTED",
             **error_fields(msg("worker.FORMAT_VERSION_UNSUPPORTED.migration")),
         }
-        return None
+        return run, []
     ctx = execution_context(db, run)
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
@@ -958,6 +966,10 @@ def claim(db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=Tr
         }
         event(db, run, "task.uncertain", {"task_id": str(task.id)})
     db.flush()
+    if orchestrator == "temporal" and expired:
+        # A parked workflow may not be inspected again for minutes. Safe phases
+        # can be recovered now while unknown external effects remain uncertain.
+        recover_uncertain(db, run, rows=expired, ctx=ctx)
     poll_waiting(db, run, rows=rows, ctx=ctx)
     from app.modules.harness import transcription_wait
 
@@ -970,19 +982,24 @@ def claim(db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=Tr
     if any(t.status == "waiting_candidate" for t in rows):
         reconcile_candidates(db, run, rows=rows)
     reconcile(db, run, rows)
+    return run, rows
+
+
+def dispatchable(run, rows):
+    """Preview only. The worker must recheck admission under the run lock at execution."""
     from app.modules.harness import guidance
 
     impact_pending = guidance.pending(run)
     was_paused = run.status == "paused"
     if run.status not in {"queued", "running"} and not (impact_pending and was_paused):
-        return None
-    if not allow_dispatch or not any(t.status in {"queued", "validating_job"} for t in rows):
-        return None
+        return []
+    if not any(t.status in {"queued", "validating_job"} for t in rows):
+        return []
     from app.modules.harness import resources
 
     running = sum(t.status == "running" for t in rows)
     if not impact_pending and running >= run.policy["max_parallel"]:
-        return None
+        return []
     completed = {str(t.id) for t in rows if t.status == "succeeded"}
     pending_count = running + sum(t.status in {"waiting_job", "validating_job"} for t in rows)
     available = resources.summary(run) if any(t.state.get("waiting_capacity") for t in rows) else {}
@@ -998,19 +1015,28 @@ def claim(db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=Tr
                 return False
         return task.state.get("retry_after", 0) <= timestamp
 
-    task = next(
-        (
-            t
-            for t in rows
-            if t.status in {"queued", "validating_job"}
-            and ready(t)
-            and set(t.dependencies) <= completed
-            and (not impact_pending or guidance.is_impact(t))
-        ),
-        None,
-    )
-    if not task:
+    slots = 1 if impact_pending else run.policy["max_parallel"] - running
+    return [
+        t
+        for t in rows
+        if t.status in {"queued", "validating_job"}
+        and ready(t)
+        and set(t.dependencies) <= completed
+        and (not impact_pending or guidance.is_impact(t))
+    ][:slots]
+
+
+def claim(
+    db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=True, orchestrator="local"
+):
+    from app.modules.harness import resources
+
+    run, rows = maintain(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
+    if not run or not allow_dispatch or not (ready := dispatchable(run, rows)):
         return None
+    was_paused = run.status == "paused"
+    task = ready[0]
+    running = any(t.status == "running" for t in rows)
     if sum(t.attempts for t in rows) >= run.policy.get("max_total_actions", 240):
         if running:
             return None

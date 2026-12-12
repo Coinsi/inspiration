@@ -1,0 +1,187 @@
+"""Scheduler ownership, at-least-once signals and durable workflow behavior."""
+
+import asyncio
+import os
+import uuid
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import func, select
+
+from app.core.config import settings
+from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask, ProductionWake
+from app.modules.harness import runtime, scheduler, schemas, service, wake
+from app.modules.harness.temporal_activities import dispatch_run, inspect_run
+from tests.test_harness_context import context
+from tests.test_harness_runtime import command
+from tests.test_media_workflow import studio  # noqa: F401
+
+
+def create_temporal(fixture, monkeypatch):
+    _, sessions, ids = fixture
+    monkeypatch.setattr(settings, "production_orchestrator", "temporal")
+    data = schemas.Create(goal="私密的项目说明", request_key=uuid.uuid4(), engine="mock")
+    with sessions() as db:
+        run_id = service.create(db, context(db, ids), data)["id"]
+        db.commit()
+    monkeypatch.setattr(settings, "production_orchestrator", "local")
+    with sessions() as db:
+        assert service.create(db, context(db, ids), data)["orchestrator"] == "temporal"
+    return sessions, ids, run_id
+
+
+def test_wakes_coalesce_and_stale_ack_cannot_consume_new_intent(studio, monkeypatch):  # noqa: F811
+    sessions, ids, rid = create_temporal(studio, monkeypatch)
+    (first,) = wake.take(sessions)
+    assert not wake.take(sessions)
+    with sessions() as db:
+        assert rid not in scheduler.candidates(db)
+        assert service.claim(db, rid) is None
+        command(db, ids, rid, "pause")
+        db.rollback()
+    assert not wake.take(sessions)
+    with sessions() as db:
+        command(db, ids, rid, "pause")
+        db.commit()
+    wake.settle(sessions, [(first, None)])
+    (second,) = wake.take(sessions)
+    assert second.token != first.token
+    wake.settle(sessions, [(second, "Unavailable")])
+    assert not wake.take(sessions)
+    later = service.now() + timedelta(seconds=10)
+    (again,) = wake.take(sessions, now=later)
+    assert again.attempts == 2
+    wake.settle(sessions, [(again, None)], now=later)
+    assert not wake.take(sessions, now=later)
+    assert wake.take(sessions, now=later + wake.REDRIVE)
+    assert not inspect_run(sessions, rid)["ready"]
+    assert not dispatch_run(sessions, rid)
+    with sessions() as db:
+        command(db, ids, rid, "cancel")
+        db.commit()
+    assert inspect_run(sessions, rid) == {"status": "canceled", "terminal": True}
+    with sessions() as db:
+        assert not db.get(ProductionWake, rid)
+
+
+def test_lost_scheduler_does_not_replay_decided_actions(studio, monkeypatch):  # noqa: F811
+    sessions, _, rid = create_temporal(studio, monkeypatch)
+    assert inspect_run(sessions, rid)["ready"] == 1
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 0
+        ticket = service.claim(db, rid, orchestrator="temporal")
+        db.commit()
+        assert runtime.prepare(db, ticket) is not None
+        db.commit()
+        assert runtime.prepare(db, ticket) is None
+        task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
+        task.lease_expires_at = service.now() - timedelta(seconds=1)
+        db.commit()
+    assert inspect_run(sessions, rid)["ready"] == 1
+    with sessions() as db:
+        assert runtime.prepare(db, ticket) is None
+        assert db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"])).status == "reconciled"
+    assert dispatch_run(sessions, rid)
+    assert dispatch_run(sessions, rid)
+    assert dispatch_run(sessions, rid)
+    assert inspect_run(sessions, rid)["status"] == "succeeded"
+    assert not dispatch_run(sessions, rid)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEMPORAL_TEST_CLI"), reason="Set TEMPORAL_TEST_CLI for real SDK")
+async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path):  # noqa: F811
+    from temporalio.testing import WorkflowEnvironment
+    from temporalio.worker import Replayer
+
+    from app.modules.harness.temporal_flow import ProductionFlow
+    from app.modules.harness.temporal_worker import pump, workers, workflow_id
+
+    sessions, ids, rid = create_temporal(studio, monkeypatch)
+    with sessions() as db:
+        command(db, ids, rid, "pause")
+        db.commit()
+    async with await WorkflowEnvironment.start_local(
+        dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
+        dev_server_database_filename=str(tmp_path / "workflow.db"),
+    ) as env:
+        client = env.client
+        handle = await client.start_workflow(
+            ProductionFlow.run,
+            args=[str(rid), 3],
+            id=workflow_id(rid),
+            task_queue=settings.temporal_task_queue,
+        )
+        async with workers(client, sessions, enable_relay=False):
+            for _ in range(100):
+                if (await handle.query(ProductionFlow.progress))["status"] == "paused":
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                pytest.fail("Workflow did not park")
+        # Commit user input while both workers are down. A duplicated signal
+        # must wake the same chain, no second production attempt is authorized.
+        with sessions() as db:
+            command(db, ids, rid, "resume")
+            db.commit()
+        assert await pump(client, sessions) == 1
+        await handle.signal(ProductionFlow.wake)
+        async with workers(client, sessions, enable_relay=False):
+            assert await asyncio.wait_for(handle.result(), 60) == "succeeded"
+        first = client.get_workflow_handle(handle.id, run_id=handle.first_execution_run_id)
+        history = await first.fetch_history()
+        assert "私密" not in history.to_json()
+        assert "lease_token" not in history.to_json()
+        assert (await handle.describe()).run_id != handle.first_execution_run_id
+        await Replayer(workflows=[ProductionFlow]).replay_workflow(history)
+    with sessions() as db:
+        assert db.get(ProductionRun, rid).status == "succeeded"
+        assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 3
+        assert db.get(ProductionWake, rid) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not os.getenv("TEMPORAL_TEST_SERVER"), reason="Set TEMPORAL_TEST_SERVER to time-skipping binary"
+)
+async def test_week_of_timers_keeps_one_identity_across_histories():
+    """Actual Temporal timers with synthetic activity responses, no system clock changes."""
+    from temporalio import activity
+    from temporalio.testing import WorkflowEnvironment
+    from temporalio.worker import Worker
+
+    from app.modules.harness.temporal_flow import ProductionFlow
+
+    rid = str(uuid.uuid4())
+    checks = 0
+
+    @activity.defn(name="production.inspect.v1")
+    async def parked(run_id: str) -> dict:
+        nonlocal checks
+        assert run_id == rid
+        checks += 1
+        if checks > 7 * 24:
+            return {"status": "succeeded", "terminal": True}
+        return {
+            "status": "needs_attention",
+            "terminal": False,
+            "parallel": 2,
+            "ready": 0,
+            "delay": 3600,
+        }
+
+    async with await WorkflowEnvironment.start_time_skipping(
+        test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"],
+    ) as env:
+        async with Worker(
+            env.client, task_queue="test-clock", workflows=[ProductionFlow], activities=[parked]
+        ):
+            start = await env.get_current_time()
+            handle = await env.client.start_workflow(
+                ProductionFlow.run, args=[rid, 32], id=rid, task_queue="test-clock"
+            )
+            assert await asyncio.wait_for(handle.result(), 120) == "succeeded"
+            elapsed = await env.get_current_time() - start
+            assert elapsed >= timedelta(days=7)
+            assert (await handle.describe()).run_id != handle.first_execution_run_id
+            assert checks == 169

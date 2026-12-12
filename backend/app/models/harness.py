@@ -20,6 +20,7 @@ class ProductionRun(Base, TimestampMixin):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
     goal: Mapped[str] = mapped_column(Text)
     engine: Mapped[str] = mapped_column(String(64), default="cloud_llm")
+    orchestrator: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
     model_provider: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)
@@ -89,3 +90,26 @@ class ProductionEvent(Base, TimestampMixin):
         Index("uq_production_event_order", "run_id", "sequence", unique=True),
         Index("uq_production_event_request", "run_id", "request_key", unique=True),
     )
+
+
+class ProductionWake(Base):
+    """One coalescing, transactional signal per Temporal-owned production run."""
+
+    __tablename__ = "production_wake"
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("production_run.id", ondelete="CASCADE"), primary_key=True
+    )
+    token: Mapped[uuid.UUID] = mapped_column(UUID, nullable=False)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(80))
+
+    __table_args__ = (Index("ix_production_wake_due", "due_at", "run_id"),)
+
+
+class ProductionWorker(Base):
+    """Bounded health record, independent of API process lifetime."""
+
+    __tablename__ = "production_worker"
+    queue: Mapped[str] = mapped_column(String(255), primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

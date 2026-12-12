@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.errors import (
     AppError,
@@ -99,6 +100,8 @@ def prepare(db, ticket):
     if not locked:
         return None
     run, task, attempt = locked
+    if attempt.operation.get("phase") != "claimed":
+        return None
     ctx = service.execution_context(db, run)
     from app.modules.harness import generation_context
 
@@ -731,8 +734,10 @@ def execute(ticket, sessions=None):
     sessions = sessions or SessionLocal
     heartbeat_stop = threading.Event()
 
+    deadline = time.monotonic() + settings.production_action_timeout_seconds
+
     def heartbeat():
-        while not heartbeat_stop.wait(30):
+        while not heartbeat_stop.wait(30) and time.monotonic() < deadline:
             try:
                 with sessions() as db:
                     alive = service.renew_lease(db, ticket)
@@ -914,21 +919,28 @@ def execute(ticket, sessions=None):
         heartbeat_stop.set()
 
 
-def _schedule(sessions, run_id, *, allow_dispatch):
+def revoke(db, run_id):
+    run = db.get(ProductionRun, run_id)
+    if run and run.error.get("code") != "PERMISSION_REVOKED":
+        run.context = {**run.context, "resume_status": run.status}
+        run.status = "paused"
+        run.error = {
+            "code": "PERMISSION_REVOKED",
+            **error_fields(msg("worker.PERMISSION_REVOKED.paused")),
+        }
+        service.event(db, run, "run.permission_revoked")
+
+
+def _schedule(sessions, run_id, *, allow_dispatch, orchestrator="local"):
     with sessions() as db:
         try:
-            ticket = service.claim(db, run_id, skip_locked=True, allow_dispatch=allow_dispatch)
+            ticket = service.claim(
+                db, run_id, skip_locked=orchestrator == "local",
+                allow_dispatch=allow_dispatch, orchestrator=orchestrator,
+            )
         except Forbidden:
             ticket = None
-            run = db.get(ProductionRun, run_id)
-            if run and run.error.get("code") != "PERMISSION_REVOKED":
-                run.context = {**run.context, "resume_status": run.status}
-                run.status = "paused"
-                run.error = {
-                    "code": "PERMISSION_REVOKED",
-                    **error_fields(msg("worker.PERMISSION_REVOKED.paused")),
-                }
-                service.event(db, run, "run.permission_revoked")
+            revoke(db, run_id)
         db.commit()
         return ticket
 

@@ -1,5 +1,7 @@
 """Opt-in crash drill using isolated Docker containers, test extras and FFmpeg.
 From backend run python scripts/verify_workflow_recovery.py --users 4 --shots 9.
+Add --temporal for a real, isolated Temporal server. --soak-seconds staggers
+mock upstream receipts over wall time, through worker restarts and rollovers.
 """
 
 import argparse
@@ -60,7 +62,7 @@ def container(stack, port, *args):
     return cid, host_port
 
 
-def wait_for(description, ready, timeout=60, processes=()):
+def wait_for(description, ready, timeout=150, processes=(), *, interval=0.3):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         for child in processes:
@@ -68,8 +70,37 @@ def wait_for(description, ready, timeout=60, processes=()):
                 raise RuntimeError(f"{child.name} exited with {child.exitcode}")
         if ready():
             return
-        time.sleep(0.3)
+        time.sleep(interval)
     raise TimeoutError(description)
+
+
+def temporal_server(stack):
+    cid, port = container(
+        stack,
+        7233,
+        "temporalio/temporal:1.10.2",
+        "server",
+        "start-dev",
+        "--headless",
+        "--ip",
+        "0.0.0.0",
+        "--db-filename",
+        "/tmp/temporal.db",
+    )
+    os.environ.update(
+        PRODUCTION_ORCHESTRATOR="temporal",
+        TEMPORAL_ADDRESS=f"127.0.0.1:{port}",
+        TEMPORAL_NAMESPACE="default",
+        TEMPORAL_TLS="false",
+        TEMPORAL_API_KEY="",
+        TEMPORAL_TASK_QUEUE="inspiration-drill",
+    )
+
+    def restart():
+        docker("restart", "-t", "2", cid)
+        log("Restarted Temporal on persisted history")
+
+    return restart
 
 
 def infrastructure(stack):
@@ -156,7 +187,7 @@ def infrastructure(stack):
     return broker_outage, crash
 
 
-def seed(users, shots):
+def seed(users, shots, *, temporal=False):
     from alembic.config import Config
     from fastapi.testclient import TestClient
 
@@ -240,13 +271,21 @@ def seed(users, shots):
             for key in keys
         ]
         specs.append(("join", {"dependencies": keys}))
-        seeded(
+        _, _, run_id = seeded(
             (None, SessionLocal, ids),
             plan(*specs),
             max_parallel=3,
             budget_points=1000,
             effects=["read", "generate"],
         )
+        if temporal:
+            from app.models.harness import ProductionRun
+            from app.modules.harness import wake
+
+            with SessionLocal() as db:
+                db.get(ProductionRun, run_id).orchestrator = "temporal"
+                wake.enqueue(db, run_id)
+                db.commit()
 
 
 def worker(interrupt):
@@ -273,6 +312,9 @@ def worker(interrupt):
                 pass
             else:
                 raise TimeoutError
+        finish = Path("release-" + handle)
+        if finish.exists() and time.time() < float(finish.read_text()):
+            return {"status": "running"}
         Path("done-" + handle).touch()
         return {"status": "completed", "url": "https://media.invalid/sample.mp4"}
 
@@ -296,7 +338,7 @@ def worker(interrupt):
     )
 
 
-def scheduler(shots, deliver):
+def scheduler(shots, deliver, temporal=False):
     import app.main  # noqa: F401  registers production tools
     from app.modules.engineering import delivery
     from app.modules.harness import kernel, runtime
@@ -318,9 +360,16 @@ def scheduler(shots, deliver):
             raise TimeoutError
 
         validation_stage.execute_validation = stall
-    runtime.start()
     if deliver:
         delivery.start()
+    if temporal:
+        import asyncio
+
+        from app.modules.harness.temporal_worker import serve
+
+        asyncio.run(serve())
+        return
+    runtime.start()
     while True:
         time.sleep(5)
 
@@ -384,7 +433,23 @@ def audit(users, shots):
     log(f"PASS {users} runs, {count} unique POSTs/outputs/settlements, {timeouts} poll timeouts.")
 
 
-def run(users, shots, broker_outage, crash):
+async def verify_histories(users):
+    import asyncio
+
+    from app.modules.harness.temporal_worker import connect
+
+    client = await connect()
+    for _ in range(60):
+        states = Counter([item.status.name async for item in client.list_workflows()])
+        if states["COMPLETED"] >= users and not states["RUNNING"]:
+            assert not (states.keys() - {"COMPLETED", "CONTINUED_AS_NEW"}), states
+            log("Temporal histories", dict(states))
+            return
+        await asyncio.sleep(1)
+    raise AssertionError(f"Unfinished Temporal workflows: {states}")
+
+
+def run(users, shots, broker_outage, crash, *, restart=None, soak=0):
     from app.core.database import SessionLocal, engine
     from app.models.generation import GenerationJob
     from app.models.harness import ProductionRun, ProductionTask
@@ -414,11 +479,11 @@ def run(users, shots, broker_outage, crash):
             "sample.mp4",
         ]
     )
-    seed(users, shots)
+    seed(users, shots, temporal=bool(restart))
     log("Migrated and seeded", users, "runs of", shots, "shots")
     batch = users * min(8, shots)
     with ExitStack() as before:
-        control = launch(before, scheduler, shots, False)
+        control = launch(before, scheduler, shots, False, bool(restart))
         wait_for(
             "initial dispatch",
             lambda: states(ProductionTask).get("waiting_job") == batch,
@@ -449,9 +514,17 @@ def run(users, shots, broker_outage, crash):
 
     outage = time.monotonic()
     crash()
+    if restart:
+        restart()
+    if soak:
+        handles = {p.read_text() for p in Path.cwd().glob("post-*")}
+        pending = sorted(handle for handle in handles if not Path("done-" + handle).exists())
+        for i, handle in enumerate(pending, 1):
+            Path("release-" + handle).write_text(str(time.time() + soak * i / len(pending)))
+        log(f"Staggering {len(pending)} accepted video receipts over {soak}s")
     with ExitStack() as after:
         children = [launch(after, worker, False) for _ in range(2)]
-        children.append(launch(after, scheduler, shots, True))
+        children.append(launch(after, scheduler, shots, True, bool(restart)))
         last = None
 
         def complete():
@@ -462,7 +535,17 @@ def run(users, shots, broker_outage, crash):
                 last = snapshot
             return snapshot[-1] == {"succeeded": users}
 
-        wait_for("workflow recovery", complete, timeout=300, processes=children)
+        wait_for(
+            "workflow recovery",
+            complete,
+            timeout=soak + 540,
+            processes=children,
+            interval=15 if soak > 3600 else 0.5,
+        )
+        if restart:
+            import asyncio
+
+            asyncio.run(verify_histories(users))
         audit(users, shots)
         log(f"Recovery and audit took {time.monotonic() - outage:.1f}s")
     engine.dispose()
@@ -472,10 +555,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--users", type=int, default=4)
     parser.add_argument("--shots", type=int, default=9)
+    parser.add_argument("--temporal", action="store_true")
+    parser.add_argument("--soak-seconds", type=int, default=0)
     args = parser.parse_args()
+    if args.soak_seconds < 0:
+        parser.error("Soak duration cannot be negative")
     if not 2 <= args.users <= 10 or not 4 <= args.shots <= 12:
         parser.error("Use 2-10 users and 4-12 shots per user")
     if not __debug__:
         parser.error("This drill requires Python assertions")
     with TemporaryDirectory() as directory, chdir(directory), ExitStack() as stack:
-        run(args.users, args.shots, *infrastructure(stack))
+        restart = temporal_server(stack) if args.temporal else None
+        run(args.users, args.shots, *infrastructure(stack), restart=restart, soak=args.soak_seconds)

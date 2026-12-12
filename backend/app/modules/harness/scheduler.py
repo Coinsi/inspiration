@@ -168,6 +168,7 @@ def candidates(db, cursor=None, *, allow_dispatch=True, sweep=False):
         actions.append(_dispatchable())
     actionable = actionable.where(or_(*actions)).exists()
     query = select(Run.id).where(
+        Run.orchestrator == "local",
         Run.status.in_(("queued", "running", "paused", "needs_attention", "needs_plan_approval")),
         actionable,
     )

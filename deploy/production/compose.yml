@@ -87,6 +87,17 @@ services:
       start_period: 60s
       retries: 5
 
+  temporal-worker:
+    <<: *app
+    profiles: [temporal]
+    command: [python, -m, app.modules.harness.temporal_worker]
+    mem_limit: 768m
+    cpus: 1
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+
   worker:
     <<: *app
     command: [celery, -A, app.tasks.celery_app.celery_app, worker, -l, info, "--concurrency=${GENERATION_WORKER_CONCURRENCY:-2}", --prefetch-multiplier=1, --max-tasks-per-child=20]
