@@ -76,3 +76,32 @@ test("a cut cannot be locked from an incomplete or outdated preview", () => {
     { missing_media: 4 }, { tracks: {} }, { parent: { ...cut, id: randomUUID() } },
   ]) assert.equal(readProjectDecision({ ...value, proposal: { ...value.proposal, ...patch } }), null);
 });
+
+test("attachment sharing is pinned to this project, original, consent scope and public name", () => {
+  const project = randomUUID();
+  const source = {
+    id: randomUUID(), expected_blob_hash: "a".repeat(64), filename: "interview.wav",
+    size_bytes: 2048, media_type: "audio", metadata_revision: 1, duration_ms: 4800,
+  };
+  const call = {
+    tool: "project.import_attachment",
+    arguments: { attachment_id: source.id, expected_blob_hash: source.expected_blob_hash, name: "海浪" },
+    proposal: {
+      fingerprint, source, project_id: project, project_name: "虚构拍摄", name: "海浪",
+      visibility: "project_members", content: "whole_original", existing_version_id: null,
+    },
+  };
+  const read = patch => readProjectDecision({ ...call, proposal: { ...call.proposal, ...patch } }, project);
+  assert.ok(read({}));
+  assert.equal(readProjectDecision(call), null);
+  for (const patch of [
+    { project_id: randomUUID() }, { visibility: "public" }, { content: "clip" }, { name: "其他" },
+    { source: { ...source, id: randomUUID() } }, { source: { ...source, expected_blob_hash: fingerprint } },
+    { source: { ...source, size_bytes: 0 } }, { source: { ...source, filename: "" } },
+  ]) assert.equal(read(patch), null);
+  assert.ok(read({ existing_version_id: randomUUID(), name: "素材原名" }));
+  const keys = [];
+  refreshProjectChange({ invalidateQueries: ({ queryKey }) => keys.push(queryKey) }, project, call);
+  assert.ok(keys.some(([name, id]) => name === "library-version-catalog" && id === project));
+  assert.ok(keys.every(([name, id]) => id === project && name !== "all-shots"));
+});

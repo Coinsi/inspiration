@@ -950,5 +950,14 @@
   "decisionSkip": "放弃这次提议",
   "decisionPreviewFirst": "预览加载后才能确认。视频可以点播放查看。",
   "run.media.read_timeline": "查看剪辑轨道",
-  "run.media.export_timeline": "导出时间线"
+  "run.media.export_timeline": "导出时间线",
+  "run.project.import_attachment": "共享附件到项目素材库",
+  "shareFileDisclosure": "项目成员将能查看和使用完整原件，包括文件内嵌的信息。撤回对话或隐藏私有附件不会移除已共享的素材。",
+  "shareFileConsent": "我同意向此项目的成员共享完整原件",
+  "shareFileProgress": "正在校验原件并生成素材预览",
+  "shareFileApprove": "确认共享到项目",
+  "shareFileReuse": "使用现有版本",
+  "shareFileExisting": "这个文件已在项目中共享。将复用原版本，不重命名，也不创建副本。",
+  "shareFileTarget": "共享到「{{project}}」的素材名为「{{name}}」",
+  "shareFileHash": "SHA-256 {{value}}…"
 }

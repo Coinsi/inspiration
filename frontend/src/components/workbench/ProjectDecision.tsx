@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowUpRight, ClipboardCheck, LockKeyhole } from "lucide-react";
 import { Link } from "react-router-dom";
+import { MediaAudio } from "@/components/MediaAudio";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaVideo } from "@/components/MediaVideo";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,23 @@ function name(item: { name?: string | null; code?: string | null; id: string }) 
 function Contents({ projectId, action, loaded }: {
   projectId: string; action: ProjectApproval; loaded: (ready: boolean) => void;
 }) {
+  if (action.tool === "project.import_attachment") {
+    const { source, name, project_name, existing_version_id } = action.proposal;
+    const hash = source.expected_blob_hash;
+    return <>
+      <strong>{t("workbench:shareFileTarget", { project: project_name, name })}</strong>
+      {source.media_type === "audio"
+        ? <MediaAudio src={blobUrl(projectId, hash)} label={source.filename} />
+        : <div className="decision-footage"><Preview projectId={projectId}
+            item={{ media_type: source.media_type, blob_hash: hash }} caption={source.filename} /></div>}
+      <small>{source.size_bytes.toLocaleString()} B
+        {source.duration_ms ? " · " + t("workbench:decisionSeconds", { seconds: source.duration_ms / 1000 }) : ""}
+        {" · "}<bdi dir="ltr" title={hash}>{t("workbench:shareFileHash", { value: hash.slice(0, 12) })}</bdi>
+      </small>
+      <p className="decision-warning">{t(existing_version_id
+        ? "workbench:shareFileExisting" : "workbench:shareFileDisclosure")}</p>
+    </>;
+  }
   if (action.tool === "project.adopt_media") {
     const { candidate, previous, previous_id, parent } = action.proposal;
     return <>
@@ -83,6 +101,8 @@ function Contents({ projectId, action, loaded }: {
 }
 
 function label(action: ProjectApproval) {
+  if (action.tool === "project.import_attachment") return t(action.proposal.existing_version_id
+    ? "workbench:shareFileReuse" : "workbench:shareFileApprove");
   if (action.tool === "project.adopt_media") return t("workbench:decisionAdopt");
   if (action.tool === "project.finalize_cut") return t("workbench:decisionLock");
   return t(action.proposal.decision === "approve" ? "workbench:decisionApprove" : "workbench:decisionReturn");
@@ -92,13 +112,15 @@ export function ProjectDecision({ projectId, review, disabled, onDecide }: {
   projectId: string; review: Review; disabled: boolean;
   onDecide: (decision: "approve_tool" | "reject_tool") => void;
 }) {
-  const action = useMemo(() => readProjectDecision(review), [review]);
+  const action = useMemo(() => readProjectDecision(review, projectId), [review, projectId]);
   const [seen, setSeen] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const title = t("workbench:run." + review.tool);
   const locks = action?.tool === "project.finalize_cut";
   const Icon = locks ? LockKeyhole : ClipboardCheck;
-  const media = action && !locks && action.proposal.candidate;
+  const sharing = action?.tool === "project.import_attachment";
+  const media = action && !locks && !sharing && action.proposal.candidate;
+  const requiresConsent = locks || (sharing && !action.proposal.existing_version_id);
   const ready = action && (!media || media.blob_hash === seen);
   return <section className="conversation-decision project-decision" aria-label={title}>
     <h4><Icon size={17} />{title}</h4>
@@ -106,13 +128,13 @@ export function ProjectDecision({ projectId, review, disabled, onDecide }: {
       ? <Contents projectId={projectId} action={action} loaded={ok => setSeen(ok && media ? media.blob_hash : "")} />
       : <p role="alert">{t("workbench:runCodeMissing")}</p>}
     {media && !ready && <small role="status">{t("workbench:decisionPreviewFirst")}</small>}
-    {locks && <label>
+    {requiresConsent && <label>
       <input type="checkbox" checked={confirmed} disabled={disabled}
         onChange={event => setConfirmed(event.target.checked)} />
-      {t("workbench:decisionRead")}
+      {t(sharing ? "workbench:shareFileConsent" : "workbench:decisionRead")}
     </label>}
     <footer>
-      {action && <Button type="button" size="sm" disabled={disabled || !ready || (locks && !confirmed)}
+      {action && <Button type="button" size="sm" disabled={disabled || !ready || (requiresConsent && !confirmed)}
         onClick={() => onDecide("approve_tool")}>{label(action)}</Button>}
       <Button type="button" size="sm" variant="outline" disabled={disabled}
         onClick={() => onDecide("reject_tool")}>{t("workbench:decisionSkip")}</Button>

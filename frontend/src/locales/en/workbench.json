@@ -952,5 +952,14 @@
   "decisionSkip": "Dismiss proposal",
   "decisionPreviewFirst": "Wait for the preview to load before confirming. Press play to view a video.",
   "run.media.read_timeline": "Read timeline tracks",
-  "run.media.export_timeline": "Export timeline"
+  "run.media.export_timeline": "Export timeline",
+  "run.project.import_attachment": "Share attachment with project",
+  "shareFileDisclosure": "Project members will be able to view and use the entire original, including embedded metadata. Hiding the attachment or removing this chat will leave the shared copy in the library.",
+  "shareFileConsent": "Share the complete original with members of this project",
+  "shareFileProgress": "Checking the original and building the preview",
+  "shareFileApprove": "Share with project",
+  "shareFileReuse": "Use existing version",
+  "shareFileExisting": "This original is already shared with the project. Its existing version and name will be kept.",
+  "shareFileTarget": "“{{name}}” in the “{{project}}” library",
+  "shareFileHash": "SHA-256 {{value}}…"
 }

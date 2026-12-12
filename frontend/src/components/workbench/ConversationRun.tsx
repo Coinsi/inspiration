@@ -157,7 +157,7 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
   const changes = useMemo(() => editing
     ? differences(edit?.before, edit?.after)
     : previewChanges(proposal), [editing, edit, proposal]);
-  if (isProjectDecision(tool)) return <ProjectDecision projectId={projectId} review={review}
+  if (isProjectDecision(tool)) return <ProjectDecision key={review.review_id} projectId={projectId} review={review}
     disabled={disabled} onDecide={onDecide} />;
   const needsPreview = tool === "story.edit_chapter" || tool.startsWith("project.update_");
   const Icon = memory ? BookMarked : isSandbox ? CodeXml : ClipboardCheck;

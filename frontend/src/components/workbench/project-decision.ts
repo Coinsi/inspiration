@@ -45,18 +45,39 @@ const freeze = z.object({
   }),
 });
 
-const approval = z.discriminatedUnion("tool", [adoption, verdict, freeze]);
+const share = z.object({
+  tool: z.literal("project.import_attachment"),
+  arguments: z.object({ attachment_id: id, expected_blob_hash: digest, name: z.string().trim().min(1) }),
+  proposal: z.object({
+    fingerprint: digest, project_id: id, project_name: z.string().min(1), name: z.string().min(1),
+    existing_version_id: id.nullable(), visibility: z.literal("project_members"),
+    content: z.literal("whole_original"),
+    source: z.object({
+      id, expected_blob_hash: digest, filename: z.string().min(1),
+      media_type: z.enum(["image", "audio", "video"]), size_bytes: z.int().positive(),
+      duration_ms: count.nullable(), metadata_revision: z.int().positive(),
+    }),
+  }),
+});
+const approval = z.discriminatedUnion("tool", [adoption, verdict, freeze, share]);
 export type ProjectApproval = z.infer<typeof approval>;
 export type Footage = z.infer<typeof media>;
 export const isProjectDecision = (tool: string) =>
-  tool === "project.adopt_media" || tool === "project.decide_review" || tool === "project.finalize_cut";
+  tool === "project.import_attachment" || tool === "project.adopt_media" ||
+  tool === "project.decide_review" || tool === "project.finalize_cut";
 
 // Only display the exact project snapshot associated with this pending action.
 // An incomplete/stale projection can be dismissed, never approved blindly.
-export function readProjectDecision(value: unknown): ProjectApproval | null {
+export function readProjectDecision(value: unknown, projectId?: string): ProjectApproval | null {
   const result = approval.safeParse(value);
   if (!result.success) return null;
   const d = result.data;
+  if (d.tool === "project.import_attachment") {
+    const { source, project_id, existing_version_id, name } = d.proposal;
+    if (project_id !== projectId || source.id !== d.arguments.attachment_id ||
+        source.expected_blob_hash !== d.arguments.expected_blob_hash ||
+        (!existing_version_id && name !== d.arguments.name)) return null;
+  }
   if (d.tool === "project.adopt_media") {
     const { parent, candidate } = d.proposal;
     const { target, generation_id } = d.arguments;
@@ -86,6 +107,9 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
   const keys = new Set(["project-library"]);
   const preview = change.proposal || change.result;
   const target = file.safeParse(preview?.parent).data?.id;
+  if (tool === "project.import_attachment") {
+    for (const name of ["library", "library-version-catalog", "library-item", "materials"]) keys.add(name);
+  }
   if (tool === "project.adopt_media") {
     for (const name of ["generation-usage", "adoption-targets", "generations", "materials", "assets",
       "timeline", "timelines", "timeline-document", "timeline-history"]) keys.add(name);
@@ -104,7 +128,8 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
   if (["project.create_cut", "project.create_timeline", "project.finalize_cut"].includes(tool)) {
     for (const name of ["timelines", "work-timelines", "baselines", "cuts"]) keys.add(name);
   }
-  if (isProjectDecision(tool) || tool === "project.request_review" || tool === "story.append_shots") {
+  if ((isProjectDecision(tool) && tool !== "project.import_attachment") ||
+      tool === "project.request_review" || tool === "story.append_shots") {
     for (const name of ["all-shots", "scene-shots", "shots"]) keys.add(name);
   }
   for (const name of keys) void qc.invalidateQueries({ queryKey: [name, projectId] });

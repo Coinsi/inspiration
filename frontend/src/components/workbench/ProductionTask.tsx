@@ -282,6 +282,7 @@ const labels: Record<string, string> = {
   get waiting_children() { return uiText("workbench:collaborativeProduction"); },
   get waiting_plan() { return uiText("workbench:awaitingConfirmation"); },
   get waiting_job() { return uiText("workbench:waitingForGenerationResults"); },
+  get waiting_import() { return uiText("workbench:shareFileProgress"); },
   get waiting_transcription() { return uiText("workbench:transcribingTheAudioTrack"); },
   get validating_job() { return uiText("workbench:checkTheMediaFile"); },
   get uncertain() { return uiText("workbench:runResultNeedsVerification"); },
@@ -306,6 +307,7 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
   for (const [status, label] of [
     ["validating_job", uiText("workbench:checkingTheGeneratedResults")],
     ["waiting_job", uiText("workbench:waitingForResultGeneration")],
+    ["waiting_import", uiText("workbench:shareFileProgress")],
     ["waiting_transcription", uiText("workbench:transcribingTheAudioTrack")],
     ["running", uiText("workbench:iMCreatingAnAnimation")],
   ]) {
