@@ -71,6 +71,67 @@ def scripted_decision(packet):
             return discover("memory.propose")
         return tool("memory.propose", title="声音设计", content="远处的两声汽笛", scope="project")
     assert "远处的两声汽笛" in str(packet["personal_memory"])
+    if "工程封面" in goal:
+        work_id = packet["work_id"]
+        assert work_id
+        decision = packet.get("candidate_decision") or {}
+        if decision.get("adopted"):
+            assert decision["committed_revision"] == 1
+            return finish("第二版工程封面已采用，保留了第一版的修改意见。")
+        if not steps:
+            return discover(
+                "production.read_history", "engineering.read",
+                "engineering.compose", "engineering.preview",
+            )
+        if len(steps) == 1:
+            return tool("production.read_history", limit=3)
+        if len(steps) == 2:
+            return tool("engineering.read", work_id=work_id)
+        baseline = next(s["receipt"]["data"] for s in steps
+                        if s["receipt"]["tool"] == "engineering.read")
+        assert baseline["revision"] == 0
+        receipts = [
+            s["receipt"]["data"] for s in steps
+            if s["receipt"]["tool"] == "engineering.compose"
+        ]
+        if not receipts or decision.get("change_id") == receipts[-1]["change_id"]:
+            second = bool(receipts)
+            if second:
+                assert decision["status"] == "rejected" and decision["feedback"] == "向右移 20 像素"
+            resources = [
+                r for message in steps[1]["receipt"]["data"]["messages"]
+                for r in message["resources"] if r["origin"] == "output" and r.get("job_id")
+            ]
+            assert len(resources) == 2
+            source = resources[0]
+            return tool(
+                "engineering.compose",
+                work_id=work_id, base_revision=0,
+                title="归港 · 封面修订" if second else "归港 · 封面初稿",
+                recipe={
+                    "mode": "image", "width": 640, "height": 360,
+                    "layers": [{
+                        "name": "夜航", "x": 20 if second else 0,
+                        "source": {
+                            "kind": "generation", "id": source["id"],
+                            "expected_blob_hash": source["expected_blob_hash"],
+                        },
+                    }],
+                },
+            )
+        candidate = receipts[-1]
+        if steps[-1]["receipt"]["tool"] == "engineering.compose":
+            return tool("engineering.preview", **candidate["preview_arguments"])
+        assert any(step["receipt"]["tool"] == "engineering.preview" for step in steps)
+        # The scheduler appends the verified job observation after the submit receipt.
+        observed = steps[-1]["receipt"]
+        assert observed["tool"] == "media.job_observe", observed["tool"]
+        assert observed["data"]["technical_validated"] and observed["data"]["materialized"]
+        return {
+            "kind": "wait", "change_id": candidate["change_id"],
+            "fingerprint": candidate["fingerprint"],
+            "message": "请审阅封面初稿。" if len(receipts) == 1 else "请审阅向右移动后的封面。",
+        }
     if "两份候选" in goal:
         if packet.get("child_results"):
             assert len(packet["child_results"]) == 2
@@ -455,6 +516,8 @@ def seed(endpoint, password):
     token = login(password)
     client = TestClient(app)
     client.headers["Authorization"] = "Bearer " + token
+    created = client.post(f"/api/v1/projects/{project_id}/works", json={"title": "归港 · 正片"})
+    assert created.is_success, created.status_code
     root, channel = setup(client, project_id, name="本机协议验收", endpoint=endpoint)
     add(
         client, root, channel, name="创作助手", model="offline-writer", modality="text",
@@ -539,6 +602,7 @@ def audit(logbook, requests):
     from app.models.billing import CreditAccount, CreditReservation
     from app.models.canvas import CanvasRun
     from app.models.conversation import ConversationMessage
+    from app.models.engineering import EngineeringChange, EngineeringCommit
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import AgentMemory, ProductionRun, SandboxExecution
     from app.models.narrative import Chapter, Novel
@@ -546,7 +610,8 @@ def audit(logbook, requests):
 
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
-    assert Counter(logbook["decisions"])["finish"] == 8
+    assert Counter(logbook["decisions"])["finish"] == 9
+    assert Counter(logbook["decisions"])["wait"] == 2
     assert Counter(logbook["images"]) == {"mask": 1, "image": 1, "sheet": 1}
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
     with SessionLocal() as db:
@@ -559,12 +624,22 @@ def audit(logbook, requests):
         assert db.scalar(select(Chapter.content)) == (
             "晨雾漫过了防波堤，阿宁听见远处的两声汽笛。\n她在码头停住了脚步。"
         )
-        assert len(runs) == 8 and all(
+        assert len(runs) == 9 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
-        jobs = db.scalars(select(GenerationJob)).all()
-        assert len(jobs) == count(Generation) == 8
+        all_jobs = db.scalars(select(GenerationJob)).all()
+        jobs = [j for j in all_jobs if j.provider != "local"]
+        previews = [j for j in all_jobs if j.provider == "local"]
+        assert len(jobs) == 8 and len(previews) == 2 and count(Generation) == 10
+        assert all(j.status == "succeeded" for j in previews)
+        changes = {row.status: row for row in db.scalars(select(EngineeringChange))}
+        assert count(EngineeringChange) == 2 and changes["accepted"].committed_revision == 1
+        assert changes["rejected"].decision_note == "向右移 20 像素"
+        commit = db.scalars(select(EngineeringCommit)).one()
+        artifact, = commit.snapshot["native_artifacts"].values()
+        accepted = db.get(Generation, uuid.UUID(artifact["generation_id"]))
+        assert accepted.job_id == changes["accepted"].preview_job_id
         edit, = [job for job in jobs if job.input_snapshot.get("operation") == "inpaint"]
         assert edit.target_type == "creation" and edit.input_snapshot["mask"]["blob_hash"]
         assert not db.scalar(select(Generation).where(Generation.job_id == edit.id)).is_selected
@@ -588,7 +663,11 @@ def audit(logbook, requests):
             .where(ConversationMessage.role == "assistant")
             .order_by(ConversationMessage.ordinal.desc())
         ).all()
-        deliveries = [m for m in turns if m.context.get("outputs")]
+        preview_ids = {str(j.id) for j in previews}
+        deliveries = [
+            m for m in turns if m.context.get("outputs")
+            and m.context["outputs"][0].get("job_id") not in preview_ids
+        ]
         log("Delivered outputs per turn", [len(m.context["outputs"]) for m in deliveries])
         targeted, image_turn, last, prior = deliveries
         output, = image_turn.context["outputs"]
@@ -620,20 +699,47 @@ def audit(logbook, requests):
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
         assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
-        log("PASS 8 Temporal workflows,", len(logbook["decisions"]),
-            "local SDK completions, one E2B approval/run, 5 videos, 3 images, 8 settlements")
+        log("PASS 9 Temporal workflows,", len(logbook["decisions"]),
+            "local SDK completions, one E2B test, 5 videos, 3 images,",
+            "8 settlements, 2 previews, 1 commit")
         return [str(r.id) for r in runs]
 
 
 def diagnose():
     from app.core.database import SessionLocal
     from app.models.harness import ProductionRun, ProductionTask
+    from app.modules.harness import operations
 
+    unfinished = []
     with SessionLocal() as db:
         for run in db.scalars(select(ProductionRun)):
             log("Run", run.status, run.revision, run.error)
+            if run.status != "succeeded":
+                log("Delivery", operations.describe(db, run.id))
+                unfinished.append(run.id)
         for task in db.scalars(select(ProductionTask)):
             log("Task", task.key, task.status, task.error, task.attempts)
+    return unfinished
+
+
+async def diagnose_browser(client):
+    """Distinguish unsent signals, queued activities and late replies on a failing drill."""
+    from temporalio.api.enums.v1 import EventType
+
+    from app.modules.harness.temporal_worker import failure_code, workflow_id
+
+    for run_id in await asyncio.to_thread(diagnose):
+        try:
+            async with asyncio.timeout(10):
+                handle = client.get_workflow_handle(workflow_id(run_id))
+                history = await handle.fetch_history()
+            now = time.time()
+            log("Latest Temporal events, seconds ago", [
+                (EventType.Name(e.event_type), round(now - e.event_time.ToSeconds(), 1))
+                for e in history.events[-15:]
+            ])
+        except Exception as exc:
+            log("Unable to inspect Temporal history", failure_code(exc))
 
 
 def detached_status():
@@ -752,7 +858,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                     )
                     log("Chrome", result.stdout[-4000:].replace(auth, "[redacted]"))
                     if result.returncode:
-                        diagnose()
+                        await diagnose_browser(client)
                         raise RuntimeError("Live browser scenario failed")
 
                 if phase != "return":
@@ -776,7 +882,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
                     )
-                log("All eight workflows closed successfully.")
+                log("All nine workflows closed successfully.")
                 return run_ids
             finally:
                 live.events = original_events

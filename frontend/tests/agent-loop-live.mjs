@@ -305,6 +305,40 @@ async function verifyReturn() {
   assert.deepEqual(errors, []);
   await screenshot("17-targets-result");
   console.log("PASS reused prior approved generation and delivered explicitly priced candidates.");
+  await button("关联作品").click();
+  await page.getByRole("button", { name: /^所属作品 · / }).click();
+  await page.getByRole("option", { name: "归港 · 正片", exact: true }).click();
+  await page.getByRole("button", { name: "所属作品 · 归港 · 正片", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await button("归港 · 正片").waitFor();
+  await send("用刚才的海上夜航镜头做工程封面，我会预览再决定是否采用。");
+  await done("请审阅封面初稿", 70000);
+  await page.reload();
+  await button("查看工程修改与预览").click();
+  const hero = page.getByRole("img", { name: "固定工程修订的图像预览" });
+  await hero.waitFor();
+  await hero.evaluate(image => image.decode());
+  await screenshot("18-review");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("不采用这版").click();
+  await page.getByLabel("修改意见", { exact: false }).fill("向右移 20 像素");
+  await button("确认不采用").scrollIntoViewIfNeeded();
+  await screenshot("19-reject");
+  await button("确认不采用").click();
+  await done("请审阅向右移动后的封面", 70000);
+  await button("查看工程修改与预览").click();
+  await hero.waitFor();
+  await hero.evaluate(image => image.decode());
+  await button("确认采用工程内容").scrollIntoViewIfNeeded();
+  await screenshot("20-adopt");
+  await button("确认采用工程内容").click();
+  await done("第二版工程封面已采用", 60000);
+  assert.equal(sends.length, 7);
+  assert.deepEqual(errors, []);
+  assert.equal(await button("查看工程修改与预览").count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await screenshot("21-adopted");
+  console.log("PASS reviewed, rejected and adopted a new editable work revision in chat.");
 }
 
 try {
