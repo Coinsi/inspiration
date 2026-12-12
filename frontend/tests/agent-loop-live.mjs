@@ -145,6 +145,7 @@ async function runFirstVisit() {
     const covers = [...document.querySelectorAll(".media-player-poster img")];
     return covers.length === 3 && covers.every(el => el.complete && el.naturalWidth > 0);
   }, undefined, { timeout: 48000 });
+  assert.deepEqual(await clips.locator(".media-duration").allTextContents(), ["0:02", "0:02", "0:02"]);
   await screenshot("07-covers");
   for (let index = 0; index < 3; index++) {
     const clip = clips.nth(index);
@@ -203,6 +204,7 @@ async function verifyReturn() {
     const covers = [...message.querySelectorAll(".media-player-poster img")];
     return covers.length === 2 && covers.every(el => el.complete && el.naturalWidth > 0);
   }, undefined, { timeout: 48000 });
+  assert.deepEqual(await last.locator(".media-duration").allTextContents(), ["0:02", "0:02"]);
   await screenshot("09-restored-graph");
   assert.equal(sends.length, 0);
   assert.deepEqual(errors, []);

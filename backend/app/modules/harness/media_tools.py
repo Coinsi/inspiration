@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import case, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, QuotaExceeded
 from app.core.localization import msg
@@ -338,6 +338,24 @@ def output_records(db, project_id, job_ids, *, check_storage=False, thumbnails=F
         .where(Generation.project_id == project_id, Generation.job_id.in_(job_ids))
         .order_by(Generation.job_id, Generation.created_at, Generation.id)
     )
+    if thumbnails:
+        from app.modules.harness.technical_validation import CACHE_KEY
+
+        # Poster generation and validation run independently. Only load the
+        # measured fields from a passed receipt for this exact output hash.
+        check = GenerationJob.cost_raw[CACHE_KEY].op("->")(Generation.output_blob_hash)
+        missing = (Blob.width.is_(None) | Blob.height.is_(None)) | (
+            (Generation.output_type != "image") & Blob.duration_ms.is_(None)
+        )
+        query = query.outerjoin(
+            GenerationJob,
+            (GenerationJob.id == Generation.job_id) & (GenerationJob.project_id == project_id),
+        ).add_columns(
+            Blob.width, Blob.height, Blob.duration_ms,
+            case(
+                (missing, case((check["status"].astext == "passed", check["metadata"])))
+            ).label("validated"),
+        )
     if check_storage:
         query = query.add_columns(Blob)
     outputs = {}
@@ -370,7 +388,14 @@ def output_records(db, project_id, job_ids, *, check_storage=False, thumbnails=F
             }
         )
         if thumbnails:
-            outputs[generation.job_id][-1]["thumbnail_hash"] = generation.thumbnail_hash
+            metadata = {}
+            for name in ("width", "height", "duration_ms"):
+                value = getattr(generation, name) or (generation.validated or {}).get(name)
+                if type(value) is int and value > 0:
+                    metadata[name] = value
+            outputs[generation.job_id][-1].update(
+                thumbnail_hash=generation.thumbnail_hash, metadata=metadata
+            )
     return outputs
 
 

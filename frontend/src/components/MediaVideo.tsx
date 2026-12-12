@@ -25,6 +25,7 @@ export function MediaVideo({
   label,
   presentation = "native",
   poster,
+  durationMs,
   onDimensions,
   onMetadata,
 }: {
@@ -32,6 +33,7 @@ export function MediaVideo({
   label: string;
   presentation?: "native" | "studio";
   poster?: string;
+  durationMs?: number;
   onDimensions?: (width: number, height: number) => void;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
@@ -42,6 +44,7 @@ export function MediaVideo({
       src={src}
       label={label}
       poster={poster}
+      durationMs={durationMs}
       onDimensions={onDimensions}
       onMetadata={onMetadata}
     />
@@ -83,12 +86,14 @@ function VideoContent({
   src,
   label,
   poster,
+  durationMs,
   onDimensions,
   onMetadata,
 }: {
   src: string;
   label: string;
   poster?: string;
+  durationMs?: number;
   onDimensions?: (width: number, height: number) => void;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
@@ -103,6 +108,9 @@ function VideoContent({
     [waiting, setWaiting] = useState(false);
   const [message, setMessage] = useState("");
   const [hasFrame, setHasFrame] = useState(false);
+  // Keep video preload off while showing the server-probed time on the poster.
+  // Seeking is enabled only once the player has read its own metadata.
+  const total = duration > 0 ? duration : (durationMs || 0) / 1000;
   async function toggle() {
     const el = video.current;
     if (!el) return;
@@ -213,8 +221,8 @@ function VideoContent({
                 )}
               </span>
             </button>
-            {duration > 0 && !playing && (
-              <span className="media-duration">{time(duration)}</span>
+            {total > 0 && !playing && (
+              <span className="media-duration">{time(total)}</span>
             )}
           </>
         )}
@@ -251,7 +259,7 @@ function VideoContent({
               }
             }}
           />
-          <span className="media-time">{time(duration)}</span>
+          <span className="media-time">{total > 0 ? time(total) : "–:––"}</span>
           <button
             type="button"
             aria-label={

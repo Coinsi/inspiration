@@ -42,16 +42,17 @@ export type MediaOutput = {
   type: "image" | "video" | "audio";
   blob_hash: string;
   thumbnail_hash?: string;
+  width?: number;
+  height?: number;
+  duration_ms?: number;
 };
 export type MediaReferenceSelection = {
-  /** Index within the current response, starting at zero. */
   /** Index within the current response, starting at zero. */
   index: number;
   startSeconds?: number;
   endSeconds?: number;
 };
 type ResultActions = {
-  /** Restore the original request to the composer; this does not generate media. */
   /** Restore the original request to the composer; this does not generate media. */
   onRecreate?: (output: MediaOutput) => void;
   /** Reference an existing result in a text discussion; ranges do not edit the file. */
@@ -342,11 +343,14 @@ export function ConversationMediaCard({
   poster?: string;
 } & ResultActions) {
   const { t: uiText } = useI18n();
-  const [ratio, setRatio] = useState(16 / 9);
+  const [ratio, setRatio] = useState(() =>
+    output.width && output.height ? output.width / output.height : 16 / 9
+  );
   const [preview, setPreview] = useState(false);
   const figure = useRef<HTMLElement>(null);
   const [rangeOpen, setRangeOpen] = useState(false);
-  const [duration, setDuration] = useState(0);
+  const knownSeconds = (output.duration_ms || 0) / 1000;
+  const [duration, setDuration] = useState(knownSeconds);
   const [position, setPosition] = useState(0);
   const [rangeStart, setRangeStart] = useState("0");
   const [rangeEnd, setRangeEnd] = useState("");
@@ -355,7 +359,13 @@ export function ConversationMediaCard({
   const validRange = rangeStart.trim() !== "" && rangeEnd.trim() !== "" && Number.isFinite(Number(rangeStart))
     && Number.isFinite(Number(rangeEnd)) && Number(rangeStart) >= 0 && Number(rangeEnd) > Number(rangeStart)
     && Number(rangeEnd) <= duration;
-  useEffect(() => { setDuration(0); setPosition(0); setRangeOpen(false); setRangeStart("0"); setRangeEnd(""); }, [src]);
+  useEffect(() => {
+    setDuration(knownSeconds);
+    setPosition(0);
+    setRangeOpen(false);
+    setRangeStart("0");
+    setRangeEnd(knownSeconds > 0 ? String(Math.floor(knownSeconds * 100) / 100) : "");
+  }, [src, knownSeconds]);
   const dimensions = (width: number, height: number) => {
     if (width > 0 && height > 0) setRatio(width / height);
   };
@@ -376,7 +386,8 @@ export function ConversationMediaCard({
         const video = event.target;
         if (video instanceof HTMLVideoElement && Number.isFinite(video.duration) && video.duration > 0) {
           setDuration(video.duration);
-          setRangeEnd(String(Math.floor(video.duration * 100) / 100));
+          const end = String(Math.floor(video.duration * 100) / 100);
+          setRangeEnd(current => rangeOpen && current ? current : end);
         }
       }}
       onTimeUpdateCapture={event => {
@@ -409,6 +420,7 @@ export function ConversationMediaCard({
           poster={poster}
           label={uiText("workbench:theResultlabelGeneratedInThisRound", { resultLabel })}
           presentation="studio"
+          durationMs={output.duration_ms}
           onDimensions={dimensions}
         />
       )}

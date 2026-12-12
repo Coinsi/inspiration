@@ -342,3 +342,41 @@ def test_parallel_progress_uses_producers_not_reads_or_unsubmitted_work():
     assert big["total"] == 160 and len(big["items"]) == 8
     assert big["counts"]["stopped"] == 152
     assert 159 in [s["position"] for s in big["items"]]
+
+
+def test_validated_durations_are_available_before_posters_without_extra_queries(studio):
+    from sqlalchemy import event
+
+    from app.modules.harness.media_tools import output_records
+    from app.modules.harness.technical_validation import CACHE_KEY
+
+    _, sessions, ids = studio
+    with sessions() as db:
+        job = persisted_job(db, ids, status="succeeded")
+        job.request_type = "video"
+        records = {}
+        for i in range(3):
+            blob = cas.put_bytes(db, f"delivery{i}".encode(), "video/mp4")
+            db.add(Generation(
+                project_id=job.project_id, job_id=job.id, target_type="shot",
+                target_id=job.target_id, provider="mock",
+                output_type="video", output_blob_hash=blob.hash,
+            ))
+            records[blob.hash] = {
+                "status": "passed" if i < 2 else "failed",
+                "metadata": {"width": 320, "height": 180, "duration_ms": (i + 1) * 1000,
+                             "private": "must-not-be-projected"},
+            }
+        job.cost_raw = {CACHE_KEY: records}
+        db.flush()
+        queries = []
+        event.listen(db.connection(), "before_cursor_execute", lambda *a: queries.append(a[2]))
+        outputs = output_records(db, job.project_id, [job.id], thumbnails=True)[job.id]
+        assert len(queries) == 1
+        assert len(outputs) == 3 and "must-not-be-projected" not in str(outputs)
+        for item in outputs:
+            record = records[item["blob_hash"]]
+            if record["status"] == "passed":
+                assert item["metadata"]["duration_ms"] == record["metadata"]["duration_ms"]
+            else:
+                assert item["metadata"] == {}

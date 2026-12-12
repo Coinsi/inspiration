@@ -633,6 +633,7 @@ def _outputs(db, run, receipt_ids, owned):
                     "type": o["kind"],
                     "blob_hash": o["blob_hash"],
                     "thumbnail_hash": o["thumbnail_hash"],
+                    **o["metadata"],
                     "job_id": str(ident),
                 }
                 for o in outputs

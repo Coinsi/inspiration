@@ -11,6 +11,7 @@ from app.core.localization import msg
 from app.core.permissions import require
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.generation import Generation, GenerationJob
+from app.models.storage import Blob
 from app.modules.generation import jobs, workbench
 from app.modules.generation.error_copy import job_error_reference
 from app.modules.harness.error_copy import error_metadata
@@ -129,7 +130,9 @@ def _outputs(db, project_id, job_ids):
                 Generation.output_type,
                 Generation.output_blob_hash,
                 Generation.thumbnail_hash,
+                Blob.width, Blob.height, Blob.duration_ms,
             )
+            .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
             .where(
                 Generation.project_id == project_id,
                 Generation.job_id.in_(job_ids),
@@ -162,6 +165,10 @@ def _apply_projection(message, job, outputs):
                 "type": g.output_type,
                 "blob_hash": g.output_blob_hash,
                 "thumbnail_hash": g.thumbnail_hash,
+                **{
+                    name: getattr(g, name) for name in ("width", "height", "duration_ms")
+                    if getattr(g, name)
+                },
             }
             for g in outputs
             if g.output_blob_hash
