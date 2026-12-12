@@ -2,6 +2,8 @@
 
 2026-12-12 在 Windows 本地运行。下列几组实验分别验证不同环节，耗时只代表当次环境。没有访问生产数据库、真实模型或付费供应商。
 
+下文保留本地调度器的历史结果。新版本的 Temporal、E2B、Chrome、私有附件和真实识别测试入口见[长流程运行手册](architecture/agent-harness/DURABLE_RUNBOOK.md)。[当前实现](architecture/agent-harness/CURRENT_STATUS.md)列出各类创作可以从哪里发起。
+
 ## 进程中断与消息丢失
 
 从 `backend` 目录用安装了开发依赖的 Python 执行，需要 FFmpeg、可用的本机 Docker 及本地镜像 `pgvector/pgvector:pg16`、`redis:7.4.2-alpine`。

@@ -79,7 +79,7 @@ docker compose -f deploy/docker-compose.yml up --build -d
 | 想了解什么 | 从这里开始 |
 | --- | --- |
 | 本地开发与接口 | [后端](backend/README.md) · [前端](frontend/README.md) |
-| 制作任务如何调用工具、暂停和恢复 | [Agent 运行机制与能力边界](docs/architecture/agent-harness/CURRENT_STATUS.md) · [媒体工具](docs/HARNESS_MEDIA_TOOLS.md) · [外部 MCP 网关](services/mcp-gateway/README.md) |
+| 制作任务如何调用工具、暂停和恢复 | [Agent 运行机制与能力边界](docs/architecture/agent-harness/CURRENT_STATUS.md) · [长流程启动与恢复](docs/architecture/agent-harness/DURABLE_RUNBOOK.md) · [媒体工具](docs/HARNESS_MEDIA_TOOLS.md) · [外部 MCP 网关](services/mcp-gateway/README.md) |
 | 工程如何固定素材版本、审阅与恢复 | [作品工程实现与验证](docs/architecture/editable-project/CURRENT_STATUS.md) |
 | 自建站点和持续部署 | [生产部署指南](deploy/production/README.md) |
 

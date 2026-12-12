@@ -6,6 +6,8 @@
 
 ---
 
+创作对话与制作任务使用 [Agent 运行层](../docs/architecture/agent-harness/CURRENT_STATUS.md)。启动独立 Temporal Worker、配置沙箱和识别服务、检查审批与回执、升级数据库，请看[长流程运行手册](../docs/architecture/agent-harness/DURABLE_RUNBOOK.md)。
+
 ## 一、技术栈
 
 | 关注点 | 选型 |
@@ -13,7 +15,9 @@
 | Web 框架 | FastAPI(同步路由,线程池执行;阻塞式 I/O 不冻结事件循环) |
 | ORM / 迁移 | SQLAlchemy 2.x + Alembic |
 | 数据库 | PostgreSQL 16;相似检索预留 pgvector(可降级关闭) |
-| 任务 | Celery + Redis(本地以 `CELERY_EAGER=true` 同步执行,免 worker) |
+| 制作调度 | 应用持久任务图 + Temporal 或本地调度器，创建时固定 |
+| 生成执行 | Celery + Redis。`CELERY_EAGER=true` 只用于同步开发，跨进程恢复需要独立执行器 |
+| 受控工具 | E2B Python 环境，默认关闭。自托管语音识别服务单独配置 |
 | 对象存储 | MinIO(S3 兼容)/ 本地文件系统(`STORAGE_BACKEND=fs`)双后端,内容寻址(CAS) |
 | 鉴权 | JWT;项目级 RBAC(角色 → 动作权限矩阵) |
 | 凭据安全 | 供应商密钥用 Fernet 加密入库 |

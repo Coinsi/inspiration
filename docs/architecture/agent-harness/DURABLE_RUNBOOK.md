@@ -1,0 +1,218 @@
+# 长流程 Agent 运行手册
+
+适用于本仓库的创作对话、制作运行、Temporal Worker 和生成队列。命令中的 `RUN_ID` 是应用返回的 `production_run.id`，可从运行详情或运维总览取得。它与对话 ID、上游任务号、Temporal 每段的执行 ID 不同。
+
+## 先确认谁在运行
+
+| 进程或存储 | 负责的事 | 掉线后的表现 |
+| --- | --- | --- |
+| Web、SSE | 显示消息、已核实进度和审批，断线后取快照 | 关页不取消任务。凭据过期后重新登录同一账号 |
+| API | 校验成员权限和版本，把意图、审批、事件与唤醒记录写入数据库 | 断线重试要带原请求键。先查已保存的消息和运行 |
+| PostgreSQL | 运行、任务图、尝试、租约、账本、工程版本、媒体回执和待投递信号 | 恢复数据库与相匹配的对象存储。不要清空任务表重新启动 |
+| Temporal 服务 | 持久计时、信号、协调任务历史和分段 | 暂停推进。数据库中的待投递记录会在连接恢复后重试 |
+| Temporal Worker | 检查任务图，按额度领取动作，协调模型、工具、回执和人工决定 | 未领取的动作继续排队。已领取的动作按租约和副作用类型处理 |
+| 生成执行器、交付扫描、存储 | 受理、查单、下载、验收和结算 | Redis 队列可以重建。已受理的外部任务用原句柄查单 |
+| 素材与转写工作线程 | 接收私有附件、处理原片、分段识别和续传结果 | 在数据库里领用到期任务，只提交当前租约的结果 |
+| E2B | 在单次审批授权内运行短时 Python 任务 | 结果未知时要核对执行记录。沙箱不保存跨天状态 |
+
+运行创建时就保存调度器和目标。`PRODUCTION_ORCHESTRATOR` 只决定**新运行**。同一个运行不会在本地调度器与 Temporal 之间自动漂移。Temporal Workflow ID 是 `inspiration-production-<RUN_ID>`。模型请求、项目正文、代码、上游凭据和媒体保存在业务侧，协调历史传递运行标识、调度决定和计时信息。
+
+## 启动和验证
+
+开发环境可从仓库根目录用 Docker Compose 启动。先检查本机端口和现有数据卷。`deploy/docker-compose.yml` 读取的是示例环境，供本地开发使用。
+
+```sh
+docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml ps
+curl -fsS http://127.0.0.1:8000/health/ready
+```
+
+Windows 的 `start.py` 也能在启用 Temporal 后检查服务和启动 Worker。手动启动时，在 `backend` 目录使用同一个环境和同一份应用版本执行迁移。独立 Worker 的命令如下。
+
+```sh
+python -m alembic upgrade head
+python -m app.modules.harness.temporal_worker
+```
+
+API、生成执行器和共享存储仍须启动。不要把容器中的 `postgres`、`redis` 和 `minio` 主机名直接用于宿主机配置。宿主机和容器通过不同地址访问同一 Temporal 服务时，显式设置相同的稳定集群标识。
+
+| 变量 | 行为 |
+| --- | --- |
+| `PRODUCTION_ORCHESTRATOR` | 缺省 `local`。开发 Compose 示例启用 `temporal`。两种模式使用同一套任务、预算和收据 |
+| `TEMPORAL_ADDRESS`、`TEMPORAL_CLUSTER_ID` | 前者是连接地址，后者用于区分逻辑集群。标识留空时，目标随地址变化 |
+| `TEMPORAL_NAMESPACE`、`TEMPORAL_TASK_QUEUE` | 与逻辑集群共同确定投递目标。Worker 同时轮询该队列和同名 `-actions` 队列 |
+| `TEMPORAL_TLS`、`TEMPORAL_API_KEY` | 由服务端配置。提供 API Key 时客户端启用 TLS。不要把密钥提交到 Git、镜像或前端 |
+| `PRODUCTION_CHAT_PARALLEL` | 新的普通和长流程对话最多同时执行的动作数，默认 3，可选 1–8。直接点选模型生成一个任务时保持 1 |
+| `PRODUCTION_USER_CONCURRENCY`、`PRODUCTION_PROJECT_CONCURRENCY`、`PRODUCTION_PROJECT_PROVIDER_CONCURRENCY` | 跨运行的用户、项目、项目内同一对话模型供应商三层动作数，默认 3、4、2。分别设为 0 可关闭。三项均关闭时省略共享准入锁和计数 |
+| `TEMPORAL_WAKE_LISTEN` | 默认启用，需要支持会话语义的 PostgreSQL 连接。使用事务池或不允许长连接时关闭 |
+| `TEMPORAL_WORKER_CONCURRENCY` | 单 Worker 执行动作的线程和并发活动上限，默认 8。协调检查使用独立队列和活动容量 |
+| `TEMPORAL_RPC_TIMEOUT_SECONDS` | 控制面 RPC 超时，默认 5 秒 |
+| `PRODUCTION_ACTION_TIMEOUT_SECONDS` | 一次执行活动的超时，默认 1,800 秒。异步视频和人工等待会交回执行槽位 |
+
+本地调度器和 Temporal Worker 必须使用相同的共享限制。限制只计算执行中的有效租约，包含同一运行里的工具和验证动作。第三层按运行上指定的模型供应商分组，没有指定时跳过。它不表示外部模型的实际请求数。视频上游的排队、查单、交付和用户审批不会持续占用动作额度。调整这些参数不会增加已授权预算、改变模型路由或突破生成服务自己的容量。扩容前分别观察执行器、数据库连接池、上游和存储的余量。
+
+生产要准备独立的 [Temporal 服务](https://docs.temporal.io/self-hosted-guide) 和命名空间。本地 `server start-dev` 仅用于开发和演练。在 [生产环境示例](../../../deploy/production/runtime.env.example) 中配置地址、命名空间、任务队列与凭据。使用 `deploy.sh` 时，选择 Temporal 会自动启用对应 Compose profile。若由独立服务托管 Worker，可设置 `TEMPORAL_EXTERNAL_WORKER=true`。手动调用生产 Compose 时给本机 Worker 加上 `--profile temporal`。别让两个独立的集群复用一个集群标识。
+
+`/health` 只说明 API 存活。`/health/ready` 在启用 Temporal 时检查本目标最近 45 秒的 Worker 心跳，还会按配置检查迁移、存储、队列和生成执行器。心跳记录最近一次成功扫描投递表的时间，只有在任务队列探测也通过后才会更新。单个投递循环异常退出会独立重启。旧实例的迟到心跳不能把另一实例的健康时间写回过去。心跳是整个目标的信号，无法证明某一次运行的活动已经开始或所有信号均已送达。
+
+### 数据库通知与连接池
+
+同一调度目标下，每个启用通知的投递进程在普通连接池外保留一个专用连接，应用名为 `inspiration-wake`。用 PostgreSQL 会话锁选出一个监听者。其他投递进程仍能按到期时间并发领取。待发送记录、业务更改和空负载的 [NOTIFY](https://www.postgresql.org/docs/16/sql-notify.html) 同时提交。监听者建立 [LISTEN](https://www.postgresql.org/docs/16/sql-listen.html) 后会再扫描一次，填补订阅前的空档。
+
+数据库表是投递依据。通知可合并或丢失。空闲扫描间隔最长 15 秒，已知的重试会提前唤醒。连接失败或显式关闭监听时回到短轮询，间隔 0.75 秒。遇到事务池代理时应把 `TEMPORAL_WAKE_LISTEN=false` 同步到 API 和 Worker，避免会话锁、订阅残留在代理复用的连接里。核对连接预算时，另算业务进程池、生成执行器和迁移任务。
+
+### 对话时长和审批
+
+在发送新指令前打开“助手设置”，为长流程选择 `extended`。执行中的运行保留原配置。以下为普通助理对话的默认额度，直接选择媒体模型的请求有独立计划。
+
+| 额度 | 标准 | 长流程 |
+| --- | ---: | ---: |
+| 图中任务数 | 64 | 192 |
+| 单任务动作数 | 40 | 120 |
+| 整次运行累计动作 | 240 | 1,500 |
+| 累计活跃执行时间 | 2 小时 | 7 天 |
+| 生成预览和时间线导出次数 | 12 | 12 |
+| 模型令牌 | 4,000,000 | 4,000,000 |
+| 新增输出存储和媒体传输 | 2 GiB、4 GiB | 2 GiB、4 GiB |
+
+活跃时间累计各个执行尝试，并行工作会相加。等待上游回执、人工审批、持久计时器的时间不计入。延长流程不会提高积分授权。单个动作还受活动超时、请求超时和租约约束。额度用尽、权限撤销、需要付费确认、缺少输入或副作用未明都会停止自动推进。恢复前检查暂停原因和最后一次有效回执。
+
+- 付费计划先查模型、可用通道、价格和输入能力。画布按依赖关系编排，镜头和角色可以同批产生候选。确认前核对每项的目标、参考源和总点数。报价或绑定发生变化时按新计划复核。
+- 局部重绘将选择区域、原图、估价与任务绑定。先加载带选区的预览再确认。所有 API 实例需要共享可靠的 `SECRET_KEY`。轮换会使旧的预览凭据失效，需重新登录、重新查看当前预览。请勿把预览凭据当作项目的访问凭据。
+- 工程候选可先预览、退回并留意见，接受要核对候选版本。采用镜头、送审、作出审阅决定、保存剪辑、创建剪辑版和定剪分别确认。采用时会保留原始来源，定剪冻结基线。导出 MP4 本身不会采用素材或锁定成片。
+- `media.read_timeline` 分页读取轨道。`media.export_timeline` 固定时间线修订、所有轨道和素材哈希，以本地 FFmpeg 执行。单次上限 100 段、30 分钟、512 MiB，受剩余存储和解码预算共同约束。超长 1080p 先改为 720p 或拆分。完整解码验证尺寸、流和时长后仍需要人判断内容。
+
+### 附件入库和字幕
+
+1. 对话附件原件默认私有。新建项目素材前核对原件、共享范围和用途。只能导入本人有权限的完整原件。`project.import_attachment` 使用固定摘要和独立操作标识，生成可供项目成员访问的版本。撤销后续任务不会自动撤回已完成的共享。
+2. API 进程中的素材、转写线程各自受 `LIBRARY_WORKER_ENABLED`、`TRANSCRIPTION_WORKER_ENABLED` 控制。每进程默认各 2 线程，`LIBRARY_WORKER_CONCURRENCY` 和 `TRANSCRIPTION_WORKER_CONCURRENCY` 可设 1–8。检查所有副本的总量、数据库连接池、FFmpeg 和模型吞吐。线程领取使用 180 秒租约，每 45 秒续租。进程中断后等待租约到期，勿手工清除别的实例的租约。
+3. 启用对话转写还需要配置 `TRANSCRIBER_URL`。仅在确认部署的识别服务由自己托管且不按调用收费时，将 `HARNESS_TRANSCRIPTION_COST_MODE=self_hosted` 同步到 API、调度 Worker 和转写执行端。默认 `unknown` 会拦截发起请求。识别每 30 秒保存进度，保留原始识别和独立校对稿。
+4. 独立[转写服务](../../../services/transcriber/README.md)按本地模型文件摘要确定版本，后续分段附带同一版本的摘要。配置实际服务地址，避免重定向。识别服务返回的身份或原件摘要不符时，需要检查原任务与模型安装。
+5. 在项目文件里引用字幕，逐项核对变更和时间。保存校对稿与发布到项目台词检索分别确认。发布绑定完整字幕摘要与修订。校对后若未重新发布，检索仍用上次确认的版本。HTTP 发起、控制、保存和发布接口都接受 `request_key`，请求结果不明时沿用原键和原参数。
+
+### 记忆和沙箱
+
+`use_memory` 在新对话运行中默认启用。记忆按用户和项目隔离，作品记忆还需匹配当前关联作品。非对话运行不注入私人记忆。助手可以提议，用户在界面确认后持久化，也可主动新增、置顶、编辑和删除。每人每项目最多 100 条，含最多 4 条置顶，每次最多召回 8 条。模型决定恢复时复查所引用记忆的版本。关闭召回和删除记忆不会抹掉已经写入对话或已提交给模型的内容。
+
+沙箱默认关闭。要启用需给服务端设置 `E2B_ENABLED=true`、`E2B_API_KEY` 和可用的 `E2B_TEMPLATE`，并在新运行中明确打开沙箱。确认模板中存在 Python 3、`user` 账号、`/home/user` 和业务所需依赖，可参考 [模板说明](https://github.com/e2b-dev/code-interpreter/blob/main/template/README.md)。先在隔离环境验证当前服务端版本、出入站策略、配额、数据留存和计费，再考虑生产使用。
+
+每次确认只授权一份代码和固定输入，使用一次性沙箱，应用发出[禁止沙箱访问互联网](https://docs.e2b.dev/network/internet-access)和关闭公网入站的配置。选择发送的输入会传给 E2B 服务，禁用沙箱联网并不阻止上传。不要选择含密钥或未获许可的素材。
+
+| 设置或行为 | 具体边界 |
+| --- | --- |
+| `E2B_DAILY_LIMIT` | 每个用户跨项目滚动 24 小时，默认 12 次，0 禁用。按发放的执行许可计数 |
+| `E2B_SANDBOX_TIMEOUT_SECONDS` | 默认 180 秒，范围 60–300 秒，超时请求销毁。单条 Python 命令最多 90 秒 |
+| 输入、执行和输出 | 最多 6 个输入、合计 32 MiB。代码最多 16,000 字符。只读取 `result.txt` 或 `result.png`，分别限制 12,000 字节和 8 MiB |
+| 权限和清理 | 需要 `agent.run`。图像输出还需要 `generation.trigger`。执行中周期检查授权，结束后请求销毁，失败时检查云端存活状态和超时策略 |
+
+沙箱创建成功后、上传文件前还会重新确认原件、成员权限与审批内容。传输期间和命令执行前复核成员与租约，失去权限后停止后续传输。创建时显式关闭网络并设置到期销毁，程序结束主动清理。销毁没有得到确认时，保留实例 ID 与预计过期时间供排查。
+
+审批后执行中断时查 `sandbox_execution` 和原审批。已发出创建或命令请求且结果不明会标记中断，不能据此自动再开一个收费沙箱。沙箱不承担跨日保存工作区的职责。
+
+### 对话如何跟踪长任务
+
+关闭任务详情时，工作台直接使用对话流的进度。断线会重新订阅，过期后要重新登录。打开详情后请求 `GET /api/v1/projects/{project_id}/production/runs/{run_id}?view=inspector`。服务端只投影进度、资源用量、当下需核对的计划、候选、差异和错误，省去普通步骤的上下文与历史回执。完整 API 仍按旧格式返回。
+
+有 `cursor` 时可携带 `known=<cursor>` 再查。服务端每次重新校验权限。版本、语言和步骤都没变时返回 204，无需解析响应体。是否能重试还取决于其他账本的额度错误不会返回游标。客户端按项目、运行和语言缓存，收到更高的事件序号或修订时短暂合并更新。活动详情接有对话快照时，兜底查询间隔为 30 秒。
+
+## 排查一个停在队列里的任务
+
+以下命令在 `backend` 下执行。先看汇总和指定运行，再按需要查 Temporal。汇总使用固定 3 条查询，只给出最多 20 条异常信号样本，不下载所有历史或模型输入。
+
+```sh
+python -m app.maintenance agent-status
+python -m app.maintenance agent-status --run-id RUN_ID
+python -m app.maintenance agent-status --run-id RUN_ID --temporal
+```
+
+第三条命令会先释放数据库连接，再对已验证目标发起一次 [Describe 请求](https://python.temporal.io/temporalio.client.WorkflowExecutionDescription.html)。它不依赖 Worker 应答，不取完整历史。两次采样之间状态可能变化，必要时重复确认。
+
+| 看到的状态 | 后续动作 |
+| --- | --- |
+| `action_limits_here` 中某项 `active` 已达到 `limit` | 对照 `max_parallel` 和正在运行的任务数，区分本运行已满、共享额度用完和执行器排队。仅列出本机配置启用且适用的共享限制，其他机器配置需核对 |
+| `configured_here=false` 或 `misrouted` | 核对运行原来的目标、命名空间和队列。恢复原 Worker 或在正确环境检查 |
+| `worker_ready=false` | 查 Worker 进程、集群连通性、认证、轮询队列与数据库。API 健康不代表执行器可用 |
+| `missing`、`overdue` 或 `retrying` | 核对待投递记录和重试时间。在确认目标正确、连接恢复后，必要时补发检查信号 |
+| `wake.attempts=0` 且时间在未来 | 成功投递会保留低频的兜底唤醒。这个时间不是视频的预计交付时间 |
+| `execution.status=unavailable` | 可能尚未创建工作流、历史已过保留期或集群不可用。结合数据库和安全错误码判断 |
+| `workflow_task` 等待启动、反复尝试 | 查协调队列轮询、宿主机负载和历史回放耗时。检查 `history_events` |
+| `activities[].state=scheduled` | 看 `activity` 是 `inspect` 还是 `dispatch`，检查对应队列、Worker 数量及可用槽位。未开始的活动没有占业务租约 |
+| `activities[].state=started` | 比较从调度到启动、启动至今、最近心跳的毫秒数。检查阶段很短，可以没有心跳 |
+| `waiting_job`，活动列表为空 | 在等异步结果。查看 `media` 里的提交、查单或人工核对状态。等待时协调器可以完全空闲 |
+| `waiting_candidate`、`waiting_review`、`waiting_input`、`waiting_plan` | 回到原对话处理指定版本。审批前核对主体、范围、素材和费用 |
+| `expired_leases` 非零或 `uncertain` | 先核对尝试和副作用回执。外部提交结果未知时不要重新购买 |
+
+确实需要补发检查信号时，一次指定一个运行。第一条仅预演，第二条修改信号表。工具拒绝跨目标、已结束或本地调度的运行。它不恢复暂停、不代替审批、不直接重发模型请求。
+
+```sh
+python -m app.maintenance agent-wake RUN_ID
+python -m app.maintenance agent-wake RUN_ID --apply
+```
+
+### 失败时先找哪一条记录
+
+| 中断位置 | 安全处理 |
+| --- | --- |
+| 模型已返回，尚未调工具 | 使用已保存的结构化决定，复核上下文、记忆和工具版本。依据变更后重新判断 |
+| 本地处理或导出，准备入队时崩溃 | 先按原任务、修订和规范化参数找回原任务。仅在原租约失效、未绑定任何资源且本地事务确实没有写入时，允许在重试额度内继续入队 |
+| 外部创建超时，无法确定是否受理 | 保留不确定状态、预算及请求标识。向供应商核验。不要切路由重提或按失败退款 |
+| 已有外部任务号，查询或下载中断 | 用原路径和句柄重试安全读取。普通策略最多重试 8 次。长流程对可恢复错误最多 48 小时或 256 次，前 8 次之后采用约 15 分钟加错峰间隔。查询与下载分别计数 |
+| 已受理，还在排队 | 释放应用执行槽位，由到期队列继续查单。排队不代表上游已失败。上面的 48 小时限制针对连续读错误 |
+| 有成功回执但没有可以读取的产物 | 检查对象存储和结果索引，核实原任务是否还能取回。只使用原任务的回执恢复操作 |
+| 解码中断或收到迟到结果 | 复用相同输出做技术验证，写回时再次检查租约、目标和版本。旧尝试不能改变当前选择 |
+
+## 升级与回退
+
+此版本包含从 `0084_temporal_orchestration` 到 `0099_asr_receipts` 的增量迁移。`0097_import_wait` 允许等待入库，`0098_media_leases` 给素材与识别增加独立执行权，`0099_asr_receipts` 保存转写写入回执。先停止旧 API 中的素材和转写线程，再切换至支持执行令牌的新版本。自管的外部进程也要一起停止和升级。使用 `alembic current`、`alembic heads` 核对目标版本。不要将新旧领取逻辑同时运行在同一队列上。
+
+已批准的计划固定工具参数结构、实现版本和输入。即使是给 `project.browse` 和 `project.read` 增加字幕类型，旧计划的契约校验也可能失败。先处理待批事项或保留兼容版本处理存量。遇到契约变化时重新规划并确认，不要改写旧审批摘要。历史可回放与工具仍能执行要分开检查。
+
+1. 备份数据库和对象存储，核对对象可读。保留旧应用镜像、旧队列和 Temporal 历史。核对迁移前后目标配置，特别是已在运行的历史任务。
+2. 在候选版本环境中对代表性长任务、等待审批、取消过的任务分别执行回放。跨大量历史时显式调整上限。
+3. 更新 API、Worker 和生成执行器，确认 `/health/ready`、投递积压和运行进度。先用隔离项目验证一条可撤回的短流程。
+4. 如需停止接入新工作流，将新运行改为 `local`。让原目标的 Worker 保持运行直至存量任务处理完毕，生产 Compose 可保留 `COMPOSE_PROFILES=temporal`。涉及暂停、等待用户或跨天查单的任务也要保留。
+5. 回退镜像前用目标版本验证历史兼容。还有未完成任务时，不要直接删除新表、清空队列、回退数据库或重置 Workflow。恢复备份时先停止写入并核对上游已受理任务及账本差异。
+
+```sh
+python -m app.maintenance agent-replay RUN_ID
+python -m app.maintenance agent-replay RUN_ID --max-histories 256
+```
+
+回放校验业务 ID、Workflow 类型、目标、队列和首个输入，用 [Temporal Replayer](https://python.temporal.io/temporalio.worker.Replayer.html) 逐段检查当前代码。它只读保留期内可见的历史，不调用活动。默认最多 128 段，超限会明确失败。新建执行将 128 个协调轮次作为启动参数，旧的单参数历史沿用原先的 256 轮规则。工作流会在适当的边界 [Continue-As-New](https://docs.temporal.io/develop/python/workflows/continue-as-new)，一个业务运行可跨多段历史。业务事件和支出记录仍在 PostgreSQL 中。
+
+回放报告中 `coordinator` 汇总保留段内的工作流任务计数。`longest_queue_ms` 是能配对的调度至开始的最长间隔，`longest_execution_ms` 是开始至完成、失败或超时的最长间隔。`timed_out` 包括未能按时开始的协调任务。它们反映调度器表现，不含模型的实际响应时长。结合 `agent-status --temporal` 查看当前活动排队和最近一次心跳。即使运行最终成功，也应调查反复超时的历史。
+
+## 在隔离环境复验
+
+使用干净检出、独立 Python 虚拟环境、Node 22 或更新版本、Chrome 和 Docker。不要加载线上环境文件或供应商密钥。以下演练使用本机构造的对话与生成服务、独立的 PostgreSQL 和 Redis、新建的 Temporal 开发服务。需要能启动容器和绑定回环端口。镜像需预先在本机可用，演练使用 `--pull=never`。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`。
+
+```sh
+python -m pip install -e './backend[dev]'
+npm ci --prefix frontend
+npm run build --prefix frontend
+npm install --prefix /tmp/inspiration-browser --no-fund --no-audit playwright@1.57.0
+export PLAYWRIGHT_MODULE=/tmp/inspiration-browser/node_modules/playwright/index.mjs
+docker pull pgvector/pgvector:pg16
+docker pull redis:7.4.2-alpine
+docker pull temporalio/temporal:1.10.2
+docker pull python:3.13-slim
+```
+
+在 Windows 下把 `PLAYWRIGHT_MODULE` 设为 Playwright 对应的本机 `index.mjs` 绝对路径。对话测试使用已安装的 Google Chrome。FFmpeg 默认取自 Python 包，可用 `FFMPEG_BINARY` 指定支持 H.264、AAC、字幕和转场的版本。以下命令从仓库根目录运行。
+
+```sh
+python backend/scripts/verify_workflow_recovery.py --temporal --users 8 --shots 12 --shared-project --schedulers 2
+python backend/scripts/verify_agent_chat.py --restart-after-close
+docker build -t inspiration-backend:drill backend
+python backend/scripts/verify_agent_containers.py --image inspiration-backend:drill
+```
+
+1. 第一条演练检测并发用户、同一工程、丢队列、执行器中断、回执读取超时、唯一生成和结算，最后用 SDK 回放。第二条走真实页面、API、调度、审批与媒体处理，重启后通过新的 Chrome 会话核对。截图默认写入 `test-results/agent-chat/live`，可通过 `ARTIFACT_DIR` 指定隔离目录。
+2. 后两条仅构建并演练本地容器镜像。脚本使用独立 Docker 网络检查没有 Worker 时的持久排队、恢复和就绪状态变化。它不需要访问正式项目或集群。
+3. 需要实时时长证据时，给第一条追加 `--soak-seconds 50400 --restart-rounds 5 --extended-outage` 做 14 小时演练。给第二条追加 `--detached-seconds 79200` 做 22 小时浏览器离线和过期凭据检查。主进程需要一直保留，用来模拟上游、控制故障和做最终审计。正常退出会清理临时容器。不要在共享环境批量删除 Docker 资源。
+4. 加速时间演练需要本地可执行的 Temporal 测试时钟程序。将 `TEMPORAL_TEST_SERVER` 指向它，用隔离的 PostgreSQL 测试库运行 `backend/tests/test_harness_temporal_week.py`。未配置时，带时钟的用例会跳过。后一个长场景依次等待三段各 24 小时的视频，中间加入 8 小时人工等待、重复回复和 Worker 替换。`TEMPORAL_TEST_CLI` 则用于依赖本机 Temporal CLI 的独立测试。
+5. [手动工作流](../../../.github/workflows/agent-drill.yml) 包含前两项短演练，使用只读仓库权限。脚本不会主动触发发布。运行结果要区分本地进程、容器镜像、托管 CI、生产集群和外部供应商，不能互相替代。
+
+浏览器脚本覆盖 14 次运行，包括记忆提案、保存故事、隔离计算、并行视频、画布依赖、局部重绘、镜头与角色候选、工程退回与采用、送审、时间线导出、定剪、录音入库和字幕校对发布。还会在工作流等待时关闭 Chrome、重新登录后核对结果，检查控制请求重复发送和丢失校对确认时的恢复。
+
+浏览器验收保留真实的 SDK 编解码、数据库、浏览器、视频处理和工作流。模型决策使用固定的结构化脚本，视频上游由回环服务模拟。E2B SDK 的 API 和沙箱地址都指向回环服务，在禁网容器里执行测试程序。该检查覆盖协议和应用授权，无法证明真实云模板、供应商可用性、跨区域时延或计价。

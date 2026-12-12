@@ -84,3 +84,9 @@ Google Auth Platform 的 Web 客户端中，JavaScript 来源填写 `https://coi
 工具按目录发现、按名称加载，每轮最多保留四份完整定义；请求文本有整体预算，超限时优先缩减历史而不静默丢弃用户决策和固定引用。普通聊天采用轻量动作协议，需要工具时进入完整执行协议。
 
 参考图片由适配器按协议传递：支持 multipart 的使用真实文件与 MIME，支持 data URL 的内嵌图片；`video_v1` 仍只接受公网 URL。可在私有运行配置中设置 `GENERATION_REFERENCE_PUBLIC_BASE_URL=https://your-media-entry.example`，该入口必须路由到**保存当前素材的同一个 API 和存储**，提供临时签名素材读取接口。不能把本机配置为另一套生产系统的域名来代替上传。未配置时尝试当前请求的可信公网 HTTPS 来源，均不可用时明确拒绝；不会把私有素材上传到任意第三方图床。模型特有的上传接口和 file_id 需在对应适配器实现，不能仅修改能力声明冒充支持。
+
+## 长流程任务
+
+启用 Temporal 前准备独立的集群、命名空间与任务队列。核对 API、Worker 和生成执行器的目标配置、数据库连接预算、服务端密钥和就绪探针。切换调度器只影响新运行，回退期间需要保留旧目标的 Worker。沙箱按需启用，使用独立的授权和额度。
+
+具体配置、历史回放、队列恢复、演练和回退顺序见[长流程 Agent 运行手册](../../docs/architecture/agent-harness/DURABLE_RUNBOOK.md)。
