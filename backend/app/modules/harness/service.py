@@ -657,6 +657,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             **{k: v for k, v in task.state.items() if k not in {"review", "review_id"}},
             "review_decision": result,
         }
+        checkpoint = task.state.get("checkpoint")
+        if checkpoint:
+            # The action log should distinguish a proposal from the recorded decision.
+            outcome = "approved" if data.action == "approve_tool" else "declined"
+            recent = [
+                {**item, "outcome": outcome} if item["attempt_id"] == str(data.review_id) else item
+                for item in checkpoint["recent"]
+            ]
+            task.state = {**task.state, "checkpoint": {**checkpoint, "recent": recent}}
         if saved := result.get("applied", {}).get("resources"):
             task.state = {
                 **task.state,

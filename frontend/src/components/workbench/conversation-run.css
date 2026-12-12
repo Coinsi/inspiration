@@ -1,0 +1,103 @@
+/* In the transcript each receipt is secondary to the reply it supports. */
+.conversation-run-log {
+  margin: 0 0 6px;
+  color: hsl(var(--muted));
+  font-size: 13px;
+  line-height: 1.6;
+}
+.conversation-run-log summary, .conversation-run-log button, .conversation-decision summary {
+  list-style: none;
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: 5px;
+  color: hsl(var(--muted));
+}
+:is(.conversation-run-log, .conversation-decision) summary::-webkit-details-marker { display: none; }
+:is(.conversation-run-log[open], .conversation-decision details[open]) > summary > svg:last-child { transform: rotate(90deg); }
+:is(.conversation-run-log, .conversation-decision) :is(summary, button):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.conversation-run-log :is(summary, button):hover, .conversation-decision summary:hover { color: hsl(var(--fg)); }
+.conversation-run-log > div { padding: 4px 0 6px 22px; }
+.conversation-run-log ol {
+  margin-block: 4px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid hsl(var(--border-strong));
+}
+.conversation-run-log li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  position: relative;
+}
+.conversation-run-log li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -17.5px;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 3px hsl(var(--bg));
+  border-radius: 50%;
+  background: hsl(var(--accent));
+}
+.conversation-run-log li[data-outcome="failed"]::before { background: hsl(var(--warning)); }
+.conversation-run-log small, .conversation-decision small { display: block; color: hsl(var(--muted)); font-size: 12px; }
+.conversation-decision {
+  width: min(100%, 620px);
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  margin-block: 12px;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  background: hsl(var(--card));
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.conversation-decision h4, .run-input-file, .conversation-decision footer, .conversation-plan-decision {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.conversation-decision h4 { font-weight: 600; }
+.conversation-decision h4 small { margin-inline-start: auto; font-weight: 400; }
+.conversation-decision summary, .run-input-file, .conversation-plan-decision span { color: hsl(var(--muted)); font-size: 13px; }
+.conversation-decision pre, .conversation-decision .run-excerpt {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: min(36dvh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.conversation-decision pre {
+  unicode-bidi: isolate;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: hsl(var(--bg));
+  border-radius: 8px;
+}
+.conversation-decision footer { margin-top: 6px; }
+.conversation-plan-decision { margin-block: 10px; gap: 12px; }
+.conversation-plan-decision label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.conversation-plan-decision label input { width: 96px; }
+.conversation-plan-decision details { width: 100%; font-size: 13px; color: hsl(var(--muted)); }
+.conversation-plan-decision summary { cursor: pointer; }
+.conversation-plan-decision details p { padding-block: 6px; max-height: 140px; overflow: auto; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.conversation-run-log, .conversation-decision) summary > svg:last-child { transition: transform 150ms ease; }
+}
+@media (max-width: 767px) {
+  .conversation-decision { padding: 12px; }
+  :is(.conversation-run-log, .conversation-decision, .conversation-plan-decision) :is(summary, button) { min-height: 42px; }
+}

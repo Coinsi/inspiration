@@ -66,6 +66,7 @@ def tool_context(run, ticket, task=None):
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
+            "project_files": run.context.get("project_files", []),
             "read_preconditions": task.state.get("read_preconditions", []) if task else [],
             "execution": {
                 "request_key": ticket["attempt_id"],
@@ -226,6 +227,8 @@ def prepare(db, ticket):
         "policy": run.policy,
         "resources": resource_summary(run),
     }
+    if files := context.input_context.get("project_files"):
+        packet["project_files"] = files
     if context.input_context["allow_sandbox"]:
         from app.adapters.e2b_runner import configured
 

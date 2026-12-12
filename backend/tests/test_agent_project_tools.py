@@ -96,3 +96,65 @@ def test_pages_pin_text_and_hide_removed_and_cross_project_parents(studio):
         assert not tools.browse(db, ctx, None, tools.Browse(kind="shot"))["items"]
         with pytest.raises(NotFound):
             tools.read(db, ctx, None, tools.Read(kind="scene", id=db.scalar(select(Scene.id))))
+
+
+def test_files_are_batched_pinned_and_bound_to_the_original_message(studio, monkeypatch):
+    from app.core.config import settings
+    from app.models.harness import ProductionRun
+    from app.modules.harness import kernel, runtime, service
+    from tests.test_media_workflow import post_ok
+
+    monkeypatch.setattr(settings, "production_harness_enabled", True)
+    client, sessions, ids = studio
+    project = f"/api/v1/projects/{ids['project']}"
+    refs = []
+    for kind in ("scene", "script", "shot"):
+        page = client.get(project + "/production/resources", params={"kind": kind}).json()
+        item = page["items"][0]
+        refs.append({"kind": kind, "id": item["id"], "expected_updated_at": item["updated_at"]})
+    files = [tools.FileReference.model_validate(ref) for ref in refs]
+    with sessions() as db:
+        ctx = context(db, ids)
+        queries = []
+        event.listen(db.connection(), "before_cursor_execute", lambda *a: queries.append(a[2]))
+        preview = tools.bind_files(db, ctx, files)
+        assert len(queries) == 1 and preview[2]["name"] == "Test shot"
+        with pytest.raises(Conflict):
+            tools.bind_files(db, ctx, files + files)
+        with pytest.raises(NotFound):
+            tools.bind_files(db, ctx, [files[0].model_copy(update={"id": uuid.uuid4()})])
+    base = project + "/conversations"
+    chat = post_ok(client, base, {})
+    url = base + f"/{chat['id']}/messages"
+    data = dict(
+        content="对比两版", project_files=refs, mode="test", request_key=str(uuid.uuid4())
+    )
+    user, reply = post_ok(client, url, data)["messages"]
+    assert user["context"]["project_files"] == preview
+    assert "production" not in user["context"]
+    assert reply["context"]["production"]["activity"]["count"] == 0
+    assert len(post_ok(client, url, data)["messages"]) == 2
+    assert client.post(url, json={**data, "project_files": refs[:1]}).status_code == 409
+    captured = []
+
+    def decide(config, packet, media):
+        captured.append(packet)
+        return {"kind": "finish", "message": "收到"}
+
+    monkeypatch.setitem(kernel._KERNELS, "mock", decide)
+    with sessions() as db:
+        run = db.get(ProductionRun, uuid.UUID(reply["task_id"]))
+        assert run.context["project_files"] == preview
+        ticket = service.claim(db, run.id)
+        db.commit()
+    runtime.execute(ticket, sessions)
+    assert captured[0]["project_files"] == preview
+    with sessions() as db:
+        scene = db.get(Scene, files[0].id)
+        scene.title = "新版本"
+        db.commit()
+        ctx = context(db, ids)
+        selected = ToolContext(input_context={"project_files": preview})
+        with pytest.raises(Conflict):
+            tools.read(db, ctx, selected, tools.Read(kind="scene", id=scene.id))
+    assert client.post(url, json={**data, "request_key": str(uuid.uuid4())}).status_code == 409

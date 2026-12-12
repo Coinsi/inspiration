@@ -1,0 +1,194 @@
+// Real chat UI with deterministic project data. No remote requests or provider calls.
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { startChatFixture } from "./chat-fixture.mjs";
+
+const { browser, out, url, close } = await startChatFixture("../test-results/agent-chat/browser");
+const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+page.setDefaultTimeout(7000);
+const errors = [], sends = [], reads = [], notes = [], changes = [];
+page.on("pageerror", e => errors.push(e.message));
+const updated_at = "2026-12-12T08:30:00.000112Z";
+const script = { id: "script", name: "潮声 · 第一场", updated_at, code: "S-01" };
+const scene = { id: "scene", name: "外景 · 港口 · 黄昏", updated_at, ordinal: 1 };
+const chapter = { id: "chapter", name: "第一章 归港", updated_at, ordinal: 1 };
+const production = {
+  run_id: "run", status: "succeeded", is_current: true, revision: 7, engine: "mock",
+  event_sequence: 22, profile: "extended", use_memory: true, allow_sandbox: true,
+  activity: { count: 3, recent: ["project.read", "story.create_script", "story.append_shots"]
+    .map((tool, i) => ({ id: "a" + i, tool, outcome: i === 0 ? "succeeded" : "review_required" })) },
+  saved_resources: [{ ...script, kind: "script" }, { ...scene, kind: "scene" }],
+  limits: { budget_points: 0, actions: 5, max_total_actions: 1500 },
+};
+const first = {
+  id: "user", role: "user", ordinal: 1, content: "想把归港这段改成一场戏。先写剧本，保留远处的汽笛声。",
+  context: { project_files: [{ ...chapter, kind: "chapter", expected_updated_at: updated_at }] },
+  created_at: updated_at, status: "completed", progress: [],
+};
+const reply = {
+  id: "answer", role: "assistant", ordinal: 2, content: "第一场已经写进剧本《潮声》。\n\n我把视线留在码头上，让声音先到。远处传来两声汽笛，阿宁停下系缆绳的手，转头望向雾里的航道。",
+  context: { production }, status: "completed", task_id: "run", execution_kind: "production",
+  created_at: updated_at, progress: [{ id: "task", tool: "writer", message: "改编第一章", status: "succeeded" }],
+};
+const conversation = {
+  id: "chat", title: "潮声 · 归港", work_id: null, archived: false,
+  updated_at, has_older: false, messages: [first, reply],
+};
+const sandbox = {
+  task_id: "tool", review_id: "approval-1", tool: "sandbox.run",
+  arguments: { summary: "整理镜头节奏表", code: "durations = [3, 4, 5]\nwith open('result.txt', 'w') as f:\n    f.write(str(sum(durations)))" },
+  sandbox: { template: "code-interpreter-v1", timeout_seconds: 180, internet_access: false,
+    code_sha256: "a".repeat(64), output: "text", inputs: [] },
+};
+const action = (text, root = page) => root.getByRole("button", { name: text, exact: true });
+const composer = page.getByRole("textbox", { name: "对话消息" });
+const save = async name => {
+  await page.screenshot({ path: resolve(out, name + ".png"), animations: "disabled", fullPage: true });
+  const overflow = await page.evaluate(() => [...document.querySelectorAll("body,.conversation-main,.conversation-library,.conversation-decision,.conversation-compose,.conversation-compose-tools,.conversation-message")]
+    .filter(node => node.clientWidth && node.scrollWidth > node.clientWidth + 2).map(node => [node.className, node.scrollWidth - node.clientWidth]));
+  assert.deepEqual(overflow, [], name + " horizontal overflow " + JSON.stringify(overflow));
+};
+const load = async () => {
+  await page.goto(url);
+  await page.locator(".conversation-message-assistant").last().waitFor();
+};
+let refuse = false;
+await page.route("**/api/v1/**", async route => {
+  const address = new URL(route.request().url());
+  const path = address.pathname.replace("/api/v1/projects/fixture", "");
+  const ok = json => route.fulfill({ json });
+  const post = route.request().method() === "POST";
+  if (path === "/providers") return ok([{ provider_name: "writer", kind: "llm", enabled: true, config: { is_default: true, model: "writer", label: "创作模型" } }]);
+  if (path === "/works") return ok([]);
+  if (path === "/workbench/references" || path === "/attachments") return ok({ items: [], has_more: false });
+  if (path === "/conversations") return ok([conversation]);
+  if (path === "/conversations/chat/messages" && post) {
+    sends.push(route.request().postDataJSON());
+    if (refuse) return route.fulfill({ status: 503, json: { error: { code: "PROVIDER_ERROR", message: "回执暂未送达" } } });
+    return ok(conversation);
+  }
+  if (path.startsWith("/conversations/chat")) return ok(conversation);
+  if (path.startsWith("/production/runs/")) {
+    reads.push(path);
+    return ok({ id: "run", goal: "改编第一章", engine: "mock", status: "succeeded", revision: 7, event_sequence: 22, policy: {}, tasks: [] });
+  }
+  if (path === "/production/runtime") return ok({ orchestrator: "temporal", temporal_seen_at: new Date().toISOString(),
+    sandbox: { available: true, remaining: 4 }, memory: { available: true } });
+  if (path === "/production/resources") {
+    const kind = address.searchParams.get("kind");
+    if (kind === "scene") assert.equal(address.searchParams.get("parent_id"), "script");
+    return ok({ kind, items: [kind === "scene" ? scene : script], next_after: null });
+  }
+  if (path.startsWith("/production/resources/")) {
+    const entry = path.endsWith("/script") ? script : scene;
+    return ok({ item: { ...entry, content: entry === scene ? "两声汽笛。阿宁回头望向航道。" : "港口，海面笼着一层薄雾。阿宁在码头边打了个绳结。", next_offset: null } });
+  }
+  if (path === "/production/memories") {
+    if (!post) return ok(notes);
+    const body = route.request().postDataJSON();
+    changes.push(body);
+    notes.length = 0;
+    if (body.action === "save") notes.push({ id: "note", ...body, revision: (body.expected_revision || 0) + 1 });
+    return ok({ id: "note" });
+  }
+  errors.push(path);
+  return route.fulfill({ status: 404 });
+});
+try {
+  await load();
+  await page.locator(".conversation-run-log summary").click();
+  await action("查看潮声 · 第一场").click();
+  await page.getByText("港口，海面", { exact: false }).waitFor();
+  await save("script");
+  await action("浏览场次").click();
+  await page.locator(".library-file-list button").click();
+  await action("引用到对话").click();
+  await page.locator(".conversation-compose .conversation-file-chips").waitFor();
+  await action("创作记忆").click();
+  await action("添加记忆").click();
+  await page.getByLabel("记忆标题").fill("归港的声音");
+  await page.getByLabel("记忆内容").fill("出场先闻其声，用低沉的远处汽笛，不用背景音乐。");
+  await page.getByLabel("优先使用").check();
+  await save("memory");
+  await action("保存记忆").click();
+  await page.locator(".memory-note").click();
+  await page.getByLabel("记忆内容").fill("保留远处的两声汽笛。");
+  await action("保存记忆").click();
+  await page.locator(".memory-note").click();
+  await action("忘记").click();
+  assert.equal(changes.length, 2);
+  await action("忘记").click();
+  await page.getByText("已忘记", { exact: true }).waitFor();
+  assert.deepEqual(changes.map(x => [x.action, x.expected_revision]), [["save", undefined], ["save", 1], ["forget", 2]]);
+  assert.equal(new Set(changes.map(x => x.request_key)).size, 3);
+  await action("收起项目文件").click();
+  await action("助手设置").click();
+  await page.getByText("标准流程", { exact: true }).click();
+  await page.getByRole("option", { name: "长流程" }).click();
+  await page.getByLabel("使用创作记忆").uncheck();
+  await page.getByLabel("允许提议 E2B 沙箱").check();
+  await save("settings");
+  await action("完成").click();
+  await composer.fill("继续整理镜头节奏。");
+  await composer.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".conversation-compose textarea")?.value === "");
+  assert.deepEqual(sends[0].agent_options, { profile: "extended", use_memory: false, allow_sandbox: true });
+  assert.deepEqual(sends[0].project_files, [{ kind: "scene", id: "scene", expected_updated_at: updated_at }]);
+  const pending = { ...production, run_id: "review", status: "needs_attention", reviews: [sandbox], saved_resources: [],
+    activity: { count: 1, recent: [{ id: "b", tool: "sandbox.run", outcome: "review_required" }] } };
+  conversation.messages.push({ ...first, ordinal: 3, id: "next", content: sends[0].content, context: { project_files: [{ ...scene, kind: "scene" }] } },
+    { ...reply, ordinal: 4, id: "pending", task_id: "review", content: "我会把三个镜头的时长相加，生成一份文本节奏表。", status: "needs_review",
+      context: { production: pending }, progress: [{ id: "tool", status: "waiting_review", message: "整理镜头节奏", tool: "sandbox.run" }] });
+  await load();
+  await composer.fill("保留尚未发送的补充说明");
+  const confirm = action("允许本次运行");
+  assert.ok(await confirm.isDisabled());
+  await page.locator(".conversation-decision summary").click();
+  await save("sandbox");
+  refuse = true;
+  await confirm.evaluate(el => { el.click(); el.click(); });
+  await page.getByText("回执暂未送达", { exact: false }).waitFor();
+  assert.equal(sends.length, 2);
+  refuse = false;
+  await confirm.click();
+  await page.waitForFunction(() => !document.querySelector(".conversation-decision footer button")?.disabled);
+  assert.equal(sends.length, 3);
+  assert.deepEqual(sends[1], sends[2]);
+  assert.deepEqual(sends[1].production, { run_id: "review", expected_revision: 7, action: "approve_tool", task_ids: ["tool"], review_id: "approval-1" });
+  assert.equal(await composer.inputValue(), "保留尚未发送的补充说明");
+  assert.equal(reads.length, 0);
+  await page.evaluate(() => document.documentElement.className = "dark");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await save("mobile-" + width);
+    await action("项目文件").click();
+    await page.locator(".library-folder-index").waitFor();
+    await save("files-" + width);
+    await page.keyboard.press("Escape");
+  }
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await composer.fill("");
+  await composer.press("@");
+  await page.locator(".library-folder-index").waitFor();
+  await action("收起项目文件").click();
+  conversation.messages = Array.from({ length: 24 }, (_, i) => ({
+    ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
+      production: { ...production, run_id: "task-" + i },
+    },
+  }));
+  await load();
+  assert.equal(await page.locator(".conversation-run-log").count(), 24);
+  assert.equal(reads.length, 0);
+  await page.locator(".conversation-run-log summary").last().click();
+  await action("查看完整任务").click();
+  await page.getByRole("dialog", { name: "任务详情" }).waitFor();
+  assert.equal(reads.length, 1);
+  assert.deepEqual(errors, []);
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, 320/390 and desktop.");
+} catch (error) {
+  await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
+  console.error(errors);
+  throw error;
+} finally {
+  await close();
+}

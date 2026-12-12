@@ -369,7 +369,7 @@ def register_tools():
         if name in registry.CATALOG:
             continue
         registry.register(
-            registry.Tool(name, label_ref("tools." + name), schema, review=True, group="authoring"),
+            registry.Tool(name, label_ref(f"tools.{name}"), schema, review=True, group="authoring"),
             propose,
             approve,
         )

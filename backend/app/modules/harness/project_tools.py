@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import Text, cast, func, literal, or_, select, tuple_, union_all
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
@@ -51,6 +51,15 @@ Kind = Literal[
     "annotation",
     "skill",
 ]
+
+
+class FileReference(BaseModel):
+    """Version visible to the user when they attached a file in the composer."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Kind
+    id: uuid.UUID
+    expected_updated_at: AwareDatetime
 
 
 class Browse(BaseModel):
@@ -197,6 +206,35 @@ def _visible(project_id, resource):
     return query
 
 
+def bind_files(db, ctx, files):
+    """One scoped query for a mixed batch. Labels always come from the database."""
+    if not files:
+        return []
+    batches = {}
+    for ref in files:
+        group = batches.setdefault(ref.kind, set())
+        if ref.id in group:
+            raise Conflict(msg("projectTools.duplicate"))
+        group.add(ref.id)
+    queries = []
+    for kind, ids in batches.items():
+        resource = RESOURCES[kind]
+        query = _visible(ctx.project.id, resource).where(resource.model.id.in_(ids)).subquery()
+        queries.append(
+            select(literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at)
+        )
+    found = {(row.kind, row.id): row for row in db.execute(union_all(*queries))}
+    result = []
+    for ref in files:
+        row = found.get((ref.kind, ref.id))
+        if not row:
+            raise NotFound(msg("projectTools.notFound"))
+        if row.updated_at != ref.expected_updated_at:
+            raise Conflict(msg("projectTools.changed"))
+        result.append({**ref.model_dump(mode="json"), "name": row.name})
+    return result
+
+
 def browse(db, ctx, context, args):
     resource = RESOURCES[args.kind]
     model = resource.model
@@ -255,6 +293,12 @@ def read(db, ctx, context, args):
         raise NotFound(msg("projectTools.notFound"))
     if args.expected_updated_at and row.updated_at != args.expected_updated_at:
         raise Conflict(msg("projectTools.changed"))
+    # An autonomous read cannot silently unpin a file by omitting the version.
+    if context:
+        for ref in context.input_context.get("project_files", []):
+            if ref["kind"] == args.kind and ref["id"] == str(args.id):
+                if row.updated_at != datetime.fromisoformat(ref["expected_updated_at"]):
+                    raise Conflict(msg("projectTools.changed"))
     result = dict(row)
     content = result.pop("excerpt") or ""
     if args.kind == "script":

@@ -240,7 +240,9 @@ def history_snapshot(messages):
         if (m.context or {}).get("outputs"):
             item["media_outputs"] = m.context["outputs"]
             item["media_note"] = "这些是生成素材引用，未附画面或音轨内容，不能声称已看过。"
-        for key in ("attachments", "references"):
+        if m.role == "assistant" and (m.context or {}).get("production", {}).get("saved_resources"):
+            item["saved_resources"] = m.context["production"]["saved_resources"][-12:]
+        for key in ("attachments", "references", "project_files"):
             if (m.context or {}).get(key) and m.role == "user":
                 item[key] = m.context[key]
         cost = len(json.dumps(item, ensure_ascii=False))
@@ -271,6 +273,7 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         expected = {
             "retry_message_id": str(retry_message_id) if retry_message_id else None,
             "mode": data.mode,
+            "file_requests": [ref.model_dump(mode="json") for ref in data.project_files] or None,
             "agent_options": data.agent_options.model_dump() if data.agent_options else None,
             "model_provider": data.model_provider,
             "scope": [item.model_dump(mode="json") for item in data.scope],
@@ -319,6 +322,17 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     db.add_all([user, reply])
     db.flush()
     execution_data, current_inputs, input_context = inputs.bind_inputs(db, ctx, c, user, data)
+    if data.project_files:
+        from app.modules.harness.project_tools import bind_files
+
+        if not (settings.production_harness_enabled or data.production):
+            raise Conflict(msg("projectTools.chatOnly"))
+        files = bind_files(db, ctx, data.project_files)
+        input_context.update(
+            file_requests=[ref.model_dump(mode="json") for ref in data.project_files],
+            project_files=files,
+        )
+        history["project_files"] = files
     if data.cut_selection:
         from app.modules.conversation.cut_selection import resolve
 
@@ -347,7 +361,14 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     else:
         execution.start(db, ctx, c, reply, execution_data, history)
     reply.context = {**reply.context, **input_context}
-    user.context = dict(reply.context)
+    # Keep user input independent from the assistant's live production projection.
+    user.context = {
+        k: v for k, v in reply.context.items()
+        if k not in {
+            "production", "outputs", "ui_blocks", "media_progress", "system_copy", "system_error",
+            "generation_brief", "system_media_reply",
+        }
+    }
     if data.agent_options:
         user.context["agent_options"] = data.agent_options.model_dump()
     if retry_message_id:
@@ -449,6 +470,7 @@ def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
         "content": source.content,
         "mode": context.get("mode", "standard"),
         "agent_options": context.get("agent_options"),
+        "project_files": context.get("file_requests", []),
         "model_provider": context.get("model_provider"),
         "scope": context.get("scope", []),
         "skills": context.get("skills", []),

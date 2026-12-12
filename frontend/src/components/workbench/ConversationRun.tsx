@@ -1,0 +1,184 @@
+import { useState } from "react";
+import { BookMarked, ChevronRight, ClipboardCheck, CodeXml, FileText, ListChecks } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { message as t } from "@/lib/localization";
+import type { ProductionRun } from "./ProductionTask";
+import "./conversation-run.css";
+
+export type AgentOptions = {
+  profile: "standard" | "extended";
+  use_memory: boolean;
+  allow_sandbox: boolean;
+};
+
+export const defaultAgentOptions: AgentOptions = { profile: "standard", use_memory: true, allow_sandbox: false };
+
+export type SavedResource = { id: string; name: string; kind: string; code?: string; revision?: number };
+export type FileSelection = SavedResource & { expected_updated_at: string };
+
+type Sandbox = {
+  inputs: { name: string; file: string; bytes: number; sha256: string }[];
+  template: string;
+  output: "image" | "text";
+  timeout_seconds: number;
+  code_sha256: string;
+  internet_access: boolean;
+};
+export type Review = {
+  review_id: string;
+  task_id: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  sandbox?: Sandbox | null;
+  proposal?: Record<string, unknown> | null;
+  edit?: { before?: Record<string, unknown>; after?: Record<string, unknown> };
+};
+export type Decision = "approve_tool" | "reject_tool" | "approve_plan";
+
+export type ChatRun = Partial<AgentOptions> & {
+  run_id: string;
+  is_current: boolean;
+  revision: number;
+  status: string;
+  event_sequence?: number;
+  engine?: string;
+  orchestrator?: "local" | "temporal";
+  reviews?: Review[];
+  saved_resources?: SavedResource[];
+  activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
+  limits?: { budget_points: number; actions: number; max_total_actions: number };
+  plan?: ProductionRun["plan"];
+};
+
+export type ChatStep = {
+  id: string; tool: string; role?: string; message: string; status: string; parent_id?: string;
+  error?: { code?: string; retryable?: boolean; recovery?: string };
+};
+
+export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): ProductionRun | undefined {
+  // Old projections and quota-blocked tasks still need a server-side receipt check.
+  if (run.event_sequence === undefined || steps.some(step => step.error?.code === "QUOTA_EXCEEDED")) return;
+  return {
+    id: run.run_id, goal: "", engine: run.engine || "", status: run.status, revision: run.revision,
+    event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan,
+    tasks: steps.map(step => ({
+      id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,
+      status: step.status, error: step.error ? { ...step.error, message: error } : undefined,
+    })),
+  };
+}
+
+export function actionLabel(tool: string) {
+  return t("workbench:run." + tool, { defaultValue: t("workbench:runUnknown") });
+}
+
+export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () => void }) {
+  const activity = run.activity;
+  if (!activity?.count || !activity.recent?.length) return null;
+  return <details className="conversation-run-log">
+    <summary><ListChecks size={16} />{t("workbench:runActivity", { n: activity.count })}<ChevronRight size={14} /></summary>
+    <div>
+      {activity.count > activity.recent.length && <small>{t("workbench:runLatest", { n: activity.recent.length })}</small>}
+      <ol>
+        {activity.recent.map(step => <li key={step.id} data-outcome={step.outcome}>
+          <span>{actionLabel(step.tool)}{step.target && <> · {step.target}</>}</span>
+          {step.outcome === "approved" && <small>{t("workbench:runApproved")}</small>}
+          {step.outcome === "declined" && <small>{t("workbench:runDeclined")}</small>}
+          {step.outcome === "review_required" && <small>{t("workbench:runProposal")}</small>}
+          {step.outcome === "failed" && <small>{t("workbench:runProblem")}</small>}
+        </li>)}
+      </ol>
+      {onInspect && <button type="button" onClick={onInspect}>{t("workbench:runOverview")}<ChevronRight size={14} /></button>}
+    </div>
+  </details>;
+}
+
+function SandboxPreview({ data, code, onRead }: { data: Sandbox; code: string; onRead: () => void }) {
+  return <>
+    <p>{t("workbench:runSandboxTerms", { seconds: data.timeout_seconds })}</p>
+    <p>{data.inputs.length ? t("workbench:runInputs", { n: data.inputs.length }) : t("workbench:runNoInputs")}
+      {" · "}{data.output === "image" ? t("workbench:runOutputImage") : t("workbench:runOutputText")}</p>
+    {data.inputs.map(item => <div className="run-input-file" key={item.file}>
+      <FileText size={14} /><span>{item.name} · {item.file} · {item.bytes.toLocaleString()} B</span>
+    </div>)}
+    <details onToggle={e => { if (e.currentTarget.open) onRead(); }}>
+      <summary>{t("workbench:runCode")}<ChevronRight size={15} /></summary>
+      <pre dir="ltr" tabIndex={0}>{code}</pre>
+      <small>{t("workbench:runDigest", { name: data.template, hash: data.code_sha256 })}</small>
+      {data.inputs.map(item => <small key={item.file}>{t("workbench:runDigest", { name: item.file, hash: item.sha256 })}</small>)}
+    </details>
+  </>;
+}
+
+export function RunReview({ review, disabled, onDecide, showSummary = false }: {
+  review: Review;
+  disabled: boolean;
+  onDecide: (decision: "approve_tool" | "reject_tool") => void;
+  showSummary?: boolean;
+}) {
+  const [inspected, setInspected] = useState(false);
+  const { tool, arguments: args, sandbox, proposal } = review;
+  const isSandbox = tool === "sandbox.run";
+  const memory = tool === "memory.propose";
+  const Icon = memory ? BookMarked : isSandbox ? CodeXml : ClipboardCheck;
+  const code = typeof args.code === "string" ? args.code : "";
+  const present = isSandbox
+    ? !!sandbox && !!code && sandbox.internet_access === false && !!sandbox.code_sha256
+    : memory ? !!args.content && !!args.title : !!proposal?.fingerprint;
+  const scope = args.scope === "work" ? t("workbench:runHere") : t("workbench:runProject");
+  const title = String(args.title || args.name || "");
+  const text = String(args.content || args.opening_text || args.positive || args.comment || args.description || "");
+  const affects = Object.values(proposal || {}).filter((val): val is SavedResource =>
+    !!val && typeof val === "object" && "name" in val && typeof val.name === "string");
+  const action = isSandbox ? t("workbench:runOnce")
+    : tool === "project.request_review" ? t("workbench:runApply") : t("workbench:runOK");
+  return <section className="conversation-decision" aria-label={actionLabel(tool)}>
+    <h4><Icon size={17} />{actionLabel(tool)}{memory && <small>{t("workbench:runPrivate", { scope })}</small>}</h4>
+    {showSummary && !!args.summary && <p>{String(args.summary)}</p>}
+    {!present ? <p role="alert">{t("workbench:runCodeMissing")}</p> : isSandbox && sandbox
+      ? <SandboxPreview code={code} data={sandbox} onRead={() => setInspected(true)} />
+      : <>
+        {title && <strong>{title}</strong>}
+        {text && <p className="run-excerpt" tabIndex={0}>{text}</p>}
+        {!!affects.length && <p>{t("workbench:runReviewDetails")} · {affects.map(r => r.name).join(" · ")}</p>}
+        {!memory && <details>
+          <summary>{t("workbench:runViewChanges")}<ChevronRight size={15} /></summary>
+          <pre tabIndex={0}>{JSON.stringify(args, null, 2)}</pre>
+        </details>}
+      </>}
+    {isSandbox && present && !inspected && <small>{t("workbench:runReadFirst")}</small>}
+    <footer>
+      <Button type="button" size="sm" disabled={disabled || !present || (isSandbox && !inspected)}
+        onClick={() => onDecide("approve_tool")}>{action}</Button>
+      <Button type="button" size="sm" variant="outline" disabled={disabled}
+        onClick={() => onDecide("reject_tool")}>{t("workbench:runReject")}</Button>
+    </footer>
+  </section>;
+}
+
+export function PlanDecision({ run, disabled, onDecide }: {
+  run: ChatRun; disabled: boolean; onDecide: (budget: number) => void;
+}) {
+  const [value, setValue] = useState(String(run.limits?.budget_points ?? 0));
+  const budget = Number(value);
+  if (run.limits?.budget_points === undefined || !run.plan || run.status !== "needs_plan_approval") return null;
+  const generate = run.plan.tasks?.filter(task => task.tool === "media.generate") || [];
+  const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
+  const blocked = generate.length > 0 && budget === 0;
+  return <div className="conversation-plan-decision">
+    {generate.length > 0 && <details>
+      <summary>{t("workbench:runViewGeneration", { n: generate.length })}</summary>
+      {generate.map(step => <p key={step.key}>{step.goal}<br />{String(step.arguments?.prompt || "")}</p>)}
+    </details>}
+    <label>{t("workbench:thisGenerationHasAMaximumBudgetLimitOfPoints")}
+      <Input aria-label={t("workbench:thisTimeSGeneratedBudgetLimit")} type="number"
+        min={0} max={1000000} step={1} value={value} onChange={e => setValue(e.target.value)} disabled={disabled} />
+    </label>
+    <Button type="button" size="sm" disabled={disabled || !valid || blocked} onClick={() => onDecide(budget)}>
+      {t("workbench:runPlanApprove")}
+    </Button>
+    <span>{!valid ? t("workbench:enterAWholeNumberBetween0And1000") : blocked ? t("workbench:runBudgetNeeded")
+      : budget ? t("workbench:runPlanCost", { n: budget }) : t("workbench:runPlanFree")}</span>
+  </div>;
+}

@@ -501,5 +501,6 @@
   "tools.project.create_cut": "基于现有剪辑创建成片版本，不锁定基线。",
   "tools.project.request_review": "将当前镜头版本送审，可附文字意见，决定由审阅人做出。",
   "tools.project.add_comment": "给待审版本添加文字或时间点批注。",
-  "tools.project.create_skill": "把已确认方法整理成项目技能，保存后由用户自行选择使用。"
+  "tools.project.create_skill": "把已确认方法整理成项目技能，保存后由用户自行选择使用。",
+  "conversation.requestBudget": "如需生成，请在计划中填写预算上限并确认。"
 }

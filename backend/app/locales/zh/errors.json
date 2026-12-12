@@ -1760,5 +1760,7 @@
   "authoring.locked": "这份资料已锁定或归档，暂时不能添加内容。",
   "authoring.promptFields": "片段只保存分类和文本，完整提示词可以另存反向词和标签。",
   "authoring.emptyCanvas": "请至少提供一个画布节点。",
-  "authoring.reviewResolved": "这项审阅已经结束，请重新读取审阅记录。"
+  "authoring.reviewResolved": "这项审阅已经结束，请重新读取审阅记录。",
+  "projectTools.duplicate": "同一份项目文件只能引用一次。",
+  "projectTools.chatOnly": "请在制作对话里引用项目文件。"
 }

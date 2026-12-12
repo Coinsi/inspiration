@@ -53,6 +53,8 @@ def record(state, receipt, attempt, *, status):
     entry = {
         "attempt_id": str(attempt.id),
         "number": attempt.number,
+        "started_at": attempt.created_at.isoformat()
+        if getattr(attempt, "created_at", None) else "",
         "tool": tool,
         "status": status,
         "outcome": receipt["status"],

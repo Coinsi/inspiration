@@ -1760,5 +1760,7 @@
   "authoring.locked": "This resource is locked or archived. New content cannot be added.",
   "authoring.promptFields": "Fragments contain a category and text. Full prompts can include negative prompts and tags.",
   "authoring.emptyCanvas": "Add at least one canvas node.",
-  "authoring.reviewResolved": "This review has ended. Read the latest review history."
+  "authoring.reviewResolved": "This review has ended. Read the latest review history.",
+  "projectTools.duplicate": "Attach each project file only once.",
+  "projectTools.chatOnly": "Attach project files in a production chat."
 }

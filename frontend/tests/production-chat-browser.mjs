@@ -1,27 +1,8 @@
 // Actual chat components, deterministic API fixtures. No paid provider calls.
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
-import { createServer } from 'node:http';
-import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
-const out = resolve(process.env.ARTIFACT_DIR || '../test-results/production-chat');
-await mkdir(out, { recursive: true });
-const css = (await readdir(resolve('dist/assets'))).find(n => n.startsWith('index-') && n.endsWith('.css'));
-await writeFile(resolve(out, 'production.css'), await readFile(resolve('dist/assets', css)));
-await build({ stdin: { contents: `
-import React from 'react'; import {createRoot} from 'react-dom/client';
-import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {BrowserRouter} from 'react-router-dom';
-import {AuthProvider} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
-import {ConversationWorkspace} from './src/components/workbench/ConversationWorkspace';
-const q=new QueryClient({defaultOptions:{queries:{retry:false}}});
-createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ConversationWorkspace projectId="fixture"/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
-`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, loader: { '.svg': 'dataurl', '.png': 'dataurl' }, outfile: resolve(out, 'fixture.js'), format: 'esm', jsx: 'automatic', alias: { '@': resolve('src') }, define: { 'process.env.NODE_ENV': '"development"' } });
-await writeFile(resolve(out, 'index.html'), '<!doctype html><html class="light"><meta charset="utf-8"><link rel="stylesheet" href="/production.css"><link rel="stylesheet" href="/fixture.css"><style>body{margin:0}.conversation-workspace{height:100vh!important;min-height:0!important}#root{height:100vh}</style><div id="root"></div><script type="module" src="/fixture.js"></script></html>');
-const server = createServer(async (req, res) => { const name = ({ '/fixture.js': 'fixture.js', '/fixture.css': 'fixture.css', '/production.css': 'production.css' })[req.url] || 'index.html'; res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html'); res.end(await readFile(resolve(out, name))); });
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+import { startChatFixture } from './chat-fixture.mjs';
+const { browser, out, url, close } = await startChatFixture('../test-results/production-chat');
 let run, conversation, rejectSend = false, rejectControl = false;
 let controlGate, controlArrived;
 const sends = [], controls = [], errors = [];
@@ -52,8 +33,12 @@ try {
     if (path === '/production/runs/run') return ok(run);
     throw new Error(`Unexpected API ${method} ${path}`);
   });
-  const url = `http://127.0.0.1:${server.address().port}/projects/fixture/workbench?conversation=chat`;
-  const load = async () => { await page.goto(url); await page.locator('.production-task[data-status]').waitFor({state:'attached'}); };
+  const load = async () => {
+    await page.goto(url);
+    // Completed runs are read from the transcript. Only the inspector mounts the full task.
+    if (run.status === 'succeeded') await page.locator('.conversation-message-assistant').waitFor();
+    else await page.locator('.production-task[data-status]').waitFor({ state: 'attached' });
+  };
   scenario('needs_attention', 'waiting_input'); await load();
   assert.equal(await page.getByRole('textbox').count(), 1);
   assert.equal(await page.getByText('用量与资源设置', { exact: true }).isVisible(), false);
@@ -148,4 +133,4 @@ try {
   assert.equal(await page.getByRole('button', { name: '停止后续步骤', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS compact task UI, single composer reply, version-bound request, preserved draft on conflict, original-step credit retry and membership link, synchronous double-click guard, receipt-only recovery, canceled/uncertain no resend, stop, light/dark/mobile.');
-} finally { await browser.close(); await new Promise(r => server.close(r)); }
+} finally { await close(); }

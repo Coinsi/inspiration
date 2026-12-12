@@ -24,6 +24,7 @@ import {
 import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { GenerationModelSelect } from "../GenerationModelSelect";
+import { RunReview, type Review as ChatReview } from "./ConversationRun";
 import "./production-task.css";
 
 type Review = {
@@ -37,6 +38,7 @@ type Review = {
     summary?: string;
     before?: Record<string, unknown>;
     after?: Record<string, unknown>;
+    fingerprint?: string;
   };
 };
 type Task = {
@@ -85,7 +87,7 @@ export type ProductionRun = {
   resources?: Record<string, { measured: number; reserved_or_unknown: number; limit: number; remaining: number }>;
   plan?: {
     summary?: string;
-    tasks?: { key: string; goal: string; role?: string }[];
+    tasks?: { key: string; goal: string; role?: string; tool?: string; arguments?: Record<string, unknown> }[];
   };
   tasks: Task[];
   error?: { message?: string };
@@ -255,6 +257,15 @@ function ProposalReview({
     () => differences(review?.result?.before, review?.result?.after),
     [review],
   );
+  const reviewId = task.state?.review_id;
+  if (review && reviewId && (review.tool === "sandbox.run" || review.tool === "memory.propose" ||
+      (review.result?.fingerprint && /^(story|project)\./.test(review.tool)))) {
+    return <RunReview key={reviewId} showSummary disabled={pending}
+      review={{ review_id: reviewId, task_id: task.id, tool: review.tool, arguments: review.arguments || {},
+        sandbox: review.tool === "sandbox.run" ? review.result as ChatReview["sandbox"] : null,
+        proposal: review.result }}
+      onDecide={action => onDecide(action, reviewId)} />;
+  }
   if (review?.tool !== "object.propose_edit")
     return (
       <div className="production-review-link">
@@ -408,6 +419,7 @@ export function ProductionTask({
   onDetailsChange,
   detailTitle = uiText("workbench:taskDetails"),
   detailIntro,
+  projection,
 }: {
   projectId: string;
   runId: string;
@@ -419,6 +431,7 @@ export function ProductionTask({
   onDetailsChange?: (open: boolean) => void;
   detailTitle?: string;
   detailIntro?: ReactNode;
+  projection?: ProductionRun;
   onReply?: () => void;
   /** The adjacent media placeholder already explains the current waiting stage. */
   hasMediaProgress?: boolean;
@@ -442,11 +455,15 @@ export function ProductionTask({
   const [resourceNotice,setResourceNotice] = useState("");
   const lastRequest = useRef<ProductionRequest | null>(null);
   const updateLock = useRef(false);
+  // The conversation stream already delivers a compact progress snapshot. Only
+  // the open inspector, a standalone task or a legacy message needs a full read.
+  const useSnapshot = compact && !!projection && !detailsOpen;
   const query = useQuery({
+    enabled: !useSnapshot,
     queryKey: key,
     queryFn: () => api.get<ProductionRun>(base),
     refetchInterval: (q) =>
-      ["succeeded", "canceled"].includes(q.state.data?.status || "")
+      useSnapshot || !["queued", "running"].includes(q.state.data?.status || "")
         ? false
         : 2500,
     retry: (count, error) =>
@@ -455,7 +472,11 @@ export function ProductionTask({
         ["FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND"].includes(error.code)
       ) && count < 2,
   });
-  const run = query.data;
+  const run = useSnapshot ? projection : query.data;
+  useEffect(() => {
+    if (detailsOpen && projection && query.data && projection.revision > query.data.revision)
+      void query.refetch();
+  }, [detailsOpen, projection?.revision, query.data?.revision]);
   const providers = useQuery({
     queryKey: ["providers", projectId],
     queryFn: () =>
@@ -876,10 +897,11 @@ export function ProductionTask({
                   )}
                   {task.status === "waiting_review" && (
                     <ProposalReview
+                      key={task.state?.review_id}
                       task={task}
                       projectId={projectId}
                       workId={run.work_id}
-                      pending={update.isPending}
+                      pending={update.isPending || run.status === "paused"}
                       onDecide={(action, id) => send(action, [task.id], "", id)}
                     />
                   )}
@@ -1085,7 +1107,7 @@ export function ProductionTask({
         {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? uiText("workbench:reReceiveResults") : uiText("common:retry")}</button>}
       </div>}
       {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
-      {compact && !detailsOpen && query.isError && <p className="production-brief-note" role="status">{uiText("workbench:progressUpdateInterrupted")}</p>}
+      {compact && !detailsOpen && !useSnapshot && query.isError && <p className="production-brief-note" role="status">{uiText("workbench:progressUpdateInterrupted")}</p>}
       {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || uiText("workbench:actionFailed")}</p>}
       {compact ? <Modal open={detailsOpen} title={detailTitle} onClose={() => onDetailsChange?.(false)}>
         <div className="production-task">{body}</div>

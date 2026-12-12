@@ -70,3 +70,30 @@ test('control retry does not require browser storage', () => {
   first.acknowledge();
   assert.notEqual(send('offline-tab', 'm2', 'cancel').body.request_key, first.body.request_key);
 });
+
+test('an SSE update before an acknowledgement cannot turn a launch into new guidance', () => {
+  const options = { profile: 'extended', allow_sandbox: true, use_memory: false };
+  const data = { content: '开场', project_files: [{ kind: 'scene', id: 'scene', expected_updated_at: 'v1' }] };
+  const start = { ...data, production: null, agent_options: options };
+  const follow = { ...data, production: { run_id: 'run', expected_revision: 3, action: 'respond' } };
+  const launch = prepareConversationRequest(start, null);
+  assert.deepEqual(prepareConversationRequest(follow, launch.request), launch);
+  const reply = prepareConversationRequest(follow, null);
+  assert.deepEqual(prepareConversationRequest(start, reply.request), reply);
+  for (const fresh of [
+    { ...start, agent_options: { ...options, use_memory: true } },
+    { ...follow, project_files: [{ ...data.project_files[0], expected_updated_at: 'v2' }] },
+  ]) {
+    assert.notEqual(prepareConversationRequest(fresh, launch.request).request.key, launch.request.key);
+  }
+});
+
+
+test('a second live run must not inherit the key from an earlier follow-up', () => {
+  const body = { content: '继续', production: { run_id: 'first', expected_revision: 1, action: 'respond' } };
+  const sent = prepareConversationRequest(body, null);
+  for (const change of [{ run_id: 'second' }, { action: 'approve_plan' }]) {
+    const next = { ...body, production: { ...body.production, ...change } };
+    assert.notEqual(prepareConversationRequest(next, sent.request).request.key, sent.request.key);
+  }
+});

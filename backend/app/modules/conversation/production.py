@@ -154,12 +154,24 @@ def _archive_projection(db, run):
             message.status = "completed"
             if not message.content:
                 message.content = "已收到新的指导，制作进度将在后续消息中继续。"
+        # A follow-up bubble contains the live controls. Strip only the obsolete
+        # invitation, preserving both the original proposal and the actual decision.
+        spans = list(message.context.get("system_copy", []))
+        while spans and spans[-1]["key"] in {
+            "conversation.reviewActions", "conversation.reviewDecision",
+            "conversation.confirmPlan", "conversation.requestBudget",
+        }:
+            span = spans.pop()
+            message.content = message.content[:span["start"]].rstrip()
         message.context = {
             **message.context,
+            "system_copy": spans,
             # A frozen history bubble must not retain a live loading state.
             # Results and the original request remain available in its snapshot.
             "media_progress": None,
-            "production": {**message.context.get("production", {}), "is_current": False},
+            "production": {
+                **message.context.get("production", {}), "is_current": False, "reviews": [],
+            },
         }
 
 
@@ -425,6 +437,14 @@ def start(db, ctx, conversation, message, data, history):
                         message="用户在对话中明确提交了本次生成请求。",
                     ),
                 )
+    if files := history.get("project_files"):
+        # New versions replace the same locator. Keep earlier files for a follow-up
+        # approval or question without growing the model context indefinitely.
+        keys = {(f["kind"], f["id"]) for f in files}
+        prior_files = [
+            f for f in run.context.get("project_files", []) if (f["kind"], f["id"]) not in keys
+        ]
+        run.context = {**run.context, "project_files": [*prior_files, *files][-12:]}
     work_context = None
     if run.work_id:
         from app.modules.conversation.works import get as get_work
@@ -677,6 +697,28 @@ def _project_many(db, pairs):
         )
 
 
+def _activity(rows):
+    """User-visible actions only. No prompts, tool arguments, or reasoning traces."""
+    total, recent = 0, []
+    for task in rows:
+        checkpoint = task.state.get("checkpoint", {})
+        total += sum(
+            n for tool, n in checkpoint.get("counts", {}).items()
+            if tool != "capabilities.discover"
+        )
+        recent.extend(
+            {
+                "id": item["attempt_id"], "tool": item["tool"], "outcome": item["outcome"],
+                "started_at": item.get("started_at", ""),
+                "target": task.goal[:100] if task.kind == "tool" and task.parent_id else None,
+            }
+            for item in checkpoint.get("recent", [])
+            if item["tool"] != "capabilities.discover"
+        )
+    recent.sort(key=lambda entry: entry["started_at"])
+    return {"count": total, "recent": recent[-16:]}
+
+
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     from app.modules.harness import authoring
     from app.modules.harness import guidance as inbox
@@ -740,7 +782,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 label_ref("conversation.budget", budget=budget)
                 if budget
                 else label_ref("conversation.noBudget"),
-                label_ref("conversation.confirmPlan"),
+                label_ref("conversation.requestBudget")
+                if not budget and any(t.get("tool") == "media.generate" for t in run.plan["tasks"])
+                else label_ref("conversation.confirmPlan"),
             )
         )
     elif questions:
@@ -795,6 +839,11 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "message": t.goal,
             "status": t.status,
             "job_id": t.state.get("waiting_job_id"),
+            "parent_id": str(t.parent_id) if t.parent_id else None,
+            "role": t.role,
+            "error": {
+                k: t.error[k] for k in ("code", "retryable", "recovery") if k in t.error
+            } if t.error else None,
         }
         for t in rows
     ]
@@ -821,6 +870,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "run_id": str(run.id),
             "orchestrator": run.orchestrator,
             "profile": run.context.get("profile", "standard"),
+            "activity": _activity(rows),
+            "engine": run.engine,
+            "event_sequence": run.event_sequence,
             "use_memory": bool(run.context.get("use_memory")),
             "allow_sandbox": bool(run.context.get("allow_sandbox")),
             "revision": run.revision,
@@ -833,6 +885,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                     "task_id": str(t.id), "review_id": t.state.get("review_id"),
                     "tool": review["tool"], "arguments": review["arguments"],
                     "sandbox": review["result"] if review["tool"] == "sandbox.run" else None,
+                    "edit": review["result"] if review["tool"] == "object.propose_edit" else None,
                     "proposal": review["result"] if review["tool"] in authoring.tools() else None,
                 }
                 for t in rows

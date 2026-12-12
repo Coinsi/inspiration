@@ -234,7 +234,7 @@
 .conversation-connection button { text-decoration: underline; margin-left: 8px; }
 .conversation-submitting { display: flex; align-items: center; gap: 8px; padding: 12px 0; color: hsl(var(--muted)); font-size: 13px; }
 /* An open sidebar or browser zoom can make a desktop composer as narrow as a phone. */
-@container chat-composer (max-width: 690px) {
+@container chat-composer (max-width: 740px) {
   .conversation-extra-controls { display: none; }
   .conversation-extra-controls.is-open {
     display: flex;

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.localization import display, msg, render_labels
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.generation.workbench import Reference
+from app.modules.harness.project_tools import FileReference
 from app.modules.skill.schemas import SkillUse
 from app.modules.tools.contracts import Target
 
@@ -98,6 +99,9 @@ class AgentOptions(BaseModel):
 
 
 class Send(BaseModel):
+    project_files: list[FileReference] = Field(
+        default_factory=list, max_length=12, exclude_if=lambda v: not v
+    )
     agent_options: AgentOptions | None = Field(default=None, exclude_if=lambda v: v is None)
     content: str = Field(default="", max_length=8000)
     request_key: uuid.UUID
@@ -115,6 +119,11 @@ class Send(BaseModel):
 
     @model_validator(mode="after")
     def media_controls(self):
+        if self.project_files and (
+            self.media
+            or (self.production and self.production.action not in {"respond", "guidance", "reply"})
+        ):
+            raise ValueError(render_labels(msg("projectTools.chatOnly")))
         if not self.content:
             if self.media or self.production or not (self.attachments or self.references):
                 raise ValueError(display('conversation.pleaseFillInTheMessageOrAddTheAttachment'))
