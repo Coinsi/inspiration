@@ -20,6 +20,7 @@ from app.modules.agent.service import context as execution_context
 from app.modules.harness import schemas
 from app.modules.harness.error_copy import error_fields, localized_error
 
+ACTIVE = ("queued", "running", "paused", "needs_attention", "needs_plan_approval")
 TERMINAL = {"succeeded", "failed", "canceled", "superseded"}
 
 

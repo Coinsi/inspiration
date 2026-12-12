@@ -2,6 +2,7 @@
 
 import tempfile
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from alembic.config import Config
@@ -13,6 +14,7 @@ from app.core.config import settings
 
 # Populated by the application lifespan with checks bound to actual worker threads.
 background_workers = {}
+TEMPORAL_HEARTBEAT_TTL = timedelta(seconds=45)
 
 
 def background_status():
@@ -90,14 +92,12 @@ def service_ready(url, token=None):
 
 
 def temporal_ready():
-    from datetime import UTC, datetime, timedelta
-
     from app.core.database import SessionLocal
     from app.models.harness import ProductionWorker
 
     with SessionLocal() as db:
         worker = db.get(ProductionWorker, settings.temporal_target)
-        return bool(worker and worker.seen_at > datetime.now(UTC) - timedelta(seconds=45))
+        return bool(worker and worker.seen_at > datetime.now(UTC) - TEMPORAL_HEARTBEAT_TTL)
 
 
 def readiness():

@@ -3,6 +3,8 @@
 python -m app.maintenance backup DEST --pg-dump /path/to/pg_dump
 python -m app.maintenance verify DEST
 python -m app.maintenance inventory
+python -m app.maintenance agent-status [--run-id UUID]
+python -m app.maintenance agent-wake UUID [--apply]
 """
 
 import argparse
@@ -13,6 +15,7 @@ import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
@@ -263,6 +266,11 @@ def main():
     sub.add_parser("inventory")
     sub.add_parser("audit")
     sub.add_parser("migrate-fs-to-minio")
+    status = sub.add_parser("agent-status", help="Inspect active agent runs and signal delivery")
+    status.add_argument("--run-id", type=UUID)
+    signal = sub.add_parser("agent-wake", help="Requeue one Temporal inspection signal")
+    signal.add_argument("run_id", type=UUID)
+    signal.add_argument("--apply", action="store_true", help="Commit the signal (default dry run)")
     args = parser.parse_args()
     if args.command == "backup":
         result = backup(args.destination, args.pg_dump, args.database_only, args.allow_missing)
@@ -270,6 +278,21 @@ def main():
         result = verify(args.destination)
     elif args.command == "restore-objects":
         result = restore_objects(args.destination)
+    elif args.command in {"agent-status", "agent-wake"}:
+        from app.modules.harness import operations
+
+        with SessionLocal() as db:
+            try:
+                if args.command == "agent-wake":
+                    result = operations.redrive(db, args.run_id, apply=args.apply)
+                    if args.apply:
+                        db.commit()
+                elif args.run_id:
+                    result = operations.describe(db, args.run_id)
+                else:
+                    result = operations.overview(db)
+            except ValueError as exc:
+                parser.error(str(exc))
     elif args.command == "audit":
         result = audit_storage()
     elif args.command == "migrate-fs-to-minio":

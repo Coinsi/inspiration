@@ -100,6 +100,8 @@ def _dispatchable():
 
 
 def candidates(db, cursor=None, *, allow_dispatch=True, sweep=False):
+    from app.modules.harness.service import ACTIVE
+
     actionable = select(Task.id).where(Task.run_id == Run.id)
     waiting = Task.status == "waiting_job"
     transcription = Task.status == "waiting_transcription"
@@ -169,7 +171,7 @@ def candidates(db, cursor=None, *, allow_dispatch=True, sweep=False):
     actionable = actionable.where(or_(*actions)).exists()
     query = select(Run.id).where(
         Run.orchestrator == "local",
-        Run.status.in_(("queued", "running", "paused", "needs_attention", "needs_plan_approval")),
+        Run.status.in_(ACTIVE),
         actionable,
     )
     if not sweep:

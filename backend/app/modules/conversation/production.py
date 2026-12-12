@@ -307,9 +307,7 @@ def start(db, ctx, conversation, message, data, history):
         if prior_event:
             continuation = _owned_run(db, ctx, conversation.id, prior_event, lock=True)
         else:
-            active_state = ProductionRun.status.in_(
-                ["queued", "running", "paused", "needs_plan_approval", "needs_attention"]
-            )
+            active_state = ProductionRun.status.in_(service.ACTIVE)
             active = list(db.scalars(select(ProductionRun.id).where(*scope, active_state)))
             if len(active) > 1:
                 raise Conflict(
