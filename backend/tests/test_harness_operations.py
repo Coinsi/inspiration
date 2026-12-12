@@ -147,3 +147,57 @@ def test_status_queries_are_bounded_do_not_read_content(studio, monkeypatch):
         for sql in statements:
             for name in (".goal", ".context", ".token", ".image_receipt", ".external_job_id"):
                 assert name not in sql
+
+
+def test_cli_replay_checks_identity_and_releases_connection_before_network(
+    studio, monkeypatch, capsys
+):
+    from app.modules.harness import replay
+
+    sessions, _, rid = create_temporal(studio, monkeypatch)
+    monkeypatch.setattr(maintenance, "SessionLocal", sessions)
+    attempts = []
+    checked_out = []
+
+    @event.listens_for(sessions.kw["bind"], "checkout")
+    def taken(_conn, record, *_):
+        checked_out.append(record)
+
+    @event.listens_for(sessions.kw["bind"], "checkin")
+    def released(_conn, record):
+        checked_out.remove(record)
+
+    async def check(run_id, *, limit):
+        assert not checked_out
+        attempts.append((run_id, limit))
+        return {"replayed": 2}
+
+    monkeypatch.setattr(replay, "replay_run", check)
+    args = ["maintenance", "agent-replay", str(rid), "--max-histories", "4"]
+    monkeypatch.setattr(sys, "argv", args)
+    maintenance.main()
+    assert json.loads(capsys.readouterr().out) == {"replayed": 2}
+    assert attempts == [(rid, 4)]
+    monkeypatch.setattr(settings, "temporal_task_queue", "foreign")
+    with pytest.raises(SystemExit) as failure:
+        maintenance.main()
+    assert failure.value.code == 2
+    assert "Temporal destination" in capsys.readouterr().err
+    assert attempts == [(rid, 4)]
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 0
+
+
+@pytest.mark.asyncio
+async def test_replay_errors_hide_untrusted_diagnostics(monkeypatch):
+    from app.modules.harness import replay
+
+    async def unavailable():
+        raise RuntimeError("endpoint private payload")
+
+    monkeypatch.setattr(replay, "connect", unavailable)
+    for invalid in (0, -2, 257):
+        with pytest.raises(replay.ReplayError, match="limit"):
+            await replay.replay_run(uuid.uuid4(), limit=invalid)
+    with pytest.raises(replay.ReplayError, match=r"^Temporal replay failed \(RuntimeError\)$"):
+        await replay.replay_run(uuid.uuid4())

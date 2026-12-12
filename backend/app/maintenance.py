@@ -5,9 +5,11 @@ python -m app.maintenance verify DEST
 python -m app.maintenance inventory
 python -m app.maintenance agent-status [--run-id UUID]
 python -m app.maintenance agent-wake UUID [--apply]
+python -m app.maintenance agent-replay UUID [--max-histories 64]
 """
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -271,6 +273,11 @@ def main():
     signal = sub.add_parser("agent-wake", help="Requeue one Temporal inspection signal")
     signal.add_argument("run_id", type=UUID)
     signal.add_argument("--apply", action="store_true", help="Commit the signal (default dry run)")
+    check_history = sub.add_parser(
+        "agent-replay", help="Check the worker against retained Temporal histories, read only"
+    )
+    check_history.add_argument("run_id", type=UUID)
+    check_history.add_argument("--max-histories", default=64, type=int)
     args = parser.parse_args()
     if args.command == "backup":
         result = backup(args.destination, args.pg_dump, args.database_only, args.allow_missing)
@@ -278,6 +285,15 @@ def main():
         result = verify(args.destination)
     elif args.command == "restore-objects":
         result = restore_objects(args.destination)
+    elif args.command == "agent-replay":
+        from app.modules.harness import operations, replay
+
+        try:
+            with SessionLocal() as db:
+                operations.require_temporal(db, args.run_id)
+            result = asyncio.run(replay.replay_run(args.run_id, limit=args.max_histories))
+        except (ValueError, replay.ReplayError) as exc:
+            parser.error(str(exc))
     elif args.command in {"agent-status", "agent-wake"}:
         from app.modules.harness import operations
 

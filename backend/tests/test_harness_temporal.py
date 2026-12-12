@@ -139,8 +139,8 @@ def test_lost_scheduler_does_not_replay_decided_actions(studio, monkeypatch):  #
 @pytest.mark.skipif(not os.getenv("TEMPORAL_TEST_CLI"), reason="Set TEMPORAL_TEST_CLI for real SDK")
 async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path):  # noqa: F811
     from temporalio.testing import WorkflowEnvironment
-    from temporalio.worker import Replayer
 
+    from app.modules.harness.replay import ReplayError, replay_run
     from app.modules.harness.temporal_flow import ProductionFlow
     from app.modules.harness.temporal_worker import pump, queue_health, workers, workflow_id
 
@@ -170,6 +170,13 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
             async with asyncio.timeout(20):
                 while not await queue_health(client):
                     await asyncio.sleep(0.25)
+        # Replaying a parked workflow must neither signal nor dispatch.
+        paused = await replay_run(rid, client=client)
+        assert paused["replayed"] == 1
+        assert paused["retained_histories"][0]["status"] == "RUNNING"
+        with sessions() as db:
+            assert db.get(ProductionRun, rid).status == "paused"
+            assert not db.scalar(select(func.count()).select_from(ProductionAttempt))
         # Commit user input while both workers are down. A duplicated signal
         # must wake the same chain, no second production attempt is authorized.
         with sessions() as db:
@@ -184,7 +191,19 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
         assert "私密" not in history.to_json()
         assert "lease_token" not in history.to_json()
         assert (await handle.describe()).run_id != handle.first_execution_run_id
-        await Replayer(workflows=[ProductionFlow]).replay_workflow(history)
+        async with asyncio.timeout(15):
+            while len([r async for r in client.list_workflows()]) < 2:
+                await asyncio.sleep(0.1)
+        report = await replay_run(rid, client=client)
+        assert report["replayed"] >= 2
+        assert report["events"] > len(history.events)
+        assert report["retained_histories"][0]["execution"] == handle.first_execution_run_id
+        assert report["retained_histories"][-1]["status"] == "COMPLETED"
+        with pytest.raises(ReplayError, match="Too many"):
+            await replay_run(rid, client=client, limit=1)
+        monkeypatch.setattr(settings, "temporal_task_queue", "other")
+        with pytest.raises(ReplayError, match="destination"):
+            await replay_run(rid, client=client)
     with sessions() as db:
         assert db.get(ProductionRun, rid).status == "succeeded"
         assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 3

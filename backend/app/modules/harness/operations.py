@@ -174,11 +174,16 @@ def describe(db, run_id, *, now=None):
     return result
 
 
-def redrive(db, run_id, *, apply=False):
-    """Restore one inspection signal. Never mutate a run, task, job or payment."""
-    run = _require(db, run_id, lock=apply)
+def require_temporal(db, run_id, *, lock=False):
+    run = _require(db, run_id, lock=lock)
     if run.orchestrator != "temporal" or run.temporal_target != settings.temporal_target:
         raise ValueError("Run does not belong to this Temporal destination")
+    return run
+
+
+def redrive(db, run_id, *, apply=False):
+    """Restore one inspection signal. Never mutate a run, task, job or payment."""
+    run = require_temporal(db, run_id, lock=apply)
     if run.status in service.TERMINAL:
         raise ValueError("Terminal run cannot be resumed by an inspection signal")
     if apply:
