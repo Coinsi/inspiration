@@ -2,6 +2,7 @@
 
 import io
 import ipaddress
+import math
 import socket
 import ssl
 import threading
@@ -43,7 +44,9 @@ class FakeSocket:
         self.handshake = False
 
     def settimeout(self, value):
-        assert 0 < value <= transport._TIMEOUT
+        # On Windows 3.12, deadline and current time can land on the same
+        # clock tick. Adding then subtracting the uptime rounds by up to one ULP.
+        assert 0 < value <= transport._TIMEOUT + math.ulp(time.monotonic())
 
     def connect(self, destination):
         self.destination = destination
