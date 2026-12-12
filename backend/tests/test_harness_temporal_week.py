@@ -157,6 +157,7 @@ async def test_one_week_accepted_video_uses_one_submit_and_one_charge(
         assert elapsed is not None and 0 <= elapsed < 60_000
         assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 1
     async with await WorkflowEnvironment.start_time_skipping(
+        test_server_startup_timeout=timedelta(seconds=45),
         test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"]
     ) as env:
         client = env.client
@@ -317,6 +318,7 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
             jobs.execute(db, jid, receipt_only=True)
 
     async with await WorkflowEnvironment.start_time_skipping(
+        test_server_startup_timeout=timedelta(seconds=45),
         test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"]
     ) as env, asyncio.timeout(1500):
         client = env.client

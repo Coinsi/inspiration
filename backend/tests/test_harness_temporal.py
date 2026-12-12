@@ -149,6 +149,7 @@ async def test_signal_restart_continue_and_replay(studio, monkeypatch, tmp_path)
         command(db, ids, rid, "pause")
         db.commit()
     async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=45),
         dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
         dev_server_database_filename=str(tmp_path / "workflow.db"),
     ) as env:
@@ -244,6 +245,7 @@ async def test_week_of_timers_keeps_one_identity_across_histories():
         }
 
     async with await WorkflowEnvironment.start_time_skipping(
+        test_server_startup_timeout=timedelta(seconds=45),
         test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"],
     ) as env:
         async with Worker(
@@ -341,6 +343,7 @@ async def test_week_of_real_inspections_and_worker_restart_preserves_question(st
     sessions, ids, rid = create_temporal(studio, monkeypatch)
     monkeypatch.setitem(kernel._KERNELS, "mock", decision)
     async with await WorkflowEnvironment.start_time_skipping(
+        test_server_startup_timeout=timedelta(seconds=45),
         test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"]
     ) as env:
         client = env.client

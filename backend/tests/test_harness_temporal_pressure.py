@@ -4,6 +4,7 @@
 import asyncio
 import os
 import threading
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -65,6 +66,7 @@ async def test_cancellation_does_not_wait_for_offline_action_queue(studio, monke
 
     sessions, ids, rid = create_temporal(studio, monkeypatch)
     async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=45),
         dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
     ) as env:
         client = env.client
@@ -109,6 +111,7 @@ async def test_full_action_pool_cannot_block_control_signals(studio, monkeypatch
     monkeypatch.setattr(settings, "temporal_worker_concurrency", 1)
     monkeypatch.setitem(kernel._KERNELS, "mock", model)
     async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=45),
         dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
     ) as env:
         client = env.client
