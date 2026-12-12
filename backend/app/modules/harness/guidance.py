@@ -219,7 +219,7 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
         request_key=request_key,
     )
     # A system-owned impact task has no mutation capability or plan grant.
-    service.add_plan(
+    (task,) = service.add_plan(
         db,
         run,
         schemas.Plan(
@@ -234,8 +234,9 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
                 )
             ],
         ),
+        current=rows,
+        ctx=ctx,
     )
-    task = next(t for t in service.tasks(db, run) if t.key == f"impact_{gid.hex}")
     task.state = {"guidance_id": str(gid), "allowed_effects": ["read"]}
     entry["impact_task_id"] = str(task.id)
     run.context = {

@@ -45,7 +45,7 @@ def test_oldest_output_survives_the_tool_window_and_revalidates(studio):
         db.commit()
         task = service.tasks(db, run)[0]
         assert len(checkpoint.snapshot(task.state)["recent"]) == 24
-        assert _job_ids([task]) == {job_id}
+        assert list(_job_ids(task)) == [job_id]
         assert checkpoint.handoff(task)["latest_links"][0]["id"] == str(job_id)
         receipts = collect_receipts(db, run, task)
         assert (

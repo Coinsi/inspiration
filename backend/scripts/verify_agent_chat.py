@@ -114,7 +114,7 @@ def scripted_decision(packet):
             "summary": "三段独立镜头，生成后分别检查。",
             "tasks": [
                 {
-                    "key": f"shot{i}",
+                    "key": f"shot{3 - i}",  # Deliberately sort opposite the approved order.
                     "goal": name,
                     "kind": "tool",
                     "tool": "media.generate",
@@ -299,6 +299,7 @@ def executor():
 def audit(logbook, requests):
     from app.core.database import SessionLocal
     from app.models.billing import CreditAccount, CreditReservation
+    from app.models.conversation import ConversationMessage
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import AgentMemory, ProductionRun, SandboxExecution
     from app.models.narrative import Chapter, Novel
@@ -321,6 +322,16 @@ def audit(logbook, requests):
         jobs = db.scalars(select(GenerationJob)).all()
         assert len(jobs) == count(Generation) == 3
         assert {job.external_job_id for job in jobs} == logbook["videos"].keys()
+        expected = {
+            str(g.job_id): g.prompt_snapshot for g in db.scalars(select(Generation))
+        }
+        last = db.scalar(
+            select(ConversationMessage)
+            .where(ConversationMessage.role == "assistant")
+            .order_by(ConversationMessage.ordinal.desc()).limit(1)
+        )
+        prompts = [expected[item["job_id"]] for item in last.context["outputs"]]
+        assert prompts == ["归港 0 雾中的港口", "归港 1 系缆绳的手", "归港 2 远处的航道"], prompts
         reservations = db.scalars(select(CreditReservation)).all()
         assert len(reservations) == 3, len(reservations)
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)

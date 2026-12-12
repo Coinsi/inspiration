@@ -10,7 +10,7 @@ import math
 import uuid
 from collections import Counter, defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import load_only
 
 from app.core.errors import Conflict, NotFound
@@ -477,43 +477,50 @@ def start(db, ctx, conversation, message, data, history):
     return service.out(db, run)
 
 
-def _job_ids(rows):
+def _job_ids(task):
+    """First submission order survives observations and out-of-order callbacks."""
     from app.modules.harness import checkpoint
 
-    ids = set()
-    for task in rows:
-        receipts = [
-            task.result, *task.result.get("receipts", []), *checkpoint.receipts(task.state),
-        ]
-        receipts.extend(s.get("receipt", {}) for s in task.state.get("steps", []))
-        for receipt in receipts:
-            data = receipt.get("data")
-            if receipt.get("status") != "succeeded" or not isinstance(data, dict):
-                continue
-            # These tool receipts contain owned business jobs, not model suggestions.
-            if receipt.get("tool") not in checkpoint.JOB_TOOLS:
-                continue
-            value = data.get("job_id") or data.get("preview_job_id")
-            if value:
-                try:
-                    ids.add(uuid.UUID(str(value)))
-                except (TypeError, ValueError):
-                    continue
+    links = sorted(
+        checkpoint.references(task.state), key=lambda link: link.get("first_number", link["number"])
+    )
+    ids = {
+        uuid.UUID(link["id"]): link.get("source_tool", link["tool"])
+        for link in links if link["kind"] == "job"
+    }
+    # Old task states have no index. Collect direct receipts before aggregates.
+    direct = [s.get("receipt") for s in task.state.get("steps", [])]
+    for receipt in [*direct, task.state.get("job_receipt"), task.result]:
+        link = checkpoint.link_key(receipt) if isinstance(receipt, dict) else None
+        if link and link[0] == "job":
+            ids.setdefault(uuid.UUID(link[1]), receipt["tool"])
+    for receipt in task.result.get("receipts", []):
+        link = checkpoint.link_key(receipt) if isinstance(receipt, dict) else None
+        if link and link[0] == "job":
+            ids.setdefault(uuid.UUID(link[1]), "aggregate")
     return ids
 
 
 def _projection_jobs(db, run, rows):
-    receipt_ids = defaultdict(set)
+    receipt_ids = defaultdict(dict)
+    observed = defaultdict(dict)
     task_jobs = {}
+    # A parent may read its children's outputs in reverse order. Use the actual
+    # producing task's plan position first and fill gaps from historical reads.
+    producers = {"sandbox.run", "media.generate", "media.process", "engineering.preview"}
     for task in rows:
-        ids = _job_ids([task])
-        receipt_ids[task.run_id].update(ids)
+        ids = _job_ids(task)
+        for ident, source in ids.items():
+            index = receipt_ids if source in producers else observed
+            index[task.run_id].setdefault(ident, None)
         for key in ("waiting_job_id", "validation_job_id"):
             try:
-                ids.add(uuid.UUID(str(task.state[key])))
+                ids.setdefault(uuid.UUID(str(task.state[key])), None)
             except (KeyError, ValueError, TypeError):
                 pass
-        task_jobs[task.id] = sorted(ids, key=str)
+        task_jobs[task.id] = list(ids)
+    for run_id, linked in observed.items():
+        receipt_ids[run_id].update(linked)
     all_ids = {ident for ids in task_jobs.values() for ident in ids}
     if not all_ids:
         return receipt_ids, task_jobs, {}
@@ -546,7 +553,7 @@ def _outputs(db, run, receipt_ids, owned):
 
     jobs = [
         owned[ident]
-        for ident in sorted(receipt_ids, key=str)
+        for ident in receipt_ids
         if ident in owned and owned[ident].status == "succeeded"
     ]
     if not jobs:
@@ -620,35 +627,39 @@ def _ui_blocks_by_run(db, rows):
     result = defaultdict(list)
     if not rows:
         return result
-    run_ids = {task.id: task.run_id for task in rows}
-    for attempt in db.scalars(
-        select(ProductionAttempt)
-        .options(
-            load_only(
-                ProductionAttempt.task_id, ProductionAttempt.operation, ProductionAttempt.result
-            )
-        )
+    # Rank the small presentation index before reading the heavier tool arguments.
+    # Partition within each run so one very long turn cannot hide another turn.
+    rank = func.row_number().over(
+        partition_by=ProductionTask.run_id,
+        order_by=(ProductionAttempt.created_at.desc(), ProductionAttempt.id.desc()),
+    )
+    latest = (
+        select(ProductionAttempt.id, ProductionTask.run_id, rank.label("position"))
+        .join(ProductionTask, ProductionTask.id == ProductionAttempt.task_id)
         .where(
-            ProductionAttempt.task_id.in_(run_ids.keys()),
+            ProductionAttempt.task_id.in_([task.id for task in rows]),
             ProductionAttempt.status == "succeeded",
-            ProductionAttempt.result["tool"].astext == "present",
+            ProductionAttempt.result.op("->>")(literal_column("'tool'"))
+            == literal_column("'present'"),
             ProductionAttempt.result["status"].astext == "succeeded",
+            ProductionAttempt.result["data"]["presented"] == literal_column("'true'::jsonb"),
         )
-        .order_by(ProductionAttempt.created_at, ProductionAttempt.id)
+        .subquery()
+    )
+    for attempt in db.execute(
+        select(
+            latest.c.id, latest.c.run_id,
+            ProductionAttempt.operation["arguments"].label("arguments"),
+        )
+        .join(ProductionAttempt, ProductionAttempt.id == latest.c.id)
+        .where(latest.c.position <= 20)
+        .order_by(latest.c.run_id, latest.c.position.desc())
     ):
-        receipt = attempt.result or {}
-        if (
-            receipt.get("tool") == "present"
-            and receipt.get("status") == "succeeded"
-            and receipt.get("data", {}).get("presented") is True
-        ):
-            try:
-                tree = validate_tree(attempt.operation["arguments"])
-            except (KeyError, ValueError):
-                continue
-            result[run_ids[attempt.task_id]].append(
-                {"id": str(attempt.id), "version": 1, "tree": tree}
-            )
+        try:
+            tree = validate_tree(attempt.arguments)
+        except (KeyError, ValueError, TypeError):
+            continue
+        result[attempt.run_id].append({"id": str(attempt.id), "version": 1, "tree": tree})
     return result
 
 
@@ -668,7 +679,7 @@ def _project_many(db, pairs):
     for task in db.scalars(
         select(ProductionTask)
         .where(ProductionTask.run_id.in_(by_run.keys()), ProductionTask.status != "superseded")
-        .order_by(ProductionTask.created_at, ProductionTask.key)
+        .order_by(*service.task_order())
     ):
         message, run = by_run[task.run_id]
         if inbox.is_impact(task) and task.state["guidance_id"] not in (
@@ -689,7 +700,7 @@ def _project_many(db, pairs):
     for message, run in by_run.values():
         outputs = [
             output
-            for ident in sorted(receipt_ids[run.id], key=str)
+            for ident in receipt_ids[run.id]
             for output in by_job.get(str(ident), ())
         ]
         _apply_projection(

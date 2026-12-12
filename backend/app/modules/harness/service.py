@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import literal_column, select, text, update
+from sqlalchemy.orm import load_only
 
 from app.core.config import settings
 from app.core.errors import Conflict, Forbidden, NotFound
@@ -44,12 +45,23 @@ def event(db, run, kind, payload=None, *, actor_id=None, request_key=None):
     return item
 
 
+def task_order():
+    # Old rows keep their former order. New siblings follow the approved plan,
+    # including a replacement that inherits its original node's position.
+    return (
+        ProductionTask.plan_position.asc().nulls_first(),
+        ProductionTask.created_at,
+        ProductionTask.key,
+        ProductionTask.id,
+    )
+
+
 def tasks(db, run, *, refresh=False):
     return list(
         db.scalars(
             select(ProductionTask)
             .where(ProductionTask.run_id == run.id)
-            .order_by(ProductionTask.created_at, ProductionTask.key)
+            .order_by(*task_order())
             .execution_options(populate_existing=refresh)
         )
     )
@@ -144,26 +156,48 @@ def out(db, run, detail=True):
     return value
 
 
-def add_plan(db, run, plan, parent=None):
-    from app.modules.harness.plan_contracts import validate_plan
+def add_plan(db, run, plan, parent=None, *, current=None, ctx=None):
+    return _accept_plans(db, run, [(plan, parent)], current=current, ctx=ctx)
 
-    contracts = validate_plan(db, execution_context(db, run), run, plan, parent)
-    current = tasks(db, run)
-    if len(current) + len(plan.tasks) > run.policy["max_tasks"]:
-        raise Conflict(msg('harness.theNumberOfProductionTasksHasReachedTheLimit'))
-    depth = 0
-    ancestor = parent
-    while ancestor:
-        depth += 1
-        ancestor = db.get(ProductionTask, ancestor.parent_id) if ancestor.parent_id else None
-    if depth > run.policy["max_depth"]:
-        raise Conflict(msg('harness.taskAssignmentLevelHasReachedTheUpperLimit'))
+
+def _accept_plans(db, run, proposals, *, current=None, ctx=None):
+    from app.modules.harness.plan_contracts import validate_tasks
+
+    requests = [(spec, parent) for plan, parent in proposals for spec in plan.tasks]
+    if current is None:
+        current = tasks(db, run)
+    if len(current) + len(requests) > run.policy["max_tasks"]:
+        raise Conflict(msg("harness.theNumberOfProductionTasksHasReachedTheLimit"))
+    by_id = {t.id: t for t in current}
+    for _, parent in proposals:
+        ancestor = parent
+        depth = 0
+        while ancestor is not None:
+            depth += 1
+            if depth > run.policy["max_depth"]:
+                raise Conflict(msg("harness.taskAssignmentLevelHasReachedTheUpperLimit"))
+            if ancestor.id not in by_id:
+                raise NotFound(msg("harness.theParentTaskIsNotPartOfTheCurrent"))
+            ancestor = by_id.get(ancestor.parent_id)
+    contracts = validate_tasks(db, ctx or execution_context(db, run), run, requests)
+    run.context = {**run.context, "graph_size": len(current) + len(requests)}
+    inserted = []
+    for plan, parent in proposals:
+        start = len(current) + len(inserted)
+        inserted.extend(_insert_plan(db, run, plan, parent, contracts, start))
+    db.flush()
+    return inserted
+
+
+def _insert_plan(db, run, plan, parent, contracts, start):
+    rows = []
     prefix = f"{parent.id.hex[:10]}." if parent else ""
     mapping = {spec.key: uuid.uuid4() for spec in plan.tasks}
     for spec in plan.tasks:
         # No delegated task can increase its parent's effect or resource grant.
         row = ProductionTask(
             id=mapping[spec.key],
+            plan_position=start + len(rows),
             run_id=run.id,
             parent_id=parent.id if parent else None,
             key=(prefix + spec.key)
@@ -197,17 +231,18 @@ def add_plan(db, run, plan, parent=None):
             result={},
             error={},
         )
+        rows.append(row)
         db.add(row)
     if parent:
         parent.status = "waiting_children"
         parent.state = {**parent.state, "children": [str(v) for v in mapping.values()]}
-    db.flush()
     event(
         db,
         run,
         "plan.accepted",
         {"summary": plan.summary, "tasks": [str(v) for v in mapping.values()]},
     )
+    return rows
 
 
 def create(db, ctx, data):
@@ -316,6 +351,8 @@ def create(db, ctx, data):
                     )
                 ],
             ),
+            current=[],
+            ctx=ctx,
         )
     return out(db, run)
 
@@ -497,18 +534,20 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         run.context = {**run.context, "plan_grants": [*run.context.get("plan_grants", []), grant]}
         if pending:
             pending.state = {**pending.state, "plan_grant": grant}
-        add_plan(
+        accepted = add_plan(
             db,
             run,
             schemas.Plan.model_validate(
                 pending.state.get("pending_plan", run.plan) if pending else run.plan
             ),
             pending,
+            current=rows,
+            ctx=ctx,
         )
         if pending:
             pending.state = {k: v for k, v in pending.state.items() if k != "pending_plan"}
         if not pending:
-            for task in tasks(db, run):
+            for task in accepted:
                 if task.revision == run.revision:
                     task.state = {**task.state, "plan_grant": grant}
         run.status = "queued"
@@ -744,6 +783,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 task.status, task.lease_token, task.lease_expires_at = "superseded", None, None
         run.revision += 1
         replacements = {}
+        proposals = []
         for index, original in enumerate(boundaries):
             parent = by_id.get(original.parent_id)
             prior = original.specification
@@ -760,31 +800,30 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                     [*prior.get("tools", []), *([prior["tool"]] if prior.get("tool") else [])]
                 )
             )
-            add_plan(
-                db,
-                run,
-                schemas.Plan(
-                    summary=data.message[:4000],
-                    tasks=[
-                        schemas.TaskSpec(
-                            key=key,
-                            goal=goal,
-                            role="coordinator",
-                            tools=tool_names,
-                            scope=prior.get("scope"),
-                            allowed_tools=prior.get("allowed_tools"),
-                            references=prior.get("references", []),
-                            expected_output=prior.get("expected_output", "reply"),
-                            output_requirements=prior.get("output_requirements", {}),
-                            quality_requirements=prior.get("quality_requirements", {}),
-                        )
-                    ],
-                ),
-                parent,
+            proposal = schemas.Plan(
+                summary=data.message[:4000],
+                tasks=[
+                    schemas.TaskSpec(
+                        key=key,
+                        goal=goal,
+                        role="coordinator",
+                        tools=tool_names,
+                        scope=prior.get("scope"),
+                        allowed_tools=prior.get("allowed_tools"),
+                        references=prior.get("references", []),
+                        expected_output=prior.get("expected_output", "reply"),
+                        output_requirements=prior.get("output_requirements", {}),
+                        quality_requirements=prior.get("quality_requirements", {}),
+                    )
+                ],
             )
-            stored_key = f"{parent.id.hex[:10]}.{key}" if parent else key
-            replacement = next(t for t in tasks(db, run) if t.key == stored_key)
-            replacement.key = key
+            proposals.append((proposal, parent))
+        inserted = _accept_plans(db, run, proposals, current=rows, ctx=ctx)
+        for original, replacement in zip(boundaries, inserted, strict=True):
+            prior = original.specification
+            tool_names = replacement.specification["tools"]
+            replacement.key = replacement.specification["key"]
+            replacement.plan_position = original.plan_position
             replaced = sorted((v for v in affected if owners[v] == original.id), key=str)
             state = {
                 **replacement.state,
@@ -892,22 +931,68 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     reconcile(db, run)
 
 
+def _graph_rows(db, run, *, maintenance=False):
+    """Read compact scheduling metadata, then fetch only the states needed in this pass."""
+    if run.context.get("graph_size", 256) <= 4:
+        return tasks(db, run, refresh=maintenance)
+    slim = (
+        ProductionTask.id, ProductionTask.run_id, ProductionTask.parent_id,
+        ProductionTask.key, ProductionTask.role, ProductionTask.kind, ProductionTask.revision,
+        ProductionTask.status, ProductionTask.attempts, ProductionTask.dependencies,
+        ProductionTask.lease_token, ProductionTask.lease_expires_at,
+    )
+    rows = list(db.scalars(
+        select(ProductionTask)
+        .where(ProductionTask.run_id == run.id)
+        .order_by(*task_order())
+        .options(load_only(*slim))
+        .execution_options(populate_existing=maintenance)
+    ))
+    states = {"waiting_children", "blocked", "waiting_plan"}
+    if maintenance:
+        states.update({
+            "waiting_job", "validating_job", "queued", "waiting_candidate",
+            "waiting_transcription", "uncertain", "running",
+        })
+    pending = run.context.get("guidance_pending")
+    active = [
+        t.id for t in rows if t.status in states or (pending and t.role == "impact")
+    ]
+    if active:
+        fields = [ProductionTask.state, ProductionTask.error]
+        if any(t.status == "waiting_transcription" for t in rows):
+            fields.append(ProductionTask.specification)
+        db.scalars(
+            select(ProductionTask)
+            .where(ProductionTask.run_id == run.id, ProductionTask.id.in_(active))
+            .options(load_only(*fields))
+            .execution_options(populate_existing=maintenance)
+        ).all()
+    return rows
+
+
+def _load_results(db, run, rows):
+    from sqlalchemy import inspect
+
+    pending = [t.id for t in rows if "result" in inspect(t).unloaded]
+    if pending:
+        db.scalars(
+            select(ProductionTask)
+            .where(ProductionTask.run_id == run.id, ProductionTask.id.in_(pending))
+            .options(load_only(ProductionTask.result))
+        ).all()
+
+
 def reconcile(db, run, rows=None):
     if rows is None:
-        rows = tasks(db, run)
+        rows = _graph_rows(db, run)
     by_id = {str(t.id): t for t in rows}
+    aggregations = []
     for task in rows:
         if task.status in {"waiting_children", "blocked"} and task.state.get("children"):
             children = [by_id[k] for k in task.state.get("children", [])]
             if children and all(c.status == "succeeded" for c in children):
-                from app.modules.harness.checkpoint import compact_result
-
-                task.state = {
-                    **task.state,
-                    "child_results": [
-                        {"id": str(c.id), "result": compact_result(c.result)} for c in children
-                    ],
-                }
+                aggregations.append((task, children))
                 task.status = "queued"
             elif any(c.status in {"failed", "superseded", "canceled"} for c in children):
                 task.status = "blocked"
@@ -921,11 +1006,27 @@ def reconcile(db, run, rows=None):
             and all(by_id[d].status == "succeeded" for d in task.dependencies)
         ):
             task.status = "queued"
+    if aggregations:
+        from app.modules.harness.checkpoint import compact_result
+
+        _load_results(db, run, (c for _, children in aggregations for c in children))
+        for task, children in aggregations:
+            task.state = {
+                **task.state,
+                "child_results": [
+                    {"id": str(c.id), "result": compact_result(c.result)} for c in children
+                ],
+            }
     if run.status in {"paused", "canceled", "needs_plan_approval"}:
         return
     if run.context.get("guidance_pending"):
         impact = next(
-            (t for t in rows if t.state.get("guidance_id") == run.context["guidance_pending"]), None
+            (
+                t for t in rows
+                if t.role == "impact"
+                and t.state.get("guidance_id") == run.context["guidance_pending"]
+            ),
+            None,
         )
         run.status = (
             "running" if impact and impact.status in {"queued", "running"} else "needs_attention"
@@ -940,6 +1041,7 @@ def reconcile(db, run, rows=None):
         return
     active = [t for t in rows if t.status != "superseded"]
     if active and all(t.status == "succeeded" for t in active):
+        _load_results(db, run, (t for t in active if not t.parent_id))
         run.status = "succeeded"
         run.result = {
             **run.result,
@@ -988,7 +1090,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
     ctx = execution_context(db, run)
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
-    rows = tasks(db, run, refresh=True)
+    rows = _graph_rows(db, run, maintenance=True)
     if any(t.status == "uncertain" for t in rows):
         recover_uncertain(db, run, rows=rows, ctx=ctx)
     expired = [
@@ -1059,7 +1161,10 @@ def dispatchable(run, rows):
         return []
     completed = {str(t.id) for t in rows if t.status == "succeeded"}
     pending_count = running + sum(t.status in {"waiting_job", "validating_job"} for t in rows)
-    available = resources.summary(run) if any(t.state.get("waiting_capacity") for t in rows) else {}
+    check_capacity = any(
+        t.status in {"queued", "validating_job"} and t.state.get("waiting_capacity") for t in rows
+    )
+    available = resources.summary(run) if check_capacity else {}
     timestamp = now().timestamp()
 
     def ready(task):

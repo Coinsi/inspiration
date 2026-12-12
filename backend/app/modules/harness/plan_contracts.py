@@ -337,29 +337,35 @@ def _reserved(db, run):
 
 def validate_plan(db, ctx, run, plan, parent=None):
     """Return contracts by task key; mutate neither the run nor domain objects."""
+    return validate_tasks(db, ctx, run, [(task, parent) for task in plan.tasks])
+
+
+def validate_tasks(db, ctx, run, requests):
+    """One authorization and source snapshot for all nodes in this transaction."""
     ctx = revalidate_context(db, ctx)
     if run.project_id != ctx.project.id or run.created_by != ctx.user.id:
         raise NotFound(msg('harness.productionPlanDoesNotBelongToTheCurrentUser'))
-    if parent is not None and parent.run_id != run.id:
-        raise NotFound(msg('harness.theParentTaskIsNotPartOfTheCurrent'))
+    if any(parent is not None and parent.run_id != run.id for _, parent in requests):
+        raise NotFound(msg("harness.theParentTaskIsNotPartOfTheCurrent"))
     contracts, estimated_total = {}, Decimal(0)
-    # Inherited sources are identical across the plan. Validate once, then
-    # copy the pins into each frozen contract (never share mutable arguments).
-    inherited = None
-    for task in plan.tasks:
+    # Equal source IDs may have different purpose, role or version pins.
+    sources, keys = {}, {}
+    for task, _ in requests:
+        if task.key in keys:
+            raise Conflict(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
+        keys[task.key] = []
+        for ref in task.references or run.context.get("references", []):
+            key = _digest(ref.model_dump(mode="json") if hasattr(ref, "model_dump") else ref)
+            sources[key] = ref
+            keys[task.key].append(key)
+    current = resolve_references(db, ctx, list(sources.values())) if sources else []
+    pinned = dict(zip(sources, current, strict=True))
+    for task, parent in requests:
         grants = task_grants(run, task, parent)
         context = tool_context(run, grants)
         names = list(dict.fromkeys([*task.tools, *([task.tool] if task.tool else [])]))
         available = {name: _capability(ctx, context, run, name) for name in names}
-        if task.references:
-            references = [r["reference"] for r in resolve_references(db, ctx, task.references)]
-        else:
-            if inherited is None:
-                refs = run.context.get("references", [])
-                inherited = (
-                    [r["reference"] for r in resolve_references(db, ctx, refs)] if refs else []
-                )
-            references = copy.deepcopy(inherited)
+        references = [copy.deepcopy(pinned[k]["reference"]) for k in keys[task.key]]
         arguments, details = None, {}
         if task.kind == "tool":
             _, parsed = registry.parse(task.tool, task.arguments)

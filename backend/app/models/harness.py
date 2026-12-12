@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,6 +45,7 @@ class ProductionTask(Base, TimestampMixin):
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
     key: Mapped[str] = mapped_column(String(80))
+    plan_position: Mapped[int | None] = mapped_column(Integer)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     role: Mapped[str] = mapped_column(String(40), default="coordinator")
     kind: Mapped[str] = mapped_column(String(24), default="agent")
@@ -73,7 +74,16 @@ class ProductionAttempt(Base, TimestampMixin):
     operation: Mapped[dict] = mapped_column(JSONB, default=dict)
     result: Mapped[dict] = mapped_column(JSONB, default=dict)
     error: Mapped[dict] = mapped_column(JSONB, default=dict)
-    __table_args__ = (Index("uq_production_attempt", "task_id", "number", unique=True),)
+    __table_args__ = (
+        Index("uq_production_attempt", "task_id", "number", unique=True),
+        Index(
+            "ix_attempt_present",
+            "task_id",
+            "created_at",
+            "id",
+            postgresql_where=text("(result ->> 'tool') = 'present'"),
+        ),
+    )
 
 
 class ProductionEvent(Base, TimestampMixin):

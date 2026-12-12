@@ -81,7 +81,11 @@ def record(state, receipt, attempt, *, status):
         kind, ident = link
         entry.update(kind=kind, id=ident)
         # At most one new identity per action, already bounded by the task policy.
-        checkpoint["links"][f"{kind}:{ident}"] = {
+        key = f"{kind}:{ident}"
+        prior = checkpoint["links"].get(key, {})
+        checkpoint["links"][key] = {
+            "first_number": prior.get("first_number", prior.get("number", attempt.number)),
+            "source_tool": prior.get("source_tool", prior.get("tool", tool)),
             "kind": kind,
             "id": ident,
             "tool": tool,
