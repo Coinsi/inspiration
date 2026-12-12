@@ -123,6 +123,26 @@ def ffmpeg() -> str:
     return os.environ.get("FFMPEG_BINARY") or imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def cancellation_probe(check, *, clock=time.monotonic):
+    """Coalesce database reads in one local decoder, never across attempts.
+
+    A positive cancellation is permanent for the current lease. Publication
+    and charged operations still perform a fresh, independent ownership check.
+    """
+    deadline = None
+    stopped = False
+
+    def probe():
+        nonlocal deadline, stopped
+        now = clock()
+        if not stopped and (deadline is None or now >= deadline):
+            stopped = check()
+            deadline = now + 1
+        return stopped
+
+    return probe
+
+
 def run(args: list[str], canceled=lambda: False, timeout=180, cwd=None) -> str:
     # A file avoids pipe-buffer deadlocks during long encodes.
     with tempfile.TemporaryFile() as log:
@@ -140,7 +160,10 @@ def run(args: list[str], canceled=lambda: False, timeout=180, cwd=None) -> str:
                     raise Canceled()
                 if time.monotonic() - start > timeout:
                     raise ValueError("视频处理超时，请缩短时间线后重试")
-                time.sleep(0.15)
+                try:
+                    proc.wait(timeout=0.15)
+                except subprocess.TimeoutExpired:
+                    pass
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -166,6 +189,56 @@ def source_file(read_blob, key, destination):
     return destination
 
 
+def render_dimensions(options):
+    height = int(options.get("height", 720))
+    aspect = options.get("aspect_ratio", "16:9")
+    dims = {
+        "16:9": (height * 16 // 9, height),
+        "9:16": (height, height * 16 // 9),
+        "1:1": (height, height),
+    }
+    return tuple(n // 2 * 2 for n in dims[aspect])
+
+
+def _align_frames(clips):
+    """Quantize absolute boundaries, never accumulate per-clip rounding error.
+
+    At 24 fps each output frame covers exactly 2,000 samples at 48 kHz.
+    Gaps and transition overlaps use the same clock as the picture.
+    """
+    cursor = 0
+
+    def advance(ms):
+        nonlocal cursor
+        start = (cursor * 24 + 500) // 1000
+        cursor += ms
+        ticks = (cursor * 24 + 500) // 1000 - start
+        return ticks * 1000 / 24
+
+    for item in clips:
+        clip = dict(item)
+        span = (
+            item["out_point_ms"] - item.get("in_point_ms", 0)
+            if item.get("out_point_ms") else item["duration_ms"]
+        )
+        clip["gap_before_ms"] = advance(item.get("gap_before_ms", 0))
+        clip["duration_ms"] = advance(span)
+        if clip["duration_ms"] <= 0:
+            raise ValueError("画面过短，请保证每个片段在时间线上至少占用一帧")
+        clip["gap_after_ms"] = advance(item.get("gap_after_ms", 0))
+        if transition := item.get("transition"):
+            clip["transition"] = {
+                **transition, "duration_ms": -advance(-transition["duration_ms"])
+            }
+        yield clip
+
+
+def _part_seconds(clip):
+    return (
+        clip["duration_ms"] + clip.get("gap_before_ms", 0) + clip.get("gap_after_ms", 0)
+    ) / 1000
+
+
 @contextmanager
 def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: False):
     from app.modules.media.timing import duration
@@ -175,31 +248,38 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
         raise ValueError("请选择 1–100 段素材")
     if duration_ms > 1_800_000:
         raise ValueError("时间线最长 30 分钟")
-    height = int(options.get("height", 720))
-    aspect = options.get("aspect_ratio", "16:9")
-    dims = {
-        "16:9": (height * 16 // 9, height),
-        "9:16": (height, height * 16 // 9),
-        "1:1": (height, height),
-    }
-    width, height = (n // 2 * 2 for n in dims[aspect])
+    width, height = render_dimensions(options)
+    clips = list(_align_frames(clips))
     with tempfile.TemporaryDirectory(prefix="inspiration-render-") as tmp:
         root = Path(tmp)
-        paths = []
+        paths, sources, parts = [], {}, {}
         for i, clip in enumerate(clips):
             if canceled():
                 raise Canceled()
-            src = root / f"source{i}.{'png' if clip['output_type'] == 'image' else 'mp4'}"
-            src = source_file(read_blob, clip["blob_hash"], src)
+            image = clip["output_type"] == "image"
+            key = (clip["blob_hash"], image)
+            if key not in sources:
+                src = root / f"source{i}.{'png' if image else 'mp4'}"
+                src = source_file(read_blob, clip["blob_hash"], src)
+                probe = run(
+                    [
+                        "-protocol_whitelist", "file,pipe", "-i", str(src),
+                        "-t", "0", "-f", "null", "-",
+                    ],
+                    canceled,
+                )
+                sources[key] = src, not image and "Audio:" in probe and not options.get("mute")
+            src, has_audio = sources[key]
             seconds = clip["duration_ms"] / 1000
             start = clip.get("in_point_ms", 0) / 1000
-            image = clip["output_type"] == "image"
-            # Decode-probe catches corrupt media and detects whether to synthesize silence.
-            probe = run(
-                ["-protocol_whitelist", "file,pipe", "-i", str(src), "-t", "0", "-f", "null", "-"],
-                canceled,
-            )
-            has_audio = not image and "Audio:" in probe and not options.get("mute", False)
+            before = clip["gap_before_ms"]
+            after = clip["gap_after_ms"]
+            # Per-occurrence transitions, overlays and tracks are composed later.
+            # Only share the encoded part when every local edit is identical.
+            part = (key, start, seconds, before, after)
+            if part in parts:
+                paths.append(parts[part])
+                continue
             args = (["-loop", "1"] if image else ["-ss", str(start)]) + [
                 "-protocol_whitelist",
                 "file,pipe",
@@ -213,9 +293,7 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,"
                 f"tpad=stop_mode=clone:stop_duration={seconds}"
             )
-            before = clip.get("gap_before_ms", 0)
-            after = clip.get("gap_after_ms", 0)
-            part_seconds = seconds + (before + after) / 1000
+            part_seconds = _part_seconds(clip)
             audio_stream = "0:a:0" if has_audio else "1:a:0"
             if before or after:
                 # Encode actual black frames and silent samples. Time offsets alone can
@@ -232,7 +310,8 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
                     if gap_ms:
                         filters.extend(
                             [
-                                f"color=c=black:s={width}x{height}:r=24:d={gap_ms / 1000}[{label}v]",
+                                f"color=c=black:s={width}x{height}:r=24:"
+                                f"d={gap_ms / 1000}[{label}v]",
                                 f"anullsrc=r=48000:cl=stereo:d={gap_ms / 1000}[{label}a]",
                             ]
                         )
@@ -243,7 +322,8 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
                 args += ["-filter_complex", ";".join(filters)]
             else:
                 args += ["-vf", vf, "-af", "aresample=48000,apad"]
-            dest = root / f"clip{i}.mp4"
+            # PCM avoids adding an AAC encoder delay at every clip boundary.
+            dest = root / f"clip{i}.mov"
             args += [
                 "-map",
                 "[video]" if before or after else "0:v:0",
@@ -264,7 +344,7 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
                 "-pix_fmt",
                 "yuv420p",
                 "-c:a",
-                "aac",
+                "pcm_s16le",
                 "-ac",
                 "2",
                 "-ar",
@@ -275,12 +355,19 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
             ]
             run(args, canceled, timeout=max(180, part_seconds * 10))
             paths.append(dest)
+            parts[part] = dest
         output = root / "film.mp4"
         if any(c.get("transition") for c in clips):
             join_transitions(paths, clips, output, duration_ms, canceled)
         else:
             listing = root / "clips.txt"
-            listing.write_text("\n".join(f"file '{p.name}'" for p in paths), encoding="utf-8")
+            listing.write_text(
+                "\n".join(
+                    f"file '{path.name}'\nduration {_part_seconds(clip):.9f}"
+                    for path, clip in zip(paths, clips, strict=True)
+                ),
+                encoding="utf-8",
+            )
             run(
                 [
                     "-f",
@@ -289,13 +376,18 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
                     "1",
                     "-i",
                     str(listing),
-                    "-c",
+                    "-c:v",
                     "copy",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "48000",
                     "-movflags",
                     "+faststart",
                     str(output),
                 ],
                 canceled,
+                timeout=max(180, duration_ms / 100),
             )
         from app.modules.timeline.visuals import compose
 
@@ -317,18 +409,13 @@ def join_transitions(paths, clips, output, duration_ms, canceled):
 
     args, filters = [], []
     for i, path in enumerate(paths):
-        args += ["-i", str(path)]
+        args += ["-threads", "1", "-i", str(path)]
         filters += [
             f"[{i}:v:0]setpts=PTS-STARTPTS,fps=24,settb=AVTB[v{i}]",
             f"[{i}:a:0]asetpts=PTS-STARTPTS[a{i}]",
         ]
 
-    def segment_seconds(clip):
-        return (
-            clip["duration_ms"] + clip.get("gap_before_ms", 0) + clip.get("gap_after_ms", 0)
-        ) / 1000
-
-    video, audio, elapsed = "v0", "a0", segment_seconds(clips[0])
+    video, audio, elapsed = "v0", "a0", _part_seconds(clips[0])
     for i in range(1, len(paths)):
         transition = clips[i - 1].get("transition")
         if transition:
@@ -344,7 +431,7 @@ def join_transitions(paths, clips, output, duration_ms, canceled):
         if not transition:
             filters.append(f"[cv{i}]fps=24,settb=AVTB[mv{i}]")
         video, audio = f"mv{i}", f"ma{i}"
-        elapsed += segment_seconds(clips[i])
+        elapsed += _part_seconds(clips[i])
     args += [
         "-filter_complex_threads",
         "1",

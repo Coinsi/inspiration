@@ -891,9 +891,11 @@ def execute(db, job_id, *, receipt_only=False):
     release_token = lease_token
     stop_heartbeat = None
 
-    def canceled():
+    def lost_ownership():
         with SessionLocal() as check:
             return delivery.status_if_owned(check, job_id, lease_token) in (None, "canceled")
+
+    canceled = media_engine.cancellation_probe(lost_ownership)
 
     def check_poll(handle):
         # Losing a lease is not a user cancellation. A newer worker may already
@@ -1264,7 +1266,7 @@ def execute(db, job_id, *, receipt_only=False):
                     target = directory / "output.media"
                     target.write_bytes(data)
                     media_details.append(probe_file(target, canceled))
-        if canceled():
+        if lost_ownership():
             raise media_engine.Canceled()
         _check_output_limit(outputs, output_limit)
         receipt_phase = "receipt" if provider_name != "local" and job.external_job_id else "submit"

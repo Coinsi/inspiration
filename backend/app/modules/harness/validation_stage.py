@@ -18,6 +18,23 @@ from app.modules.harness.technical_validation import (
 )
 
 
+def _cancellation(ticket, sessions):
+    from app.modules.generation.media_engine import cancellation_probe
+
+    task_id, lease = uuid.UUID(ticket["task_id"]), uuid.UUID(ticket["lease_token"])
+
+    def expired():
+        with sessions() as db:
+            owned = db.scalar(select(ProductionTask.id).where(
+                ProductionTask.id == task_id, ProductionTask.status == "running",
+                ProductionTask.lease_token == lease,
+                ProductionTask.lease_expires_at > service.now(),
+            ))
+            return owned is None
+
+    return cancellation_probe(expired)
+
+
 def execute_finish_validation(ticket, sessions):
     """Validate a fixed final selection against its coordinator's requirements."""
     from app.modules.harness.evidence import collect_receipts
@@ -39,15 +56,7 @@ def execute_finish_validation(ticket, sessions):
         prepared = prepare_validations(db, ctx, outputs, expected=request["requirements"])
         prior = task.state.get("finish_technical_checks", [])
 
-    def canceled():
-        with sessions() as db:
-            current = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
-            return (
-                not current
-                or current.status != "running"
-                or str(current.lease_token) != ticket["lease_token"]
-            )
-
+    canceled = _cancellation(ticket, sessions)
     checks = [
         validate_prepared(
             item,
@@ -130,15 +139,7 @@ def execute_validation(ticket, sessions):
 
     # No DB transaction is held while decoding. Cancellation prevents publication
     # through the existing lease fence even if an external decoder finishes late.
-    def canceled():
-        with sessions() as db:
-            task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
-            return (
-                not task
-                or task.status != "running"
-                or str(task.lease_token) != ticket["lease_token"]
-            )
-
+    canceled = _cancellation(ticket, sessions)
     checks = [validate_prepared(item, canceled=canceled) for item in prepared]
     with sessions() as db:
         locked = _get_locked(db, ticket)
