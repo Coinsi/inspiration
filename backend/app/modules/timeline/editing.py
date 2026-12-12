@@ -5,6 +5,7 @@ import uuid
 from collections import defaultdict, deque
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
@@ -35,6 +36,11 @@ def lock(db, project_id, timeline_id):
 
 
 def document(db, project_id, timeline_id):
+    return document_with_items(db, project_id, timeline_id)[1]
+
+
+def document_with_items(db, project_id, timeline_id):
+    """Return the ordered source rows alongside the canonical JSON for cut snapshots."""
     t = service._get_timeline(db, project_id, timeline_id)
     items = service.list_items(db, project_id, timeline_id)
     audio = db.scalars(
@@ -42,6 +48,10 @@ def document(db, project_id, timeline_id):
         .where(AudioTrack.timeline_id == t.id)
         .order_by(AudioTrack.config["_ordinal"].as_integer().asc().nullslast(), AudioTrack.id)
     ).all()
+    return items, _snapshot(t, items, audio)
+
+
+def _snapshot(t, items, audio):
     return {
         "revision": t.revision,
         "items": [
@@ -58,6 +68,43 @@ def document(db, project_id, timeline_id):
         ],
         "visuals": copy.deepcopy(t.visuals),
     }
+
+
+def remember_batch(db, timelines, user_id, label):
+    """Record one bounded page of locked timelines using the normal editor format."""
+    if not timelines:
+        return
+    ids = [t.id for t in timelines]
+    clips, tracks = defaultdict(list), defaultdict(list)
+    for item in db.scalars(
+        select(TimelineItem)
+        .where(TimelineItem.timeline_id.in_(ids))
+        .order_by(TimelineItem.timeline_id, TimelineItem.ordinal)
+        .execution_options(populate_existing=True)
+    ):
+        clips[item.timeline_id].append(item)
+    for audio in db.scalars(
+        select(AudioTrack)
+        .where(AudioTrack.timeline_id.in_(ids))
+        .order_by(
+            AudioTrack.timeline_id,
+            AudioTrack.config["_ordinal"].as_integer().asc().nullslast(),
+            AudioTrack.id,
+        )
+        .execution_options(populate_existing=True)
+    ):
+        tracks[audio.timeline_id].append(audio)
+    db.execute(
+        pg_insert(TimelineRevision)
+        .values([
+            dict(
+                timeline_id=t.id, revision=t.revision, label=label, created_by=user_id,
+                snapshot=_snapshot(t, clips[t.id], tracks[t.id]),
+            )
+            for t in timelines
+        ])
+        .on_conflict_do_nothing(index_elements=["timeline_id", "revision"])
+    )
 
 
 def remember(db, t, user_id, label):

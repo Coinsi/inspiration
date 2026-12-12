@@ -1,6 +1,8 @@
 """timeline 业务:时间线组装、成片(cut)、定剪冻结基线、基线对比。"""
 
 import uuid
+from collections import defaultdict
+from dataclasses import dataclass
 
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
@@ -218,105 +220,112 @@ def _get_cut(db: Session, project_id: uuid.UUID, cut_id: uuid.UUID) -> Cut:
     return c
 
 
-def finalize_cut(db: Session, ctx: ProjectContext, cut_id: uuid.UUID) -> Baseline:
-    """定剪:冻结时间线内所有镜头版本为一个基线,锁定成片。"""
-    cut = _get_cut(db, ctx.project.id, cut_id)
-    db.refresh(cut, with_for_update=True)
-    if cut.status == VersionStatus.locked:
-        raise Conflict(msg('timeline.thisFilmHasBeenFinalized'))
+@dataclass
+class CutSnapshot:
+    cut: Cut
+    timeline: Timeline
+    document: dict
+    shots: dict[uuid.UUID, Shot]
+    versions: dict[tuple[str, uuid.UUID], dict]
+    transaction: object | None
+
+
+def prepare_cut(db, ctx, cut_id, *, lock=False):
+    """Read the exact material to freeze. A proposal performs no writes or locking."""
     from app.modules.timeline import editing
 
-    editing.lock(db, ctx.project.id, cut.timeline_id)
-    items = list_items(db, ctx.project.id, cut.timeline_id)
+    cut = _get_cut(db, ctx.project.id, cut_id)
+    if lock:
+        db.refresh(cut, with_for_update=True)
+    if cut.status == VersionStatus.locked:
+        raise Conflict(msg("timeline.thisFilmHasBeenFinalized"))
+    timeline = (
+        editing.lock(db, ctx.project.id, cut.timeline_id)
+        if lock else _get_timeline(db, ctx.project.id, cut.timeline_id)
+    )
+    items, document = editing.document_with_items(db, ctx.project.id, timeline.id)
     if not items:
-        raise CapabilityUnsupported(msg('timeline.theTimelineIsEmptyAndCannotBeDetermined'))
+        raise CapabilityUnsupported(msg("timeline.theTimelineIsEmptyAndCannotBeDetermined"))
+    by_shot = defaultdict(list)
+    for row, clip in zip(items, document["items"], strict=True):
+        if row.shot_id:
+            by_shot[row.shot_id].append((row.ordinal, clip))
+    shots = {}
+    if by_shot:
+        query = (
+            select(Shot)
+            .where(Shot.project_id == ctx.project.id, Shot.id.in_(by_shot.keys()))
+            .order_by(Shot.id)
+            .execution_options(populate_existing=True)
+        )
+        shots = {s.id: s for s in db.scalars(query.with_for_update() if lock else query)}
+        if shots.keys() != by_shot.keys():
+            raise NotFound(msg("generation.theTargetDoesNotExist"))
+    versions = {("timeline", timeline.id): document}
+    for ident, clips in by_shot.items():
+        shot = shots[ident]
+        selected = str(shot.selected_generation_id) if shot.selected_generation_id else None
+        occurrences = []
+        for ordinal, clip in clips:
+            # Legacy timelines could still refer to the live shot selection.
+            # Freeze it in both places, leaving the editable timeline untouched.
+            clip["generation_id"] = clip["generation_id"] or selected
+            occurrences.append({
+                "ordinal": ordinal,
+                **{k: clip[k] for k in (
+                    "generation_id", "in_point_ms", "out_point_ms", "duration_ms",
+                    "gap_before_ms", "gap_after_ms", "transition",
+                )},
+            })
+        versions["shot", ident] = {
+            "code": shot.code,
+            "title": shot.title,
+            "description": shot.description,
+            "production_status": shot.production_status,
+            "selected_generation_id": selected,
+            **{k: v for k, v in occurrences[0].items() if k != "transition"},
+            "timeline_items": occurrences,
+        }
+    return CutSnapshot(
+        cut, timeline, document, shots, versions, db.get_transaction() if lock else None
+    )
+
+
+def finalize_cut(db: Session, ctx: ProjectContext, cut_id: uuid.UUID) -> Baseline:
+    """定剪时将完整时间线和所有镜头的实际使用版本固定在同一个基线中。"""
+    return freeze_prepared_cut(db, ctx, prepare_cut(db, ctx, cut_id, lock=True))
+
+
+def freeze_prepared_cut(db, ctx, prepared: CutSnapshot) -> Baseline:
+    # Only consume the rows acquired in this transaction. An old chat preview
+    # cannot be passed here as an authorization or a replacement for a lock.
+    cut = prepared.cut
+    if (
+        not prepared.transaction or prepared.transaction is not db.get_transaction()
+        or cut.project_id != ctx.project.id or cut.status == VersionStatus.locked
+    ):
+        raise Conflict(msg("projectTools.changed"))
+    kind = cut.kind.value if isinstance(cut.kind, CutKind) else cut.kind
     baseline = Baseline(
         project_id=ctx.project.id,
-        name=f"{cut.name}-{cut.kind.value if isinstance(cut.kind, CutKind) else cut.kind}",
-        kind=cut.kind.value if isinstance(cut.kind, CutKind) else cut.kind,
+        name=f"{cut.name[:127 - len(kind)]}-{kind}",
+        kind=kind,
         note=f"由成片 {cut.code} 定剪冻结",
         created_by=ctx.user.id,
     )
     db.add(baseline)
-    db.flush()
-
-    vs = VersioningService(db)
-    timeline_version = vs.commit(
+    versions = VersioningService(db).freeze_batch(
         project_id=ctx.project.id,
-        entity_type="timeline",
-        entity_id=cut.timeline_id,
-        content=editing.document(db, ctx.project.id, cut.timeline_id),
+        snapshots=prepared.versions,
         created_by=ctx.user.id,
-        label=f"基线 {baseline.name}",
-        status=VersionStatus.locked,
+        label=f"基线 {baseline.name}"[:128],
     )
-    timeline_version.is_locked = True
-    db.add(
-        BaselineItem(
-            baseline_id=baseline.id,
-            entity_type="timeline",
-            entity_id=cut.timeline_id,
-            version_id=timeline_version.id,
-        )
-    )
-    seen = set()
-    for it in items:
-        if not it.shot_id or it.shot_id in seen:
-            continue
-        seen.add(it.shot_id)
-        shot = db.get(Shot, it.shot_id)
-        if shot is None:
-            continue
-        snapshot = {
-            "code": shot.code,
-            "title": shot.title,
-            "description": shot.description,
-            "production_status": shot.production_status
-            if isinstance(shot.production_status, str)
-            else shot.production_status.value,
-            "selected_generation_id": str(shot.selected_generation_id)
-            if shot.selected_generation_id
-            else None,
-            "ordinal": it.ordinal,
-            "generation_id": str(it.generation_id or shot.selected_generation_id)
-            if (it.generation_id or shot.selected_generation_id)
-            else None,
-            "in_point_ms": it.in_point_ms,
-            "out_point_ms": it.out_point_ms,
-            "duration_ms": it.duration_ms,
-            "gap_before_ms": it.gap_before_ms,
-            "gap_after_ms": it.gap_after_ms,
-            "timeline_items": [
-                {
-                    "ordinal": clip.ordinal,
-                    "generation_id": str(clip.generation_id or shot.selected_generation_id)
-                    if (clip.generation_id or shot.selected_generation_id)
-                    else None,
-                    "in_point_ms": clip.in_point_ms,
-                    "out_point_ms": clip.out_point_ms,
-                    "duration_ms": clip.duration_ms,
-                    "gap_before_ms": clip.gap_before_ms,
-                    "gap_after_ms": clip.gap_after_ms,
-                    "transition": clip.transition,
-                }
-                for clip in items
-                if clip.shot_id == shot.id
-            ],
-        }
-        v = vs.commit(
-            project_id=ctx.project.id,
-            entity_type="shot",
-            entity_id=shot.id,
-            content=snapshot,
-            created_by=ctx.user.id,
-            label=f"基线 {baseline.name}",
-            status=VersionStatus.locked,
-        )
-        v.is_locked = True
-        shot.current_version_id = v.id
+    for (entity, key), version in versions.items():
+        if entity == "shot":
+            prepared.shots[key].current_version_id = version.id
         db.add(
             BaselineItem(
-                baseline_id=baseline.id, entity_type="shot", entity_id=shot.id, version_id=v.id
+                baseline_id=baseline.id, entity_type=entity, entity_id=key, version_id=version.id
             )
         )
 
@@ -329,7 +338,10 @@ def finalize_cut(db: Session, ctx: ProjectContext, cut_id: uuid.UUID) -> Baselin
         project_id=ctx.project.id,
         target_type="cut",
         target_id=cut.id,
-        detail={"baseline": str(baseline.id), "shots": len(items)},
+        detail={
+            "baseline": str(baseline.id), "shots": len(prepared.shots),
+            "clips": len(prepared.document["items"]),
+        },
     )
     db.flush()
     return baseline

@@ -11,7 +11,7 @@ import uuid
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import literal_column, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
 from app.core.localization import display, msg
@@ -298,7 +298,8 @@ def process(db, ctx, context, args):
         select(GenerationJob).where(
             GenerationJob.project_id == ctx.project.id,
             GenerationJob.created_by == ctx.user.id,
-            GenerationJob.input_snapshot["harness_origin"]["request_key"].astext == str(key),
+            GenerationJob.input_snapshot.op("#>>")(literal_column("'{harness_origin,request_key}'"))
+            == str(key),
         )
     )
     if previous:

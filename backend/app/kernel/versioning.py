@@ -8,7 +8,7 @@
 """
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound
@@ -53,6 +53,34 @@ class VersioningService:
         self.db.add(version)
         self.db.flush()
         return version
+
+    def freeze_batch(
+        self, *, project_id: uuid.UUID, snapshots: dict[tuple[str, uuid.UUID], dict],
+        created_by: uuid.UUID, label: str,
+    ) -> dict[tuple[str, uuid.UUID], Version]:
+        """Allocate one locked version per entity. Caller holds every source row lock."""
+        if not snapshots:
+            return {}
+        previous = {
+            (kind, key): number
+            for kind, key, number in self.db.execute(
+                select(Version.entity_type, Version.entity_id, func.max(Version.version_no))
+                .where(tuple_(Version.entity_type, Version.entity_id).in_(snapshots.keys()))
+                .group_by(Version.entity_type, Version.entity_id)
+            )
+        }
+        versions = {
+            (kind, key): Version(
+                project_id=project_id, entity_type=kind, entity_id=key,
+                version_no=previous.get((kind, key), 0) + 1, label=label,
+                status=VersionStatus.locked, is_locked=True, content=content,
+                created_by=created_by,
+            )
+            for (kind, key), content in snapshots.items()
+        }
+        self.db.add_all(versions.values())
+        self.db.flush()
+        return versions
 
     def list_versions(self, entity_type: str, entity_id: uuid.UUID) -> list[Version]:
         return list(

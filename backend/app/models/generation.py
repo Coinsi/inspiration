@@ -150,6 +150,15 @@ class GenerationJob(Base, TimestampMixin):
         ),
         Index("ix_job_target_history", "project_id", "target_type", "target_id", "created_at"),
         Index(
+            "ix_job_harness_request",
+            "project_id",
+            "created_by",
+            text("(input_snapshot #>> '{harness_origin,request_key}')"),
+            postgresql_where=text(
+                "(input_snapshot #>> '{harness_origin,request_key}') IS NOT NULL"
+            ),
+        ),
+        Index(
             "ix_job_harness_run",
             text("(input_snapshot #>> '{harness_origin,run_id}')"),
             postgresql_where=text("(input_snapshot #>> '{harness_origin,run_id}') IS NOT NULL"),

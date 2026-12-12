@@ -4,7 +4,7 @@ import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 
 from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict
@@ -55,38 +55,45 @@ def freeze_timeline_sources(db, ctx, shot_id, previous):
     from app.models.timeline import Timeline, TimelineItem
     from app.modules.timeline import editing
 
-    timelines = list(
-        db.scalars(
+    # The caller holds the project lock shared with timeline edits. Bound the
+    # snapshot working set even if an old shot occurs in hundreds of cuts.
+    page_size = 24
+    unpinned = (TimelineItem.shot_id == shot_id) & TimelineItem.generation_id.is_(None)
+    while True:
+        timelines = db.scalars(
             select(Timeline)
-            .join(TimelineItem)
             .where(
                 Timeline.project_id == ctx.project.id,
-                TimelineItem.shot_id == shot_id,
-                TimelineItem.generation_id.is_(None),
+                Timeline.id.in_(select(TimelineItem.timeline_id).where(unpinned)),
             )
-            .distinct()
             .order_by(Timeline.id)
-        )
-    )
-    for t in timelines:
+            .limit(page_size)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+        if not timelines:
+            return
         # Includes archived timelines: restoring one must preserve its footage.
-        db.refresh(t, with_for_update=True)
-        items = list(
-            db.scalars(
-                select(TimelineItem).where(
-                    TimelineItem.timeline_id == t.id,
-                    TimelineItem.shot_id == shot_id,
-                    TimelineItem.generation_id.is_(None),
-                )
+        pinned = set(db.scalars(
+            update(TimelineItem)
+            .where(unpinned, TimelineItem.timeline_id.in_([t.id for t in timelines]))
+            .values(generation_id=previous)
+            .returning(TimelineItem.timeline_id)
+            .execution_options(synchronize_session="fetch")
+        ))
+        if pinned:
+            db.execute(
+                update(Timeline)
+                .where(Timeline.id.in_(pinned))
+                .values(revision=Timeline.revision + 1)
+                .execution_options(synchronize_session="fetch")
             )
-        )
-        for item in items:
-            item.generation_id = previous
-        if items:
-            t.revision += 1
-            db.flush()
-            if not t.deleted_at:
-                editing.remember(db, t, ctx.user.id, "保留已剪辑画面版本")
+            editing.remember_batch(
+                db, [t for t in timelines if t.id in pinned and not t.deleted_at],
+                ctx.user.id, "保留已剪辑画面版本",
+            )
+        if len(timelines) < page_size:
+            return
 
 
 def select_output(db, ctx, g, expected=None, check_expected=False):
@@ -108,6 +115,7 @@ def select_output(db, ctx, g, expected=None, check_expected=False):
         raise CapabilityUnsupported(msg('generation.waitForTheGenerationTaskToSucceedBeforeUsing'))
     previous = current(db, g.target_type, target)
     if previous == g.id:
+        db.refresh(g, attribute_names=["is_selected"])
         return g
     if check_expected and previous != expected:
         raise Conflict(msg('generation.theVersionUsedHereHasChangedPleaseRefreshThe'))
@@ -120,14 +128,19 @@ def select_output(db, ctx, g, expected=None, check_expected=False):
         target.representative_blob_hash = g.output_blob_hash
         from app.modules.asset.service import commit_version
         commit_version(db, ctx, target.id, "采用新的代表图")
-    for variant in db.scalars(
-        select(Generation).where(
+    # Long histories can contain large prompt, routing and reference payloads.
+    # Touch only the previously selected rows and the chosen candidate.
+    db.execute(
+        update(Generation)
+        .where(
             Generation.project_id == ctx.project.id,
             Generation.target_type == g.target_type,
             Generation.target_id == g.target_id,
+            or_(Generation.is_selected.is_(True), Generation.id == g.id),
         )
-    ):
-        variant.is_selected = variant.id == g.id
+        .values(is_selected=Generation.id == g.id)
+        .execution_options(synchronize_session="fetch")
+    )
     audit.record(
         db,
         action="generation.select",

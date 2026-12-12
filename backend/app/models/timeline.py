@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -51,6 +51,10 @@ class TimelineItem(Base, TimestampMixin):
 
     __table_args__ = (
         Index("ix_timeline_item_order", "timeline_id", "ordinal"),
+        Index(
+            "ix_timeline_item_unpinned", "shot_id", "timeline_id",
+            postgresql_where=text("generation_id IS NULL"),
+        ),
         CheckConstraint(
             "shot_id IS NOT NULL OR generation_id IS NOT NULL", name="ck_timeline_item_source"
         ),
@@ -82,6 +86,8 @@ class AudioTrack(Base, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(16), default="dialogue")
     blob_hash: Mapped[str | None] = mapped_column(String(128), ForeignKey("blob.hash"))
     config: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+    __table_args__ = (Index("ix_audio_track_timeline", "timeline_id"),)
 
 
 class TimelineRevision(Base, TimestampMixin):
