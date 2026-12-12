@@ -13,7 +13,22 @@ if [[ -f release-images.env ]]; then
     set +a
 fi
 compose=(docker compose --env-file "$root/runtime.env" -f "$release_dir/compose.yml")
-"${compose[@]}" config --quiet
+# Inspect the resolved environment without sourcing it or printing any secrets.
+# A deploy that changes the scheduler must also provision its local worker,
+# unless operations explicitly run the worker in a separate service.
+mode=$("${compose[@]}" config --format json | python3 -c '
+import json, sys
+env = json.load(sys.stdin)["services"]["api"]["environment"]
+mode = env.get("PRODUCTION_ORCHESTRATOR", "local")
+if mode not in ("local", "temporal"):
+    sys.exit("PRODUCTION_ORCHESTRATOR must be local or temporal")
+if mode == "temporal" and not env.get("TEMPORAL_ADDRESS"):
+    sys.exit("Set TEMPORAL_ADDRESS to the production Temporal cluster")
+external = str(env.get("TEMPORAL_EXTERNAL_WORKER", "")).lower() in ("1", "true", "yes")
+print("temporal" if mode == "temporal" and not external else "default")
+')
+profile=()
+if [[ "$mode" == temporal ]]; then profile=(--profile temporal); fi
 # Leave enough headroom for database backup and uploaded media.
 available=$(df -Pk "$root" | awk 'NR==2 {print $4}')
 (( available >= 3145728 )) || { echo 'Less than 3 GiB free; deployment stopped'; exit 1; }
@@ -48,7 +63,7 @@ rollback() {
             unset API_IMAGE WEB_IMAGE
             export RELEASE=$(basename "$previous")
             if [[ -f "$previous/release-images.env" ]]; then set -a; source "$previous/release-images.env"; set +a; fi
-            docker compose --env-file "$root/runtime.env" -f "$previous/compose.yml" up -d --wait --wait-timeout 240
+            docker compose --env-file "$root/runtime.env" -f "$previous/compose.yml" "${profile[@]}" up -d --wait --wait-timeout 240
         ) || echo 'Automatic application rollback failed; inspect services.' >&2
     fi
     exit "$status"
@@ -59,7 +74,7 @@ if [[ -n "$previous" && -f "$previous/compose.yml" && ( "$backend_changed" == tr
     if [[ "$schema_changed" == true ]]; then
         "${compose[@]}" --profile temporal stop -t 120 api worker web temporal-worker
     else
-        "${compose[@]}" stop -t 120 worker
+        "${compose[@]}" --profile temporal stop -t 120 worker temporal-worker
     fi
     "${compose[@]}" exec -T postgres pg_dump -U inspiration -d inspiration -Fc > "$root/backups/before-$(date -u +%Y%m%dT%H%M%SZ)-$release.dump"
 fi
@@ -71,11 +86,11 @@ if [[ "$schema_changed" == true ]]; then
     fi
     "${compose[@]}" run --rm --no-deps api python -m app.maintenance migrate-fs-to-minio
 fi
-"${compose[@]}" up -d --wait --wait-timeout 240
+"${compose[@]}" "${profile[@]}" up -d --wait --wait-timeout 240
 "${compose[@]}" exec -T api python -c "from app.core.crypto import encrypt,decrypt; assert decrypt(encrypt('deployment-check')) == 'deployment-check'"
 ln -sfn "$release_dir" "$root/current"
 printf '%s\n' "$release" > "$root/current-release"
-"${compose[@]}" ps
+"${compose[@]}" "${profile[@]}" ps
 echo "Deployment healthy: $release"
 trap - ERR
 # Keep the two most recent application image versions; never prune data volumes.

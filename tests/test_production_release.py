@@ -89,7 +89,7 @@ class ReleaseBundleTests(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "win32", "Deploy shell integration runs on Linux CI")
 class DeployFlowTests(unittest.TestCase):
-    def run_deploy(self, *, schema_change=False, api_change=False, fail=False):
+    def run_deploy(self, *, schema_change=False, api_change=False, fail=False, runtime=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             previous = root / "releases" / ("d" * 40)
@@ -115,10 +115,12 @@ class DeployFlowTests(unittest.TestCase):
                 .replace("root=/opt/inspiration", f"root={root}")
             )
             (root / "deploy.sh").write_text(script)
+            resolved = json.dumps({"services": {"api": {"environment": runtime or {}}}})
             executable = root / "docker"
             executable.write_text(
                 "#!/bin/bash\n"
                 + f'echo "$*" >> "{root}/calls"\n'
+                + f'if [[ "$*" == *"config --format json"* ]]; then echo \'{resolved}\'; fi\n'
                 + 'if [[ "$1" == inspect ]]; then echo api:old; fi\n'
                 + (
                     'if [[ "$*" == *"--wait-timeout"* && "$*" == *"'
@@ -161,6 +163,31 @@ class DeployFlowTests(unittest.TestCase):
         result, calls, _ = self.run_deploy(schema_change=True, api_change=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLess(calls.index("pg_dump"), calls.index("alembic upgrade"))
+
+    def test_temporal_profile_follows_production_scheduler_on_upgrade_and_rollback(self):
+        runtime = {
+            "PRODUCTION_ORCHESTRATOR": "temporal",
+            "TEMPORAL_ADDRESS": "production:7233",
+            "TEMPORAL_API_KEY": "never-print-this",
+        }
+        result, calls, _ = self.run_deploy(runtime=runtime, api_change=True, fail=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stop -t 120 worker temporal-worker", calls)
+        self.assertEqual(calls.count("--profile temporal up -d --wait --wait-timeout"), 2)
+        self.assertNotIn(runtime["TEMPORAL_API_KEY"], calls + result.stdout + result.stderr)
+        runtime["TEMPORAL_EXTERNAL_WORKER"] = "true"
+        result, calls, _ = self.run_deploy(runtime=runtime)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--profile temporal up", calls)
+
+    def test_missing_production_cluster_fails_before_service_stop(self):
+        result, calls, _ = self.run_deploy(
+            runtime={"PRODUCTION_ORCHESTRATOR": "temporal"}, schema_change=True
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TEMPORAL_ADDRESS", result.stderr)
+        self.assertNotIn(" stop ", calls)
+        self.assertNotIn(" up ", calls)
 
     def test_health_failure_restores_previous_application(self):
         result, calls, selected = self.run_deploy(api_change=True, fail=True)

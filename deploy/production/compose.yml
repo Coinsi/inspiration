@@ -91,6 +91,12 @@ services:
     <<: *app
     profiles: [temporal]
     command: [python, -m, app.modules.harness.temporal_worker]
+    healthcheck:
+      test: [CMD, python, -c, "from app.core.health import temporal_ready; raise SystemExit(0 if temporal_ready() else 1)"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 4
     mem_limit: 768m
     cpus: 1
     depends_on:
