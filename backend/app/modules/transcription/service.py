@@ -229,7 +229,7 @@ def source(db, ctx, version_id, *, lock=False):
     )
     row = db.execute(
         select(
-            v.id, v.original_hash, v.media_type, v.duration_ms, v.status,
+            v.id, v.original_hash, v.media_type, v.duration_ms, v.status, v.has_audio,
             active.label("active_id"),
         )
         .select_from(v)
@@ -241,7 +241,10 @@ def source(db, ctx, version_id, *, lock=False):
     ).one_or_none()
     if not row:
         raise NotFound(msg("library.theMaterialVersionDoesNotExist"))
-    if row.media_type == "image" or not row.duration_ms:
+    if (
+        row.media_type == "image" or not row.duration_ms or row.duration_ms < 0
+        or (row.media_type == "video" and row.has_audio is False)
+    ):
         raise Conflict(msg("transcription.pleaseSelectAudioAndVideoMaterialsThatIncludeAudio"))
     if row.status != "ready":
         raise Conflict(msg("transcription.finishProcessingTheVideoPreviewBeforeTranscribingIt"))

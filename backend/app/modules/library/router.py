@@ -255,10 +255,13 @@ def version_catalog(
     offset: int = Query(default=0, ge=0, le=1_000_000),
     limit: int = Query(default=24, ge=1, le=100),
     media_type: Literal["video", "image", "audio"] | None = None,
+    for_transcription: bool = False,
     ctx: ProjectContext = Depends(get_project_context),
     db: Session = Depends(get_db, scope="function"),
 ):
-    return service.version_catalog(db, ctx.project.id, query, offset, limit, media_type)
+    return service.version_catalog(
+        db, ctx.project.id, query, offset, limit, media_type, for_transcription=for_transcription
+    )
 
 
 @router.get("/items/{media_id}")

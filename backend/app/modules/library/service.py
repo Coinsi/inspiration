@@ -187,7 +187,9 @@ def catalog(
     }
 
 
-def version_catalog(db, project_id, query="", offset=0, limit=24, media_type=None):
+def version_catalog(
+    db, project_id, query="", offset=0, limit=24, media_type=None, *, for_transcription=False
+):
     """Bound the actual selectable versions, including media with many revisions."""
     conditions = [
         LibraryMedia.project_id == project_id,
@@ -204,6 +206,15 @@ def version_catalog(db, project_id, query="", offset=0, limit=24, media_type=Non
         )
     if media_type:
         conditions.append(MediaVersion.media_type == media_type)
+    if for_transcription:
+        # Preserve old video uploads whose audio track has never been probed.
+        conditions.extend((
+            MediaVersion.duration_ms > 0,
+            or_(
+                MediaVersion.media_type == "audio",
+                and_(MediaVersion.media_type == "video", MediaVersion.has_audio.is_not(False)),
+            ),
+        ))
     total = db.scalar(
         select(func.count()).select_from(MediaVersion).join(LibraryMedia).where(*conditions)
     )

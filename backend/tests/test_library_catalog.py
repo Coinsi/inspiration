@@ -104,3 +104,38 @@ def test_version_catalog_bounds_revisions_and_preserves_exact_lookup(studio):
     exact = client.get(root + f"/versions/{versions[0]}").json()
     assert exact["name"] == "剪辑 100%_海边" and exact["ordinal"] == 1
     assert all(client.get(root + f"/versions/{v}").status_code == 404 for v in excluded)
+
+
+def test_transcription_sources_are_filtered_before_count_and_pagination(studio):
+    client, sessions, ids = studio
+    with sessions() as db:
+        sources = []
+        for index, (kind, track) in enumerate([
+            ("audio", True), ("image", False), ("video", None), ("video", True), ("video", False),
+        ]):
+            item = LibraryMedia(project_id=ids["project"], name=f"海边 {index}")
+            db.add(item)
+            db.flush()
+            source = MediaVersion(
+                media_id=item.id, ordinal=1, filename="source.mp4",
+                media_type=kind, has_audio=track, duration_ms=1000 if kind != "image" else None,
+                size_bytes=100, fingerprint="2" * 64, status="ready",
+            )
+            db.add(source)
+            db.flush()
+            sources.append(str(source.id))
+        db.commit()
+    root = f"/api/v1/projects/{ids['project']}"
+    catalog = root + "/library/version-catalog"
+    assert client.get(catalog).json()["total"] == 5
+    options = {"for_transcription": True, "query": "海边", "limit": 2}
+    page = client.get(catalog, params=options).json()
+    assert page["total"] == 3 and len(page["items"]) == 2
+    tail = client.get(catalog, params={**options, "offset": 2}).json()
+    assert {row["id"] for row in page["items"] + tail["items"]} == {
+        sources[0], sources[2], sources[3]
+    }
+    assert client.get(catalog, params={**options, "media_type": "audio"}).json()["total"] == 1
+    # Even a direct POST outside the picker must reject a known silent file before /health.
+    response = client.post(root + "/transcriptions", json={"version_id": sources[-1]})
+    assert response.status_code == 409
