@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import urllib.error
 import urllib.request
 
 from sqlalchemy import case, cast, delete, func, select, update
@@ -17,21 +18,36 @@ from app.models.transcription import TranscriptionRun
 from app.modules.library import service as library
 
 
+class _FixedDestination(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The reviewed endpoint, not a redirect target, receives audio and credentials.
+        return None
+
+
 def inference(path, payload=None):
     if not settings.transcriber_url:
         raise ProviderError(msg('transcription.speechRecognitionServiceIsNotConfiguredYet'))
     headers = {"Content-Type": "application/json"}
     if settings.transcriber_token:
         headers["Authorization"] = "Bearer " + settings.transcriber_token
+    if payload and "expected_model_key" in payload:
+        payload = dict(payload)
+        expected = payload.pop("expected_model_key")
+        headers["X-Inspiration-ASR-Model"] = hashlib.sha256(expected.encode()).hexdigest()
     req = urllib.request.Request(
         settings.transcriber_url.rstrip("/") + path,
         data=json.dumps(payload).encode() if payload else None,
         headers=headers,
     )
     try:
-        with urllib.request.urlopen(req, timeout=120 if payload else 5) as response:
+        opener = urllib.request.build_opener(_FixedDestination)
+        with opener.open(req, timeout=120 if payload else 5) as response:
             return json.loads(response.read(1_000_000))
     except Exception as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
+            if exc.code == 409 and path == "/transcribe":
+                raise ValueError("识别模型已变化，请重新建立转写任务") from None
         raise ProviderError(
             msg("transcription.theSpeechRecognitionServiceIsCurrentlyUnavailablePleaseCheck")
         ) from exc

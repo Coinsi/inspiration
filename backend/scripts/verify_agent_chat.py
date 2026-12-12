@@ -9,6 +9,7 @@ Only local, deterministic OpenAI-compatible, Muse, ASR and E2B services are used
 import argparse
 import asyncio
 import base64
+import hashlib
 import io
 import json
 import os
@@ -522,6 +523,10 @@ def upstream(detached_seconds=0):
                 if self.path == "/v1/transcribe":
                     body = json.loads(raw)
                     assert not self.headers.get("Authorization") and body["language"] == "zh"
+                    assert set(body) == {"audio", "language"}
+                    assert self.headers["X-Inspiration-ASR-Model"] == hashlib.sha256(
+                        b"fixture-asr"
+                    ).hexdigest()
                     with wave.open(io.BytesIO(base64.b64decode(body["audio"]))) as wav:
                         assert wav.getframerate() == 16000 and wav.getnchannels() == 1
                         assert wav.getsampwidth() == 2 and wav.getnframes() == 16000

@@ -147,6 +147,7 @@ def _recognize(db, run, lease, stopped):
                 {
                     "audio": base64.b64encode(wav.read_bytes()).decode(),
                     "language": run.language,
+                    "expected_model_key": run.model_key,
                 },
             )
             if result.get("model_key") != run.model_key:
