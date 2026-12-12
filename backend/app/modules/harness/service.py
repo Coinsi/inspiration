@@ -1180,7 +1180,9 @@ def dispatchable(run, rows):
     slots = 1 if impact_pending else run.policy["max_parallel"] - running
     return [
         t
-        for t in rows
+        # Display replacements in their original position, but don't let a
+        # succession of new revisions jump ahead of already waiting siblings.
+        for t in sorted(rows, key=lambda row: row.revision)
         if t.status in {"queued", "validating_job"}
         and ready(t)
         and set(t.dependencies) <= completed

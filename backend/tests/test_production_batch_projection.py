@@ -55,6 +55,7 @@ def test_plan_order_wins_over_keys_aggregate_and_callback_order(studio):
         active = [t for t in service.tasks(db, run) if t.status != "superseded"]
         assert active[2].key == "revision_2_0"
         assert [t.key for t in active[3:]] == keys[3:]
+        assert all(t.revision == 1 for t in service.dispatchable(run, active))
 
 
 def test_batch_steer_has_bounded_reads_and_preserves_all_edges(studio):
