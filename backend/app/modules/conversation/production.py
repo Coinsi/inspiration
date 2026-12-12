@@ -11,13 +11,12 @@ import uuid
 from collections import Counter, defaultdict
 
 from sqlalchemy import func, literal_column, select
-from sqlalchemy.orm import load_only
 
 from app.core.errors import Conflict, NotFound
 from app.core.localization import display, label_ref, msg
 from app.models.conversation import Conversation, ConversationMessage
-from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
+from app.modules.conversation import production_view
 from app.modules.conversation.reply_copy import assemble, media_reply
 from app.modules.harness import schemas, service
 from app.modules.harness.error_copy import error_metadata, error_reference
@@ -552,27 +551,7 @@ def _projection_jobs(db, run, rows):
     all_ids = {ident for ids in task_jobs.values() for ident in ids}
     if not all_ids:
         return receipt_ids, task_jobs, {}
-    jobs = db.scalars(
-        select(GenerationJob)
-        .where(
-            GenerationJob.project_id == run.project_id,
-            GenerationJob.created_by == run.created_by,
-            GenerationJob.id.in_(all_ids),
-        )
-        .options(
-            load_only(
-                GenerationJob.id,
-                GenerationJob.target_type,
-                GenerationJob.target_id,
-                GenerationJob.request_type,
-                GenerationJob.status,
-                GenerationJob.routing_state,
-                GenerationJob.created_at,
-                GenerationJob.updated_at,
-            )
-        )
-    )
-    return receipt_ids, task_jobs, {job.id: job for job in jobs}
+    return receipt_ids, task_jobs, production_view.jobs(db, run, all_ids)
 
 
 def _outputs(db, run, receipt_ids, owned):
@@ -692,6 +671,8 @@ def _ui_blocks_by_run(db, rows):
 
 
 def _project(db, message, run):
+    # Projections read columns, not unflushed ORM identities.
+    db.flush()
     _project_many(db, [(message, run)])
 
 
@@ -704,11 +685,7 @@ def _project_many(db, pairs):
     by_run = {run.id: (message, run) for message, run in pairs}
     grouped = defaultdict(list)
     rows = []
-    for task in db.scalars(
-        select(ProductionTask)
-        .where(ProductionTask.run_id.in_(by_run.keys()), ProductionTask.status != "superseded")
-        .order_by(*service.task_order())
-    ):
+    for task in production_view.tasks(db, by_run.keys()):
         message, run = by_run[task.run_id]
         if inbox.is_impact(task) and task.state["guidance_id"] not in (
             (message.context or {}).get("guidance_id"),
@@ -993,18 +970,14 @@ def refresh(db, conversation, messages):
     }
     if not current:
         return
-    runs = db.scalars(
-        select(ProductionRun).where(
-            ProductionRun.id.in_(current.keys()),
-            ProductionRun.conversation_id == conversation.id,
-            ProductionRun.created_by == conversation.created_by,
-            ProductionRun.project_id == conversation.project_id,
-        )
-    )
+    runs = production_view.runs(db, conversation, current.keys())
     _project_many(db, [(current[run.id], run) for run in runs])
 
 
 def sync(db, conversation_id):
+    # This is the writer path. Reconciliation may have changed a run's status
+    # in this transaction, while read-only refresh must never flush a session.
+    db.flush()
     conversation = db.get(Conversation, conversation_id)
     if not conversation:
         return

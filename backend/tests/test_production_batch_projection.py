@@ -176,3 +176,97 @@ def test_scheduler_joins_ready_children_once_for_many_parents(studio):
         assert (
             len([s for s in calls if s.startswith("SELECT") and "production_task." in s]) == 3
         )
+
+
+def test_large_chat_refresh_reads_locators_without_returning_payloads(studio):
+    from sqlalchemy import Text, cast, func, select
+
+    from app.models.harness import ProductionTask
+    from app.modules.conversation import production_view
+    from tests.test_harness_conversation import conversation
+
+    keys = [f"step{i}" for i in range(64)]
+    sessions, ids, rid = seeded(studio, plan(*[(key, {}) for key in keys]))
+    private = "unrelated tool response " * 500
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        chat = conversation(db, ids)
+        run.conversation_id = chat.id
+        run.context = {
+            **run.context,
+            "history": [private, private],
+            "skills": [{"id": "skill", "revision": 3, "name": "制作", "instructions": private}],
+            "guidance_pending": "update",
+            "guidance_inbox": [{"id": "update", "status": "queued", "snapshot": private}],
+        }
+        rows = service.tasks(db, run)
+        run.result = {"tasks": [private for _ in rows]}
+        for i, task in enumerate(rows):
+            state = {"checkpoint": i, "old": private}
+            job = record_job(state, uuid.uuid4(), 1)
+            old_receipt = {
+                "tool": "engineering.preview",
+                "status": "succeeded",
+                "data": {"preview_job_id": str(uuid.uuid4()), "old": private},
+            }
+            if i % 2:
+                state.pop("agent_checkpoint")
+            state.update(
+                steps=[
+                    {"receipt": old_receipt},
+                    {"receipt": job},
+                    {
+                        "receipt": {
+                            "tool": "project.overview",
+                            "status": "succeeded",
+                            "data": {"text": private},
+                        }
+                    },
+                ],
+                job_receipt=old_receipt,
+            )
+            task.state = state
+            task.status = "succeeded"
+            task.specification = {**task.specification, "inputs": private}
+            task.result = {
+                "message": "Ready" if i == 0 else private,
+                "receipts": [job, old_receipt],
+                "verified_outputs": [{"reference": {"id": str(uuid.uuid4())}, "old": private}],
+            }
+            if i:
+                task.parent_id = rows[0].id
+        rows[-1].status = "waiting_input"
+        rows[-1].state = {**rows[-1].state, "question": "继续吗？"}
+        db.flush()
+        compact = list(production_view.tasks(db, [rid]))
+        (current,) = production_view.runs(db, chat, [rid])
+        assert len(compact) == 64
+        assert all(private not in repr(t) for t in compact)
+        assert private not in repr(current)
+        for old, new in zip(rows, compact, strict=True):
+            assert old.id == new.id
+            assert list(production._job_ids(old).items()) == list(production._job_ids(new).items())
+        assert production._activity(compact) == production._activity(rows)
+        assert current.context["skills"] == [{"id": "skill", "revision": 3, "name": "制作"}]
+        assert compact[-1].state["question"] == "继续吗？"
+
+        def render(model, items):
+            message = SimpleNamespace(context={})
+            production._apply_projection(
+                message, model, items, {t.id: [] for t in items}, {}, [], []
+            )
+            return vars(message)
+
+        assert render(run, rows) == render(current, compact)
+
+        def payload(statement):
+            data = statement.subquery()
+            size = func.octet_length(cast(func.row_to_json(data.table_valued()), Text))
+            return int(db.scalar(select(func.sum(size)).select_from(data)))
+
+        full = payload(select(ProductionTask).where(ProductionTask.run_id == rid))
+        full += payload(select(ProductionRun).where(ProductionRun.id == rid))
+        narrow = payload(production_view.task_query([rid]))
+        narrow += payload(production_view.run_query(chat, [rid]))
+        print("Projected result bytes (as JSON), full vs narrow", full, narrow)
+        assert narrow * 20 < full
