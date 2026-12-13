@@ -5,11 +5,11 @@ import uuid
 from collections import Counter
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import event, select, text
 
 from app.core.errors import NotFound
 from app.models.conversation import ConversationMessage
-from app.models.harness import ProductionRun, ProductionTask
+from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness import kernel, runtime, service
 from tests.test_harness_conversation import conversation
 from tests.test_harness_runtime import plan, seeded
@@ -60,8 +60,8 @@ def test_one_decision_locks_once_per_transaction_and_publishes_once(studio, monk
     messages = [q for q in reads if "conversation_message.id" in q]
     print("Chat", chat, Counter(q.split()[0] for q in queries),
           "run locks", len(locks), "pairs", len(pairs), "messages", len(messages))
-    # Prepare, reserve, checkpoint, apply. No extra lock in the same transaction.
-    assert len(locks) == len(pairs) == 4
+    # Prepare and reserve, checkpoint, apply. Media decoding has a separate boundary.
+    assert len(locks) == len(pairs) == 3
     assert len(messages) == int(chat)
 
 
@@ -103,3 +103,52 @@ def test_matching_lock_never_bypasses_wrong_ticket_or_new_lease_deadline(studio,
         assert not service.finish_attempt(db, ticket, locked=locked, status="succeeded")
         assert locked.task.status == "uncertain"
         assert locked.attempt.status == "late_result"
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_exactly_one_reserved_decision_with_no_run_lock_during_inference(
+    studio, monkeypatch, detached
+):
+    from app.modules.harness import media_context
+
+    sessions, _, rid = seeded(studio)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        if detached:
+            service.tasks(db, run)[0].state = {"inspection": {
+                "reference": {"kind": "generation", "id": str(uuid.uuid4())},
+            }}
+        ticket = service.claim(db, rid)
+
+    observed = []
+
+    def check(phase):
+        with sessions() as db:
+            # A second transaction can acquire the row NOWAIT through both I/O phases.
+            run = db.scalar(
+                select(ProductionRun).where(ProductionRun.id == rid).with_for_update(nowait=True)
+            )
+            saved = db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"]))
+            held = bool(saved.operation.get("model_reservation"))
+            assert saved.operation["phase"] == "decision" and run.status == "running"
+            observed.append((phase, held))
+
+    def inspect(*args, **kwargs):
+        check("decode")
+        return {"content_parts": [{"type": "text", "text": "ferry"}]}
+
+    def decision(*_):
+        check("model")
+        runtime.execute(ticket, sessions)
+        return {"kind": "finish", "message": "已完成"}
+
+    monkeypatch.setattr(media_context, "inspect_media", inspect)
+    monkeypatch.setitem(kernel._KERNELS, "fixture", decision)
+    runtime.execute(ticket, sessions)
+    assert observed == ([("decode", False)] if detached else []) + [("model", True)]
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        assert run.status == "succeeded"
+        assert service.tasks(db, run)[0].attempts == 1
+        entries = run.context["resource_reservations"]
+        assert len([k for k in entries if k.startswith("model:")]) == 1

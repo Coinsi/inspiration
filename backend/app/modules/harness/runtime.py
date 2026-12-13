@@ -115,7 +115,25 @@ def _get_locked(db, ticket):
     return locked
 
 
-def prepare(db, ticket):
+def _reserve_decision(db, ticket, locked, prepared, media):
+    from app.modules.harness import guidance, resources
+    from app.modules.harness.kernel_modalities import validate_media_parts
+
+    validate_media_parts(prepared["input_contract"], media)
+    run, task, attempt = locked
+    if not task.lease_expires_at or task.lease_expires_at <= service.now():
+        service.finish_attempt(db, ticket, locked=locked)
+        return False
+    if (run.status == "paused" or guidance.pending(run)) and not guidance.is_impact(task):
+        service.finish_attempt(db, ticket, locked=locked, status="queued")
+        return False
+    # Check live membership just before reservation, including after detached decoding.
+    service.execution_context(db, run)
+    resources.reserve_model(run, ticket, prepared["packet"], media, attempt=attempt)
+    return True
+
+
+def prepare(db, ticket, *, reserve_text=False):
     locked = _get_locked(db, ticket)
     if not locked:
         return None
@@ -385,7 +403,7 @@ def prepare(db, ticket):
             if "image" in modalities.get("modalities", [])
             else []
         )
-    return {
+    prepared = {
         "engine": run.engine,
         "config": config,
         "packet": generation_packet or bound_request(packet, kernel.SYSTEM),
@@ -400,6 +418,17 @@ def prepare(db, ticket):
         "specification": task.specification,
         "pending_action": task.state.get("pending_action"),
     }
+    # Text requests need no detached preparation. Keep reservation in this
+    # transaction, but always commit it and release the run before inference.
+    if (
+        reserve_text and not prepared["inspection"] and not current
+        and not prepared["pending_action"] and not prepared["generation_brief"]
+        and (task.kind != "tool" or generation_packet)
+    ):
+        if not _reserve_decision(db, ticket, locked, prepared, []):
+            return None
+        prepared["model_reserved"] = True
+    return prepared
 
 
 def _trim_receipt(receipt):
@@ -1040,7 +1069,7 @@ def execute(ticket, sessions=None):
     deciding = False
     try:
         with sessions() as db:
-            prepared = prepare(db, ticket)
+            prepared = prepare(db, ticket, reserve_text=True)
             db.commit()
         if prepared is None:
             return
@@ -1094,26 +1123,15 @@ def execute(ticket, sessions=None):
                     media = current_media_parts(
                         db, ctx, prepared["current_references"], prepared["input_contract"]
                     )
-            from app.modules.harness.kernel_modalities import validate_media_parts
-
-            validate_media_parts(prepared["input_contract"], media)
-            from app.modules.harness import guidance, resources
-
-            with sessions() as db:
-                locked = _get_locked(db, ticket)
-                if not locked:
-                    return
-                run, task, attempt = locked
-                if (run.status == "paused" or guidance.pending(run)) and not guidance.is_impact(
-                    task
-                ):
-                    service.finish_attempt(db, ticket, locked=locked, status="queued")
+            if not prepared.get("model_reserved"):
+                with sessions() as db:
+                    locked = _get_locked(db, ticket)
+                    if not locked:
+                        return
+                    reserved = _reserve_decision(db, ticket, locked, prepared, media)
                     db.commit()
-                    return
-                # Access may have changed during a long detached media decode.
-                service.execution_context(db, run)
-                resources.reserve_model(run, ticket, prepared["packet"], media, attempt=attempt)
-                db.commit()
+                    if not reserved:
+                        return
             from app.adapters.assist.streaming import progress
             from app.modules.harness.live_progress import writer
 
