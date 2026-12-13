@@ -371,9 +371,13 @@ def create_run(db, ctx, data):
     db.flush()
     event(db, run, "run.created", {"goal": data.goal}, actor_id=ctx.user.id)
     if not data.plan:
+        from app.modules.harness import media_quote
         from app.modules.harness.plan_contracts import initial_output
 
         output = initial_output(data.goal)
+        if data.conversation_id and media_quote.enquiry(data.goal):
+            run.context = {**run.context, "quote_only": True}
+            output["allowed_tools"] = list(media_quote.READ_TOOLS)
         add_plan(
             db,
             run,

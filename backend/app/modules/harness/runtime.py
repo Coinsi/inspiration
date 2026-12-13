@@ -250,6 +250,8 @@ def prepare(db, ticket):
     }
     if run.conversation_id and (run.context.get("history_truncated") or bundle.get("omitted")):
         packet["earlier_messages"] = "production.read_history"
+    if run.context.get("quote_only"):
+        packet["quote_only"] = True
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
     if context.input_context["allow_sandbox"]:
@@ -485,6 +487,15 @@ def apply_action(db, ticket, action):
     impact = guidance.is_impact(task)
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
+    if run.context.get("quote_only") and not impact:
+        from app.modules.harness import media_quote
+
+        if isinstance(action, (schemas.PlanAction, schemas.WaitAction)) or (
+            isinstance(action, schemas.ToolAction)
+            and action.tool != "capabilities.discover"
+            and action.tool not in media_quote.READ_TOOLS
+        ):
+            raise DecisionCorrection(msg("harness.quoteOnly"))
     if impact and not isinstance(action, schemas.ToolAction):
         raise Conflict(
             msg("harness.guidanceEvaluationCanOnlyReadInformationAndSubmitStructuredImpact")
@@ -759,6 +770,16 @@ def apply_action(db, ticket, action):
             *state.get("steps", []),
             {"fingerprint": fingerprint, "receipt": _trim_receipt(receipt)},
         ][-20:]
+        if run.context.get("quote_only") and action.tool in {"media.quote", "media.estimate"}:
+            # A failed reprice invalidates the previous quote for this turn.
+            if receipt["status"] != "succeeded":
+                state.pop("media_quote", None)
+            elif action.tool == "media.quote":
+                state["media_quote"] = receipt["data"]
+            else:
+                from app.modules.harness import media_quote
+
+                state["media_quote"] = media_quote.single(action.arguments, receipt["data"])
         if standalone:
             signature = media_plan.signature(standalone)
             if signature in state.get("approved_media_plans", []):
@@ -926,6 +947,8 @@ def apply_action(db, ticket, action):
             db, ticket, status="waiting_candidate", state=state, result={"message": action.message}
         )
     elif isinstance(action, schemas.FinishAction):
+        if run.context.get("quote_only") and not state.get("media_quote"):
+            raise DecisionCorrection(msg("harness.quoteOnly"))
         if kernel.pending_lookup(state):
             raise DecisionCorrection(msg("harness.lookupReceiptRequired"))
         expected = task.specification.get("expected_output", "reply")

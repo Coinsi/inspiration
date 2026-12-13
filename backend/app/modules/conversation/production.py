@@ -1023,6 +1023,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "is_current": True,
             "plan": run.plan if run.status == "needs_plan_approval" else None,
             "plan_estimate": estimate,
+            "media_quote": next((
+                t.state["media_quote"] for t in rows
+                if t.status == "succeeded" and t.state.get("media_quote")
+            ), None) if run.context.get("quote_only") else None,
             "questions": questions,
             "candidates": [
                 {

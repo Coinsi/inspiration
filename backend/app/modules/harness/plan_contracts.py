@@ -343,6 +343,11 @@ def initial_output(goal):
     """Recognize an explicit file delivery in a free-text coordinator request."""
     import re
 
+    from app.modules.harness.media_quote import enquiry, instruction
+
+    if enquiry(goal):
+        return {}
+    goal = instruction(goal)
     for clause in re.split(r"[，,。！？\n;；]|(?<=[.!?])\s+", goal.lower()):
         if re.search(
             r"如何|怎么|怎样|不要|不用|不需要|先别|how (?:do|to|can)|do not|don't", clause

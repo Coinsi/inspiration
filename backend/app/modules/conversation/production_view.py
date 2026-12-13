@@ -77,6 +77,7 @@ _STATE = (
     "review_id",
     "generation_brief",
     "saved_resources",
+    "media_quote",
     "agent_checkpoint",
     "checkpoint",
 )
@@ -90,6 +91,7 @@ _CONTEXT = (
     "profile",
     "use_memory",
     "allow_sandbox",
+    "quote_only",
 )
 
 
