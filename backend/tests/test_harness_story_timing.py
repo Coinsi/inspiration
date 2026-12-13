@@ -185,7 +185,15 @@ def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, t
                              "data": {"job_id": str(pairs[t])}}}
                 for t in (4, 2)
             ]}
-        author.action(kind="finish", message="两个镜头均已通过技术验收。")
+            from app.modules.harness import checkpoint
+
+            assert checkpoint.pending_origin(parent.state) == "delivery"
+        from tests.test_harness_kernel_control import switch_then_disconnect
+
+        switch_then_disconnect(sessions, author.ids, author.run_id, monkeypatch)
+        before = len(author.packets)
+        author.action(kind="finish", message="不应再由模型判断")
+        assert len(author.packets) == before
         # The parent has a separate validation policy for final delivery.
         with sessions() as db:
             needs_check = db.get(ProductionTask, key).status == "validating_job"
@@ -195,7 +203,10 @@ def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, t
         with sessions() as db:
             parent = db.get(ProductionTask, key)
             assert parent.status == "succeeded", parent.error
-            completed = db.get(ConversationMessage, author.message_id).context["outputs"]
+            published = db.get(ConversationMessage, author.message_id)
+            assert "已交付 2 段视频" in published.content
+            assert published.context["system_copy"][0]["key"] == "harness.batchVideos"
+            completed = published.context["outputs"]
             assert [r["job_id"] for r in completed] == [str(pairs[t]) for t in (2, 4)]
             assert [r["id"] for r in parent.result["verified_outputs"]] == [
                 r["id"] for r in completed

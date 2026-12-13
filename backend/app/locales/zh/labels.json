@@ -554,5 +554,11 @@
   "harness.assemblyMutedFile": "已保存时间线，导出 {{seconds}} 秒的静音 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。",
   "harness.assemblyFile": "已保存时间线，导出 {{seconds}} 秒的 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。",
   "harness.assemblyRevisionOnly": "只能单独调整待确认剪辑的顺序和取段。",
-  "harness.assemblyRevised": "按你的调整更新了剪辑提案。请检查顺序和取段，确认后才会保存。"
+  "harness.assemblyRevised": "按你的调整更新了剪辑提案。请检查顺序和取段，确认后才会保存。",
+  "harness.batchPreview": "已交付 {{count}} 个文件，其中包含模拟结果。可先预览，尚未采用。",
+  "harness.batchSingle": "已交付 1 个文件。你可以先预览，再决定是否采用。",
+  "harness.batchVideos": "已交付 {{count}} 段视频，按制作计划排列。你可以逐段预览，也可以继续剪辑。",
+  "harness.batchImages": "已交付 {{count}} 张图片，按制作计划排列。你可以先对比，再决定采用哪一张。",
+  "harness.batchAudio": "已交付 {{count}} 段音频，按制作计划排列。你可以先试听，再决定是否采用。",
+  "harness.batchUnavailable": "部分交付文件当前无法访问，请核对文件和项目权限。"
 }

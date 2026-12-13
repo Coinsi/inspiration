@@ -117,7 +117,7 @@ def task_query(run_ids):
             *(s[k] for k in _STATE),
             case(
                 (s.outline.is_not(None), func.jsonb_strip_nulls(
-                    jsonb_pick(s.outline, "tools", "index", "film"), type_=JSONB
+                    jsonb_pick(s.outline, "tools", "index", "film", "batch"), type_=JSONB
                 ))
             ).label("outline"),
             case((visible.status == "waiting_review", s.review)).label("review"),

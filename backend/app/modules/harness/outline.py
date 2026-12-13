@@ -346,7 +346,7 @@ def guard(state, action, *, spec=None):
     raise DecisionCorrection(msg("harness.outlineNext"))
 
 
-def approved_batch(state, *, spec=None):
+def approved_batch(state, *, spec=None, plan=None):
     outline = state.get("outline")
     if not outline:
         return state
@@ -360,7 +360,11 @@ def approved_batch(state, *, spec=None):
                 "tools": outline["tools"], "index": outline["index"], "joining": True, "edit": edit,
             },
         }
-    return {
-        **state, "loaded_tools": review_tools(spec or {}),
-        "outline": {"tools": outline["tools"], "index": len(outline["tools"])},
-    }
+    finished = {"tools": outline["tools"], "index": len(outline["tools"])}
+    if plan and outline["tools"][-1] == MEDIA:
+        from app.modules.harness import batch_delivery
+
+        target = batch_delivery.contract(spec or {}, plan, state.get("children"))
+        if target:
+            finished["batch_target"] = target
+    return {**state, "loaded_tools": review_tools(spec or {}), "outline": finished}

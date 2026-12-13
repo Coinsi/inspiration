@@ -1016,6 +1016,18 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         from app.modules.harness.assembly import delivery_message
 
         parts = [delivery_message(film)]
+    elif (
+        run.status == "succeeded" and len(replies) == 1
+        and (batch := next((
+            t.state["outline"]["batch"] for t in rows if not t.parent_id
+            and t.status == "succeeded" and (t.state.get("outline") or {}).get("batch")
+        ), None))
+    ):
+        from app.modules.harness import batch_delivery
+
+        parts = [batch_delivery.message(batch)] if len(outputs) == batch["count"] else [
+            label_ref("harness.batchUnavailable")
+        ]
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
         system_media_reply = True
         kind = outputs[0]["type"]

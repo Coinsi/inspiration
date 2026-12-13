@@ -554,5 +554,11 @@
   "harness.assemblyMutedFile": "I saved the timeline and exported a muted {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable.",
   "harness.assemblyFile": "I saved the timeline and exported a {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable.",
   "harness.assemblyRevisionOnly": "Adjust clip order and ranges separately on a pending cut.",
-  "harness.assemblyRevised": "The cut proposal now reflects your changes. Check the order and ranges before saving."
+  "harness.assemblyRevised": "The cut proposal now reflects your changes. Check the order and ranges before saving.",
+  "harness.batchPreview": "The {{count}}-file delivery includes simulated results. You can preview them before adopting any.",
+  "harness.batchSingle": "One file is ready. Preview it before deciding whether to use it.",
+  "harness.batchVideos": "All {{count}} videos are ready in the order you approved. You can preview each clip or continue editing.",
+  "harness.batchImages": "All {{count}} images are ready in the order you approved. Compare them before deciding which ones to use.",
+  "harness.batchAudio": "All {{count}} audio clips are ready in the order you approved. Listen to them before choosing which ones to use.",
+  "harness.batchUnavailable": "Some delivered files are no longer available. Check the files and your project permissions."
 }
