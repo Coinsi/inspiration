@@ -3,7 +3,7 @@
 import copy
 import uuid
 
-from sqlalchemy import String, literal_column, select
+from sqlalchemy import String, column, literal_column, select, true, values
 from sqlalchemy.orm import Bundle
 
 from app.core.database import distinct_on
@@ -127,22 +127,88 @@ _OUTPUT = GenerationJob.input_snapshot.op("->>", return_type=String)(
 )
 
 
-def preview_query(ctx, change):
+def _preview_query(ctx, work_id, change_id):
     return select(GenerationJob).where(
         GenerationJob.project_id == ctx.project.id,
-        _CHANGE == str(change.id),
-        GenerationJob.input_snapshot["engineering_work_id"].astext == str(change.work_id),
+        _CHANGE == change_id,
+        GenerationJob.input_snapshot["engineering_work_id"].astext == str(work_id),
     )
+
+
+def preview_query(ctx, change):
+    return _preview_query(ctx, change.work_id, str(change.id))
+
+
+def _stored_output(primary, requested):
+    # The editor can name the primary timeline explicitly. Its durable job
+    # predates named outputs and still uses SQL NULL for that exact selection.
+    if primary and requested == "timeline:" + primary:
+        return None
+    return requested
 
 
 def find_preview(db, ctx, change, output_id=None):
-    key = _OUTPUT
+    output_id = _stored_output((change.timeline_update or {}).get("timeline_id"), output_id)
     return db.scalar(
         preview_query(ctx, change)
-        .where(key == output_id if output_id else key.is_(None))
+        .where(_OUTPUT == output_id)
         .order_by(GenerationJob.created_at.desc(), GenerationJob.id.desc())
         .limit(1)
     )
+
+
+def preview_receipts(db, ctx, work_id, requests):
+    """Recover the latest preview per fixed selection without loading render plans."""
+    if not requests:
+        return {}
+    changes = {
+        row.id: row
+        for row in db.execute(
+            select(
+                EngineeringChange.id, EngineeringChange.fingerprint,
+                EngineeringChange.timeline_update["timeline_id"].astext.label("primary_id"),
+                EngineeringChange.snapshot["native_roots"].label("roots"),
+            ).where(
+                EngineeringChange.work_id == work_id,
+                EngineeringChange.id.in_({r.change_id for r in requests.values()}),
+            )
+        )
+    }
+    wanted = {}
+    for task_id, args in requests.items():
+        change = changes.get(args.change_id)
+        if not change or change.fingerprint != args.fingerprint:
+            continue
+        output = _stored_output(change.primary_id, args.output_id)
+        if output is None and not change.primary_id:
+            if len(change.roots or {}) != 1:
+                continue
+            output = next(iter(change.roots))
+        wanted[task_id] = str(change.id), output
+    if not wanted:
+        return {}
+    # Keep the limit inside the lookup, including for a failed retry. Filtering
+    # on owner first could return an older job after a collaborator retried.
+    keys = values(
+        column("change_id", String), column("output_id", String), name="wanted"
+    ).data(list(dict.fromkeys(wanted.values())))
+    latest = (
+        _preview_query(ctx, work_id, keys.c.change_id)
+        .with_only_columns(GenerationJob.id, GenerationJob.created_by)
+        .where(_OUTPUT.is_not_distinct_from(keys.c.output_id))
+        .order_by(GenerationJob.created_at.desc(), GenerationJob.id.desc())
+        .limit(1)
+        .correlate(keys)
+        .lateral()
+    )
+    jobs = {
+        (row.change_id, row.output_id): row
+        for row in db.execute(
+            select(keys, latest).select_from(keys).join(latest, true())
+        )
+        if row.created_by == ctx.user.id
+    }
+    return {task_id: jobs[key] for task_id, key in wanted.items() if key in jobs}
 
 
 def timeline_updates(change):

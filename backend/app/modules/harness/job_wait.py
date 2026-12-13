@@ -19,7 +19,7 @@ from app.models.generation import GenerationJob
 from app.models.harness import ProductionTask
 from app.modules.generation.error_copy import job_error_reference
 from app.modules.generation.jobs import available_targets
-from app.modules.harness import service
+from app.modules.harness import checkpoint, engineering_recovery, service
 from app.modules.harness.error_copy import error_fields
 from app.modules.harness.media_tools import job_observation, output_records
 
@@ -291,25 +291,74 @@ def poll_waiting(db, run, *, rows=None, ctx=None, wait_hints=None):
 
 
 def _recover_generation(db, run, task, attempt):
-    if attempt.operation.get("tool") == "media.resume_receipt":
-        from app.modules.harness.recovery_tools import MARKER
-
-        try:
-            job = db.get(GenerationJob, uuid.UUID(attempt.operation["arguments"]["job_id"]))
-        except (KeyError, TypeError, ValueError):
-            return []
-        if not job or job.project_id != run.project_id or job.created_by != run.created_by:
-            return []
-        saved = (job.routing_state or {}).get(MARKER, {})
-        frozen = saved.get("frozen", {})
-        if (
-            frozen.get("run_id") != str(run.id)
-            or frozen.get("task_id") != str(task.id)
-            or str(attempt.id) not in saved.get("request_keys", [])
-        ):
-            return []
-        return [job]
     return _generation_matches(db, run, [attempt]).get(task.id, [])
+
+
+def _receipt_matches(db, run, attempts):
+    from app.modules.harness.recovery_tools import MARKER
+
+    requested = {}
+    for attempt in attempts.values():
+        op = attempt.operation
+        if op.get("phase") == "tool" and op.get("tool") == "media.resume_receipt":
+            try:
+                requested[attempt.task_id] = uuid.UUID(str(op["arguments"]["job_id"]))
+            except (ValueError, KeyError, TypeError):
+                continue
+    if not requested:
+        return {}
+    marker = GenerationJob.routing_state[MARKER]
+    jobs = {
+        row.id: row
+        for row in db.execute(
+            select(
+                GenerationJob.id, marker["frozen"]["task_id"].astext.label("task_id"),
+                marker["request_keys"].label("keys_used"),
+            ).where(
+                GenerationJob.project_id == run.project_id,
+                GenerationJob.created_by == run.created_by,
+                GenerationJob.id.in_(set(requested.values())),
+                marker["frozen"]["run_id"].astext == str(run.id),
+            )
+        )
+    }
+    return {
+        task_id: job for task_id, ident in requested.items()
+        if (job := jobs.get(ident)) and job.task_id == str(task_id)
+        and isinstance(job.keys_used, list) and str(attempts[task_id].id) in job.keys_used
+    }
+
+
+def _sandbox_matches(db, run, rows, attempts):
+    from app.models.harness import SandboxExecution
+
+    approved = {}
+    for task in rows:
+        attempt = attempts.get(task.id)
+        if not attempt or attempt.operation.get("phase") != "sandbox":
+            continue
+        try:
+            ident = uuid.UUID(str(attempt.operation.get("execution_id")))
+        except (ValueError, TypeError):
+            continue
+        if task.state.get("sandbox_execution_id") == str(ident):
+            approved[task.id] = ident
+    if not approved:
+        return {}
+    return {
+        row.task_id: row
+        for row in db.scalars(
+            select(SandboxExecution)
+            .where(
+                SandboxExecution.id.in_(set(approved.values())),
+                SandboxExecution.created_by == run.created_by,
+                SandboxExecution.run_id == run.id,
+            )
+            .options(load_only(SandboxExecution.task_id, SandboxExecution.state))
+            .execution_options(populate_existing=True)
+        )
+        if approved.get(row.task_id) == row.id
+    }
 
 
 def _generation_matches(db, run, attempts):
@@ -335,33 +384,6 @@ def _generation_matches(db, run, attempts):
     for job, task_id, key in rows:
         matches.setdefault(keys[task_id, key], []).append(job)
     return matches
-
-
-def _recover_preview(db, ctx, run, attempt):
-    from app.modules.engineering import review
-    from app.modules.engineering import service as engineering
-
-    args = attempt.operation.get("arguments", {})
-    try:
-        work_id, change_id = uuid.UUID(args["work_id"]), uuid.UUID(args["change_id"])
-        if work_id != run.work_id:
-            return []
-        engineering.work(db, ctx, work_id)
-        change = review.get_change(db, work_id, change_id)
-        if change.fingerprint != args.get("fingerprint"):
-            return []
-    except (KeyError, ValueError, TypeError, AppError):
-        return []
-    output_id = args.get("output_id")
-    if output_id is None and not change.timeline_update:
-        roots = change.snapshot.get("native_roots", {})
-        if len(roots) != 1:
-            return []
-        output_id = next(iter(roots))
-    # Match the exact business idempotency key used by review.preview, including
-    # a previously failed job's explicit retry. Never pick a different output.
-    job = review.find_preview(db, ctx, change, output_id)
-    return [job] if job and job.created_by == run.created_by else []
 
 
 def _retry_local_intent(run, task, attempt):
@@ -449,6 +471,9 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         return []
     ctx = ctx or service.execution_context(db, run)
     attempts = service.latest_attempts(db, [t.id for t in rows])
+    candidates, previews = engineering_recovery.matches(db, ctx, run, rows, attempts)
+    resumed = _receipt_matches(db, run, attempts)
+    sandboxes = _sandbox_matches(db, run, rows, attempts)
     media = _generation_matches(
         db,
         run,
@@ -522,11 +547,8 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if phase == "sandbox":
             # The grant is consumed before any network call. If the process died
             # later, a missing artifact cannot authorize another billable command.
-            from app.models.harness import SandboxExecution
-
-            ident = uuid.UUID(attempt.operation["execution_id"])
-            sandbox = db.get(SandboxExecution, ident)
-            if sandbox and sandbox.task_id == task.id and sandbox.state == "approved":
+            sandbox = sandboxes.get(task.id)
+            if sandbox and sandbox.state == "approved":
                 task.status, task.error = "queued", {}
                 task.lease_token, task.lease_expires_at = None, None
                 attempt.status = "reconciled"
@@ -551,24 +573,12 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if phase != "tool":
             continue
         name = attempt.operation.get("tool")
-        if name in {"engineering.compose", "engineering.propose", "engineering.selective_edit"}:
-            from app.models.engineering import EngineeringChange
-
-            key = (
-                attempt.operation.get("arguments", {}).get("request_key")
-                if name == "engineering.propose"
-                else str(attempt.id)
-            )
-            try:
-                change = db.scalar(
-                    select(EngineeringChange).where(
-                        EngineeringChange.work_id == run.work_id,
-                        EngineeringChange.request_key == uuid.UUID(str(key)),
-                    )
-                )
-            except (ValueError, TypeError):
-                change = None
+        if name in checkpoint.CANDIDATES:
+            change = candidates.get(task.id)
             if change:
+                state = checkpoint.consume_recovered_action(task.state, attempt.operation)
+                if state is None:
+                    continue
                 receipt = {
                     "tool": name,
                     "status": "succeeded",
@@ -585,8 +595,8 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
                     },
                 }
                 task.state = {
-                    **task.state,
-                    "steps": [*task.state.get("steps", []), {"receipt": receipt}][-20:],
+                    **state,
+                    "steps": [*state.get("steps", []), {"receipt": receipt}][-20:],
                 }
                 task.status = "succeeded" if task.kind == "tool" else "queued"
                 task.result, task.error, task.lease_token, task.lease_expires_at = (
@@ -613,9 +623,9 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if name in {"media.generate", "media.process", "media.export_timeline"}:
             matches = media.get(task.id, [])
         elif name == "media.resume_receipt":
-            matches = _recover_generation(db, run, task, attempt)
+            matches = [resumed[task.id]] if task.id in resumed else []
         elif name == "engineering.preview":
-            matches = _recover_preview(db, ctx, run, attempt)
+            matches = [previews[task.id]] if task.id in previews else []
         else:
             from app.modules.tools.capabilities import get_capability
 
@@ -635,24 +645,9 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if len(matches) != 1:
             continue
         job = matches[0]
-        # Losing the response must consume the same pending action as
-        # successful dispatch. Otherwise validation can queue it again.
-        state = dict(task.state)
-        if pending := state.get("pending_action"):
-            from app.modules.tools.registry import fingerprint
-
-            if (
-                pending.get("kind") != "tool" or pending.get("tool") != name
-                or fingerprint(pending.get("arguments")) != fingerprint(
-                    attempt.operation.get("arguments")
-                )
-            ):
-                continue
-            for field in (
-                "pending_action", "pending_memory_versions", "pending_model_context",
-                "pending_retry", "authorized_receipt_job_id",
-            ):
-                state.pop(field, None)
+        state = checkpoint.consume_recovered_action(task.state, attempt.operation)
+        if state is None:
+            continue
         if name == "engineering.preview":
             # The preview can commit before runtime.apply binds its reservation
             # to the returned job. Restore that exact binding after a lost

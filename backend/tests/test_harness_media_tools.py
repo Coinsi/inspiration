@@ -298,6 +298,11 @@ def test_preview_status_follows_actual_candidate_output(studio):
         assert result.data["status"] == "not_started" and result.data["job_id"] is None
     rendered = preview(client, path, change)
     with sessions() as db:
+        named = invoke(
+            db, ctx(db, ids), ToolContext(), "engineering.preview_status",
+            {**arguments, "output_id": "timeline:" + tid},
+        )
+        assert named.data["job_id"] == rendered["preview_job_id"]
         result = invoke(db, ctx(db, ids), ToolContext(), "engineering.preview_status", arguments)
         assert result.status == "succeeded" and result.data["materialized"], result.model_dump()
         assert result.data["job_id"] == rendered["preview_job_id"]

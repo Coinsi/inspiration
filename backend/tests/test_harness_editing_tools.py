@@ -501,3 +501,45 @@ def test_harness_pause_fences_new_candidate_writes(studio):
         result = invoke(db, ctx(db, ids), task, "engineering.compose", args)
         assert result.status == "failed" and result.error.code == "VERSION_CONFLICT"
         assert db.scalar(select(func.count()).select_from(EngineeringChange)) == 0
+
+
+def test_compose_after_lost_receipt_requires_the_original_lease_provenance(studio):
+    from app.models.harness import ProductionAttempt, ProductionTask
+    from app.modules.harness import job_wait
+    from tests.test_harness_media_tools import context as run_context
+    from tests.test_harness_media_tools import setup_run
+
+    _, sessions, ids = studio
+    wid = work(studio)
+    picture = source(sessions, ids, png("red"))
+    rid, (tid,) = setup_run(sessions, ids)
+    task_context = run_context(rid, tid)
+    task_context.work_id = uuid.UUID(wid)
+    args = {
+        "work_id": wid, "base_revision": 0, "title": "找回合成候选",
+        "recipe": {"mode": "image", "width": 64, "height": 64, "layers": [{"source": picture}]},
+    }
+    with sessions() as db:
+        run, task = db.get(ProductionRun, rid), db.get(ProductionTask, tid)
+        run.work_id = uuid.UUID(wid)
+        run.policy = {"effects": ["candidate"]}
+        db.add(ProductionAttempt(
+            id=uuid.UUID(task_context.input_context["execution"]["request_key"]),
+            task_id=tid, lease_token=task.lease_token, number=1,
+            operation={"phase": "tool", "tool": "engineering.compose", "arguments": args},
+        ))
+        db.commit()
+        result = invoke(db, ctx(db, ids), task_context, "engineering.compose", args)
+        assert result.status == "succeeded", result.error
+        task.status = "uncertain"
+        change = db.get(EngineeringChange, uuid.UUID(result.data["change_id"]))
+        original = dict(change.provenance)
+        change.provenance = {**original, "task_id": str(uuid.uuid4())}
+        db.flush()
+        assert not job_wait.recover_uncertain(db, run)
+        change.provenance = original
+        db.flush()
+        event, = job_wait.recover_uncertain(db, run)
+        assert event["change_id"] == result.data["change_id"]
+        assert task.result["adopted"] is False and task.status == "succeeded"
+        assert db.scalar(select(func.count()).select_from(EngineeringChange)) == 1

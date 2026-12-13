@@ -18,7 +18,7 @@ from app.core.localization import msg
 from app.models.harness import ProductionTask
 from app.models.library import LibraryMedia
 from app.models.transcription import TranscriptionRun
-from app.modules.harness import service
+from app.modules.harness import checkpoint, service
 from app.modules.harness.context import resolve_references
 from app.modules.harness.transcription_tools import observation
 from app.modules.transcription import schemas
@@ -260,10 +260,13 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if isinstance(checked[task.id], Exception):
             continue
         attempt = attempts[task.id]
+        state = checkpoint.consume_recovered_action(task.state, attempt.operation)
+        if state is None:
+            continue
         task.status, task.error = "waiting_transcription", {}
         task.lease_token, task.lease_expires_at = None, None
         task.state = {
-            **task.state,
+            **state,
             "waiting_transcription_id": str(ident),
             "recovered_attempt_id": str(attempt.id),
         }

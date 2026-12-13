@@ -265,7 +265,12 @@ def test_lost_submission_receipt_recovers_exact_asr_intent_without_repeating(stu
         task.status = "uncertain"
         db.flush()
         run = db.get(ProductionRun, run_id)
+        pending = {"kind": "tool", "tool": "media.transcribe", "arguments": args}
+        task.state = {"pending_action": {**pending, "arguments": {"other": True}}}
+        assert not wait.recover_uncertain(db, run)
+        task.state = {"pending_action": pending}
         result = wait.recover_uncertain(db, run)
+        assert "pending_action" not in task.state
         assert result[0]["kind"] == "task.transcription_recovered"
         assert task.status == "waiting_transcription" and task.state[
             "waiting_transcription_id"

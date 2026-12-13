@@ -242,9 +242,8 @@ def change_out(row):
     }
 
 
-def propose(db, ctx, work_id, data):
-    require(ctx.role, "engineering.edit")
-    row = work(db, ctx, work_id, lock=True)
+def proposal_fingerprint(data):
+    """Shared by the writer and recovery of a lost tool receipt."""
     # Keep fingerprints of requests made before the collaboration contract stable.
     request_content = data.model_dump(mode="json", exclude={"read_preconditions", "provenance"})
     if data.read_preconditions:
@@ -253,11 +252,17 @@ def propose(db, ctx, work_id, data):
         ]
     if any(data.provenance.model_dump().values()):
         request_content["provenance"] = data.provenance.model_dump(mode="json")
-    fp = hashlib.sha256(
+    return hashlib.sha256(
         json.dumps(
             request_content, sort_keys=True, ensure_ascii=False, separators=(",", ":")
         ).encode()
     ).hexdigest()
+
+
+def propose(db, ctx, work_id, data):
+    require(ctx.role, "engineering.edit")
+    row = work(db, ctx, work_id, lock=True)
+    fp = proposal_fingerprint(data)
     prior = db.scalar(
         select(EngineeringChange).where(
             EngineeringChange.work_id == row.id,

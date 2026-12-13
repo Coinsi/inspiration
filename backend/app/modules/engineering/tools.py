@@ -84,22 +84,20 @@ def read(db, ctx, context, args):
     }
 
 
-def propose(db, ctx, context, args):
-    from app.modules.engineering import service
+def proposal_data(context, args):
+    """Merge document reads exactly once using the same validated wire types."""
     from app.modules.harness.read_tracking import merge
 
     scoped(context, args.work_id)
-    return service.propose(
-        db,
-        ctx,
-        args.work_id,
-        schemas.Propose.model_validate(
-            {
-                **args.model_dump(exclude={"work_id"}),
-                "read_preconditions": merge(context, args.model_dump()["read_preconditions"]),
-            }
-        ),
-    )
+    data = args.model_dump(exclude={"work_id"})
+    data["read_preconditions"] = merge(context, data["read_preconditions"])
+    return schemas.Propose.model_validate(data)
+
+
+def propose(db, ctx, context, args):
+    from app.modules.engineering import service
+
+    return service.propose(db, ctx, args.work_id, proposal_data(context, args))
 
 
 def preview(db, ctx, context, args):

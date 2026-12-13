@@ -29,6 +29,27 @@ JOB_TOOLS = JOB_PRODUCERS | {
 CANDIDATES = {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
 
 
+def consume_recovered_action(state, operation):
+    """Mirror successful tool dispatch when the worker lost its receipt."""
+    pending = state.get("pending_action")
+    if pending is None:
+        return dict(state)
+    if (
+        not isinstance(pending, dict)
+        or pending.get("kind") != "tool" or pending.get("tool") != operation.get("tool")
+        or registry.fingerprint(pending.get("arguments"))
+        != registry.fingerprint(operation.get("arguments"))
+    ):
+        return None
+    return {
+        k: v for k, v in state.items()
+        if k not in {
+            "pending_action", "pending_memory_versions", "pending_model_context",
+            "pending_retry", "authorized_receipt_job_id",
+        }
+    }
+
+
 def bind_retry(state, action):
     """An explicit user retry fixes the tool and its original arguments."""
     return {
