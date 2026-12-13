@@ -1052,5 +1052,8 @@
   "quoteType.video": "Video",
   "quoteTotal": "Estimated total · {{points}} credits",
   "quoteReadOnly": "Estimate only. No jobs were submitted or generation credits reserved. Prices will be checked again before production.",
-  "quoteIncomplete": "The estimate is incomplete. Request a new quote."
+  "quoteIncomplete": "The estimate is incomplete. Request a new quote.",
+  "productionElapsed": "Elapsed {{duration}}",
+  "productionUpdated": "Updated {{time}}",
+  "productionRetrying": "Waiting for {{n}} results. We’ll check again using the original requests."
 }

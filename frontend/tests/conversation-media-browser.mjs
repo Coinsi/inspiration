@@ -21,13 +21,15 @@ window.calls=[]; window.summary=productionBriefStatus;
 function Fixture(){
  const [phase,setPhase]=useState('queued'),[kind,setKind]=useState('video');
  const [batch,setBatch]=useState(undefined);
+ const [time,setTime]=useState({});
+ window.changeTime=setTime;
  window.changePhase=setPhase; window.changeKind=setKind; window.changeBatch=setBatch;
  const outputs=[1,2].map(i=>({id:kind+i,type:kind,blob_hash:kind+i}));
  const title=phase==='queued'?'等待生成雨夜镜头':phase==='materializing'?'正在接收雨夜镜头':'正在生成雨夜镜头';
  return <main><p className="fixture-assistant">创作助理</p>
  <ConversationGenerationProgress onDetails={()=>window.details=true}
  steps={(batch?.items||[]).map((item,i)=>({id:item.task_id,message:['雾中的港口','系缆绳的手','远处的航道','汽笛','船尾灯','堤岸的灯光和潮水一同消失在远方的雾里，镜头缓缓拉远'][i]}))}
- progress={{kind,phase,title,batch,message:phase==='queued'?'生成请求已提交，正在等待开始。':phase==='materializing'?'生成服务已返回，正在保存并检查媒体文件。':'正在按参考图生成，完成后会显示在这里。',started_at:null,updated_at:null,completed_outputs:0}}/>
+ progress={{kind,phase,title,batch,message:phase==='queued'?'生成请求已提交，正在等待开始。':phase==='materializing'?'生成服务已返回，正在保存并检查媒体文件。':'正在按参考图生成，完成后会显示在这里。',started_at:null,updated_at:null,...time,completed_outputs:0}}/>
  {phase==='completed'&&<ConversationMediaResults projectId="fixture" outputs={outputs} disabled={false}
  reuse={(output,mode)=>window.calls.push({action:'reuse',id:output.id,mode})}
  onRecreate={output=>window.calls.push({action:'recreate',id:output.id})}
@@ -68,6 +70,14 @@ try {
   await page.screenshot({ path: resolve(out, 'waiting-light.png'), fullPage: true });
   await page.evaluate(() => window.changePhase('generating'));
   await page.locator('.conversation-generation[data-phase=generating]').getByText('正在生成视频', {exact:true}).waitFor();
+  const elapsed = page.locator('.conversation-request-time');
+  assert.equal(await elapsed.count(), 0);
+  await page.evaluate(() => window.changeTime({
+    started_at: new Date(Date.now()-27*3600000).toISOString(),
+    updated_at: new Date(Date.now()-3*60000).toISOString(),
+  }));
+  await elapsed.getByText(/本轮已过 1\s*天 3\s*小时/).waitFor();
+  await elapsed.getByText(/最近更新/).waitFor();
   await page.evaluate(() => document.documentElement.className='dark');
   await page.screenshot({ path: resolve(out, 'waiting-dark.png'), fullPage: true });
   await page.setViewportSize({ width:390,height:844 });
@@ -76,7 +86,7 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await page.locator('.conversation-generation-spin').evaluate(el => getComputedStyle(el).animationName), 'none');
   await page.evaluate(() => window.changeBatch({
-    total: 36, counts: { completed: 29, generating: 1, failed: 1, queued: 4, materializing: 1 },
+    total: 36, retrying_reads: 2, counts: { completed: 29, generating: 1, failed: 1, queued: 4, materializing: 1 },
     items: [
       ['completed', 'completed', '结果已就绪'], ['generating', 'generating', '正在生成视频'],
       ['materializing', 'validating', '正在校验'], ['failed', 'uncertain', '待核对'],
@@ -86,6 +96,8 @@ try {
   const batch = page.locator('.conversation-batch');
   await batch.getByText('已完成 29 / 36 项').waitFor();
   await batch.getByText('1 项需处理').waitFor();
+  await batch.getByText(/有 2 项暂时无法读取结果/).waitFor();
+  await batch.getByText(/本轮已过 1\s*天 3\s*小时/).waitFor();
   assert.equal(await batch.locator('li[data-stage=uncertain]').innerText().then(t=>t.includes('待核对')),true);
   for (const width of [320,390,1080]) {
     await page.setViewportSize({ width, height: 844 });
@@ -97,6 +109,13 @@ try {
   await page.setViewportSize({ width:390,height:844 });
   await page.evaluate(() => { window.changeBatch(undefined); window.changePhase('materializing'); });
   await page.locator('.conversation-generation[data-phase=materializing]').getByText('正在读取生成结果', {exact:true}).waitFor();
+  await page.evaluate(() => window.changeTime({
+    started_at: new Date(Date.now()-5*60000).toISOString(), updated_at: "bad-date",
+  }));
+  await elapsed.getByText(/本轮已过 5\s*分钟/).waitFor();
+  assert.equal(await elapsed.getByText(/最近更新/).count(), 0);
+  await page.evaluate(() => window.changeTime({ started_at: new Date(Date.now()+3600000).toISOString() }));
+  await elapsed.waitFor({ state: 'detached' });
   await page.evaluate(() => {window.changeKind('image');window.changePhase('completed');});
   await page.getByRole('button',{name:'讨论这张',exact:true}).first().waitFor();
   assert.equal(await page.locator('.conversation-generation').count(),0);

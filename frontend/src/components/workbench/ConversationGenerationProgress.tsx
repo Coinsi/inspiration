@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 
 import { AudioLines, Check, CircleAlert, CirclePause, Clock3, Film, Image, Loader2 } from "lucide-react";
@@ -12,6 +13,7 @@ export type MediaProgress = {
     "validating" | "uncertain" | "blocked" | "queued_alternate" | "retrying_read";
   batch?: {
     total: number;
+    retrying_reads?: number;
     counts: Partial<Record<MediaProgress["phase"], number>>;
     items: (Pick<MediaProgress, "kind" | "phase" | "stage" | "task_id" | "title"> & { position: number })[];
   };
@@ -23,6 +25,57 @@ export type MediaProgress = {
   job_id?: string;
   task_id?: string;
 };
+
+function RequestTime({ progress }: { progress: MediaProgress }) {
+  const { t, lang } = useI18n();
+  const started = Date.parse(progress.started_at || "");
+  const updated = Date.parse(progress.updated_at || "");
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (!Number.isFinite(started)) return;
+    let timer: number | undefined;
+    const tick = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const time = Date.now();
+      setNow(time);
+      timer = window.setTimeout(tick, 60_000 - Math.max(0, time - started) % 60_000);
+    };
+    tick();
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      document.removeEventListener("visibilitychange", tick);
+      window.clearTimeout(timer);
+    };
+  }, [started]);
+
+  const minutes = Math.floor((now - started) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 2) return null;
+
+  const unit = (value: number, unit: string) => new Intl.NumberFormat(lang, {
+    style: "unit", unit, unitDisplay: "short",
+  }).format(value);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  const rest = minutes % 60;
+  const duration = [
+    days && unit(days, "day"),
+    hours && unit(hours, "hour"),
+    !days && rest && unit(rest, "minute"),
+  ].filter(Boolean).join(" ");
+  const format = new Intl.DateTimeFormat(lang, {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  return <div className="conversation-request-time">
+    <time dateTime={progress.started_at!} title={format.format(started)}>
+      {t("workbench:productionElapsed", { duration })}
+    </time>
+    {updated >= started && updated <= Date.now() && <time dateTime={progress.updated_at!}>
+      {t("workbench:productionUpdated", { time: format.format(updated) })}
+    </time>}
+  </div>;
+}
 
 function BatchProgress({ progress, steps, onDetails }: {
   progress: MediaProgress;
@@ -41,6 +94,10 @@ function BatchProgress({ progress, steps, onDetails }: {
       <span>{uiText("workbench:batchDone", { done: batch.counts.completed || 0, total: batch.total })}</span>
       {issues > 0 && <span className="conversation-batch-issue">{uiText("workbench:batchIssues", { count: issues })}</span>}
     </figcaption>
+    <RequestTime progress={progress} />
+    {!!batch.retrying_reads && <div className="conversation-batch-retries" role="status">
+      {uiText("workbench:productionRetrying", { n: batch.retrying_reads })}
+    </div>}
     <ol>
       {batch.items.map(item => {
         const spinning = item.phase === "generating" || item.phase === "materializing";
@@ -91,5 +148,6 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
       {progress.stage === "retrying_read" && <small>{progress.message}</small>}
       {progress.completed_outputs > 0 && <small>{uiText("workbench:thereAreCompletedOutputsResultsAvailableForViewing", { completed_outputs: progress.completed_outputs })}</small>}
     </figcaption>
+    <RequestTime progress={progress} />
   </figure>;
 }

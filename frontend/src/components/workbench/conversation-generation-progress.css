@@ -21,6 +21,16 @@
 .conversation-generation-heading strong { color: hsl(var(--fg)); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .conversation-generation p { margin: 5px 0 0 23px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .conversation-generation small { display: block; margin: 5px 0 0 23px; font-size: 12px; }
+.conversation-request-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin: 6px 0 0 25px;
+}
+.conversation-batch .conversation-request-time { margin: -4px 0 10px; }
+.conversation-batch-retries { font-size: 12px; margin-bottom: 10px; line-height: 1.65; }
 .conversation-generation-spin { animation: conversation-generation-spin 1.4s linear infinite; }
 @keyframes conversation-generation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .conversation-generation-spin { animation: none; } }

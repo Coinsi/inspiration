@@ -1050,5 +1050,8 @@
   "quoteType.video": "视频",
   "quoteTotal": "合计约 {{points}} 积分",
   "quoteReadOnly": "仅询价，未提交任务或预扣生成积分。开始制作前会重新估价。",
-  "quoteIncomplete": "估价明细不完整，请重新询价。"
+  "quoteIncomplete": "估价明细不完整，请重新询价。",
+  "productionElapsed": "本轮已过 {{duration}}",
+  "productionUpdated": "最近更新 {{time}}",
+  "productionRetrying": "有 {{n}} 项暂时无法读取结果，将用原任务编号继续查询。"
 }
