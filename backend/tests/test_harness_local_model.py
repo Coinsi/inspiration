@@ -381,6 +381,15 @@ async def test_real_authoring_respects_rejection(writer, tmp_path):
 
 @pytest.mark.asyncio
 async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp_path, monkeypatch):
+    await _video_delivery(studio, writer, tmp_path, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_real_connected_project_journey(studio, writer, tmp_path, monkeypatch):
+    await _video_delivery(studio, writer, tmp_path, monkeypatch, journey=True)
+
+
+async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=False):
     import io
     import urllib.request
     from decimal import Decimal
@@ -459,10 +468,18 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
         dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
         dev_server_database_filename=str(tmp_path / "temporal.db"),
     ) as env:
+        scenes = "第一段是海边的灯塔亮起，第二段是渡轮驶入港口。各一段，不用参考图。"
+        if journey:
+            from tests.harness_project_journey import build_story
+
+            colour = await build_story(env, writer, settled)
+            scenes = (
+                "按刚才保存的两条分镜，按顺序每镜独立生成一段，不用参考图。"
+                "第一段写明灯塔的颜色，第二段写明船的类型。"
+            )
         rid = send(
             path, "请用项目里的「潮声视频」模型，独立生成两段视频。"
-            "第一段是海边的灯塔亮起，第二段是渡轮驶入港口。各一段，不用参考图。"
-            "请先提交一份合计报价给我确认，制作完成后告诉我拿到了几段。",
+            + scenes + "请先提交一份合计报价给我确认，制作完成后告诉我拿到了几段。",
         )
         assert await pump(env.client, sessions) == 1
         async with workers(env.client, sessions, enable_relay=False):
@@ -474,6 +491,8 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
             first, second = [item["arguments"] for item in run["plan"]["tasks"]]
             assert "灯塔" in first["prompt"] and "渡轮" in second["prompt"]
             assert first["provider"] == second["provider"] == provider
+            if journey:
+                assert colour[0] in first["prompt"]
             with sessions() as db:
                 assert not db.scalar(select(GenerationJob.id))
                 tools = db.scalars(select(ProductionAttempt.operation["tool"].astext))
@@ -500,7 +519,9 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
             print("Resumed", phase, "after", int(time.monotonic() - started),
                   "seconds, previous chat session", previous.status_code, flush=True)
 
-        review = int(os.getenv("HARNESS_APPROVAL_SECONDS", "0"))
+        wait_case = os.getenv("HARNESS_WAIT_CASE", "video")
+        wait = wait_case == ("journey" if journey else "video")
+        review = int(os.getenv("HARNESS_APPROVAL_SECONDS", "0")) if wait else 0
         if review:
             from app.models.billing import CreditReservation
             from app.models.harness import ProductionRun
@@ -552,7 +573,7 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
         assert account(studio) == (750, 250)
         assert submitted == polled == ["clip-1", "clip-2"]
         print("Both accepted without an active agent worker", submitted, flush=True)
-        hold = int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0"))
+        hold = int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0")) if wait else 0
         if hold:
             await offline(hold, "two accepted jobs")
             assert set(pending()) == set(job_ids)

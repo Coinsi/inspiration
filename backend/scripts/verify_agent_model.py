@@ -19,6 +19,7 @@ CASES = {
     "authoring": "authoring_respects",
     "price": "read_only_quote",
     "video": "video_batch",
+    "journey": "connected_project_journey",
 }
 
 
@@ -52,15 +53,20 @@ def main():
         value = os.getenv(key)
         parser.add_argument("--" + flag, type=local_file, default=value, required=not value)
     parser.add_argument("--case", choices=["all", *CASES], default="all")
-    parser.add_argument("--approval-seconds", type=int, default=0)
-    parser.add_argument("--accepted-seconds", type=int, default=0)
+    for stage in ("approval", "accepted"):
+        parser.add_argument(
+            f"--{stage}-seconds", type=int, default=0,
+            help="Offline wait in seconds. With --case all, only the connected journey waits.",
+        )
     args = parser.parse_args()
     if not __debug__:
         parser.error("This drill requires Python assertions")
     if not args.gguf.lower().endswith(".gguf"):
         parser.error("--gguf must be a local GGUF model")
-    if args.case not in {"video", "all"} and (args.approval_seconds or args.accepted_seconds):
-        parser.error("Offline waits require --case video or --case all")
+    if args.case not in {"video", "journey", "all"} and (
+        args.approval_seconds or args.accepted_seconds
+    ):
+        parser.error("Offline waits require --case video, --case journey or --case all")
     if any(not 0 <= seconds <= 7 * 86400 for seconds in (
         args.approval_seconds, args.accepted_seconds,
     )):
@@ -80,6 +86,7 @@ def main():
         os.environ.update(
             HARNESS_LLAMA_SERVER=args.llama_server, HARNESS_GGUF=args.gguf,
             TEMPORAL_TEST_CLI=args.temporal_cli,
+            HARNESS_WAIT_CASE="video" if args.case == "video" else "journey",
             HARNESS_APPROVAL_SECONDS=str(args.approval_seconds),
             HARNESS_ACCEPTED_SECONDS=str(args.accepted_seconds),
             ACCESS_TOKEN_EXPIRE_MINUTES="720", PRODUCTION_HARNESS_ENABLED="true",
