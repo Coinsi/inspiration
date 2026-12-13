@@ -1040,5 +1040,15 @@
   "tlField.hidden": "隐藏",
   "tlField.gap": "前 / 后空隙",
   "tlField.transition": "转场",
-  "tlField.note": "备注"
+  "tlField.note": "备注",
+  "run.media.quote": "比较制作费用",
+  "quoteTitle": "制作估价",
+  "quoteRequests": "{{n}} 次独立请求",
+  "quoteSources": "每次引用 {{n}} 份素材",
+  "quoteType.image": "图片",
+  "quoteType.audio": "音频",
+  "quoteType.video": "视频",
+  "quoteTotal": "合计约 {{points}} 积分",
+  "quoteReadOnly": "仅询价，未提交任务或预扣生成积分。开始制作前会重新估价。",
+  "quoteIncomplete": "估价明细不完整，请重新询价。"
 }

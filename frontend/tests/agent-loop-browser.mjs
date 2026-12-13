@@ -397,6 +397,33 @@ try {
   assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"], review_id: editTimeline.review_id,
     run_id: "review", expected_revision: 8 });
 
+  const quote = {
+    points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,
+    items: [
+      { index: 1, provider: "潮声视频", request_type: "video", points: "2.50", count: 2, requests: 2, reference_count: 1 },
+      { index: 2, provider: "灯塔图片", request_type: "image", points: "1.25", count: 1, requests: 1, reference_count: 0 },
+    ],
+  };
+  conversation.messages = [
+    { ...first, content: "做两段视频和一张海报大概要多少积分？只问价。" },
+    { ...reply, content: "按你选的模型估算，下面是各项费用。", context: {
+      production: { ...production, activity: { count: 1, recent: [
+        { id: "quote", tool: "media.quote", outcome: "succeeded" },
+      ] }, saved_resources: [], media_quote: quote },
+    } },
+  ];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await load();
+  await page.getByText("合计约 3.75 积分", { exact: true }).waitFor();
+  assert.equal(await page.locator(".media-quote li").count(), 2);
+  assert.equal(await page.locator(".media-quote button, .conversation-plan-decision").count(), 0);
+  await save("quote-mobile");
+  quote.points = "0";
+  await load();
+  await page.getByRole("alert").filter({ hasText: "估价明细不完整" }).waitFor();
+  assert.equal(await page.locator(".media-quote").count(), 0);
+  await page.setViewportSize({ width: 1280, height: 860 });
+
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },
@@ -410,7 +437,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, timeline edits and source playback, EN, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, uncharged estimates, timeline edits and source playback, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

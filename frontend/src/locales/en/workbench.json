@@ -1042,5 +1042,15 @@
   "tlField.hidden": "Hidden",
   "tlField.gap": "Gap before / after",
   "tlField.transition": "Transition",
-  "tlField.note": "Note"
+  "tlField.note": "Note",
+  "run.media.quote": "Compare generation costs",
+  "quoteTitle": "Cost estimate",
+  "quoteRequests": "Independent requests · {{n}}",
+  "quoteSources": "Sources per request · {{n}}",
+  "quoteType.image": "Image",
+  "quoteType.audio": "Audio",
+  "quoteType.video": "Video",
+  "quoteTotal": "Estimated total · {{points}} credits",
+  "quoteReadOnly": "Estimate only. No jobs were submitted or generation credits reserved. Prices will be checked again before production.",
+  "quoteIncomplete": "The estimate is incomplete. Request a new quote."
 }

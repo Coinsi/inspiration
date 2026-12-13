@@ -243,3 +243,20 @@
 .transcript-cue button { font-variant-numeric: tabular-nums; font-size: 12px; padding-inline: 4px; }
 .transcript-cue p { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .transcript-cue + .transcript-cue > small { color: hsl(var(--accent)); }
+
+.media-quote { margin-block: 10px; font-variant-numeric: tabular-nums; }
+.media-quote ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  max-height: min(35dvh, 300px);
+  scrollbar-width: thin;
+  border-block: 1px solid hsl(var(--border));
+}
+.media-quote li { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; padding: 8px 0; }
+.media-quote li + li { border-top: 1px solid hsl(var(--border)); }
+.media-quote li > span:first-child { flex: 1 1 140px; min-width: 0; }
+.media-quote li > span:last-child { margin-inline-start: auto; }
+.media-quote small { color: hsl(var(--muted)); }
+.media-quote li small { display: block; }

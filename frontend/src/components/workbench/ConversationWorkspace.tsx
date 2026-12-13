@@ -1,3 +1,4 @@
+import { MediaQuote } from "./MediaQuote";
 import { message as uiText, formatLocale } from "@/lib/localization";
 import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
@@ -1452,6 +1453,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                     setMode("text"); setDraft(next); focusComposer();
                   }}
                 >
+                  {run?.media_quote != null && <MediaQuote value={run.media_quote} providers={providers.data} />}
                   {mediaWaiting && <ConversationGenerationProgress
                     progress={mediaStage} steps={m.progress} onDetails={() => setDetailsId(m.id)}
                   />}
