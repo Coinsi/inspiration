@@ -86,6 +86,7 @@ export function watchConversation(
   let retry: ReturnType<typeof setTimeout> | undefined;
   let warning: ReturnType<typeof setTimeout> | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let backoff = 2_000;
 
   async function connect() {
     const token = getToken();
@@ -138,6 +139,7 @@ export function watchConversation(
             warning = undefined;
             void client.cancelQueries({ queryKey: key, exact: true }, { silent: true });
             client.setQueryData(key, next);
+            backoff = 2_000;
             setState("connected");
           }
         }
@@ -149,7 +151,8 @@ export function watchConversation(
         setState("idle");
         warning = setTimeout(() => setState("reconnecting"), 8000);
       }
-      retry = setTimeout(connect, 2000);
+      retry = setTimeout(connect, backoff);
+      backoff = Math.min(30_000, backoff * 2);
     }
   }
   void connect();
@@ -162,6 +165,31 @@ export function watchConversation(
   };
 }
 
+/** Keep the server run independent of how many hidden browser tabs show it.
+ * A fresh snapshot on return also covers changes missed during suspension. */
+export function watchVisibleConversation(
+  page: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">,
+  start: () => () => void,
+  setState: (state: StreamState) => void,
+) {
+  let stop: (() => void) | undefined;
+  const sync = () => {
+    if (page.visibilityState === "hidden") {
+      stop?.();
+      stop = undefined;
+      setState("idle");
+    } else {
+      stop ??= start();
+    }
+  };
+  page.addEventListener("visibilitychange", sync);
+  sync();
+  return () => {
+    page.removeEventListener("visibilitychange", sync);
+    stop?.();
+  };
+}
+
 export function useConversationStream(
   projectId: string,
   conversationId: string | null,
@@ -171,6 +199,8 @@ export function useConversationStream(
   const client = useQueryClient();
   useEffect(() => {
     setState("idle");
-    if (conversationId) return watchConversation(client, projectId, conversationId, lang, setState);
+    if (conversationId) return watchVisibleConversation(
+      document, () => watchConversation(client, projectId, conversationId, lang, setState), setState,
+    );
   }, [projectId, conversationId, lang, client, setState]);
 }

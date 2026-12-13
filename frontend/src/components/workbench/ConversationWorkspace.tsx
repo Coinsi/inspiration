@@ -454,10 +454,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     structuralSharing: shareConversation,
     retry: (count, error) => count < 3 && !isAccessError(error),
     refetchOnMount: "always",
-    refetchInterval: (q) =>
-      visible && stream !== "connected" && !isAccessError(q.state.error) && q.state.data?.messages.some((m) => active.has(m.status))
-        ? 2000
-        : false,
+    refetchInterval: (q) => {
+      if (!visible || stream === "connected" || isAccessError(q.state.error)) return false;
+      const turns = q.state.data?.messages;
+      if (!turns?.some(m => active.has(m.status))) return false;
+      if (q.state.error) return 15_000;
+      if (!turns.some(m => m.status === "running" || m.status === "queued")) return 10_000;
+      return stream === "reconnecting" ? 5_000 : 2_000;
+    },
   });
   const unavailable = isAccessError(detailQuery.error);
   const detail = unavailable ? { ...detailQuery, data: undefined } : detailQuery;

@@ -152,6 +152,40 @@ try {
   await page.getByText("时间线已保存。", { exact: true }).last().waitFor();
   assert.equal(await input.inputValue(), draft);
 
+  // Headless Chrome keeps every page visible. Drive its standard visibility
+  // event explicitly and observe the real fetch signal on the production bundle.
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch;
+    window.fetch = (url, init) => {
+      if (String(url).includes("/chat-fixture/events?")) window.progressSignal = init.signal;
+      return originalFetch(url, init);
+    };
+  });
+  const eventRoute = "**/conversations/chat-fixture/events?**";
+  // Leave the live request pending until the app aborts it. Fulfilling an
+  // already canceled route would mask the behavior under test.
+  await page.route(eventRoute, () => {});
+  chat.messages[1].status = "running";
+  await page.reload();
+  await page.waitForFunction(() => window.progressSignal && !window.progressSignal.aborted);
+  const setVisibility = state => page.evaluate(value => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+  await setVisibility("hidden");
+  await page.waitForFunction(() => window.progressSignal.aborted);
+  const pausedReads = reads;
+  await new Promise(resolve => setTimeout(resolve, 2_500));
+  assert.equal(reads, pausedReads);
+  chat.messages[1].status = "completed";
+  chat.messages[1].content = "后台剪辑已完成。";
+  await setVisibility("visible");
+  await page.getByText("后台剪辑已完成。", { exact: true }).last().waitFor();
+  await page.unroute(eventRoute);
+  assert.equal(await input.inputValue(), draft);
+  assert.ok(reads > pausedReads);
+  assert.equal(logins, 1);
+
   // Another tab signs in as a different member of the same project. Fixtures
   // expose the same chat ID to both users, but their local drafts must be private.
   const peer = await context.newPage();
@@ -169,7 +203,7 @@ try {
   assert.equal(await input.count(), 0);
   assert.deepEqual(fixture.blockedWrites, []);
   assert.deepEqual(errors, []);
-  console.log("PASS SSE 401, same conversation, draft retained, no duplicate action, temporary 503, lost access and recovery, tab switch");
+  console.log("PASS SSE 401, same conversation, draft retained, no duplicate action, temporary 503, lost access and recovery, hidden tab resync, tab switch");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png") });
   console.error({ streams, reads, logins, errors });

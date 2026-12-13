@@ -22,7 +22,7 @@ await build({
     }
   }],
 });
-const { watchConversation, shareConversation } = await import(output.href);
+const { watchConversation, watchVisibleConversation, shareConversation } = await import(output.href);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test("a live turn only updates its localized cache and restores polling on interrupted SSE", async (t) => {
@@ -158,4 +158,51 @@ test("a denied stream requests only the matching detail, never one closed by its
   assert.deepEqual(states, ["idle"]);
   assert.equal(reads.mock.callCount(), 1);
   assert.deepEqual(reads.mock.calls[0].arguments, [{ queryKey: key, exact: true }]);
+});
+
+test("hidden windows release the reader, suppress retries and open a fresh snapshot on return", async t => {
+  const page = new EventTarget();
+  const visibility = value => {
+    page.visibilityState = value;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  visibility("hidden");
+  const client = new QueryClient();
+  const states = [];
+  const key = ["conversation", "project", "chat", "en"];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", (_, { signal }) => {
+    const turn = calls.push(signal);
+    return Promise.resolve(new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("event: snapshot\ndata: " +
+          JSON.stringify({ id: "chat", messages: [{ id: String(turn), ordinal: turn }] }) + "\n\n"));
+        signal.addEventListener("abort", () => controller.close());
+      },
+    })));
+  });
+  const report = value => states.push(value);
+  const stop = watchVisibleConversation(page, () =>
+    watchConversation(client, "project", "chat", "en", report), report);
+  t.after(() => { stop(); client.clear(); });
+  await tick();
+  assert.equal(calls.length, 0);
+  visibility("visible");
+  visibility("visible");
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(client.getQueryData(key).messages[0].id, "1");
+  visibility("hidden");
+  await tick();
+  assert.ok(calls[0].aborted);
+  assert.equal(states.at(-1), "idle");
+  visibility("visible");
+  await tick();
+  assert.equal(calls.length, 2);
+  assert.equal(client.getQueryData(key).messages[0].id, "2");
+  stop();
+  visibility("visible");
+  await tick();
+  assert.ok(calls[1].aborted);
+  assert.equal(calls.length, 2);
 });
