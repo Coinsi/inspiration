@@ -1834,5 +1834,7 @@
   "harness.videoDuration": "请用 provider_params.duration 指定模型支持的正整数秒数。",
   "harness.assemblyVideos": "每个制作任务须生成一段视频。按已保存分镜制作时，请为每个镜头安排一个任务。",
   "harness.assemblyEvidence": "无法用这批结果核实全部视频、文件版本和时长。已有素材已保留，未继续剪辑或重新生成。",
-  "harness.assemblyBound": "只能用这批已验收的视频和已确认的剪辑版本。请检查素材、顺序、时长和导出设置。"
+  "harness.assemblyBound": "只能用这批已验收的视频和已确认的剪辑版本。请检查素材、顺序、时长和导出设置。",
+  "harness.outlineNeedsCandidate": "本次要求人工采用。请先通过工程候选和对应的预览进行审阅，单独的生成或导出不能完成采用。",
+  "harness.outlineCheckFilm": "请使用 outline.delivery 中的成片引用核验本次导出。报告中只保留该引用。"
 }

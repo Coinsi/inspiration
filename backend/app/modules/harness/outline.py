@@ -44,6 +44,13 @@ def names(outline):
     return [target] if target else []
 
 
+def review_tools(spec):
+    requirements = spec.get("quality_requirements") or {}
+    if requirements.get("criteria") or requirements.get("require_human_review"):
+        return ["media.inspect", "quality.check"]
+    return []
+
+
 def _invalid():
     from app.modules.harness.runtime import DecisionCorrection
 
@@ -89,7 +96,14 @@ def begin(ctx, context, run, task, state, tools, edit=None):
         ))
     ):
         raise _invalid()
+    # Adoption is tied to an actual engineering candidate and its fixed
+    # preview. Saving a timeline or paying for clips cannot provide it.
+    if task.specification.get("quality_requirements", {}).get("require_human_review"):
+        from app.modules.harness.runtime import DecisionCorrection
+
+        raise DecisionCorrection(msg("harness.outlineNeedsCandidate"))
     requested = set(tools)
+    requested.update(review_tools(task.specification))
     if MEDIA in requested:
         requested.add("media.models")
     if any(SOURCES.get(pair, (None, None))[1] for pair in zip(tools, tools[1:], strict=False)):
@@ -210,8 +224,8 @@ def visible(state):
         ]
     if binding := outline.get("export"):
         result["export"] = binding["arguments"]
-    if outline.get("delivery"):
-        result["delivered"] = True
+    if delivery := outline.get("delivery"):
+        result.update(delivered=True, delivery=delivery)
     if sources := outline.get("sources"):
         result.update(
             sources=sources, argument=outline["argument"], read_ids=outline.get("read_ids", []),
@@ -241,7 +255,7 @@ def track_read(state, data):
             return
 
 
-def guard(state, action):
+def guard(state, action, *, spec=None):
     """Deny skipping, repeating, delegating or paying ahead of an approval."""
     from app.modules.harness.runtime import DecisionCorrection
 
@@ -249,10 +263,37 @@ def guard(state, action):
     target = current(outline)
     if isinstance(action, schemas.QuestionAction):
         return
+    checks = review_tools(spec or {}) if not target else []
     if isinstance(action, schemas.FinishAction) and not target:
+        if checks and not action.quality_report_id:
+            raise DecisionCorrection(
+                msg("harness.aQualityInspectionReportWithRealObservationEvidenceHas")
+            )
         return
     if isinstance(action, schemas.ToolAction):
         if action.tool in READS or (target == MEDIA and action.tool == "media.models"):
+            return
+        if action.tool in checks:
+            if delivery := outline.get("delivery"):
+                if action.tool == "media.inspect":
+                    ref = action.arguments.get("reference")
+                    matches = isinstance(ref, dict) and all(
+                        ref.get(key) == value for key, value in delivery.items()
+                    )
+                else:
+                    report = action.arguments.get("report")
+                    refs = report.get("artifacts") if isinstance(report, dict) else None
+                    # The inspect receipt can add optional defaults. Accept
+                    # those, never a different file, crop or time range.
+                    matches = (
+                        isinstance(refs, list) and len(refs) == 1 and isinstance(refs[0], dict)
+                        and all(refs[0].get(key) == value for key, value in delivery.items())
+                        and all(refs[0].get(key) is None for key in (
+                            "region", "start_ms", "end_ms", "instance_id",
+                        ))
+                    )
+                if not matches:
+                    raise DecisionCorrection(msg("harness.outlineCheckFilm"))
             return
         if action.tool == target:
             if target == assembly.EXPORT and not assembly.matches(
@@ -267,7 +308,7 @@ def guard(state, action):
     raise DecisionCorrection(msg("harness.outlineNext"))
 
 
-def approved_batch(state):
+def approved_batch(state, *, spec=None):
     outline = state.get("outline")
     if not outline:
         return state
@@ -282,6 +323,6 @@ def approved_batch(state):
             },
         }
     return {
-        **state, "loaded_tools": [],
+        **state, "loaded_tools": review_tools(spec or {}),
         "outline": {"tools": outline["tools"], "index": len(outline["tools"])},
     }

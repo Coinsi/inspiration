@@ -687,7 +687,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             if signature := pending.state.get("pending_media_plan"):
                 from app.modules.harness import outline
 
-                pending.state = outline.approved_batch(pending.state)
+                pending.state = outline.approved_batch(pending.state, spec=pending.specification)
                 pending.state = {
                     **{k: v for k, v in pending.state.items() if k != "plan_grant"},
                     "approved_media_plans": [

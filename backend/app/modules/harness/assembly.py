@@ -224,9 +224,11 @@ def deliver(state, task, job, receipt):
         or str(job.target_id) != binding["arguments"]["timeline_id"]
     ):
         raise Conflict(msg("harness.assemblyEvidence"))
+    from app.modules.harness.outline import review_tools
+
     check_render(binding, job.input_snapshot)
     state.update(
-        loaded_tools=[],
+        loaded_tools=review_tools(task.specification),
         outline={
             "tools": outline["tools"], "index": len(outline["tools"]),
             "delivery": {k: output[k] for k in ("kind", "id", "expected_blob_hash")},
@@ -235,7 +237,7 @@ def deliver(state, task, job, receipt):
     # There is no creative decision left for this approved render. A paid
     # language call or outage must not strand a verified, deliverable file.
     # Run the regular Finish gate on a new lease, including fresh byte identity.
-    if not task.specification.get("quality_requirements"):
+    if not state["loaded_tools"]:
         meta = receipt["data"]["outputs"][0]["technical_validation"]["metadata"]
         film = {
             "duration_ms": meta["duration_ms"], "width": meta["width"], "height": meta["height"],

@@ -533,3 +533,143 @@ def test_approved_export_recovers_on_either_side_of_enqueue(
         assert render.input_snapshot["harness_origin"]["request_key"] == request
         assert task.state["waiting_job_id"] == str(render.id)
         assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
+
+
+def test_inspect_the_delivered_film_before_a_required_quality_report(studio, monkeypatch, tmp_path):
+    from app.modules.harness import kernel, plan_contracts
+
+    original = plan_contracts.initial_output
+
+    def reviewed(goal):
+        return {
+            **original(goal), "expected_output": "artifact",
+            "quality_requirements": {
+                "criteria": [{
+                    "id": "picture", "kind": "visual", "coverage": "sampled",
+                    "instruction": "核对两个片段的抽样画面",
+                }],
+            },
+        }
+
+    monkeypatch.setattr(plan_contracts, "initial_output", reviewed)
+    author, key, sources, decision = present(studio, monkeypatch, tmp_path)
+    line_id, revision = approve_cut(author, decision)
+    render_id = run_export(author, key, line_id, revision)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert "pending_action" not in task.state
+        film = task.state["outline"]["delivery"]
+        assert film["id"] not in {row["id"] for row in sources}
+        assert set(task.state["loaded_tools"]) == {"media.inspect", "quality.check"}
+    author.action(kind="finish", message="缺少验收回执")
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued" and task.state["decision_feedback"]
+        assert not task.result.get("verified_outputs")
+    author.action(
+        kind="tool", tool="media.inspect", arguments={
+            "reference": film, "frame_times_ms": [1000, 4000],
+        },
+    )
+    decisions = []
+
+    def assess(config, packet, media):
+        prompt = kernel.prepare_cloud_prompt(packet, media)
+        decisions.append((prompt, [part["type"] for part in media]))
+        last = prompt.view["steps"][-1]["receipt"]
+        if last["tool"] == "media.inspect":
+            return {"kind": "tool", "tool": "quality.check", "arguments": {"report": {
+                "artifacts": [last["data"]["reference"]],
+                "findings": [{
+                    "criterion_id": "picture", "outcome": "met",
+                    "rationale": "仅核对了两处抽帧",
+                    "observation_ids": [last["invocation_id"]],
+                }],
+            }}}
+        return {
+            "kind": "finish", "quality_report_id": last["data"]["report_id"],
+            "message": "已交付成片，仅检查了指定的两处抽帧。",
+            "artifacts": [sources[0]],
+        }
+
+    assess.input_capabilities = {"modalities": ["text", "image"], "max_images": 2}
+    monkeypatch.setitem(kernel._KERNELS, "mock", assess)
+    for _ in range(4):
+        runtime.execute(claim(author.sessions, author.run_id), author.sessions)
+        with author.sessions() as db:
+            task = db.get(ProductionTask, key)
+            status = task.status
+            if status not in {"queued", "validating_job"}:
+                break
+    assert len(decisions) == 2, status
+    for prompt, _ in decisions:
+        assert prompt.system == kernel.OUTLINE_CHECK_SYSTEM
+        assert prompt.view["outline"]["delivery"] == film
+        assert {t["name"] for t in prompt.view["tools"]} == {"media.inspect", "quality.check"}
+        assert "child_results" not in prompt.view
+    observed, checked = [prompt.view["steps"][-1]["receipt"] for prompt, _ in decisions]
+    assert observed["tool"] == "media.inspect" and observed["status"] == "succeeded"
+    assert decisions[0][1] == ["text", "image_url"] * 2
+    assert observed["data"]["coverage"]["frames_ms"] == [1000, 4000]
+    assert checked["tool"] == "quality.check" and checked["status"] == "succeeded", checked
+    assert checked["data"]["ready"], checked["data"]["technical"]
+    assert decisions[1][1] == []
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "succeeded" and task.result["quality"]["ready"]
+        assert task.result["quality"]["human_review"]["adopted"] is False
+        result, = task.result["verified_outputs"]
+        assert result["technical_validation"]["expected"]["duration_tolerance_ms"] == 125
+        assert "finish_technical_checks" not in task.state
+        visible, = db.get(ConversationMessage, author.message_id).context["outputs"]
+        assert visible["job_id"] == str(render_id)
+        assert visible["id"] == result["id"] == film["id"]
+        assert len(list(db.scalars(select(GenerationJob)))) == 3
+        assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
+    assert account(studio) == (250, 0)
+
+
+def test_checks_only_apply_to_completed_outlines_and_cannot_authorize_another_film():
+    from app.modules.harness import outline, schemas
+
+    delivery = {"kind": "generation", "id": str(uuid.uuid4()), "expected_blob_hash": "a" * 64}
+    other = {**delivery, "id": str(uuid.uuid4())}
+    spec = {"quality_requirements": {"criteria": [{"id": "visual"}]}}
+    state = {"outline": {"tools": ["media.plan", CREATE, EXPORT], "index": 2}}
+
+    def tool(name, **kwargs):
+        return schemas.ToolAction(kind="tool", tool=name, arguments=kwargs)
+
+    inspect = tool("media.inspect", reference=delivery)
+    with pytest.raises(runtime.DecisionCorrection):
+        outline.guard(state, inspect, spec=spec)
+    state["outline"].update(index=3, delivery=delivery)
+    with pytest.raises(runtime.DecisionCorrection):
+        outline.guard(state, inspect)
+    outline.guard(state, inspect, spec=spec)
+    for action in (
+        tool("media.inspect", reference=other),
+        tool("media.inspect", reference={**delivery, "expected_blob_hash": "b" * 64}),
+        tool("quality.check", report={"artifacts": [delivery, other]}),
+        tool("quality.check", report={"artifacts": [{**delivery, "start_ms": 0, "end_ms": 1}]}),
+        tool(EXPORT), tool("media.generate"), tool("media.plan"), tool("sandbox.run"),
+    ):
+        with pytest.raises(runtime.DecisionCorrection):
+            outline.guard(state, action, spec=spec)
+
+
+def test_human_adoption_cannot_be_replaced_by_an_outline(studio, monkeypatch):
+    from app.modules.harness import plan_contracts
+    from tests.test_agent_authoring import Author
+
+    monkeypatch.setattr(plan_contracts, "initial_output", lambda _: {
+        "expected_output": "artifact", "quality_requirements": {"require_human_review": True},
+    })
+    author = Author(studio, monkeypatch, content="导出候选，等待人工采用。")
+    key = author.action(kind="outline", tools=["media.plan", CREATE, EXPORT])
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued" and task.state["decision_feedback"]
+        assert "outline" not in task.state
+        assert not db.scalar(select(GenerationJob.id))
+        assert not db.scalar(select(CreditReservation.job_id))

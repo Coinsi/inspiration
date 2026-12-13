@@ -642,7 +642,7 @@ def apply_action(db, ticket, action):
     if state.get("outline") and not receipt_only:
         from app.modules.harness import outline
 
-        outline.guard(state, action)
+        outline.guard(state, action, spec=task.specification)
     if isinstance(action, schemas.OutlineAction):
         from app.modules.harness import outline
 
@@ -874,6 +874,10 @@ def apply_action(db, ticket, action):
                     k: v for k, v in action.arguments.items() if k != "metadata_only"
                 }
                 state["inspection"]["reference"] = receipt["data"]["reference"]
+            if action.tool == "quality.check" and receipt["status"] == "succeeded":
+                # The report retains the observation IDs. Finishing or asking
+                # for a human decision must not repeatedly forward the footage.
+                state.pop("inspection", None)
             if action.tool == "memory.search" and receipt["status"] == "succeeded":
                 state["memory_selection"] = receipt["data"]["matches"]
             if receipt["status"] == "succeeded" and action.tool in {
