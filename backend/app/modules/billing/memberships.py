@@ -250,21 +250,27 @@ def reserve(
 def allocations(
     db: Session, job_id: uuid.UUID
 ) -> list[tuple[MembershipTerm, MembershipAllocation]]:
-    return list(
-        db.execute(
+    return [
+        (term, allocation)
+        for term, allocation in db.execute(
             select(MembershipTerm, MembershipAllocation)
             .join(MembershipAllocation, MembershipAllocation.order_id == MembershipTerm.order_id)
             .where(MembershipAllocation.job_id == job_id)
             .order_by(MembershipTerm.expires_at, MembershipTerm.starts_at, MembershipTerm.order_id)
             .execution_options(populate_existing=True)
-        ).tuples()
-    )
+        )
+    ]
 
 
 def settle(db: Session, job_id: uuid.UUID, used_units: int) -> None:
-    """Consume membership usage once, returning surplus only to its original term."""
+    settle_allocations(db, allocations(db, job_id), used_units)
+
+
+def settle_allocations(
+    db: Session, rows: list[tuple[MembershipTerm, MembershipAllocation]], used_units: int,
+) -> None:
+    """Use the same rows validated under the wallet lock, in their original expiry order."""
     remaining = _units(used_units)
-    rows = allocations(db, job_id)
     if remaining > sum(allocation.units for _, allocation in rows):
         raise Conflict(msg('billing.membershipBalanceExceededTheOriginalReservation'))
     completed = [allocation.settled_units is not None for _, allocation in rows]

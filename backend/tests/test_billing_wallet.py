@@ -335,3 +335,127 @@ def test_concurrent_jobs_cannot_spend_the_same_membership_allowance(studio):
         assert balance(db, ids) == (25, 0)
         assert len(list(db.scalars(select(CreditReservation)))) == 1
         assert len(list(db.scalars(select(MembershipAllocation)))) == 1
+
+
+@pytest.mark.parametrize("use_plan", [False, True])
+@pytest.mark.parametrize("outcome", ["settled", "released"])
+def test_generation_uses_one_account_lock_and_one_allocation_read(studio, use_plan, outcome):
+    from collections import Counter
+
+    from sqlalchemy import event
+
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        fund(db, ids, 200)
+        if use_plan:
+            term(db, ids, 10)
+            term(db, ids, 15)
+        jid = job(db, ids)
+    statements = []
+
+    def record(_conn, _cursor, statement, *_):
+        statements.append(statement)
+
+    engine = sessions.kw["bind"]
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        with sessions.begin() as db:
+            wallet.reserve_generation(db, ids["user"], jid, 125)
+        reserve, statements = statements, []
+        with sessions.begin() as db:
+            if outcome == "settled":
+                wallet.settle_generation(db, jid, 120)
+            else:
+                wallet.release_generation(db, jid)
+        finish, statements = statements, []
+        with sessions.begin() as db:
+            if outcome == "settled":
+                wallet.settle_generation(db, jid, 120)
+            else:
+                wallet.release_generation(db, jid)
+        repeated = statements
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    counts = [Counter(s.split()[0] for s in rows) for rows in (reserve, finish, repeated)]
+    print(use_plan, outcome, counts)
+    with sessions() as db:
+        assert balance(db, ids) == (200 - (120 - 25 * use_plan) * (outcome == "settled"), 0)
+        assert db.get(CreditReservation, jid).status == outcome
+        assert len(allocations(db, jid)) == 2 * use_plan
+    assert [c["SELECT"] for c in counts] == [4, 4, 2]
+    assert counts[2] == {"SELECT": 2}
+    for batch in (reserve, finish, repeated):
+        assert sum("FOR UPDATE" in s and "credit_account" in s for s in batch) == 1
+        assert not any("INSERT INTO" in s and "credit_account (" in s for s in batch)
+    assert sum("membership_allocation" in s and s.startswith("SELECT") for s in finish) == 1
+
+
+def test_parallel_first_funding_and_same_reference_create_one_account_entry(studio):
+    _, sessions, ids = studio
+    ref = uuid.uuid4()
+    with sessions() as db:
+        assert db.get(CreditAccount, ids["user"]) is None
+    ready = Barrier(4)
+
+    def give():
+        with sessions.begin() as db:
+            ready.wait(timeout=15)
+            wallet.change(db, ids["user"], "first_funding", ref, available=175)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(give) for _ in range(4)]
+        for future in futures:
+            future.result(timeout=30)
+    with sessions() as db:
+        assert balance(db, ids) == (175, 0)
+        assert db.scalars(select(CreditEntry)).one().available_delta == 175
+        with pytest.raises(Conflict):
+            wallet.change(db, ids["user"], "first_funding", ref, available=180)
+
+
+@pytest.mark.parametrize("outcomes", [("settle", "settle"), ("settle", "release")])
+def test_simultaneous_final_receipts_keep_one_outcome_and_original_sources(studio, outcomes):
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        wallet.change(
+            db, ids["user"], "first_funding", uuid.uuid4(), available=100, grant_available=40
+        )
+        oid = term(db, ids, 50).order_id
+        jid = job(db, ids)
+        wallet.reserve_generation(db, ids["user"], jid, 130)
+    ready = Barrier(2)
+
+    def finish(outcome):
+        with sessions.begin() as db:
+            # Pin a stale ORM object on both sides before either acquires the lock.
+            cached = db.get(CreditReservation, jid)
+            account = db.get(CreditAccount, ids["user"])
+            assert (cached.status, account.available, account.reserved) == ("reserved", 20, 80)
+            ready.wait(timeout=15)
+            if outcome == "release":
+                wallet.release_generation(db, jid)
+            else:
+                try:
+                    wallet.settle_generation(db, jid, 110)
+                except Conflict:
+                    assert cached.status == "released"
+                    return "conflict"
+            return cached.status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(finish, value) for value in outcomes]
+        results = [future.result(timeout=30) for future in futures]
+    with sessions() as db:
+        account = db.get(CreditAccount, ids["user"])
+        plan = db.get(MembershipTerm, oid)
+        state = db.get(CreditReservation, jid).status
+        assert account.reserved == account.grant_reserved == plan.reserved == 0
+        posted = set(db.scalars(select(CreditEntry.kind).where(CreditEntry.reference_id == jid)))
+        if state == "settled":
+            assert results == ["settled", "settled"]
+            assert (account.available, account.grant_available, plan.available) == (40, 0, 0)
+            assert posted == {"generation_reserve", "generation_settle"}
+        else:
+            assert state == "released" and results == ["conflict", "released"]
+            assert (account.available, account.grant_available, plan.available) == (100, 40, 50)
+            assert posted == {"generation_reserve", "generation_release"}

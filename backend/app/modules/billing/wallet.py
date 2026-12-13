@@ -75,17 +75,25 @@ def payment_required(db: Session) -> bool:
 
 def lock_account(db: Session, user_id: uuid.UUID) -> CreditAccount:
     """Serialize every permanent and membership balance change for this user."""
-    db.execute(
-        insert(CreditAccount)
-        .values(user_id=user_id, available=0, reserved=0)
-        .on_conflict_do_nothing(index_elements=[CreditAccount.user_id])
-    )
-    return db.scalars(
+    query = (
         select(CreditAccount)
         .where(CreditAccount.user_id == user_id)
         .with_for_update()
         .execution_options(populate_existing=True)
-    ).one()
+    )
+    account = db.scalar(query)
+    if account is not None:
+        return account
+    # Only a first use needs an INSERT. A concurrent creator may have won
+    # between the read and the insert. In that case lock its committed row.
+    created = db.scalar(
+        insert(CreditAccount)
+        .values(user_id=user_id, available=0, reserved=0)
+        .on_conflict_do_nothing(index_elements=[CreditAccount.user_id])
+        .returning(CreditAccount)
+        .execution_options(populate_existing=True)
+    )
+    return created if created is not None else db.scalars(query).one()
 
 
 def change(
@@ -99,7 +107,26 @@ def change(
     grant_available: int = 0,
     grant_reserved: int = 0,
 ) -> None:
-    account = lock_account(db, user_id)
+    _change_locked(
+        db, lock_account(db, user_id), kind, reference_id,
+        available=available, reserved=reserved,
+        grant_available=grant_available, grant_reserved=grant_reserved,
+    )
+
+
+def _change_locked(
+    db: Session,
+    account: CreditAccount,
+    kind: str,
+    reference_id: uuid.UUID,
+    *,
+    available: int = 0,
+    reserved: int = 0,
+    grant_available: int = 0,
+    grant_reserved: int = 0,
+) -> None:
+    """Apply to the account already locked in this transaction, keeping ledger checks."""
+    user_id = account.user_id
     existing = db.scalar(
         select(CreditEntry).where(
             CreditEntry.kind == kind, CreditEntry.reference_id == reference_id
@@ -203,9 +230,9 @@ def adjust(
         db.add(adjustment)
         db.flush()
         delta = units if operation == "grant" else -units
-        change(
+        _change_locked(
             db,
-            user_id,
+            account,
             "admin_" + operation,
             adjustment.id,
             available=delta,
@@ -236,7 +263,9 @@ def grant_welcome(db: Session, user_id: uuid.UUID) -> None:
     units = preferences.welcome_credits if preferences else 0
     with db.begin_nested():
         if units:
-            change(db, user_id, "welcome_grant", user_id, available=units, grant_available=units)
+            _change_locked(
+                db, account, "welcome_grant", user_id, available=units, grant_available=units
+            )
             audit.record(
                 db,
                 action="billing.welcome_granted",
@@ -245,25 +274,31 @@ def grant_welcome(db: Session, user_id: uuid.UUID) -> None:
                 target_id=user_id,
                 detail={"units": units},
             )
-        # change() refreshes the locked account in sessions with autoflush=False.
-        # Set the one-time marker after that refresh, including zero policies.
         account.welcome_processed_at = datetime.now(UTC)
         db.flush()
 
 
-def _reservation(db: Session, job_id: uuid.UUID) -> CreditReservation | None:
-    # The owner never changes. Read it before taking any row lock so every
-    # wallet operation locks account -> reservation -> membership terms.
-    user_id = db.scalar(select(CreditReservation.user_id).where(CreditReservation.job_id == job_id))
-    if user_id is None:
-        return None
-    lock_account(db, user_id)
-    return db.scalar(
-        select(CreditReservation)
-        .where(CreditReservation.job_id == job_id)
-        .with_for_update()
+def _reservation(
+    db: Session, job_id: uuid.UUID
+) -> tuple[CreditAccount, CreditReservation] | None:
+    # The immutable FK identifies an existing account. Lock it first, then
+    # read the reservation afresh after any competing settlement has committed.
+    owner = select(CreditReservation.user_id).where(CreditReservation.job_id == job_id)
+    account = db.scalar(
+        select(CreditAccount)
+        .where(CreditAccount.user_id == owner.scalar_subquery())
+        .with_for_update(of=CreditAccount)
         .execution_options(populate_existing=True)
     )
+    if account is None:
+        return None
+    reservation = db.scalars(
+        select(CreditReservation)
+        .where(CreditReservation.job_id == job_id, CreditReservation.user_id == account.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    return account, reservation
 
 
 def reserve_generation(db: Session, user_id: uuid.UUID, job_id: uuid.UUID, units: int) -> None:
@@ -297,9 +332,9 @@ def reserve_generation(db: Session, user_id: uuid.UUID, job_id: uuid.UUID, units
             )
         grant_units = min(permanent, account.grant_available)
         if permanent:
-            change(
+            _change_locked(
                 db,
-                user_id,
+                account,
                 "generation_reserve",
                 job_id,
                 available=-permanent,
@@ -316,8 +351,7 @@ def reserve_generation(db: Session, user_id: uuid.UUID, job_id: uuid.UUID, units
         db.flush()
 
 
-def _membership_units(db: Session, reservation: CreditReservation) -> int:
-    allocated = memberships.allocations(db, reservation.job_id)
+def _membership_units(reservation: CreditReservation, allocated) -> int:
     if any(term.user_id != reservation.user_id for term, _ in allocated):
         raise Conflict(msg('billing.theTaskMemberQuotaDoesNotMatchTheOriginalRecord'))
     units = sum(allocation.units for _, allocation in allocated)
@@ -329,9 +363,10 @@ def _membership_units(db: Session, reservation: CreditReservation) -> int:
 
 
 def settle_generation(db: Session, job_id: uuid.UUID, units: int) -> None:
-    reservation = _reservation(db, job_id)
-    if reservation is None:
+    locked = _reservation(db, job_id)
+    if locked is None:
         return
+    account, reservation = locked
     if units < 0:
         raise Conflict(msg('billing.taskCompletionPointsAreInvalid'))
     if reservation.status == "settled":
@@ -341,20 +376,20 @@ def settle_generation(db: Session, job_id: uuid.UUID, units: int) -> None:
     if reservation.status != "reserved":
         raise Conflict(msg('billing.taskPointsHaveBeenReturnedAndCannotBeSettled'))
     with db.begin_nested():
-        membership_reserved = _membership_units(db, reservation)
+        allocated = memberships.allocations(db, job_id)
+        membership_reserved = _membership_units(reservation, allocated)
         membership_used = min(units, membership_reserved)
         permanent_reserved = reservation.units - membership_reserved
         permanent_used = units - membership_used
-        account = lock_account(db, reservation.user_id)
         # Use the original grant reservation first. Extra actual usage may use
         # currently available gifts, but never another task's reserved gifts.
         grant_used = min(permanent_used, reservation.grant_units) + min(
             max(0, permanent_used - permanent_reserved), account.grant_available
         )
         if permanent_reserved or permanent_used:
-            change(
+            _change_locked(
                 db,
-                reservation.user_id,
+                account,
                 "generation_settle",
                 job_id,
                 available=permanent_reserved - permanent_used,
@@ -362,22 +397,26 @@ def settle_generation(db: Session, job_id: uuid.UUID, units: int) -> None:
                 grant_available=reservation.grant_units - grant_used,
                 grant_reserved=-reservation.grant_units,
             )
-        memberships.settle(db, job_id, membership_used)
+        memberships.settle_allocations(db, allocated, membership_used)
         reservation.settled_units = units
         reservation.status = "settled"
         db.flush()
 
 
 def release_generation(db: Session, job_id: uuid.UUID) -> None:
-    reservation = _reservation(db, job_id)
-    if reservation is None or reservation.status != "reserved":
+    locked = _reservation(db, job_id)
+    if locked is None:
+        return
+    account, reservation = locked
+    if reservation.status != "reserved":
         return
     with db.begin_nested():
-        permanent_reserved = reservation.units - _membership_units(db, reservation)
+        allocated = memberships.allocations(db, job_id)
+        permanent_reserved = reservation.units - _membership_units(reservation, allocated)
         if permanent_reserved:
-            change(
+            _change_locked(
                 db,
-                reservation.user_id,
+                account,
                 "generation_release",
                 job_id,
                 available=permanent_reserved,
@@ -385,7 +424,7 @@ def release_generation(db: Session, job_id: uuid.UUID) -> None:
                 grant_available=reservation.grant_units,
                 grant_reserved=-reservation.grant_units,
             )
-        memberships.release(db, job_id)
+        memberships.settle_allocations(db, allocated, 0)
         reservation.status = "released"
         db.flush()
 
