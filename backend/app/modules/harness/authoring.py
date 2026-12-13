@@ -28,15 +28,20 @@ Title = Annotated[str, Field(min_length=1, max_length=255)]
 Tag = Annotated[str, Field(min_length=1, max_length=64)]
 
 
-def source(db, ctx, kind, ident, lock=False):
+def source(db, ctx, kind, ident, lock=False, *, context=None):
+    from app.modules.harness.file_pins import require_current
+
     resource = project_tools.RESOURCES[kind]
     query = project_tools._visible(ctx.project.id, resource).where(resource.model.id == ident)
     if lock:
         query = query.with_for_update(of=resource.model)
-    row = db.execute(query).mappings().one_or_none()
+    row = db.execute(query).one_or_none()
     if row is None:
         raise NotFound(msg("projectTools.notFound"))
-    return jsonable_encoder({"kind": kind, **row})
+    # The projection already contains updated_at. Respect both the exact
+    # file selected in chat and a prior scoped read before freezing a proposal.
+    require_current(context, kind, row, editing=True)
+    return jsonable_encoder({"kind": kind, **row._mapping})
 
 
 def ref(kind, row):
@@ -116,7 +121,7 @@ class NewChapter(Change):
     content: str = Field(min_length=1, max_length=30000)
 
     def preview(self, db, ctx, context, *, lock):
-        parent = source(db, ctx, "novel", self.novel_id, lock)
+        parent = source(db, ctx, "novel", self.novel_id, lock, context=context)
         writable(parent)
         last = db.scalar(select(func.max(Chapter.ordinal)).where(Chapter.novel_id == self.novel_id))
         return {"parent": parent, "ordinal": (last or 0) + 1}
@@ -156,11 +161,13 @@ class Screenplay(Change):
     def preview(self, db, ctx, context, *, lock):
         result = {"scene_count": len(self.scenes)}
         if self.source_chapter_id:
-            result["source"] = source(db, ctx, "chapter", self.source_chapter_id, lock)
+            result["source"] = source(
+                db, ctx, "chapter", self.source_chapter_id, lock, context=context
+            )
         if self.link_to_current_work:
             if not context.work_id:
                 raise Conflict(msg("authoring.selectWork"))
-            work = source(db, ctx, "work", uuid.UUID(str(context.work_id)), lock)
+            work = source(db, ctx, "work", uuid.UUID(str(context.work_id)), lock, context=context)
             if work["script_id"]:
                 raise Conflict(msg("authoring.alreadyLinked"))
             result["work"] = work
@@ -201,11 +208,11 @@ class Storyboard(Change):
 
     def preview(self, db, ctx, context, *, lock):
         check_scope(context, {("scene", str(self.scene_id))})
-        scene = source(db, ctx, "scene", self.scene_id)
-        script = source(db, ctx, "script", uuid.UUID(scene["parent_id"]), lock)
+        scene = source(db, ctx, "scene", self.scene_id, context=context)
+        script = source(db, ctx, "script", uuid.UUID(scene["parent_id"]), lock, context=context)
         if lock:
             # Screenplay saves take the script lock before scene locks.
-            scene = source(db, ctx, "scene", self.scene_id, True)
+            scene = source(db, ctx, "scene", self.scene_id, True, context=context)
             if scene["parent_id"] != script["id"]:
                 raise Conflict(msg("projectTools.changed"))
         writable(scene)
@@ -266,7 +273,7 @@ class NewSetting(Change):
     def preview(self, db, ctx, context, *, lock):
         if not self.novel_id:
             return {}
-        parent = source(db, ctx, "novel", self.novel_id, lock)
+        parent = source(db, ctx, "novel", self.novel_id, lock, context=context)
         writable(parent)
         return {"parent": parent}
 

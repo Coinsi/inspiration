@@ -95,7 +95,7 @@ class AdoptMedia(Change):
         if lock:
             # Match adoption and timeline edits: project before destination.
             db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
-        parent = source(db, ctx, kind, ident, lock)
+        parent = source(db, ctx, kind, ident, lock, context=context)
         target = jobs.validate_target(db, ctx.project.id, kind, ident)
         if self.target.expected_updated_at != target.updated_at:
             raise Conflict(msg("projectTools.changed"))
@@ -145,7 +145,7 @@ class DecideReview(Change):
     note: str = Field(min_length=1, max_length=3000)
 
     def preview(self, db, ctx, context, *, lock):
-        row = source(db, ctx, "review", self.review_id)
+        row = source(db, ctx, "review", self.review_id, context=context)
         if row["name"] not in ("shot", "generation"):
             raise NotFound(msg("projectTools.notFound"))
         shot = None
@@ -153,9 +153,9 @@ class DecideReview(Change):
         if row["name"] == "shot":
             targets.add(("shot", row["target_id"]))
             # Match review.decide's shot -> review lock order.
-            shot = source(db, ctx, "shot", uuid.UUID(row["target_id"]), lock)
+            shot = source(db, ctx, "shot", uuid.UUID(row["target_id"]), lock, context=context)
         check_scope(context, targets)
-        if lock and source(db, ctx, "review", self.review_id, True) != row:
+        if lock and source(db, ctx, "review", self.review_id, True, context=context) != row:
             raise Conflict(msg("projectTools.changed"))
         if row["status"] != "pending" or row["round_no"] != self.expected_round_no:
             raise Conflict(msg("authoring.reviewResolved"))

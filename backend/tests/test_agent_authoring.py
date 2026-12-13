@@ -450,3 +450,54 @@ def test_identical_authoring_action_cannot_reopen_after_a_decision(studio, monke
         assert task.status == "queued" and len(task.state["reviewed_actions"]) == 2
         assert "review_id" not in task.state
         assert db.scalar(select(func.count()).select_from(Novel)) == int(decision == "approve_tool")
+
+
+@pytest.mark.parametrize("lock", [False, True])
+def test_adapting_a_pinned_chapter_never_substitutes_a_newer_manuscript(studio, monkeypatch, lock):
+    from tests.test_production_scaling import queries
+
+    author = Author(studio, monkeypatch)
+    _, chapter = author.save(
+        "story.create_novel", title="渡口", opening_title="潮落", opening_text="海雾还没有散。"
+    )
+    draft = authoring.Screenplay(
+        title="渡口", summary="按已选章节改编", source_chapter_id=chapter["id"],
+        scenes=[{"heading": "外景 渡口", "blocks": [{"block_type": "action", "text": "海雾"}]}],
+    )
+    with author.sessions.begin() as db:
+        row = db.get(Chapter, uuid.UUID(chapter["id"]))
+        pinned = {
+            "kind": "chapter", "id": str(row.id), "expected_updated_at": row.updated_at.isoformat()
+        }
+        chosen = ToolContext(input_context={"project_files": [pinned]})
+        ctx = context(db, author.ids)
+        with queries(db) as statements:
+            preview = draft.preview(db, ctx, chosen, lock=lock)
+        assert len(statements) == 1 and preview["source"]["id"] == str(row.id)
+    with author.sessions.begin() as db:
+        db.get(Chapter, uuid.UUID(chapter["id"])).content = "海雾已经散了。"
+    with author.sessions() as db:
+        with pytest.raises(Conflict):
+            draft.preview(db, context(db, author.ids), chosen, lock=lock)
+
+
+@pytest.mark.parametrize("pin", ["scene", "script", "selected_scene"])
+def test_new_storyboard_uses_the_selected_scene_and_script_versions(studio, pin):
+    _, sessions, ids = studio
+    with sessions() as db:
+        ctx = context(db, ids)
+        scene = db.get(Scene, db.get(Shot, uuid.UUID(ids["shot"])).scene_id)
+        old = "2000-01-01T00:00:00+00:00"
+        if pin == "selected_scene":
+            inputs = {"selected_object_versions": {f"scene:{scene.id}": old}}
+        else:
+            target = scene.id if pin == "scene" else scene.script_id
+            inputs = {"project_files": [
+                {"kind": pin, "id": str(target), "expected_updated_at": old}
+            ]}
+        draft = authoring.Storyboard(
+            scene_id=scene.id, summary="新增一镜",
+            shots=[{"title": "远景", "description": "灯塔亮起。"}],
+        )
+        with pytest.raises(Conflict):
+            draft.preview(db, ctx, ToolContext(input_context=inputs), lock=False)

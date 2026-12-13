@@ -119,7 +119,9 @@ class Sequence(Change):
             raise CapabilityUnsupported(msg("timeline.theTimelineIsUpTo30MinutesLong"))
         snapshot = {"duration_ms": total, "clip_count": len(refs), "sources": fingerprint(pins)}
         if context.work_id:
-            snapshot["work"] = source(db, ctx, "work", uuid.UUID(str(context.work_id)))
+            snapshot["work"] = source(
+                db, ctx, "work", uuid.UUID(str(context.work_id)), context=context
+            )
         return snapshot
 
     def apply(self, db, ctx, context, snapshot):
@@ -147,7 +149,8 @@ class NewCut(Change):
     kind: Literal["rough", "fine", "final"]
 
     def preview(self, db, ctx, context, *, lock):
-        return {"parent": source(db, ctx, "timeline", self.timeline_id, lock), "finalized": False}
+        parent = source(db, ctx, "timeline", self.timeline_id, lock, context=context)
+        return {"parent": parent, "finalized": False}
 
     def apply(self, db, ctx, context, snapshot):
         return [
@@ -168,7 +171,7 @@ class ShotReview(Change):
 
     def preview(self, db, ctx, context, *, lock):
         check_scope(context, {("shot", str(self.shot_id))})
-        shot = source(db, ctx, "shot", self.shot_id, lock)
+        shot = source(db, ctx, "shot", self.shot_id, lock, context=context)
         writable(shot)
         return {"parent": shot}
 
@@ -201,7 +204,7 @@ class Comment(Change):
     timecode_ms: int | None = Field(default=None, ge=0, le=86_400_000)
 
     def preview(self, db, ctx, context, *, lock):
-        review = source(db, ctx, "review", self.review_id, lock)
+        review = source(db, ctx, "review", self.review_id, lock, context=context)
         check_scope(context, {("shot", review["target_id"])} if review["name"] == "shot" else set())
         if review["status"] != "pending":
             raise Conflict(msg("authoring.reviewResolved"))
