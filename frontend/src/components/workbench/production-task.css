@@ -300,9 +300,9 @@
   gap: 6px 14px;
 }
 .conversation-decision .production-diff p { max-height: none; }
-.production-diff > strong + div:last-child { grid-column: 1 / -1; }
+.production-diff > strong + div:last-of-type { grid-column: 1 / -1; }
 .conversation-decision .production-diff > div { border-inline-start: 2px solid hsl(var(--border-strong)); padding-inline-start: 9px; }
-.conversation-decision .production-diff > div:last-child { border-color: hsl(var(--success)); }
+.conversation-decision .production-diff > div:last-of-type { border-color: hsl(var(--success)); }
 .production-review-actions {
   display: flex;
   flex-wrap: wrap;

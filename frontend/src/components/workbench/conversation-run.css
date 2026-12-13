@@ -197,6 +197,29 @@
 }
 .project-decision footer { margin-top: 0; }
 
+.tl-duration, .tl-media-view figcaption, .tl-pins {
+  color: hsl(var(--muted));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tl-source { grid-column: 1 / -1; }
+.tl-source > button { padding: 0 6px; gap: 6px; }
+.tl-media-view figure { margin: 0; min-width: 0; }
+.tl-media-view figcaption { margin-bottom: 10px; }
+.tl-media-view :is(img, video) { max-height: 65dvh; object-fit: contain; border-radius: 8px; }
+.tl-media-view video { width: 100%; }
+.tl-pins { max-height: 32dvh; overflow-y: auto; overscroll-behavior: contain; }
+.tl-pins summary { cursor: pointer; color: hsl(var(--warning)); }
+.tl-pins > div { margin-top: 6px; }
+.conversation-decision.timeline-decision .production-diff-list {
+  max-height: clamp(180px, calc(100dvh - 635px), 420px);
+}
+.timeline-decision .production-diff { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.timeline-decision .production-diff p { font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .timeline-decision .production-diff { grid-template-columns: minmax(0, 1fr); }
+}
+
 .transcript-changes {
   margin: 0;
   padding: 0;

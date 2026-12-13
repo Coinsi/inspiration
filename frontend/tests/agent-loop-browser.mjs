@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { timelineReview } from "./timeline-decision-fixture.mjs";
 import { startChatFixture } from "./chat-fixture.mjs";
 
 const { browser, out, url, close } = await startChatFixture("../test-results/agent-chat/browser");
@@ -360,7 +361,41 @@ try {
   await page.locator(".project-decision input").check();
   assert.ok(await action("锁定成片并定剪").isEnabled());
   await save("decision-cut-mobile");
+
+  const editTimeline = timelineReview();
+  await proposal({ ...editTimeline, proposal: { ...editTimeline.proposal, changes: [] } });
+  await page.getByRole("alert").filter({ hasText: "预览不完整" }).waitFor();
+  assert.equal(await action("确认并保存剪辑").count(), 0);
+  assert.ok(await action("放弃这次提议").isEnabled());
+  await proposal(editTimeline);
+  const timeline = page.locator(".timeline-decision");
+  assert.equal(await timeline.locator(".production-diff").count(), 4);
+  assert.match(await timeline.innerText(), /0:09\.100 → 0:09\.700/);
+  assert.match(await timeline.innerText(), /音量 · -6 dB/);
+  assert.match(await timeline.innerText(), /潮声、归港预告/);
+  assert.equal(await timeline.locator("video, img, audio").count(), 0);
+  assert.ok(await action("确认并保存剪辑").isEnabled());
+  await save("timeline-mobile");
   await page.setViewportSize({ width: 1280, height: 860 });
+  await load();
+  await save("timeline-desktop");
+  await action("查看源素材", timeline).last().click();
+  const sourceDialog = page.getByRole("dialog", { name: "查看源素材" });
+  await sourceDialog.waitFor();
+  await page.waitForFunction(() => !!document.querySelector(".tl-media-view video")?.videoWidth);
+  assert.equal(await sourceDialog.locator("video, img, audio").count(), 1);
+  const sourceVideo = sourceDialog.locator("video");
+  await sourceVideo.evaluate(v => { v.muted = true; return v.play(); });
+  await page.waitForFunction(() => document.querySelector(".tl-media-view video")?.currentTime > 0.65);
+  await sourceVideo.evaluate(v => v.pause());
+  await save("timeline-source");
+  await page.keyboard.press("Escape");
+  await sourceDialog.waitFor({ state: "hidden" });
+  await action("确认并保存剪辑").evaluate(el => { el.click(); el.click(); });
+  await page.waitForFunction(() => !!document.querySelector(".timeline-decision footer button:enabled"));
+  assert.equal(sends.length, 8);
+  assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"], review_id: editTimeline.review_id,
+    run_id: "review", expected_revision: 8 });
 
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
@@ -375,7 +410,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, EN, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, timeline edits and source playback, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

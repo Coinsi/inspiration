@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { message as uiText } from "@/lib/localization";
 
 export type Difference = { path: string; before: unknown; after: unknown; clipped?: boolean };
@@ -69,7 +69,9 @@ export function previewChanges(proposal: Record<string, unknown> | null | undefi
   });
 }
 
-export function ReviewChanges({ changes, total = changes.length }: { changes: Difference[]; total?: number }) {
+export function ReviewChanges({ changes, total = changes.length, renderDetail }: {
+  changes: Difference[]; total?: number; renderDetail?: (index: number) => ReactNode;
+}) {
   const [count, setCount] = useState(6);
   return <>
     {total > changes.length
@@ -87,6 +89,7 @@ export function ReviewChanges({ changes, total = changes.length }: { changes: Di
             <span>{uiText("workbench:afterChanges")}</span>
             <p dir="auto"><ins>{readable(change.after)}</ins></p>
           </div>
+          {renderDetail?.(index)}
         </div>
       ))}
     </div>

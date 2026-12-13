@@ -107,6 +107,11 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
   const keys = new Set(["project-library"]);
   const preview = change.proposal || change.result;
   const target = file.safeParse(preview?.parent).data?.id;
+  if (tool === "project.update_timeline") {
+    for (const name of ["timelines", "timeline", "timeline-document", "timeline-history",
+      "timeline-works", "work-timelines", "engineering-documents", "engineering-history",
+      "engineering-changes", "generation-usage"]) keys.add(name);
+  }
   if (tool === "project.update_transcription" || tool === "project.publish_transcription") {
     keys.add("transcriptions");
     keys.add("transcription");
