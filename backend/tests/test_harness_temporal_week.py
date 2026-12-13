@@ -229,8 +229,9 @@ async def test_one_week_accepted_video_uses_one_submit_and_one_charge(
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(not os.getenv("TEMPORAL_TEST_SERVER"), reason="Needs Temporal's test clock")
-async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_answer(
-    studio, tmp_path, monkeypatch
+@pytest.mark.parametrize("days", [3, 7], ids=["three-days", "week"])
+async def test_agent_reenters_model_after_each_video_and_resumes_an_answer(
+    studio, tmp_path, monkeypatch, days
 ):
     """One actual agent task alternates model, provider, decode and human waits."""
     from functools import partial
@@ -245,7 +246,7 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
 
     def build_plan(action):
         template.update(action["arguments"])
-        return plan(("director", {"tools": ["media.generate"]}))
+        return plan(("director", {"tools": ["media.generate", "production.read_result"]}))
 
     sessions, rid = provision(studio, monkeypatch, build_plan=build_plan)
     data = video(tmp_path / "stages.mp4")
@@ -276,12 +277,29 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
         ]
         assert all(r["technical_validated"] and r["materialized"] for r in receipts)
         ids = [r["job_id"] for r in receipts]
+        # On a long run the first videos have rolled out of the model window.
+        # Reconstruct progress only from the new worker's packet.
+        if handoff := packet.get("checkpoint"):
+            assert handoff["more"] == "production.read_result"
+            links = handoff["latest_links"]
+            assert all(link["tool"] == "media.job_observe" for link in links)
+            complete = [link["id"] for link in links]
+            assert complete[-len(ids):] == ids
+            assert len(complete) == handoff["total_links"]
+            ids = complete
         answer = packet["answer"]
         seen.append((ids, answer))
         if len(ids) == 2 and not answer:
             return {"kind": "question", "message": "Which ending?"}
-        if len(ids) == 3:
-            return {"kind": "finish", "message": "Three checked videos"}
+        if len(ids) == days:
+            if days > 5:
+                assert handoff and len(receipts) < days
+                last = packet["steps"][-1]["receipt"]
+                if last["tool"] != handoff["more"]:
+                    return {"kind": "tool", "tool": handoff["more"], "arguments": {}}
+                assert last["status"] == "succeeded"
+                assert [link["id"] for link in last["data"]["links"]] == ids
+            return {"kind": "finish", "message": f"{days} checked videos"}
         return {
             "kind": "tool", "tool": "media.generate",
             "arguments": {**template, "prompt": f"Private scene {len(ids) + 1} {answer or ''}"},
@@ -320,7 +338,7 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
     async with await WorkflowEnvironment.start_time_skipping(
         test_server_startup_timeout=timedelta(seconds=45),
         test_server_existing_path=os.environ["TEMPORAL_TEST_SERVER"]
-    ) as env, asyncio.timeout(1500):
+    ) as env, asyncio.timeout(500 * days):
         client = env.client
         # Bound cold replays in this restart drill. The week-long test above
         # exercises the default production threshold on the regular worker.
@@ -359,7 +377,7 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
 
         async def receive(index):
             _, job_id, *_ = await ready("waiting_job", ids[-1] if ids else None)
-            assert job_id and job_id not in ids and len(seen) == index + int(index == 3)
+            assert job_id and job_id not in ids and len(seen) == index + int(index >= 3)
             ids.append(job_id)
             jid = uuid.UUID(job_id)
             with sessions() as db:
@@ -401,7 +419,12 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
         assert len(submitted) == 2 and len(seen) == 3
         assert await pump(client, sessions) == 1
         async with workers(client, sessions, enable_relay=False):
-            await receive(3)
+            for index in range(3, min(days, 5) + 1):
+                await receive(index)
+        # Rebuild again at the edge of the ten-step decision window.
+        async with workers(client, sessions, enable_relay=False):
+            for index in range(6, days + 1):
+                await receive(index)
             await ready("succeeded")
             with env.auto_time_skipping_disabled():
                 async with asyncio.timeout(120):
@@ -411,19 +434,25 @@ async def test_three_day_agent_reenters_model_after_each_video_and_resumes_an_an
                     assert await latest.result() == "succeeded"
                     serialized = (await latest.fetch_history()).to_json()
                     assert "Private scene" not in serialized and "dawn" not in serialized
-        assert await env.get_current_time() - started >= timedelta(hours=80)
-        assert len(histories) >= 4
+        elapsed = await env.get_current_time() - started
+        assert elapsed >= timedelta(hours=24 * days + 8)
+        assert len(histories) >= days + 1
+        print("Clock", elapsed, "sampled histories", len(histories), "decisions", len(seen))
 
-    assert submitted == ["day-1", "day-2", "day-3"]
+    assert submitted == [f"day-{index}" for index in range(1, days + 1)]
     assert polled == [handle for handle in submitted for _ in range(2)]
-    assert [chain for chain, _ in seen] == [[], ids[:1], ids[:2], ids[:2], ids]
+    expected = [ids[:n] for n in range(days + 1)]
+    expected.insert(2, ids[:2])
+    if days > 5:
+        expected.append(ids)
+    assert [chain for chain, _ in seen] == expected
     assert seen[3][1] == "dawn"
-    assert account(studio) == (625, 0)
+    assert account(studio) == (1000 - 125 * days, 0)
     with sessions() as db:
-        assert db.scalar(select(func.count()).select_from(GenerationJob)) == 3
-        assert db.scalar(select(func.count()).select_from(Generation)) == 3
+        assert db.scalar(select(func.count()).select_from(GenerationJob)) == days
+        assert db.scalar(select(func.count()).select_from(Generation)) == days
         assert db.scalar(select(func.count()).select_from(CreditEntry).where(
             CreditEntry.kind == "generation_settle"
-        )) == 3
+        )) == days
         assert db.get(ProductionRun, rid).status == "succeeded"
         assert db.get(ProductionWake, rid) is None
