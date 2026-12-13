@@ -160,3 +160,56 @@ def test_handoff_retains_verified_selection_and_legacy_executor_progress():
     source.pop("verified_outputs")
     result = checkpoint.compact_result(source)
     assert result["receipts"] == [intermediate, kept]
+
+
+def test_independent_batch_reports_verified_files_without_repeating_large_selectors():
+    from app.modules.harness import kernel
+
+    children = []
+    for index in range(64):
+        job = validated_video()
+        data = job["data"]
+        data.update(status="succeeded", is_mock=(index == 3))
+        for _ in range(4):
+            data["outputs"].extend(validated_video()["data"]["outputs"])
+        # A long output set is compacted twice on high fan-in.
+        data["metadata"] = "x" * 48000
+        saved = checkpoint.compact_result(job)
+        minimal = checkpoint.compact_result(saved, max_bytes=1200)
+        assert checkpoint.validated_media_counts(minimal) == {"video": 5}
+        assert len(minimal["receipts"]) < 5
+        children.append({"result": minimal, "id": str(uuid.uuid4())})
+
+    packet = {"task": {}, "tools": [], "child_results": children}
+    view = kernel.decision_packet(packet, kernel.BATCH_RESULT_SYSTEM)
+    assert view["batch_totals"] == {"video": 320}
+    assert len(view["child_results"]) == 64 and view["child_results"][3]["is_mock"] is True
+    assert "expected_blob_hash" not in str(view) and "expected_blob_hash" in str(packet)
+    assert len(json.dumps(view).encode()) < 8000
+    # Other tasks, including the downstream editor, retain all available locators.
+    assert kernel.decision_packet(packet, kernel.SYSTEM) == packet
+    for issue in [
+        {"result": {**minimal, "status": "failed"}},
+        {"result": {"truncated": True}},
+        children[0],
+    ]:
+        incomplete = {**packet, "child_results": [*children, issue]}
+        fallback = kernel.decision_packet(incomplete, kernel.BATCH_RESULT_SYSTEM)
+        assert "batch_totals" not in fallback
+        assert fallback["child_results"] == incomplete["child_results"]
+
+
+def test_count_requires_evidence_for_every_media_record():
+    source = validated_video()
+    source["data"].update(status="succeeded", is_mock=False)
+    assert checkpoint.validated_media_counts(source) == {"video": 1}
+    for edit in [
+        {"technical_validation": {"status": "failed"}},
+        {"reference": {"id": str(uuid.uuid4())}},
+        {"kind": "not_a_media_type"},
+    ]:
+        broken = copy.deepcopy(source)
+        broken["data"]["outputs"][0].update(edit)
+        assert checkpoint.validated_media_counts(broken) is None
+    source["data"]["outputs"] *= 2
+    assert checkpoint.validated_media_counts(source) is None

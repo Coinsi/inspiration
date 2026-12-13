@@ -215,6 +215,48 @@ def _pinned_receipts(value):
             }
 
 
+def validated_media_counts(receipt):
+    """A presentation hint only. Delivery still resolves actual files and checks them."""
+    if (
+        receipt.get("tool") != "media.job_observe" or receipt.get("status") != "succeeded"
+        or not isinstance(data := receipt.get("data"), dict)
+        or data.get("status") != "succeeded" or not data.get("job_id")
+        or data.get("technical_validated") is not True
+        or not isinstance(data.get("is_mock"), bool)
+    ):
+        return None
+    kinds = {"image", "video", "audio"}
+    if receipt.get("truncated"):
+        # Recompaction for a high fan-in cannot count only the first few pinned files.
+        counts = data.get("validated_media_counts")
+        if (
+            isinstance(counts, dict) and counts and counts.keys() <= kinds
+            and all(type(n) is int and n > 0 for n in counts.values())
+        ):
+            return counts
+        return None
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list) or not outputs:
+        return None
+    counts = {}
+    seen = set()
+    for item in outputs:
+        if not isinstance(item, dict):
+            return None
+        kind, ref, check = item.get("kind"), item.get("reference"), item.get("technical_validation")
+        if (
+            not isinstance(kind, str) or kind not in kinds
+            or not isinstance(ref, dict) or ref.get("kind") != "generation"
+            or not isinstance(ref.get("id"), str) or not ref["id"] or ref["id"] in seen
+            or not ref.get("expected_blob_hash")
+            or not isinstance(check, dict) or check.get("status") != "passed"
+        ):
+            return None
+        seen.add(ref["id"])
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
 def compact_result(value, *, max_bytes=2800):
     """Bound inline copies. Full results remain addressable on the original node."""
     if len(json.dumps(value, ensure_ascii=False, default=str).encode()) <= max_bytes:
@@ -245,6 +287,8 @@ def compact_result(value, *, max_bytes=2800):
         },
         "verified_count": value.get("verified_count", len(value.get("verified_outputs") or [])),
     }
+    if counts := validated_media_counts(value):
+        summary["data"].update(validated_media_counts=counts, is_mock=data["is_mock"])
     # A downstream compositor needs the original fixed inputs, not just an output count.
     # Selectors in finish.artifacts determine which of several intermediates were delivered.
     pins = []
