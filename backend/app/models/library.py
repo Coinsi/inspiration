@@ -70,6 +70,18 @@ class MediaVersion(Base, TimestampMixin, MediaLeaseMixin):
     height: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (
         Index(
+            "ix_media_read_original", "original_hash", "media_id",
+            postgresql_where=text("original_hash IS NOT NULL"),
+        ),
+        Index(
+            "ix_media_read_proxy", "proxy_hash", "media_id",
+            postgresql_where=text("proxy_hash IS NOT NULL"),
+        ),
+        Index(
+            "ix_media_read_poster", "poster_hash", "media_id",
+            postgresql_where=text("poster_hash IS NOT NULL"),
+        ),
+        Index(
             "ix_media_version_pending", "created_at", "id",
             postgresql_where=text("status IN ('queued', 'processing')"),
         ),

@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,6 +29,16 @@ class Novel(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):
     status: Mapped[VersionStatus] = mapped_column(String(16), default=VersionStatus.draft)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    __table_args__ = (
+        Index(
+            "ix_media_read_novel_original", "original_blob_hash", "project_id",
+            postgresql_where=text("original_blob_hash IS NOT NULL"),
+        ),
+        Index(
+            "ix_media_read_novel_cover", "cover_blob_hash", "project_id",
+            postgresql_where=text("cover_blob_hash IS NOT NULL"),
+        ),
+    )
 
 
 class Chapter(Base, TimestampMixin):
@@ -137,6 +147,12 @@ class Script(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):
     status: Mapped[VersionStatus] = mapped_column(String(16), default=VersionStatus.draft)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    __table_args__ = (
+        Index(
+            "ix_media_read_script_cover", "cover_blob_hash", "project_id",
+            postgresql_where=text("cover_blob_hash IS NOT NULL"),
+        ),
+    )
 
 
 class Scene(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):

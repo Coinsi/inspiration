@@ -1,7 +1,7 @@
 """asset:蓝图资产库 + 参考图集 + 元数据模板。embedding 预留(EXT-01)。"""
 import uuid
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,7 +32,17 @@ class Asset(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):
 
         embedding = mapped_column(Vector(512), nullable=True)
 
-    __table_args__ = (Index("ix_asset_project_type", "project_id", "type"),)
+    __table_args__ = (
+        Index(
+            "ix_media_read_representative", "representative_blob_hash", "project_id",
+            postgresql_where=text("representative_blob_hash IS NOT NULL"),
+        ),
+        Index(
+            "ix_media_read_portrait", "portrait_blob_hash", "project_id",
+            postgresql_where=text("portrait_blob_hash IS NOT NULL"),
+        ),
+        Index("ix_asset_project_type", "project_id", "type"),
+    )
 
 
 class AssetStorySource(Base, TimestampMixin):
@@ -69,6 +79,7 @@ class AssetReferenceImage(Base, TimestampMixin):
     note: Mapped[str | None] = mapped_column(String(255))
     ordinal: Mapped[int] = mapped_column(Integer, default=0)
     __table_args__ = (
+        Index("ix_media_read_reference", "blob_hash", "asset_id"),
         Index("ix_asset_reference_image_order", "asset_id", "ordinal", "created_at", "id"),
     )
 

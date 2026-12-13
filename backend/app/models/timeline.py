@@ -87,7 +87,13 @@ class AudioTrack(Base, TimestampMixin):
     blob_hash: Mapped[str | None] = mapped_column(String(128), ForeignKey("blob.hash"))
     config: Mapped[dict] = mapped_column(JSONB, default=dict)
 
-    __table_args__ = (Index("ix_audio_track_timeline", "timeline_id"),)
+    __table_args__ = (
+        Index(
+            "ix_media_read_audio", "blob_hash", "timeline_id",
+            postgresql_where=text("blob_hash IS NOT NULL"),
+        ),
+        Index("ix_audio_track_timeline", "timeline_id"),
+    )
 
 
 class TimelineRevision(Base, TimestampMixin):

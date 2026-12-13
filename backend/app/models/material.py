@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,3 +20,9 @@ class GeneratedMaterialState(Base, SoftDeleteMixin, TimestampMixin):
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     metadata_revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     poster_hash: Mapped[str | None] = mapped_column(ForeignKey("blob.hash"))
+    __table_args__ = (
+        Index(
+            "ix_media_read_custom_poster", "poster_hash", "generation_id",
+            postgresql_where=text("poster_hash IS NOT NULL"),
+        ),
+    )

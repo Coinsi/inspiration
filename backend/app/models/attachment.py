@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,6 +45,14 @@ class Attachment(Base, TimestampMixin):
         UUID, ForeignKey("conversation_message.id", ondelete="SET NULL")
     )
     __table_args__ = (
+        Index(
+            "ix_media_read_attachment_file", "blob_hash", "project_id",
+            postgresql_where=text("blob_hash IS NOT NULL"),
+        ),
+        Index(
+            "ix_media_read_attachment_thumb", "thumbnail_hash", "project_id",
+            postgresql_where=text("thumbnail_hash IS NOT NULL"),
+        ),
         Index("uq_attachment_request", "project_id", "created_by", "request_key", unique=True),
         Index("ix_attachment_owner_saved", "project_id", "created_by", "saved_at"),
     )

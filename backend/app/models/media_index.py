@@ -48,7 +48,13 @@ class MediaSegment(Base, TimestampMixin):
     end_ms: Mapped[int] = mapped_column(BigInteger)
     frames: Mapped[list[dict]] = mapped_column(JSONB, default=list)
     embedding: Mapped[list[float]] = mapped_column(ARRAY(Float))
-    __table_args__ = (UniqueConstraint("index_id", "ordinal", name="uq_media_segment_ordinal"),)
+    __table_args__ = (
+        Index(
+            "ix_media_read_frames", "frames", postgresql_using="gin",
+            postgresql_ops={"frames": "jsonb_path_ops"},
+        ),
+        UniqueConstraint("index_id", "ordinal", name="uq_media_segment_ordinal"),
+    )
 
 
 class MediaAnnotation(Base, TimestampMixin):

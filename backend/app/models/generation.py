@@ -206,6 +206,14 @@ class Generation(Base, TimestampMixin):
         embedding = mapped_column(Vector(512), nullable=True)
 
     __table_args__ = (
+        Index(
+            "ix_media_read_generation_file", "output_blob_hash", "project_id",
+            postgresql_where=text("output_blob_hash IS NOT NULL"),
+        ),
+        Index(
+            "ix_media_read_generation_thumb", "thumbnail_hash", "project_id",
+            postgresql_where=text("thumbnail_hash IS NOT NULL"),
+        ),
         Index("ix_generation_target", "target_type", "target_id"),
         Index("ix_generation_project_page", "project_id", text("created_at DESC"), "id"),
         Index(
