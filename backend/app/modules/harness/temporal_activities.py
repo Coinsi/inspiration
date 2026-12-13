@@ -67,11 +67,6 @@ def inspect_run(sessions, run_id):
             run, rows = db.get(ProductionRun, run_id), []
         if not run:
             return {"status": "absent", "terminal": True}
-        if run.conversation_id and (db.is_modified(run) or any(db.is_modified(t) for t in rows)):
-            from app.modules.conversation.production import publish
-
-            db.flush()
-            publish(db, run)
         if run.status in service.TERMINAL:
             wake.retire(db, run_id)
             result = {"status": run.status, "terminal": True}

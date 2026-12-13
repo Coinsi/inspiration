@@ -427,11 +427,11 @@ def control(db, ctx, run_id, data, *, view="full"):
         before in TERMINAL or run.status in TERMINAL
         or data.action in {"update_limits", "pause", "resume"}
     ):
-        _publish_control(db, run)
+        publish_transition(db, run)
     return response(db, ctx, run, view)
 
 
-def _publish_control(db, run):
+def publish_transition(db, run):
     # A failed assistant turn is not refreshed by live reads. Publish transitions
     # without a worker ticket, including re-opening a previously closed workflow.
     if run.conversation_id:
@@ -1280,11 +1280,14 @@ def _locked_run(db, run_id, *, skip_locked, orchestrator):
         run.context.get("format_version", 1) != 1
         or run.context.get("kernel_protocol_version", 1) != 1
     ):
-        run.status = "paused"
-        run.error = {
-            "code": "FORMAT_VERSION_UNSUPPORTED",
-            **error_fields(msg("worker.FORMAT_VERSION_UNSUPPORTED.migration")),
-        }
+        code = "FORMAT_VERSION_UNSUPPORTED"
+        if run.status != "paused" or run.error.get("code") != code:
+            run.status = "paused"
+            run.error = {
+                "code": code, **error_fields(msg("worker.FORMAT_VERSION_UNSUPPORTED.migration")),
+            }
+            event(db, run, "run.unsupported_format", {"code": code})
+            publish_transition(db, run)
         return run, None
     return run, execution_context(db, run)
 
@@ -1296,6 +1299,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local", wait_hints=
         return run, []
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
+    before = (run.status, run.event_sequence)
     rows = _graph_rows(db, run, maintenance=True, wait_hints=wait_hints)
     if any(t.status == "uncertain" for t in rows):
         recover_uncertain(db, run, rows=rows, ctx=ctx)
@@ -1352,6 +1356,10 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local", wait_hints=
     if any(t.status == "waiting_candidate" for t in rows):
         reconcile_candidates(db, run, rows=rows)
     reconcile(db, run, rows)
+    # Pollers flush their own receipts, clearing ORM dirty flags before returning.
+    # Compare durable progress instead. Idle inspections never touch chat history.
+    if before != (run.status, run.event_sequence):
+        publish_transition(db, run)
     return run, rows
 
 
@@ -1468,7 +1476,7 @@ def claim(
         event(db, run, "run.execution_limit", run.error)
         if run.context.get("canvas_batches"):
             reconcile(db, run, None if hints is not None else rows)
-        _publish_control(db, run)
+        publish_transition(db, run)
         return None
     if not resources.capacity(db, run):
         return None
@@ -1483,7 +1491,7 @@ def claim(
         )
         event(db, run, "task.execution_limit", {"task_id": str(task.id), **task.error})
         reconcile(db, run)
-        _publish_control(db, run)
+        publish_transition(db, run)
         return None
     if "waiting_capacity" in (task.state if hints is None else hints[task.id]):
         task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}

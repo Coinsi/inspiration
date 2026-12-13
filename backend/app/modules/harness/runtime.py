@@ -1218,6 +1218,7 @@ def revoke(db, run_id):
 
             sync(db, run, service._graph_rows(db, run))
         service.event(db, run, "run.permission_revoked")
+        service.publish_transition(db, run)
 
 
 def _schedule(sessions, run_id, *, allow_dispatch, orchestrator="local"):
