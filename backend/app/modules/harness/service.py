@@ -730,10 +730,16 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             from fastapi.encoders import jsonable_encoder
 
             result = jsonable_encoder(result)
+        from app.modules.harness import review_history
+
         # The signed-off proposal stays in the original attempt for audit.
+        review = attempt.result["review"]
         task.state = {
             **{k: v for k, v in task.state.items() if k not in {"review", "review_id"}},
-            "review_decision": result,
+            "review_decision": {
+                **result, "tool": review["tool"], "review_id": str(data.review_id),
+            },
+            "reviewed_actions": review_history.updated(task.state, review, data.action),
         }
         from app.modules.harness.checkpoint import snapshot
 

@@ -738,6 +738,19 @@ def apply_action(db, ticket, action):
             _request_plan(db, ticket, run, task, ctx, state, plan, compiled_quotes=quotes)
             return
         if receipt["status"] == "review_required":
+            # A proposal is a non-charging dry run. Compare its actual preview,
+            # not just the model arguments, before showing an approval.
+            if task.kind == "agent" and state.get("reviewed_actions"):
+                from app.modules.harness import review_history
+
+                key = review_history.fingerprint(receipt["review"])
+                decided = state["reviewed_actions"].get(key)
+                if decided:
+                    raise DecisionCorrection(
+                        msg("harness.proposalAlreadyApproved")
+                        if decided == "approve_tool"
+                        else msg("harness.proposalAlreadyDeclined")
+                    )
             # A truncated preview must never become the basis for approval. The
             # bounded, typed proposal is kept separately from model context.
             state["review"] = {

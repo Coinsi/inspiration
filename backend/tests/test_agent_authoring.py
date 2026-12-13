@@ -336,3 +336,44 @@ def test_chat_requests_in_one_project_do_not_lock_the_project_or_duplicate(studi
         assert len(set(pool.map(submit, range(4)))) == 1
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(ProductionRun)) == 3
+
+
+@pytest.mark.parametrize("decision", ["approve_tool", "reject_tool"])
+def test_identical_authoring_action_cannot_reopen_after_a_decision(studio, monkeypatch, decision):
+    author = Author(studio, monkeypatch)
+    idea = {"title": "星港", "opening_title": "渡轮", "opening_text": "起雾了。"}
+    first = author.propose("story.create_novel", **idea)
+    task_id, = first["task_ids"]
+    with author.sessions() as db:
+        command(db, author.ids, author.run_id, decision, **first)
+        db.commit()
+    # A new execution ticket, a different JSON key order and a cosmetic summary
+    # cannot reopen the exact same accepted or rejected proposal.
+    author.action(
+        kind="tool", tool="story.create_novel",
+        arguments={**dict(reversed(list(idea.items()))), "summary": "改一下提案说明"},
+    )
+    with author.sessions() as db:
+        task = db.get(ProductionTask, task_id)
+        assert task.status == "queued" and task.state["decision_feedback"]
+        assert task.state["review_decision"]["tool"] == "story.create_novel"
+        assert task.state["review_decision"]["decision"] == decision
+        assert "review_id" not in task.state
+        assert db.scalar(select(func.count()).select_from(Novel)) == int(decision == "approve_tool")
+        assert not db.get(ConversationMessage, author.message_id).context["production"]["reviews"]
+
+    updated = {**idea, "title": "暮港", "opening_text": "雾散了。"}
+    second = author.propose("story.create_novel", **updated)
+    assert second["review_id"] != first["review_id"]
+    with author.sessions() as db:
+        command(db, author.ids, author.run_id, "reject_tool", **second)
+        db.commit()
+    # Checking only the last review would miss this earlier one.
+    author.action(
+        kind="tool", tool="story.create_novel", arguments={"summary": "请看", **idea},
+    )
+    with author.sessions() as db:
+        task = db.get(ProductionTask, task_id)
+        assert task.status == "queued" and len(task.state["reviewed_actions"]) == 2
+        assert "review_id" not in task.state
+        assert db.scalar(select(func.count()).select_from(Novel)) == int(decision == "approve_tool")

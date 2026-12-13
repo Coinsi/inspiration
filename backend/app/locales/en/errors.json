@@ -1810,5 +1810,7 @@
   "transcription.splitEdits": "These caption edits are too long. Review them in smaller batches.",
   "transcription.invalidCaption": "Check the caption text, timing and number of cues.",
   "transcription.emptyPublication": "An empty transcript cannot be published from chat.",
-  "harness.lookupReceiptRequired": "Only the tool contract was loaded. Query the project before answering."
+  "harness.lookupReceiptRequired": "Only the tool contract was loaded. Query the project before answering.",
+  "harness.proposalAlreadyApproved": "The user already approved this action. Use the existing receipt and do not submit it again.",
+  "harness.proposalAlreadyDeclined": "The user already declined this action. Respect the decision and do not submit it again."
 }

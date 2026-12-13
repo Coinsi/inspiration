@@ -1810,5 +1810,7 @@
   "transcription.splitEdits": "修改内容过长，请分批确认字幕。",
   "transcription.invalidCaption": "请检查字幕内容、起止时间和条目总数。",
   "transcription.emptyPublication": "空白转写不能从对话发布。",
-  "harness.lookupReceiptRequired": "只加载了查询工具的说明，尚未取得项目数据。请先查询再回答。"
+  "harness.lookupReceiptRequired": "只加载了查询工具的说明，尚未取得项目数据。请先查询再回答。",
+  "harness.proposalAlreadyApproved": "用户已批准本次操作。请使用之前的回执，不要重复提案。",
+  "harness.proposalAlreadyDeclined": "用户已拒绝本次操作。请尊重此决定，不要重复提案。"
 }
