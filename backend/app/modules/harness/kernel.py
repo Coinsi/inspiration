@@ -179,31 +179,13 @@ class DecisionResult:
 
 
 def decision_feedback(error: ValidationError):
-    """Only expose contract details. Inputs, extra field names and messages may be private."""
-    fields = []
-    for issue in error.errors(include_input=False, include_url=False)[:4]:
-        kind = issue["type"]
-        path = issue["loc"]
-        if kind in {"extra_forbidden", "invalid_key"}:
-            # The unexpected name is model output too.
-            path = path[:-1]
-        # Pydantic reports one segment for the union and one for the plan property.
-        if len(path) > 1 and path[0] == path[1] == "plan":
-            path = path[1:]
-        context = issue.get("ctx", {})
-        if kind == "literal_error":
-            kind += " " + context["expected"]
-        elif kind in {"union_tag_invalid", "union_tag_not_found"}:
-            kind += " " + context.get(
-                "expected_tags", "tool, plan, delegate, question, finish, wait, guidance"
-            )
-        elif kind in {"too_short", "string_too_short", "too_long", "string_too_long"}:
-            key = "min_length" if kind.endswith("short") else "max_length"
-            if key in context:
-                kind += f" {key}={context[key]}"
-        where = ".".join(map(str, path)) or "kind"
-        fields.append(f"{where} ({kind})")
-    return msg("worker.EXECUTION_ERROR.invalidDecision", fields=", ".join(fields))
+    from app.core.validation_feedback import validation_fields
+
+    fields = validation_fields(
+        error, root="kind",
+        expected_tags="tool, plan, delegate, question, finish, wait, guidance",
+    )
+    return msg("worker.EXECUTION_ERROR.invalidDecision", fields=fields)
 
 
 def decide_with_usage(name, config, packet, media_parts=()):

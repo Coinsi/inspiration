@@ -328,3 +328,58 @@ def test_preview_creates_real_job_but_does_not_adopt(studio):
         assert repeated.recovery["job_id"] == str(job_id)
         assert db.scalar(select(func.count()).select_from(AgentRun)) == 0
     assert client.get(path).json()["revision"] == 0
+
+
+def test_invalid_tool_arguments_do_not_echo_input_or_dictionary_keys(studio, monkeypatch):
+    from pydantic import BaseModel, ConfigDict
+
+    class Payload(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        options: dict[str, int]
+
+    monkeypatch.setattr(registry, "CATALOG", dict(registry.CATALOG))
+    monkeypatch.setattr(registry, "_HANDLERS", dict(registry._HANDLERS))
+    monkeypatch.setattr(capabilities, "_POLICIES", dict(capabilities._POLICIES))
+    registry.register(registry.Tool("test.payload", "validate", Payload), lambda *_: {})
+    capabilities.register_contract("test.payload", capabilities._POLICIES["project.overview"])
+    _, sessions, ids = studio
+    with sessions() as db:
+        result = invoke(
+            db, context(db, ids), selected(ids), "test.payload",
+            {"options": {"private-key": "private-value"}, "private-extra": True},
+        )
+        assert result.error.code == "CAPABILITY_UNSUPPORTED"
+        assert "options.*" in result.error.message and "int_parsing" in result.error.message
+        assert "private" not in str(result.model_dump())
+
+
+def test_handler_exception_is_not_an_input_correction_and_validates_only_once(
+    studio, monkeypatch, caplog
+):
+    from pydantic import BaseModel, field_validator
+
+    parsed = []
+
+    class Payload(BaseModel):
+        detail: str
+
+        @field_validator("detail")
+        @classmethod
+        def observe(cls, value):
+            parsed.append(True)
+            return value
+
+    def fail(db, ctx, run, args):
+        raise ValueError("sensitive provider receipt " + args.detail)
+
+    monkeypatch.setattr(registry, "CATALOG", dict(registry.CATALOG))
+    monkeypatch.setattr(registry, "_HANDLERS", dict(registry._HANDLERS))
+    monkeypatch.setattr(capabilities, "_POLICIES", dict(capabilities._POLICIES))
+    registry.register(registry.Tool("test.once", "parse", Payload), fail)
+    capabilities.register_contract("test.once", capabilities._POLICIES["project.overview"])
+    _, sessions, ids = studio
+    with sessions() as db:
+        result = invoke(db, context(db, ids), selected(ids), "test.once", {"detail": "private"})
+    assert result.status == "failed" and result.error.category == "internal"
+    assert result.error.recovery == "inspect" and parsed == [True]
+    assert "private" not in str(result.model_dump()) and "sensitive provider" not in caplog.text

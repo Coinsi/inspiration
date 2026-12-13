@@ -167,7 +167,9 @@ def invoke(
         # a savepoint cannot enclose those handlers. Their failures require inspection.
         transaction = nullcontext() if policy.starts_job else db.begin_nested()
         with transaction:
-            output = jsonable_encoder(registry.execute(db, live_ctx, context, name, arguments))
+            output = jsonable_encoder(
+                registry._execute_parsed(db, live_ctx, context, tool, parsed)
+            )
             validate(output, capability.output_schema)
         result.data = output
         result.status = "review_required" if tool.review else "succeeded"
@@ -182,8 +184,9 @@ def invoke(
             result.recovery["job_id"] = str(output["preview_job_id"])
     except AppError as exc:
         result.error = _failure(exc)
-    except (OpError, ValueError, TypeError) as exc:
-        # Malformed JSON/arguments are safe to correct, not automatic retry candidates.
+    except OpError as exc:
+        # This typed edit error is authored for users. Unexpected exceptions
+        # from inside handlers can contain private data or follow a commit.
         result.error = ToolFailure(
             code="INVALID_TOOL_INPUT",
             message=str(exc)[:800],
@@ -191,15 +194,17 @@ def invoke(
             recovery="correct_input",
         )
     except SchemaError:
-        logger.exception("Tool %s returned an invalid result contract", name)
+        logger.error("Tool %s returned an invalid result contract", name)
         result.error = ToolFailure(
             code="INVALID_TOOL_OUTPUT",
             message="工具返回不符合输出契约，请检查执行记录后恢复",
             category="internal",
             recovery="inspect",
         )
-    except Exception:
-        logger.exception("Tool invocation %s failed: %s", result.invocation_id, name)
+    except Exception as exc:
+        logger.error(
+            "Tool invocation %s failed: %s (%s)", result.invocation_id, name, type(exc).__name__
+        )
         result.error = ToolFailure(
             code="TOOL_EXECUTION_FAILED",
             message="工具执行未确认完成，请检查状态后恢复",

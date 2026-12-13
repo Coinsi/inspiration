@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
@@ -174,12 +174,17 @@ def parse(name, args):
     tool = CATALOG.get(name)
     if not tool:
         raise CapabilityUnsupported(msg('tools.unregisteredToolsCannotBeUsed'))
-    if len(json.dumps(args, ensure_ascii=False, allow_nan=False)) > 64000:
-        raise CapabilityUnsupported(msg('tools.theToolParametersAreTooLarge'))
     try:
+        if len(json.dumps(args, ensure_ascii=False, allow_nan=False)) > 64000:
+            raise CapabilityUnsupported(msg("tools.theToolParametersAreTooLarge"))
         return tool, tool.schema.model_validate(args)
-    except ValueError as exc:
-        raise CapabilityUnsupported(msg("tools.invalidArguments", reason=str(exc)[:800])) from exc
+    except ValidationError as exc:
+        from app.core.validation_feedback import schema_fields, validation_fields
+
+        reason = validation_fields(exc, root="arguments", permitted=schema_fields(tool.schema))
+        raise CapabilityUnsupported(msg("tools.invalidArguments", reason=reason)) from exc
+    except (ValueError, TypeError) as exc:
+        raise CapabilityUnsupported(msg("tools.invalidArguments", reason="JSON")) from exc
 
 
 def scoped(run, args):
@@ -200,7 +205,13 @@ def object_state(db, ctx, args, lock=False):
 
 
 def execute(db, ctx, run, name, args):
-    tool, a = parse(name, args)
+    tool, parsed = parse(name, args)
+    return _execute_parsed(db, ctx, run, tool, parsed)
+
+
+def _execute_parsed(db, ctx, run, tool, a):
+    """Use precisely the typed arguments on which authorization was checked."""
+    name = tool.name
     if name == "present":
         if not (getattr(run, "input_context", None) or {}).get("conversation_id"):
             raise CapabilityUnsupported(msg('tools.thePresentIsUsedOnlyForCreatingDialoguePlease'))
