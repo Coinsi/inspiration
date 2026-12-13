@@ -504,6 +504,7 @@ def start(db, ctx, conversation, message, data, history):
             run.context = {
                 **run.context,
                 "conversation_request": request,
+                "task_generation_grants": True,
                 "use_memory": options.use_memory,
                 "profile": options.profile if not data.media else "standard",
                 "allow_sandbox": bool(options.allow_sandbox and not data.media),

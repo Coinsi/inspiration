@@ -98,6 +98,32 @@ def task_grants(run, task, parent=None):
     return {"scope": selected, "allowed_tools": tools}
 
 
+def generation_allowed(run, task):
+    """A conversation budget caps cost. Only an approved branch can spend it."""
+    if "generate" not in run.policy.get("effects", []) or run.policy.get("budget_points", 0) <= 0:
+        return False
+    if not run.context.get("task_generation_grants"):
+        return True  # Preserve non-chat and already running legacy plans.
+    if task is None:
+        return False
+    grant = task.state.get("generation_grant")
+    return bool(grant and grant in run.context.get("plan_grants", []))
+
+
+def authorize_generation(run, pending, accepted, grant):
+    if not run.context.get("task_generation_grants"):
+        return
+    for task in accepted:
+        if task.kind == "agent" or task.specification.get("tool") == "media.generate":
+            if "generate" in run.policy["effects"] and run.policy["budget_points"] > 0:
+                task.state = {**task.state, "generation_grant": grant}
+    if pending and all(task.kind == "tool" for task in accepted):
+        # The user confirmed concrete steps, including the price of generation.
+        # A previously delegated coordinator cannot use the new ceiling to
+        # charge for an unrelated extra step or grant one to another agent.
+        pending.state = {k: v for k, v in pending.state.items() if k != "generation_grant"}
+
+
 def tool_context(run, grants=None):
     return ToolContext(
         scope=(grants or {}).get("scope", run.context.get("scope", [])),

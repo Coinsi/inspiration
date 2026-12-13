@@ -81,7 +81,7 @@ def _discovery(ctx, context, task):
 
 
 def tool_context(run, ticket, task=None):
-    from app.modules.harness.plan_contracts import task_context
+    from app.modules.harness.plan_contracts import generation_allowed, task_context
 
     context = task_context(run, task)
     context.input_context.update({
@@ -92,8 +92,7 @@ def tool_context(run, ticket, task=None):
             "run_id": str(run.id),
             "task_id": ticket["task_id"],
             "budget_limit_points": run.policy["budget_points"],
-            "generation_authorized": "generate" in run.policy["effects"]
-            and run.policy["budget_points"] > 0,
+            "generation_authorized": generation_allowed(run, task),
         },
     })
     return context
@@ -569,6 +568,11 @@ def apply_action(db, ticket, action):
             # open-ended spending authority to the proposing coordinator.
             if task.kind == "agent" and state.get("approved_media_plans"):
                 raise DecisionCorrection(msg("harness.batchAlreadyApproved"))
+            if (
+                task.kind == "agent" and run.context.get("task_generation_grants")
+                and not context.input_context["execution"]["generation_authorized"]
+            ):
+                raise DecisionCorrection(msg("harness.generationPlanRequired"))
             from app.modules.harness.media_tools import GenerateArgs
 
             try:
@@ -896,7 +900,16 @@ def apply_action(db, ticket, action):
             approved = task.state.get("plan_grant") in run.context.get("plan_grants", [])
             if not approved:
                 raise Conflict(msg('harness.pleaseSubmitTheProductionPlanAndWaitForConfirmation'))
-            service.add_plan(db, run, action.plan, task)
+            from app.modules.harness.plan_contracts import authorize_generation, generation_allowed
+
+            authorized = generation_allowed(run, task)
+            if not authorized and any(t.tool == "media.generate" for t in action.plan.tasks):
+                raise DecisionCorrection(msg("harness.generationPlanRequired"))
+            children = service.add_plan(db, run, action.plan, task)
+            if authorized:
+                authorize_generation(
+                    run, None, children, task.state.get("generation_grant")
+                )
             new_state = copy.deepcopy(task.state)
             task.status = "running"  # completion fences the claim before marking children pending
             service.finish_attempt(db, ticket, status="waiting_children", state=new_state)

@@ -119,7 +119,10 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
         validate_render(db, ctx, run, job, snapshot, origin["request_key"])
     if tool == "media.generate":
         from app.modules.harness import compiled_plans
+        from app.modules.harness.plan_contracts import generation_allowed
 
+        if not receiving and not generation_allowed(run, task):
+            raise Forbidden(msg("harness.generationPlanRequired"))
         compiled_plans.validate_job(db, ctx, task, job, snapshot, receiving=receiving)
         entry = run.context.get("budget_reservations", {}).get(str(origin["request_key"]))
         if not entry or entry.get("job_id") != str(job.id):

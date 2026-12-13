@@ -624,6 +624,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             accepted = _accept_plans(
                 db, run, [(plan, pending)], current=rows, ctx=ctx, compiled_quotes=quotes
             )
+        from app.modules.harness.plan_contracts import authorize_generation
+
+        authorize_generation(run, pending, accepted, grant)
         if pending:
             if signature := pending.state.get("pending_media_plan"):
                 pending.state = {
@@ -958,6 +961,11 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 state["read_preconditions"] = reads
             if original.state.get("plan_grant"):
                 state["plan_grant"] = original.state["plan_grant"]
+            # A replacement agent must not inherit a new charge from its
+            # parent or turn a confirmed fixed job into an open-ended grant.
+            state.pop("generation_grant", None)
+            if original.kind == "agent" and original.state.get("generation_grant"):
+                state["generation_grant"] = original.state["generation_grant"]
             replacement.state = state
             replacements[original.id] = replacement
         for original in boundaries:
@@ -994,6 +1002,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 in {
                     "children",
                     "plan_grant",
+                    "generation_grant",
+                    "approved_media_plans",
                     "read_preconditions",
                     "contract",
                     "loaded_tools",

@@ -162,10 +162,9 @@ def _execution(db, ctx, context):
         or task.lease_expires_at <= datetime.now(UTC)
     ):
         raise Conflict(msg('harness.theLeaseForTheProductionStepsHasExpiredAnd'))
-    if (
-        "generate" not in run.policy.get("effects", [])
-        or _points(run.policy.get("budget_points", 0)) <= 0
-    ):
+    from app.modules.harness.plan_contracts import generation_allowed
+
+    if not generation_allowed(run, task):
         raise Forbidden(msg('harness.theProductionTaskHasNoGeneratedAuthorizationAndAvailable'))
     if str(run.work_id or "") != str(context.work_id or ""):
         raise Forbidden(msg('harness.theAssociatedWorksOfTheTaskHaveChanged'))
