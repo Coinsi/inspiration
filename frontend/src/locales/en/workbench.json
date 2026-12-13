@@ -1153,5 +1153,6 @@
   "assemblyFrame": "Export aspect ratio",
   "assemblySize": "Export resolution",
   "assemblyLater": "Review the cut after generation. Saving the timeline and exporting the MP4 require separate confirmation.",
-  "assemblyLaterSave": "Review the cut after generation. Saving the timeline requires separate confirmation."
+  "assemblyLaterSave": "Review the cut after generation. Saving the timeline requires separate confirmation.",
+  "planShotName": "Shot {{index}} · {{title}}"
 }

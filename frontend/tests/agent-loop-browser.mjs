@@ -585,6 +585,7 @@ try {
         prompt: title, provider_params: { duration: 2 + i * 2, aspect_ratio: "16:9", private: "not-for-display" } },
     })) },
     plan_estimate: { status: "estimated", points: "7.50", minimum_budget: 8, existing_points: "0", count: 2,
+      shot_names: ["暮色中的灯塔", "最后一班客轮"],
       shot_seconds: [2, 4], items: [{ key: "take0", points: "2.50" }, { key: "take1", points: "5.00" }] },
   };
   current.context.production = timed;
@@ -592,6 +593,8 @@ try {
   const plan = page.locator(".conversation-plan-decision");
   const rows = plan.locator("details p");
   await rows.nth(1).waitFor();
+  assert.match(await rows.first().innerText(), /分镜 1 · 暮色中的灯塔/);
+  assert.match(await rows.last().innerText(), /分镜 2 · 最后一班客轮/);
   assert.match(await rows.first().innerText(), /灯塔亮起.*2 秒.*16:9.*2\.50 点/);
   assert.match(await rows.last().innerText(), /渡轮入港.*4 秒.*16:9.*5\.00 点/);
   assert.doesNotMatch(await plan.innerText(), /not-for-display/);
@@ -621,6 +624,7 @@ try {
   assert.equal(sends.length, 10);
 
   timed.revision++;
+  delete timed.plan_estimate.shot_names;
   timed.plan_estimate.shot_seconds = [2, 4];
   timed.plan.tasks[1].arguments.provider_params.duration = 4;
   timed.outline.tools = [...tools, "project.create_timeline", "media.export_timeline"];

@@ -94,6 +94,7 @@ export type ChatRun = Partial<AgentOptions> & {
     changes?: ("model" | "price" | "inputs" | "refresh")[];
     previous_points?: string | null;
     shot_seconds?: (number | null)[];
+    shot_names?: string[];
     assembly?: EditSettings;
     items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
   } | { status: "unavailable"; count: number } | null;
@@ -383,7 +384,7 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
       <strong>{t("workbench:planTimingDiff", { n: deviations })}</strong>
       <div>{t("workbench:planTimingCheck")}</div>
     </div>}
-    {generate.length > 0 && <details open={!!mask || ((updated || !!targeted || !!estimate?.shot_seconds) && generate.length <= 4)}>
+    {generate.length > 0 && <details open={!!mask || ((updated || !!targeted || !!estimate?.shot_names || !!estimate?.shot_seconds) && generate.length <= 4)}>
       <summary>{targeted
         ? t("workbench:runTargetReview", { n: generate.length })
         : t("workbench:runViewGeneration", { n: generate.length })}</summary>
@@ -394,6 +395,9 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
         const provider = String(step.arguments?.provider || "");
         const count = Number(step.arguments?.count) || 1;
         return <p key={step.key}>
+          {estimate?.shot_names?.[index] && <><strong>
+            {t("workbench:planShotName", { index: index + 1, title: estimate.shot_names[index] })}
+          </strong><br /></>}
           <strong>{step.goal}</strong>
           {quote?.target?.code && quote.target.code !== quote.target.target_name &&
             <span> · {quote.target.code}</span>}
