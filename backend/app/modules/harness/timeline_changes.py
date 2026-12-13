@@ -158,19 +158,27 @@ def _sources(db, ctx, edit):
     if not edit.sources or any(g is None for g in edit.sources):
         raise CapabilityUnsupported(msg("generation.theFootageHasNotBeenSelectedYet"))
     targets = jobs.available_targets(db, ctx.project.id, edit.sources)
-    spans = dict(db.execute(select(Blob.hash, Blob.duration_ms).where(
-        Blob.hash.in_({g.output_blob_hash for g in edit.sources})
-    )).all())
+    from app.modules.harness.technical_validation import source_durations
+
+    blobs = {
+        b.hash: b for b in db.scalars(
+            select(Blob).where(Blob.hash.in_({g.output_blob_hash for g in edit.sources}))
+        )
+    }
+    spans = source_durations(
+        db, ctx.project.id,
+        ((g.id, g.output_type, blobs.get(g.output_blob_hash)) for g in edit.sources),
+    )
     for row, source in zip(edit.data.items, edit.sources, strict=True):
         if (
-            source.output_blob_hash not in spans
+            source.output_blob_hash not in blobs
             or (source.target_type, source.target_id) not in targets
         ):
             raise NotFound(msg("generation.theMaterialIsNotFound"))
         if source.output_type == "image" and row.in_point_ms:
             raise CapabilityUnsupported(msg("harness.theSourcePointOfTheStaticImageMustBe"))
         end = row.out_point_ms or (row.in_point_ms + row.duration_ms)
-        if source.output_type == "video" and end > (spans[source.output_blob_hash] or 0):
+        if source.output_type == "video" and end > spans.get(source.id, 0):
             raise CapabilityUnsupported(
                 msg("harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed")
             )

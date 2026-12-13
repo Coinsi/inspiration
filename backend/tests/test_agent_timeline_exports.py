@@ -451,3 +451,112 @@ def test_chat_processing_resumes_pre_dispatch_without_a_second_decision(studio, 
         ).all()
         assert job.input_snapshot["harness_origin"]["request_key"] == key
         assert not task.state.get("pending_model_context")
+
+
+def test_measured_sources_bridge_the_rendition_queue_without_decoding(
+    studio, tmp_path, monkeypatch
+):
+    from app.modules.generation import video_tools
+    from app.modules.harness import technical_validation
+    from app.modules.harness.studio_changes import Sequence
+    from app.modules.harness.timeline_changes import TimelineUpdate
+    from tests.test_harness_technical_validation import video
+    from tests.test_screenplay_performance import measured
+
+    _, sessions, ids = studio
+    shot = source(sessions, ids, video(tmp_path / "take.mp4"), "video")
+    music = source(sessions, ids, sound(1), "audio")
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        for ref in (shot, music):
+            check = technical_validation.validate_output(db, ctx, ref)
+            assert check["technical_ready"]
+            assert db.get(Blob, ref["expected_blob_hash"]).duration_ms is None
+
+    def no_probe(*_):
+        pytest.fail("a reviewed edit must not re-read the media")
+
+    monkeypatch.setattr(video_tools, "probe_video_blob", no_probe)
+    with sessions() as db:
+        ctx = context(db, ids)
+        scope = ToolContext()
+        clip = {"generation_id": shot["id"], "duration_ms": 600}
+        counts = []
+        for count in (1, 24):
+            proposal = Sequence(name="航线", summary="试剪", clips=[clip] * count)
+            with measured(db) as metrics:
+                review = proposal.preview(db, ctx, scope, lock=False)
+            assert review["duration_ms"] == count * 600
+            counts.append(metrics["SELECT"])
+        assert counts[0] == counts[1] <= 5, counts
+        assert not db.dirty
+        with pytest.raises(CapabilityUnsupported):
+            Sequence(
+                name="航线", summary="试剪", clips=[{**clip, "duration_ms": 1200}]
+            ).preview(db, ctx, scope, lock=False)
+
+        (line,) = proposal.apply(db, ctx, scope, review)
+        ident = uuid.UUID(line["id"])
+        current = editing.document(db, ctx.project.id, ident)
+        item = current["items"][0]
+        edit = TimelineUpdate(
+            summary="调整入点", timeline_id=ident, revision=current["revision"],
+            edits=[{"track": "items", "action": "update", "id": item["id"], "in_point_ms": 200}],
+        )
+        assert edit.preview(db, ctx, scope, lock=False)["duration_after_ms"] == 14400
+        draft = schemas.TimelineDocumentIn(
+            revision=current["revision"], items=current["items"],
+            visuals=[{"generation_id": shot["id"], "id": uuid.uuid4(), "duration_ms": 500}],
+            audio=[{"generation_id": music["id"], "duration_ms": 900}],
+        )
+        saved = editing.save_document(db, ctx, ident, draft)
+        details = timeline_tools.preflight(
+            db, ctx, scope,
+            timeline_tools.ExportTimeline(timeline_id=ident, revision=saved["revision"]),
+        )
+        assert details["duration_ms"] == 14400
+        for ref in (shot, music):
+            assert db.get(Blob, ref["expected_blob_hash"]).duration_ms is None
+
+        # A stale receipt cannot supply a length for repaired bytes.
+        job = db.get(GenerationJob, db.get(Generation, uuid.UUID(shot["id"])).job_id)
+        key = technical_validation.CACHE_KEY
+        digest = shot["expected_blob_hash"]
+        bad = {**job.cost_raw[key][digest], "source_fingerprint": "changed"}
+        job.cost_raw = {**job.cost_raw, key: {digest: bad}}
+        db.flush()
+        with pytest.raises(CapabilityUnsupported):
+            proposal.preview(db, ctx, scope, lock=False)
+        with pytest.raises(CapabilityUnsupported):
+            timeline_tools.preflight(
+                db, ctx, scope,
+                timeline_tools.ExportTimeline(timeline_id=ident, revision=saved["revision"]),
+            )
+
+
+def test_legacy_overlay_probe_reuses_authorized_records(studio, monkeypatch):
+    from app.modules.generation import video_tools
+    from tests.test_screenplay_performance import measured
+
+    _, sessions, ids = studio
+    refs = [source(sessions, ids, b"video" + bytes([n]), "video") for n in range(12)]
+    calls = []
+
+    def probe(blob):
+        calls.append(blob.hash)
+        return {"duration_ms": 1000}
+
+    monkeypatch.setattr(video_tools, "probe_video_blob", probe)
+    with sessions() as db:
+        ctx = context(db, ids)
+        layers = [
+            schemas.VisualIn(
+                id=uuid.uuid4(), generation_id=ref["id"], start_ms=i * 500, duration_ms=500
+            )
+            for i, ref in enumerate(refs)
+        ]
+        with measured(db) as queries:
+            result = editing.resolve_visuals(db, ctx, layers, 6000)
+        assert [item["blob_hash"] for item in result] == calls
+        assert len(calls) == len(refs)
+        assert queries["SELECT"] <= 5, queries

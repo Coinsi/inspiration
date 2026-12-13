@@ -203,8 +203,9 @@ def prepare_document(db, ctx, timeline_id, data, *, current=None, allow_probe=Tr
         else [schemas.VisualIn.model_validate(v) for v in current["visuals"]]
     )
     sources, blobs = track_sources(db, ctx.project.id, [*visuals, *data.audio])
+    spans = _durations(db, ctx.project.id, sources, blobs)
     resolved_visuals = resolve_visuals(
-        db, ctx, visuals, total, loaded=(sources, blobs), allow_probe=allow_probe
+        db, ctx, visuals, total, loaded=(sources, blobs, spans), allow_probe=allow_probe
     )
     cues = [c.model_dump(mode="json", exclude_none=True) for c in data.subtitles]
     if any(
@@ -223,11 +224,12 @@ def prepare_document(db, ctx, timeline_id, data, *, current=None, allow_probe=Tr
         if g.output_type != "audio":
             raise CapabilityUnsupported(msg('timeline.forAudioTracksPleaseSelectTheAudioMaterial'))
         blob = blobs.get(g.output_blob_hash)
-        if not blob or not blob.duration_ms:
+        span = spans.get(g.id)
+        if not blob or not span:
             raise CapabilityUnsupported(
                 msg("timeline.theAudioLacksDurationInformationPleaseReUploadOrExtract")
             )
-        if a.in_point_ms + a.duration_ms > blob.duration_ms or a.start_ms + a.duration_ms > total:
+        if a.in_point_ms + a.duration_ms > span or a.start_ms + a.duration_ms > total:
             raise CapabilityUnsupported(
                 msg("timeline.theAudioTrackDurationExceedsTheSourceAudioOr")
             )
@@ -376,9 +378,22 @@ def render_tracks(db, ctx, timeline_id):
     }
 
 
+def _durations(db, project_id, sources, blobs):
+    from app.modules.harness.technical_validation import source_durations
+
+    return source_durations(
+        db, project_id,
+        ((g.id, g.output_type, blobs.get(g.output_blob_hash)) for g in sources.values()),
+    )
+
+
 def resolve_visuals(db, ctx, visuals, total, *, loaded=None, allow_probe=True):
     """Validate ownership and freeze media hashes at submission, including hidden layers."""
-    sources, blobs = loaded or track_sources(db, ctx.project.id, visuals)
+    if loaded is None:
+        sources, blobs = track_sources(db, ctx.project.id, visuals)
+        spans = _durations(db, ctx.project.id, sources, blobs)
+    else:
+        sources, blobs, spans = loaded
 
     if len({v.id for v in visuals}) != len(visuals):
         raise CapabilityUnsupported(msg('timeline.theOverlayMarkersCannotBeRepeated'))
@@ -403,15 +418,16 @@ def resolve_visuals(db, ctx, visuals, total, *, loaded=None, allow_probe=True):
         if not blob:
             raise CapabilityUnsupported(msg('timeline.theMaterialIsNotAvailable'))
         if g.output_type == "video":
-            if not blob.duration_ms:
+            span = blob.duration_ms or spans.get(g.id)
+            if not span:
                 if not allow_probe:
                     # Agent planning must never decode remote media or mutate a blob.
                     raise CapabilityUnsupported(msg("timelineTools.metadata"))
                 # Legacy uploads and rendered films may predate duration metadata.
-                from app.modules.generation.video_tools import metadata
+                from app.modules.generation.video_tools import probe_video_blob
 
-                blob.duration_ms = metadata(db, ctx, g.id)["duration_ms"]
-            if v.in_point_ms + v.duration_ms > blob.duration_ms:
+                span = blob.duration_ms = probe_video_blob(blob)["duration_ms"]
+            if v.in_point_ms + v.duration_ms > span:
                 raise CapabilityUnsupported(
                     msg("timeline.theOverlayClipExceedsTheDurationOfTheSourceVideo")
                 )

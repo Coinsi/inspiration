@@ -99,7 +99,13 @@ class Sequence(Change):
             .limit(1)
         ):
             raise NotFound(msg("generation.theMaterialIsNotFound"))
+        from app.modules.harness.technical_validation import source_durations
+
         binding = context.input_context.get("assembly")
+        durations = {} if binding else source_durations(
+            db, ctx.project.id,
+            ((row.id, row.output_type, blob) for row, _, blob in sources.values()),
+        )
         pins = {}
         for clip, reference in zip(self.clips, refs, strict=True):
             _, blob, info, _ = media_context._resolve(db, ctx, reference, sources=sources)
@@ -110,7 +116,7 @@ class Sequence(Change):
                 if clip.in_point_ms:
                     raise CapabilityUnsupported(msg("harness.theSourcePointOfTheStaticImageMustBe"))
             elif info["media_type"] != "video" or (
-                not binding and end > (info["metadata"].get("duration_ms") or 0)
+                not binding and end > durations.get(reference.id, 0)
             ):
                 raise CapabilityUnsupported(
                     msg("harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed")

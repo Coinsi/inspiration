@@ -190,6 +190,58 @@ def _has_video_timing(receipt):
     return type(span) is int and span > 0
 
 
+def source_durations(db, project_id, sources):
+    """Durations for already authorized (generation ID, type, blob) occurrences.
+
+    A successful decode can arrive before the browsing copy fills Blob metadata.
+    Reuse only the measured span of the very same output. This grants no right
+    to read bytes, approve an edit or skip a final delivery check.
+    """
+    known, missing = {}, {}
+    for ident, kind, blob in sources:
+        if blob is None or kind not in {"audio", "video"}:
+            continue
+        if blob.duration_ms:
+            known[ident] = blob.duration_ms
+        else:
+            missing[ident] = kind, blob
+    if not missing:
+        return known
+    receipt = GenerationJob.cost_raw[CACHE_KEY].op("->")(Generation.output_blob_hash)
+    rows = db.execute(
+        select(Generation.id, Generation.output_blob_hash, Generation.output_type, receipt)
+        .join(GenerationJob, GenerationJob.id == Generation.job_id)
+        .where(
+            Generation.id.in_(missing.keys()),
+            Generation.project_id == project_id,
+            GenerationJob.project_id == project_id,
+            GenerationJob.status == "succeeded",
+        )
+    )
+    for ident, digest, medium, check in rows:
+        kind, blob = missing[ident]
+        if not isinstance(check, dict):
+            continue
+        coverage = check.get("coverage") or {}
+        span = (check.get("metadata") or {}).get("duration_ms")
+        if (
+            digest == blob.hash == check.get("blob_hash")
+            and medium == kind == check.get("media_type")
+            and check.get("validator_version") == VALIDATOR_VERSION
+            and check.get("source_fingerprint") == _identity(blob)
+            and check.get("status") == "passed" and check.get("technical_ready") is True
+            and coverage.get("full_decode") is True
+            and coverage.get("hash_bytes") == blob.size_bytes
+            and type(span) is int and 0 < span <= MAX_DURATION_MS
+        ):
+            if kind == "video":
+                if not _has_video_timing(check):
+                    continue
+                span = min(span, coverage["video_duration_ms"])
+            known[ident] = span
+    return known
+
+
 def receipt_matches(prepared, receipt):
     """Only terminal full verification evidence is reusable, never timeouts."""
     return bool(

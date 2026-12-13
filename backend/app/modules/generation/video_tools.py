@@ -76,7 +76,14 @@ def metadata(db, ctx, gen_id):
     g = jobs.source(db, ctx.project.id, gen_id)
     jobs.validate_target(db, ctx.project.id, g.target_type, g.target_id)
     blob = db.get(Blob, g.output_blob_hash)
-    if g.output_type != "video" or not blob or blob.size_bytes > MAX_BYTES:
+    if g.output_type != "video":
+        raise CapabilityUnsupported(msg("generation.chooseVideoMaterialsWithin256Mb"))
+    return probe_video_blob(blob)
+
+
+def probe_video_blob(blob):
+    """For a video already authorized and loaded by the caller."""
+    if not blob or blob.size_bytes > MAX_BYTES:
         raise CapabilityUnsupported(msg('generation.chooseVideoMaterialsWithin256Mb'))
     try:
         with cas.local_file(blob) as path:
