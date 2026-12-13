@@ -133,7 +133,7 @@ def temporal_dev(stack):
     return port, restart
 
 
-def infrastructure(stack):
+def infrastructure(stack, *, services=None):
     import psycopg
     from redis import Redis, RedisError
 
@@ -151,8 +151,19 @@ def infrastructure(stack):
         "--appendonly",
         "no",
     )
+    if services is not None:
+        services.update(postgres=pg, redis=broker)
     dsn = f"postgresql://postgres:{password}@127.0.0.1:{db_port}/postgres"
+    # Celery gives its own environment variables precedence over the app's
+    # broker/backend settings. Do not inherit another deployment's clients.
+    for name in (
+        "CELERY_BROKER_URL", "CELERY_BROKER_READ_URL", "CELERY_BROKER_WRITE_URL",
+        "CELERY_RESULT_BACKEND", "CELERY_CONFIG_MODULE",
+    ):
+        os.environ.pop(name, None)
     os.environ.update(
+        APP_ENV="dev", NO_PROXY="127.0.0.1,localhost",
+        LLM_API_KEY="", E2B_ENABLED="false", E2B_API_KEY="",
         DATABASE_URL=dsn.replace("postgresql:", "postgresql+psycopg:"),
         REDIS_URL=f"redis://127.0.0.1:{redis_port}/0",
         GENERATION_EXECUTOR="celery",
@@ -213,7 +224,13 @@ def infrastructure(stack):
                 )
 
         wait_for("redelivery", due)
+        # No consumers or other writers are active on this fresh broker.
+        opened = redis.info("stats")["total_connections_received"]
         assert delivery.pump(limit=batch) == batch
+        delta = redis.info("stats")["total_connections_received"] - opened
+        assert redis.llen("celery") == batch
+        assert 0 < delta <= 4, "Publisher should reuse its broker connection across the batch"
+        log("Batch published", batch, "messages over", delta, "new Redis connections")
 
     return broker_outage, crash
 
@@ -566,25 +583,29 @@ async def verify_histories(run_ids):
     raise AssertionError(f"Unfinished Temporal workflows: {states}")
 
 
-def run(
-    users, shots, broker_outage, crash, *, restart=None, soak=0,
-    restart_rounds=0, extended_outage=False, shared_project=False, schedulers=1,
+def states(model):
+    from app.core.database import SessionLocal
+    from app.models.harness import ProductionTask
+
+    with SessionLocal() as db:
+        counts = dict(
+            db.execute(select(model.status, func.count()).group_by(model.status)).all()
+        )
+        if counts.keys() & {"failed", "blocked"}:
+            error = db.scalar(select(ProductionTask.error).where(ProductionTask.error != {}))
+            raise RuntimeError(f"{model.__name__} {counts}: {error}")
+        return counts
+
+
+def interrupt(
+    users, shots, broker_outage, *, temporal, extended_outage, shared_project, schedulers,
 ):
-    from app.core.database import SessionLocal, engine
+    """Stop all clients with accepted jobs and at least one validator in flight."""
+    from app.core.database import SessionLocal
     from app.models.generation import GenerationJob
-    from app.models.harness import ProductionRun, ProductionTask
+    from app.models.harness import ProductionTask
     from app.modules.engineering import delivery
     from app.modules.generation import media_engine
-
-    def states(model):
-        with SessionLocal() as db:
-            counts = dict(
-                db.execute(select(model.status, func.count()).group_by(model.status)).all()
-            )
-            if counts.keys() & {"failed", "blocked"}:
-                error = db.scalar(select(ProductionTask.error).where(ProductionTask.error != {}))
-                raise RuntimeError(f"{model.__name__} {counts}: {error}")
-            return counts
 
     media_engine.run(
         [
@@ -600,7 +621,7 @@ def run(
         ]
     )
     seed(
-        users, shots, temporal=bool(restart), extended=extended_outage,
+        users, shots, temporal=temporal, extended=extended_outage,
         shared_project=shared_project,
     )
     log(
@@ -609,7 +630,7 @@ def run(
     )
     batch = users * min(8, shots)
     with ExitStack() as before:
-        control = launch(before, scheduler, shots, False, bool(restart))
+        control = launch(before, scheduler, shots, False, temporal)
         wait_for(
             "initial dispatch",
             lambda: states(ProductionTask).get("waiting_job") == batch,
@@ -638,10 +659,15 @@ def run(
         log("Killing scheduler and worker during validation and poll", states(GenerationJob))
         assert states(GenerationJob).get("succeeded") == 2
 
-    outage = time.monotonic()
-    crash()
-    if restart:
-        restart()
+
+def recover(
+    users, shots, crash, *, outage, restart=None, soak=0, restart_rounds=0, extended_outage=False,
+    shared_project=False, schedulers=1,
+):
+    from app.core.database import SessionLocal, engine
+    from app.models.generation import GenerationJob
+    from app.models.harness import ProductionRun, ProductionTask
+
     if soak:
         handles = {p.read_text() for p in Path.cwd().glob("post-*")}
         pending = sorted(handle for handle in handles if not Path("done-" + handle).exists())
@@ -724,6 +750,25 @@ def run(
         audit(users, shots, shared_project=shared_project)
         log(f"Recovery and audit took {time.monotonic() - outage:.1f}s")
     engine.dispose()
+
+
+def run(
+    users, shots, broker_outage, crash, *, restart=None, soak=0,
+    restart_rounds=0, extended_outage=False, shared_project=False, schedulers=1,
+):
+    interrupt(
+        users, shots, broker_outage, temporal=bool(restart), extended_outage=extended_outage,
+        shared_project=shared_project, schedulers=schedulers,
+    )
+    outage = time.monotonic()
+    crash()
+    if restart:
+        restart()
+    recover(
+        users, shots, crash, outage=outage, restart=restart, soak=soak,
+        restart_rounds=restart_rounds, extended_outage=extended_outage,
+        shared_project=shared_project, schedulers=schedulers,
+    )
 
 
 if __name__ == "__main__":

@@ -54,7 +54,19 @@ def database_args(program):
     ], env
 
 
-def backup(destination, pg_dump="pg_dump", database_only=False, allow_missing=False):
+def _dump_database(program, options, destination):
+    args, env = database_args(program)
+    result = subprocess.run(
+        [*args, *options, "-f", str(destination)], env=env, capture_output=True
+    )
+    if result.returncode:
+        raise RuntimeError("数据库备份失败。目录不含完成标记，请检查 pg_dump 版本和连接权限")
+
+
+def backup(
+    destination, pg_dump="pg_dump", database_only=False, allow_missing=False,
+    *, dump_database=_dump_database,
+):
     destination = Path(destination).resolve()
     destination.mkdir(parents=True, exist_ok=False)
     manifest = {
@@ -71,28 +83,11 @@ def backup(destination, pg_dump="pg_dump", database_only=False, allow_missing=Fa
             schema = conn.scalar(text("SELECT current_schema()"))
             snapshot = conn.scalar(text("SELECT pg_export_snapshot()"))
             manifest["schema"] = schema
-            args, env = database_args(pg_dump)
             dump = destination / "database.dump"
-            result = subprocess.run(
-                [
-                    *args,
-                    "-Fc",
-                    "--no-owner",
-                    "--no-acl",
-                    "-n",
-                    schema,
-                    "--snapshot",
-                    snapshot,
-                    "-f",
-                    str(dump),
-                ],
-                env=env,
-                capture_output=True,
+            dump_database(
+                pg_dump, ["-Fc", "--no-owner", "--no-acl", "-n", schema, "--snapshot", snapshot],
+                dump,
             )
-            if result.returncode:
-                raise RuntimeError(
-                    "数据库备份失败；目录不含完成标记，请检查 pg_dump 版本和连接权限"
-                )
             manifest["files"].append(
                 {"path": dump.name, "sha256": digest(dump), "bytes": dump.stat().st_size}
             )

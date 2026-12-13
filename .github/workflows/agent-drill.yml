@@ -51,6 +51,9 @@ jobs:
         run: >-
           python -u scripts/verify_workflow_recovery.py --temporal --users 8 --shots 12
           --shared-project --schedulers 2
+      - name: Reconcile an isolated business backup on an empty Temporal server
+        working-directory: backend
+        run: python -u scripts/verify_agent_restore.py
       - name: Exercise chat recovery in Chrome and replay the workflows
         working-directory: backend
         env:

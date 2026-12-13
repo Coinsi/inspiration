@@ -51,6 +51,8 @@ API、生成执行器和共享存储仍须启动。不要把容器中的 `postgr
 
 本地调度器和 Temporal Worker 必须使用相同的共享限制。限制只计算执行中的有效租约，包含同一运行里的工具和验证动作。第三层按运行上指定的模型供应商分组，没有指定时跳过。它不表示外部模型的实际请求数。视频上游的排队、查单、交付和用户审批不会持续占用动作额度。调整这些参数不会增加已授权预算、改变模型路由或突破生成服务自己的容量。扩容前分别观察执行器、数据库连接池、上游和存储的余量。
 
+生成任务和查单消息共用持久投递表。调度时按用户轮转，每批最多取 32 条，到期项足够且队列可用时，约 250 毫秒后再取下一批。队列空闲或消息代理故障时每 5 秒检查一次。每轮提交数据库事务后，在本批内复用 Redis 写连接。失败的消息独立退避，连接异常时未发送的余项一起退避。执行器收到消息还要重查权限、状态和租约。这里的批量大小与媒体生成的并发数分开。
+
 生产要准备独立的 [Temporal 服务](https://docs.temporal.io/self-hosted-guide) 和命名空间。本地 `server start-dev` 仅用于开发和演练。在 [生产环境示例](../../../deploy/production/runtime.env.example) 中配置地址、命名空间、任务队列与凭据。使用 `deploy.sh` 时，选择 Temporal 会自动启用对应 Compose profile。若由独立服务托管 Worker，可设置 `TEMPORAL_EXTERNAL_WORKER=true`。手动调用生产 Compose 时给本机 Worker 加上 `--profile temporal`。别让两个独立的集群复用一个集群标识。
 
 `/health` 只说明 API 存活。`/health/ready` 在启用 Temporal 时检查本目标最近 45 秒的 Worker 心跳，还会按配置检查迁移、存储、队列和生成执行器。心跳记录最近一次成功扫描投递表的时间，只有在任务队列探测也通过后才会更新。单个投递循环异常退出会独立重启。旧实例的迟到心跳不能把另一实例的健康时间写回过去。心跳是整个目标的信号，无法证明某一次运行的活动已经开始或所有信号均已送达。
@@ -219,7 +221,7 @@ python backend/scripts/verify_agent_containers.py --image inspiration-backend:dr
 2. 后两条仅构建并演练本地容器镜像。脚本使用独立 Docker 网络检查没有 Worker 时的持久排队、恢复和就绪状态变化。它不需要访问正式项目或集群。
 3. 需要实时时长证据时，给第一条追加 `--soak-seconds 50400 --restart-rounds 5 --extended-outage` 做 14 小时演练。给第二条追加 `--detached-seconds 79200` 做 22 小时浏览器离线和过期凭据检查。主进程需要一直保留，用来模拟上游、控制故障和做最终审计。正常退出会清理临时容器。不要在共享环境批量删除 Docker 资源。
 4. 加速时间演练需要本地可执行的 Temporal 测试时钟程序。将 `TEMPORAL_TEST_SERVER` 指向它，用隔离的 PostgreSQL 测试库运行 `backend/tests/test_harness_temporal_week.py`。未配置时，带时钟的用例会跳过。后一个长场景依次等待三段各 24 小时的视频，中间加入 8 小时人工等待、重复回复和 Worker 替换。`TEMPORAL_TEST_CLI` 则用于依赖本机 Temporal CLI 的独立测试。
-5. [手动工作流](../../../.github/workflows/agent-drill.yml) 包含前两项短演练，使用只读仓库权限。脚本不会主动触发发布。运行结果要区分本地进程、容器镜像、托管 CI、生产集群和外部供应商，不能互相替代。
+5. [手动工作流](../../../.github/workflows/agent-drill.yml) 包含前两项短演练和业务备份恢复演练，使用只读仓库权限。脚本不会主动触发发布。运行结果要区分本地进程、容器镜像、托管 CI、生产集群和外部供应商，不能互相替代。
 
 浏览器脚本覆盖 15 次运行，包括记忆提案、保存故事、隔离计算、并行视频、画布依赖、局部重绘、镜头与角色候选、工程退回与采用、送审、时间线修改与导出、定剪、录音入库、字幕校对发布和批量询价。还会在工作流等待时关闭 Chrome、重新登录后核对结果，检查控制请求重复发送和丢失校对确认时的恢复。
 
@@ -227,7 +229,7 @@ python backend/scripts/verify_agent_containers.py --image inspiration-backend:dr
 
 ### 在本地替换自托管的 Temporal 和历史库
 
-准备 支持 `configs.content` 的 Docker Compose、已构建的后端镜像和前述数据库镜像。以下使用与 [Temporal 自托管文档](https://docs.temporal.io/self-hosted-guide/deployment) 一致的 Server 和 Admin Tools 分工，参考 [PostgreSQL 样例](https://github.com/temporalio/samples-server/blob/main/compose/docker-compose-postgres.yml)。在仓库根目录执行。
+准备支持 `configs.content` 的 Docker Compose、已构建的后端镜像和前述数据库镜像。以下使用与 [Temporal 自托管文档](https://docs.temporal.io/self-hosted-guide/deployment) 一致的 Server 和 Admin Tools 分工，参考 [PostgreSQL 样例](https://github.com/temporalio/samples-server/blob/main/compose/docker-compose-postgres.yml)。在仓库根目录执行。
 
 ```sh
 docker pull temporalio/server:1.32.3
@@ -253,6 +255,22 @@ python backend/scripts/verify_agent_chat.py --postgres-history --restart-after-c
 ```
 
 第一条在验收和轮询过程中中断执行器，清空临时 Redis 队列，重启应用数据库并重建 Temporal 和历史数据库容器。用 `--soak-seconds 45000 --restart-rounds 4 --extended-outage` 可以延长到约 12.5 小时，再重建四次。第二条在画布的第一段视频受理后关闭浏览器和服务，再验证后续节点与正常交付。两条都要求所有工作流成功关闭、可回放且通过业务审计。长时间演练要保留脚本父进程及其临时目录，父进程承担模拟上游和最终对账。
+
+### 只有业务备份时怎样复验
+
+优先保留并恢复原有 Temporal 历史。下面的演练假设旧集群已经停用、业务库与媒体备份一致，所有上游提交都能逐一核对。只在脚本创建的临时环境运行。两个命令分别使用开发服务和 PostgreSQL 版服务，选一个即可。它们不接收外部备份文件、连接地址或真实供应商账单。
+
+```sh
+python backend/scripts/verify_agent_restore.py
+python backend/scripts/verify_agent_restore.py --postgres-history
+```
+
+1. 三个账号在一个工程中提交 15 个视频。取回两个结果后，在查单和产物校验期间终止工作进程。等待所有写入者退出。核对独立的模拟供应商流水、两份输出和 13 笔未结预留。
+2. 通过 `app.maintenance.backup` 导出同一快照内的业务库和不可变素材，使用源容器同版本的 `pg_dump`。核对哈希清单，销毁源应用库、队列、全部 Temporal 历史和原始素材目录。
+3. 在另一个空库中使用 `pg_restore` 的单事务模式。默认 `public` 已存在，只在恢复清单里排除其创建条目。还原应用存储，按内容哈希复核每个文件。生成服务的加密密钥和逻辑调度目标由演练保留。检查新 Redis 和新 Temporal 为空。
+4. 分别预演、两次提交同一批唤醒。确认只有三行信号，业务标识、任务状态、原回执和积分流水保持不变。启动两组调度和执行进程，用原业务运行 ID 建立新的工作流历史。等待旧校验租约失效，核对每个任务的一次提交、一次输出、一次结算，并回放新历史。
+
+该路径不能重建丢失的旧工作流历史，也不能补全备份后才发生的外部扣款。实际恢复见[备份和恢复说明](../../59-运行可靠性与部署修复.md)。先隔离所有旧写入者，包括旧工作节点和队列消费者。在任何 API 或调度器启动前，逐一比对供应商实际受理记录、业务库、支付流水和备份后的变更。模拟供应商提供完整账本，真实供应商可能不具备同等查询能力。无法核实的记录保留停机或隔离状态处理，不要直接唤醒、切换线路或再次提交。即使没有手动补发，数据库里原有的到期投递也可能在服务启动后自动执行。
 
 ### 用本机模型复验
 
