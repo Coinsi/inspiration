@@ -10,8 +10,7 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import and_, case, func, literal_column, or_, select, tuple_
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import and_, case, literal_column, or_, select, tuple_
 from sqlalchemy.orm import load_only
 
 from app.core.errors import AppError, NotFound
@@ -94,23 +93,6 @@ def _observed_jobs(db, run, ids):
         )
     )
     return {j.id: j for j in rows}
-
-
-def waiting_hint():
-    """Just enough to check an unchanged job and schedule its fallback wake."""
-    state = ProductionTask.state
-    return case((ProductionTask.status == "waiting_job", func.jsonb_build_object(
-        "waiting_job_id", state["waiting_job_id"],
-        "waiting_job_fingerprint", state["waiting_job_fingerprint"],
-        "waiting_tool", state["waiting_tool"],
-        "job_receipt_observed_at", state["job_receipt_observed_at"],
-        "has_missing_output", func.jsonb_exists(state, "missing_output_since"),
-        "job_receipt", func.jsonb_build_object("data", func.jsonb_build_object(
-            "job_id", state["job_receipt"]["data"]["job_id"],
-            "status", state["job_receipt"]["data"]["status"],
-        )),
-        type_=JSONB,
-    )))
 
 
 def _changed_waits(db, run, rows, hints, refs, owned, targets, outputs):

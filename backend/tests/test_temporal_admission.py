@@ -83,7 +83,8 @@ def test_eight_queued_actions_do_not_load_fifty_six_waiting_video_states(studio,
     jobs = sum("generation_job" in sql for sql in queries)
     whole = re.compile(r"production_task\.state(?:,|\s+(?:AS|FROM)\b)")
     states = sum(bool(whole.search(sql)) for sql in queries)
-    assert not any("production_task.result" in sql for sql in queries)
+    assert not any("production_task.result" in sql or "job_receipt" in sql for sql in queries)
+    assert sum("jsonb_to_record" in sql for sql in queries) == 8
     print("8 dispatches, SQL:", counts, "job batches:", jobs, "full task batches:", states)
     assert jobs == states == 0
     assert counts["SELECT"] <= 32
@@ -187,11 +188,13 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
     current = service.now()
     monkeypatch.setattr(service, "now", lambda: current + timedelta(hours=2))
     engine = sessions.kw["bind"]
-    loaded, queries = [], []
+    loaded, queries, graphs = [], [], []
 
     def record(_conn, cursor, sql, *_):
         if sql.startswith("SELECT"):
             queries.append({field.name for field in cursor.description})
+            if "schedule_hint" in queries[-1]:
+                graphs.append(sql)
 
     poll = job_wait.poll_waiting
 
@@ -211,6 +214,8 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
         print("4 inspections of 64 videos", reads, "SELECTs, states", sum(map(len, loaded)),
               "time", round(time.perf_counter() - start, 3))
         assert loaded == [[]] * 4
+        assert len(graphs) == 4
+        assert all(sql.count("jsonb_to_record") == 1 for sql in graphs)
         assert reads <= 24 and not any("state" in columns for columns in queries)
         with sessions.begin() as db:
             for _, jid in pairs[:8]:
@@ -228,3 +233,49 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
             task = db.get(ProductionTask, task_id)
             assert task.state["checkpoint_notes"] == "字" * 32000
             assert task.status == ("failed" if task_id in dict(pairs[:8]) else "waiting_job")
+
+
+def test_schedule_hints_preserve_missing_receipts_capacity_and_unrelated_tasks(studio):
+    sessions, _, rid = seeded(studio, plan(*[(f"step{i}", {}) for i in range(7)]))
+    with sessions.begin() as db:
+        run = temporal(db, rid)
+        tasks = service.tasks(db, run)
+        ids = [t.id for t in tasks]
+        jid = str(uuid.uuid4())
+        for task in tasks:
+            task.state = {"checkpoint": "private" * 24000}
+        tasks[0].status = tasks[1].status = tasks[2].status = "waiting_job"
+        tasks[0].state.update({
+            "waiting_job_id": jid, "waiting_job_fingerprint": "saved",
+            "waiting_tool": "media.generate", "job_receipt_observed_at": 1234.5,
+            "job_receipt": {"data": {"status": "running", "job_id": jid, "other": "omit"}},
+            "missing_output_since": None,
+        })
+        tasks[1].state["missing_output_since"] = 0
+        tasks[3].state["retry_after"] = None
+        tasks[4].status = "validating_job"
+        tasks[4].state.update(retry_after=1234.5, waiting_capacity={"output_storage_bytes": 25})
+        tasks[5].status, tasks[6].status = "succeeded", "canceled"
+
+    capacity = {"retry_after": 1234.5, "waiting_capacity": {"output_storage_bytes": 25}}
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        hints = {}
+        rows = service._graph_rows(db, run, maintenance=True, wait_hints=hints)
+        assert [t.id for t in rows] == ids
+        assert not any("state" in vars(t) for t in rows)
+        assert set(hints) == set(ids[:5])
+        assert hints[ids[0]] == {
+            "waiting_job_id": jid, "waiting_job_fingerprint": "saved",
+            "waiting_tool": "media.generate", "job_receipt_observed_at": 1234.5,
+            "job_receipt": {"data": {"status": "running", "job_id": jid}},
+            "has_missing_output": True,
+        }
+        assert hints[ids[1]]["has_missing_output"] is True
+        assert hints[ids[2]]["has_missing_output"] is False
+        assert hints[ids[2]]["job_receipt"]["data"] == {"job_id": None, "status": None}
+        assert hints[ids[3]] == {}
+        assert hints[ids[4]] == capacity
+        admitted, queued = service._admission_rows(db, run)
+        assert [t.id for t in admitted] == ids
+        assert queued == {i: capacity if i == ids[4] else {} for i in ids}

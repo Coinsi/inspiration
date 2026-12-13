@@ -8,8 +8,7 @@ import copy
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, literal_column, select, text, update
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import literal_column, select, text, update
 from sqlalchemy.orm import load_only
 
 from app.core.config import settings
@@ -20,6 +19,7 @@ from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun
 from app.modules.agent.service import context as execution_context
 from app.modules.harness import schemas
 from app.modules.harness.error_copy import error_fields, localized_error
+from app.modules.harness.scheduling_view import with_hints
 
 ACTIVE = ("queued", "running", "paused", "needs_attention", "needs_plan_approval")
 TERMINAL = {"succeeded", "failed", "canceled", "superseded"}
@@ -1089,11 +1089,8 @@ def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None):
         and not run.context.get("canvas_batches") and not run.context.get("guidance_pending")
     )
     if compact:
-        from app.modules.harness.job_wait import waiting_hint
-
         rows = []
-        hint = func.coalesce(waiting_hint(), _queue_hint(), type_=JSONB)
-        for task, metadata in db.execute(query.add_columns(hint)):
+        for task, metadata in db.execute(with_hints(query, include_waits=True)):
             rows.append(task)
             if metadata is not None:
                 wait_hints[task.id] = metadata
@@ -1336,28 +1333,14 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local", wait_hints=
     return run, rows
 
 
-def _queue_hint():
-    t = ProductionTask
-    return case(
-        (t.status.in_(("queued", "validating_job")), func.jsonb_strip_nulls(
-            func.jsonb_build_object(
-                "retry_after", t.state["retry_after"],
-                "waiting_capacity", t.state["waiting_capacity"],
-            ),
-            type_=JSONB,
-        )),
-    )
-
-
 def _admission_rows(db, run):
     """Temporal inspection owns reconciliation. Re-read the live graph for each claim
     but do not copy other tasks' prompts, receipts, checkpoints or large documents.
     """
     t = ProductionTask
-    metadata = _queue_hint()
     rows, hints = [], {}
     for task, data in db.execute(
-        select(t, metadata)
+        with_hints(select(t), include_waits=False)
         .where(t.run_id == run.id)
         .order_by(*task_order())
         .options(load_only(

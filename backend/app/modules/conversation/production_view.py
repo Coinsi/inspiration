@@ -11,19 +11,11 @@ from types import SimpleNamespace
 from sqlalchemy import case, column, func, select, true
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by, array
 
+from app.core.jsonb import jsonb_record
 from app.models.generation import GenerationJob as Job
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
 from app.modules.harness.service import task_order
-
-
-def _record(value, *keys):
-    return (
-        func.jsonb_to_record(value)
-        .table_valued(*(column(k, JSONB) for k in keys))
-        .render_derived(with_types=True)
-        .lateral()
-    )
 
 
 def _array(source, projection, *, condition=None):
@@ -96,10 +88,10 @@ _CONTEXT = (
 
 
 def task_query(run_ids):
-    state = _record(
+    state = jsonb_record(
         Task.state, *_STATE, "steps", "review", "question", "job_receipt"
     )
-    result = _record(
+    result = jsonb_record(
         Task.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
     )
     s, r = state.c, result.c
@@ -206,7 +198,9 @@ def jobs(db, owner, ids):
 
 
 def run_query(conversation, ids):
-    context = _record(Run.context, *_CONTEXT, "skills", "guidance_inbox", "conversation_request")
+    context = jsonb_record(
+        Run.context, *_CONTEXT, "skills", "guidance_inbox", "conversation_request"
+    )
     c = context.c
     return (
         select(
