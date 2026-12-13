@@ -177,32 +177,32 @@ def _has_active(db, c, *, include_production):
     return db.scalar(query.limit(1)) is not None
 
 
-def _project_rows(db, c, rows):
+def _project_rows(db, c, rows, *, watches=None):
     from app.modules.conversation import media, production
 
     # Reading history must not flush stale progress over a worker's newer reply.
     # Use independent values even if the session also owns a writable message.
     messages = [SimpleNamespace(**row) for row in rows]
     media.refresh(db, c, messages)
-    production.refresh(db, c, messages)
+    production.refresh(db, c, messages, watches=watches)
     return messages
 
 
-def _page(db, c, before=None):
+def _page(db, c, before=None, *, watches=None):
     q = select(ConversationMessage.__table__).where(ConversationMessage.conversation_id == c.id)
     if before is not None:
         q = q.where(ConversationMessage.ordinal < before)
     window = q.order_by(ConversationMessage.ordinal.desc()).limit(PAGE_SIZE + 1)
     rows = db.execute(window).mappings().all()
-    return _project_rows(db, c, reversed(rows[:PAGE_SIZE])), len(rows) > PAGE_SIZE
+    return _project_rows(db, c, reversed(rows[:PAGE_SIZE]), watches=watches), len(rows) > PAGE_SIZE
 
 
 def detail(db, ctx, conversation_id, before=None):
     return conversation_detail(db, get(db, ctx, conversation_id), before)
 
 
-def conversation_detail(db, c, before=None):
-    messages, more = _page(db, c, before)
+def conversation_detail(db, c, before=None, *, watches=None):
+    messages, more = _page(db, c, before, watches=watches)
     return {**summary(c), "messages": [message_out(m) for m in messages], "has_older": more}
 
 

@@ -306,10 +306,10 @@ def test_opted_in_stream_reads_one_changed_row_and_recovers_full_page(studio, mo
         counted = []
         project = service._project_rows
 
-        def count(db, conversation, rows):
+        def count(db, conversation, rows, **kwargs):
             rows = list(rows)
             counted.append(len(rows))
-            return project(db, conversation, rows)
+            return project(db, conversation, rows, **kwargs)
 
         monkeypatch.setattr(service, "_project_rows", count)
         assert live.snapshot(credentials, pid, cid, state) is None
@@ -379,3 +379,122 @@ def test_stream_projects_unpublished_provider_change_without_a_stale_write(studi
         assert state.event == "changes"
         assert data["messages"][-1]["context"]["media_progress"]["phase"] == "materializing"
         assert reply.updated_at == original
+
+
+def test_idle_stream_avoids_rereading_the_entire_waiting_graph(studio, monkeypatch):
+    import time
+
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=client.headers["Authorization"].split(" ", 1)[1]
+    )
+    state = live.StreamState(updates=True)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid = c.id, c.project_id
+        reply, run, _ = start(
+            db, ids, c, mode="standard", media={"provider": "mock", "request_type": "image"}
+        )
+        tasks = [db.scalar(select(ProductionTask).where(ProductionTask.run_id == run.id))]
+        tasks.extend(ProductionTask(run_id=run.id, key=f"k{i}", goal="frame") for i in range(63))
+        db.add_all(tasks)
+        jobs = []
+        for task in tasks:
+            job = persisted_job(db, ids)
+            attach_job(task, job)
+            task.state = {**task.state, "private_note": "keep-off-the-wire" * 2000}
+            jobs.append(job)
+        run.status = "running"
+        db.commit()
+        original = reply.updated_at
+
+        def tick():
+            state.refresh_at = 0
+            return live.snapshot(credentials, pid, cid, state)
+
+        first = json.loads(tick())["messages"][-1]
+        assert first["context"]["media_progress"]["batch"]["total"] == 64
+        assert tick() is None
+        started = time.perf_counter()
+        with sql(db) as idle:
+            for _ in range(10):
+                assert tick() is None
+        print("64 idle receipts, ten SSE projection intervals", len(idle), "SQL",
+              round(time.perf_counter() - started, 3), "seconds")
+        with pytest.raises(AppError):
+            live.snapshot(credentials, ids["other"], cid, state)
+        assert "keep-off-the-wire" not in repr(state) and "must-not-be-projected" not in repr(state)
+        # Do not rely on the displayed eight items or a message timestamp change.
+        assert state.interval == 1.0
+        jobs[-1].routing_state = {
+            "phase": "accepted", "poll_receipt": {"provider_status": "queued"},
+        }
+        db.commit()
+        delta, = json.loads(tick())["messages"]
+        progress = delta["context"]["media_progress"]
+        assert state.event == "changes" and progress["batch"]["counts"]["queued"] == 1
+        assert state.interval == 0.5
+        assert reply.updated_at == original
+        assert tick() is None
+        run.status = "paused"
+        db.commit()
+        assert json.loads(tick())["messages"][-1]["status"] == "paused"
+        assert len(idle) == 10
+        assert not any(
+            "conversation_message.content" in q or "production_task.state" in q for q in idle
+        )
+
+
+def test_live_wait_reconciles_unstamped_changes_and_late_output(studio, monkeypatch):
+    from sqlalchemy import update
+
+    from app.models.generation import GenerationJob
+
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=client.headers["Authorization"].split(" ", 1)[1]
+    )
+    state = live.StreamState(updates=True)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid = c.id, c.project_id
+        _, run, _ = start(
+            db, ids, c, mode="standard", media={"provider": "mock", "request_type": "image"}
+        )
+        job = persisted_job(db, ids)
+        task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == run.id))
+        attach_job(task, job)
+        run.status = "running"
+        db.commit()
+
+        def tick():
+            state.refresh_at = 0
+            data = live.snapshot(credentials, pid, cid, state)
+            return json.loads(data)["messages"][-1]["context"] if data else None
+
+        assert tick()["media_progress"]["stage"] == "generating"
+        assert tick() is None
+        deadline = state.resync_at
+        # Simulate a legacy writer explicitly preserving the modification timestamp.
+        db.execute(
+            update(GenerationJob).where(GenerationJob.id == job.id).values(
+                routing_state={"phase": "generated"}, updated_at=GenerationJob.updated_at,
+            )
+        )
+        db.commit()
+        assert tick() is None and state.resync_at == deadline
+        state.resync_at = 0
+        assert tick()["media_progress"]["stage"] == "materializing"
+        job.status = "succeeded"
+        db.commit()
+        tick()
+        assert not state.watches
+        assert tick() is None
+        # Only the related generation appears. No job, task or message write.
+        generation = saved_output(db, ids, job)
+        db.commit()
+        output, = tick()["outputs"]
+        assert output["id"] == str(generation.id)
+        assert not state.watches

@@ -18,7 +18,7 @@ from app.core.errors import Forbidden, NotFound, Unauthorized
 from app.core.localization import msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import Membership, Project, User
-from app.modules.conversation import service
+from app.modules.conversation import live_sources, service
 
 
 @dataclass
@@ -29,6 +29,9 @@ class StreamState:
     updates: bool = False
     event: str = "snapshot"
     messages: dict = field(default_factory=dict)
+    watches: dict = field(default_factory=dict)
+    versions: tuple | None = None
+    resync_at: float = 0
 
 
 def _encode(value):
@@ -44,7 +47,8 @@ def _changes(db, conversation, state, stamp):
     reset = not previous or previous[0] != stamp[0] or tuple(old) != tuple(versions)
     expired = now >= state.refresh_at
     if reset:
-        data = service.conversation_detail(db, conversation)
+        state.watches.clear()
+        data = service.conversation_detail(db, conversation, watches=state.watches)
         items = data.pop("messages")
         state.messages.clear()
     else:
@@ -66,7 +70,12 @@ def _changes(db, conversation, state, stamp):
             # localized snapshot on the next tick without emitting a partial page.
             state.stamp = None
             return None
-        items = [service.message_out(m) for m in service._project_rows(db, conversation, rows)]
+        for key in changed:
+            state.watches.pop(str(key), None)
+        items = [
+            service.message_out(m)
+            for m in service._project_rows(db, conversation, rows, watches=state.watches)
+        ]
         data = {"id": conversation.id, "tail_id": next(iter(versions))}
 
     payload = []
@@ -90,7 +99,7 @@ def _changes(db, conversation, state, stamp):
     return _encode({**jsonable_encoder(data), "messages": payload})
 
 
-def _probe(db, credentials, project_id, conversation_id):
+def _probe(db, credentials, project_id, conversation_id, keys=None):
     """Authorize and version a bounded window in one read, including idle polls."""
     user_id, payload = verified_identity(credentials)
     page = (
@@ -106,9 +115,10 @@ def _probe(db, credentials, project_id, conversation_id):
         func.array_agg(aggregate_order_by(page.c.id, order)).label("ids"),
         func.array_agg(aggregate_order_by(page.c.updated_at, order)).label("versions"),
     ).lateral()
+    checks = live_sources.versions(keys, user_id, project_id, conversation_id) if keys else ()
     row = db.execute(
         select(User, revoked_token(credentials.credentials), Project.id, Conversation,
-               stamp.c.ids, stamp.c.versions)
+               stamp.c.ids, stamp.c.versions, *checks)
         .select_from(User)
         .outerjoin(
             Membership,
@@ -130,7 +140,7 @@ def _probe(db, credentials, project_id, conversation_id):
     ).one_or_none()
     if not row:
         raise Unauthorized(msg("core.userDoesNotExistOrHasBeenDisabled"))
-    user, revoked, project, conversation, ids, versions = row
+    user, revoked, project, conversation, ids, versions, *checks = row
     if revoked:
         raise Unauthorized(msg("core.loginFailedPleaseTryAgain"))
     validate_user_session(user, payload)
@@ -139,19 +149,38 @@ def _probe(db, credentials, project_id, conversation_id):
     if not conversation:
         raise NotFound(msg("conversation.theConversationDoesNotExistOrDoesNotBelongTo"))
     window = tuple(zip(ids or [], versions or [], strict=True))
-    return conversation, (conversation.updated_at, window)
+    return conversation, (conversation.updated_at, window), tuple(checks)
 
 
 def snapshot(credentials, project_id, conversation_id, state=None):
     with SessionLocal() as db:
-        conversation, stamp = _probe(db, credentials, project_id, conversation_id)
+        now = time.monotonic()
+        keys = None
+        if state and state.updates and now >= state.refresh_at:
+            keys = live_sources.sources(state.watches, state.messages)
+        conversation, stamp, checks = _probe(db, credentials, project_id, conversation_id, keys)
         if state is not None:
             # Worker writes invalidate immediately. Standalone job changes may
             # not touch a message, so force periodic active projections.
-            if state.stamp == stamp and time.monotonic() < state.refresh_at:
+            if state.stamp == stamp and now < state.refresh_at:
                 return None
             if state.updates:
-                return _changes(db, conversation, state, stamp)
+                # A different page or a newly observed job must prime its own
+                # versions. Never advance the fallback deadline on a cache hit.
+                observed = (keys, checks) if keys else None
+                if (
+                    observed and observed == state.versions and stamp == state.stamp
+                    and now < state.resync_at
+                ):
+                    # A stable upstream wait needs no half-second typing checks.
+                    # The next message or source change restores the fast path.
+                    state.interval = max(state.interval, 1.0)
+                    state.refresh_at = now + 2
+                    return None
+                result = _changes(db, conversation, state, stamp)
+                state.versions = observed
+                state.resync_at = now + 30
+                return result
             state.stamp = stamp
         value = service.conversation_detail(db, conversation)
         if state is not None:

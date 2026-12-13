@@ -782,7 +782,7 @@ def _project(db, message, run):
     _project_many(db, [(message, run)])
 
 
-def _project_many(db, pairs):
+def _project_many(db, pairs, *, watches=None):
     """Batch one conversation's current turns without mixing outputs across runs."""
     if not pairs:
         return
@@ -817,6 +817,10 @@ def _project_many(db, pairs):
         _apply_projection(
             message, run, grouped[run.id], task_jobs, jobs, outputs, blocks[run.id][-20:]
         )
+        if watches is not None and not outputs:
+            from app.modules.conversation.live_sources import observe
+
+            observe(watches, message, run, grouped[run.id], task_jobs, jobs)
 
 
 def _activity(rows):
@@ -1110,7 +1114,7 @@ def publish(db, run):
     return message
 
 
-def refresh(db, conversation, messages):
+def refresh(db, conversation, messages, *, watches=None):
     current = {
         m.execution_id: m
         for m in messages
@@ -1123,7 +1127,7 @@ def refresh(db, conversation, messages):
     if not current:
         return
     runs = production_view.runs(db, conversation, current.keys())
-    _project_many(db, [(current[run.id], run) for run in runs])
+    _project_many(db, [(current[run.id], run) for run in runs], watches=watches)
 
 
 def sync(db, conversation_id):
