@@ -396,14 +396,16 @@ def test_personal_poll_failure_is_explicit_and_old_ambiguous_records_remain_bloc
         assert recovery_tools.resume_problem(job)
 
 
+@pytest.mark.parametrize("kind", ["tool", "agent"])
 def test_user_control_executes_fixed_receipt_recovery_through_runtime(
-    studio, changing_video, monkeypatch
+    studio, changing_video, monkeypatch, kind
 ):
     sessions, ids, rid, tid, jid, _ = failed_job(studio)
     counts = adapter(monkeypatch, changing_video)
     with sessions() as db:
         run, task = db.get(ProductionRun, rid), db.get(ProductionTask, tid)
         run.engine, run.status = "fixture", "failed"
+        task.kind = kind
         task.status, task.lease_token, task.lease_expires_at = "failed", None, None
         task.state = {"waiting_job_id": str(jid)}
         task.specification = {"expected_output": "artifact", "allowed_tools": ["media.generate"]}
@@ -416,6 +418,11 @@ def test_user_control_executes_fixed_receipt_recovery_through_runtime(
         )
         service.control(db, revalidate_context(db, ctx(db, ids)), rid, control)
         db.commit()
+    if kind == "agent":
+        from tests.test_harness_kernel_control import switch_then_disconnect
+
+        switch_then_disconnect(sessions, ids, rid, monkeypatch)
+    with sessions() as db:
         ticket = service.claim(db, rid)
         db.commit()
     runtime.execute(ticket, sessions=sessions)
@@ -425,3 +432,4 @@ def test_user_control_executes_fixed_receipt_recovery_through_runtime(
         assert db.get(GenerationJob, jid).status == "succeeded", db.get(GenerationJob, jid).error
         assert counts == {"submit": 0, "poll": ["original-remote-123"]}
         assert task.specification["allowed_tools"] == ["media.generate"]
+        assert "authorized_receipt_job_id" not in task.state

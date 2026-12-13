@@ -800,7 +800,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 "decision_retries": 0,
             }
             if task.id in frozen_actions:
-                task.state = {**task.state, "pending_action": frozen_actions[task.id]}
+                from app.modules.harness.checkpoint import bind_retry
+
+                task.state = bind_retry(task.state, frozen_actions[task.id])
             task.status, task.error = "queued", {}
         run.status = "queued"
         run.error = {}

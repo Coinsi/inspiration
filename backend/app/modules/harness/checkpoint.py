@@ -7,7 +7,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, select, true
 
-from app.core.errors import NotFound
+from app.core.errors import Conflict, NotFound
 from app.core.jsonb import jsonb_record
 from app.core.localization import label_ref, msg
 from app.models.harness import ProductionRun, ProductionTask
@@ -27,6 +27,59 @@ JOB_TOOLS = JOB_PRODUCERS | {
     "engineering.preview_status",
 }
 CANDIDATES = {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
+
+
+def bind_retry(state, action):
+    """An explicit user retry fixes the tool and its original arguments."""
+    return {
+        **{k: v for k, v in state.items() if k not in {
+            "pending_model_context", "pending_memory_versions", "authorized_receipt_job_id",
+        }},
+        "pending_action": action,
+        "pending_retry": registry.fingerprint(action["arguments"]),
+    }
+
+
+def _receipt_control(state, pending):
+    approved = state.get("authorized_receipt_job_id")
+    return (
+        bool(approved) and approved == state.get("waiting_job_id")
+        and pending.get("kind") == "tool" and pending.get("tool") == "media.resume_receipt"
+        and pending.get("arguments") == {"job_id": approved}
+    )
+
+
+def pending_origin(state):
+    """A model switch can discard tentative model output, never a proven control.
+
+    The caller still rechecks the live contract, budget, ownership and lease
+    before any effect. Older receipt grants were bound to a single job ID.
+    """
+    pending = state.get("pending_action") or {}
+    if "pending_retry" in state:
+        if (
+            pending.get("kind") != "tool" or pending.get("tool") != "media.generate"
+            or state.get("pending_retry") != registry.fingerprint(pending.get("arguments"))
+            or state.get("pending_model_context") or state.get("pending_memory_versions")
+        ):
+            raise Conflict(msg("harness.decisionChanged"))
+        return "credit_retry"
+    if not pending or state.get("pending_model_context") or state.get("pending_memory_versions"):
+        return None
+    if _receipt_control(state, pending):
+        return "receipt_control"
+    if outline := state.get("outline"):
+        from app.modules.harness import assembly
+
+        if assembly.pending_step(state):
+            return "assembly"
+        sources = outline.get("sources", [])
+        if (
+            len(sources) == 1 and pending.get("kind") == "tool"
+            and pending.get("tool") == "project.read" and pending.get("arguments") == sources[0]
+        ):
+            return "outline_read"
+    return None
 
 
 def effective_steps(steps):

@@ -223,19 +223,15 @@ def prepare(db, ticket, *, reserve_text=False):
         facts=scoped_facts,
         history=run.context.get("history", []),
     )
-    if task.state.get("pending_action") and task.state.get("outline") and not compile_generation:
-        from app.modules.harness import assembly
-
-        if assembly.pending_step(task.state):
-            # Lease, caller, scope and references have been reloaded. These
-            # steps use server-generated arguments. apply_action still checks
-            # the tool contract, approval binding, budget and output evidence.
-            attempt.operation = {
-                "phase": "decision", "origin": "assembly", "engine": run.engine,
-                "context_hash": bundle["content_hash"],
-                "task_revision": task.revision, "run_revision": run.revision,
-            }
-            return {"pending_action": task.state["pending_action"]}
+    if not compile_generation and (origin := checkpoint.pending_origin(task.state)):
+        # These actions come from user controls or approved project data.
+        # They need live context and normal tool checks, no language route.
+        attempt.operation = {
+            "phase": "decision", "origin": origin, "engine": run.engine,
+            "context_hash": bundle["content_hash"],
+            "task_revision": task.revision, "run_revision": run.revision,
+        }
+        return {"pending_action": task.state["pending_action"]}
     dependencies = []
     if task.dependencies:
         ids = [uuid.UUID(value) for value in task.dependencies]
@@ -565,10 +561,18 @@ def apply_action(db, ticket, action):
     run, task, attempt = locked
     ctx = service.execution_context(db, run)
     state = copy.deepcopy(task.state)
-    from app.modules.harness import guidance, memory
+    from app.modules.harness import checkpoint, guidance, memory
+    from app.modules.tools.registry import fingerprint as digest
 
+    origin = attempt.operation.get("origin")
+    if origin in {"credit_retry", "receipt_control", "outline_read", "assembly"}:
+        if checkpoint.pending_origin(state) != origin:
+            raise Conflict(msg("harness.decisionChanged"))
+        pending = kernel.ACTION.validate_python(state["pending_action"])
+        if digest(pending.model_dump(mode="json")) != digest(action.model_dump(mode="json")):
+            raise Conflict(msg("harness.decisionChanged"))
     if attempt.operation.get("phase") == "decided":
-        if attempt.operation["decision"] != action.model_dump(mode="json"):
+        if digest(attempt.operation["decision"]) != digest(action.model_dump(mode="json")):
             raise Conflict(msg("harness.decisionChanged"))
         # From here the normal output or tool receipt replaces the temporary decision.
         attempt.operation = {
@@ -612,18 +616,14 @@ def apply_action(db, ticket, action):
     corrections = state.get("decision_retries", 0)
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
+        "pending_retry", "authorized_receipt_job_id",
         "decision_feedback", "decision_retries", "repair_finish",
         "retry_after",
     ):
         state.pop(key, None)
     from app.modules.harness import generation_context
 
-    receipt_only = (
-        isinstance(action, schemas.ToolAction)
-        and action.tool == "media.resume_receipt"
-        and task.state.get("authorized_receipt_job_id")
-        and action.arguments == {"job_id": task.state["authorized_receipt_job_id"]}
-    )
+    receipt_only = origin == "receipt_control"
     if generation_context.enabled(run, task) and not receipt_only:
         brief = generation_context.freeze(db, ctx, run, task, action)
         if brief:
@@ -678,16 +678,11 @@ def apply_action(db, ticket, action):
             return
         # A user's receipt-only control grants this one fixed job operation,
         # never general tool access or a new generation request.
-        receipt_control = (
-            action.tool == "media.resume_receipt"
-            and state.get("authorized_receipt_job_id")
-            and action.arguments == {"job_id": state["authorized_receipt_job_id"]}
-        )
         if (
             action.tool != "capabilities.discover"
             and allowed_tools is not None
             and action.tool not in allowed_tools
-            and not receipt_control
+            and not receipt_only
         ):
             raise Forbidden(msg('harness.theToolIsNotWithinTheScopeOfAuthorization'))
         attempt.operation = {
@@ -817,7 +812,7 @@ def apply_action(db, ticket, action):
             if (
                 action.tool not in loaded
                 and task.kind != "tool"
-                and not receipt_control
+                and not receipt_only
             ):
                 raise DecisionCorrection(
                     msg('harness.discoverTheToolAndReadItsInputContractFirst')
@@ -1010,6 +1005,8 @@ def apply_action(db, ticket, action):
                 # does not count as an identical, unproductive model decision.
                 state["steps"] = state["steps"][:-1]
                 state["waiting_capacity"] = capacity
+                if origin == "credit_retry":
+                    state["pending_retry"] = task.state["pending_retry"]
                 state["pending_action"] = action.model_dump(mode="json")
                 state["pending_memory_versions"] = versions
                 service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
@@ -1361,7 +1358,10 @@ def execute(ticket, sessions=None):
                     state["retry_after"] = service.now().timestamp() + delay
                 # Never consume the stale action a second time, including after
                 # a manual retry once the automatic correction budget runs out.
-                for key in ("pending_action", "pending_memory_versions", "pending_model_context"):
+                for key in (
+                    "pending_action", "pending_memory_versions", "pending_model_context",
+                    "pending_retry", "authorized_receipt_job_id",
+                ):
                     state.pop(key, None)
                 service.finish_attempt(
                     db, ticket, locked=locked, status="queued" if retry else "failed",

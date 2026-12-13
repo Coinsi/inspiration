@@ -120,16 +120,12 @@ def run_export(author, key, line_id, revision):
 def test_save_then_export_publishes_only_the_approved_verified_film(studio, monkeypatch, tmp_path):
     author, key, expected, decision = present(studio, monkeypatch, tmp_path)
     ident, revision = approve_cut(author, decision)
-    from app.modules.harness import kernel_modalities
+    from tests.test_harness_kernel_control import switch_then_disconnect
 
-    def outage(*_, **__):
-        pytest.fail("the approved render and delivery must not require the language model")
-
-    monkeypatch.setattr(kernel_modalities, "resolve_cloud_input", outage)
-    with author.sessions.begin() as db:
-        db.get(ProductionRun, author.run_id).engine = "cloud_llm"
+    switch_then_disconnect(author.sessions, author.ids, author.run_id, monkeypatch)
     before = len(author.packets)
     render_id = run_export(author, key, ident, revision)
+    switch_then_disconnect(author.sessions, author.ids, author.run_id, monkeypatch)
     # A paid generation and a separate creative decision are both unnecessary.
     author.action(kind="finish", message="不能替换成品", artifacts=[expected[1]])
     assert len(author.packets) == before

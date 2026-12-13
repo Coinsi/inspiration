@@ -27,6 +27,49 @@ def request(db, rid, engine="mock", **kw):
     )
 
 
+def switch_then_disconnect(sessions, ids, rid, monkeypatch):
+    """A valid replacement at switch time can go offline before the next claim."""
+    from app.modules.assist import service as assist
+    from app.modules.harness import kernel_modalities
+
+    def outage(*_, **__):
+        pytest.fail("a server-owned operation tried to contact the language model")
+
+    monkeypatch.setattr(
+        assist, "_engine",
+        lambda *a, **kw: SimpleNamespace(base_url="http://127.0.0.1:1", api_key="x", model="test"),
+    )
+    with sessions.begin() as db:
+        command(db, ids, rid, "pause")
+    with sessions.begin() as db:
+        data = request(db, rid, "cloud_llm", provider="changed")
+        switch(db, context(db, ids), rid, data)
+        event = db.scalar(
+            select(ProductionEvent).where(ProductionEvent.request_key == data.request_key)
+        )
+        assert not event.payload["discarded_pending_action_tasks"]
+    with sessions.begin() as db:
+        command(db, ids, rid, "resume")
+    monkeypatch.setattr(kernel_modalities, "resolve_cloud_input", outage)
+
+
+def test_bound_retry_cannot_be_replaced_by_a_model_action_or_a_boolean():
+    from app.modules.harness import checkpoint
+
+    action = {"kind": "tool", "tool": "media.generate", "arguments": {"count": 1}}
+    state = checkpoint.bind_retry({}, action)
+    assert checkpoint.pending_origin(state) == "credit_retry"
+    for changed in (
+        {"tool": "media.export_timeline"}, {"arguments": {"count": True}},
+        {"arguments": {"count": 2}},
+    ):
+        with pytest.raises(Conflict):
+            checkpoint.pending_origin({**state, "pending_action": {**action, **changed}})
+    assert checkpoint.pending_origin({"pending_action": action}) is None
+    with pytest.raises(Conflict):
+        checkpoint.pending_origin({**state, "pending_model_context": {"engine": "fixture"}})
+
+
 def test_switch_requires_explicit_pause_and_settled_lease(studio):
     sessions, ids, rid = seeded(studio)
     with sessions() as db:

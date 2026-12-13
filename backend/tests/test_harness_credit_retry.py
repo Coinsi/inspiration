@@ -120,6 +120,10 @@ def test_credit_failure_waits_then_retries_original_step_once(studio, monkeypatc
         assert done.attempts == 1
     # A retry must consume the stored action even for an agent task; no new model decision.
     monkeypatch.setitem(kernel._KERNELS, "fixture", lambda *_: pytest.fail("rewrote original task"))
+    if kind == "agent":
+        from tests.test_harness_kernel_control import switch_then_disconnect
+
+        switch_then_disconnect(sessions, ids, rid, monkeypatch)
     retry_ticket = claim(sessions, rid)
     runtime.execute(retry_ticket, sessions)
     runtime.execute(retry_ticket, sessions)  # stale worker delivery is fenced
@@ -129,6 +133,7 @@ def test_credit_failure_waits_then_retries_original_step_once(studio, monkeypatc
         assert db.scalar(select(func.count()).select_from(Creation)) == 1
         attempt = db.get(ProductionAttempt, uuid.UUID(retry_ticket["attempt_id"]))
         assert attempt.operation["arguments"] == original_arguments
+        assert "pending_retry" not in db.get(ProductionTask, uuid.UUID(failed["id"])).state
     assert account(studio) == (75, 0)
 
 

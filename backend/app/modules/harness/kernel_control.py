@@ -13,7 +13,7 @@ from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
 from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.harness import ProductionEvent
-from app.modules.harness import kernel, schemas, service
+from app.modules.harness import checkpoint, kernel, schemas, service
 from app.modules.harness.context import revalidate_context
 
 
@@ -101,6 +101,7 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
             (task.kind == "agent" or "pending_model_context" in task.state)
             and task.status not in service.TERMINAL
             and "pending_action" in task.state
+            and not checkpoint.pending_origin(task.state)
         ):
             task.state = {
                 key: value for key, value in task.state.items()

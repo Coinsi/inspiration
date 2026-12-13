@@ -648,7 +648,10 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
                 )
             ):
                 continue
-            for field in ("pending_action", "pending_memory_versions", "pending_model_context"):
+            for field in (
+                "pending_action", "pending_memory_versions", "pending_model_context",
+                "pending_retry", "authorized_receipt_job_id",
+            ):
                 state.pop(field, None)
         if name == "engineering.preview":
             # The preview can commit before runtime.apply binds its reservation
