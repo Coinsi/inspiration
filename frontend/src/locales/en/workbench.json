@@ -983,5 +983,12 @@
   "cueNext": "Next",
   "cueConsent": "I reviewed this text and timing for use in project search",
   "cuePublish": "Publish captions",
-  "cueSave": "Save draft only"
+  "cueSave": "Save draft only",
+  "runQuoteUpdated": "Review the updated quote",
+  "runQuotePrice": "Estimated cost changed from {{before}} to {{after}} points.",
+  "runQuoteModel": "The model configuration or available routes changed.",
+  "runQuoteInputs": "The inputs changed. Check the media, prompt and project preferences.",
+  "runQuoteRefresh": "The previous quote needs a new review.",
+  "runQuotePending": "No jobs were submitted. Your budget limit is unchanged.",
+  "runQuoteApprove": "Approve updated quote"
 }

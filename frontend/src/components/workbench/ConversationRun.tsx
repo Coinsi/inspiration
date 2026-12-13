@@ -78,6 +78,8 @@ export type ChatRun = Partial<AgentOptions> & {
   plan_estimate?: {
     status: "estimated"; count: number; points: string; minimum_budget: number;
     existing_points: string;
+    changes?: ("model" | "price" | "inputs" | "refresh")[];
+    previous_points?: string | null;
     items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
@@ -249,11 +251,22 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
   const models = new Map(providers?.map(model => [model.provider_name, modelDisplayName(model)]));
   const targeted = estimate?.items.some(item => item.target);
   const suggested = estimate?.minimum_budget;
+  const changes = estimate?.changes;
+  const updated = !!changes?.length;
   const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
     {review.preview}
-    {generate.length > 0 && <details open={!!mask || (!!targeted && generate.length <= 4)}>
+    {updated && <div className="plan-quote-notice" role="alert">
+      <strong>{t("workbench:runQuoteUpdated")}</strong>
+      {changes.includes("price") && estimate?.previous_points &&
+        <div>{t("workbench:runQuotePrice", { before: estimate.previous_points, after: estimate.points })}</div>}
+      {changes.includes("model") && <div>{t("workbench:runQuoteModel")}</div>}
+      {changes.includes("inputs") && <div>{t("workbench:runQuoteInputs")}</div>}
+      {changes.includes("refresh") && <div>{t("workbench:runQuoteRefresh")}</div>}
+      <div>{t("workbench:runQuotePending")}</div>
+    </div>}
+    {generate.length > 0 && <details open={!!mask || ((updated || !!targeted) && generate.length <= 4)}>
       <summary>{targeted
         ? t("workbench:runTargetReview", { n: generate.length })
         : t("workbench:runViewGeneration", { n: generate.length })}</summary>
@@ -287,7 +300,7 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
       </Button>}
     <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready || (suggested != null && budget < suggested)}
       onClick={() => onDecide(budget, review.reviewId)}>
-      {t("workbench:runPlanApprove")}
+      {updated ? t("workbench:runQuoteApprove") : t("workbench:runPlanApprove")}
     </Button>
     <span role="status">{!valid ? t("workbench:enterAWholeNumberBetween0And1000")
       : suggested != null && suggested > 1000000 ? t("workbench:runEstimateLimit")

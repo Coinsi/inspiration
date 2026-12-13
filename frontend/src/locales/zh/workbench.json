@@ -981,5 +981,12 @@
   "cueNext": "下一页",
   "cueConsent": "我已核对本版字幕和时间，确认用于项目检索",
   "cuePublish": "确认发布字幕",
-  "cueSave": "仅保存字幕草稿"
+  "cueSave": "仅保存字幕草稿",
+  "runQuoteUpdated": "请核对新报价",
+  "runQuotePrice": "预计用量从 {{before}} 点变为 {{after}} 点。",
+  "runQuoteModel": "模型配置或可用线路有变化。",
+  "runQuoteInputs": "制作输入有变化，请核对素材、提示词和项目偏好。",
+  "runQuoteRefresh": "之前的报价需要重新核实。",
+  "runQuotePending": "本次尚未提交，预算上限未变。",
+  "runQuoteApprove": "按新报价确认制作"
 }

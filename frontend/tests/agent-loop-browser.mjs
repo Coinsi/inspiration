@@ -282,6 +282,31 @@ try {
   assert.equal(sends.length, 6);
   assert.deepEqual(sends.at(-1).production, { run_id: "review", expected_revision: 9, action: "approve_plan", budget_points: 2, review_id: "preview-id" });
 
+  current.context.production = {
+    ...pending, revision: 10, status: "needs_plan_approval", reviews: [],
+    plan: { summary: "更新后的报价", tasks: [{ key: "clip1", goal: "海面远景", tool: "media.generate",
+      arguments: { provider: "local", prompt: "让晚归的渡轮缓缓驶入镜头。" } }] },
+    plan_estimate: {
+      status: "estimated", points: "4.50", minimum_budget: 5, existing_points: "0", count: 1,
+      changes: ["price", "model", "inputs"], previous_points: "1.25",
+      items: [{ key: "clip1", points: "4.50" }],
+    },
+  };
+  current.content = "制作条件有变化，尚未提交。";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await load();
+  const notice = page.locator(".plan-quote-notice");
+  await notice.waitFor();
+  assert.match(await notice.innerText(), /1\.25.*4\.50/);
+  assert.match(await notice.innerText(), /模型/);
+  assert.match(await notice.innerText(), /输入/);
+  assert.ok(await action("按新报价确认制作").isDisabled());
+  await action("按估价填入 5 点").click();
+  assert.ok(await action("按新报价确认制作").isEnabled());
+  assert.equal(sends.length, 6);
+  await save("updated-quote-mobile");
+  await page.setViewportSize({ width: 1280, height: 860 });
+
   const shot = { kind: "shot", id: randomUUID(), name: "灯塔全景", code: "SH-006" };
   const fingerprint = "a".repeat(64);
   const candidate = { media_type: "video", generation_id: randomUUID(), blob_hash: "c".repeat(64) };
