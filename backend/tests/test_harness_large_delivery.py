@@ -128,3 +128,85 @@ def test_changed_selection_after_decode_cannot_replan_or_broaden_the_handoff(stu
         assert task.status == "failed"
         assert not task.result.get("verified_outputs")
         assert "repair_finish" not in task.state
+
+
+def test_time_sliced_validation_reuses_exact_results_in_the_next_process(studio, monkeypatch):
+    from app.modules.harness import validation_stage
+
+    sessions, _, rid, parent, selected = queue_collection(studio)
+    real = technical_validation._validate
+    decoded = []
+
+    def decode(item, canceled):
+        decoded.append(item.blob_hash)
+        return real(item, canceled)
+
+    monkeypatch.setattr(technical_validation, "_validate", decode)
+    technical_validation._CACHE.clear()
+    with monkeypatch.context() as clock:
+        # Make the second new decode cross the per-action time reserve.
+        clock.setattr(validation_stage, "monotonic", lambda: float("inf"))
+        runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        task = db.get(ProductionTask, parent)
+        assert task.status == "validating_job", task.error
+        assert task.state["validation_finish"]["action"]["artifacts"] == selected
+        assert 0 < len(task.state["validation_progress"]["checks"]) < len(selected)
+        assert not task.result.get("verified_outputs")
+        assert task.result["total_files"] == len(selected)
+        assert len(decoded) == 1
+    technical_validation._CACHE.clear()
+    runtime.execute(claim(sessions, rid), sessions)
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        task = db.get(ProductionTask, parent)
+        assert task.status == "succeeded", task.error
+        assert [o["reference"] for o in task.result["verified_outputs"]] == selected
+        assert "validation_progress" not in task.state
+        assert len(decoded) == len({ref["expected_blob_hash"] for ref in selected})
+
+
+@pytest.mark.parametrize("drift", [False, True])
+def test_job_with_several_files_does_not_publish_or_unlock_on_partial_validation(
+    studio, monkeypatch, drift,
+):
+    from sqlalchemy import select
+
+    from app.modules.harness import validation_stage
+    from tests.test_harness_editing_tools import png
+    from tests.test_harness_validation_stage import completed
+
+    sessions, _, rid, task_id, job_id = completed(studio, png("pink"), dependent=True)
+    with sessions.begin() as db:
+        ident = str(db.scalar(select(Generation.id).where(Generation.job_id == job_id)))
+        add_output(db, ident, 10)
+        add_output(db, ident, 20)
+    with monkeypatch.context() as clock:
+        clock.setattr(validation_stage, "monotonic", lambda: float("inf"))
+        runtime.execute(claim(sessions, rid), sessions)
+    with sessions.begin() as db:
+        task = db.get(ProductionTask, task_id)
+        assert task.status == "validating_job", task.error
+        assert task.result == {"validated_files": 1, "total_files": 3}
+        assert not task.state["job_receipt"]["data"]["materialized"]
+        assert task.state["validation_job_id"] == str(job_id)
+        if drift:
+            add_output(db, ident, 30)
+    technical_validation._CACHE.clear()
+    ticket = claim(sessions, rid)
+    assert ticket["task_id"] == str(task_id)
+    runtime.execute(ticket, sessions)
+    with sessions() as db:
+        task = db.get(ProductionTask, task_id)
+        if drift:
+            assert task.status == "failed"
+            assert not task.state["job_receipt"]["data"]["materialized"]
+            assert service.claim(db, rid) is None
+        else:
+            assert task.status == "succeeded", task.error
+            assert task.result["data"]["materialized"]
+            checks = task.state["technical_checks"]
+            assert len(checks) == 3 and checks[0]["cache_hit"]
+            assert all(c["status"] == "passed" for c in checks)
+            assert "validation_progress" not in task.state
+            assert service.claim(db, rid)["task_id"] != str(task_id)

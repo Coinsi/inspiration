@@ -1276,10 +1276,10 @@ def execute(ticket, sessions=None):
             sandbox_execution.execute(ticket, sessions, prepared["sandbox_execution_id"])
             return
         if prepared.get("validation_finish"):
-            validation_stage.execute_finish_validation(ticket, sessions)
+            validation_stage.execute_finish_validation(ticket, sessions, deadline=deadline)
             return
         if prepared.get("validation_job_id"):
-            validation_stage.execute_validation(ticket, sessions)
+            validation_stage.execute_validation(ticket, sessions, deadline=deadline)
             return
         if prepared["pending_action"]:
             action = kernel.ACTION.validate_python(prepared["pending_action"])

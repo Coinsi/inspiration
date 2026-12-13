@@ -2,9 +2,11 @@
 
 import copy
 import uuid
+from time import monotonic
 
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.errors import Conflict
 from app.core.localization import msg
 from app.models.generation import GenerationJob
@@ -12,11 +14,13 @@ from app.models.harness import ProductionRun, ProductionTask
 from app.modules.harness import service
 from app.modules.harness.error_copy import error_fields
 from app.modules.harness.technical_validation import (
+    MAX_SECONDS,
     matching_receipts,
     prepare_validations,
     record_validations,
     validate_prepared,
 )
+from app.modules.tools.registry import fingerprint
 
 
 def _cancellation(ticket, sessions):
@@ -36,7 +40,50 @@ def _cancellation(ticket, sessions):
     return cancellation_probe(expired)
 
 
-def execute_finish_validation(ticket, sessions):
+def _validate_slice(prepared, prior, canceled, deadline):
+    """Leave room for a lock wait, one full decode and a fenced publication."""
+    reserve = min(MAX_SECONDS * 2 + 30, settings.production_action_timeout_seconds * 0.75)
+    checks = []
+    attempted = False
+    for item, previous in zip(prepared, matching_receipts(prepared, prior), strict=True):
+        if previous is None and item.cached_receipt is None:
+            # Always make progress even when the configured timeout is short.
+            if attempted and deadline - monotonic() <= reserve:
+                break
+            attempted = True
+        check = validate_prepared(item, prior_receipt=previous, canceled=canceled)
+        checks.append(check)
+        if check["status"] != "passed":
+            break
+    return checks
+
+
+def _publish_slice(db, ticket, locked, ctx, prepared, checks, key):
+    """Persist a successful prefix. An incomplete selection never unblocks dependents."""
+    _, task, _ = locked
+    checks = record_validations(db, ctx, prepared[:len(checks)], checks)
+    if len(checks) < len(prepared) and all(c["status"] == "passed" for c in checks):
+        service.finish_attempt(
+            db, ticket, locked=locked, status="validating_job",
+            state={
+                **task.state, "validation_progress": {"key": key, "checks": checks},
+            },
+            result={"validated_files": len(checks), "total_files": len(prepared)},
+        )
+        return None
+    return checks
+
+
+def _prior_checks(task, key):
+    progress = task.state.get("validation_progress")
+    if progress:
+        if key != progress["key"]:
+            raise Conflict(msg("harness.theScopeOrRequirementsForDeliveryDuringTheAcceptance"))
+        return progress["checks"]
+    return []
+
+
+def execute_finish_validation(ticket, sessions, *, deadline):
     """Validate a fixed final selection against its coordinator's requirements."""
     from app.modules.harness import checkpoint
     from app.modules.harness.evidence import collect_receipts
@@ -57,13 +104,10 @@ def execute_finish_validation(ticket, sessions):
         prepared = prepare_validations(
             db, ctx, outputs, expected=request["requirements"], delivery=True
         )
-        prior = task.state.get("finish_technical_checks", [])
+        key = fingerprint(request)
+        prior = _prior_checks(task, key) or task.state.get("finish_technical_checks", [])
 
-    canceled = _cancellation(ticket, sessions)
-    checks = [
-        validate_prepared(item, prior_receipt=previous, canceled=canceled)
-        for item, previous in zip(prepared, matching_receipts(prepared, prior), strict=True)
-    ]
+    checks = _validate_slice(prepared, prior, _cancellation(ticket, sessions), deadline)
     with sessions() as db:
         locked = service.lock_active_attempt(db, ticket)
         if not locked:
@@ -81,9 +125,13 @@ def execute_finish_validation(ticket, sessions):
         # completed physical check never restores authority to obsolete outputs.
         receipts = collect_receipts(db, run, task, jobs_only=True)
         artifact_outputs(db, ctx, receipts, refs)
-        checks = record_validations(db, ctx, prepared, checks)
-        passed = all(check["status"] == "passed" for check in checks)
+        checks = _publish_slice(db, ticket, locked, ctx, prepared, checks, key)
+        if checks is None:
+            db.commit()
+            return
+        passed = len(checks) == len(prepared) and all(c["status"] == "passed" for c in checks)
         state = copy.deepcopy(task.state)
+        state.pop("validation_progress", None)
         state.pop("validation_finish", None)
         state["finish_technical_checks"] = checks
         if passed:
@@ -111,7 +159,7 @@ def execute_finish_validation(ticket, sessions):
         db.commit()
 
 
-def execute_validation(ticket, sessions):
+def execute_validation(ticket, sessions, *, deadline):
     from app.modules.harness.media_tools import observe_job
 
     with sessions() as db:
@@ -129,7 +177,8 @@ def execute_validation(ticket, sessions):
         data = receipt["data"]
         if job.status != "succeeded" or not data["outputs"]:
             raise Conflict(msg('harness.theTaskHasNotYetProducedAnyAcceptableResults'))
-        required = task.specification.get("output_requirements", {})
+        requirements = task.specification.get("output_requirements", {})
+        required = requirements
         if (job.input_snapshot.get("harness_origin") or {}).get("tool") == "media.export_timeline":
             from app.modules.harness.timeline_tools import output_requirements
 
@@ -142,11 +191,13 @@ def execute_validation(ticket, sessions):
             )
         prepared = prepare_validations(db, ctx, data["outputs"], expected=required)
         job_id = str(job.id)
+        refs = [r["reference"] for r in data["outputs"]]
+        key = fingerprint([job_id, refs, required])
+        prior = _prior_checks(task, key)
 
     # No DB transaction is held while decoding. Cancellation prevents publication
     # through the existing lease fence even if an external decoder finishes late.
-    canceled = _cancellation(ticket, sessions)
-    checks = [validate_prepared(item, canceled=canceled) for item in prepared]
+    checks = _validate_slice(prepared, prior, _cancellation(ticket, sessions), deadline)
     with sessions() as db:
         locked = service.lock_active_attempt(db, ticket)
         if not locked:
@@ -177,12 +228,18 @@ def execute_validation(ticket, sessions):
         if not owned:
             raise Conflict(msg("harness.unableToVerifyTheSourceOfTheResultsFor"))
         fresh = output_records(db, run.project_id, [ident]).get(ident, [])
-        if [r["reference"] for r in fresh] != [r["reference"] for r in data["outputs"]]:
+        if (
+            [r["reference"] for r in fresh] != refs or task.state.get("validation_job_id") != job_id
+            or task.specification.get("output_requirements", {}) != requirements
+        ):
             raise Conflict(msg("harness.theScopeOrRequirementsForDeliveryDuringTheAcceptance"))
+        checks = _publish_slice(db, ticket, locked, ctx, prepared, checks, key)
+        if checks is None:
+            db.commit()
+            return
         settle_media(db, run, ident, outputs=fresh)
-        checks = record_validations(db, ctx, prepared, checks)
-        passed = all(check["status"] == "passed" for check in checks)
-        for output, check in zip(data["outputs"], checks, strict=True):
+        passed = len(checks) == len(prepared) and all(c["status"] == "passed" for c in checks)
+        for output, check in zip(data["outputs"][:len(checks)], checks, strict=True):
             output["technical_validation"] = check
             output["storage_accessible"] = check["status"] == "passed"
         data["materialized"] = passed
@@ -191,6 +248,7 @@ def execute_validation(ticket, sessions):
             ["creative_quality"] if passed else ["technical_validation", "creative_quality"]
         )
         state = copy.deepcopy(task.state)
+        state.pop("validation_progress", None)
         state.pop("validation_job_id", None)
         state.pop("waiting_job_id", None)
         state["job_receipt"] = receipt
