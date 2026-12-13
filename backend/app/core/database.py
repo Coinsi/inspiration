@@ -2,6 +2,7 @@
 from collections.abc import Iterator
 
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -13,6 +14,13 @@ engine = create_engine(
 )
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+
+
+def distinct_on(statement, *keys):
+    """PostgreSQL DISTINCT ON across the supported SQLAlchemy 2.0 and 2.1 APIs."""
+    if hasattr(postgresql, "distinct_on"):
+        return statement.ext(postgresql.distinct_on(*keys))
+    return statement.distinct(*keys)
 
 
 def get_db() -> Iterator[Session]:

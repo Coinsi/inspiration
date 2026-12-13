@@ -232,6 +232,10 @@ def test_latest_previews_exclude_failed_retries_and_other_works(studio):
             db.add(row)
             return row
 
+        # A row with no output and a primary timeline with a null output key
+        # must both remain visible, without borrowing an older job's result.
+        empty = job("empty", "succeeded", 0)
+        primary = job(None, "running", 1)
         initial = {key: job(key, "succeeded", 0) for key in roots}
         latest = job("0", "failed", 1)
         job("1", "pending", 2)
@@ -244,12 +248,23 @@ def test_latest_previews_exclude_failed_retries_and_other_works(studio):
                 provider="local", output_blob_hash="a" * 64, output_type="image",
                 input_refs={"engineering_plan": {"root": roots[key], "executor": "preview_v1"}},
             ))
+        # Adoption rows can be older than a genuine output. A later variant
+        # must not replace the first output of the actual preview either.
+        for offset, refs in ((-1, {"adoption_source_id": str(uuid.uuid4())}), (120, {})):
+            db.add(Generation(
+                project_id=ctx.project.id, job_id=initial["2"].id, target_type="work",
+                target_id=wid, provider="local", output_blob_hash="a" * 64, output_type="image",
+                input_refs=refs, created_at=start + timedelta(seconds=offset),
+            ))
         db.flush()
         with queries(db, totals, "read"):
             result = review.details(db, ctx, change)
         assert result["preview"]["status"] == "failed"
         previews = {item["output_id"]: item for item in result["previews"]}
-        assert len(previews) == 32 and "private" not in str(previews)
+        assert len(previews) == 34 and "private" not in str(previews)
+        assert previews[None]["job_id"] == str(primary.id)
+        assert previews["empty"]["job_id"] == str(empty.id)
+        assert previews["empty"]["blob_hash"] is None
         assert previews["1"]["status"] == "pending"
         assert previews["2"]["status"] == "succeeded"
         assert not previews["0"]["blob_hash"]
@@ -258,4 +273,4 @@ def test_latest_previews_exclude_failed_retries_and_other_works(studio):
             review.pin_native_artifacts(snapshot, review.latest_previews(db, ctx, change))
         assert set(snapshot["native_artifacts"]) == set(roots) - {"0", "1"}
         assert snapshot["native_artifacts"]["2"]["executor"] == "preview_v1"
-        assert totals == {"read": 2, "pin": 2}
+        assert totals == {"read": 1, "pin": 1}

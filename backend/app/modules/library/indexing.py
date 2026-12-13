@@ -11,6 +11,7 @@ from sqlalchemy import ARRAY, Float, bindparam, func, select, text
 
 from app.core import audit
 from app.core.config import settings
+from app.core.database import distinct_on
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderError
 from app.core.localization import msg
 from app.models.annotation_text_index import AnnotationBigrams
@@ -354,9 +355,9 @@ def search(db, ctx, data):
             LibraryMedia.project_id == ctx.project.id,
             LibraryMedia.deleted_at.is_(None),
         )
-        .distinct(MediaIndex.version_id)
         .order_by(MediaIndex.version_id, MediaIndex.created_at.desc(), MediaIndex.id)
     )
+    latest_ready = distinct_on(latest_ready, MediaIndex.version_id)
     compatible = db.scalar(select(func.count()).select_from(latest_ready.subquery()))
     coverage = {
         **coverage,

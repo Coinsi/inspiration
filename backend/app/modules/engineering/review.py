@@ -4,7 +4,9 @@ import copy
 import uuid
 
 from sqlalchemy import String, literal_column, select
+from sqlalchemy.orm import Bundle
 
+from app.core.database import distinct_on
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
 from app.core.permissions import can, require
@@ -167,28 +169,37 @@ def latest_previews(db, ctx, change):
             GenerationJob.id, GenerationJob.status, GenerationJob.error,
             GenerationJob.routing_state, _OUTPUT.label("output_id"),
         )
-        .distinct(_OUTPUT)
         .order_by(_OUTPUT, GenerationJob.created_at.desc(), GenerationJob.id.desc())
     )
-    latest = {job.output_id: job for job in db.execute(query)}
-    succeeded = [job.id for job in latest.values() if job.status == "succeeded"]
-    outputs = {}
-    if succeeded:
-        plan = Generation.input_refs["engineering_plan"]
-        items = db.execute(
-            select(
-                Generation.id, Generation.job_id, Generation.output_blob_hash,
-                Generation.output_type, plan["root"].label("root"),
-                plan["executor"].label("executor"), Blob.hash.label("available"),
-            )
-            .outerjoin(Blob, Generation.output_blob_hash == Blob.hash)
-            .where(Generation.job_id.in_(succeeded), Generation.project_id == ctx.project.id)
-            .where(Generation.is_job_output())
-            .distinct(Generation.job_id)
-            .order_by(Generation.job_id, Generation.created_at, Generation.id)
+    latest = distinct_on(query, _OUTPUT).subquery()
+    # Read both sides from one database snapshot. The lateral lookup can use
+    # (job_id, created_at, id) and stops at the first non-adopted output.
+    plan = Generation.input_refs["engineering_plan"]
+    media = (
+        select(
+            Generation.id, Generation.job_id, Generation.output_blob_hash,
+            Generation.output_type, plan["root"].label("root"),
+            plan["executor"].label("executor"), Blob.hash.label("available"),
         )
-        outputs = {item.job_id: item for item in items}
-    return {key: (job, outputs.get(job.id)) for key, job in latest.items()}
+        .outerjoin(Blob, Generation.output_blob_hash == Blob.hash)
+        .where(
+            Generation.job_id == latest.c.id, Generation.project_id == ctx.project.id,
+            Generation.is_job_output(),
+        )
+        .order_by(Generation.created_at, Generation.id)
+        .limit(1)
+        .lateral()
+    )
+    pairs = (
+        select(Bundle("job", *latest.c), Bundle("output", *media.c))
+        .select_from(latest)
+        .outerjoin(media, latest.c.status == "succeeded")
+        .order_by(latest.c.output_id)
+    )
+    return {
+        job.output_id: (job, output if output.id else None)
+        for job, output in db.execute(pairs)
+    }
 
 
 def preview_info(job, output):
