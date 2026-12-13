@@ -139,3 +139,70 @@ def test_transcription_sources_are_filtered_before_count_and_pagination(studio):
     # Even a direct POST outside the picker must reject a known silent file before /health.
     response = client.post(root + "/transcriptions", json={"version_id": sources[-1]})
     assert response.status_code == 409
+
+
+def test_catalog_cards_bound_revisions_and_count_all_uses_in_one_read(studio):
+    from datetime import timedelta
+
+    from app.models.library import MediaUsage
+    from app.modules.library import service
+    from tests.test_conversation_batching import sql
+
+    client, sessions, ids = studio
+    now = datetime.now(UTC)
+    pid = uuid.UUID(ids["project"])
+    with sessions.begin() as db:
+        media = [
+            LibraryMedia(project_id=pid, name=f"素材_{i:02d}", description="文" * 8192)
+            for i in range(25)
+        ]
+        db.add_all([*media, LibraryMedia(project_id=ids["other"], name="素材_00")])
+        db.flush()
+        for i, row in enumerate(media[:-1]):
+            for n in range(1, 65):
+                status = "ready" if n < 63 else "failed"
+                if i == 0 and n == 63:
+                    status = "processing"  # Not the top or latest usable version.
+                if i in (1, 2) and n == 64:
+                    status = "uploading"
+                if i == 3:
+                    status = "ready"
+                v = MediaVersion(
+                    id=uuid.uuid4(), media_id=row.id, ordinal=n, filename="source.mp4",
+                    fingerprint="x" * 64, status=status, size_bytes=128,
+                    updated_at=now - timedelta(days=int(i == 1)),
+                )
+                db.add(v)
+            if i == 0:
+                watch = v.id
+        db.flush()
+        for ordinal in (1, 2, 22):
+            db.add(MediaUsage(
+                version_id=watch, purpose="reference", shot_id=ids["shot"],
+                start_ms=ordinal, end_ms=ordinal + 1,
+            ))
+        first_id = media[0].id
+    with sessions() as db:
+        with sql(db) as statements:
+            data = service.catalog(db, pid, sort="name", compact=True)
+        assert len(statements) == 1 and "chunk_hashes" not in statements[0]
+        assert sum(len(row["versions"]) for row in data["items"]) <= 24 * 2
+
+    root = f"/api/v1/projects/{pid}/library"
+    url = root + "/catalog?sort=name&view=cards"
+    response = client.get(url)
+    items = response.json()["items"]
+    assert len(items) == 24 and data["total"] == 25
+    assert all(row["version_count"] == 64 for row in items)
+    assert [v["ordinal"] for v in items[0]["versions"]] == [64, 62]
+    assert len(items[3]["versions"]) == 1
+    assert items[0]["usage_count"] == 3
+    assert [row["busy"] for row in items[:4]] == [True, False, True, False]
+    full = client.get(root + "/catalog?sort=name")
+    assert len(client.get(root + f"/items/{first_id}").json()["versions"]) == 64
+    assert len(response.content) < len(full.content) / 15
+    print("cards", len(full.content), len(response.content), len(statements), flush=True)
+    last = client.get(url + "&offset=24").json()
+    assert last["total"] == 25 and last["items"][0]["versions"] == []
+    assert client.get(url + "&offset=100").json()["total"] == 25
+    assert client.get(url + "&query=%25").json()["total"] == 0

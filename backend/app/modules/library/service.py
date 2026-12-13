@@ -137,6 +137,8 @@ def catalog(
     folder_id=None,
     root_only=False,
     media_type=None,
+    *,
+    compact=False,
 ):
     from app.modules.library import folders
 
@@ -164,12 +166,16 @@ def catalog(
             )
             .exists()
         )
-    total = db.scalar(select(func.count()).select_from(LibraryMedia).where(*conditions))
     order = {
         "recent": LibraryMedia.created_at.desc(),
         "oldest": LibraryMedia.created_at.asc(),
         "name": LibraryMedia.name.asc(),
     }[sort]
+    if compact:
+        from app.modules.library import cards
+
+        return cards.page(db, conditions, order, offset, limit)
+    total = db.scalar(select(func.count()).select_from(LibraryMedia).where(*conditions))
     items = list(
         db.scalars(
             select(LibraryMedia)

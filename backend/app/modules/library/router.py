@@ -234,6 +234,7 @@ def reuse_version(
 @router.get("/catalog")
 def catalog(
     deleted: bool = False,
+    view: Literal["full", "cards"] = "full",
     query: str = Query(default="", max_length=255),
     offset: int = Query(default=0, ge=0, le=1_000_000),
     limit: int = Query(default=24, ge=1, le=100),
@@ -245,7 +246,8 @@ def catalog(
     db: Session = Depends(get_db, scope="function"),
 ):
     return service.catalog(
-        db, ctx.project.id, deleted, query, offset, limit, sort, folder_id, root_only, media_type
+        db, ctx.project.id, deleted, query, offset, limit, sort, folder_id, root_only, media_type,
+        compact=view == "cards",
     )
 
 

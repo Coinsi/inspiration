@@ -8,7 +8,7 @@ import "./library-detail.css";
 import { SelectField } from "@/components/ui/select-field";
 import { Lightbox } from "@/components/ImageViewer";
 import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -81,6 +81,16 @@ export default function MediaLibrary() {
   const { projectId } = useParams();
   return <LibraryContent key={projectId} projectId={projectId!} />;
 }
+interface LibraryCard extends LibraryMedia {
+  version_count?: number;
+  versions_updated_at?: string | null;
+  busy?: boolean;
+}
+
+function processing(item: LibraryCard) {
+  return item.busy ?? item.versions.some(v => v.status === "queued" || v.status === "processing");
+}
+
 function LibraryContent({ projectId }: { projectId: string }) {
   const { canEdit } = useAssetPermissions(projectId);
   const [params, setParams] = useSearchParams();
@@ -135,6 +145,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
       "library",
       projectId,
       "catalog",
+      "cards",
       mediaType,
       deleted,
       query,
@@ -143,17 +154,39 @@ function LibraryContent({ projectId }: { projectId: string }) {
       folder,
     ],
     queryFn: () =>
-      api.get<{ items: LibraryMedia[]; total: number }>(
-        `${base}/catalog?${new URLSearchParams({ deleted: String(deleted), query, offset: String(page * 24), sort, ...(mediaType === "all" ? {} : { media_type: mediaType }), ...(folderId ? { folder_id: folderId } : folder === "root" ? { root_only: "true" } : {}) })}`,
+      api.get<{ items: LibraryCard[]; total: number }>(
+        `${base}/catalog?${new URLSearchParams({ view: "cards", deleted: String(deleted), query, offset: String(page * 24), sort, ...(mediaType === "all" ? {} : { media_type: mediaType }), ...(folderId ? { folder_id: folderId } : folder === "root" ? { root_only: "true" } : {}) })}`,
       ),
-    refetchInterval: 4000,
+    refetchInterval: q => q.state.data?.items.some(processing) ? 4000 : 45_000,
   });
+  const selectedCard = list.data?.items.find(item => item.id === openId);
   const detail = useQuery({
     queryKey: ["library-item", projectId, openId],
     queryFn: () => api.get<LibraryMedia>(`${base}/items/${openId}`),
     enabled: !!openId,
-    refetchInterval: openId ? 4000 : false,
+    // Visible cards track changes for the open item, including older renders.
+    // A deep link can also open an item outside the filtered page.
+    refetchInterval: q => !selectedCard && q.state.data && processing(q.state.data)
+      ? 4000
+      : false,
   });
+  const previousCard = useRef<{ id: string; card?: LibraryCard } | null>(null);
+  useEffect(() => {
+    if (!list.data || !openId) {
+      previousCard.current = null;
+      return;
+    }
+    const previous = previousCard.current;
+    previousCard.current = { id: openId, card: selectedCard };
+    // React Query structurally shares unchanged JSON. Skip the detail request
+    // on every idle catalog refresh, including when other cards are busy.
+    if (previous?.id === openId && previous.card !== selectedCard) {
+      void qc.invalidateQueries(
+        { queryKey: ["library-item", projectId, openId] },
+        { cancelRefetch: false },
+      );
+    }
+  }, [list.data, openId, projectId, qc, selectedCard]);
   useEffect(() => {
     if (list.data && page * 24 >= list.data.total && page > 0)
       setPage(Math.max(0, Math.ceil(list.data.total / 24) - 1));
@@ -491,7 +524,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                             : ""}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {uiText("library:referenceCount", { count: item.usage_count })} · {uiText("library:versionCount", { count: item.versions.length })}
+                          {uiText("library:referenceCount", { count: item.usage_count })} · {uiText("library:versionCount", { count: item.version_count ?? item.versions.length })}
                         </p>
                         {v?.error && (
                           <p role="alert" className="break-words text-xs text-danger">
