@@ -17,7 +17,7 @@ from app.core.localization import msg
 from app.core.permissions import require
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
 from app.modules.agent.service import context as execution_context
-from app.modules.harness import schemas
+from app.modules.harness import resources, schemas
 from app.modules.harness.error_copy import error_fields, localized_error
 from app.modules.harness.scheduling_view import with_hints
 
@@ -119,7 +119,6 @@ def _view_state(task):
 
 
 def out(db, run, detail=True):
-    from app.modules.harness.resources import summary as resource_summary
     from app.modules.harness.retry import blocked_generation_actions, error_view
 
     value = {
@@ -144,9 +143,10 @@ def out(db, run, detail=True):
         )
     }
     value["error"] = localized_error(value["error"])
-    value["resources"] = resource_summary(run)
+    value["resources"] = resources.summary(run)
     if detail:
         rows = tasks(db, run)
+        value["execution"] = resources.execution_summary(run, rows)
         blocked = blocked_generation_actions(db, run, rows)
         if run.status == "needs_plan_approval":
             value["plan_estimate"] = next((
@@ -421,8 +421,23 @@ def response(db, ctx, run, view):
 def control(db, ctx, run_id, data, *, view="full"):
     db.flush()
     run = get_run(db, ctx, run_id, True)
+    revision, before = run.revision, run.status
     control_locked(db, ctx, run, data)
+    if run.revision != revision and (
+        before in TERMINAL or run.status in TERMINAL
+        or data.action in {"update_limits", "pause", "resume"}
+    ):
+        _publish_control(db, run)
     return response(db, ctx, run, view)
+
+
+def _publish_control(db, run):
+    # A failed assistant turn is not refreshed by live reads. Publish transitions
+    # without a worker ticket, including re-opening a previously closed workflow.
+    if run.conversation_id:
+        from app.modules.conversation.production import publish
+
+        publish(db, run)
 
 
 def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=None):
@@ -475,6 +490,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     elif data.action == "resume":
         if run.status != "paused":
             raise Conflict(msg('harness.onlyTasksThatArePausedCanContinue'))
+        if run.error.get("code") in resources.EXECUTION_STOPS:
+            if stop := resources.execution_stop(db, run, rows):
+                raise Conflict(stop[1], {"reason": stop[0]})
         run.status = run.context.get("resume_status", "queued")
         if run.status == "paused":  # Rows written by earlier versions.
             run.status = "queued"
@@ -555,7 +573,11 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             )
             if recoverable_limit:
                 task.status, task.error = "queued", {}
-        run.error = {}
+        if was_paused and run.error.get("code") in resources.EXECUTION_STOPS:
+            stop = resources.execution_stop(db, run, rows)
+            run.error = {"code": stop[0], **error_fields(stop[1])} if stop else {}
+        elif not was_paused:
+            run.error = {}
     elif data.action == "approve_plan":
         if run.status != "needs_plan_approval" or not run.plan:
             raise Conflict(msg('harness.noProposalsWaitingForConfirmation'))
@@ -1360,12 +1382,14 @@ def dispatchable(run, rows, *, hints=None):
 
     impact_pending = guidance.pending(run)
     was_paused = run.status == "paused"
+    if was_paused and run.error.get("code") in resources.EXECUTION_STOPS:
+        # Manual pauses allow a read-only guidance lane. An automatic stop
+        # must also park that lane, or every inspection retries a denied claim.
+        return []
     if run.status not in {"queued", "running"} and not (impact_pending and was_paused):
         return []
     if not any(t.status in {"queued", "validating_job"} for t in rows):
         return []
-    from app.modules.harness import resources
-
     running = sum(t.status == "running" for t in rows)
     if not impact_pending and running >= run.policy["max_parallel"]:
         return []
@@ -1395,6 +1419,10 @@ def dispatchable(run, rows, *, hints=None):
         return metadata(task).get("retry_after", 0) <= timestamp
 
     slots = 1 if impact_pending else run.policy["max_parallel"] - running
+    # Let one locked claim record the stop after the final in-flight attempt.
+    # Avoid scheduling a fan-out of actions which cannot claim a ticket.
+    remaining = run.policy.get("max_total_actions", 240) - sum(t.attempts for t in rows)
+    slots = min(slots, max(0 if running else 1, remaining))
     return [
         t
         # Display replacements in their original position, but don't let a
@@ -1411,8 +1439,6 @@ def claim(
     db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=True, orchestrator="local",
     inspected=False,
 ):
-    from app.modules.harness import resources
-
     hints = None
     if inspected and orchestrator == "temporal" and allow_dispatch:
         run, ctx = _locked_run(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
@@ -1434,30 +1460,15 @@ def claim(
     was_paused = run.status == "paused"
     task = ready[0]
     running = any(t.status == "running" for t in rows)
-    if sum(t.attempts for t in rows) >= run.policy.get("max_total_actions", 240):
+    if stop := resources.execution_stop(db, run, rows):
         if running:
             return None
         run.context = {**run.context, "resume_status": "queued"}
-        run.status, run.error = (
-            "paused",
-            {
-                "code": "TOTAL_ACTION_LIMIT",
-                **error_fields(msg("worker.TOTAL_ACTION_LIMIT.reached")),
-            },
-        )
+        run.status, run.error = "paused", {"code": stop[0], **error_fields(stop[1])}
+        event(db, run, "run.execution_limit", run.error)
         if run.context.get("canvas_batches"):
             reconcile(db, run, None if hints is not None else rows)
-        return None
-    if resources.active_seconds(db, run, rows) >= run.policy.get("max_active_seconds", 7200):
-        if running:
-            return None
-        run.context = {**run.context, "resume_status": "queued"}
-        run.status, run.error = (
-            "paused",
-            {"code": "ACTIVE_TIME_LIMIT", **error_fields(msg("worker.ACTIVE_TIME_LIMIT.reached"))},
-        )
-        if run.context.get("canvas_batches"):
-            reconcile(db, run, None if hints is not None else rows)
+        _publish_control(db, run)
         return None
     if not resources.capacity(db, run):
         return None
@@ -1470,7 +1481,9 @@ def claim(
                 "retryable": False,
             },
         )
+        event(db, run, "task.execution_limit", {"task_id": str(task.id), **task.error})
         reconcile(db, run)
+        _publish_control(db, run)
         return None
     if "waiting_capacity" in (task.state if hints is None else hints[task.id]):
         task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}

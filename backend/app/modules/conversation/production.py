@@ -1040,6 +1040,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "skills": _frozen_skills(run),
             "profile": run.context.get("profile", "standard"),
             "activity": _activity(rows),
+            "pause_code": run.error.get("code") if run.status == "paused" else None,
             "engine": run.engine,
             "event_sequence": run.event_sequence,
             "use_memory": bool(run.context.get("use_memory")),

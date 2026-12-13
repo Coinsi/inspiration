@@ -203,6 +203,35 @@ def summary(run):
     return result
 
 
+def execution_summary(run, rows):
+    """Use the same counters as admission, including replaced steps and failed attempts.
+
+    Do not calculate wall time since creation or load attempt history on reads.
+    Active work is included when a lease closes. Legacy runs without a counter
+    expose null until their first admission backfills the ledger under lock.
+    """
+    attempts = [row.attempts for row in rows]
+    return {
+        "actions": sum(attempts),
+        "peak_attempts": max(attempts, default=0),
+        "active_ms": run.active_elapsed_ms,
+        "preview_jobs": len(run.context.get("preview_reservations") or {}),
+        "tasks": len(attempts),
+    }
+
+
+EXECUTION_STOPS = frozenset({"TOTAL_ACTION_LIMIT", "ACTIVE_TIME_LIMIT"})
+
+
+def execution_stop(db, run, rows):
+    """Shared between claim and manual recovery while holding the run lock."""
+    if sum(t.attempts for t in rows) >= run.policy.get("max_total_actions", 240):
+        return "TOTAL_ACTION_LIMIT", msg("worker.TOTAL_ACTION_LIMIT.reached")
+    if active_seconds(db, run, rows) >= run.policy.get("max_active_seconds", 7200):
+        return "ACTIVE_TIME_LIMIT", msg("worker.ACTIVE_TIME_LIMIT.reached")
+    return None
+
+
 def active_seconds(db, run, rows=None):
     """Closed work is charged once under the run lock. Waiting is always free."""
     from app.modules.harness.service import now

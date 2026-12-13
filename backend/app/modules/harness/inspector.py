@@ -28,7 +28,7 @@ def _stamp():
     )
     # This checksum is only a conditional read hint. Access checks run every time.
     return func.md5(func.concat_ws(
-        "/", "inspector-v1", current_language(), Run.id, Run.updated_at, Run.status,
+        "/", "inspector-v2", current_language(), Run.id, Run.updated_at, Run.status,
         Run.revision, Run.event_sequence, versions,
     )).label("cursor")
 
@@ -57,7 +57,7 @@ def _steps():
     step = func.jsonb_build_object(
         "id", Task.id, "parent_id", Task.parent_id, "key", Task.key, "role", Task.role,
         "goal", Task.goal, "status", Task.status, "error", Task.error,
-        "state", state, "review", review,
+        "state", state, "review", review, "attempts", Task.attempts,
     )
     return (
         select(func.jsonb_agg(aggregate_order_by(step, *service.task_order()), type_=JSONB))
@@ -85,6 +85,7 @@ def _snapshot(ctx, run_id, known):
             head.c.cursor, Run.id, Run.project_id, Run.created_by, Run.work_id, Run.goal,
             Run.engine, Run.orchestrator, Run.model_provider, Run.status, Run.revision,
             Run.event_sequence, Run.policy, Run.error,
+            Run.active_elapsed_ms, Run.context["preview_reservations"].label("previews"),
             Run.context["resource_reservations"].label("reservations"),
             case((awaiting, Run.context["pending_plan_task_id"].astext)).label("pending"),
             case((awaiting, Run.plan)).label("plan"),
@@ -106,7 +107,11 @@ def read(db, ctx, run_id, known=None):
     run = SimpleNamespace(
         id=row.id, project_id=value.pop("project_id"), created_by=value.pop("created_by"),
         policy=row.policy, status=row.status,
-        context={"resource_reservations": value.pop("reservations") or {}},
+        active_elapsed_ms=value.pop("active_elapsed_ms"),
+        context={
+            "resource_reservations": value.pop("reservations") or {},
+            "preview_reservations": value.pop("previews") or {},
+        },
     )
     value["error"] = localized_error(row.error)
     value["resources"] = resources.summary(run)
@@ -126,9 +131,10 @@ def read(db, ctx, run_id, known=None):
             step["state"] = state
         tasks.append(SimpleNamespace(
             id=uuid.UUID(step["id"]), status=step["status"], state=state, error=step["error"],
-            output=step,
+            attempts=step.pop("attempts"), output=step,
         ))
 
+    value["execution"] = resources.execution_summary(run, tasks)
     blocked = retry.blocked_generation_actions(db, run, tasks)
     for task in tasks:
         if task.error.get("code") == "QUOTA_EXCEEDED":

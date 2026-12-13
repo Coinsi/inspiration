@@ -279,3 +279,44 @@ def test_schedule_hints_preserve_missing_receipts_capacity_and_unrelated_tasks(s
         admitted, queued = service._admission_rows(db, run)
         assert [t.id for t in admitted] == ids
         assert queued == {i: capacity if i == ids[4] else {} for i in ids}
+
+
+def test_final_slot_is_not_dispatched_repeatedly_and_guidance_waits_for_capacity(studio):
+    from app.modules.harness import guidance, scheduler
+    from tests.test_harness_context import context
+
+    specs = plan(*[(f"item{i}", {}) for i in range(8)])
+    sessions, ids, rid = seeded(studio, specs, max_parallel=8, max_total_actions=1)
+    with sessions.begin() as db:
+        run = temporal(db, rid)
+        assert len(service.dispatchable(run, service.tasks(db, run))) == 1
+    ticket = dispatch(sessions, rid)
+    assert ticket
+    assert inspect_run(sessions, rid)["ready"] == 0
+    with sessions.begin() as db:
+        service.finish_attempt(db, ticket, status="succeeded")
+    assert inspect_run(sessions, rid)["ready"] == 1
+    assert not dispatch(sessions, rid)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        assert run.status == "paused" and run.error["code"] == "TOTAL_ACTION_LIMIT"
+        guidance.receive(db, context(db, ids), rid, uuid.uuid4(), "我想先讨论下一步")
+        assert guidance.pending(run)
+        event = run.event_sequence
+    for _ in range(2):
+        state = inspect_run(sessions, rid)
+        assert state["ready"] == 0 and state["delay"] == 3600
+        assert not dispatch(sessions, rid)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        assert run.event_sequence == event
+        # Local and Temporal schedulers must agree on the read-only lane.
+        run.orchestrator = "local"
+        db.flush()
+        assert rid not in scheduler.candidates(db)
+        command(db, ids, rid, "update_limits", limits={"max_total_actions": 10})
+        db.flush()
+        assert rid in scheduler.candidates(db)
+        assessment = service.claim(db, rid)
+        assert assessment and run.status == "paused"
+        assert guidance.is_impact(db.get(ProductionTask, uuid.UUID(assessment["task_id"])))

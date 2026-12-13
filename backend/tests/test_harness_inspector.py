@@ -201,3 +201,58 @@ def test_batch_quota_controls_require_live_receipt_lookup(studio):
         assert len(statements) <= 4
         assert "cursor" not in light and "never expose" not in str(light)
         assert [t["error"]["retryable"] for t in light["tasks"]] == [False] * 3 + [True] * 29
+
+
+def test_stacked_limits_require_explicit_recovery_and_preserve_same_attempts(studio):
+    client, _, _ = studio
+    sessions, ids, rid = seeded(
+        studio, max_total_actions=1, max_active_seconds=60, max_output_storage_bytes=77801,
+    )
+    url = endpoint(ids, rid)
+    with sessions.begin() as db:
+        ticket = service.claim(db, rid)
+        service.finish_attempt(db, ticket, status="queued", result={"kept": 42})
+        run = db.get(ProductionRun, rid)
+        run.active_elapsed_ms = 61_250
+        run.context = {**run.context, "preview_reservations": {"watch": ["internal-id"]}}
+    with sessions.begin() as db:
+        assert service.claim(db, rid) is None
+
+    paused = client.get(_inspect(url)).json()
+    assert paused["error"]["code"] == "TOTAL_ACTION_LIMIT"
+    assert paused["execution"] == client.get(url).json()["execution"] == {
+        "tasks": 1, "actions": 1, "peak_attempts": 1, "active_ms": 61250, "preview_jobs": 1,
+    }
+    assert "internal-id" not in json.dumps(paused)
+
+    def post(run, action, status=200, **data):
+        request = {"action": action, "expected_revision": run["revision"],
+                   "request_key": str(uuid.uuid4()), **data}
+        result = client.post(_inspect(url + "/control"), json=request)
+        assert result.status_code == status, result.text
+        if status == 200:
+            assert client.post(_inspect(url + "/control"), json=request).json() == result.json()
+        else:
+            assert client.get(_inspect(url, run["cursor"])).status_code == 204
+        return result.json()
+
+    post(paused, "resume", status=409)
+    other = post(paused, "update_limits", limits={"max_preview_jobs": 2})
+    assert other["error"] == paused["error"]
+    half = post(other, "update_limits", limits={"max_total_actions": 2})
+    assert half["error"]["code"] == "ACTIVE_TIME_LIMIT"
+    post(half, "resume", status=409)
+    fixed = post(half, "update_limits", limits={"max_active_seconds": 62})
+    assert fixed["status"] == "paused" and not fixed["error"]
+    assert fixed["execution"] == paused["execution"]
+    assert fixed["policy"]["max_output_storage_bytes"] == 77801
+    result = post(fixed, "resume")
+    assert result["status"] == "running"
+    with sessions.begin() as db:
+        next_ticket = service.claim(db, rid)
+        assert next_ticket["task_id"] == ticket["task_id"]
+        assert next_ticket["attempt_id"] != ticket["attempt_id"]
+        service.finish_attempt(db, next_ticket, status="succeeded")
+    final = client.get(_inspect(url)).json()
+    assert final["status"] == "succeeded"
+    assert final["execution"]["actions"] == final["execution"]["peak_attempts"] == 2
