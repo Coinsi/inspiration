@@ -127,15 +127,17 @@ def authorize_generation(run, pending, accepted, grant):
 def tool_context(run, grants=None, *, task=None):
     from app.modules.harness import file_pins
 
+    root_scope = run.context.get("scope") or []
+    selected = (grants or {}).get("scope")
+    effective = root_scope if selected is None else selected
     return ToolContext(
-        scope=(grants or {}).get("scope", run.context.get("scope", [])),
+        scope=effective,
         skill_snapshot=run.context.get("skills", []),
         work_id=run.work_id,
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
             "project_files": file_pins.effective(run, task),
-            "narrowed_scope": bool(run.context.get("scope") and grants is not None
-                                   and grants.get("scope") != run.context["scope"]),
+            "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },

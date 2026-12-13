@@ -53,6 +53,18 @@ def binding(task):
     return selected[0] if selected else (None, None)
 
 
+def check_destination(run, task, kind, ident):
+    """Enforce the actual destination prior to reservation and again at dispatch."""
+    if kind not in {"shot", "asset"}:
+        return
+    from app.modules.harness.authoring import check_scope
+    from app.modules.harness.plan_contracts import tool_context
+
+    targets = {(kind, str(ident))}
+    check_scope(tool_context(run, task=task), targets)
+    check_scope(tool_context(run, task.specification, task=task), targets)
+
+
 def submit(db, ctx, run, task, args, data, kind, spec):
     if (
         task.state.get("plan_grant") not in run.context.get("plan_grants", [])

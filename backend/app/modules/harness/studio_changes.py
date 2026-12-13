@@ -161,6 +161,7 @@ class NewCut(Change):
 
 
 class ShotReview(Change):
+    target_kinds = ("shot",)
     permission = "review.submit"
     shot_id: uuid.UUID
     comment: str | None = Field(default=None, min_length=1, max_length=3000)
@@ -193,6 +194,7 @@ class ShotReview(Change):
 
 
 class Comment(Change):
+    target_kinds = ("shot",)
     permission = "review.submit"
     review_id: uuid.UUID
     comment: str = Field(min_length=1, max_length=3000)

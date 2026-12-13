@@ -145,6 +145,11 @@ def compile_plan(db, ctx, context, args, *, approval_key=None):
             keys[key] = f"canvas_{len(keys) + 1}"
     if not keys:
         raise Conflict(msg("canvas.allReusable"))
+    from app.modules.harness.authoring import check_scope
+
+    check_scope(context, {
+        (nodes[key]["target_type"], str(nodes[key]["target_id"])) for key in keys
+    })
     if len(keys) > 64:
         raise CapabilityUnsupported(msg("canvas.planTooLarge"))
     selected = {(str(s["id"]), s["revision"]) for s in context.skill_snapshot}
@@ -360,6 +365,9 @@ def submit(db, ctx, run, task, args, _request, binding):
     nodes = {n["id"]: n["data"] for n in snapshot["nodes"]}
     edges = [e for e in snapshot["edges"] if e["target"] == key]
     data, step = nodes[key], batch.steps[key]
+    from app.modules.harness.compiled_plans import check_destination
+
+    check_destination(run, task, data["target_type"], data["target_id"])
     if step.get("job_id") or any(
         batch.steps[e["source"]].get("status") != "succeeded" for e in edges
     ):

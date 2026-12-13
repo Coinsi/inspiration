@@ -83,6 +83,7 @@ def _previous(db, target, ident):
 
 
 class AdoptMedia(Change):
+    target_kinds = ("asset", "shot")
     permission = "generation.trigger"
     target: Destination
     generation_id: uuid.UUID
@@ -136,6 +137,7 @@ class AdoptMedia(Change):
 
 
 class DecideReview(Change):
+    target_kinds = ("shot",)
     permission = "review.decide"
     review_id: uuid.UUID
     expected_round_no: int = Field(ge=1)
@@ -209,6 +211,7 @@ class DecideReview(Change):
 
 
 class FinalizeCut(Change):
+    target_kinds = ("shot",)
     permission = "lock.baseline"
     cut_id: uuid.UUID
     expected_timeline_revision: int = Field(ge=0)

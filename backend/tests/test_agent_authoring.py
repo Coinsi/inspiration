@@ -257,6 +257,64 @@ def test_authoring_creates_nothing_outside_chat_or_without_an_approval(studio):
         assert not db.scalar(select(Novel))
 
 
+def test_project_writes_cannot_escape_a_selected_scene_or_a_narrowed_task(studio):
+    from types import SimpleNamespace
+
+    from app.modules.harness import compiled_plans, plan_contracts
+
+    _, sessions, ids = studio
+    with sessions() as db:
+        ctx = context(db, ids)
+        scene = db.scalar(select(Scene))
+        chat = {"conversation_id": str(uuid.uuid4()), "approval_key": str(uuid.uuid4())}
+        project = ToolContext(input_context=chat)
+        edit = ToolContext(
+            scope=[{"target_type": "scene", "target_id": str(scene.id)}], input_context=chat,
+        )
+        narrow = ToolContext(input_context={**chat, "narrowed_scope": True})
+        no_targets = ToolContext(input_context=chat, scope=[
+            {"target_type": "scene", "target_id": str(uuid.uuid4())},
+        ])
+        for name, schema in authoring.tools().items():
+            cap = capabilities.get_capability(name, ctx=ctx, context=edit)
+            assert cap.available == (name == "story.append_shots")
+            assert not capabilities.get_capability(name, ctx=ctx, context=narrow).available
+            assert authoring.in_scope(schema, project)
+        new = authoring.NewAsset(
+            type="prop", name="船灯", description="旧式灯", summary="写入资产库"
+        )
+        proposal = authoring.propose(db, ctx, project, new)
+        for restricted in (edit, narrow):
+            with pytest.raises(Forbidden):
+                authoring.propose(db, ctx, restricted, new)
+            with pytest.raises(Forbidden):
+                authoring.approve(db, ctx, restricted, new, proposal)
+        storyboard = authoring.Storyboard(
+            summary="加一镜", scene_id=scene.id,
+            shots=[{"title": "灯塔", "description": "远景，雾气弥漫"}],
+        )
+        proposal = authoring.propose(db, ctx, edit, storyboard)
+        with pytest.raises(Forbidden):
+            authoring.approve(db, ctx, no_targets, storyboard, proposal)
+        assert db.scalar(select(func.count(Shot.id))) == 1
+        authoring.approve(db, ctx, edit, storyboard, proposal)
+        assert db.scalar(select(func.count(Shot.id))) == 2
+
+        root = [{"target_type": "shot", "target_id": ids["shot"]}]
+        run = SimpleNamespace(context={"scope": root}, work_id=None, conversation_id=uuid.uuid4())
+        for spec in ({}, {"scope": None}, {"scope": root}):
+            task = SimpleNamespace(specification=spec)
+            compiled_plans.check_destination(run, task, "shot", ids["shot"])
+            assert plan_contracts.tool_context(run, spec).scope == root
+        for spec, ident in (({"scope": []}, ids["shot"]), ({"scope": edit.scope}, ids["shot"])):
+            with pytest.raises(Forbidden):
+                compiled_plans.check_destination(run, SimpleNamespace(specification=spec),
+                                                 "shot", ident)
+        with pytest.raises(Forbidden):
+            compiled_plans.check_destination(run, SimpleNamespace(specification={}),
+                                             "shot", uuid.uuid4())
+
+
 def test_approved_work_is_shared_by_the_next_conversation_turn(studio, monkeypatch):
     from app.models.conversation import Conversation
     from app.models.work import CreativeWork

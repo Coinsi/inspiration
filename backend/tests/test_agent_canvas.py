@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.adapters.generation.mock import MockProvider
-from app.core.errors import Conflict, QuotaExceeded
+from app.core.errors import Conflict, Forbidden, QuotaExceeded
 from app.models.canvas import CanvasRun
 from app.models.conversation import ConversationMessage
 from app.models.generation import Generation, GenerationJob
@@ -244,6 +244,14 @@ def test_large_batch_preflight_has_bounded_sql(studio):
         assert len(plan.plan.tasks) == 48 and len(plan.estimates) == 48
         assert sum(item["estimated_points"] for item in plan.estimates.values()) == 480
         assert len(queries) <= 9
+        for grant in (
+            ToolContext(scope=[{"target_type": "shot", "target_id": str(uuid.uuid4())}]),
+            ToolContext(input_context={"narrowed_scope": True}),
+        ):
+            with pytest.raises(Forbidden):
+                compile_plan(db, ctx, grant, args)
+        selected = ToolContext(scope=[{"target_type": "shot", "target_id": ids["shot"]}])
+        assert len(compile_plan(db, ctx, selected, args).plan.tasks) == 48
         assert not db.scalar(select(CanvasRun.id))
 
 

@@ -186,6 +186,13 @@ def test_scope_version_and_duplicate_guards(studio):
         wrong = ToolContext(scope=[{"target_type": "shot", "target_id": str(uuid.uuid4())}])
         with pytest.raises(Forbidden):
             target_plan.compile_plan(db, ctx, wrong, target_plan.Request(**data))
+        for turn in (
+            ToolContext(scope=wrong.scope, input_context={"project_files": [target]}),
+            ToolContext(scope=[{"target_type": "script", "target_id": target["id"]}]),
+            ToolContext(input_context={"project_files": [target], "narrowed_scope": True}),
+        ):
+            with pytest.raises(Forbidden):
+                target_plan.compile_plan(db, ctx, turn, target_plan.Request(**data))
         stale = {**target, "expected_updated_at": "2000-01-01T10:00:00Z"}
         pinned = ToolContext(input_context={"project_files": [stale]})
         with pytest.raises(Conflict):

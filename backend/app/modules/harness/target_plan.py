@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
+from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import label_ref, msg
 from app.core.permissions import require
 from app.modules.generation import asset_sheets, references, workbench
@@ -64,19 +64,14 @@ def validate_destination_scope(context, unique):
         for item in context.input_context.get("project_files", [])
         if item.get("kind") in {"shot", "asset"}
     }
-    allowed = {
-        (t["target_type"], str(t["target_id"]))
-        for t in context.scope
-        if t["target_type"] in {"shot", "asset"}
-    }
+    from app.modules.harness.authoring import check_scope
+
+    # File pins identify an input version. They cannot widen a write grant.
+    check_scope(context, {(kind, str(ident)) for kind, ident in unique})
     for kind, ident in unique:
         ref = fixed.get((kind, str(ident)))
         if ref and ref.expected_updated_at != unique[kind, ident].expected_updated_at:
             raise Conflict(msg("projectTools.changed"))
-        if ((allowed and not ref) or context.input_context.get("narrowed_scope")) and (
-            kind, str(ident)
-        ) not in allowed:
-            raise Forbidden(msg("tools.thisObjectIsNotWithinTheScopeOfAuthorized"))
 
 
 def compile_plan(db, ctx, context, args):
@@ -250,7 +245,10 @@ def current(db, ctx, binding):
 
 
 def submit(db, ctx, run, task, args, data, binding):
+    from app.modules.harness.compiled_plans import check_destination
+
     destination = Destination.model_validate(binding["target"])
+    check_destination(run, task, destination.kind, destination.id)
     _, gen, refs = workbench.prepare(db, ctx, data)
     job = workbench._persist_job(
         db, ctx, data, gen, refs, None, target=(destination.kind, str(destination.id))

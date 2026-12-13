@@ -123,6 +123,8 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
 
         if not receiving and not generation_allowed(run, task):
             raise Forbidden(msg("harness.generationPlanRequired"))
+        if not receiving:
+            compiled_plans.check_destination(run, task, job.target_type, job.target_id)
         compiled_plans.validate_job(db, ctx, task, job, snapshot, receiving=receiving)
         entry = run.context.get("budget_reservations", {}).get(str(origin["request_key"]))
         if not entry or entry.get("job_id") != str(job.id):

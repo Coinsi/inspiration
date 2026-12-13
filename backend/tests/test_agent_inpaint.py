@@ -75,6 +75,26 @@ def setup(studio, monkeypatch):
     return root, submits, args
 
 
+def test_mask_proposal_must_respect_the_original_shot_scope(studio, monkeypatch):
+    from tests.test_harness_context import context
+
+    _, sessions, ids = studio
+    _, submissions, args = setup(studio, monkeypatch)
+    with sessions() as db:
+        ctx = context(db, ids)
+        for grant in (
+            ToolContext(scope=[{"target_type": "shot", "target_id": str(uuid.uuid4())}]),
+            ToolContext(input_context={"narrowed_scope": True}),
+        ):
+            with pytest.raises(Forbidden):
+                inpaint_plan.propose(db, ctx, grant, inpaint_plan.MaskPlan(**args))
+        selected = ToolContext(scope=[{"target_type": "shot", "target_id": ids["shot"]}])
+        assert not inpaint_plan.propose(
+            db, ctx, selected, inpaint_plan.MaskPlan(**args)
+        )["submitted"]
+    assert not submissions
+
+
 def propose(studio, monkeypatch, args):
     _, sessions, _ = studio
     author = Author(studio, monkeypatch)

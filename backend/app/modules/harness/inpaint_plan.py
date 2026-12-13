@@ -148,6 +148,10 @@ def _compile(db, ctx, context, args):
     require(ctx.role, "agent.run")
     require(ctx.role, "generation.trigger")
     item, target = _source(db, ctx, args)
+    if target[0] in {"shot", "asset"}:
+        from app.modules.harness.authoring import check_scope
+
+        check_scope(context, {target})
     direct = {}
     provider = quote_providers(
         db, ctx.project.id, ctx.user.id, [args.provider], direct_snapshots=direct
@@ -318,7 +322,10 @@ def submit(db, ctx, run, task, args, data, binding):
     ):
         raise Forbidden(msg("mask.reviewFirst"))
     approved = MaskPlan.model_validate(binding["request"])
+    from app.modules.harness.compiled_plans import check_destination
+
     _, target = _source(db, ctx, approved)
+    check_destination(run, task, *target)
     if target != (binding["target_type"], binding["target_id"]):
         raise Conflict(msg("mask.changed"))
     size, mask, _ = _selection(db, approved)

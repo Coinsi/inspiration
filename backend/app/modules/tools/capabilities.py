@@ -172,6 +172,12 @@ def _unavailable(name, policy, ctx, context):
             reason = display('tools.noSkillSelected')
         elif policy.scope == "conversation" and not context.input_context.get("conversation_id"):
             reason = display('tools.thisToolRequiresCreatingADialogueContext')
+        elif policy.output_kind == "project_draft":
+            from app.modules.harness.authoring import in_scope
+            from app.modules.tools import registry
+
+            if not in_scope(registry.CATALOG[name].schema, context):
+                reason = render_labels(msg("tools.thisObjectIsNotWithinTheScopeOfAuthorized"))
     return reason
 
 

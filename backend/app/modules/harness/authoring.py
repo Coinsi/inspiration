@@ -49,6 +49,14 @@ def ref(kind, row):
     return result
 
 
+def in_scope(schema, context):
+    """Only tools with per-object checks can write under a restricted grant."""
+    if not context.scope and not context.input_context.get("narrowed_scope"):
+        return True
+    kinds = getattr(schema, "target_kinds", ())
+    return any(target["target_type"] in kinds for target in context.scope)
+
+
 def check_scope(context, targets):
     allowed = {(s["target_type"], str(s["target_id"])) for s in context.scope}
     restricted = allowed or context.input_context.get("narrowed_scope")
@@ -68,6 +76,9 @@ class Model(BaseModel):
 class Change(Model):
     summary: str = Field(min_length=1, max_length=280)
     permission: ClassVar[str]
+    # Default project-wide changes are unavailable in a targeted turn.
+    # Subclasses opt in only when preview also checks the concrete IDs.
+    target_kinds: ClassVar[tuple[str, ...]] = ()
 
     def preview(self, db, ctx, context, *, lock):
         return {}
@@ -183,11 +194,13 @@ class DraftShot(StoryboardShotSuggestion):
 
 
 class Storyboard(Change):
+    target_kinds = ("scene",)
     permission = "shot.edit"
     scene_id: uuid.UUID
     shots: list[DraftShot] = Field(min_length=1, max_length=40)
 
     def preview(self, db, ctx, context, *, lock):
+        check_scope(context, {("scene", str(self.scene_id))})
         scene = source(db, ctx, "scene", self.scene_id)
         script = source(db, ctx, "script", uuid.UUID(scene["parent_id"]), lock)
         if lock:
@@ -351,6 +364,8 @@ def _snapshot(db, ctx, context, args, *, lock=False):
         raise Forbidden(msg("authoring.chatOnly"))
     require(ctx.role, "agent.run")
     require(ctx.role, args.permission)
+    if not in_scope(type(args), context):
+        raise Forbidden(msg("tools.thisObjectIsNotWithinTheScopeOfAuthorized"))
     # Default-expanded nested DTOs (e.g. canvas nodes) must still fit the
     # registry on approval. Never offer a change that cannot be replayed.
     if len(json.dumps(args.model_dump(mode="json"), ensure_ascii=False)) > 64000:
