@@ -352,7 +352,7 @@
   "library.theTagMustBe1To40CharactersLong": "The tag must be 1 to 40 characters long.",
   "models.adapterModalityMismatch": "The configured model type does not match the adapter’s capabilities.",
   "models.configurationUnavailable": "The local model configuration or capability information is unavailable. Check the model service.",
-  "models.discoveryNote": "Use provider with media.estimate or media.generate. Request an estimate first to validate parameters and references. Like the composer, suggested selects the configured default, then the first available model in the catalog. The catalog describes local configuration. For a model with multiple routes, it lists capabilities across all routes. Use an estimate to check whether a specific combination is available.",
+  "models.discoveryNote": "Match the model name and copy provider exactly. Estimates validate parameters and references. Like the composer, suggested selects the configured default, then the first available model in the catalog. The catalog describes local configuration. For a model with multiple routes, it lists capabilities across all routes. Use an estimate to check whether a specific combination is available.",
   "narrative.pleaseEnterTheName": "Please enter the name.",
   "narrative.whenSpecifyingTheTextModelYouNeedToUse": "When specifying the text model, you need to use the Cloud model policy.",
   "shot.mentionedInText": "Mentioned in the text. On-screen appearance has yet to be confirmed.",

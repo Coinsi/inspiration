@@ -108,3 +108,58 @@ def test_draft_contract_remains_focused_through_review_but_not_for_other_side_ef
     assert kernel.system_for({**mixed, "tools": [*tools, {"name": "media.generate"}]}) == (
         kernel.SYSTEM
     )
+
+
+def test_generation_prompts_keep_real_prices_identifiers_and_final_results():
+    menu, plan = {"name": "media.models"}, {"name": "media.plan"}
+    loaded = {"receipt": {"tool": "capabilities.discover", "loaded": ["media.plan"]}}
+    models = {
+        "receipt": {"tool": "media.models", "status": "succeeded", "data": {"items": ["A"]}}
+    }
+    packet = {
+        "task": {"goal": "make two clips", "kind": "agent"},
+        "tools": [{"name": "capabilities.discover"}, menu, plan],
+        "steps": [loaded], "policy": {"effects": ["read"]},
+    }
+    assert kernel.system_for(packet) == kernel.MODEL_MENU_SYSTEM
+    assert kernel.decision_packet(packet, kernel.system_for(packet))["tools"] == [menu]
+    failed = {"receipt": {"tool": "media.models", "status": "failed"}}
+    assert kernel.system_for({**packet, "steps": [failed]}) != kernel.BATCH_SYSTEM
+    proposal = {**packet, "steps": [loaded, models]}
+    assert kernel.system_for(proposal) == kernel.BATCH_SYSTEM
+    view = kernel.decision_packet(proposal, kernel.system_for(proposal))
+    assert view["tools"] == [plan] and view["steps"] == [models]
+    assert view["policy"] == packet["policy"]
+    receipt = {"receipt": {"tool": "media.plan", "data": {"submitted": False}}}
+    quoted = {**packet, "steps": [loaded, models, receipt]}
+    assert kernel.system_for(quoted) == kernel.SYSTEM
+    done = {**quoted, "child_results": [{"status": "succeeded"}, {"status": "failed"}]}
+    assert kernel.system_for(done) == kernel.BATCH_RESULT_SYSTEM
+    view = kernel.decision_packet(done, kernel.system_for(done))
+    assert view["tools"] == [] and view["steps"] == [receipt]
+    assert view["child_results"] == done["child_results"] and len(done["steps"]) == 3
+    for key in ("review_decision", "guidance", "dependencies", "skills", "saved_resources"):
+        assert kernel.system_for({**done, key: ["other"]}) == kernel.SYSTEM
+    assert kernel.system_for({**done, "context": {"references": ["reference"]}}) == kernel.SYSTEM
+    assert kernel.system_for({**done, "tools": [menu, {"name": "media.estimate"}]}) == kernel.SYSTEM
+    assert kernel.system_for({**proposal, "tools": [menu, {"name": "media.estimate"}]}) == (
+        kernel.SYSTEM
+    )
+
+
+def test_file_delivery_coordinator_can_quote_without_weakening_advanced_contracts():
+    task = schemas.TaskSpec(
+        key="coordinator", goal="make two clips", role="coordinator", expected_output="artifact",
+        output_requirements={"media_type": "video", "has_video": True},
+    ).model_dump()
+    packet = {"task": task, "tools": [{"name": "capabilities.discover"}]}
+    assert kernel.system_for(packet) == kernel.MEDIA_ENTRY_SYSTEM
+    selection = {**packet, "tools": [*packet["tools"], {"name": "media.models"},
+                                       {"name": "media.plan"}]}
+    assert kernel.system_for(selection) == kernel.MODEL_MENU_SYSTEM
+    assert kernel.system_for({**selection, "scope": ["shot"]}) == kernel.SYSTEM
+    for change in (
+        {"role": "worker"}, {"references": ["A"]}, {"quality_requirements": {"check": True}},
+        {"output_requirements": {"media_type": "video", "duration_ms": 12000}},
+    ):
+        assert kernel.system_for({**selection, "task": {**task, **change}}) == kernel.SYSTEM

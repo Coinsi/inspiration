@@ -1816,5 +1816,6 @@
   "harness.quoteChanged": "The model, price, or generation inputs changed. No new request was submitted. Review the plan again.",
   "harness.quoteUnavailable": "The quote could not be verified. Check the model and references before confirming the plan again.",
   "harness.combineIdentical": "Duplicate batch inputs. Use count for multiple candidates or describe the differences between items.",
-  "harness.batchAlreadyApproved": "Check the approved batch and its results. Do not resubmit the same jobs. Propose a separate plan for new work."
+  "harness.batchAlreadyApproved": "Check the approved batch and its results. Do not resubmit the same jobs. Propose a separate plan for new work.",
+  "harness.batchEstimateRequiresPlan": "Single estimates do not accept items. Use media.plan with summary and items to present a combined quote for approval."
 }

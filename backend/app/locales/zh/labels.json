@@ -352,7 +352,7 @@
   "library.theTagMustBe1To40CharactersLong": "标签须为1至40个字符",
   "models.adapterModalityMismatch": "已配置类型与实际适配器能力不一致",
   "models.configurationUnavailable": "本地模型配置或能力声明不可用，请检查模型服务",
-  "models.discoveryNote": "provider 可直接用于 media.estimate / media.generate；先估价校验具体参数与参考素材。suggested 与创作输入框一致：已配置默认优先，否则目录首个可用模型。目录是本地配置声明，不代表已联网验证；多线路能力是并集，组合可用性以估价为准。",
+  "models.discoveryNote": "按名称匹配后原样复制 provider。具体参数和参考素材在估价时校验。suggested 与创作输入框一致：已配置默认优先，否则目录首个可用模型。目录是本地配置声明，不代表已联网验证；多线路能力是并集，组合可用性以估价为准。",
   "narrative.pleaseEnterTheName": "请输入名称",
   "narrative.whenSpecifyingTheTextModelYouNeedToUse": "指定文字模型时需使用云模型策略",
   "shot.mentionedInText": "文字提及，尚未确认是否入镜",

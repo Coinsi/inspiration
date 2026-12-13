@@ -53,6 +53,10 @@ def local_writer(tmp_path, monkeypatch):
         "--threads", "3", "--threads-batch", "4", "--poll", "0", "--ctx-size", "16384",
         "--cache-ram", "0", "--seed", "123", "--temp", "0", "--reasoning", "off",
     ]
+    if int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0")) > 120:
+        # Release the model while both jobs are pending. The last turn must
+        # reconstruct its context entirely from persisted production receipts.
+        command.extend(["--sleep-idle-seconds", "90"])
     env = {
         k: v for k, v in os.environ.items()
         if k.upper() in {"PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG"}
@@ -286,3 +290,168 @@ async def test_real_authoring_respects_rejection(writer, tmp_path):
             handle = env.client.get_workflow_handle(workflow_id(key))
             assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
             print("Replayed rejection", (await replay_run(key, client=env.client))["events"])
+
+
+@pytest.mark.asyncio
+async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp_path, monkeypatch):
+    import io
+    import urllib.request
+    from decimal import Decimal
+
+    from app.adapters.generation.provider_media import JsonMedia
+    from app.models.billing import BillingSettings
+    from app.models.generation import Generation, GenerationJob
+    from app.models.harness import ProductionTask
+    from app.modules.billing import wallet
+    from app.modules.generation import jobs
+    from tests.test_creative_models import group
+    from tests.test_generation_billing import account
+    from tests.test_generation_receipt_recovery import make_poll_due, non_eager
+    from tests.test_harness_technical_validation import video
+    from tests.test_platform_models import ROOT, admin
+
+    client, sessions, ids, path, _, send = writer
+    non_eager(studio, monkeypatch)
+    admin(sessions, ids)
+    response = client.post(
+        ROOT + "/model-channels",
+        json={
+            "name": "Offline video", "endpoint": "http://127.0.0.1:1/v1",
+            "token": "offline", "provider_template_id": "muse",
+        },
+    )
+    assert response.status_code == 200, response.text
+    model = add(
+        client, ROOT, response.json()["id"], name="内部视频", modality="video",
+        protocol="muse_video", model="muse-video", price={"mode": "per_request", "amount": "1.25"},
+    )
+    provider = group(client, ROOT, [model], name="潮声视频", modality="video")["provider_name"]
+    with sessions.begin() as db:
+        db.add(BillingSettings(id=1, payment_required=True))
+        wallet.change(db, ids["user"], "test_funding", uuid.uuid4(), available=1000)
+
+    submitted, polled, ready = [], [], set()
+    sample = {
+        "https://media.invalid/clip-1.mp4": video(tmp_path / "first.mp4"),
+        "https://media.invalid/clip-2.mp4": video(tmp_path / "second.mp4", audio=False),
+    }
+
+    def upstream(_adapter, method, url, **kwargs):
+        if method == "POST":
+            handle = f"clip-{len(submitted) + 1}"
+            submitted.append(handle)
+            return {"id": handle}
+        assert method == "GET"
+        handle = url.split("/")[-1]
+        assert handle in submitted
+        polled.append(handle)
+        if handle in ready:
+            return {"status": "completed", "url": f"https://media.invalid/{handle}.mp4"}
+        return {"status": "running"}
+
+    def download(url, timeout):
+        return io.BytesIO(sample[url])
+
+    def poll(jid):
+        with sessions() as db:
+            make_poll_due(db, jid)
+            jobs.execute(db, jid, receipt_only=True)
+
+    def pending():
+        with sessions() as db:
+            tasks = list(db.scalars(select(ProductionTask)))
+            assert all(t.status not in {"failed", "canceled", "uncertain"} for t in tasks)
+            return [
+                uuid.UUID(t.state["waiting_job_id"]) for t in tasks if t.status == "waiting_job"
+            ]
+
+    monkeypatch.setattr(JsonMedia, "_request", upstream)
+    monkeypatch.setattr(urllib.request, "urlopen", download)
+    async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=45),
+        dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
+        dev_server_database_filename=str(tmp_path / "temporal.db"),
+    ) as env:
+        rid = send(
+            path, "请用项目里的「潮声视频」模型，独立生成两段视频。"
+            "第一段是海边的灯塔亮起，第二段是渡轮驶入港口。各一段，不用参考图。"
+            "请先提交一份合计报价给我确认，制作完成后告诉我拿到了几段。",
+        )
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            reply = await settled(client, path, rid)
+            run = reply["context"]["production"]
+            assert run["status"] == "needs_plan_approval"
+            quote = run["plan_estimate"]
+            assert quote["minimum_budget"] == 3 and Decimal(quote["points"]) == Decimal("2.50")
+            first, second = [item["arguments"] for item in run["plan"]["tasks"]]
+            assert "灯塔" in first["prompt"] and "渡轮" in second["prompt"]
+            assert first["provider"] == second["provider"] == provider
+            with sessions() as db:
+                assert not db.scalar(select(GenerationJob.id))
+                tools = db.scalars(select(ProductionAttempt.operation["tool"].astext))
+                assert "media.plan" in tools
+            assert not submitted and account(studio) == (1000, 0)
+        assert rid == send(
+            path, "确认制作两段视频。", production={
+                "run_id": rid, "action": "approve_plan", "expected_revision": run["revision"],
+                "budget_points": 3,
+            },
+        )
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False), asyncio.timeout(180):
+            while len(job_ids := await asyncio.to_thread(pending)) != 2:
+                await asyncio.sleep(0.3)
+        for jid in job_ids:
+            with sessions() as db:
+                jobs.execute(db, jid)
+                assert db.get(GenerationJob, jid).external_job_id == submitted[-1]
+            poll(jid)
+        assert account(studio) == (750, 250)
+        assert submitted == polled == ["clip-1", "clip-2"]
+        print("Both accepted without an active agent worker", submitted, flush=True)
+        hold = int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0"))
+        if hold:
+            from app.core.security import create_access_token
+
+            async def workflow_execution():
+                handle = env.client.get_workflow_handle(workflow_id(uuid.UUID(rid)))
+                return (await handle.describe()).run_id
+
+            execution = await workflow_execution()
+            started = time.monotonic()
+            print("Leaving two accepted jobs offline for", hold, "seconds", flush=True)
+            await asyncio.sleep(hold)
+            assert await workflow_execution() == execution
+            assert set(pending()) == set(job_ids)
+            assert account(studio) == (750, 250)
+            assert polled == submitted == ["clip-1", "clip-2"]
+            previous = client.get(path)
+            if hold >= 60 * settings.access_token_expire_minutes:
+                assert previous.status_code == 401
+            if previous.status_code == 401:
+                token = create_access_token(str(ids["user"]))
+                client.headers["Authorization"] = f"Bearer {token}"
+            assert client.get(path).status_code == 200
+            print("Same jobs after", int(time.monotonic() - started),
+                  "seconds, previous chat session", previous.status_code, flush=True)
+        ready.update(submitted)
+        for jid in reversed(job_ids):
+            poll(jid)
+            with sessions() as db:
+                jobs.execute(db, jid, receipt_only=True)
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            answer = await settled(client, path, rid)
+            assert answer["context"]["production"]["status"] == "succeeded"
+            assert any(n in answer["content"] for n in ("两", "二", "2"))
+            key = uuid.UUID(rid)
+            handle = env.client.get_workflow_handle(workflow_id(key))
+            assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
+            print("Replayed batch", (await replay_run(key, client=env.client))["events"])
+        with sessions() as db:
+            assert len(list(db.scalars(select(GenerationJob.id)))) == 2
+            assert len(list(db.scalars(select(Generation.id)))) == 2
+            assert all(t.status == "succeeded" for t in db.scalars(select(ProductionTask)))
+        assert submitted == ["clip-1", "clip-2"] and polled == submitted + submitted[::-1]
+        assert account(studio) == (750, 0)

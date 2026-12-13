@@ -668,8 +668,14 @@ def apply_action(db, ticket, action):
                 ),
             }
         else:
+            loaded = state.get("loaded_tools", task.specification.get("tools", []))
             if (
-                action.tool not in state.get("loaded_tools", task.specification.get("tools", []))
+                task.kind == "agent" and action.tool == "media.estimate"
+                and "items" in action.arguments and media_plan.TOOL in loaded
+            ):
+                raise DecisionCorrection(msg("harness.batchEstimateRequiresPlan"))
+            if (
+                action.tool not in loaded
                 and task.kind != "tool"
                 and not receipt_control
             ):

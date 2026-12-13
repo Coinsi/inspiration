@@ -146,3 +146,20 @@ def test_coordinator_cannot_spend_unused_authority_or_reopen_completed_batch(
         assert task.status == "queued" and task.state.get("decision_feedback")
         assert len(service.tasks(db, db.get(ProductionRun, author.run_id))) == 3
         assert not db.scalar(select(GenerationJob.id))
+
+
+def test_batch_estimate_sent_to_single_tool_is_corrected_without_spending(studio, monkeypatch):
+    author = Author(studio, monkeypatch)
+    load(author)
+    args = batch("灯塔", "渡轮")
+    parent = author.action(kind="tool", tool="media.estimate", arguments=args)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, parent)
+        assert "media.plan" in task.state["decision_feedback"]
+        assert task.status == "queued" and not task.state.get("pending_plan")
+        assert not db.scalar(select(GenerationJob.id))
+    assert author.action(kind="tool", tool="media.plan", arguments=args) == parent
+    with author.sessions() as db:
+        task = db.get(ProductionTask, parent)
+        assert task.status == "waiting_plan" and not task.state.get("decision_feedback")
+        assert not db.scalar(select(GenerationJob.id))
