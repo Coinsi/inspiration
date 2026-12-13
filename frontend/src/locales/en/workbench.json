@@ -1134,5 +1134,10 @@
   "outlineStopped": "Stopped",
   "outlineReview": "Review",
   "outlineInput": "Input needed",
-  "outlineNow": "In progress"
+  "outlineNow": "In progress",
+  "planDefaultDuration": "Model default duration",
+  "planTimingDiff": "{{n}} video durations differ from the storyboard or are unspecified",
+  "planTimingCheck": "Review the video settings or ask for a change in chat.",
+  "planShotTiming": "(Storyboard {{value}}s)",
+  "planTimingConfirm": "I’ve checked the durations and approve these settings"
 }

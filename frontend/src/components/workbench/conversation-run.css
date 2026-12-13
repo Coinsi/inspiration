@@ -101,7 +101,12 @@
 }
 .plan-quote-notice strong { font-weight: 600; }
 .conversation-plan-decision label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.conversation-plan-decision label input { width: 96px; }
+.conversation-plan-decision label input[type="number"] { width: 96px; }
+.conversation-plan-decision .plan-timing-confirm { flex-basis: 100%; cursor: pointer; }
+.plan-timing-confirm input { accent-color: hsl(var(--primary)); width: 16px; height: 16px; flex: none; }
+.plan-timing-diff { color: hsl(var(--fg)); margin-inline-start: 6px; }
+.plan-timing-diff, .plan-price { display: inline-block; font-variant-numeric: tabular-nums; }
+.conversation-plan-decision details p strong { color: hsl(var(--fg)); font-weight: 550; }
 .conversation-plan-decision details { width: 100%; font-size: 13px; color: hsl(var(--muted)); }
 .conversation-plan-decision summary { cursor: pointer; }
 .conversation-node-sources { display: flex; flex-wrap: wrap; column-gap: 12px; margin-block: 4px; }

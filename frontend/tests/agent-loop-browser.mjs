@@ -240,7 +240,8 @@ try {
     edit: { before: { fields: { title: "港口" } }, after: { fields: { title: "归港" } }, expected: "a1" } };
   const proposal = async (review, outline = null) => {
     current.content = review.arguments.summary;
-    current.context.production = { ...pending, reviews: [review], revision: 8, outline };
+    current.context.production = { ...pending, reviews: [review], revision: 8, outline,
+      activity: { count: 1, recent: [{ id: "a", tool: review.tool, outcome: "review_required" }] } };
     current.progress[0].tool = review.tool;
     current.progress[0].message = review.arguments.summary;
     await load();
@@ -536,10 +537,55 @@ try {
   assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"],
     review_id: drafts.storyboard.review_id, run_id: "review", expected_revision: 8 });
 
+  current.progress[0] = { id: "tool", status: "waiting_plan", message: "按分镜制作视频", tool: "media.plan" };
+  current.content = "两段视频合计约 7.5 积分。";
+  const timed = {
+    ...pending, status: "needs_plan_approval", revision: 11, outline: { tools, completed: 3 },
+    reviews: [], activity: { count: 1, recent: [{ id: "a", tool: "media.models", outcome: "succeeded" }] },
+    plan: { summary: "制作两段视频", tasks: ["灯塔亮起", "渡轮入港"].map((title, i) => ({
+      key: "take" + i, goal: title, tool: "media.generate", arguments: { provider: "潮声视频", request_type: "video",
+        prompt: title, provider_params: { duration: 2 + i * 2, aspect_ratio: "16:9", private: "not-for-display" } },
+    })) },
+    plan_estimate: { status: "estimated", points: "7.50", minimum_budget: 8, existing_points: "0", count: 2,
+      shot_seconds: [2, 4], items: [{ key: "take0", points: "2.50" }, { key: "take1", points: "5.00" }] },
+  };
+  current.context.production = timed;
+  await load();
+  const plan = page.locator(".conversation-plan-decision");
+  const rows = plan.locator("details p");
+  await rows.nth(1).waitFor();
+  assert.match(await rows.first().innerText(), /灯塔亮起.*2 秒.*16:9.*2\.50 点/);
+  assert.match(await rows.last().innerText(), /渡轮入港.*4 秒.*16:9.*5\.00 点/);
+  assert.doesNotMatch(await plan.innerText(), /not-for-display/);
+  assert.equal(await plan.getByRole("checkbox").count(), 0);
+  assert.ok(await action("确认制作计划").isDisabled());
+  await action("按估价填入 8 点").click();
+  assert.ok(await action("确认制作计划").isEnabled());
+  assert.ok(await plan.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await plan.scrollIntoViewIfNeeded();
+  await save("timed-approval-320");
+  timed.revision++;
+  timed.plan_estimate.shot_seconds = [3, 4];
+  delete timed.plan.tasks[1].arguments.provider_params.duration;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await load();
+  const checked = plan.getByRole("checkbox", { name: "我已核对时长，同意按本次提案生成" });
+  await checked.waitFor();
+  assert.match(await plan.getByRole("alert").innerText(), /2 项时长与分镜不同或未指定/);
+  assert.match(await rows.first().innerText(), /2 秒.*分镜 3 秒/);
+  assert.match(await rows.last().innerText(), /时长由模型决定.*分镜 4 秒/);
+  await action("按估价填入 8 点").click();
+  assert.ok(await action("确认制作计划").isDisabled());
+  await plan.scrollIntoViewIfNeeded();
+  await save("timed-changes-390");
+  await checked.check();
+  assert.ok(await action("确认制作计划").isEnabled());
+  assert.equal(sends.length, 10);
+
   const quote = {
     points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,
     items: [
-      { index: 1, label: "灯塔亮起，海面渐亮", provider: "潮声视频", request_type: "video", points: "2.50", count: 2, requests: 2, reference_count: 1 },
+      { index: 1, duration_sec: 4, label: "灯塔亮起，海面渐亮", provider: "潮声视频", request_type: "video", points: "2.50", count: 2, requests: 2, reference_count: 1 },
       { index: 2, provider: "灯塔图片", request_type: "image", points: "1.25", count: 1, requests: 1, reference_count: 0 },
     ],
   };
@@ -555,6 +601,7 @@ try {
   await load();
   await page.getByText("合计约 3.75 积分", { exact: true }).waitFor();
   assert.equal(await page.locator(".media-quote li").count(), 2);
+  assert.match(await page.locator(".media-quote li").first().innerText(), /4 秒/);
   await page.locator(".media-quote-label").filter({ hasText: "灯塔亮起，海面渐亮" }).waitFor();
   assert.equal(await page.locator(".media-quote button, .conversation-plan-decision").count(), 0);
   await save("quote-mobile");

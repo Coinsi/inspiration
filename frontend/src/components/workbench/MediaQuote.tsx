@@ -12,7 +12,7 @@ const quote = z.object({
   items: z.array(z.object({
     index: positive, provider: z.string().min(1), points: money, count: positive.max(512),
     request_type: z.enum(["image", "audio", "video"]), requests: positive.max(64),
-    reference_count: z.int().nonnegative(), label: z.string().max(96).optional(),
+    duration_sec: positive.optional(), reference_count: z.int().nonnegative(), label: z.string().max(96).optional(),
   })).min(1).max(64),
 }).refine(data => {
   // Check the exact decimal total. Do not round credits for display.
@@ -43,6 +43,8 @@ export function MediaQuote({ value, providers }: { value: unknown; providers?: P
           {item.label && <bdi className="media-quote-label">{item.label}</bdi>}
           <bdi>{models.get(item.provider) || item.provider}</bdi>
           {" · "}{t("workbench:quoteType." + item.request_type)} × {item.count}
+          {item.request_type === "video" && <small>{item.duration_sec
+            ? t("workbench:valueS", { value: item.duration_sec }) : t("workbench:planDefaultDuration")}</small>}
           {item.count > 1 && <small>{t("workbench:quoteRequests", { n: item.requests })}</small>}
           {!!item.reference_count && <small>{t("workbench:quoteSources", { n: item.reference_count })}</small>}
         </span>

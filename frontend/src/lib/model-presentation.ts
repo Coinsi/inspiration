@@ -17,6 +17,18 @@ export function modelDisplayName(model: ProviderConfig) {
   return model.display_name || String(model.config.model || model.provider_name);
 }
 
+/** Only public presentation fields. Model-specific options may contain private inputs. */
+export function generationSettings(params: unknown, options?: { proposal: boolean }) {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return [];
+  return Object.entries(params).flatMap(([key, value]) => {
+    if (typeof value !== "string" && typeof value !== "number") return [];
+    if (key === "duration" || (!options?.proposal && key === "duration_seconds")) {
+      return [uiText("workbench:valueS", { value })];
+    }
+    return ["resolution", "aspect_ratio", "size"].includes(key) ? [String(value)] : [];
+  });
+}
+
 /** Match the model family independently of the protocol used by its gateway. */
 export function modelFamily(model: ProviderConfig) {
   if (model.provider_name === "mock") return "development";

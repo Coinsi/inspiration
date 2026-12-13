@@ -3,7 +3,7 @@ import { BookMarked, Check, ChevronRight, ClipboardCheck, CodeXml, FileText, Lis
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ProviderConfig } from "@/lib/api";
-import { modelDisplayName } from "@/lib/model-presentation";
+import { generationSettings, modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
 import { useMaskReview, type InpaintQuote } from "./InpaintReview";
 import { isStoryDraft, readStoryDraft } from "./story-draft";
@@ -87,6 +87,7 @@ export type ChatRun = Partial<AgentOptions> & {
     existing_points: string;
     changes?: ("model" | "price" | "inputs" | "refresh")[];
     previous_points?: string | null;
+    shot_seconds?: (number | null)[];
     items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
@@ -287,12 +288,24 @@ function TargetSources({ target }: { target: TargetQuote }) {
   </span>;
 }
 
+function planSettings(args: Record<string, unknown> | undefined, shot?: number | null) {
+  const video = args?.request_type === "video";
+  const options = args?.provider_params;
+  const settings = generationSettings(options, { proposal: true });
+  const seconds = options && typeof options === "object" && "duration" in options
+    && typeof options.duration === "number" && options.duration > 0 ? options.duration : null;
+  if (video && !seconds) settings.unshift(t("workbench:planDefaultDuration"));
+  const changed = video && typeof shot === "number" && shot > 0 && shot !== seconds;
+  return { settings, changed, shot };
+}
+
 export function PlanDecision({ projectId, run, providers, disabled, onDecide, hidden }: {
   projectId: string; hidden?: boolean;
   run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate"> & { limits?: { budget_points?: number } };
   providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string) => void;
 }) {
   const [value, setValue] = useState(String(run.limits?.budget_points ?? 0));
+  const [acceptedTiming, setAcceptedTiming] = useState<string>();
   const budget = Number(value);
   const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;
   const mask = run.status === "needs_plan_approval" ? estimate?.items.find(item => item.inpaint)?.inpaint : undefined;
@@ -303,6 +316,9 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
   const quotes = new Map(estimate?.items.map(item => [item.key, item]));
   const models = new Map(providers?.map(model => [model.provider_name, modelDisplayName(model)]));
   const targeted = estimate?.items.some(item => item.target);
+  const settings = generate.map((step, index) => planSettings(step.arguments, estimate?.shot_seconds?.[index]));
+  const deviations = settings.filter(row => row.changed).length;
+  const timingKey = deviations ? JSON.stringify([run.run_id, settings]) : undefined;
   const suggested = estimate?.minimum_budget;
   const changes = estimate?.changes;
   const updated = !!changes?.length;
@@ -319,11 +335,17 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
       {changes.includes("refresh") && <div>{t("workbench:runQuoteRefresh")}</div>}
       <div>{t("workbench:runQuotePending")}</div>
     </div>}
-    {generate.length > 0 && <details open={!!mask || ((updated || !!targeted) && generate.length <= 4)}>
+    {!!deviations && <div role="alert" className="plan-quote-notice">
+      <strong>{t("workbench:planTimingDiff", { n: deviations })}</strong>
+      <div>{t("workbench:planTimingCheck")}</div>
+    </div>}
+    {generate.length > 0 && <details open={!!mask || ((updated || !!targeted || !!estimate?.shot_seconds) && generate.length <= 4)}>
       <summary>{targeted
         ? t("workbench:runTargetReview", { n: generate.length })
         : t("workbench:runViewGeneration", { n: generate.length })}</summary>
-      {generate.map(step => {
+      {generate.map((step, index) => {
+        const details = settings[index];
+        const prompt = String(step.arguments?.prompt || "");
         const quote = quotes.get(step.key);
         const provider = String(step.arguments?.provider || "");
         const count = Number(step.arguments?.count) || 1;
@@ -332,14 +354,23 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
           {quote?.target?.code && quote.target.code !== quote.target.target_name &&
             <span> · {quote.target.code}</span>}
           {provider && <span> · {models.get(provider) || provider} × {count}</span>}
-          {quote && <span> · {t("workbench:runEstimateItem", { points: quote.points })}</span>}
+          {details.settings.map((field, i) => <span key={i}> · <bdi>{field}</bdi></span>)}
+          {details.changed && <strong className="plan-timing-diff">
+            {t("workbench:planShotTiming", { value: details.shot })}
+          </strong>}
+          {quote && <span> · <bdi className="plan-price">{t("workbench:runEstimateItem", { points: quote.points })}</bdi></span>}
           {quote?.canvas && <CanvasSources node={quote.canvas} />}
           {quote?.target && (quote.target.sheet || quote.target.inputs.length > 0 || quote.target.skills.length > 0) &&
             <TargetSources target={quote.target} />}
-          <br />{String(step.arguments?.prompt || "")}
+          {prompt && step.goal !== prompt && <><br />{prompt}</>}
         </p>;
       })}
     </details>}
+    {timingKey && <label className="plan-timing-confirm">
+      <input type="checkbox" disabled={disabled} checked={acceptedTiming === timingKey}
+        onChange={event => setAcceptedTiming(event.target.checked ? timingKey : undefined)} />
+      {t("workbench:planTimingConfirm")}
+    </label>}
     {estimate && Number(estimate.existing_points) > 0 &&
       <span>{t("workbench:runEstimateExisting", { points: estimate.existing_points })}</span>}
     <label>{t("workbench:thisGenerationHasAMaximumBudgetLimitOfPoints")}
@@ -351,7 +382,8 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
         onClick={() => setValue(String(suggested))}>
         {t("workbench:runEstimateBudget", { n: suggested })}
       </Button>}
-    <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready || (suggested != null && budget < suggested)}
+    <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready ||
+      (!!timingKey && acceptedTiming !== timingKey) || (suggested != null && budget < suggested)}
       onClick={() => onDecide(budget, review.reviewId)}>
       {updated ? t("workbench:runQuoteApprove") : t("workbench:runPlanApprove")}
     </Button>

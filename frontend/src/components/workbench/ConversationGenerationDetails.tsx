@@ -1,3 +1,4 @@
+import { generationSettings } from "@/lib/model-presentation";
 import { useI18n } from "@/lib/i18n";
 
 import { useQuery } from "@tanstack/react-query";
@@ -20,12 +21,7 @@ export function ConversationGenerationDetails({ projectId, jobId, brief }: {
   const data = job.data;
   const snapshot = data?.input_snapshot;
   const prompt = snapshot?.prompt || brief?.prompt;
-  const params = snapshot?.provider_params;
-  const settings = params && typeof params === "object" ? Object.entries(params).flatMap(([key, value]) => {
-    if (!["string", "number"].includes(typeof value)) return [];
-    if (key === "duration" || key === "duration_seconds") return [uiText("workbench:valueS", { value })];
-    return ["resolution", "aspect_ratio", "size"].includes(key) ? [String(value)] : [];
-  }) : [];
+  const settings = generationSettings(snapshot?.provider_params);
   const routing = snapshot?.routing;
   const profile = snapshot?.model_profile;
   const model = data?.routing_state?.model_name

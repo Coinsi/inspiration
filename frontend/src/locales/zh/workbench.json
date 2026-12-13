@@ -1132,5 +1132,10 @@
   "outlineStopped": "已停止",
   "outlineReview": "待确认",
   "outlineInput": "待补充",
-  "outlineNow": "进行中"
+  "outlineNow": "进行中",
+  "planDefaultDuration": "时长由模型决定",
+  "planTimingDiff": "有 {{n}} 项时长与分镜不同或未指定",
+  "planTimingCheck": "请核对生成明细。也可以在对话里告诉我需要调整的时长。",
+  "planShotTiming": "（分镜 {{value}} 秒）",
+  "planTimingConfirm": "我已核对时长，同意按本次提案生成"
 }
