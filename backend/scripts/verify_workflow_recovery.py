@@ -457,7 +457,7 @@ def scheduler(shots, deliver, temporal=False):
         # Hold the original validator once its lease and input were committed.
         from app.modules.harness import validation_stage
 
-        def stall(ticket, sessions):
+        def stall(ticket, sessions, *, deadline):
             Path("validating-" + ticket["task_id"]).touch()
             time.sleep(120)
             raise TimeoutError
