@@ -2,6 +2,7 @@
 From backend run python scripts/verify_workflow_recovery.py --users 4 --shots 9.
 Add --temporal for a real, isolated Temporal server. --soak-seconds staggers
 mock upstream receipts over wall time, through worker restarts and rollovers.
+--postgres-history uses Temporal Server with a PostgreSQL volume, replacing both on restart.
 --restart-rounds N restarts the full stack N more times while jobs are pending.
 --extended-outage simulates ten successive read failures for one accepted video.
 --shared-project makes all owners work in one project with separate wallets.
@@ -46,11 +47,15 @@ def docker(*args):
     ).strip()
 
 
-def container(stack, port, *args):
-    # Fixed local binding so clients can reconnect across docker kill/start.
+def local_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        host_port = probe.getsockname()[1]
+        return probe.getsockname()[1]
+
+
+def container(stack, port, *args):
+    # Fixed local binding so clients can reconnect across docker kill/start.
+    host_port = local_port()
     cid = docker(
         "run",
         "--pull=never",
@@ -79,7 +84,35 @@ def wait_for(description, ready, timeout=150, processes=(), *, interval=0.3):
     raise TimeoutError(description)
 
 
-def temporal_server(stack):
+def temporal_server(stack, *, postgres=False):
+    if postgres:
+        from scripts.verify_agent_containers import docker as engine
+        from scripts.verify_agent_containers import postgres_history
+
+        # A fully internal Docker network cannot publish to localhost. Disable
+        # IP masquerading on this dedicated bridge. The DB remains internal.
+        network = "inspiration-history-" + uuid.uuid4().hex[:12]
+        engine(
+            "network", "create", "--driver", "bridge",
+            "--opt", "com.docker.network.bridge.enable_ip_masquerade=false", network,
+        )
+        stack.callback(engine, "network", "rm", network)
+        port = local_port()
+        restart = postgres_history(stack, network, host_port=port)
+    else:
+        port, restart = temporal_dev(stack)
+    os.environ.update(
+        PRODUCTION_ORCHESTRATOR="temporal",
+        TEMPORAL_ADDRESS=f"127.0.0.1:{port}",
+        TEMPORAL_NAMESPACE="inspiration-local" if postgres else "default",
+        TEMPORAL_TLS="false",
+        TEMPORAL_API_KEY="",
+        TEMPORAL_TASK_QUEUE="inspiration-drill",
+    )
+    return restart
+
+
+def temporal_dev(stack):
     cid, port = container(
         stack,
         7233,
@@ -92,20 +125,12 @@ def temporal_server(stack):
         "--db-filename",
         "/tmp/temporal.db",
     )
-    os.environ.update(
-        PRODUCTION_ORCHESTRATOR="temporal",
-        TEMPORAL_ADDRESS=f"127.0.0.1:{port}",
-        TEMPORAL_NAMESPACE="default",
-        TEMPORAL_TLS="false",
-        TEMPORAL_API_KEY="",
-        TEMPORAL_TASK_QUEUE="inspiration-drill",
-    )
 
     def restart():
         docker("restart", "-t", "2", cid)
         log("Restarted Temporal on persisted history")
 
-    return restart
+    return port, restart
 
 
 def infrastructure(stack):
@@ -471,6 +496,32 @@ def audit(users, shots, shared_project=False):
     log(f"PASS {users} runs, {count} unique POSTs/outputs/settlements, {timeouts} poll timeouts.")
 
 
+def task_delays(events, *, threshold=2000):
+    """Bounded delay diagnostics. Do not log payloads, errors or worker identities."""
+    from temporalio.api.enums.v1 import EventType
+
+    origin = int(1000 * (time.time() - time.monotonic() + START))
+    started = None
+    last = "START"
+    for event in events:
+        kind = EventType.Name(event.event_type).removeprefix("EVENT_TYPE_")
+        stamp = event.event_time.ToMilliseconds()
+        if kind == "WORKFLOW_TASK_STARTED":
+            started = stamp
+        elif kind in {
+            "WORKFLOW_TASK_COMPLETED", "WORKFLOW_TASK_FAILED", "WORKFLOW_TASK_TIMED_OUT",
+        }:
+            elapsed = stamp - started if started is not None else 0
+            if elapsed >= threshold or kind != "WORKFLOW_TASK_COMPLETED":
+                yield {
+                    "event": event.event_id, "outcome": kind,
+                    "at_ms": (started or stamp) - origin, "duration_ms": elapsed, "after": last,
+                }
+            started = None
+        elif kind != "WORKFLOW_TASK_SCHEDULED":
+            last = kind
+
+
 async def verify_histories(run_ids):
     import asyncio
 
@@ -495,10 +546,17 @@ async def verify_histories(run_ids):
             replayer = Replayer(workflows=[ProductionFlow], runtime=sdk_runtime())
             stats = CoordinatorStats()
             total = 0
+            logged = 0
             for item in items:
                 handle = client.get_workflow_handle(item.id, run_id=item.run_id)
                 history = await handle.fetch_history()
                 stats.observe(history.events)
+                if logged < 12:
+                    for delay in task_delays(history.events):
+                        log("Coordinator delay", delay)
+                        logged += 1
+                        if logged == 12:
+                            break
                 await replayer.replay_workflow(history)
                 total += len(history.events)
             log("Workflow task timing", vars(stats))
@@ -673,6 +731,10 @@ if __name__ == "__main__":
     parser.add_argument("--users", type=int, default=4)
     parser.add_argument("--shots", type=int, default=9)
     parser.add_argument("--temporal", action="store_true")
+    parser.add_argument(
+        "--postgres-history", action="store_true",
+        help="Implies --temporal and replaces both server and history DB on restarts.",
+    )
     parser.add_argument("--soak-seconds", type=int, default=0)
     parser.add_argument("--restart-rounds", type=int, default=0)
     parser.add_argument("--extended-outage", action="store_true")
@@ -692,7 +754,9 @@ if __name__ == "__main__":
     if not __debug__:
         parser.error("This drill requires Python assertions")
     with TemporaryDirectory() as directory, chdir(directory), ExitStack() as stack:
-        restart = temporal_server(stack) if args.temporal else None
+        restart = None
+        if args.temporal or args.postgres_history:
+            restart = temporal_server(stack, postgres=args.postgres_history)
         run(
             args.users, args.shots, *infrastructure(stack), restart=restart,
             soak=args.soak_seconds, restart_rounds=args.restart_rounds,

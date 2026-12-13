@@ -1,0 +1,6 @@
+# Optional, used only with a private, temporary bridge by the host-based drills.
+# Only the Temporal frontend is exposed, on an allocated loopback port.
+services:
+  temporal:
+    ports:
+      - "127.0.0.1:${TEMPORAL_DRILL_PORT:?Assign an unused local port}:7233"

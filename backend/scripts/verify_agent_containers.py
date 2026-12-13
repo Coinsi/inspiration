@@ -166,7 +166,7 @@ asyncio.run(asyncio.wait_for(probe(),timeout=30))
 """
 
 
-def postgres_history(stack, network):
+def postgres_history(stack, network, *, host_port=None):
     """Start a fresh, internal-only cluster for this drill and return a replacement probe."""
     config = Path(__file__).resolve().parents[2] / "deploy/temporal/compose.yml"
     env = {
@@ -175,8 +175,14 @@ def postgres_history(stack, network):
         "TEMPORAL_HISTORY_PASSWORD": secrets.token_hex(24), "COMPOSE_DISABLE_ENV_FILE": "1",
     }
 
+    files = ["-f", str(config)]
+    if host_port is not None:
+        assert isinstance(host_port, int) and 0 < host_port <= 65535
+        env["TEMPORAL_DRILL_PORT"] = str(host_port)
+        files.extend(["-f", str(config.with_name("compose.loopback.yml"))])
+
     def compose(*args):
-        return docker("compose", "-p", network, "-f", str(config), *args, env=env)
+        return docker("compose", "-p", network, *files, *args, env=env)
 
     def namespace_ready():
         states = compose("ps", "--all", "--format", "{{.Service}} {{.State}} {{.ExitCode}}")
@@ -188,6 +194,12 @@ def postgres_history(stack, network):
     def server_ids():
         return tuple(compose("ps", "-q", key) for key in ("temporal", "temporal-postgres"))
 
+    def check_binding():
+        if host_port is not None:
+            address = compose("port", "temporal", "7233")
+            if address != f"127.0.0.1:{host_port}":
+                raise RuntimeError("Unexpected Temporal listener")
+
     def recreate():
         before = server_ids()
         assert all(before)
@@ -197,6 +209,7 @@ def postgres_history(stack, network):
             docker("kill", ident)
         compose("up", "-d", "--pull", "never", "--force-recreate")
         wait_for("History database, server and namespace restored", namespace_ready)
+        check_binding()
         after = server_ids()
         assert all(after) and not set(before).intersection(after)
 
@@ -204,6 +217,7 @@ def postgres_history(stack, network):
     stack.callback(compose, "down", "-v", "--timeout", "3")
     compose("up", "-d", "--pull", "never")
     wait_for("PostgreSQL-backed Temporal namespace ready", namespace_ready)
+    check_binding()
     return recreate
 
 
