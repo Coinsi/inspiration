@@ -143,13 +143,7 @@ def _schema(model):
     return model.model_json_schema()
 
 
-def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -> ToolCapability:
-    from app.modules.tools import registry
-
-    tool = registry.CATALOG.get(name)
-    if not tool:
-        raise CapabilityUnsupported(msg('tools.unregisteredToolsCannotBeUsed'))
-    policy = _POLICIES.get(name)
+def _unavailable(name, policy, ctx, context):
     reason = None
     if policy is None:
         reason = display('tools.theToolHasNotDeclaredAnySideEffectsOr')
@@ -178,6 +172,36 @@ def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -
             reason = display('tools.noSkillSelected')
         elif policy.scope == "conversation" and not context.input_context.get("conversation_id"):
             reason = display('tools.thisToolRequiresCreatingADialogueContext')
+    return reason
+
+
+def tool_index(*, ctx, context, allowed=None, read_only=False, names=None, group=None):
+    """Check live grants without constructing or copying any business schemas."""
+    from app.modules.tools import registry
+
+    allowed = set(allowed) if allowed is not None else None
+    names = set(names) if names is not None else None
+    for name, tool in registry.CATALOG.items():
+        policy = _POLICIES.get(name)
+        if (
+            name in {"finish", "generation.request"}
+            or (allowed is not None and name not in allowed)
+            or (names is not None and name not in names)
+            or (group is not None and tool.group != group)
+            or (read_only and (not policy or policy.effect != "read"))
+        ):
+            continue
+        yield tool, _unavailable(name, policy, ctx, context)
+
+
+def get_capability(name: str, *, ctx=None, context: ToolContext | None = None) -> ToolCapability:
+    from app.modules.tools import registry
+
+    tool = registry.CATALOG.get(name)
+    if not tool:
+        raise CapabilityUnsupported(msg('tools.unregisteredToolsCannotBeUsed'))
+    policy = _POLICIES.get(name)
+    reason = _unavailable(name, policy, ctx, context)
     return ToolCapability(
         name=name,
         version=tool.version,

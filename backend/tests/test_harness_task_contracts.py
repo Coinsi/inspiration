@@ -64,7 +64,10 @@ def test_discovery_cannot_expose_a_forbidden_worker_tool(studio):
     with sessions() as db:
         ticket = service.claim(db, rid)
         db.commit()
-        runtime.prepare(db, ticket)
+        discover = runtime.prepare(db, ticket)["packet"]["tools"][0]
+        names = discover["input_schema"]["properties"]["names"]
+        assert names["items"]["enum"] == ["project.overview"]
+        assert names["maxItems"] == 4
         runtime.apply_action(
             db, ticket, schemas.ToolAction(kind="tool", tool="capabilities.discover", arguments={})
         )

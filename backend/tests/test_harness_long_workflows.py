@@ -124,6 +124,100 @@ def test_invalid_decision_is_corrected_before_tool_execution(studio, monkeypatch
         assert not list(db.scalars(select(GenerationJob)))
 
 
+def test_file_discovery_is_not_project_evidence(studio, monkeypatch):
+    packets = []
+
+    def model(_, packet, media):
+        packets.append(packet)
+        if len(packets) == 1:
+            return {
+                "kind": "tool", "tool": "capabilities.discover",
+                "arguments": {"names": ["project.browse"]},
+            }
+        if len(packets) == 2:
+            return {"kind": "finish", "message": "invented draft"}
+        if len(packets) == 3:
+            assert packet.get("decision_feedback")
+            assert "invented draft" not in str(packet)
+            return {"kind": "tool", "tool": "project.browse", "arguments": {"kind": "script"}}
+        rows = packet["steps"][-1]["receipt"]["data"]["items"]
+        return {"kind": "finish", "message": rows[0]["name"]}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", model)
+    sessions, _, rid = seeded(studio)
+    for _ in range(4):
+        runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        assert run.status == "succeeded" and len(packets) == 4
+        assert service.tasks(db, run)[0].result["message"] == "Test script"
+        assert "invented draft" not in str(service.out(db, run))
+
+
+def test_unloaded_tool_is_corrected_before_it_can_run(studio, monkeypatch):
+    from app.models.harness import ProductionTask
+
+    packets = []
+
+    def model(_, packet, media):
+        packets.append(packet)
+        if len(packets) == 1:
+            assert packet["decision_feedback"]
+            return {
+                "kind": "tool", "tool": "capabilities.discover",
+                "arguments": {"names": ["project.overview"]},
+            }
+        if len(packets) == 2:
+            assert not packet.get("decision_feedback")
+            assert packet["steps"][-1]["receipt"]["loaded"] == ["project.overview"]
+            return {"kind": "tool", "tool": "project.overview", "arguments": {}}
+        assert packet["steps"][-1]["receipt"]["status"] == "succeeded"
+        return {"kind": "finish", "message": "ok"}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", model)
+    sessions, _, rid = seeded(studio)
+    with sessions() as db:
+        task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == rid))
+        task.state = {
+            "pending_action": {"kind": "tool", "tool": "media.generate", "arguments": {}},
+            "pending_memory_versions": {},
+        }
+        db.commit()
+    for _ in range(4):
+        runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        assert db.get(ProductionRun, rid).status == "succeeded"
+        assert len(packets) == 3
+        assert not list(db.scalars(select(GenerationJob)))
+
+
+def test_bad_discovery_is_bounded_and_grants_are_not_retried(studio, monkeypatch):
+    calls = []
+
+    def broken(_, packet, media):
+        calls.append(packet.get("decision_feedback"))
+        return {"kind": "tool", "tool": "capabilities.discover", "arguments": {"group": []}}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", broken)
+    sessions, _, rid = seeded(studio, max_retries=1)
+    for _ in range(2):
+        runtime.execute(claim(sessions, rid), sessions)
+    assert len(calls) == 2 and calls[1] and claim(sessions, rid) is None
+    with sessions() as db:
+        assert db.get(ProductionRun, rid).status == "failed"
+
+    monkeypatch.setitem(
+        kernel._KERNELS, "fixture",
+        lambda *_: {"kind": "tool", "tool": "media.generate", "arguments": {}},
+    )
+    sessions, _, rid = seeded(studio, specs=plan(("restricted", {"allowed_tools": []})))
+    runtime.execute(claim(sessions, rid), sessions)
+    assert claim(sessions, rid) is None
+    with sessions() as db:
+        assert db.get(ProductionRun, rid).status == "failed"
+        assert not list(db.scalars(select(GenerationJob)))
+
+
 def test_transient_text_model_error_retries_after_backoff(studio, monkeypatch):
     from datetime import timedelta
 

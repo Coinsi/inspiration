@@ -1,0 +1,90 @@
+"""Exercise decision repair without recording provider content."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.modules.harness import kernel, schemas
+
+
+def failure_for(step):
+    with pytest.raises(ValidationError) as error:
+        kernel.ACTION.validate_python(
+            {"kind": "plan", "plan": {"summary": "plan", "tasks": [
+                {"key": "first", "goal": "make the first shot", **step}
+            ]}}
+        )
+    return str(kernel.decision_feedback(error.value))
+
+
+def test_invalid_nested_decisions_get_the_actual_path_and_choices():
+    marker = "private-provider-response"
+    feedback = failure_for({
+        "expected_output": "artifact",
+        "quality_requirements": {
+            "criteria": [{"id": "a", "instruction": "check continuity", "kind": marker}]
+        },
+    })
+    assert "plan.tasks.0.quality_requirements.criteria.0.kind" in feedback
+    assert "plan.plan" not in feedback and marker not in feedback
+    assert all(kind in feedback for kind in ("visual", "audio", "continuity", "motion"))
+    output = failure_for({"output_requirements": {"media_type": marker}})
+    assert "output_requirements.media_type" in output and "image" in output
+    assert marker not in output
+    assert "min_length=1" in failure_for({"key": ""})
+    assert schemas.TaskSpec(key="t", goal="test").output_requirements == {
+        "duration_tolerance_ms": 250,
+    }
+
+
+def test_validation_errors_never_copy_unexpected_field_names_or_bad_action_tags():
+    marker = "provider-private-data"
+    for step in ({marker: "ignored"}, {"output_requirements": {marker: "ignored"}}):
+        error = failure_for(step)
+        assert marker not in error and "extra_forbidden" in error
+    with pytest.raises(ValidationError) as error:
+        kernel.ACTION.validate_python({"kind": marker})
+    feedback = str(kernel.decision_feedback(error.value))
+    assert "union_tag_invalid" in feedback and "finish" in feedback
+    assert marker not in feedback
+
+
+def test_simple_reply_uses_a_narrow_instructions_set_only_with_relevant_contracts():
+    packet = {"task": {"goal": "sandbox.run"}, "tools": [{"name": "capabilities.discover"}]}
+    assert kernel.system_for(packet) == kernel.LIGHT_SYSTEM
+    packet["steps"] = [{"receipt": {"tool": "capabilities.discover"}}]
+    assert kernel.system_for(packet) == kernel.LIGHT_SYSTEM
+    lookup = {**packet, "tools": [*packet["tools"], {"name": "project.browse"}]}
+    assert kernel.system_for(lookup) == kernel.LOOKUP_SYSTEM
+    discovery = {"receipt": {"tool": "capabilities.discover", "loaded": ["project.browse"]}}
+    assert kernel.system_for({**lookup, "steps": [discovery]}) == kernel.FETCH_SYSTEM
+    queried = {"receipt": {"tool": "project.browse", "status": "succeeded"}}
+    assert kernel.system_for({**lookup, "steps": [discovery, queried]}) == kernel.LOOKUP_SYSTEM
+    packet["tools"].append({"name": "memory.propose"})
+    assert kernel.system_for(packet) == kernel.MEMORY_SYSTEM
+    changed = {**packet, "review_decision": {"decision": "reject_tool"}}
+    assert kernel.system_for(changed) == kernel.MEMORY_SYSTEM
+    assert kernel.system_for(packet, [{"type": "input_audio"}]) == kernel.SYSTEM
+    for key in ("guidance", "dependencies", "project_files", "saved_resources", "sandbox"):
+        assert kernel.system_for({**packet, key: ["set"]}) == kernel.SYSTEM
+    packet["steps"].append({"receipt": {"tool": "media.generate"}})
+    assert kernel.system_for(packet) == kernel.SYSTEM
+    assert len(kernel.MEMORY_SYSTEM.encode()) < len(kernel.SYSTEM.encode())
+
+
+def test_lookup_projection_keeps_grants_and_evidence_without_incidental_contracts():
+    browse = {"name": "project.browse", "input_schema": {"required": ["kind"]}}
+    loaded = {"receipt": {"tool": "capabilities.discover", "loaded": ["project.browse"]}}
+    actual = {"receipt": {"tool": "project.browse", "status": "succeeded", "data": {"items": []}}}
+    packet = {
+        "task": {"goal": "query", "kind": "agent", "contract": {"metadata": True}},
+        "context": {"facts": {"user_decision": ["keep"]}},
+        "tools": [{"name": "capabilities.discover"}, browse],
+        "policy": {"effects": ["read"]},
+        "steps": [loaded, actual],
+    }
+    view = kernel.decision_packet(packet, kernel.system_for(packet))
+    assert view["task"] == {"goal": "query"}
+    assert view["steps"] == [actual] and view["tools"] == [browse]
+    assert packet["steps"] == [loaded, actual] and len(packet["tools"]) == 2
+    assert view["context"] == packet["context"] and view["policy"] == packet["policy"]
+    assert kernel.decision_packet(packet, kernel.SYSTEM) is packet

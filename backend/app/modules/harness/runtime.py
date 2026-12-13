@@ -54,6 +54,32 @@ DISCOVER = {
 }
 
 
+class DecisionCorrection(Conflict):
+    """The decision broke the discovery protocol before invoking any tool."""
+
+
+def _discovery(ctx, context, task):
+    from app.modules.harness import guidance
+    from app.modules.harness.prompt_budget import MAX_TOOLS
+
+    tool = copy.deepcopy(DISCOVER)
+    names = tool["input_schema"]["properties"]["names"]
+    offered = sorted(
+        item.name
+        for item, reason in capabilities.tool_index(
+            ctx=ctx,
+            context=context,
+            allowed=task.specification.get("allowed_tools"),
+            read_only=guidance.is_impact(task),
+        )
+        if reason is None
+    )
+    names["maxItems"] = MAX_TOOLS if offered else 0
+    if offered and len(offered) <= 96:
+        names["items"]["enum"] = offered
+    return tool
+
+
 def tool_context(run, ticket, task=None):
     from app.modules.harness.plan_contracts import task_context
 
@@ -205,7 +231,10 @@ def prepare(db, ticket):
             {k: skill.get(k) for k in ("id", "name", "revision")}
             for skill in context.skill_snapshot
         ],
-        "tools": [DISCOVER, *capabilities.catalogue(names=names, ctx=ctx, context=context)],
+        "tools": [
+            _discovery(ctx, context, task),
+            *capabilities.catalogue(names=names, ctx=ctx, context=context),
+        ],
         "steps": checkpoint.effective_steps(task.state.get("steps", []))[-10:],
         "answer": task.state.get("answer"),
         "decision_feedback": task.state.get("decision_feedback"),
@@ -563,23 +592,36 @@ def apply_action(db, ticket, action):
         if action.tool == "capabilities.discover":
             from app.modules.harness.prompt_budget import MAX_TOOLS, brief
 
-            if set(action.arguments) - {"group", "names"}:
-                raise Conflict(msg('harness.theToolOnlySupportsGroupsAndNames'))
+            if set(action.arguments) - {"group", "names"} or (
+                "group" in action.arguments and not isinstance(action.arguments["group"], str)
+            ):
+                raise DecisionCorrection(
+                    msg('harness.theToolOnlySupportsGroupsAndNames')
+                )
             requested = action.arguments.get("names")
-            if requested is not None and (
+            if "names" in action.arguments and (
                 not isinstance(requested, list)
                 or len(requested) > MAX_TOOLS
                 or any(not isinstance(n, str) for n in requested)
             ):
-                raise Conflict(msg('harness.youCanLoadUpTo4ToolsByName'))
-            discovered = capabilities.catalogue(**action.arguments, ctx=ctx, context=context)
+                raise DecisionCorrection(
+                    msg('harness.youCanLoadUpTo4ToolsByName')
+                )
+            from app.core.localization import render_labels
+
             discovered = [
-                tool for tool in discovered if tool["name"] not in {"generation.request", "finish"}
+                {
+                    "name": item.name,
+                    "description": render_labels(item.description),
+                    "group": item.group,
+                    "available": reason is None,
+                    "unavailable_reason": reason,
+                }
+                for item, reason in capabilities.tool_index(
+                    ctx=ctx, context=context, allowed=allowed_tools, read_only=impact,
+                    **action.arguments,
+                )
             ]
-            if allowed_tools is not None:
-                discovered = [t for t in discovered if t["name"] in allowed_tools]
-            if impact:
-                discovered = [tool for tool in discovered if tool["effect"] == "read"]
             # Unfiltered/group discovery is an index, never a bulk schema load.
             selected = discovered if requested else []
             recent = [t["name"] for t in selected if t["available"]]
@@ -604,7 +646,11 @@ def apply_action(db, ticket, action):
                 "data": [brief(t) for t in discovered],
                 "tool": action.tool,
                 "loaded": recent,
-                "note": "按 names 加载完整输入契约，每次最多 4 个；未加载时只返回索引",
+                "note": (
+                    "按 names 加载完整输入契约，每次最多 4 个。未加载时只返回索引。"
+                    if discovered
+                    else "未匹配到工具。请从 names.items.enum 选择或用空参数查询目录。"
+                ),
             }
         else:
             if (
@@ -612,7 +658,9 @@ def apply_action(db, ticket, action):
                 and task.kind != "tool"
                 and not receipt_control
             ):
-                raise Conflict(msg('harness.discoverTheToolAndReadItsInputContractFirst'))
+                raise DecisionCorrection(
+                    msg('harness.discoverTheToolAndReadItsInputContractFirst')
+                )
             from app.modules.harness.plan_contracts import assert_frozen_tool
 
             frozen = state.get("contract") or task.specification.get("contract", {})
@@ -814,6 +862,8 @@ def apply_action(db, ticket, action):
             db, ticket, status="waiting_candidate", state=state, result={"message": action.message}
         )
     elif isinstance(action, schemas.FinishAction):
+        if kernel.pending_lookup(state):
+            raise DecisionCorrection(msg("harness.lookupReceiptRequired"))
         expected = task.specification.get("expected_output", "reply")
         from app.modules.harness.evidence import collect_receipts
 
@@ -961,7 +1011,8 @@ def execute(ticket, sessions=None):
             from app.modules.harness.live_progress import writer
 
             deciding = True
-            with progress(writer(sessions, ticket)):
+            pending_lookup = kernel.pending_lookup(prepared["packet"])
+            with progress(None if pending_lookup else writer(sessions, ticket)):
                 if prepared.get("generation_preparation"):
                     from app.modules.harness.generation_context import decide
 
@@ -994,12 +1045,7 @@ def execute(ticket, sessions=None):
             deciding and isinstance(exc, ProviderError) and exc.detail.get("retryable") is True
         )
         if invalid:
-            issues = exc.errors(include_input=False, include_url=False, include_context=False)
-            fields = ", ".join(
-                ".".join(map(str, issue["loc"])) + " (" + issue["type"] + ")"
-                for issue in issues[:4]
-            )
-            message = msg("worker.EXECUTION_ERROR.invalidDecision", fields=fields)
+            message = kernel.decision_feedback(exc)
         elif isinstance(exc, (Conflict, Forbidden, QuotaExceeded, CapabilityUnsupported)):
             message = exc.message
         elif preparing_generation:
@@ -1030,7 +1076,11 @@ def execute(ticket, sessions=None):
                 service.finish_attempt(
                     db, ticket, status="uncertain", error={**error, "retryable": False}
                 )
-            elif locked and (invalid or transient):
+            elif locked and (
+                invalid or transient or (
+                    isinstance(exc, DecisionCorrection) and locked[1].kind == "agent"
+                )
+            ):
                 run, task, _ = locked
                 count = task.state.get("decision_retries", 0)
                 if count < run.policy.get("max_retries", 2):
@@ -1040,6 +1090,12 @@ def execute(ticket, sessions=None):
                         "retry_after": service.now().timestamp() + (2**count if transient else 0),
                         "decision_feedback": str(message),
                     }
+                    # A recovered/suspended decision is consumed by this feedback.
+                    # Retrying the stale payload would bypass the model entirely.
+                    for key in (
+                        "pending_action", "pending_memory_versions", "pending_model_context",
+                    ):
+                        state.pop(key, None)
                     service.finish_attempt(db, ticket, status="queued", error=error, state=state)
                 else:
                     service.finish_attempt(db, ticket, status="failed", error=error)

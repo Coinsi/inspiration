@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.localization import display
 from app.modules.harness.guidance import Decision as GuidanceDecision
@@ -45,24 +45,32 @@ class TaskSpec(Strict):
     arguments: dict = Field(default_factory=dict)
     expected_output: Literal["reply", "artifact", "candidate", "observation"] = "reply"
     references: list[dict] = Field(default_factory=list, max_length=32)
-    output_requirements: dict = Field(default_factory=dict)
+    output_requirements: dict = Field(default_factory=dict, validate_default=True)
     quality_requirements: dict = Field(default_factory=dict)
     scope: list[Target] | None = Field(default=None, max_length=64)
     allowed_tools: list[str] | None = Field(default=None, max_length=64)
 
-    @model_validator(mode="after")
-    def operation(self):
+    # Validate nested dictionaries on the field. Retries need the full path
+    # (e.g. quality_requirements.criteria.0.kind) to correct a bad decision.
+    @field_validator("output_requirements")
+    @classmethod
+    def output_contract(cls, value):
         from app.modules.harness.technical_validation import Expectations
 
-        self.output_requirements = Expectations.model_validate(self.output_requirements).model_dump(
-            exclude_none=True
-        )
-        if self.quality_requirements:
-            from app.modules.harness.quality_tools import QualityRequirements
+        return Expectations.model_validate(value).model_dump(exclude_none=True)
 
-            self.quality_requirements = QualityRequirements.model_validate(
-                self.quality_requirements
-            ).model_dump(mode="json")
+    @field_validator("quality_requirements")
+    @classmethod
+    def quality_contract(cls, value):
+        if not value:
+            return value
+        from app.modules.harness.quality_tools import QualityRequirements
+
+        return QualityRequirements.model_validate(value).model_dump(mode="json")
+
+    @model_validator(mode="after")
+    def operation(self):
+        if self.quality_requirements:
             if (
                 self.quality_requirements.get("criteria")
                 or self.quality_requirements.get("require_human_review")

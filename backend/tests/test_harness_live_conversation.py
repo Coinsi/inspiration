@@ -95,6 +95,9 @@ def test_ordinary_chat_initial_request_contains_no_business_tool_schemas(studio)
         db.commit()
         packet = runtime.prepare(db, ticket)["packet"]
     assert [tool["name"] for tool in packet["tools"]] == ["capabilities.discover"]
+    offered = packet["tools"][0]["input_schema"]["properties"]["names"]["items"]["enum"]
+    assert {"project.browse", "project.read", "media.generate"} <= set(offered)
+    assert not {"generation.request", "finish", "sandbox.run"} & set(offered)
     wire = json.dumps(packet, ensure_ascii=False).encode("utf-8")
     assert len(wire) < 16000
 
