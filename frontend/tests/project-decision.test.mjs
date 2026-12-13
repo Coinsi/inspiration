@@ -105,3 +105,28 @@ test("attachment sharing is pinned to this project, original, consent scope and 
   assert.ok(keys.some(([name, id]) => name === "library-version-catalog" && id === project));
   assert.ok(keys.every(([name, id]) => id === project && name !== "all-shots"));
 });
+
+test("narrative approvals refresh project lists and only the affected chapter text", () => {
+  const project = randomUUID(), id = randomUUID();
+  const invalidates = (tool, extra) => {
+    const keys = [];
+    refreshProjectChange({ invalidateQueries: ({ queryKey }) => keys.push(queryKey) }, project, {
+      tool, proposal: { parent: { id }, ...extra },
+    });
+    assert.ok(keys.every(key => key[1] === project));
+    assert.ok(keys.some(key => key[0] === "project-library"));
+    assert.ok(keys.some(key => key[0] === "conversation-object-catalog"));
+    return keys;
+  };
+  const edits = invalidates("story.edit_chapter");
+  assert.deepEqual(edits.find(key => key[0] === "chapter-content"), ["chapter-content", project, id]);
+  const added = invalidates("story.append_chapter");
+  assert.deepEqual(added.find(key => key[0] === "novel-directory"), ["novel-directory", project, id]);
+  assert.ok(!added.some(key => key[0] === "chapter-content"));
+  assert.ok(invalidates("story.create_novel").some(key => key[0] === "novels"));
+  const created = invalidates("story.create_script");
+  assert.ok(created.some(key => key[0] === "scenes-all"));
+  assert.ok(created.some(key => key[0] === "scripts"));
+  assert.ok(!created.some(key => key[0] === "works"));
+  assert.ok(invalidates("story.create_script", { work: { name: "雾" } }).some(key => key[0] === "works"));
+});

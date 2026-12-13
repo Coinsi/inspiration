@@ -107,6 +107,25 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
   const keys = new Set(["project-library"]);
   const preview = change.proposal || change.result;
   const target = file.safeParse(preview?.parent).data?.id;
+  if (tool.startsWith("story.")) {
+    keys.add("conversation-object-catalog");
+    keys.add("conversation-object-labels");
+  }
+  if (tool === "story.create_novel" || tool === "story.append_chapter" || tool === "story.edit_chapter") {
+    keys.add("novels");
+    if (tool === "story.append_chapter" && target) {
+      void qc.invalidateQueries({ queryKey: ["novel-directory", projectId, target] });
+    }
+    if (tool === "story.edit_chapter") {
+      keys.add("novel-directory");
+      if (target) void qc.invalidateQueries({ queryKey: ["chapter-content", projectId, target] });
+    }
+  }
+  if (tool === "story.create_script") {
+    keys.add("scripts");
+    keys.add("scenes-all");
+    if (preview?.work) keys.add("works");
+  }
   if (tool === "story.update_shots" || tool === "object.propose_edit" || tool === "story.append_shots") {
     for (const name of ["conversation-object-catalog", "conversation-object-labels", "material-shot-context",
       "scenes-all", "all-shots", "scene-shots", "shots", "shot-prompt", "shot-production-references",
