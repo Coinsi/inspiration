@@ -116,7 +116,9 @@ def task_query(run_ids):
             visible.specification[("arguments", "request_type")].astext.label("request_type"),
             *(s[k] for k in _STATE),
             case(
-                (s.outline.is_not(None), jsonb_pick(s.outline, "tools", "index", "film"))
+                (s.outline.is_not(None), func.jsonb_strip_nulls(
+                    jsonb_pick(s.outline, "tools", "index", "film"), type_=JSONB
+                ))
             ).label("outline"),
             case((visible.status == "waiting_review", s.review)).label("review"),
             case((visible.status == "waiting_input", s.question)).label("question"),
