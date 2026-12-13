@@ -1,8 +1,14 @@
 """Persist only user-facing finish text, fenced by the active attempt lease."""
 
 import json
+import logging
 import re
-import time
+import uuid
+from functools import cache
+
+from sqlalchemy.exc import SQLAlchemyError
+
+log = logging.getLogger(__name__)
 
 PREFIX = re.compile(r'^\s*\{\s*"kind"\s*:\s*"finish"\s*,\s*"message"\s*:\s*"((?:[^"\\]|\\.)*)')
 
@@ -27,31 +33,111 @@ def preview(raw):
     return ""
 
 
+@cache
+def _statement():
+    """One small write, even when the graph carries large receipts and inputs.
+
+    Lock the run first, then the latest assistant turn and its executing task.
+    Competing controls, heartbeats and final output always win over a preview.
+    The conversation reader projects in-flight tasks dynamically; touching the
+    message cursor invalidates the SSE snapshot without copying that projection.
+    """
+    from sqlalchemy import Text, Uuid, bindparam, func, select, update
+
+    from app.models.conversation import ConversationMessage as Message
+    from app.models.harness import ProductionAttempt as Attempt
+    from app.models.harness import ProductionRun as Run
+    from app.models.harness import ProductionTask as Task
+    from app.modules.conversation.production import KIND
+
+    run_id = bindparam("live_run_id", type_=Uuid)
+    task_id = bindparam("live_task_id", type_=Uuid)
+    attempt_id = bindparam("live_attempt_id", type_=Uuid)
+    token = bindparam("live_token", type_=Uuid)
+    value = bindparam("live_text", type_=Text)
+    run = (
+        select(Run.id, Run.conversation_id)
+        .where(Run.id == run_id, Run.status == "running", Run.conversation_id.is_not(None))
+        .with_for_update(skip_locked=True)
+        .cte("live_run")
+    )
+    # Select the head *before* SKIP LOCKED, never fall back to an older turn.
+    head = (
+        select(Message.id)
+        .join(run, Message.execution_id == run.c.id)
+        .where(
+            Message.conversation_id == run.c.conversation_id,
+            Message.execution_kind == KIND,
+            Message.role == "assistant",
+        )
+        .order_by(Message.ordinal.desc())
+        .limit(1)
+        .cte("head")
+    )
+    turn = (
+        select(Message.id)
+        .join(head, head.c.id == Message.id)
+        .where(Message.context["production"]["is_current"].astext.is_distinct_from("false"))
+        .with_for_update(of=Message, skip_locked=True)
+        .cte("live_turn")
+    )
+    current = (
+        select(Task.id)
+        .join(Attempt, Attempt.task_id == Task.id)
+        .where(
+            select(turn.c.id).exists(),
+            Task.id == task_id,
+            Task.run_id == run_id,
+            Task.parent_id.is_(None),
+            Task.status == "running",
+            Task.lease_token == token,
+            Task.lease_expires_at > func.clock_timestamp(),
+            Attempt.id == attempt_id,
+            Attempt.lease_token == token,
+            Attempt.status == "started",
+            Task.model_preview.is_distinct_from(value),
+        )
+        .with_for_update(of=Task, skip_locked=True)
+        .cte("executing")
+    )
+    changed = (
+        update(Task)
+        .where(Task.id == current.c.id)
+        .values(model_preview=value, updated_at=Task.updated_at)
+        .returning(Task.id)
+        .cte("preview")
+    )
+    return (
+        update(Message)
+        .where(Message.id == turn.c.id, select(changed.c.id).exists())
+        .values(updated_at=func.clock_timestamp())
+        .execution_options(synchronize_session=False)
+    )
+
+
 def writer(sessions, ticket):
-    last = 0.0
+    bound = {
+        "live_run_id": uuid.UUID(ticket["run_id"]),
+        "live_task_id": uuid.UUID(ticket["task_id"]),
+        "live_attempt_id": uuid.UUID(ticket["attempt_id"]),
+        "live_token": uuid.UUID(ticket["lease_token"]),
+    }
+    last = ""
 
     def update(raw):
         nonlocal last
-        now = time.monotonic()
-        if now - last < 0.4:
+        if len(raw) > 96000:
             return
         text = preview(raw)
-        if not text:
+        if not text or text == last or "\0" in text:
             return
-        last = now
-        from app.modules.conversation.production import publish
-        from app.modules.harness.runtime import _get_locked
-
-        with sessions() as db:
-            locked = _get_locked(db, ticket)
-            if not locked:
-                return
-            run, task, _ = locked
-            if run.status != "running":
-                return
-            task.state = {**task.state, "model_preview": text}
-            db.flush()
-            publish(db, run)
-            db.commit()
+        try:
+            with sessions() as db:
+                db.execute(_statement(), {**bound, "live_text": text})
+                db.commit()
+            last = text
+        except SQLAlchemyError as exc:
+            # An optional preview failure may not discard a paid model reply.
+            log.warning("Skipping model preview (%s)", type(exc).__name__)
 
     return update

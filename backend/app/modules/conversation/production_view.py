@@ -95,7 +95,7 @@ _CONTEXT = (
 
 def task_query(run_ids):
     state = _record(
-        Task.state, *_STATE, "steps", "review", "question", "model_preview", "job_receipt"
+        Task.state, *_STATE, "steps", "review", "question", "job_receipt"
     )
     result = _record(
         Task.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
@@ -126,7 +126,7 @@ def task_query(run_ids):
             *(s[k] for k in _STATE),
             case((Task.status == "waiting_review", s.review)).label("review"),
             case((Task.status == "waiting_input", s.question)).label("question"),
-            case((Task.status == "running", s.model_preview)).label("model_preview"),
+            case((Task.status == "running", Task.model_preview)).label("model_preview"),
             case((_has_job(s.job_receipt), _job(s.job_receipt))).label("job_receipt"),
             steps.label("steps"),
             case((Task.parent_id.is_(None), r.message)).label("message"),

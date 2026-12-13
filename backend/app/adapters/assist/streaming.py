@@ -60,7 +60,7 @@ class _Reply:
                 self.append(delta)
                 callback = _progress.get()
                 if callback:
-                    callback(self.text.getvalue())
+                    callback(self.text)
 
     def result(self):
         if not self.finished:
@@ -71,8 +71,21 @@ class _Reply:
 
 
 @contextmanager
-def progress(callback):
-    token = _progress.set(callback)
+def progress(callback, *, min_interval=0):
+    # Throttle before materializing a growing string, not after copying it for
+    # each token. The final action is always read in full by _Reply.result().
+    last = None
+
+    def emit(buffer):
+        nonlocal last
+        if min_interval:
+            now = time.monotonic()
+            if last is not None and now - last < min_interval:
+                return
+            last = now
+        callback(buffer.getvalue())
+
+    token = _progress.set(emit if callback is not None else None)
     try:
         yield
     finally:

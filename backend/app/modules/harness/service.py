@@ -107,6 +107,17 @@ def get_run(db, ctx, run_id, lock=False):
     return run
 
 
+def _view_state(task):
+    # Existing clients read this key. Never resurrect a JSON snapshot left by
+    # an older worker after a retry or interrupted stream.
+    state = task.state
+    if "model_preview" in state:
+        state = {k: v for k, v in state.items() if k != "model_preview"}
+    if task.status == "running" and task.model_preview:
+        return {**state, "model_preview": task.model_preview}
+    return state
+
+
 def out(db, run, detail=True):
     from app.modules.harness.resources import summary as resource_summary
     from app.modules.harness.retry import blocked_generation_actions, error_view
@@ -160,9 +171,9 @@ def out(db, run, detail=True):
                         "result",
                         "error",
                         "attempts",
-                        "state",
                     )
                 },
+                "state": _view_state(t),
                 "error": error_view(db, run, t, blocked_actions=blocked),
             }
             for t in rows
@@ -509,6 +520,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         run.status = "canceled"
         for task in rows:
             if task.status not in TERMINAL:
+                task.model_preview = None
                 task.status, task.lease_token, task.lease_expires_at = "canceled", None, None
     elif data.action == "update_limits":
         from app.modules.harness.retry import generation_quota_attempts
@@ -814,6 +826,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         }
         for task in rows:
             if task.id in affected and task.status != "superseded":
+                task.model_preview = None
                 task.status, task.lease_token, task.lease_expires_at = "superseded", None, None
         run.revision += 1
         replacements = {}
@@ -922,6 +935,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 }
             }
             parent.state = {**parent.state, "evidence_invalid_before": now().isoformat()}
+            parent.model_preview = None
             parent.status, parent.lease_token, parent.lease_expires_at = (
                 "waiting_children",
                 None,
@@ -1172,6 +1186,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
 
             record_elapsed(attempt, task.lease_expires_at, run=run)
         # An expired lease is not proof that an external call never happened.
+        task.model_preview = None
         task.status, task.lease_token = "uncertain", None
         task.error = {
             "code": "LEASE_EXPIRED",
@@ -1352,6 +1367,7 @@ def claim(
     if "waiting_capacity" in (task.state if hints is None else hints[task.id]):
         task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}
     token = uuid.uuid4()
+    task.model_preview = None
     task.status, task.lease_token, task.lease_expires_at = (
         "running",
         token,
@@ -1459,6 +1475,7 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
         and task.lease_token == attempt.lease_token
         and (not task.lease_expires_at or task.lease_expires_at <= now())
     ):
+        task.model_preview = None
         task.status, task.lease_token = "uncertain", None
         task.error = {
             "code": "LEASE_EXPIRED",
@@ -1479,6 +1496,7 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
             reconcile(db, run)
         return False
     attempt.status = "failed" if error else "succeeded"
+    task.model_preview = None
     task.status, task.lease_token, task.lease_expires_at = status, None, None
     task.result, task.error = result or {}, error or {}
     if state is not None:

@@ -145,3 +145,29 @@ def test_complete_message_is_published_only_after_commit_and_surrogate_pairs_are
     assert preview('{"kind":"finish","message":"验证通过",') == ""
     assert preview('{"kind":"finish","message":"hi\\ud83c') == "hi"
     assert preview('{"kind":"finish","message":"hi\\ud83c\\udfac') == "hi🎬"
+
+
+def test_throttle_precedes_cumulative_string_copy(monkeypatch):
+    from app.adapters.assist import streaming
+
+    copied = []
+
+    class Buffer(io.StringIO):
+        def getvalue(self):
+            copied.append(self.tell())
+            return super().getvalue()
+
+    monkeypatch.setattr(streaming, "StringIO", Buffer)
+    clock = 0.0
+    monkeypatch.setattr(streaming.time, "monotonic", lambda: clock)
+    reply = streaming._Reply()
+    seen = []
+    with progress(seen.append, min_interval=0.4):
+        for _ in range(4000):
+            reply.consume({"choices": [{"delta": {"content": "a"}}]})
+        clock = 0.41
+        reply.consume({"choices": [{"delta": {"content": "b"}}]})
+        reply.consume({"choices": [{"delta": {"content": "c"}, "finish_reason": "stop"}]})
+    assert seen == ["a", "a" * 4000 + "b"]
+    assert reply.result() == ("a" * 4000 + "bc", None)
+    assert copied == [1, 4001, 4002]

@@ -55,6 +55,7 @@ class ProductionTask(Base, TimestampMixin):
     dependencies: Mapped[list] = mapped_column(JSONB, default=list)
     specification: Mapped[dict] = mapped_column(JSONB, default=dict)
     state: Mapped[dict] = mapped_column(JSONB, default=dict)
+    model_preview: Mapped[str | None] = mapped_column(Text)
     result: Mapped[dict] = mapped_column(JSONB, default=dict)
     error: Mapped[dict] = mapped_column(JSONB, default=dict)
     attempts: Mapped[int] = mapped_column(Integer, default=0)

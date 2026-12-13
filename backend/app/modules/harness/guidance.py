@@ -179,6 +179,7 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
         previous["status"] = "superseded"
         _store(run, previous)
         old = db.get(ProductionTask, uuid.UUID(previous["impact_task_id"]))
+        old.model_preview = None
         old.status, old.lease_token, old.lease_expires_at = "superseded", None, None
     gid = uuid.uuid5(request_key, "guidance")
     run.revision += 1

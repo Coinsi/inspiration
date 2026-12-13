@@ -388,6 +388,7 @@ def prepare(db, ticket):
         "engine": run.engine,
         "config": config,
         "packet": generation_packet or bound_request(packet, kernel.SYSTEM),
+        "stream_reply": bool(run.conversation_id and not task.parent_id and not generation_packet),
         "generation_preparation": bool(generation_packet),
         "generation_brief": task.state.get("generation_brief"),
         "media": [],
@@ -1011,8 +1012,8 @@ def execute(ticket, sessions=None):
             from app.modules.harness.live_progress import writer
 
             deciding = True
-            pending_lookup = kernel.pending_lookup(prepared["packet"])
-            with progress(None if pending_lookup else writer(sessions, ticket)):
+            stream = prepared.get("stream_reply") and not kernel.pending_lookup(prepared["packet"])
+            with progress(writer(sessions, ticket) if stream else None, min_interval=0.4):
                 if prepared.get("generation_preparation"):
                     from app.modules.harness.generation_context import decide
 
