@@ -21,7 +21,7 @@ import time
 import uuid
 import wave
 from collections import Counter
-from contextlib import ExitStack, chdir, contextmanager
+from contextlib import ExitStack, asynccontextmanager, chdir, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -982,6 +982,13 @@ def audit(logbook, requests):
         assert not quote["submitted"] and quote["requests"] == quote["count"] == 3
         assert float(quote["points"]) == 3.75 and len(quote["items"]) == 2
         assert not response.context.get("outputs")
+        clips, = [m for m in current if len(m.context.get("outputs", [])) == 3]
+        names = {
+            t["job_id"]: t["message"] for t in clips.progress if t["tool"] == "media.generate"
+        }
+        assert [names[m["job_id"]] for m in clips.context["outputs"]] == [
+            "雾中的港口", "系缆绳的手", "远处的航道",
+        ]
         assert len(current) == len(runs)
         assert {m.execution_id for m in current} == {r.id for r in runs}
         assert all(
@@ -1117,6 +1124,30 @@ def detached_receipt(logbook):
         return bool(job and job.status == "running" and logbook["polls"][handles[3]])
 
 
+@asynccontextmanager
+async def measure_loop():
+    """This drill shares an event loop between HTTP and the workflow worker."""
+    lag = []
+
+    async def probe():
+        while True:
+            before = time.monotonic()
+            await asyncio.sleep(0.5)
+            overrun = int((time.monotonic() - before) * 1000) - 500
+            if overrun > 1000:
+                lag.append(overrun)
+                if len(lag) <= 10:
+                    log("Browser drill loop delayed", overrun, "ms")
+
+    sample = asyncio.create_task(probe())
+    try:
+        yield
+    finally:
+        sample.cancel()
+        await asyncio.gather(sample, return_exceptions=True)
+        log("Browser drill event loop delays above 1s", len(lag), "max ms", max(lag, default=0))
+
+
 async def run_browser(project, token, logbook, requests, password, seconds, *, phase="both"):
     import uvicorn
     from fastapi.responses import FileResponse
@@ -1162,7 +1193,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                 raise
             log("Waiting for Temporal", type(exc).__name__)
             await asyncio.sleep(2)
-    async with workers(client):
+    async with workers(client), measure_loop():
         with socket.socket() as sock:
             sock.bind((host, 0))
             sock.listen(100)
@@ -1207,7 +1238,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                 await scenario(f"{url}?view=chat&conversation={chat}", auth, "return")
                 log("SSE frames including reload", frames)
                 assert frames["snapshot"] >= 2 and frames["changes"] > 0
-                run_ids = audit(logbook, requests)
+                run_ids = await asyncio.to_thread(audit, logbook, requests)
                 for run_id in run_ids:
                     await asyncio.wait_for(
                         client.get_workflow_handle(workflow_id(run_id)).result(), timeout=75
@@ -1253,6 +1284,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--detached-seconds", type=int, default=0)
     parser.add_argument(
+        "--postgres-history", action="store_true",
+        help="Use Temporal Server and a separate PostgreSQL history volume.",
+    )
+    parser.add_argument(
         "--restart-after-close", action="store_true",
         help="Replace workers and restart the three local services after the fourth receipt.",
     )
@@ -1275,7 +1310,7 @@ def main():
             E2B_ENABLED="false", E2B_API_KEY="", NO_PROXY="127.0.0.1,localhost",
         )
         _, crash = infrastructure(stack)
-        restart = temporal_server(stack)
+        restart = temporal_server(stack, postgres=args.postgres_history)
         endpoint, logbook = stack.enter_context(upstream(seconds))
         os.environ.update(
             TRANSCRIBER_URL=endpoint, TRANSCRIBER_TOKEN="", LIBRARY_WORKER_ENABLED="true",
