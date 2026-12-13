@@ -37,11 +37,23 @@ def _send(db, statement):
 
 def enqueue(db, run):
     """Called with the run locked, including at creation and manual retry."""
-    values = dict(target=run.temporal_target, **_reset())
+    enqueue_many(db, [run])
+
+
+def enqueue_many(db, runs):
+    """One token per locked run. Stale acknowledgements cannot retire newer intents."""
+    rows = [
+        dict(run_id=run.id, target=run.temporal_target, **_reset())
+        for run in runs
+    ]
+    if not rows:
+        return
+    statement = pg_insert(Wake).values(rows)
     _send(
-        db, pg_insert(Wake)
-        .values(run_id=run.id, **values)
-        .on_conflict_do_update(index_elements=[Wake.run_id], set_=values)
+        db, statement.on_conflict_do_update(
+            index_elements=[Wake.run_id],
+            set_={key: statement.excluded[key] for key in rows[0] if key != "run_id"},
+        )
     )
 
 
@@ -136,9 +148,12 @@ def take_batch(sessions, *, limit=BATCH, now=None):
     claimed = (
         update(Wake)
         .where(Wake.run_id.in_(due))
-        # Fence each claim, including redelivery after a worker disappears.
+        # Generate in PostgreSQL so each row has a distinct claim, even
+        # when a whole batch is redelivered after a worker disappears.
         .values(
-            due_at=now + timedelta(seconds=60), attempts=Wake.attempts + 1, token=uuid.uuid4(),
+            due_at=now + timedelta(seconds=60),
+            attempts=Wake.attempts + 1,
+            token=func.gen_random_uuid(),
         )
         .returning(Wake.run_id, Wake.token, Wake.attempts)
         .cte("claimed")

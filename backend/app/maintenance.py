@@ -4,7 +4,7 @@ python -m app.maintenance backup DEST --pg-dump /path/to/pg_dump
 python -m app.maintenance verify DEST
 python -m app.maintenance inventory
 python -m app.maintenance agent-status [--run-id UUID [--temporal]]
-python -m app.maintenance agent-wake UUID [--apply]
+python -m app.maintenance agent-wake UUID [UUID ...] [--apply]
 python -m app.maintenance agent-replay UUID [--max-histories 128]
 """
 
@@ -273,8 +273,8 @@ def main():
     status.add_argument(
         "--temporal", action="store_true", help="Describe pending activities of one Temporal run"
     )
-    signal = sub.add_parser("agent-wake", help="Requeue one Temporal inspection signal")
-    signal.add_argument("run_id", type=UUID)
+    signal = sub.add_parser("agent-wake", help="Requeue 1–128 Temporal inspection signals")
+    signal.add_argument("run_id", type=UUID, nargs="+")
     signal.add_argument("--apply", action="store_true", help="Commit the signal (default dry run)")
     check_history = sub.add_parser(
         "agent-replay", help="Check the worker against retained Temporal histories, read only"
@@ -306,7 +306,8 @@ def main():
         with SessionLocal() as db:
             try:
                 if args.command == "agent-wake":
-                    result = operations.redrive(db, args.run_id, apply=args.apply)
+                    signals = operations.redrive_many(db, args.run_id, apply=args.apply)
+                    result = signals[0] if len(args.run_id) == 1 else {"runs": signals}
                     if args.apply:
                         db.commit()
                 elif args.run_id:

@@ -5,6 +5,7 @@ import json
 import sys
 import uuid
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event, func, select
@@ -280,3 +281,90 @@ def test_core_diagnostics_cannot_dump_event_payloads_to_text_or_structured_logs(
     assert "incomplete history page" in caplog.text
     assert "TMPRL1104 slow workflow task" in caplog.text
     assert all("temporal_log" not in vars(record) for record in caplog.records)
+
+
+def test_batch_redrive_is_explicit_bounded_and_replaces_stale_tokens(studio, monkeypatch):
+    sessions, _, rid = create_temporal(studio, monkeypatch)
+    original = uuid.UUID(str(rid))
+    with sessions.begin() as db:
+        first = db.get(ProductionRun, original)
+        new = [uuid.uuid4() for _ in range(127)]
+        for n, other in enumerate(new):
+            db.add(ProductionRun(
+                id=other, project_id=first.project_id, created_by=first.created_by,
+                request_key=uuid.uuid4(), goal="Private", status=service.ACTIVE[n % 5],
+                orchestrator="temporal", temporal_target=first.temporal_target,
+            ))
+        seq = first.event_sequence
+
+    old, = wake.take(sessions)
+    ids = sorted([*new, original], reverse=True)
+    with sessions.begin() as db:
+        sql = []
+
+        @event.listens_for(db.connection(), "before_cursor_execute")
+        def capture(_conn, _cursor, statement, *_):
+            sql.append(statement)
+
+        preview = operations.redrive_many(db, ids)
+        assert len(sql) == 1 and "FOR UPDATE" not in sql[0]
+        assert all(v["signal"] == "dry_run" for v in preview)
+        assert [v["run_id"] for v in preview] == list(map(str, ids))
+        sql.clear()
+        sent = operations.redrive_many(db, ids, apply=True)
+        assert len(sql) == 2 and "FOR UPDATE" in sql[0] and "ON CONFLICT" in sql[1]
+        assert all(".goal" not in s and ".context" not in s for s in sql)
+        assert all(v["signal"] == "queued" for v in sent)
+    wake.settle(sessions, [(old, None)])
+    pending = wake.take(sessions, limit=128)
+    assert {r.run_id for r in pending} == set(ids)
+    assert len({r.token for r in pending} - {old.token}) == 128
+    mismatched = SimpleNamespace(
+        run_id=pending[0].run_id, token=pending[1].token, attempts=pending[0].attempts,
+    )
+    wake.settle(sessions, [(mismatched, "Stale"), (pending[1], None)])
+    with sessions() as db:
+        first = db.get(ProductionWake, pending[0].run_id)
+        assert first.attempts == 1 and first.last_error is None
+        assert db.get(ProductionWake, pending[1].run_id).attempts == 0
+        assert db.get(ProductionRun, original).event_sequence == seq
+        assert db.scalar(select(func.count()).select_from(ProductionAttempt)) == 0
+        assert db.scalar(select(func.count()).select_from(GenerationJob)) == 0
+
+
+def test_batch_rejects_mixed_destinations_unknown_and_terminal_before_writing(
+    studio, monkeypatch, capsys
+):
+    sessions, _, first = create_temporal(studio, monkeypatch)
+    _, _, second = create_temporal(studio, monkeypatch)
+    monkeypatch.setattr(maintenance, "SessionLocal", sessions)
+
+    def invoke(*args):
+        monkeypatch.setattr(sys, "argv", [
+            "maintenance", "agent-wake", str(first), str(second), str(first), *args
+        ])
+        maintenance.main()
+        return json.loads(capsys.readouterr().out)["runs"]
+
+    taken = {r.run_id: r.token for r in wake.take(sessions)}
+    assert [r["run_id"] for r in invoke()] == [str(first), str(second)]
+    assert not wake.take(sessions)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, second)
+        for ids in ([], [first] * 129, [first, uuid.uuid4()]):
+            with pytest.raises(ValueError):
+                operations.redrive_many(db, ids, apply=True)
+        target = run.temporal_target
+        for status, dest in (("queued", "1" * 64), ("succeeded", target)):
+            run.status, run.temporal_target = status, dest
+            db.flush()
+            with pytest.raises(ValueError):
+                operations.redrive_many(db, [first, second], apply=True)
+            assert dict(db.execute(select(ProductionWake.run_id, ProductionWake.token)).all()) == (
+                taken
+            )
+        run.status = "paused"
+    result = invoke("--apply")
+    assert [r["signal"] for r in result] == ["queued", "queued"]
+    assert result[1]["status"] == "paused"
+    assert len(wake.take(sessions)) == 2

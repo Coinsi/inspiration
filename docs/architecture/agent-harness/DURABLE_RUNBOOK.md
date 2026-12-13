@@ -148,11 +148,13 @@ python -m app.maintenance agent-status --run-id RUN_ID --temporal
 | `waiting_candidate`、`waiting_review`、`waiting_input`、`waiting_plan` | 回到原对话处理指定版本。审批前核对主体、范围、素材和费用 |
 | `expired_leases` 非零或 `uncertain` | 先核对尝试和副作用回执。外部提交结果未知时不要重新购买 |
 
-确实需要补发检查信号时，一次指定一个运行。第一条仅预演，第二条修改信号表。工具拒绝跨目标、已结束或本地调度的运行。它不恢复暂停、不代替审批、不直接重发模型请求。
+确实需要补发检查信号时，先预演并核对运行 ID，再用相同列表加上 `--apply`。每次显式指定 1 至 128 个运行，重复 ID 合并。任一 ID 不存在、跨目标、已结束或由本地调度时，整批拒绝写入。每批只锁定列出的运行，更新信号表。不恢复暂停、不代替审批、不直接重发模型请求。唤醒后，仍在执行中的流程会按原有权限、租约和预算继续工作。
 
 ```sh
 python -m app.maintenance agent-wake RUN_ID
 python -m app.maintenance agent-wake RUN_ID --apply
+python -m app.maintenance agent-wake RUN_A RUN_B RUN_C
+python -m app.maintenance agent-wake RUN_A RUN_B RUN_C --apply
 ```
 
 ### 失败时先找哪一条记录

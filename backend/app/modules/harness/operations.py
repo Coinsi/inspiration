@@ -189,9 +189,33 @@ def require_temporal(db, run_id, *, lock=False):
 
 def redrive(db, run_id, *, apply=False):
     """Restore one inspection signal. Never mutate a run, task, job or payment."""
-    run = require_temporal(db, run_id, lock=apply)
-    if run.status in service.TERMINAL:
-        raise ValueError("Terminal run cannot be resumed by an inspection signal")
+    return redrive_many(db, [run_id], apply=apply)[0]
+
+
+def redrive_many(db, run_ids, *, apply=False):
+    """Inspect an explicit list only. Validate the whole batch before writing any wake."""
+    if not 1 <= len(run_ids) <= 128:
+        raise ValueError("Choose 1 to 128 run IDs per batch")
+    ids = list(dict.fromkeys(run_ids))
+    # Lock in a consistent order even if two operators provide overlapping
+    # lists in different orders. Each batch issues one SELECT and one upsert.
+    query = (
+        select(Run.id, Run.orchestrator, Run.temporal_target, Run.status)
+        .where(Run.id.in_(ids))
+        .order_by(Run.id)
+    )
+    rows = db.execute(query.with_for_update() if apply else query).all()
+    if len(rows) != len(ids):
+        raise ValueError("Unknown production run")
+    target = settings.temporal_target
+    if any(r.orchestrator != "temporal" or r.temporal_target != target for r in rows):
+        raise ValueError("Run does not belong to this Temporal destination")
+    if any(r.status not in service.ACTIVE for r in rows):
+        raise ValueError("Terminal or inactive run cannot be resumed by an inspection signal")
     if apply:
-        wake.enqueue(db, run)
-    return {"run_id": str(run.id), "status": run.status, "signal": "queued" if apply else "dry_run"}
+        wake.enqueue_many(db, rows)
+    by_id = {r.id: r.status for r in rows}
+    return [
+        {"run_id": str(rid), "status": by_id[rid], "signal": "queued" if apply else "dry_run"}
+        for rid in ids
+    ]
