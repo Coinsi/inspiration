@@ -784,15 +784,35 @@ try {
     });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await settingsNav.getByRole("button", { name: /项目资料/ }).click();
-    const original = await navPlacement();
-    assert.equal(original.vertical, width === 1440);
-    await settingsNav.getByRole("button", { name: /模型服务/ }).click();
-    await page.getByRole("navigation", { name: "模型用途" }).waitFor();
-    assert.deepEqual(await navPlacement(), original);
+    const desktop = width === 1440;
+    const picker = page.getByRole("button", { name: /^设置分类 · / });
+    const choose = async label => {
+      if (desktop) {
+        await settingsNav.getByRole("button", { name: label }).click();
+      } else {
+        await picker.click();
+        await page.getByRole("listbox", { name: "设置分类" }).getByRole("option", { name: label }).click();
+      }
+    };
+    await choose(/项目资料/);
+    await page.waitForURL(url => url.searchParams.get("section") === "project");
+    const original = desktop ? await navPlacement() : null;
+    if (desktop) assert.ok(original.vertical);
+    else assert.equal(await settingsNav.count(), 0);
+    await choose(/模型服务/);
+    await page.waitForURL(url => url.searchParams.get("section") === "channels");
+    const checkSection = async () => {
+      await page.getByRole("navigation", { name: "模型用途" }).waitFor();
+      if (desktop) {
+        assert.deepEqual(await navPlacement(), original);
+      } else {
+        await page.getByRole("button", { name: "设置分类 · 模型服务", exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      }
+    };
+    await checkSection();
     await page.reload();
-    await page.getByRole("navigation", { name: "模型用途" }).waitFor();
-    assert.deepEqual(await navPlacement(), original);
+    await checkSection();
   }
   // A project artist gets their account connections without requiring project management rights.
   personal = true;
