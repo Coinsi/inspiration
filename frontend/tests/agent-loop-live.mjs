@@ -415,7 +415,26 @@ async function verifyReturn() {
   const initial = page.locator(".assembly-decision");
   await initial.getByText("仅保存新时间线，不导出文件。", { exact: true }).waitFor();
   assert.match(await initial.innerText(), /0:03\.900/);
+  assert.equal(await initial.getByRole("button", { name: /查看源素材/ }).count(), 3);
+  assert.equal(await initial.locator("img,video").count(), 0);
   await screenshot("24-timeline");
+  await button("图片 1 · 查看源素材").click();
+  const mediaViewer = page.getByRole("dialog", { name: "查看源素材" });
+  const cover = mediaViewer.getByRole("img", { name: "图片 1" });
+  await cover.waitFor();
+  await cover.evaluate(img => img.decode());
+  await screenshot("24a-cover");
+  await button("查看下一段").click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector(".tl-media-view video");
+    return video?.videoWidth && video.readyState >= 2;
+  });
+  assert.equal(await mediaViewer.locator("img").count(), 0);
+  assert.equal(await mediaViewer.locator("video").count(), 1);
+  assert.match(await mediaViewer.innerText(), /时间线\s*0:00\.900 – 0:02\.400/);
+  await screenshot("24a-transition");
+  await page.keyboard.press("Escape");
+  await mediaViewer.waitFor({ state: "hidden" });
   await confirm("确认并保存剪辑");
   // The second revision uses the same button label. Do not reload until
   // the actual change proposal replaces the initial cut.

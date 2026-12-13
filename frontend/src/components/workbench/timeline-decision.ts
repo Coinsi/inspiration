@@ -153,6 +153,10 @@ const newTimeline = z.object({
   proposal: z.object({
     fingerprint: digest, summary: z.string(), clip_count: pos, duration_ms: ms.positive(),
     sources: digest, assembly: assembly.optional(),
+    clip_media: z.array(z.discriminatedUnion("media_type", [
+      z.strictObject({ id, blob_hash: digest, media_type: z.literal("image"), duration_ms: z.null() }),
+      z.strictObject({ id, blob_hash: digest, media_type: z.literal("video"), duration_ms: pos }),
+    ])).min(1).max(100).optional(),
   }),
 });
 
@@ -162,13 +166,22 @@ export function readNewTimeline(value: unknown) {
   const { arguments: args, proposal } = parsed.data;
   const { clips } = args, plan = proposal.assembly;
   if (args.summary !== proposal.summary || clips.length !== proposal.clip_count) return;
-  const sources = new Map(plan?.sources.map((s, i) => [s.id, { ...s, number: i + 1 }]));
-  if (plan && (sources.size !== clips.length || new Set(clips.map(c => c.generation_id)).size !== clips.length)) return;
+  const manual = proposal.clip_media;
+  if (plan && manual) return;
+  const inputs = manual ?? plan?.sources.map(s => ({ ...s, media_type: "video" as const }));
+  const sources = new Map(inputs?.map((s, i) => [s.id, { ...s, number: i + 1 }]));
+  const required = new Set(clips.map(c => c.generation_id));
+  if (inputs && (sources.size !== inputs.length || sources.size !== required.size)) return;
+  // A manual edit may trim the same input multiple ways. An assembled
+  // delivery set must cover each approved original exactly once.
+  if (plan && sources.size !== clips.length) return;
   let total = 0;
   const positions: { start: number; end: number }[] = [];
   for (const [i, c] of clips.entries()) {
     const source = sources.get(c.generation_id);
-    if (plan && (!source || c.in_point_ms + c.duration_ms > source.duration_ms)) return;
+    if (inputs && !source) return;
+    if (source && (source.media_type === "image"
+      ? c.in_point_ms !== 0 : c.in_point_ms + c.duration_ms > source.duration_ms)) return;
     const overlap = c.transition?.duration_ms || 0;
     if (2 * overlap > Math.min(c.duration_ms, clips[i + 1]?.duration_ms || 0)) return;
     // Transitions overlap the next source. Show the complete occupied

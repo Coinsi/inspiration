@@ -175,6 +175,10 @@ export function NewTimelineDecision({ projectId, review, disabled, onDecide, sho
   const clip = active !== undefined && data?.clips[active];
   const source = clip && data?.sources.get(clip.generation_id);
   const render = data?.render;
+  const sourceLabel = (input: { number: number; media_type: "image" | "video" }) =>
+    data?.render === undefined
+      ? t("workbench:quoteType." + input.media_type) + " " + input.number
+      : t("workbench:assemblySource", { n: input.number });
   return <section className="conversation-decision project-decision assembly-decision" aria-label={heading}>
     <h4><Clapperboard size={17} />{heading}{data &&
       <small>{t("workbench:tlDuration")} · <bdi dir="ltr">{stamp(data.duration)}</bdi></small>}</h4>
@@ -184,9 +188,10 @@ export function NewTimelineDecision({ projectId, review, disabled, onDecide, sho
       <ol aria-label={t("workbench:assemblyOrder")} tabIndex={0}>
         {data.clips.map((item, index) => {
           const input = data.sources.get(item.generation_id);
-          const label = input ? t("workbench:assemblySource", { n: input.number }) : item.generation_id.slice(0, 10);
+          const label = input ? sourceLabel(input) : item.generation_id.slice(0, 10);
           const { start, end } = data.positions[index];
-          const trimmed = !input || item.in_point_ms !== 0 || item.duration_ms !== input.duration_ms;
+          const trimmed = input?.media_type !== "image" &&
+            (!input || item.in_point_ms !== 0 || item.duration_ms !== input.duration_ms);
           return <li key={index}>
             <span className="assembly-order" aria-hidden>{index + 1}</span>
             <div className="assembly-clip">
@@ -222,9 +227,9 @@ export function NewTimelineDecision({ projectId, review, disabled, onDecide, sho
     <Modal open={!!source} onClose={() => setActive(undefined)}
       title={t("workbench:tlInspect")} bodyClassName="tl-media-view min-h-0 overflow-y-auto p-4">
       {data && active !== undefined && clip && source && <>
-        <Footage key={source.id} showTrim projectId={projectId}
-          source={{ generation_id: source.id, media_type: "video", blob_hash: source.blob_hash }}
-          label={t("workbench:assemblySource", { n: source.number })} row={clip} />
+        <Footage key={active} showTrim projectId={projectId}
+          source={{ generation_id: source.id, media_type: source.media_type, blob_hash: source.blob_hash }}
+          label={sourceLabel(source)} row={clip} />
         <div className="assembly-pager">
           <Button type="button" size="sm" variant="outline" disabled={!active}
             aria-label={t("workbench:assemblyPrevious")} onClick={() => setActive(active - 1)}>

@@ -98,3 +98,35 @@ test("reject incomplete, ambiguous or overlong shot lists and malformed export d
     assert.equal(readNewTimeline(value), undefined);
   }
 });
+
+test("manual cut can reference the same authorized original twice but cannot mix incompatible previews", () => {
+  const item = assemblyReview();
+  const [still, moving] = item.proposal.assembly.sources;
+  item.proposal.clip_media = [
+    { ...still, media_type: "image", duration_ms: null },
+    { ...moving, media_type: "video" },
+  ];
+  assert.equal(readNewTimeline(item), undefined);
+  delete item.proposal.assembly;
+  item.arguments.clips.push({ generation_id: moving.id, duration_ms: 1100, in_point_ms: 1700 });
+  item.proposal.clip_count++;
+  item.proposal.duration_ms += 1100;
+  const data = readNewTimeline(item);
+  assert.equal(data.clips.length, 3);
+  assert.equal(data.sources.size, 2);
+  assert.equal(data.sources.get(still.id).media_type, "image");
+  assert.equal(data.sources.get(moving.id).media_type, "video");
+  assert.equal(data.render, undefined);
+  for (const mutate of [
+    copy => { copy.proposal.clip_media.pop(); },
+    copy => { copy.proposal.clip_media[0].id = moving.id; },
+    copy => { copy.proposal.clip_media[1].media_type = "image"; },
+    copy => { copy.proposal.clip_media[1].blob_hash = ""; },
+    copy => { copy.arguments.clips[0].in_point_ms = 1; },
+    copy => { copy.arguments.clips[2].in_point_ms = 3000; },
+  ]) {
+    const copy = structuredClone(item);
+    mutate(copy);
+    assert.equal(readNewTimeline(copy), undefined);
+  }
+});
