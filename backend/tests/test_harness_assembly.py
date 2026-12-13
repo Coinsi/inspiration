@@ -122,9 +122,13 @@ def test_save_then_export_publishes_only_the_approved_verified_film(studio, monk
     ident, revision = approve_cut(author, decision)
     from tests.test_harness_kernel_control import switch_then_disconnect
 
-    switch_then_disconnect(author.sessions, author.ids, author.run_id, monkeypatch)
     before = len(author.packets)
-    render_id = run_export(author, key, ident, revision)
+    # Each explicit selection validates its replacement before it goes
+    # offline. Keep the first outage in force through export, then restore
+    # the resolver only for the second user-initiated configuration check.
+    with monkeypatch.context() as first_outage:
+        switch_then_disconnect(author.sessions, author.ids, author.run_id, first_outage)
+        render_id = run_export(author, key, ident, revision)
     switch_then_disconnect(author.sessions, author.ids, author.run_id, monkeypatch)
     # A paid generation and a separate creative decision are both unnecessary.
     author.action(kind="finish", message="不能替换成品", artifacts=[expected[1]])
