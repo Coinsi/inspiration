@@ -1088,7 +1088,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     reconcile(db, run, None if data.action in {"approve_plan", "steer"} else rows)
 
 
-def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None):
+def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None, lease_cutoff=None):
     """Read compact scheduling metadata, then fetch only the states needed in this pass."""
     refresh = maintenance or control is not None
     if run.context.get("graph_size", 256) <= 4:
@@ -1134,11 +1134,15 @@ def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None):
             "waiting_transcription", "waiting_import", "uncertain", "running",
         })
     if compact:
-        states.difference_update({"waiting_job", "queued", "validating_job"})
+        states.difference_update({"waiting_job", "queued", "validating_job", "running"})
+    check_at = (lease_cutoff or now()) if compact else None
     pending = run.context.get("guidance_pending")
     active = [
         t.id for t in rows
         if t.status in states or (pending and t.role == "impact")
+        or (compact and t.status == "running" and (
+            not t.lease_expires_at or t.lease_expires_at <= check_at
+        ))
         or (t.status == targeted and (not selected or t.id in selected))
     ]
     if active:
@@ -1300,14 +1304,18 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local", wait_hints=
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
     before = (run.status, run.event_sequence)
-    rows = _graph_rows(db, run, maintenance=True, wait_hints=wait_hints)
+    # Use one cutoff. A lease expiring during projection is picked up next pass.
+    lease_cutoff = now()
+    rows = _graph_rows(
+        db, run, maintenance=True, wait_hints=wait_hints, lease_cutoff=lease_cutoff
+    )
     if any(t.status == "uncertain" for t in rows):
         recover_uncertain(db, run, rows=rows, ctx=ctx)
     expired = [
         task
         for task in rows
         if task.status == "running"
-        and (not task.lease_expires_at or task.lease_expires_at <= now())
+        and (not task.lease_expires_at or task.lease_expires_at <= lease_cutoff)
     ]
     if expired:
         tokens = {t.lease_token for t in expired}
@@ -1447,7 +1455,6 @@ def claim(
     db, run_id, *, lease_seconds=180, skip_locked=False, allow_dispatch=True, orchestrator="local",
     inspected=False,
 ):
-    hints = None
     if inspected and orchestrator == "temporal" and allow_dispatch:
         run, ctx = _locked_run(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
         if ctx is None:
@@ -1462,7 +1469,10 @@ def claim(
             # the coordinator to inspect, recover and charge elapsed time first.
             return None
     else:
-        run, rows = maintain(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
+        hints = {}
+        run, rows = maintain(
+            db, run_id, skip_locked=skip_locked, orchestrator=orchestrator, wait_hints=hints
+        )
     if not run or not allow_dispatch or not (ready := dispatchable(run, rows, hints=hints)):
         return None
     was_paused = run.status == "paused"
@@ -1475,7 +1485,7 @@ def claim(
         run.status, run.error = "paused", {"code": stop[0], **error_fields(stop[1])}
         event(db, run, "run.execution_limit", run.error)
         if run.context.get("canvas_batches"):
-            reconcile(db, run, None if hints is not None else rows)
+            reconcile(db, run, None if hints else rows)
         publish_transition(db, run)
         return None
     if not resources.capacity(db, run):
@@ -1493,7 +1503,8 @@ def claim(
         reconcile(db, run)
         publish_transition(db, run)
         return None
-    if "waiting_capacity" in (task.state if hints is None else hints[task.id]):
+    # Reconciliation may have unblocked a task outside the initial queue projection.
+    if "waiting_capacity" in (hints[task.id] if task.id in hints else task.state):
         task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}
     token = uuid.uuid4()
     task.model_preview = None

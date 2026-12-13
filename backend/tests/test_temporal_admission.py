@@ -6,6 +6,7 @@ import uuid
 from collections import Counter
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import event, select
 
 from app.core.config import settings
@@ -157,7 +158,8 @@ def test_temporal_admission_preserves_total_limit_and_blocks_duplicate_claims(st
         assert not db.scalar(select(ProductionAttempt))
 
 
-def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch):
+@pytest.mark.parametrize("scheduler", ["local", "temporal"])
+def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch, scheduler):
     import time
 
     from app.modules.harness import job_wait
@@ -165,7 +167,7 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
     specs = plan(*[(f"video{i}", {}) for i in range(64)])
     sessions, ids, rid = seeded(studio, specs, max_parallel=8)
     with sessions.begin() as db:
-        run = temporal(db, rid)
+        run = temporal(db, rid) if scheduler == "temporal" else db.get(ProductionRun, rid)
         tasks = service.tasks(db, run)
         jobs = [
             GenerationJob(
@@ -184,7 +186,16 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
                 "checkpoint_notes": "字" * 32000,
             }
 
-    assert inspect_run(sessions, rid)["ready"] == 0
+    def inspect(*, stable=False):
+        if scheduler == "temporal":
+            result = inspect_run(sessions, rid)
+            assert result["status"] == "running" and result["ready"] == 0
+            if stable:
+                assert result["delay"] == 300
+        else:
+            assert runtime._schedule(sessions, rid, allow_dispatch=True) is None
+
+    inspect()
     current = service.now()
     monkeypatch.setattr(service, "now", lambda: current + timedelta(hours=2))
     engine = sessions.kw["bind"]
@@ -208,8 +219,7 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
     try:
         start = time.perf_counter()
         for _ in range(4):
-            result = inspect_run(sessions, rid)
-            assert result["ready"] == 0 and result["delay"] == 300
+            inspect(stable=True)
         reads = len(queries)
         print("4 inspections of 64 videos", reads, "SELECTs, states", sum(map(len, loaded)),
               "time", round(time.perf_counter() - start, 3))
@@ -223,7 +233,7 @@ def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch)
             for _, jid in pairs[8:12]:
                 db.get(GenerationJob, jid).estimated_cost = 123
         queries.clear()
-        assert inspect_run(sessions, rid)["status"] == "running"
+        inspect()
         assert set(loaded[-1]) == {tid for tid, _ in pairs[:12]}
         assert sum("state" in columns for columns in queries) == 1
     finally:
@@ -320,3 +330,56 @@ def test_final_slot_is_not_dispatched_repeatedly_and_guidance_waits_for_capacity
         assessment = service.claim(db, rid)
         assert assessment and run.status == "paused"
         assert guidance.is_impact(db.get(ProductionTask, uuid.UUID(assessment["task_id"])))
+
+
+@pytest.mark.parametrize("scheduler", ["local", "temporal"])
+def test_live_leases_and_ready_tasks_skip_checkpoints_until_expiry(studio, scheduler, monkeypatch):
+    configure(monkeypatch, 0, 0, 0)
+    specs = plan(*[(f"stage{i}", {}) for i in range(64)])
+    sessions, _, rid = seeded(studio, specs, max_parallel=8)
+    with sessions.begin() as db:
+        run = temporal(db, rid) if scheduler == "temporal" else db.get(ProductionRun, rid)
+        tasks = service.tasks(db, run)
+        for task in tasks:
+            task.state = {"unused": "w" * 32000}
+
+    def admit():
+        if scheduler == "temporal":
+            inspect_run(sessions, rid)
+        return runtime._schedule(sessions, rid, allow_dispatch=True, orchestrator=scheduler)
+
+    columns = []
+    engine = sessions.kw["bind"]
+
+    def record(_conn, cursor, sql, *_):
+        if sql.startswith("SELECT"):
+            columns.append({field.name for field in cursor.description})
+            if "schedule_hint" in columns[-1]:
+                assert "result" not in columns[-1]
+
+    event.listen(engine, "after_cursor_execute", record)
+    try:
+        tickets = [admit() for _ in range(8)]
+        assert all(tickets) and not admit()
+        print("Active leases", scheduler, len(columns), "SELECTs, state batches",
+              sum("state" in names for names in columns))
+        assert not any("state" in names for names in columns)
+        with sessions.begin() as db:
+            for ticket in tickets[:4]:
+                task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
+                task.lease_expires_at = service.now() - timedelta(seconds=1)
+        columns.clear()
+        if scheduler == "local":
+            assert not runtime._schedule(sessions, rid, allow_dispatch=False)
+            with sessions() as db:
+                stale = db.get(ProductionTask, uuid.UUID(tickets[0]["task_id"]))
+                assert stale.status == "uncertain"
+        else:
+            assert inspect_run(sessions, rid)["ready"] == 4
+        assert sum("state" in names for names in columns) <= 2
+    finally:
+        event.remove(engine, "after_cursor_execute", record)
+    with sessions() as db:
+        tasks = service.tasks(db, db.get(ProductionRun, rid))
+        assert all(task.state["unused"] == "w" * 32000 for task in tasks)
+        assert sum(task.status == "running" for task in tasks) == 4
