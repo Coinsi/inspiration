@@ -9,7 +9,14 @@ import uuid
 from typing import Annotated, ClassVar, Literal
 
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from sqlalchemy import func, select
 
 from app.adapters.contracts import StoryboardShotSuggestion
@@ -92,11 +99,25 @@ class Change(Model):
         raise NotImplementedError
 
 
+def _chapter_text(value: str) -> str:
+    if not value.strip():
+        raise ValueError(render_labels(msg("authoring.emptyChapter")))
+    return value
+
+
+# Keep the author's indentation and paragraph endings throughout preview,
+# fingerprinting and approval. Titles and labels still use normal trimming.
+ChapterBody = Annotated[
+    str, StringConstraints(strip_whitespace=False, min_length=1, max_length=30000),
+    AfterValidator(_chapter_text),
+]
+
+
 class NovelDraft(Change):
     permission = "narrative.edit"
     title: Title
     opening_title: Title
-    opening_text: str = Field(min_length=1, max_length=30000)
+    opening_text: ChapterBody
 
     def apply(self, db, ctx, context, snapshot):
         novel = narrative.create_novel(db, ctx, self.title)
@@ -118,7 +139,7 @@ class NewChapter(Change):
     permission = "narrative.edit"
     novel_id: uuid.UUID
     title: Title
-    content: str = Field(min_length=1, max_length=30000)
+    content: ChapterBody
 
     def preview(self, db, ctx, context, *, lock):
         parent = source(db, ctx, "novel", self.novel_id, lock, context=context)

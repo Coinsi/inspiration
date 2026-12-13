@@ -624,3 +624,30 @@ def test_saved_resources_can_be_repeated_exactly_but_never_become_media(
         else:
             assert task.status == "queued" and task.state["repair_finish"]
             assert not task.result.get("verified_outputs")
+
+
+def test_chapter_drafts_preserve_indentation_line_breaks_and_trailing_space(studio, monkeypatch):
+    author = Author(studio, monkeypatch)
+    opening = "　　他看着远处。\r\n\r\n　　海面暗下来。\n"
+    sequel = "\n  光落在水面。\n\n　　远处两声汽笛。  "
+    novel, first = author.save(
+        "story.create_novel", title=" 暮港 ", opening_title=" 第一章 ", opening_text=opening,
+    )
+    second, = author.save(
+        "story.append_chapter", novel_id=novel["id"], title=" 第二章 ", content=sequel,
+    )
+    with author.sessions() as db:
+        chapter = db.get(Chapter, uuid.UUID(first["id"]))
+        follow = db.get(Chapter, uuid.UUID(second["id"]))
+        assert chapter.content == opening
+        assert follow.content == sequel
+        assert (novel["name"], chapter.title, follow.title) == ("暮港", "第一章", "第二章")
+
+
+def test_whitespace_alone_is_not_valid_chapter_content():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        authoring.NovelDraft(title="书", opening_title="章", opening_text="　\n ", summary="写入")
+    with pytest.raises(ValidationError):
+        authoring.NewChapter(title="章", novel_id=uuid.uuid4(), content="　\t", summary="写入")
