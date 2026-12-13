@@ -506,6 +506,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     elif data.action == "resume":
         if run.status != "paused":
             raise Conflict(msg('harness.onlyTasksThatArePausedCanContinue'))
+        if run.error.get("code") == resources.MODEL_STOP:
+            raise Conflict(msg("harness.confirmModelToResume"))
         if run.error.get("code") in resources.EXECUTION_STOPS:
             if stop := resources.execution_stop(db, run, rows):
                 raise Conflict(stop[1], {"reason": stop[0]})
@@ -513,6 +515,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         if run.status == "paused":  # Rows written by earlier versions.
             run.status = "queued"
         run.error = {}
+        if run.context.get("awaiting_model_resume"):
+            run.context = {k: v for k, v in run.context.items() if k != "awaiting_model_resume"}
     elif data.action == "cancel":
         if run.status == "succeeded":
             raise Conflict(msg('harness.theTaskHasBeenCompletedAndCannotBeCanceled'))
@@ -566,6 +570,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 ))
             )
         run.status = "canceled"
+        if run.error.get("code") == resources.MODEL_STOP:
+            run.error = {}
         for task in rows:
             if task.status not in TERMINAL:
                 task.model_preview = None
@@ -794,7 +800,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             },
         }
         task.status, task.error = "queued", {}
-        run.status, run.error = "queued", {}
+        run.status = "queued"
+        if not was_paused:
+            run.error = {}
     elif data.action == "retry":
         from app.modules.harness.retry import blocked_generation_actions
 
@@ -828,7 +836,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 task.state = bind_retry(task.state, frozen_actions[task.id])
             task.status, task.error = "queued", {}
         run.status = "queued"
-        run.error = {}
+        if not was_paused:
+            run.error = {}
     elif data.action == "revise_cut":
         from app.modules.harness import assembly
 
@@ -1510,7 +1519,10 @@ def dispatchable(run, rows, *, hints=None):
 
     impact_pending = guidance.pending(run)
     was_paused = run.status == "paused"
-    if was_paused and run.error.get("code") in resources.EXECUTION_STOPS:
+    if was_paused and (
+        run.error.get("code") in resources.DISPATCH_STOPS
+        or run.context.get("awaiting_model_resume")
+    ):
         # Manual pauses allow a read-only guidance lane. An automatic stop
         # must also park that lane, or every inspection retries a denied claim.
         return []

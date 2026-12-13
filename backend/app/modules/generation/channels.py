@@ -836,7 +836,9 @@ def provider_view(db, row, *, directory=None):
     return result
 
 
-def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
+def selected_llm(
+    db, project_id, name, user_id=None, *, for_request=True, pinned_profile_id=None
+):
     """Resolve a text model without contacting its host when inspecting the catalog."""
     if name.startswith("personal_"):
         from app.modules.generation.personal import text_config
@@ -853,15 +855,27 @@ def selected_llm(db, project_id, name, user_id=None, *, for_request=True):
         model = catalog.get_model(db, project_id, model_id, allow_global=True)
         if model.modality != "text" or not model.enabled:
             raise CapabilityUnsupported(msg('generation.pleaseSelectTheEnabledTextModel'))
-        directory = catalog.RouteDirectory(
-            db, model.project_id, model.definition.get("routes", []), kind="llm"
-        )
-        candidates, _ = catalog.all_candidates(db, model, directory=directory)
-        if not candidates:
-            raise CapabilityUnsupported(
-                msg("generation.theSelectedTextModelDoesNotHaveAnyAvailable")
+        routes = model.definition.get("routes", [])
+        if pinned_profile_id is not None:
+            # A resumed decision can use only its confirmed route. Check the
+            # logical model and read just that profile and its owning channel.
+            route = next((r for r in routes if r.get("profile_id") == pinned_profile_id), None)
+            if not route:
+                raise CapabilityUnsupported(msg("generation.pleaseSelectTheEnabledTextModel"))
+            directory = catalog.RouteDirectory(db, model.project_id, [route], kind="llm")
+            row, _, reason = catalog.route_profile(
+                db, model.project_id, route, directory=directory
             )
-        row = directory.profiles[uuid.UUID(catalog.ordered(candidates)[0]["profile_id"])]
+            if reason or not row or row.config.get("modality") != "text":
+                raise CapabilityUnsupported(msg("generation.pleaseSelectTheEnabledTextModel"))
+        else:
+            directory = catalog.RouteDirectory(db, model.project_id, routes, kind="llm")
+            candidates, _ = catalog.all_candidates(db, model, directory=directory)
+            if not candidates:
+                raise CapabilityUnsupported(
+                    msg("generation.theSelectedTextModelDoesNotHaveAnyAvailable")
+                )
+            row = directory.profiles[uuid.UUID(catalog.ordered(candidates)[0]["profile_id"])]
     else:
         row = db.scalar(
             select(ProviderConfig).where(
@@ -911,7 +925,11 @@ def llm_config(db, project_id):
             )
         selected = catalog.ordered(candidates)[0]
         row = directory.profiles[uuid.UUID(selected["profile_id"])]
-        return resolved(db, row, directory=directory)
+        value = resolved(db, row, directory=directory)
+        # The default can itself be a weighted route. A subsequent request
+        # must still verify membership in that original logical model.
+        value.logical_selector = catalog.PREFIX + str(model.id)
+        return value
     directory = catalog.RouteDirectory(db, project_id, kind="llm")
     rows = list(directory.profiles.values())
     rows.sort(key=lambda p: not p.config.get("is_default", False))

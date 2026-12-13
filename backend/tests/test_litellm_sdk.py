@@ -101,7 +101,7 @@ def test_real_sdk_stream_usage_and_per_request_credentials(model):
     assert updates
 
 
-@pytest.mark.parametrize("status", [401, 504])
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 504])
 def test_sdk_does_not_replay_failed_submit(status):
     def reply(*_):
         return status, "application/json", b'{"error":{"message":"secret upstream details"}}'
@@ -110,6 +110,7 @@ def test_sdk_does_not_replay_failed_submit(status):
         with pytest.raises(ProviderError) as exc:
             chat("system", "hi", endpoint, "test-key", "test")
         assert str(status) in exc.value.message
+        assert bool(exc.value.detail.get("model_configuration")) == (status in {401, 403, 404, 410})
         if status == 504:
             assert "超时" in exc.value.message
         assert "secret" not in str(exc.value)

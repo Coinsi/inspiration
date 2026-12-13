@@ -8,10 +8,12 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from app.core.crypto import encrypt
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
 from app.models.harness import ProductionEvent, ProductionRun
 from app.models.identity import Membership, User
-from app.modules.harness import kernel, service
+from app.modules.generation import channels
+from app.modules.harness import kernel, runtime, schemas, service
 from app.modules.harness.kernel_control import SwitchKernelRequest, switch
 from tests.test_harness_context import context
 from tests.test_harness_runtime import command, plan, seeded
@@ -27,17 +29,22 @@ def request(db, rid, engine="mock", **kw):
     )
 
 
+def profile(name, key="isolated-secret"):
+    return SimpleNamespace(
+        id=uuid.uuid4(), provider_name=name, endpoint="http://127.0.0.1:1",
+        credentials_encrypted=encrypt(key), config={"model": "fixture-text"},
+    )
+
+
 def switch_then_disconnect(sessions, ids, rid, monkeypatch):
     """A valid replacement at switch time can go offline before the next claim."""
-    from app.modules.assist import service as assist
     from app.modules.harness import kernel_modalities
 
     def outage(*_, **__):
         pytest.fail("a server-owned operation tried to contact the language model")
 
     monkeypatch.setattr(
-        assist, "_engine",
-        lambda *a, **kw: SimpleNamespace(base_url="http://127.0.0.1:1", api_key="x", model="test"),
+        channels, "selected_llm", lambda *a, **kw: profile("changed"),
     )
     with sessions.begin() as db:
         command(db, ids, rid, "pause")
@@ -174,19 +181,18 @@ def test_invalid_kernel_switch_is_atomic_and_never_falls_back(studio, monkeypatc
 
 
 def test_cloud_model_configuration_is_validated_without_disclosing_credentials(studio, monkeypatch):
-    from app.modules.assist import service as assist
 
     sessions, ids, rid = seeded(studio)
     secret = "isolated-provider-key-must-not-be-stored"
     checked = []
 
-    def configured(db, project, name, provider, user_id):
-        checked.append((project, name, provider, user_id))
-        return SimpleNamespace(
-            base_url="https://models.example.test/v1", api_key=secret, model="fixture-text"
-        )
+    selected = profile("chosen-model", secret)
 
-    monkeypatch.setattr(assist, "_engine", configured)
+    def configured(db, project, provider, user_id, *, for_request):
+        checked.append((project, for_request, provider, user_id))
+        return selected
+
+    monkeypatch.setattr(channels, "selected_llm", configured)
     with sessions() as db:
         command(db, ids, rid, "pause")
         db.commit()
@@ -194,12 +200,13 @@ def test_cloud_model_configuration_is_validated_without_disclosing_credentials(s
         result = switch(db, context(db, ids), rid, data)
         db.commit()
         assert result["engine"] == "cloud_llm" and result["model_provider"] == "chosen-model"
-        assert checked == [(uuid.UUID(ids["project"]), "cloud_llm", "chosen-model", ids["user"])]
+        assert checked == [(uuid.UUID(ids["project"]), True, "chosen-model", ids["user"])]
+        config = db.get(ProductionRun, rid).context
+        assert config["kernel_profile"]["profile_id"] == str(selected.id)
+        assert secret not in json.dumps(config, default=str)
         events = [event.payload for event in db.scalars(select(ProductionEvent))]
         assert secret not in json.dumps([result, events], default=str)
-        monkeypatch.setattr(
-            assist, "_engine", lambda *_a, **_kw: SimpleNamespace(base_url="", api_key="", model="")
-        )
+        monkeypatch.setattr(channels, "llm_config", lambda *_a, **_kw: profile("bad", ""))
         with pytest.raises(CapabilityUnsupported):
             switch(db, context(db, ids), rid, request(db, rid, "cloud_llm"))
         assert db.get(ProductionRun, rid).model_provider == "chosen-model"
@@ -228,3 +235,189 @@ def test_revoked_actor_and_other_project_admin_cannot_switch(studio):
         db.commit()
         with pytest.raises(Forbidden):
             switch(db, actor, rid, request(db, rid))
+
+
+@pytest.mark.parametrize("change", ["credentials", "removed", "unauthorized", "capabilities"])
+def test_model_drift_parks_before_tool_and_can_be_reconfirmed_in_place(
+    studio, monkeypatch, change
+):
+    from app.adapters.model_sdk import _chat_failure
+    from app.models.generation import GenerationJob
+    from tests.test_harness_credit_retry import claim
+
+    sessions, ids, rid = seeded(studio)
+    primary, other = profile("primary"), profile("replacement")
+    available = {"primary": primary, "replacement": other}
+    calls = []
+
+    def configured(db, project, name, **kw):
+        if name not in available:
+            raise CapabilityUnsupported("route removed")
+        return available[name]
+
+    def infer(engine, config, *_args, **_kwargs):
+        calls.append(config["model"])
+        if change == "unauthorized" and len(calls) == 1:
+            failure = RuntimeError("private")
+            failure.status_code = 401
+            raise _chat_failure(failure, receiving=False)
+        return schemas.FinishAction(kind="finish", message="done"), None
+
+    other.config = {"model": "next"}
+    monkeypatch.setattr(channels, "selected_llm", configured)
+    monkeypatch.setattr(kernel, "decide_with_usage", infer)
+    with sessions.begin() as db:
+        command(db, ids, rid, "pause")
+        selected = request(db, rid, "cloud_llm", provider="primary")
+        switch(db, context(db, ids), rid, selected)
+        command(db, ids, rid, "resume")
+    if change == "credentials":
+        primary.credentials_encrypted = encrypt("changed-key")
+    elif change == "removed":
+        del available["primary"]
+    elif change == "capabilities":
+        primary.config["input_capabilities"] = {"modalities": ["text", "image"], "max_images": 2}
+    runtime.execute(claim(sessions, rid), sessions)
+    assert calls == (["fixture-text"] if change == "unauthorized" else [])
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        assert run.status == "paused" and run.error["code"] == "MODEL_CONFIGURATION_REQUIRED"
+        assert task.status == "queued" and task.attempts == 1 and not task.lease_token
+        assert not db.scalar(select(GenerationJob))
+        assert not service.claim(db, rid)
+        with pytest.raises(Conflict):
+            command(db, ids, rid, "resume")
+        # A duplicate confirmation of the old route cannot clear this new stop.
+        switch(db, context(db, ids), rid, selected)
+        assert run.error["code"] == "MODEL_CONFIGURATION_REQUIRED"
+        with pytest.raises(CapabilityUnsupported):
+            switch(db, context(db, ids), rid, request(db, rid, "cloud_llm", provider="absent"))
+        assert run.status == "paused" and run.model_provider == "primary"
+        update = request(db, rid, "cloud_llm", provider="replacement")
+        result = switch(db, context(db, ids), rid, update, view="inspector")
+        assert result["status"] == "paused" and not result["error"]
+        assert result["tasks"][0]["status"] == "queued" and not result["tasks"][0]["error"]
+        assert not service.claim(db, rid)
+        assert run.context["kernel_profile"]["profile_id"] == str(other.id)
+        command(db, ids, rid, "resume")
+    runtime.execute(claim(sessions, rid), sessions)
+    assert calls[-1] == "next" and calls.count("next") == 1
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        assert run.status == "succeeded" and task.attempts == 2
+        assert not db.scalar(select(GenerationJob))
+        assert "changed-key" not in json.dumps(run.context, default=str)
+
+
+@pytest.mark.parametrize("default", [True, False])
+def test_switch_pins_weighted_selection_and_rechecks_only_that_route(studio, monkeypatch, default):
+    from sqlalchemy import event
+
+    from app.models.generation import CreativeModel
+    from app.modules.generation import model_catalog
+    from tests.test_harness_credit_retry import claim
+
+    sessions, ids, rid = seeded(studio)
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        ch = channels.save_channel(
+            db, ctx, channels.ChannelIn(
+                name="test", endpoint="https://fixture.invalid/v1", token="isolated-placeholder"
+            ),
+        )
+        first, second = [
+            channels.save_model(
+                db, ctx, ch.id, channels.ModelIn(
+                    name=key, model=key, protocol="cloud_llm", modality="text"
+                )
+            )
+            for key in ("primary", "secondary")
+        ]
+        logical = CreativeModel(
+            project_id=ctx.project.id, name="weighted", modality="text",
+            definition={
+                "is_default": default,
+                "routes": [
+                    {"profile_id": str(row.id), "enabled": True, "priority": 1, "weight": 1}
+                    for row in (first, second)
+                ]
+            },
+        )
+        db.add(logical)
+        db.flush()
+        lid = logical.id
+        chosen = str(second.id)
+        selector = None if default else model_catalog.PREFIX + str(lid)
+        monkeypatch.setattr(
+            model_catalog, "ordered",
+            lambda candidates: sorted(candidates, key=lambda c: c["profile_id"] != chosen),
+        )
+        command(db, ids, rid, "pause")
+        selected = request(db, rid, "cloud_llm", provider=selector)
+        switch(db, ctx, rid, selected)
+        profile = db.get(ProductionRun, rid).context["kernel_profile"]
+        assert profile["profile_id"] == chosen
+        assert profile["selector"] == selector
+        command(db, ids, rid, "resume")
+
+    monkeypatch.setattr(
+        model_catalog, "ordered", lambda *_: pytest.fail("an approved route must not be redrawn")
+    )
+    ticket = claim(sessions, rid)
+    with sessions() as db:
+        reads = []
+        event.listen(db.connection(), "before_cursor_execute", lambda *a: reads.append(a[2]))
+        assert runtime.prepare(db, ticket)["config"]["model"] == "secondary"
+        for table in ("creative_model", "provider_config", "model_channel"):
+            assert sum(table in q for q in reads if q.startswith("SELECT")) == 1
+        db.rollback()
+
+    with sessions.begin() as db:
+        original = db.get(CreativeModel, lid)
+        original.definition = {
+            **original.definition, "routes": original.definition["routes"][:1],
+        }
+    with sessions.begin() as db:
+        # The physical profile and channel are still live. Removing only
+        # the binding from the catalog must still stop the queued decision.
+        assert runtime.prepare(db, ticket) is None
+        run = db.get(ProductionRun, rid)
+        assert run.status == "paused" and run.error["code"] == "MODEL_CONFIGURATION_REQUIRED"
+        assert run.context["kernel_profile"]["profile_id"] == chosen
+        assert not service.claim(db, rid)
+
+
+def test_model_confirmation_waits_for_resume_before_running_pending_guidance(studio, monkeypatch):
+    from app.modules.harness import guidance, scheduler
+    from tests.test_harness_credit_retry import claim
+
+    sessions, ids, rid = seeded(studio)
+    selection = profile("primary")
+    monkeypatch.setattr(channels, "selected_llm", lambda *_a, **_kw: selection)
+    with sessions.begin() as db:
+        command(db, ids, rid, "pause")
+        selected = request(db, rid, "cloud_llm", provider="primary")
+        switch(db, context(db, ids), rid, selected)
+        command(db, ids, rid, "resume")
+    selection.credentials_encrypted = encrypt("changed")
+    runtime.execute(claim(sessions, rid), sessions)
+
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        assert run.status == "paused"
+        guidance.receive(db, context(db, ids), rid, uuid.uuid4(), "先把开场的雨声调低")
+        assert guidance.pending(run)
+        assert rid not in scheduler.candidates(db)
+        assert service.claim(db, rid) is None
+        switch(db, context(db, ids), rid, request(db, rid, "cloud_llm", provider="primary"))
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        assert run.status == "paused" and not run.error
+        assert rid not in scheduler.candidates(db)
+        assert service.claim(db, rid) is None
+        command(db, ids, rid, "resume")
+        ticket = service.claim(db, rid)
+        assert ticket
+        assert ticket["task_id"] == run.context["guidance_inbox"][-1]["impact_task_id"]

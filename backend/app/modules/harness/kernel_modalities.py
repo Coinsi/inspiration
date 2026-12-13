@@ -6,7 +6,9 @@ understanding. No model-name heuristics and no remote URL loading are used here.
 
 import base64
 import binascii
+import hashlib
 import io
+import json
 import wave
 from typing import Literal
 
@@ -62,6 +64,14 @@ def input_contract(engine: str, model_config: dict | None = None) -> dict:
         ) from None
 
 
+def route_binding(resolved):
+    """Persist only the concrete profile and a digest, never decrypted credentials."""
+    digest = hashlib.sha256(
+        json.dumps([resolved["config"], resolved["input_contract"]], sort_keys=True).encode()
+    ).hexdigest()
+    return {"kernel_binding": digest, "kernel_profile": resolved["profile"]}
+
+
 def resolve_cloud_input(
     db, ctx, provider=None, *, preferred_profile=None, for_request=False
 ) -> dict:
@@ -86,21 +96,21 @@ def resolve_cloud_input(
         name = preferred_profile.get("provider_name") if preferred_profile else provider
         if preferred_profile and not name:
             raise Conflict(msg('harness.theFixedTextModelConfigurationIsNoLongerValid'))
-        if preferred_profile and (provider or "").startswith(model_catalog.PREFIX):
-            logical = model_catalog.get_model(db, live.project.id, provider, allow_global=True)
-            candidates, _ = model_catalog.all_candidates(db, logical)
-            if (
-                not logical.enabled
-                or logical.modality != "text"
-                or not any(
-                    item["profile_id"] == preferred_profile.get("profile_id") for item in candidates
-                )
-            ):
-                raise Conflict(msg('harness.theOriginalTextModelRouteHasBeenDisabledOrRemoved'))
+        pin = {}
+        if preferred_profile:
+            logical = (
+                provider if (provider or "").startswith(model_catalog.PREFIX)
+                else preferred_profile.get("logical_selector") if provider is None else None
+            )
+            if logical:
+                if not preferred_profile.get("profile_id"):
+                    raise Conflict(msg("harness.theFixedTextModelConfigurationIsNoLongerValid"))
+                name = logical
+                pin = {"pinned_profile_id": preferred_profile["profile_id"]}
         try:
             pc = (
                 channels.selected_llm(
-                    db, live.project.id, name, user_id=live.user.id, for_request=for_request
+                    db, live.project.id, name, user_id=live.user.id, for_request=for_request, **pin
                 )
                 if name
                 else channels.llm_config(db, live.project.id)
@@ -109,6 +119,10 @@ def resolve_cloud_input(
             from app.core.errors import AppError
 
             if preferred_profile and isinstance(exc, AppError):
+                if pin:
+                    raise Conflict(
+                        msg("harness.theOriginalTextModelRouteHasBeenDisabledOrRemoved")
+                    ) from None
                 raise Conflict(
                     msg("harness.theFixedTextModelIsNoLongerAvailablePleasePause")
                 ) from None
@@ -139,6 +153,12 @@ def resolve_cloud_input(
             "provider_name": getattr(pc, "provider_name", None) or provider,
             "profile_id": str(pc.id) if getattr(pc, "id", None) else None,
         }
+        logical = (
+            (preferred_profile or {}).get("logical_selector")
+            or getattr(pc, "logical_selector", None)
+        )
+        if logical and provider is None:
+            profile["logical_selector"] = logical
         config = {
             "base_url": pc.endpoint,
             "api_key": decrypt(pc.credentials_encrypted),

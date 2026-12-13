@@ -433,3 +433,27 @@ def test_user_control_executes_fixed_receipt_recovery_through_runtime(
         assert counts == {"submit": 0, "poll": ["original-remote-123"]}
         assert task.specification["allowed_tools"] == ["media.generate"]
         assert "authorized_receipt_job_id" not in task.state
+
+
+@pytest.mark.parametrize("stop", ["MODEL_CONFIGURATION_REQUIRED", "TOTAL_ACTION_LIMIT"])
+def test_receipt_recovery_does_not_remove_an_independent_pause(studio, changing_video, stop):
+    sessions, ids, rid, tid, jid, _ = failed_job(studio)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        task = db.get(ProductionTask, tid)
+        run.status, run.error = "paused", {"code": stop}
+        task.status, task.lease_token, task.lease_expires_at = "failed", None, None
+        task.state = {"waiting_job_id": str(jid)}
+        task.specification = {"expected_output": "artifact", "allowed_tools": ["media.generate"]}
+        db.flush()
+        control = schemas.Control(
+            request_key=uuid.uuid4(), expected_revision=run.revision,
+            action="resume_receipt", task_ids=[tid],
+        )
+        service.control(db, revalidate_context(db, ctx(db, ids)), rid, control)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        task = db.get(ProductionTask, tid)
+        assert run.status == "paused" and run.error.get("code") == stop
+        assert task.status == "queued" and task.state["authorized_receipt_job_id"] == str(jid)
+        assert not service.claim(db, rid)

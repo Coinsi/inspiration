@@ -145,7 +145,10 @@ def _chat_failure(exc, *, receiving):
             msg("adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry"), cause
         )
     if isinstance(status, int) and 400 <= status < 500:
-        return failure(cause)
+        error = failure(cause)
+        if status in {401, 403, 404, 410}:
+            error.detail["model_configuration"] = True
+        return error
     transport = (cause, cause.__cause__, cause.__context__)
     timeout_types = (TimeoutError, httpx.TimeoutException, openai.APITimeoutError)
     if any(isinstance(err, timeout_types) for err in transport):

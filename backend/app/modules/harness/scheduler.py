@@ -12,7 +12,7 @@ from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
 from app.models.library import MediaVersion
 from app.models.transcription import TranscriptionRun
-from app.modules.harness.resources import EXECUTION_STOPS
+from app.modules.harness.resources import DISPATCH_STOPS
 
 PAGE_SIZE = 30
 
@@ -104,7 +104,10 @@ def _dispatchable():
                 guidance.is_not(None),
                 or_(
                     Run.status != "paused",
-                    func.coalesce(Run.error["code"].astext, "").not_in(sorted(EXECUTION_STOPS)),
+                    and_(
+                        func.coalesce(Run.error["code"].astext, "").not_in(sorted(DISPATCH_STOPS)),
+                        Run.context["awaiting_model_resume"].astext.is_distinct_from("true"),
+                    ),
                 ),
             ),
         ),

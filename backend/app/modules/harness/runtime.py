@@ -19,6 +19,7 @@ from app.core.errors import (
     CapabilityUnsupported,
     Conflict,
     Forbidden,
+    NotFound,
     ProviderError,
     QuotaExceeded,
     RunLimitExceeded,
@@ -136,6 +137,25 @@ def _reserve_decision(db, ticket, locked, prepared, media):
         packet, system = prompt.view, prompt.system
     resources.reserve_model(run, ticket, packet, media, attempt=attempt, system=system)
     return True
+
+
+def _park_for_model(db, ticket, locked):
+    """Keep the graph available for an explicit switch before another decision."""
+    from app.modules.harness.resources import MODEL_STOP
+
+    if not locked.has_live_lease():
+        return
+    run, task, _ = locked
+    if run.status != "paused":
+        run.context = {**run.context, "resume_status": run.status}
+        run.status = "paused"
+    error = {
+        "code": MODEL_STOP, "retryable": False, **error_fields(msg("harness.confirmModelToResume"))
+    }
+    if not run.error:
+        run.error = error
+    state = {k: v for k, v in task.state.items() if k != "retry_after"}
+    service.finish_attempt(db, ticket, locked=locked, status="queued", state=state, error=error)
 
 
 def prepare(db, ticket, *, reserve_text=False):
@@ -371,30 +391,30 @@ def prepare(db, ticket, *, reserve_text=False):
         InputCapabilities,
         input_contract,
         resolve_cloud_input,
+        route_binding,
     )
 
     modalities = (
         input_contract(run.engine) if task.kind == "agent" else InputCapabilities().model_dump()
     )
     if run.engine == "cloud_llm" and (task.kind == "agent" or compile_generation):
-        resolved = resolve_cloud_input(
-            db,
-            ctx,
-            run.model_provider,
-            preferred_profile=run.context.get("kernel_profile"),
-            for_request=True,
-        )
+        try:
+            resolved = resolve_cloud_input(
+                db,
+                ctx,
+                run.model_provider,
+                preferred_profile=run.context.get("kernel_profile"),
+                for_request=True,
+            )
+        except (Conflict, CapabilityUnsupported, NotFound):
+            _park_for_model(db, ticket, locked)
+            return None
         config, modalities = resolved["config"], resolved["input_contract"]
-        binding = hashlib.sha256(
-            json.dumps([config, modalities], sort_keys=True).encode()
-        ).hexdigest()
-        if run.context.get("kernel_binding") not in {None, binding}:
-            raise Conflict(msg('harness.modelServiceConfigurationHasChangedPleasePauseTheTask'))
-        run.context = {
-            **run.context,
-            "kernel_binding": binding,
-            "kernel_profile": resolved["profile"],
-        }
+        binding = route_binding(resolved)
+        if run.context.get("kernel_binding") not in {None, binding["kernel_binding"]}:
+            _park_for_model(db, ticket, locked)
+            return None
+        run.context = {**run.context, **binding}
     proof = {
         "engine": run.engine,
         "context_hash": bundle["content_hash"],
@@ -1383,6 +1403,11 @@ def execute(ticket, sessions=None):
 
                 resources.settle_model(locked.run, ticket, None, attempt=locked.attempt)
             if (
+                locked and deciding and locked.run.engine == "cloud_llm"
+                and isinstance(exc, ProviderError) and exc.detail.get("model_configuration")
+            ):
+                _park_for_model(db, ticket, locked)
+            elif (
                 locked
                 and locked.attempt.operation.get("phase") == "tool"
                 and locked.attempt.operation.get("tool") in ASYNC_TOOLS

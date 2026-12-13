@@ -7,13 +7,15 @@ receipts, budgets and approval grants remain owned by the production system.
 import uuid
 
 from pydantic import Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.orm import load_only
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden
 from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.harness import ProductionEvent
-from app.modules.harness import checkpoint, kernel, schemas, service
+from app.models.harness import ProductionTask as Task
+from app.modules.harness import checkpoint, kernel, kernel_modalities, resources, schemas, service
 from app.modules.harness.context import revalidate_context
 
 
@@ -58,7 +60,24 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         )
     if run.status != "paused":
         raise Conflict(msg('harness.pauseTheTaskFirstSwitchTheKernelAfterCompleting'))
-    rows = service.tasks(db, run)
+    # Avoid loading completed media results, specifications and old prompts
+    # when inspecting an otherwise idle graph with hundreds of steps.
+    rows = db.scalars(
+        select(Task)
+        .where(
+            Task.run_id == run.id,
+            or_(
+                Task.status == "running",
+                Task.lease_token.is_not(None),
+                Task.error["code"].astext == resources.MODEL_STOP,
+                Task.status.not_in(service.TERMINAL) & Task.state.op("?")("pending_action"),
+            ),
+        )
+        .options(load_only(
+            Task.id, Task.kind, Task.status, Task.lease_token, Task.state, Task.error
+        ))
+        .execution_options(populate_existing=True)
+    ).all()
     if any(t.status == "running" or t.lease_token is not None for t in rows):
         # An expired lease is still unresolved work; do not implicitly reconcile or retry it.
         raise Conflict(msg('harness.thereAreStillStepsInProgressOrPendingVerificationPlease'))
@@ -71,18 +90,14 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         raise CapabilityUnsupported(
             msg("harness.theExecutionEngineIsIncompatibleWithTheCurrentProject")
         )
+    binding = {}
     if data.engine == "cloud_llm":
-        from app.modules.assist.service import _engine
-
-        configured = _engine(db, run.project_id, "cloud_llm", data.provider, user_id=live.user.id)
-        if not all(
-            isinstance(value, str) and value.strip()
-            for value in (configured.base_url, configured.api_key, configured.model)
-        ):
-            raise CapabilityUnsupported(
-                msg("harness.theTextModelHasNotBeenFullyConfiguredPleaseCheck")
-            )
-        # Configuration is resolved for validation only. Never persist decrypted credentials.
+        resolved = kernel_modalities.resolve_cloud_input(
+            db, live, data.provider, for_request=True
+        )
+        # Validate and pin the *same* concrete route that will make the next
+        # decision, even when the selector is a weighted logical model.
+        binding = kernel_modalities.route_binding(resolved)
     elif data.provider is not None:
         raise CapabilityUnsupported(
             msg("harness.thisKernelDoesNotUseTextModelConfigurationPleaseDo")
@@ -91,12 +106,21 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
     previous = {"engine": run.engine, "provider": run.model_provider}
     current = {"engine": data.engine, "provider": data.provider}
     run.context = {
-        key: value
-        for key, value in run.context.items()
-        if key not in {"kernel_binding", "kernel_profile"}
+        **{
+            key: value for key, value in run.context.items()
+            if key not in {"kernel_binding", "kernel_profile"}
+        },
+        **binding,
+        # A manual pause normally permits read-only guidance. After a
+        # model change even that lane waits for explicit permission to run.
+        "awaiting_model_resume": True,
     }
+    if run.error.get("code") == resources.MODEL_STOP:
+        run.error = {}
     discarded = []
     for task in rows:
+        if task.error.get("code") == resources.MODEL_STOP:
+            task.error = {}
         if (
             (task.kind == "agent" or "pending_model_context" in task.state)
             and task.status not in service.TERMINAL
@@ -126,4 +150,5 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         request_key=data.request_key,
     )
     db.flush()
+    service.publish_transition(db, run)
     return service.response(db, live, run, view)
