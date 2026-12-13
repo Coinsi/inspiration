@@ -592,3 +592,35 @@ def test_corrected_tool_draft_still_requires_user_approval(studio, monkeypatch):
         assert task.status == "waiting_review"
         assert not task.state.get("decision_feedback") and not task.state.get("decision_retries")
         assert not db.scalar(select(Novel.id))
+
+
+@pytest.mark.parametrize("echo", ["exact", "partial", "changed", "metadata"])
+def test_saved_resources_can_be_repeated_exactly_but_never_become_media(
+    studio, monkeypatch, echo
+):
+    author = Author(studio, monkeypatch)
+    records = author.save(
+        "story.create_novel", title="夜渡", opening_title="靠岸", opening_text="风停了。",
+    )
+    assert [r["kind"] for r in records] == ["novel", "chapter"]
+    repeated = [dict(r) for r in records]
+    if echo == "partial":
+        repeated.pop()
+    elif echo == "changed":
+        repeated[0]["id"] = str(uuid.uuid4())
+    elif echo == "metadata":
+        repeated[0]["technical_validation"] = {"status": "passed"}
+    key = author.action(kind="finish", message="《夜渡》和首章《靠岸》已保存。", artifacts=repeated)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.state["saved_resources"] == records
+        assert db.scalar(select(func.count()).select_from(Novel)) == 1
+        if echo == "exact":
+            assert task.status == "succeeded"
+            assert not task.state.get("repair_finish")
+            assert not task.result["verified_outputs"] and not task.result["suggested_artifacts"]
+            assert not task.result["adopted"] and task.attempts == 3
+            assert task.result["message"] == "《夜渡》和首章《靠岸》已保存。"
+        else:
+            assert task.status == "queued" and task.state["repair_finish"]
+            assert not task.result.get("verified_outputs")

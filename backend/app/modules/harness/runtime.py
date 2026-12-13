@@ -1056,9 +1056,14 @@ def apply_action(db, ticket, action):
         from app.modules.harness.verification import (
             ArtifactValidationRequired,
             InvalidArtifactSelection,
+            echoes_saved_resources,
             verify_output,
         )
 
+        if expected == "reply" and echoes_saved_resources(state, action.artifacts):
+            # Discard duplicate project links. Neither the suggestion nor
+            # the stored approval can stand in for generated file evidence.
+            action = action.model_copy(update={"artifacts": []})
         try:
             verified = verify_output(
                 db,

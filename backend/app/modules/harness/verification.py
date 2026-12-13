@@ -30,6 +30,28 @@ def job_result(db, ctx, job_id):
     return observe_job(db, ctx, job, check_storage=False)
 
 
+def echoes_saved_resources(state, requested):
+    """Recognize a verbatim copy of the last user-approved project locators.
+
+    These links are already presented separately by the conversation. They
+    cannot establish delivery, technical validity or adoption of any media.
+    """
+    if not requested:
+        return False
+    decision = state.get("review_decision") or {}
+    applied = decision.get("applied")
+    return (
+        decision.get("decision") == "approve_tool"
+        and isinstance(applied, dict) and applied.get("status") == "saved"
+        and requested == applied.get("resources")
+        and requested == state.get("saved_resources", [])[-len(requested):]
+        and all(
+            isinstance(item.get("kind"), str) and item["kind"] != "generation"
+            and isinstance(item.get("id"), str) and item["id"] for item in requested
+        )
+    )
+
+
 def _select_artifacts(available, requested):
     from app.modules.harness.context import ContextReference
 
