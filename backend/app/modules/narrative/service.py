@@ -126,9 +126,12 @@ def create_novel(db, ctx, title):
 
 def add_chapter(db, ctx, novel_id, title):
     parent = db.scalar(select(Novel).where(Novel.id == novel_id, Novel.project_id == ctx.project.id,
-                                           Novel.deleted_at.is_(None)).with_for_update())
+                                           Novel.deleted_at.is_(None)).with_for_update()
+                       .execution_options(populate_existing=True))
     if not parent:
         raise NotFound(msg('narrative.novelNotFound'))
+    if parent.status in {"locked", "archived"}:
+        raise Locked(msg("authoring.locked"))
     last = db.scalar(select(func.max(Chapter.ordinal)).where(Chapter.novel_id == novel_id))
     chapter = Chapter(novel_id=novel_id, ordinal=(last or 0) + 1, title=title, content="")
     db.add(chapter)
@@ -263,19 +266,25 @@ def chapters_of(db: Session, novel_id: uuid.UUID) -> list[Chapter]:
 
 
 def _get_chapter(
-    db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, *, allow_archived=False, lock=False
+    db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, *,
+    allow_archived=False, lock=False, for_edit=False,
 ) -> Chapter:
     query = (
-        select(Chapter).join(Novel).where(Chapter.id == chapter_id, Novel.project_id == project_id)
+        select(Chapter, Novel.status)
+        .join(Novel)
+        .where(Chapter.id == chapter_id, Novel.project_id == project_id)
     )
     if not allow_archived:
         query = query.where(Novel.deleted_at.is_(None))
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
-    ch = db.scalar(query)
-    if ch is None:
+    row = db.execute(query).one_or_none()
+    if row is None:
         raise NotFound(msg('narrative.theChapterDoesNotExist'))
-    return ch
+    chapter, status = row
+    if (for_edit or lock) and status in {"locked", "archived"}:
+        raise Locked(msg("authoring.locked"))
+    return chapter
 
 
 # ── 剧本 / 场次 ──

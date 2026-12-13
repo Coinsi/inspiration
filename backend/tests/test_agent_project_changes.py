@@ -6,11 +6,11 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
-from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, Locked, NotFound
 from app.models.canvas import Canvas, CanvasRevision, CanvasRun
 from app.models.director import DirectorRevision, DirectorScene
 from app.models.harness import ProductionRun, ProductionTask
-from app.models.narrative import Chapter
+from app.models.narrative import Chapter, Novel
 from app.models.prompt import Prompt, PromptFragment
 from app.models.skill import CreativeSkill, CreativeSkillVersion
 from app.modules.harness import authoring, file_pins, project_changes, project_tools
@@ -306,3 +306,27 @@ def test_edit_can_preserve_an_untitled_imported_chapter_and_reject_clearing_it(s
     with sessions() as db:
         chapter = db.get(Chapter, uuid.UUID(item["id"]))
         assert chapter.title is None and chapter.content == "雪停了。\n脚印还在。"
+
+
+@pytest.mark.parametrize("state", ["locked", "archived"])
+def test_parent_lock_rejects_chapter_preview_and_prior_approval(studio, monkeypatch, state):
+    _, sessions, ids = studio
+    author = Author(studio, monkeypatch)
+    novel, chapter = author.save(
+        "story.create_novel", title="回家", opening_title="夜航", opening_text="灯亮了。"
+    )
+    args = {
+        "chapter_id": chapter["id"], "expected_updated_at": current(author, chapter),
+        "append": "屋里静悄悄。",
+    }
+    review = author.propose("story.edit_chapter", **args)
+    with sessions.begin() as db:
+        db.get(Novel, uuid.UUID(novel["id"])).status = state
+    with sessions() as db, pytest.raises(Locked):
+        command(db, ids, author.run_id, "approve_tool", **review)
+    with sessions() as db:
+        ctx = context(db, ids)
+        change = project_changes.ChapterUpdate(summary="补完第一段", **args)
+        with pytest.raises(Locked):
+            change.preview(db, ctx, ToolContext(), lock=False)
+        assert db.get(Chapter, uuid.UUID(chapter["id"])).content == "灯亮了。"

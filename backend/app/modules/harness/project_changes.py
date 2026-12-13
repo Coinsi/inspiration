@@ -119,7 +119,9 @@ class ChapterUpdate(Change):
     _prepared: tuple = PrivateAttr()
 
     def preview(self, db, ctx, context, *, lock):
-        chapter = narrative._get_chapter(db, ctx.project.id, self.chapter_id, lock=lock)
+        chapter = narrative._get_chapter(
+            db, ctx.project.id, self.chapter_id, lock=lock, for_edit=True,
+        )
         _pin(context, "chapter", chapter)
         if chapter.updated_at != self.expected_updated_at:
             raise Conflict(msg("projectTools.changed"))
