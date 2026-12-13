@@ -178,7 +178,7 @@ def audit(phase, ledger, story):
                 assert current.progress[0]["error"]["model_retry"] == retry
                 assert not (controls or ledger["videos"] or db.scalar(select(Novel.id)))
                 assert not db.scalar(select(GenerationJob.id))
-                assert not db.scalar(select(CreditReservation.id))
+                assert not db.scalar(select(CreditReservation.job_id))
                 log("One 429. Waiting until", retry["at"], "without a lease or paid submission.")
                 return str(run.conversation_id), str(run.id)
             assert attempts[1].created_at >= due
