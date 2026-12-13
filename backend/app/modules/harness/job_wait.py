@@ -10,7 +10,8 @@ import hashlib
 import json
 import uuid
 
-from sqlalchemy import and_, case, literal_column, or_, select, tuple_
+from sqlalchemy import and_, case, func, literal_column, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import load_only
 
 from app.core.errors import AppError, NotFound
@@ -42,10 +43,14 @@ def _record(db, run, task, kind, payload):
     return {"kind": kind, **item}
 
 
-def _store_receipt(task, receipt):
-    fingerprint = hashlib.sha256(
+def _receipt_hash(receipt):
+    return hashlib.sha256(
         json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()
+
+
+def _store_receipt(task, receipt):
+    fingerprint = _receipt_hash(receipt)
     if task.state.get("waiting_job_fingerprint") == fingerprint:
         return False
     task.state = {
@@ -57,9 +62,9 @@ def _store_receipt(task, receipt):
     return True
 
 
-def _waiting_job_id(task):
+def _waiting_job_id(state):
     try:
-        return uuid.UUID(str(task.state.get("waiting_job_id")))
+        return uuid.UUID(str(state.get("waiting_job_id")))
     except (ValueError, TypeError):
         return None
 
@@ -91,7 +96,53 @@ def _observed_jobs(db, run, ids):
     return {j.id: j for j in rows}
 
 
-def poll_waiting(db, run, *, rows=None, ctx=None):
+def waiting_hint():
+    """Just enough to check an unchanged job and schedule its fallback wake."""
+    state = ProductionTask.state
+    return case((ProductionTask.status == "waiting_job", func.jsonb_build_object(
+        "waiting_job_id", state["waiting_job_id"],
+        "waiting_job_fingerprint", state["waiting_job_fingerprint"],
+        "waiting_tool", state["waiting_tool"],
+        "job_receipt_observed_at", state["job_receipt_observed_at"],
+        "has_missing_output", func.jsonb_exists(state, "missing_output_since"),
+        "job_receipt", func.jsonb_build_object("data", func.jsonb_build_object(
+            "job_id", state["job_receipt"]["data"]["job_id"],
+            "status", state["job_receipt"]["data"]["status"],
+        )),
+        type_=JSONB,
+    )))
+
+
+def _changed_waits(db, run, rows, hints, refs, owned, targets, outputs):
+    """Never assign projected fields to the ORM state. Rehydrate all changes at once."""
+    changed, hydrate = [], []
+    for task in rows:
+        hint = hints.get(task.id)
+        if hint:
+            job_id = refs[task.id]
+            job = owned.get(job_id)
+            if (
+                job and job.status in {"queued", "running"}
+                and (job.target_type, job.target_id) in targets
+                and not hint["has_missing_output"] and hint["waiting_job_fingerprint"]
+            ):
+                live = _receipt(job_observation(job, outputs.get(job_id, [])))
+                if hint["waiting_job_fingerprint"] == _receipt_hash(live):
+                    continue
+            hydrate.append(task.id)
+            del hints[task.id]
+        changed.append(task)
+    if hydrate:
+        db.scalars(
+            select(ProductionTask)
+            .where(ProductionTask.run_id == run.id, ProductionTask.id.in_(hydrate))
+            .options(load_only(ProductionTask.state, ProductionTask.error))
+            .execution_options(populate_existing=True)
+        ).all()
+    return changed
+
+
+def poll_waiting(db, run, *, rows=None, ctx=None, wait_hints=None):
     """Refresh waiting_job tasks and return newly recorded transition events."""
     if run.status in {"canceled", "superseded"}:
         return []
@@ -123,11 +174,14 @@ def poll_waiting(db, run, *, rows=None, ctx=None):
         return []
     if ctx is None:
         service.execution_context(db, run)
-    refs = {t.id: _waiting_job_id(t) for t in rows}
+    hints = wait_hints or {}
+    refs = {t.id: _waiting_job_id(hints.get(t.id) or t.state) for t in rows}
     ids = set(refs.values()) - {None}
     owned = _observed_jobs(db, run, ids)
     targets = available_targets(db, run.project_id, owned.values())
     outputs = output_records(db, run.project_id, list(owned))
+    if hints:
+        rows = _changed_waits(db, run, rows, hints, refs, owned, targets, outputs)
     changed = []
     for task in rows:
         job_id = refs[task.id]

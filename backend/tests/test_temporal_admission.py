@@ -52,6 +52,8 @@ def test_eight_queued_actions_do_not_load_fifty_six_waiting_video_states(studio,
                 "checkpoint_notes": "y" * 32000,
             }
         expected = [str(t.id) for t in tasks[56:]]
+        for task in tasks[56:]:
+            task.state = {"checkpoint_notes": "x" * 32000}
     assert inspect_run(sessions, rid)["ready"] == 8
     engine = sessions.kw["bind"]
     queries = []
@@ -59,6 +61,18 @@ def test_eight_queued_actions_do_not_load_fifty_six_waiting_video_states(studio,
     def record(_conn, _cursor, text, *_):
         queries.append(text)
 
+    columns = []
+
+    def returned(_conn, cursor, sql, *_):
+        if sql.startswith("SELECT"):
+            columns.append({field.name for field in cursor.description})
+
+    event.listen(engine, "after_cursor_execute", returned)
+    try:
+        assert inspect_run(sessions, rid)["ready"] == 8
+    finally:
+        event.remove(engine, "after_cursor_execute", returned)
+    assert not any("state" in fields for fields in columns)
     event.listen(engine, "before_cursor_execute", record)
     try:
         tickets = [dispatch(sessions, rid) for _ in range(8)]
@@ -140,3 +154,77 @@ def test_temporal_admission_preserves_total_limit_and_blocks_duplicate_claims(st
         run = db.get(ProductionRun, rid)
         assert run.error["code"] == "TOTAL_ACTION_LIMIT" and run.status == "paused"
         assert not db.scalar(select(ProductionAttempt))
+
+
+def test_stable_inspections_fetch_only_changed_video_states(studio, monkeypatch):
+    import time
+
+    from app.modules.harness import job_wait
+
+    specs = plan(*[(f"video{i}", {}) for i in range(64)])
+    sessions, ids, rid = seeded(studio, specs, max_parallel=8)
+    with sessions.begin() as db:
+        run = temporal(db, rid)
+        tasks = service.tasks(db, run)
+        jobs = [
+            GenerationJob(
+                project_id=run.project_id, created_by=run.created_by, target_type="shot",
+                target_id=uuid.UUID(ids["shot"]), request_type="video", provider="mock",
+                status="running", params={}, estimated_cost=10, input_snapshot={},
+            ) for _ in tasks
+        ]
+        db.add_all(jobs)
+        db.flush()
+        pairs = [(t.id, j.id) for t, j in zip(tasks, jobs, strict=True)]
+        for task, job in zip(tasks, jobs, strict=True):
+            task.status = "waiting_job"
+            task.state = {
+                "waiting_job_id": str(job.id), "waiting_tool": "media.generate",
+                "checkpoint_notes": "字" * 32000,
+            }
+
+    assert inspect_run(sessions, rid)["ready"] == 0
+    current = service.now()
+    monkeypatch.setattr(service, "now", lambda: current + timedelta(hours=2))
+    engine = sessions.kw["bind"]
+    loaded, queries = [], []
+
+    def record(_conn, cursor, sql, *_):
+        if sql.startswith("SELECT"):
+            queries.append({field.name for field in cursor.description})
+
+    poll = job_wait.poll_waiting
+
+    def observed(*args, **kwargs):
+        result = poll(*args, **kwargs)
+        loaded.append([t.id for t in kwargs["rows"] if "state" in vars(t)])
+        return result
+
+    monkeypatch.setattr(job_wait, "poll_waiting", observed)
+    event.listen(engine, "after_cursor_execute", record)
+    try:
+        start = time.perf_counter()
+        for _ in range(4):
+            result = inspect_run(sessions, rid)
+            assert result["ready"] == 0 and result["delay"] == 300
+        reads = len(queries)
+        print("4 inspections of 64 videos", reads, "SELECTs, states", sum(map(len, loaded)),
+              "time", round(time.perf_counter() - start, 3))
+        assert loaded == [[]] * 4
+        assert reads <= 24 and not any("state" in columns for columns in queries)
+        with sessions.begin() as db:
+            for _, jid in pairs[:8]:
+                db.get(GenerationJob, jid).status = "failed"
+            for _, jid in pairs[8:12]:
+                db.get(GenerationJob, jid).estimated_cost = 123
+        queries.clear()
+        assert inspect_run(sessions, rid)["status"] == "running"
+        assert set(loaded[-1]) == {tid for tid, _ in pairs[:12]}
+        assert sum("state" in columns for columns in queries) == 1
+    finally:
+        event.remove(engine, "after_cursor_execute", record)
+    with sessions() as db:
+        for task_id, _ in pairs[:12]:
+            task = db.get(ProductionTask, task_id)
+            assert task.state["checkpoint_notes"] == "字" * 32000
+            assert task.status == ("failed" if task_id in dict(pairs[:8]) else "waiting_job")

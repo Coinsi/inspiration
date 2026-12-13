@@ -18,8 +18,9 @@ from app.modules.harness import resources, runtime, service, wake
 log = logging.getLogger(__name__)
 
 
-def next_delay(rows, ready):
+def next_delay(rows, ready, *, wait_hints=None):
     current = service.now()
+    hints = wait_hints or {}
     delays = [3600]
     if ready:
         delays.append(60)
@@ -28,14 +29,15 @@ def next_delay(rows, ready):
             deadline = task.lease_expires_at or current
             delays.append((deadline - current).total_seconds() + 1)
         elif task.status == "queued":
-            after = task.state.get("retry_after", 0) - current.timestamp()
+            state = hints[task.id] if task.id in hints else task.state
+            after = state.get("retry_after", 0) - current.timestamp()
             if after > 0:
                 delays.append(after)
         elif task.status == "waiting_job":
             # media.generate emits an immediate transactional completion signal.
             # Only stretch the fallback sweep once a running receipt is stable.
             # This does not change provider polling or consume an action slot.
-            state = task.state
+            state = hints[task.id] if task.id in hints else task.state
             data = state.get("job_receipt", {}).get("data", {})
             since = state.get("job_receipt_observed_at")
             stable = (
@@ -56,7 +58,10 @@ def next_delay(rows, ready):
 def inspect_run(sessions, run_id):
     with sessions() as db:
         try:
-            run, rows = service.maintain(db, run_id, orchestrator="temporal")
+            wait_hints = {}
+            run, rows = service.maintain(
+                db, run_id, orchestrator="temporal", wait_hints=wait_hints,
+            )
         except Forbidden:
             runtime.revoke(db, run_id)
             run, rows = db.get(ProductionRun, run_id), []
@@ -71,8 +76,8 @@ def inspect_run(sessions, run_id):
             wake.retire(db, run_id)
             result = {"status": run.status, "terminal": True}
         else:
-            ready = len(service.dispatchable(run, rows))
-            delay = next_delay(rows, ready)
+            ready = len(service.dispatchable(run, rows, hints=wait_hints))
+            delay = next_delay(rows, ready, wait_hints=wait_hints)
             if ready:
                 ready = min(ready, resources.available_slots(db, run))
                 if not ready:

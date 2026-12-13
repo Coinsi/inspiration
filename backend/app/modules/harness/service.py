@@ -1066,7 +1066,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     reconcile(db, run, None if data.action in {"approve_plan", "steer"} else rows)
 
 
-def _graph_rows(db, run, *, maintenance=False, control=None):
+def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None):
     """Read compact scheduling metadata, then fetch only the states needed in this pass."""
     refresh = maintenance or control is not None
     if run.context.get("graph_size", 256) <= 4:
@@ -1077,13 +1077,28 @@ def _graph_rows(db, run, *, maintenance=False, control=None):
         ProductionTask.status, ProductionTask.attempts, ProductionTask.dependencies,
         ProductionTask.lease_token, ProductionTask.lease_expires_at,
     )
-    rows = list(db.scalars(
+    query = (
         select(ProductionTask)
         .where(ProductionTask.run_id == run.id)
         .order_by(*task_order())
         .options(load_only(*slim))
         .execution_options(populate_existing=refresh)
-    ))
+    )
+    compact = (
+        wait_hints is not None and maintenance
+        and not run.context.get("canvas_batches") and not run.context.get("guidance_pending")
+    )
+    if compact:
+        from app.modules.harness.job_wait import waiting_hint
+
+        rows = []
+        hint = func.coalesce(waiting_hint(), _queue_hint(), type_=JSONB)
+        for task, metadata in db.execute(query.add_columns(hint)):
+            rows.append(task)
+            if metadata is not None:
+                wait_hints[task.id] = metadata
+    else:
+        rows = list(db.scalars(query))
     action = control.action if control else None
     if action == "steer":
         return rows  # Hydrate after computing the affected dependency closure.
@@ -1099,6 +1114,8 @@ def _graph_rows(db, run, *, maintenance=False, control=None):
             "waiting_job", "validating_job", "queued", "waiting_candidate",
             "waiting_transcription", "waiting_import", "uncertain", "running",
         })
+    if compact:
+        states.difference_update({"waiting_job", "queued", "validating_job"})
     pending = run.context.get("guidance_pending")
     active = [
         t.id for t in rows
@@ -1253,14 +1270,14 @@ def _locked_run(db, run_id, *, skip_locked, orchestrator):
     return run, execution_context(db, run)
 
 
-def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
+def maintain(db, run_id, *, skip_locked=False, orchestrator="local", wait_hints=None):
     """Lock and reconcile once, sharing the exact same state machine across schedulers."""
     run, ctx = _locked_run(db, run_id, skip_locked=skip_locked, orchestrator=orchestrator)
     if ctx is None:
         return run, []
     from app.modules.harness.job_wait import poll_waiting, recover_uncertain
 
-    rows = _graph_rows(db, run, maintenance=True)
+    rows = _graph_rows(db, run, maintenance=True, wait_hints=wait_hints)
     if any(t.status == "uncertain" for t in rows):
         recover_uncertain(db, run, rows=rows, ctx=ctx)
     expired = [
@@ -1300,7 +1317,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
         # A parked workflow may not be inspected again for minutes. Safe phases
         # can be recovered now while unknown external effects remain uncertain.
         recover_uncertain(db, run, rows=expired, ctx=ctx)
-    poll_waiting(db, run, rows=rows, ctx=ctx)
+    poll_waiting(db, run, rows=rows, ctx=ctx, wait_hints=wait_hints)
     from app.modules.harness import transcription_wait
 
     if any(t.status == "uncertain" for t in rows):
@@ -1319,12 +1336,9 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local"):
     return run, rows
 
 
-def _admission_rows(db, run):
-    """Temporal inspection owns reconciliation. Re-read the live graph for each claim
-    but do not copy other tasks' prompts, receipts, checkpoints or large documents.
-    """
+def _queue_hint():
     t = ProductionTask
-    metadata = case(
+    return case(
         (t.status.in_(("queued", "validating_job")), func.jsonb_strip_nulls(
             func.jsonb_build_object(
                 "retry_after", t.state["retry_after"],
@@ -1333,6 +1347,14 @@ def _admission_rows(db, run):
             type_=JSONB,
         )),
     )
+
+
+def _admission_rows(db, run):
+    """Temporal inspection owns reconciliation. Re-read the live graph for each claim
+    but do not copy other tasks' prompts, receipts, checkpoints or large documents.
+    """
+    t = ProductionTask
+    metadata = _queue_hint()
     rows, hints = [], {}
     for task, data in db.execute(
         select(t, metadata)
@@ -1368,7 +1390,9 @@ def dispatchable(run, rows, *, hints=None):
     pending_count = running + sum(t.status in {"waiting_job", "validating_job"} for t in rows)
 
     def metadata(task):
-        return task.state if hints is None else hints[task.id]
+        # A child can become ready during reconciliation. It has fresh state
+        # and was not queued when the original projection was read.
+        return hints[task.id] if hints is not None and task.id in hints else task.state
 
     check_capacity = any(
         t.status in {"queued", "validating_job"} and metadata(t).get("waiting_capacity")
