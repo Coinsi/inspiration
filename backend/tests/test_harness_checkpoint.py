@@ -213,3 +213,70 @@ def test_count_requires_evidence_for_every_media_record():
         assert checkpoint.validated_media_counts(broken) is None
     source["data"]["outputs"] *= 2
     assert checkpoint.validated_media_counts(source) is None
+
+
+def test_cloud_batch_projects_before_trimming_or_reserving(studio, monkeypatch):
+    """A menu no longer needed for delivery must not displace checked files."""
+    from app.adapters.assist import cloud_llm
+    from app.models.harness import ProductionAttempt
+    from app.modules.harness import kernel_modalities
+
+    sessions, _, rid = seeded(studio, plan(("coordinator", {})))
+    children = []
+    for _ in range(64):
+        job = validated_video()
+        job["data"].update(
+            is_mock=False, status="succeeded", metadata="x" * 5000,
+            outputs=[validated_video()["data"]["outputs"][0] for _ in range(4)],
+        )
+        children.append({"id": str(uuid.uuid4()), "result": checkpoint.compact_result(job)})
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        run.engine = "cloud_llm"
+        task, = service.tasks(db, run)
+        task.state = {
+            "outline": {"tools": ["story.create_novel", "media.plan"], "index": 2},
+            "steps": [
+                {"receipt": {
+                    "tool": "media.models", "status": "succeeded",
+                    "data": {"models": [{"description": "未选用的通道" * 80}] * 22},
+                }},
+                {"receipt": {
+                    "tool": "media.plan", "status": "succeeded",
+                    "data": {"estimate": "user-approved"},
+                }},
+            ],
+            "saved_resources": [{"id": str(uuid.uuid4()), "kind": "novel", "title": "归港"}],
+            "child_results": children,
+        }
+        db.flush()
+        ticket = service.claim(db, rid)
+    assert ticket
+    monkeypatch.setattr(kernel_modalities, "resolve_cloud_input", lambda *_a, **_kw: {
+        "config": {"base_url": "local", "api_key": "", "model": "isolated"},
+        "input_contract": kernel_modalities.InputCapabilities().model_dump(),
+        "profile": None,
+    })
+    seen = []
+
+    def capture(system, content, *_args, **_kw):
+        seen.append((system, content[0]["text"]))
+        return '{"kind":"finish","message":"共 256 段视频。"}', {"total_tokens": 777}
+
+    monkeypatch.setattr(cloud_llm, "_chat", capture)
+    runtime.execute(ticket, sessions)
+    with sessions() as db:
+        attempt = db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"]))
+        assert len(seen) == 1, (attempt.status, attempt.error)
+        amount = attempt.operation["model_reservation"]["reserved"]["model_tokens"]
+        system, wire = seen[0]
+        view = json.loads(wire)
+        print("Batch prompt and reservation", len((system + wire).encode()), amount)
+        assert system == kernel.BATCH_RESULT_SYSTEM
+        assert view.get("batch_totals") == {"video": 256}
+        assert len(view["child_results"]) == 64
+        assert view["steps"][-1]["receipt"]["data"] == {"estimate": "user-approved"}
+        assert view["saved_resources"][0]["title"] == "归港"
+        assert "media.models" not in wire and "expected_blob_hash" not in wire
+        assert 0 < len((system + wire).encode()) <= amount < 30_000
+        assert attempt.operation["input_hash"] and attempt.status == "succeeded"

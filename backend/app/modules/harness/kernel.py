@@ -505,8 +505,12 @@ def decision_feedback(error: ValidationError):
     return msg("worker.EXECUTION_ERROR.invalidDecision", fields=fields)
 
 
-def decide_with_usage(name, config, packet, media_parts=()):
-    value = get_kernel(name)(config, packet, media_parts)
+def decide_with_usage(name, config, packet, media_parts=(), *, prompt=None):
+    adapter = get_kernel(name)
+    if adapter is cloud and prompt is not None:
+        value = _send_cloud(config, prompt, media_parts)
+    else:
+        value = adapter(config, packet, media_parts)
     if isinstance(value, DecisionResult):
         return ACTION.validate_python(value.action), value.usage
     return ACTION.validate_python(value), None
@@ -775,6 +779,7 @@ def decision_packet(packet, system):
     if system not in {
         FETCH_SYSTEM, LOOKUP_SYSTEM, DRAFT_SYSTEM, SELECTED_SYSTEM,
         OUTLINE_READ_SYSTEM, OUTLINE_DRAFT_SYSTEM, OUTLINE_RESULT_SYSTEM,
+        OUTLINE_EDIT_SYSTEM, OUTLINE_EXPORT_SYSTEM, OUTLINE_DELIVERY_SYSTEM,
         SOURCE_READ_SYSTEM, SOURCE_DRAFT_SYSTEM,
         SHOT_DIRECTORY_SYSTEM, SHOT_EDIT_SYSTEM, SHOT_RESULT_SYSTEM,
         MODEL_MENU_SYSTEM, BATCH_SYSTEM, BATCH_RESULT_SYSTEM, QUOTE_SYSTEM, QUOTE_RESULT_SYSTEM,
@@ -787,6 +792,9 @@ def decision_packet(packet, system):
     }
     only = {
         OUTLINE_READ_SYSTEM: {"project.read"},
+        OUTLINE_EDIT_SYSTEM: {"project.create_timeline"},
+        OUTLINE_EXPORT_SYSTEM: {"media.export_timeline"},
+        OUTLINE_DELIVERY_SYSTEM: set(),
         OUTLINE_RESULT_SYSTEM: set(),
         SOURCE_READ_SYSTEM: {"project.read"},
         SHOT_DIRECTORY_SYSTEM: {"project.browse", "project.read"},
@@ -869,11 +877,30 @@ def decision_packet(packet, system):
     return view
 
 
+@dataclass(frozen=True)
+class CloudPrompt:
+    system: str
+    view: dict
+
+
+def prepare_cloud_prompt(packet, media_parts=()):
+    from app.modules.harness.prompt_budget import bounded
+
+    # Pick the contract from the full, authorized state *before* trimming.
+    # Otherwise an old catalog can evict validated outcomes or a discovery
+    # step and even change the requested action. Never infer the contract twice.
+    system = system_for(packet, media_parts)
+    return CloudPrompt(system, bounded(decision_packet(packet, system), system))
+
+
 def cloud(config, packet, media_parts):
+    return _send_cloud(config, prepare_cloud_prompt(packet, media_parts), media_parts)
+
+
+def _send_cloud(config, prompt, media_parts):
     from app.adapters.assist.cloud_llm import _chat
 
-    system = system_for(packet, media_parts)
-    view = decision_packet(packet, system)
+    system, view = prompt.system, prompt.view
     # Omit only JSON formatting whitespace. Keep authored text, receipts and
     # the pre-projection proof intact, including whitespace within strings.
     if view.get("personal_memory") or view.get("context", {}).get("history"):
@@ -894,7 +921,7 @@ def cloud(config, packet, media_parts):
         config["base_url"],
         config["api_key"],
         config["model"],
-        max_output_tokens=packet["policy"].get("max_model_output_tokens", 8192),
+        max_output_tokens=view["policy"].get("max_model_output_tokens", 8192),
         capture_usage=True,
         sdk_provider=config.get("sdk_provider", "openai"),
     )

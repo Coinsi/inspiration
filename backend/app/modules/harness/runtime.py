@@ -128,7 +128,13 @@ def _reserve_decision(db, ticket, locked, prepared, media):
         return False
     # Check live membership just before reservation, including after detached decoding.
     service.execution_context(db, run)
-    resources.reserve_model(run, ticket, prepared["packet"], media, attempt=attempt)
+    packet = prepared["packet"]
+    system = kernel.SYSTEM
+    if prepared["engine"] == "cloud_llm" and not prepared.get("generation_preparation"):
+        prompt = kernel.prepare_cloud_prompt(packet, media)
+        prepared["prompt"] = prompt
+        packet, system = prompt.view, prompt.system
+    resources.reserve_model(run, ticket, packet, media, attempt=attempt, system=system)
     return True
 
 
@@ -427,7 +433,12 @@ def prepare(db, ticket, *, reserve_text=False):
     prepared = {
         "engine": run.engine,
         "config": config,
-        "packet": generation_packet or bound_request(packet, kernel.SYSTEM),
+        # Cloud selection needs the original steps and the actual media parts.
+        # Project and bound it once, at reservation, before any inference.
+        "packet": generation_packet or (
+            packet if deciding and run.engine == "cloud_llm"
+            else bound_request(packet, kernel.SYSTEM)
+        ),
         "stream_reply": bool(
             run.conversation_id and not task.parent_id and not generation_packet
             and not packet.get("repair_finish")
@@ -1276,7 +1287,8 @@ def execute(ticket, sessions=None):
                     )
                 else:
                     action, usage = kernel.decide_with_usage(
-                        prepared["engine"], prepared["config"], prepared["packet"], media
+                        prepared["engine"], prepared["config"], prepared["packet"], media,
+                        prompt=prepared.get("prompt"),
                     )
             deciding = False
             with sessions() as db:
