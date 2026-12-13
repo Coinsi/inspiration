@@ -24,6 +24,7 @@
 | 原件入库、视频加工和转写 | `project.import_attachment`、`media.process`、`media.transcribe`、`media.transcription_status`、`project.update_transcription`、`project.publish_transcription` | 私有附件转为项目素材要确认。转写需要自托管服务。详见[媒体工具](../../HARNESS_MEDIA_TOOLS.md) |
 | 编辑、预览及选择性修改 | `work.prepare`、`engineering.compose`、`engineering.propose`、`engineering.read`、`engineering.preview`、`engineering.feedback`、`engineering.selective_edit` | 依据固定的文档修订和预览定位。选择性替换限于受支持的引用 |
 | 送审和交付 | `project.adopt_media`、`project.request_review`、`project.decide_review`、`project.add_comment`、`project.create_timeline`、`media.read_timeline`、`project.update_timeline`、`media.export_timeline`、`project.create_cut`、`project.finalize_cut` | 校验操作者、目标状态与修订。导出前检查素材一致性和预算 |
+| 找回长流程中较早保存的文件 | `production.read_result`、`production.read_history` | 回查本步骤、直接依赖、已完成子任务或本对话历史。使用前按当前权限核对对象和版本 |
 | 保持上下文、执行短时计算 | `memory.search`、`memory.propose`、`sandbox.run` | 私人记忆可控。沙箱默认关闭，执行有时限和配额 |
 
 ### 三个可以直接试的请求
