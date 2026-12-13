@@ -585,6 +585,10 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
                 )
                 print("Video seconds", sorted(wire), "decoded ms", durations, "points", points)
             assert all(t.status == "succeeded" for t in db.scalars(select(ProductionTask)))
+        if journey:
+            from tests.harness_project_journey import follow_up_cut
+
+            await follow_up_cut(env, writer, settled, answer["context"])
         assert submitted == ["clip-1", "clip-2"] and polled == submitted + submitted[::-1]
         assert account(studio) == (1000 - units, 0)
 

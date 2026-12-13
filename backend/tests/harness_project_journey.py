@@ -150,3 +150,77 @@ async def build_story(env, writer, settled):
         assert "汽笛" in (pair[1].description + str(pair[1].storyboard))
     assert len(client.get(notes).json()) == 1 and len(runs) == 4
     return colour
+
+
+async def follow_up_cut(env, writer, settled, previous):
+    """Use an independent chat turn and its own workflow. No approved generation budget."""
+    from app.models.billing import CreditReservation
+    from app.models.timeline import Timeline
+    from app.modules.generation import jobs
+    from app.modules.harness.assembly import CREATE, EXPORT
+
+    client, sessions, _, path, _, send = writer
+    rid = send(
+        path, "请把刚才交付的两段视频全部按返回顺序剪到一条时间线「归港初剪」。"
+        "我确认后再导出一条 9:16、720p、静音的 MP4 成片。不要重新生成。",
+    )
+    assert rid != previous["production"]["run_id"]
+    key = uuid.UUID(rid)
+    assert await pump(env.client, sessions) == 1
+    async with workers(env.client, sessions, enable_relay=False):
+        reply = await settled(client, path, rid)
+        run = reply["context"]["production"]
+        assert run["status"] == "needs_attention"
+        assert run["outline"] == {"tools": [CREATE, EXPORT], "completed": 0}
+        review, = run["reviews"]
+        assert review["tool"] == CREATE
+        args = review["arguments"]
+        assert args["name"] == "归港初剪"
+        assert [c["duration_ms"] for c in args["clips"]] == [2000, 4000]
+        assembly = review["proposal"]["assembly"]
+        assert [(s["id"], s["blob_hash"]) for s in assembly["sources"]] == [
+            (s["id"], s["blob_hash"]) for s in previous["outputs"]
+        ]
+        assert assembly["render"] == {"aspect_ratio": "9:16", "height": 720, "mute": True}
+        with sessions() as db:
+            assert not db.scalar(select(Timeline.id))
+            assert len(list(db.scalars(select(GenerationJob.id)))) == 2
+
+    assert send(path, "确认这版剪辑和导出参数。", production={
+        "run_id": rid, "action": "approve_tool", "expected_revision": run["revision"],
+        "review_id": review["review_id"], "task_ids": [review["task_id"]],
+    }) == rid
+
+    def render():
+        with sessions() as db:
+            task = db.scalars(select(ProductionTask).where(ProductionTask.run_id == key)).one()
+            assert task.status in {"running", "queued", "waiting_job"}, (task.status, task.error)
+            if task.status != "waiting_job":
+                return False
+            job = db.scalars(select(GenerationJob).where(GenerationJob.provider == "local")).one()
+            assert str(job.id) == task.state["waiting_job_id"]
+            assert job.target_id == db.scalars(select(Timeline.id)).one()
+            jobs.execute(db, job.id)
+            return True
+
+    assert await pump(env.client, sessions) == 1
+    async with workers(env.client, sessions, enable_relay=False), asyncio.timeout(240):
+        while not await asyncio.to_thread(render):
+            await asyncio.sleep(0.5)
+        await pump(env.client, sessions)
+        result = await settled(client, path, rid)
+        assert result["context"]["production"]["status"] == "succeeded"
+        assert result["context"]["production"]["outline"]["completed"] == 2
+        handle = env.client.get_workflow_handle(workflow_id(key))
+        assert await asyncio.wait_for(handle.result(), timeout=90) == "succeeded"
+        film, = result["context"]["outputs"]
+        assert film["type"] == "video" and (film["width"], film["height"]) == (720, 1280)
+        with sessions() as db:
+            task = db.scalars(select(ProductionTask).where(ProductionTask.run_id == key)).one()
+            check, = task.state["technical_checks"]
+            assert check["status"] == "passed" and check["coverage"]["full_decode"]
+            assert check["blob_hash"] == film["blob_hash"]
+            assert abs(check["coverage"]["video_duration_ms"] - 6000) <= 125
+            assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
+            assert len(list(db.scalars(select(GenerationJob.id)))) == 3
+        print("Replayed follow-up edit", (await replay_run(key, client=env.client))["events"])
