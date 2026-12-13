@@ -1112,5 +1112,6 @@
   "usageExceedsCap": "上次尝试所需的用量超过可设上限 {{max}}。请拆分任务或减少用量。",
   "usageAfterChange": "满足所需上限后，普通步骤会重新排队。付费生成仍需点击「重试」。",
   "usageExactBytes": "当前 {{value}} B",
-  "usageExactSeconds": "当前 {{value}} 秒"
+  "usageExactSeconds": "当前 {{value}} 秒",
+  "replyTimes": "创建于 {{created}} · 最近更新 {{updated}}"
 }

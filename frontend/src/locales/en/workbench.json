@@ -1114,5 +1114,6 @@
   "usageExceedsCap": "The last attempt needed more than the maximum of {{max}}. Split the task or reduce its size.",
   "usageAfterChange": "Once the limits allow it, ordinary steps rejoin the queue. Paid generation still requires Retry.",
   "usageExactBytes": "Current {{value}} B",
-  "usageExactSeconds": "Current {{value}} s"
+  "usageExactSeconds": "Current {{value}} s",
+  "replyTimes": "Created {{created}} · Updated {{updated}}"
 }

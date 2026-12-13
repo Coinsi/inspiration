@@ -1,3 +1,4 @@
+import { replyTimeFormatter } from "./reply-time";
 import { MediaQuote } from "./MediaQuote";
 import { message as uiText, formatLocale } from "@/lib/localization";
 import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
@@ -134,6 +135,7 @@ type Message = {
   task_id?: string;
   execution_kind?: string;
   created_at: string;
+  updated_at?: string;
   context: {
     cut_selection?: { timeline: string; revision: number; start_ms: number; end_ms: number };
     simulated?: boolean;
@@ -250,6 +252,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
 }) {
   const { lang } = useI18n();
   const locale = lang;
+  const replyTime = useMemo(() => replyTimeFormatter(formatLocale(locale)), [locale]);
   const navigationHost = useContext(ConversationNavigationHost);
   const backgroundCount = activity.size - Number(activity.has(tab.id));
   const activityHint = backgroundCount
@@ -1452,6 +1455,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </>;
             const standardReply = m.context.system_media_reply === true;
             const run = m.role === "assistant" ? m.context.production : undefined;
+            const stamp = m.role === "assistant" ? replyTime(
+              m.created_at, m.status === "completed" ? m.updated_at : undefined,
+            ) : null;
+            const timeLabel = stamp?.updated ? uiText("workbench:replyTimes", {
+              created: stamp.created, updated: stamp.updated,
+            }) : stamp?.created;
             const canDecide = currentRun && run && !["paused", "succeeded", "canceled"].includes(run.status)
               && !detail.data?.archived;
             const disableDecision = busy || control.isPending;
@@ -1471,7 +1480,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   </span>
                 )}
                 {m.role === "user" ? uiText("workbench:you") : uiText("workbench:creativeAssistant")}
-                {m.role === "assistant" && <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleTimeString(formatLocale(), { hour: "2-digit", minute: "2-digit" })}</time>}
+                {stamp && <time dateTime={stamp.dateTime} title={timeLabel} aria-label={timeLabel}>
+                  {stamp.updated ? uiText("workbench:productionUpdated", { time: stamp.text }) : stamp.text}
+                </time>}
                 {m.role === "assistant" && (canInspect || canRestore || hasControls || m.content) && <ActionMenu label={uiText("workbench:messageOperation")}>
                   {m.content && !active.has(m.status) && !detail.data?.archived && !standardReply &&
                     <ActionMenuItem onSelect={() => setLibrary({ mode: "memory", source: { id: m.id, content: m.content } })}>

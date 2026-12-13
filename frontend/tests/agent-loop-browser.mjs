@@ -32,6 +32,7 @@ const first = {
 const reply = {
   id: "answer", role: "assistant", ordinal: 2, content: "第一场已经写进剧本《潮声》。\n\n我把视线留在码头上，让声音先到。远处传来两声汽笛，阿宁停下系缆绳的手，转头望向雾里的航道。",
   context: { production }, status: "completed", task_id: "run", execution_kind: "production",
+  updated_at: "2026-12-13T08:36:00Z",
   created_at: updated_at, progress: [{ id: "task", tool: "writer", message: "改编第一章", status: "succeeded" }],
 };
 const conversation = {
@@ -139,6 +140,10 @@ await page.route("**/api/v1/**", async route => {
 });
 try {
   await load();
+  const createdStamp = page.locator("#conversation-message-answer .conversation-message-label time");
+  assert.equal(await createdStamp.getAttribute("datetime"), reply.updated_at);
+  assert.match(await createdStamp.innerText(), /最近更新/);
+  assert.match(await createdStamp.getAttribute("title"), /创建.*最近更新/);
   await page.locator(".conversation-run-log summary").click();
   await action("查看潮声 · 第一场").click();
   await page.getByText("港口，海面", { exact: false }).waitFor();
@@ -184,6 +189,9 @@ try {
     { ...reply, ordinal: 4, id: "pending", task_id: "review", content: "我会把三个镜头的时长相加，生成一份文本节奏表。", status: "needs_review",
       context: { production: pending }, progress: [{ id: "tool", status: "waiting_review", message: "整理镜头节奏", tool: "sandbox.run" }] });
   await load();
+  const pendingStamp = page.locator("#conversation-message-pending .conversation-message-label time");
+  assert.equal(await pendingStamp.getAttribute("datetime"), reply.created_at);
+  assert.doesNotMatch(await pendingStamp.innerText(), /最近更新/);
   await page.locator(".conversation-compose .conversation-attachment").filter({ hasText: "镜头节奏" }).waitFor();
   assert.equal(await page.locator(".composer-model-trigger").isDisabled(), true);
   assert.equal(await page.locator(".conversation-compose .conversation-attachment button").count(), 0);

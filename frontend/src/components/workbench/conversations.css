@@ -875,7 +875,7 @@
   font-size: 12px;
   color: hsl(var(--muted));
 }
-.conversation-message-label time { font-variant-numeric: tabular-nums; }
+.conversation-message-label time { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .conversation-message-label > span {
   font-size: 11px;
   color: hsl(var(--primary));
