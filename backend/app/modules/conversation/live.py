@@ -118,7 +118,7 @@ def _probe(db, credentials, project_id, conversation_id, keys=None):
     checks = live_sources.versions(keys, user_id, project_id, conversation_id) if keys else ()
     row = db.execute(
         select(User, revoked_token(credentials.credentials), Project.id, Conversation,
-               stamp.c.ids, stamp.c.versions, *checks)
+               stamp.c.ids, stamp.c.versions, Membership.role, *checks)
         .select_from(User)
         .outerjoin(
             Membership,
@@ -172,10 +172,11 @@ def snapshot(credentials, project_id, conversation_id, state=None):
                     observed and observed == state.versions and stamp == state.stamp
                     and now < state.resync_at
                 ):
-                    # A stable upstream wait needs no half-second typing checks.
-                    # The next message or source change restores the fast path.
-                    state.interval = max(state.interval, 1.0)
-                    state.refresh_at = now + 2
+                    # Stable dependencies need no typing-speed checks.
+                    # Bound the lag on a new receipt and leave headroom
+                    # for the client's 18s timeout after a 10s heartbeat.
+                    state.interval = min(4.0, state.interval * 2)
+                    state.refresh_at = min(now + max(2, state.interval), state.resync_at)
                     return None
                 result = _changes(db, conversation, state, stamp)
                 state.versions = observed
@@ -199,8 +200,10 @@ def snapshot(credentials, project_id, conversation_id, state=None):
 async def events(request, credentials, project_id, conversation_id, *, updates=False):
     previous, heartbeat = None, time.monotonic()
     state = StreamState(updates=updates)
-    # Reconnect periodically to re-establish proxy/auth state. No DB session held while waiting.
-    deadline = time.monotonic() + 120
+    # Each probe reauthorizes the request. Limit full page transfers on stable
+    # long waits while still periodically rotating the connection. No DB
+    # session or pooled connection is retained while waiting.
+    deadline = time.monotonic() + (900 if updates else 120)
     while time.monotonic() < deadline:
         if await request.is_disconnected():
             break
@@ -218,4 +221,8 @@ async def events(request, credentials, project_id, conversation_id, *, updates=F
         elif time.monotonic() - heartbeat > 10:
             yield ": heartbeat\n\n"
             heartbeat = time.monotonic()
-        await asyncio.sleep(state.interval)
+        await asyncio.sleep(min(
+            state.interval,
+            max(0.0, state.resync_at - time.monotonic()) if updates and state.resync_at
+            else state.interval,
+        ))

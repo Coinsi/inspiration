@@ -418,15 +418,18 @@ def test_idle_stream_avoids_rereading_the_entire_waiting_graph(studio, monkeypat
         assert tick() is None
         started = time.perf_counter()
         with sql(db) as idle:
+            intervals = []
             for _ in range(10):
                 assert tick() is None
+                intervals.append(state.interval)
+        assert intervals == [1, 2] + [4] * 8
         print("64 idle receipts, ten SSE projection intervals", len(idle), "SQL",
               round(time.perf_counter() - started, 3), "seconds")
         with pytest.raises(AppError):
             live.snapshot(credentials, ids["other"], cid, state)
         assert "keep-off-the-wire" not in repr(state) and "must-not-be-projected" not in repr(state)
         # Do not rely on the displayed eight items or a message timestamp change.
-        assert state.interval == 1.0
+        assert state.interval == 4.0
         jobs[-1].routing_state = {
             "phase": "accepted", "poll_receipt": {"provider_status": "queued"},
         }
@@ -588,3 +591,97 @@ def test_hidden_tab_tracks_real_run_and_ignores_stale_or_mislinked_messages(stud
             assert {row["id"]: row.get("activity") for row in page} == {
                 first.id: public, second.id: None,
             }
+
+
+def test_mixed_live_receipts_follow_target_blob_and_permissions_with_one_probe(studio, monkeypatch):
+    """A batch can sit for days after its first successful receipt."""
+    import time
+
+    from app.core.errors import Forbidden
+    from app.models.identity import Membership
+    from app.models.shot import Shot
+    from app.models.storage import Blob
+
+    client, sessions, ids = studio
+    monkeypatch.setattr(live, "SessionLocal", sessions)
+    credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=client.headers["Authorization"].split(" ", 1)[1]
+    )
+    state = live.StreamState(updates=True)
+    with sessions() as db:
+        c = conversation(db, ids)
+        cid, pid = c.id, c.project_id
+        reply, run, _ = start(
+            db, ids, c, mode="standard", media={"provider": "mock", "request_type": "image"}
+        )
+        tasks = [db.scalar(select(ProductionTask).where(ProductionTask.run_id == run.id))]
+        tasks.extend(
+            ProductionTask(run_id=run.id, key=f"mixed{i}", goal="frame") for i in range(63)
+        )
+        db.add_all(tasks)
+        jobs, outputs = [], []
+        for i, task in enumerate(tasks):
+            job = persisted_job(db, ids, status="succeeded" if i < 8 else "running")
+            attach_job(task, job)
+            if i < 8:
+                outputs.append(saved_output(db, ids, job))
+                task.status = "succeeded"
+                task.state = {}
+            jobs.append(job)
+        run.status = "running"
+        db.commit()
+        original = reply.updated_at
+
+        def tick():
+            state.refresh_at = 0
+            data = live.snapshot(credentials, pid, cid, state)
+            return json.loads(data)["messages"][-1]["context"] if data else None
+
+        assert len(tick()["outputs"]) == 8
+        assert tick() is None
+        started = time.perf_counter()
+        with sql(db) as idle:
+            for _ in range(10):
+                assert tick() is None
+        print("64 receipts, eight delivered, ten SSE probes", len(idle), "SQL",
+              round(time.perf_counter() - started, 3), "seconds")
+        assert len(idle) == 10
+        assert not any(
+            "conversation_message.content" in q or "production_task.state" in q for q in idle
+        )
+
+        # No related run, message or job writes. Resync before a forced reload
+        # would mask any missing source. Preserve the previous observation.
+        state.resync_at = float("inf")
+        blob = db.get(Blob, outputs[0].output_blob_hash)
+        blob.width = 640
+        db.commit()
+        assert tick()["outputs"][0]["width"] == 640
+        outputs[0].thumbnail_hash = blob.hash
+        db.commit()
+        posters = {item["id"]: item["thumbnail_hash"] for item in tick()["outputs"]}
+        assert posters.pop(str(outputs[0].id)) == blob.hash
+        assert all(value is None for value in posters.values())
+        target = db.get(Shot, jobs[0].target_id)
+        target.deleted_at = run.created_at
+        db.commit()
+        assert not tick().get("outputs")
+        target.deleted_at = None
+        db.commit()
+        assert len(tick()["outputs"]) == 8
+        jobs[-1].status = "succeeded"
+        db.commit()
+        tick()
+        assert tick() is None
+        late = saved_output(db, ids, jobs[-1])
+        db.commit()
+        assert str(late.id) in {item["id"] for item in tick()["outputs"]}
+        assert tick() is None
+        membership = db.scalar(select(Membership).where(
+            Membership.project_id == pid, Membership.user_id == run.created_by,
+        ))
+        membership.role = "viewer"
+        db.commit()
+        with pytest.raises(Forbidden):
+            tick()
+        assert reply.updated_at == original

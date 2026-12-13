@@ -181,23 +181,29 @@ def _target_models():
     }
 
 
-def available_targets(db, project_id, jobs):
+def available_target_query(project_id, targets):
+    """The same scope and soft-delete tests for delivery and its live invalidation."""
     grouped = {}
-    for job in jobs:
-        grouped.setdefault(job.target_type, set()).add(job.target_id)
+    for kind, ident in targets:
+        grouped.setdefault(kind, set()).add(ident)
     checks = []
     for kind, cls in _target_models().items():
         if kind not in grouped:
             continue
-        query = select(literal(kind), cls.id).where(
+        query = select(literal(kind).label("kind"), cls.id).where(
             cls.project_id == project_id, cls.id.in_(grouped[kind])
         )
         if hasattr(cls, "deleted_at"):
             query = query.where(cls.deleted_at.is_(None))
         checks.append(query)
-    if not checks:
+    return union_all(*checks) if checks else None
+
+
+def available_targets(db, project_id, jobs):
+    query = available_target_query(project_id, ((j.target_type, j.target_id) for j in jobs))
+    if query is None:
         return set()
-    return {(kind, ident) for kind, ident in db.execute(union_all(*checks))}
+    return {(kind, ident) for kind, ident in db.execute(query)}
 
 
 def validate_target(db, project_id, target_type, target_id):

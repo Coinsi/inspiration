@@ -810,7 +810,7 @@ def _project_many(db, pairs, *, watches=None):
         _apply_projection(
             message, run, grouped[run.id], task_jobs, jobs, outputs, blocks[run.id][-20:]
         )
-        if watches is not None and not outputs:
+        if watches is not None:
             from app.modules.conversation.live_sources import observe
 
             observe(watches, message, run, grouped[run.id], task_jobs, jobs)
