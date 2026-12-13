@@ -400,11 +400,29 @@ async function verifyReturn() {
   console.log("PASS reviewed a decoded shot, made the selection, submitted and approved one round.");
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await send("以采用的夜航镜头开场，叠化到画布的两段视频，剪辑并导出 720p，我来确认定剪。");
+  await send("以采用的夜航镜头开场，叠化到画布的两段视频。粗剪后片头多留 0.3 秒，加归港字幕，导出 720p，我来确认定剪。");
   const proposal = page.locator(".conversation-decision");
   await proposal.getByText("夜航终版", { exact: true }).waitFor({ timeout: 140000 });
   await screenshot("24-timeline");
   await confirm("确认保存");
+  const edits = page.locator(".timeline-decision");
+  const saveTimeline = button("确认并保存剪辑");
+  await saveTimeline.waitFor({ timeout: 120000 });
+  await page.reload();
+  await saveTimeline.waitFor();
+  assert.match(await edits.innerText(), /0:03\.900 → 0:04\.200/);
+  assert.match(await edits.innerText(), /文字 · 归港/);
+  assert.equal(await edits.locator(".production-diff").count(), 2);
+  await button("查看源素材").click();
+  const still = page.getByRole("dialog", { name: "查看源素材" }).locator("img");
+  await still.waitFor();
+  await still.evaluate(image => image.decode());
+  await screenshot("24b-review-source");
+  await page.keyboard.press("Escape");
+  await still.waitFor({ state: "hidden" });
+  await edits.scrollIntoViewIfNeeded();
+  await screenshot("24c-timeline-changes");
+  await confirm("确认并保存剪辑");
   await proposal.getByText("夜航成片", { exact: true }).waitFor({ timeout: 140000 });
   await screenshot("25-export");
   await confirm("确认保存");
@@ -434,20 +452,20 @@ async function verifyReturn() {
   });
   assert.equal(size.width, 1280);
   assert.equal(size.height, 720);
-  assert.ok(Math.abs(size.duration - 3.9) < 0.1);
+  assert.ok(Math.abs(size.duration - 4.2) < 0.1);
   const delivered = await page.locator(".conversation-media-result[data-output-id]")
     .evaluateAll(cards => cards.map(card => card.dataset.outputId));
   assert.equal(delivered.length, 11);
   assert.equal(new Set(delivered).size, 11, "a frozen approval repeated a delivered media card");
-  assert.equal(sends.length, 15);
+  assert.equal(sends.length, 16);
   const approvals = sends.slice(7).filter(s => s.production?.action === "approve_tool");
-  assert.equal(approvals.length, 6);
-  assert.equal(new Set(approvals.map(s => s.production.review_id)).size, 6);
+  assert.equal(approvals.length, 7);
+  assert.equal(new Set(approvals.map(s => s.production.review_id)).size, 7);
   assert.equal(new Set(sends.map(s => s.request_key)).size, sends.length);
   assert.equal(await lockCut.count(), 0);
   assert.deepEqual(errors, []);
   await screenshot("27-film");
-  console.log("PASS composed three clips, verified MP4 playback, locked the cut once", size);
+  console.log("PASS composed three clips, revised duration and subtitles, verified MP4 playback, locked the cut once", size);
   // Exercise the standard private upload and an explicit, versioned grant.
   // The sole ASR endpoint accepts only a synthetic one-second mono PCM tone.
   const wav = Buffer.alloc(44 + 32000);
@@ -489,7 +507,7 @@ async function verifyReturn() {
   await page.reload();
   await done("原声入库，转写草稿已准备好，未发布。");
   assert.equal(await share.count(), 0);
-  assert.equal(sends.length, 17);
+  assert.equal(sends.length, 18);
   assert.equal(new Set(sends.map(s => s.request_key)).size, sends.length);
   assert.deepEqual(errors, []);
   await screenshot("29-transcribed");
@@ -528,8 +546,8 @@ async function verifyReturn() {
   await screenshot("32-publish-captions");
   await confirm("确认发布字幕");
   await done("校对后的第一版字幕已发布到项目检索。");
-  assert.equal(sends.length, 21);
-  assert.equal(new Set(sends.map(s => s.request_key)).size, 21);
+  assert.equal(sends.length, 22);
+  assert.equal(new Set(sends.map(s => s.request_key)).size, 22);
   assert.equal(await publish.count(), 0);
   const captions = [];
   page.on("request", req => {

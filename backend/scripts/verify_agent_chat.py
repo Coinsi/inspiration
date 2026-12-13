@@ -121,7 +121,6 @@ def make_film(steps, saved):
     if not steps:
         return discover(
             "project.browse", "production.read_history", "project.create_timeline",
-            "media.read_timeline",
         )
     if len(steps) == 1:
         return tool("project.browse", kind="shot", search="海上夜航")
@@ -143,16 +142,39 @@ def make_film(steps, saved):
             "project.create_timeline", summary="已采用的镜头叠化到两段夜航画面",
             name="夜航终版", clips=clips,
         )
-    line = saved[0]
-    assert line["kind"] == "timeline"
+    lines = [s for s in saved if s["kind"] == "timeline"]
+    line = lines[-1]
     target = {"timeline_id": line["id"], "revision": line["revision"]}
     last = steps[-1]["receipt"]
-    if len(saved) == 1:
+    if len(lines) == 1:
         if last["tool"] == "project.create_timeline":
+            return discover("media.read_timeline", "project.update_timeline")
+        if last["tool"] == "capabilities.discover":
             return tool("media.read_timeline", **target)
+        assert last["tool"] == "media.read_timeline", last["tool"]
+        assert last["data"]["duration_ms"] == 3900
+        assert all(c["resolved_generation_id"] for c in last["data"]["items"])
+        return tool(
+            "project.update_timeline", **target, summary="片头多留 0.3 秒，加上归港字幕",
+            edits=[
+                {
+                    "track": "items", "action": "update",
+                    "id": last["data"]["items"][0]["id"], "duration_ms": 1500,
+                },
+                {
+                    "track": "subtitles", "action": "add", "text": "归港",
+                    "start_ms": 100, "end_ms": 1100,
+                },
+            ],
+        )
+    assert len(lines) == 2 and line["revision"] == lines[0]["revision"] + 1
+    assert lines[0]["id"] == line["id"]
+    if saved[-1]["kind"] == "timeline":
+        if last["tool"] == "project.update_timeline":
+            return tool("media.read_timeline", **target, track="subtitles")
         if last["tool"] == "media.read_timeline":
-            assert last["data"]["duration_ms"] == 3900
-            assert all(c["resolved_generation_id"] for c in last["data"]["items"])
+            assert last["data"]["duration_ms"] == 4200
+            assert last["data"]["items"][0]["text"] == "归港"
             return discover("media.export_timeline", "project.create_cut", "project.finalize_cut")
         if last["tool"] == "capabilities.discover":
             return tool("media.export_timeline", **target, height=720, max_output_mib=16)
@@ -165,8 +187,8 @@ def make_film(steps, saved):
     cut = saved[-1]
     assert cut["kind"] == "cut"
     if cut.get("baseline_id"):
-        assert cut["status"] == "locked" and cut["id"] == saved[1]["id"]
-        return finish("夜航终版已导出 720p，成片长 3.9 秒，定剪版本已锁定。")
+        assert cut["status"] == "locked" and cut["id"] == saved[-2]["id"]
+        return finish("夜航终版已导出 720p，成片长 4.2 秒，定剪版本已锁定。")
     return tool(
         "project.finalize_cut", summary="锁定本次核对过的夜航终版", cut_id=cut["id"],
         expected_timeline_revision=line["revision"],
@@ -818,7 +840,7 @@ def audit(logbook, requests):
     from app.models.review import Annotation, Review
     from app.models.shot import Shot
     from app.models.storage import MediaRendition
-    from app.models.timeline import Cut, TimelineItem
+    from app.models.timeline import Cut, Timeline, TimelineItem, TimelineRevision
     from app.models.transcription import TranscriptionRequest, TranscriptionRun
     from app.models.work import WorkTimeline
 
@@ -870,6 +892,17 @@ def audit(logbook, requests):
         assert rendered.input_snapshot["harness_origin"]["tool"] == "media.export_timeline"
         assert len(rendered.input_snapshot["clips"]) == 3
         assert rendered.input_snapshot["options"]["height"] == 720
+        target = db.get(Timeline, rendered.target_id)
+        assert rendered.input_snapshot["options"]["timeline_revision"] == target.revision
+        assert rendered.input_snapshot["options"]["subtitles"] == target.subtitles
+        cue, = target.subtitles
+        assert (cue["start_ms"], cue["end_ms"], cue["text"]) == (100, 1100, "归港")
+        recent = db.scalars(select(TimelineRevision).where(
+            TimelineRevision.timeline_id == target.id
+        ).order_by(TimelineRevision.revision.desc()).limit(2)).all()
+        assert [r.snapshot["items"][0]["duration_ms"] for r in recent] == [1500, 1200]
+        assert recent[1].snapshot["subtitles"] == []
+        assert recent[0].snapshot["subtitles"] == target.subtitles
         assert all(j.status == "succeeded" for j in previews)
         changes = {row.status: row for row in db.scalars(select(EngineeringChange))}
         assert count(EngineeringChange) == 2 and changes["accepted"].committed_revision == 1
@@ -970,7 +1003,8 @@ def audit(logbook, requests):
         assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
         log("PASS 14 Temporal workflows,", len(logbook["decisions"]),
             "local SDK completions, one E2B test, 5 videos, 3 images,",
-            "8 settlements, 2 previews, 1 commit, 1 approved shot, 1 export, 1 locked cut,",
+            "8 settlements, 2 previews, 1 commit, 1 approved shot, 1 re-edit,",
+            "1 export, 1 locked cut,",
             "1 private recording shared, 1 corrected draft and 1 separately authorized publication")
         return [str(r.id) for r in runs]
 
