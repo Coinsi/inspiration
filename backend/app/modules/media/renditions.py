@@ -29,21 +29,19 @@ def enqueue(db, blob):
         )
 
 
-def lookup(db, blob, view):
-    """Return the prepared representation, or None while its worker is catching up."""
+def resolve_view(db, blob, view, row, ready):
+    """Use the authorized snapshot. Only queue a missing or racing rendition.
+
+    Returns both the browsing copy and the attempt flag for the image fallback.
+    The caller validates MIME and view compatibility before resolving the copy.
+    """
     image = blob.mime.startswith("image/")
-    video = blob.mime.startswith("video/")
-    if (
-        not (image or video)
-        or (view == "playback" and not video)
-        or (view == "display" and not image)
-    ):
-        return None
     if image and blob.width and blob.height:
         edge = 480 if view == "thumbnail" else 1280
         if max(blob.width, blob.height) <= edge and blob.size_bytes <= edge * 160:
-            return blob
-    row = db.get(MediaRendition, blob.hash)
+            return blob, False
+    if ready is not None:
+        return ready, False
     if row is None:
         enqueue(db, blob)
         row = db.get(MediaRendition, blob.hash)
@@ -73,7 +71,7 @@ def lookup(db, blob, view):
                 row.due_at = datetime.now(UTC) + timedelta(minutes=2)
                 log.warning("Could not prepare cover %s (%s)", blob.hash[:12], type(exc).__name__)
         digest = getattr(row, field)
-    return db.get(Blob, digest) if digest else None
+    return (db.get(Blob, digest) if digest else None), bool(row.attempts)
 
 
 def fast_start(path):

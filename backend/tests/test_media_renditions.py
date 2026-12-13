@@ -143,3 +143,89 @@ def test_incompatible_video_publishes_cover_before_browser_transcode(studio, tmp
         playback = db.get(Blob, row.playback_hash)
         assert playback.mime == "video/mp4" and renditions.fast_start(Path(playback.storage_uri))
         assert not renditions.process_next(db, lambda: False, playback=True)
+
+
+def test_read_cost_includes_live_session_ownership_and_rendition(studio, changing_video):
+    from sqlalchemy import event
+
+    client, sessions, ids, digest, url = publish(studio, changing_video, "video/mp4")
+    engine = sessions.kw["bind"]
+    costs = {}
+
+    def get(label, path="", **kwargs):
+        sql = []
+
+        def record(conn, cursor, statement, *other):
+            sql.append(statement.split(maxsplit=1)[0].upper())
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            return client.get(url + path, follow_redirects=False, **kwargs)
+        finally:
+            costs[label] = len(sql)
+            event.remove(engine, "before_cursor_execute", record)
+
+    assert get("original").content == changing_video
+    first = get("first", "?view=thumbnail")
+    assert first.status_code == 503 and first.headers.get("Retry-After") == "2"
+    assert get("waiting", "?view=thumbnail").status_code == 503
+    assert get("redirect", "?view=playback").status_code == 307
+    with sessions() as db:
+        assert renditions.process_next(db, lambda: False)
+    cover = get("poster", "?view=thumbnail")
+    assert cover.status_code == 200 and cover.headers["Content-Type"].startswith("image/")
+    full = get("playback", "?view=playback")
+    assert full.status_code == 200 and full.headers["etag"]
+    for start in (0, 50, 1234):
+        part = get(
+            f"range-{start}", "?view=playback", headers={"Range": f"bytes={start}-{start + 49}"},
+        )
+        assert part.status_code == 206 and part.content == full.content[start:start + 50]
+    assert get(
+        "cached", "?view=playback", headers={"If-None-Match": full.headers["etag"]},
+    ).status_code == 304
+    with sessions.begin() as db:
+        db.get(Project, ids["project"]).cover_blob_hash = None
+    revoked = get("lost-source", "?view=playback", headers={"If-None-Match": full.headers["etag"]})
+    assert revoked.status_code == 404
+    print("Authenticated reads", costs)
+    assert costs.pop("first") <= 4
+    assert max(costs.values()) <= 2
+
+
+def test_media_conditional_reads_repeat_auth_checks(studio, changing_video):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import delete
+
+    from app.core.auth_controls import revocation_key
+    from app.models.auth import RevokedToken
+    from app.models.identity import Membership, User
+
+    client, sessions, ids, _, url = publish(studio, changing_video, "video/mp4")
+    token = client.headers["Authorization"].split()[1]
+    first = client.get(url)
+    assert client.get(url, headers={"Range": "bytes=000064-127"}).content == changing_video[64:128]
+    assert client.get(url, headers={"Range": "bytes=-999999999999"}).content == changing_video
+    assert client.get(url, headers={"Range": "bytes=999999999999-"}).status_code == 416
+    headers = {"Range": "bytes=64-127", "If-None-Match": first.headers["etag"]}
+    assert client.get(url, headers=headers).status_code == 304
+    with sessions.begin() as db:
+        db.get(User, ids["user"]).auth_version += 1
+    assert client.get(url, headers=headers).status_code == 401
+    with sessions.begin() as db:
+        user = db.get(User, ids["user"])
+        user.auth_version -= 1
+        user.is_active = False
+    assert client.get(url + "?view=playback", headers=headers).status_code == 401
+    with sessions.begin() as db:
+        db.get(User, ids["user"]).is_active = True
+        db.add(RevokedToken(
+            token_hash=revocation_key(token), expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ))
+    assert client.get(url, params={"token": token}, headers=headers).status_code == 401
+    with sessions.begin() as db:
+        db.execute(delete(RevokedToken).where(RevokedToken.token_hash == revocation_key(token)))
+        db.execute(delete(Membership).where(Membership.user_id == ids["user"]))
+    assert client.get(url, headers=headers).status_code == 403
+    assert client.get(url + "?view=thumbnail", headers=headers).status_code == 403
