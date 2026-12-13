@@ -62,6 +62,7 @@ type Task = {
     message?: string;
     retryable?: boolean;
     model_retry?: ModelRetry;
+    retry_limit?: "step" | "receipt";
     recovery?: string;
     detail?: {
       reason?: string; required_units?: number; available_units?: number; shortfall_units?: number;
@@ -257,6 +258,11 @@ const labels: Record<string, string> = {
   get blocked() { return uiText("workbench:waitForPreviousStepsToComplete"); },
   get superseded() { return uiText("workbench:adjusted"); },
 };
+
+function retryNotice(error: Task["error"]) {
+  if (error?.retry_limit === "step") return uiText("workbench:stepRetriesExhausted");
+  if (error?.retry_limit === "receipt") return uiText("workbench:receiptRetriesExhausted");
+}
 
 function scheduledRetry(task: Task) {
   const retry = task.status === "queued" && task.error?.model_retry;
@@ -526,7 +532,7 @@ export function ProductionTask({
   const business = tasks.filter((t) => t.role !== "impact");
   const completed = business.filter((t) => t.status === "succeeded").length;
   const running = business.filter((t) => t.status === "running").length;
-  const ended = run?.status === "succeeded" || run?.status === "canceled";
+  const ended = run?.status === "succeeded" || run?.status === "canceled" || run?.status === "superseded";
   const budgetValue = Number(budget);
   const validBudget =
     budget.trim() !== "" &&
@@ -854,6 +860,7 @@ export function ProductionTask({
                       ? uiText(task.error.retryable ? "workbench:usageReadyToRetry" : "workbench:usageStepBlocked")
                       : task.error.message}</p>
                   )}
+                  {!ended && task.error?.retry_limit && <p>{retryNotice(task.error)}</p>}
                   {task.status === "uncertain" && (
                     <p>{uiText("workbench:theResultHasNotBeenVerifiedResubmissionIsOn")}</p>
                   )}
@@ -893,7 +900,7 @@ export function ProductionTask({
                     )}
                 </div>
                 <div className="production-step-actions">
-                  {task.status === "failed" && task.error?.recovery === "resume_receipt" && run.status !== "canceled" && (
+                  {task.status === "failed" && task.error?.recovery === "resume_receipt" && !ended && (
                     <button type="button" disabled={update.isPending}
                       onClick={() => send("resume_receipt", [task.id])}>
                       <RotateCcw size={14} />{uiText("workbench:reReceiveResults")}</button>
@@ -1086,6 +1093,9 @@ export function ProductionTask({
         <p className="production-brief-note" role="status"><ModelRetryNotice retry={nextRetry} /></p>
       )}
       {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
+      {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.retry_limit && (
+        <p className="production-brief-note">{retryNotice(actionable[0].error)}</p>
+      )}
       {compact && !detailsOpen && !useSnapshot && query.isError && <p className="production-brief-note" role="status">{uiText("workbench:progressUpdateInterrupted")}</p>}
       {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || uiText("workbench:actionFailed")}</p>}
       {compact ? <Modal open={detailsOpen} title={detailTitle} onClose={() => onDetailsChange?.(false)}>

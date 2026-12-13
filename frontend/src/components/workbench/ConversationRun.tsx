@@ -104,7 +104,10 @@ export type ChatRun = Partial<AgentOptions> & {
 export type ChatStep = {
   validation?: { done: number; total: number };
   id: string; tool: string; role?: string; message: string; status: string; parent_id?: string; job_id?: string | null;
-  error?: { code?: string; retryable?: boolean; recovery?: string; model_retry?: ModelRetry };
+  error?: {
+    code?: string; retryable?: boolean; recovery?: string;
+    model_retry?: ModelRetry; retry_limit?: "step" | "receipt";
+  };
 };
 
 export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): ProductionRun | undefined {

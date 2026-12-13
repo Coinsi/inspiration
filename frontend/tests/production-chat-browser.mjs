@@ -115,6 +115,19 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   scenario('needs_attention', 'uncertain', { message: '未知提交结果', retryable: false }); await load();
   assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0);
+  for (const [kind, text] of [
+    ['receipt','原结果已达到重新接收次数上限，请核对原任务。'],
+    ['step','这一步已用完手动重试次数。'],
+  ]) {
+    scenario('failed', 'failed', {message:'请求未完成', retryable:false, retry_limit:kind});
+    await load();
+    await page.getByText(text, {exact:true}).waitFor();
+    assert.equal(await page.getByRole('button', {name:/^(重试|重新接收结果)$/}).count(),0);
+    await page.locator('.production-brief-toggle').click();
+    await page.getByRole('dialog').getByText(text, {exact:true}).waitFor();
+    assert.equal(await page.getByRole('dialog').getByRole('button', {name:/^(重试|重新接收结果)$/}).count(),0);
+    await page.keyboard.press('Escape');
+  }
   const nextTry = new Date(Date.now()+317000).toISOString();
   scenario('running', 'queued', {
     code: 'PROVIDER_ERROR', retryable: true, model_retry: {at: nextTry, number: 2, limit: 6},

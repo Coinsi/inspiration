@@ -1179,5 +1179,7 @@
   "fileChecks": "Checked {{done}} of {{total}} files",
   "checkingBatch": "Checking {{done}}/{{total}}",
   "waitingModelRetry": "Waiting to retry the model",
-  "automaticModelRetry": "Automatic retry {{number}} of {{limit}} after {{at}}."
+  "automaticModelRetry": "Automatic retry {{number}} of {{limit}} after {{at}}.",
+  "stepRetriesExhausted": "No manual retries remain for this step.",
+  "receiptRetriesExhausted": "No retrieval attempts remain. Check the original job."
 }
