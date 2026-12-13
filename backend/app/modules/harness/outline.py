@@ -20,6 +20,7 @@ DRAFTS = frozenset({
 READS = frozenset({
     "capabilities.discover", "project.browse", "project.read", "project.overview",
     "memory.search", "production.read_history", "production.read_result",
+    "project.search_text", "project.read_context",
 })
 SOURCES = {
     ("story.create_novel", "story.append_chapter"): ("novel", "novel_id"),

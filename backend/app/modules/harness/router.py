@@ -67,6 +67,7 @@ def read_resource(
     resource_id: uuid.UUID,
     expected_updated_at: datetime | None = None,
     offset: int = Query(0, ge=0, le=100_000_000),
+    plain_text: bool = False,
     ctx: ProjectContext = RUN,
     db: Session = DB,
 ):
@@ -75,6 +76,7 @@ def read_resource(
         project_tools.Read(
             kind=kind, id=resource_id, offset=offset, expected_updated_at=expected_updated_at
         ),
+        plain_text=plain_text,
     )
 
 

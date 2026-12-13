@@ -20,7 +20,7 @@ from app.core.errors import Conflict
 from app.core.localization import msg
 from app.models.narrative import Chapter, ChapterReading, Novel, NovelReading
 
-ALGORITHM = 1
+ALGORITHM = 2
 BATCH_SIZE = 128
 MAX_BATCHES = 12
 MAX_INDEX_BYTES = 34000
@@ -34,7 +34,19 @@ VOLUME = re.compile(
     re.I,
 )
 TERM = re.compile(
-    r"[\u3400-\u9fff]{2,4}(?=说道|道[，：“]|大笑|笑道|闻言|心中|手中|突然|看着|问道|大喝|的声音|摇头|点头|转身|冲向|神色)|\b[A-Z][a-z]{3,31}\b"
+    # Anchor at a word boundary. Greedy suffixes such as the last four
+    # characters of "…轻轻地点了点头" are not useful leads.
+    r"(?<![\u3400-\u9fff])[\u3400-\u9fff]{2,5}?"
+    r"(?=说道|笑道|问道|答道|开口|冷声|低声|沉声|轻声|轻轻|淡淡|道[，：“]|"
+    r"大笑|闻言|心中|手中|突然|看着|大喝|的声音|摇了摇头|点了点头|摇头|点头|转身|冲向|神色)"
+    r"|\b[A-Z][a-z]{3,31}\b"
+)
+# Imperfect lexical suggestions are cheap to replace. Never use them as
+# identifiers, search filters, counts of people or standalone evidence.
+NON_SUBJECT = re.compile(
+    r"要知|自然|如此|心中暗|冷声|沉声|轻声|低声|轻轻|淡淡|连忙|随即|立即|突然|"
+    r"众人|两人|所有人|对方|自己|此刻|这时|此时|原来|笑着|点了|摇了|捏在|"
+    r".+[的地又却才在也则对向并着和将把从让被]|(?:他|她|它|我|你|只见|听到|看到|站在|就在).+"
 )
 SENTENCE = re.compile(r"[^\s。！？!?][^。！？!?\n]{0,320}[。！？!?]?")
 SIGNAL = re.compile(
@@ -120,11 +132,26 @@ def _status(db, project_id, pins):
     return status
 
 
+def search_keys(value: str) -> list[int]:
+    """Lossy two-character postings. The reader always verifies the exact source."""
+    folded = value.translate(ASCII_FOLD)
+    return sorted({
+        (ord(a) * 65599 + ord(b)) % 262139
+        for a, b in zip(folded, folded[1:], strict=False)
+    })
+
+
+UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+ASCII_FOLD = str.maketrans(UPPER, UPPER.lower())
+
+
 def _extract(row):
     text = row.content or ""
     if not text.strip():
         text = ""
-    words = Counter(match.group() for match in TERM.finditer(text))
+    words = Counter(
+        term for term in (m.group() for m in TERM.finditer(text)) if not NON_SUBJECT.fullmatch(term)
+    )
     terms = [term for term, _ in words.most_common(8)]
     # Keep beginning, middle and end separate. Sentences remain verbatim,
     # including in books with no whitespace or no sentence punctuation.
@@ -149,6 +176,7 @@ def _extract(row):
         characters=row.original_characters or len(text),
         excerpt=excerpt or text[:138],
         terms=terms,
+        pairs=None if row.original_characters else search_keys(text),
     )
 
 
@@ -231,6 +259,7 @@ def _store(db, batch):
                     "characters",
                     "excerpt",
                     "terms",
+                    "pairs",
                 )
             },
             where=(ChapterReading.source_updated_at < source.source_updated_at)
@@ -251,10 +280,25 @@ def pins_for(run, task, files):
         or run.context.get("quote_only")
         or task.state.get("outline")
         or task.state.get("saved_resources")
-        or task.state.get("review_decision")
+        or (task.state.get("review_decision") and not (
+            task.state["review_decision"].get("tool") == "sandbox.run"
+            and task.state.get("research")
+        ))
         or task.specification.get("expected_output", "reply") != "reply"
     ):
         return []
+    if not files:
+        # Prior turns are hints, not an instruction to load a possibly stale
+        # novel for an unrelated request. Resume indexing on a real lookup.
+        thread = run.context.get("reading_thread") or {}
+        work = task.state.get("research") or {}
+        if thread.get("origin") == "history" and (
+            thread["mode"] in {"overview", "inventory", "timeline"}
+            or task.state.get("book_reading")
+            or any(q["kind"] == "chapter" for q in work.get("queries", []))
+            or any(s["kind"] == "chapter" for s in work.get("sources", []))
+        ):
+            files = thread["files"]
     return [f for f in files if f.get("kind") == "novel"]
 
 
@@ -297,7 +341,7 @@ def advance(ticket, sessions, prepared, deadline):
             return
         run, task, _ = locked
         service.execution_context(db, run)
-        files = [f for f in run.context.get("project_files", []) if f.get("kind") == "novel"]
+        files = pins_for(run, task, run.context.get("project_files", []))
         status = _status(db, run.project_id, files)
         state = {**task.state, "book_reading": [{**s, "mode": "indexing"} for s in status]}
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
@@ -552,10 +596,52 @@ def _materials(db, books):
     return results
 
 
-def attach(db, locked, packet, books):
-    _, task, _ = locked
+def _leads(db, task, books):
+    """Supply search ideas, never evidence. Reuse the versioned volume index."""
+    novels = {uuid.UUID(b["id"]): b for b in books if b["with_text"] > MAX_FULL_CHAPTERS}
+    if not novels:
+        return {}
+    editions = {str(k): v["edition"] for k, v in novels.items()}
+    cached = task.state.get("reading_leads", {})
+    if cached.get("editions") == editions:
+        return cached["by_book"]
+    by_book = {}
+    for ident, sections in _selection(db, novels).items():
+        # A term prominent only in the opening should not erase later leads.
+        # Keep them per book and in reading order, without guessing identities.
+        leads = []
+        for start in range(0, len(sections), 6):
+            group = sections[start : start + 6]
+            counts = Counter(word for s in group for word in s.get("recurring_terms", []))
+            terms = [word for word, _ in counts.most_common(8)]
+            if terms:
+                leads.append({
+                    "range": [group[0]["range"][0], group[-1]["range"][1]],
+                    "terms": terms,
+                })
+        by_book[str(ident)] = leads
+    task.state = {**task.state, "reading_leads": {"editions": editions, "by_book": by_book}}
+    return by_book
+
+
+def attach(db, locked, packet, books, *, focused=False):
+    run, task, _ = locked
     materials, coverage = [], []
-    selections = _materials(db, books)
+    if focused:
+        # Keep the prompt budget for actual answers to this question. An
+        # index is not evidence until a matching passage has been read.
+        mode = (run.context.get("reading_thread") or {}).get("mode")
+        guides = _leads(db, task, books) if mode in {"inventory", "timeline"} else {}
+        selections = {
+            b["id"]: {
+                "mode": "indexed" if b["with_text"] else "empty",
+                "sources": [],
+                **({"leads": guides[b["id"]]} if guides.get(b["id"]) else {}),
+            }
+            for b in books
+        }
+    else:
+        selections = _materials(db, books)
     for status in books:
         material = selections[status["id"]]
         samples = [

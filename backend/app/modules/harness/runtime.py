@@ -34,6 +34,7 @@ from app.modules.harness import (
     book_reading,
     kernel,
     media_plan,
+    research,
     sandbox_execution,
     schemas,
     service,
@@ -87,8 +88,8 @@ def _discovery(ctx, context, task):
         for item, reason in capabilities.tool_index(
             ctx=ctx,
             context=context,
-            allowed=task.specification.get("allowed_tools"),
-            read_only=guidance.is_impact(task),
+            allowed=research.review_tools(task),
+            read_only=guidance.is_impact(task) or research.reviewing(task),
         )
         if reason is None
     )
@@ -103,6 +104,7 @@ def tool_context(run, ticket, task=None):
 
     context = task_context(run, task)
     context.input_context.update({
+        **research.tool_inputs(run, task),
         "read_preconditions": task.state.get("read_preconditions", []) if task else [],
         "execution": {
             "request_key": ticket["attempt_id"],
@@ -193,7 +195,9 @@ def prepare(db, ticket, *, reserve_text=False):
         task.kind == "agent" and not task.state.get("pending_action")
     )
     reading = None
-    if (deciding or recovered) and run.context.get("project_files"):
+    if (deciding or recovered) and (
+        run.context.get("project_files") or run.context.get("reading_thread")
+    ):
         reading = book_reading.prepare(
             db, locked, tool_context(run, ticket, task).input_context["project_files"]
         )
@@ -276,9 +280,32 @@ def prepare(db, ticket, *, reserve_text=False):
         dependencies = [found[key] for key in ids]
     context = tool_context(run, ticket, task)
     names = task.state.get("loaded_tools", task.specification.get("tools", []))
+    if (not names and research.focused(run, task) and not task.state.get("steps")
+            and "read" in run.policy["effects"]):
+        # Same permission/contract checks as discovery. These two read-only
+        # schemas save a model round trip, without executing a guessed query.
+        from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
+
+        names = [
+            tool.name for tool, reason in capabilities.tool_index(
+                ctx=ctx, context=context, names=research.READ_TOOLS, read_only=True,
+                allowed=task.specification.get("allowed_tools"),
+            ) if reason is None
+        ]
+        if names:
+            frozen = copy.deepcopy(
+                task.state.get("contract") or task.specification.get("contract", {})
+            )
+            frozen["contract_version"] = CONTRACT_VERSION
+            contracts = frozen.setdefault("tool_contracts", {})
+            for name in names:
+                contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
+            task.state = {**task.state, "loaded_tools": names, "contract": frozen}
     from app.modules.harness.prompt_budget import MAX_TOOLS
     from app.modules.harness.prompt_budget import bounded as bound_request
 
+    if research.reviewing(task):
+        names = [name for name in names if name in research.REVIEW_TOOLS]
     names = names[-MAX_TOOLS:]
     packet = {
         "protocol_version": kernel.PROTOCOL_VERSION,
@@ -324,7 +351,13 @@ def prepare(db, ticket, *, reserve_text=False):
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
     if reading:
-        book_reading.attach(db, locked, packet, reading["books"])
+        book_reading.attach(
+            db, locked, packet, reading["books"], focused=research.focused(run, task)
+        )
+    if investigation := research.packet_for(run, task):
+        # Recheck cached evidence before reusing it, including after resumption.
+        research.prepare_evidence(db, ctx, task.state.get("research", {}), investigation)
+        packet["research"] = investigation
     if (
         run.conversation_id and task.key == "coordinator" and not packet.get("outline")
         and not names and not packet["steps"] and not packet.get("quote_only")
@@ -337,7 +370,7 @@ def prepare(db, ticket, *, reserve_text=False):
             source = storyboard_source.selection(files, bundle.get("history"), goal=task.goal)
             if source:
                 packet["storyboard_source"] = source[0]
-    if context.input_context["allow_sandbox"]:
+    if context.input_context["allow_sandbox"] and not research.reviewing(task):
         from app.adapters.e2b_runner import configured
 
         if configured():
@@ -479,7 +512,7 @@ def prepare(db, ticket, *, reserve_text=False):
         ),
         "stream_reply": bool(
             run.conversation_id and not task.parent_id and not generation_packet
-            and not packet.get("repair_finish")
+            and not packet.get("research") and not packet.get("repair_finish")
         ),
         "generation_preparation": bool(generation_packet),
         "generation_brief": task.state.get("generation_brief"),
@@ -650,6 +683,11 @@ def apply_action(db, ticket, action):
     impact = guidance.is_impact(task)
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
+    if research.reviewing(task) and not (
+        isinstance(action, (schemas.FinishAction, schemas.QuestionAction))
+        or isinstance(action, schemas.ToolAction) and action.tool in research.REVIEW_TOOLS
+    ):
+        raise DecisionCorrection(msg("projectTools.readOnlyReview"))
     if run.context.get("quote_only") and not impact:
         from app.modules.harness import media_quote
 
@@ -702,6 +740,17 @@ def apply_action(db, ticket, action):
         from app.modules.harness import outline
 
         outline.guard(state, action, spec=task.specification)
+    if isinstance(action, schemas.ToolAction) and research.intercept_repeat(
+        run, task, state, action
+    ):
+        if state["research"]["stalls"] < 4:
+            attempt.operation = {**attempt.operation, "phase": "reading_check"}
+            service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
+            return
+        state["research"]["corrections"] = 3
+        action = schemas.FinishAction(
+            kind="finish", message=str(msg("projectTools.insufficient")), basis="insufficient",
+        )
     if isinstance(action, schemas.OutlineAction):
         from app.modules.harness import outline
 
@@ -713,7 +762,7 @@ def apply_action(db, ticket, action):
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
     elif isinstance(action, schemas.ToolAction):
         context = tool_context(run, ticket, task)
-        allowed_tools = task.specification.get("allowed_tools")
+        allowed_tools = research.review_tools(task)
         if discovery := _schema_preflight(
             action, task=task, state=state, ctx=ctx, context=context,
             allowed=allowed_tools, impact=impact,
@@ -836,7 +885,8 @@ def apply_action(db, ticket, action):
             discovered = [
                 entry(item, reason)
                 for item, reason in capabilities.tool_index(
-                    ctx=ctx, context=context, allowed=allowed_tools, read_only=impact,
+                    ctx=ctx, context=context, allowed=allowed_tools,
+                    read_only=impact or research.reviewing(task),
                     **action.arguments,
                 )
             ]
@@ -941,6 +991,7 @@ def apply_action(db, ticket, action):
             if not locked:
                 service.finish_attempt(db, ticket, locked=locked, result=_trim_receipt(receipt))
                 return
+            research.observe(run, task, state, receipt, action.arguments)
             if (
                 action.tool == "media.inspect"
                 and receipt["status"] == "succeeded"
@@ -1206,6 +1257,14 @@ def apply_action(db, ticket, action):
             raise DecisionCorrection(msg("harness.quoteOnly"))
         if kernel.pending_lookup(state):
             raise DecisionCorrection(msg("harness.lookupReceiptRequired"))
+        checked = research.check_finish(db, ctx, run, task, state, action)
+        if checked is None:
+            # Keep the first draft private. The persisted state schedules a
+            # further search or review under the existing budget and lease.
+            attempt.operation = {**attempt.operation, "phase": "reading_check"}
+            service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
+            return
+        action = checked
         expected = task.specification.get("expected_output", "reply")
         from app.modules.harness import saved_resources
         from app.modules.harness.evidence import collect_receipts

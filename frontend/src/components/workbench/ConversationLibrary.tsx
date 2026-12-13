@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
@@ -15,7 +15,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatLocale, message as t } from "@/lib/localization";
 import { ReferencePreview, type ComposerReference } from "./ComposerReferences";
 import { ConversationMemory, type MemorySource } from "./ConversationMemory";
-import type { FileSelection, ReadingCoverage, SavedResource } from "./ConversationRun";
+import type { FileSelection, ReadingCoverage, ReadingTrace, SavedResource } from "./ConversationRun";
 import "./conversation-library.css";
 
 type FileItem = SavedResource & {
@@ -146,6 +146,28 @@ export function BookReading({ book, open }: { book: ReadingCoverage; open: (item
   </details>;
 }
 
+export function ResearchSources({ trace, open }: {
+  trace: ReadingTrace; open: (item: SavedResource) => void;
+}) {
+  if (trace.status === "closed" || (trace.status === "complete" && !trace.sources.length)) return null;
+  const label = t("workbench:investigation." + trace.status, {
+    n: amount(trace.passages), files: amount(trace.sources.length), searches: amount(trace.searches),
+  });
+  const title = <><FileIcon kind={trace.sources[0]?.kind || "chapter"} size={14} /><span>{label}</span></>;
+  if (!trace.sources.length) return <div className="conversation-run-log library-reading" role="status">{title}</div>;
+  return <details className="conversation-run-log library-reading library-investigation">
+    <summary>{title}<ChevronRight size={14} aria-hidden /></summary>
+    <ol>
+      {trace.sources.map(source => <li key={source.number} value={source.number}>
+        <button type="button" onClick={() => open(source)}>
+          <span className="library-source-number">{source.number}</span>
+          <span>{[source.parent_name, source.name].filter(Boolean).join(" · ")}</span>
+        </button>
+      </li>)}
+    </ol>
+  </details>;
+}
+
 function FolderIndex({ onSelect }: { onSelect: (kind: string) => void }) {
   return <nav aria-label={t("workbench:libraryFolders")} className="library-folder-index">
     {groups.map(group => <section key={group.label}>
@@ -224,14 +246,20 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
   const { projectId, onChoose, files, skills, references, mediaFull, disabled } = props;
   const { kind, id } = item;
   const [latest, setLatest] = useState(false);
+  const [startAtTop, setStartAtTop] = useState(false);
+  const anchor = latest || startAtTop ? undefined : item.offset;
+  const start = Math.max(0, (anchor ?? 0) - 130);
+  const transcript = kind === "transcription" && item.offset != null && !latest;
+  const highlight = useRef<HTMLElement>(null);
   const version = !latest && "expected_updated_at" in item ? String(item.expected_updated_at)
     : !latest && "updated_at" in item ? String(item.updated_at) : "";
   const query = useInfiniteQuery({
-    queryKey: ["project-library", projectId, "item", kind, id, version],
-    initialPageParam: { offset: 0, version },
+    queryKey: ["project-library", projectId, "item", kind, id, version, start, anchor != null, transcript],
+    initialPageParam: { offset: start, version },
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ offset: String(pageParam.offset) });
       if (pageParam.version) params.set("expected_updated_at", pageParam.version);
+      if (transcript) params.set("plain_text", "true");
       return api.get<{ item: FileItem }>("/projects/" + projectId + "/production/resources/" + kind + "/" + id + "?" + params, { signal });
     },
     getNextPageParam: page => page.item.next_offset == null ? undefined : {
@@ -240,6 +268,14 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
     retry: false, staleTime: 10000,
   });
   const data = query.data?.pages[0].item;
+  useEffect(() => {
+    const node = highlight.current;
+    const container = node?.parentElement;
+    if (anchor == null || !node || !container) return;
+    // A short prefix can still span many lines in a script or a transcript.
+    const top = node.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    container.scrollTop += top - container.clientHeight * .35;
+  }, [anchor, data]);
   const changed = query.error instanceof ApiError && query.error.code === "VERSION_CONFLICT";
   if (query.isPending) return <p role="status">{t("workbench:libraryLoading")}</p>;
   if (query.isError && (!data || changed)) return <ErrorNotice error={query.error} retry={() => {
@@ -259,6 +295,10 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
     : !media && !isSkill && !existing && files.length >= 12 ? t("workbench:libraryTooMany") : undefined;
   const text = query.data?.pages.map(page => page.item.content || "").join("") || "";
   const pages = query.data?.pages.length || 0;
+  // Server offsets count Unicode characters, not JavaScript UTF-16 units.
+  const chars = anchor != null ? Array.from(text) : [];
+  const mark = anchor != null ? anchor - start : 0;
+  const cited = anchor != null && mark < chars.length;
   return <div className="library-preview">
     <h4><FileIcon kind={kind} />{name({ ...data, kind })}</h4>
     <p className="library-hint">{[label(kind), ...metadata(data), data.code, t("workbench:libraryUpdated", { date: stamp(data) })].filter(Boolean).join(" · ")}</p>
@@ -266,7 +306,7 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
       <p className="library-hint">{t(data.revision === data.published_revision
         ? "workbench:libraryTranscriptPublished" : "workbench:libraryTranscriptDraft",
       { n: data.cue_count ?? 0 })}</p>
-      {!!data.preview?.length && <ol className="library-content">
+      {!text && !!data.preview?.length && <ol className="library-content">
         {data.preview.map(cue => <li key={cue.id} className="mb-2 break-words">
           <small className="block text-muted-foreground">{mediaTime(cue.start_ms)} – {mediaTime(cue.end_ms)}</small>
           {cue.text}
@@ -278,7 +318,12 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
       </Link>
     </>}
     {media && <div className="library-thumbnail"><ReferencePreview projectId={projectId} item={media} /></div>}
-    {text && (kind === "chapter" || kind === "novel"
+    {cited && start > 0 && <Button type="button" size="sm" variant="ghost"
+      onClick={() => setStartAtTop(true)}>{t("workbench:readingBeginning")}</Button>}
+    {cited && <article className="library-content library-manuscript" tabIndex={0}>
+      {chars.slice(0, mark).join("")}<mark ref={highlight}>{chars.slice(mark, mark + 40).join("")}</mark>{chars.slice(mark + 40).join("")}
+    </article>}
+    {!cited && text && (kind === "chapter" || kind === "novel"
       ? <article className="library-content library-manuscript" tabIndex={0}>{text}</article>
       : <pre className="library-content" tabIndex={0}>{formatContent(text)}</pre>)}
     {kind === "chapter" && !text && <p className="library-hint">{t("workbench:libraryChapterEmpty")}</p>}
@@ -330,7 +375,7 @@ export function ConversationLibrary(props: LibraryProps) {
       <button type="button" aria-pressed={view.mode === "memory"} onClick={() => open({ mode: "memory" })}><BookMarked size={16} />{t("workbench:libraryMemory")}</button>
       {wide && <button type="button" aria-label={t("workbench:libraryHide")} onClick={onClose}><X size={16} /></button>}
     </header>
-    <div className="conversation-library-scroll" key={item?.id || folder?.kind || view.mode}>
+    <div className="conversation-library-scroll" key={item ? [item.kind, item.id, item.offset].join(":") : folder?.kind || view.mode}>
       {view.mode === "memory" ? <ConversationMemory key={workId + (view.source?.id || "")}
         projectId={projectId} workId={workId} workName={workName} source={view.source}
         onDone={() => { if (view.source) open({ mode: "memory" }); }} /> : <>
@@ -340,7 +385,7 @@ export function ConversationLibrary(props: LibraryProps) {
         }}>
           <ArrowLeft size={16} />{item ? (folder ? label(folder.kind) : t("workbench:libraryAll")) : label(folder.kind)}
         </button>}
-        {item ? <Preview key={item.id} {...props} item={item}
+        {item ? <Preview key={[item.id, item.offset, item.expected_updated_at].join(":")} {...props} item={item}
           chooseFolder={next => { setPath([...path, next]); open({ mode: "files" }); }} />
           : folder ? <PageList projectId={projectId} folder={folder} onChoose={item => open({ mode: "files", item })} />
           : <FolderIndex onSelect={kind => setPath([{ kind }])} />}

@@ -487,6 +487,8 @@
   "conversation.reviewSandbox": "运行前请检查代码和将发送给 E2B 的素材。",
   "conversation.reviewActions": "请逐项查看下面的操作。只有你确认的操作才会执行。",
   "tools.projectBrowse": "分页按名称或编码查找项目作品、小说、章节、剧本、场次、镜头、资产、设定、提示词、素材、画布、导演场景、剪辑、审阅和技能。用 parent_id 查下级，用 next_after 继续。",
+  "tools.searchText": "全文检索项目正文。使用 query 或 terms 列表，any 任一词，all 同文件共现，grep 支持 别名|人名 或 人名.{0,60}(事件|事件)。章节按小说 parent_id 限定，默认跨段选取，每个文件返回一个位置。指定 id 和 start 可续搜文件内后续命中。",
+  "tools.readContext": "批量回读项目正文。hits 传检索返回的 hit 字符串列表，或 locations 指定 kind、id、expected_updated_at 和字符 offset。返回编号原文，可用【编号】标注依据。最多 12 处，共 12000 字符。",
   "tools.projectRead": "读取项目资料的指定片段。续读传 expected_updated_at 和 next_offset。剧本按场次读，技能正文仅能读取已选版本。",
   "tools.story.create_novel": "创建小说和第一章正文，确认后保存。",
   "tools.story.append_chapter": "在已有小说末尾追加一个新章节，保留已有内容。",

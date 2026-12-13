@@ -434,6 +434,10 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     rows, more = _page(db, c)
     ordinal = rows[-1].ordinal + 1 if rows else 1
     history = history_snapshot(rows)
+    from app.modules.harness.research import previous
+
+    if previous_reading := previous(rows):
+        history["reading_thread"] = previous_reading
     history["history_truncated"] |= more or bool(rows and rows[0].ordinal > 1)
     user = ConversationMessage(
         conversation_id=c.id,

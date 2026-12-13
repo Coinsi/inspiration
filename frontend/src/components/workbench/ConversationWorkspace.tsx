@@ -107,7 +107,7 @@ import { ComposerModelPicker } from "./ComposerModelPicker";
 import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ConversationTaskState } from "./ConversationTaskState";
 import { ProductionTask } from "./ProductionTask";
-import { BookReading, ConversationLibrary, FileChips, type LibraryView } from "./ConversationLibrary";
+import { BookReading, ConversationLibrary, FileChips, ResearchSources, type LibraryView } from "./ConversationLibrary";
 import { AssistantSettings } from "./ConversationMemory";
 import {
   actionLabel, defaultAgentOptions, PlanDecision, RunActivity, RunReview, snapshot,
@@ -1535,6 +1535,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               </div>
               {run?.book_reading?.map(book => <BookReading key={book.id} book={book}
                 open={item => setLibrary({ mode: "files", item })} />)}
+              {run?.reading && <ResearchSources trace={run.reading}
+                open={item => setLibrary({ mode: "files", item })} />}
               {run && <RunActivity run={run} onInspect={currentRun ? () => setDetailsId(m.id) : undefined} />}
               {m.role === "user" ? (
                 <>
@@ -1556,6 +1558,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               ) : (
                 <ConversationAnswer
                   content={standardReply ? undefined : m.content}
+                  sources={run?.reading?.sources.map(item => ({
+                    number: item.number, name: item.name,
+                    open: () => setLibrary({ mode: "files", item }),
+                  }))}
                   blocks={m.context.ui_blocks}
                   disabled={busy || blocked || !!detail.data?.archived}
                   onReply={text => {

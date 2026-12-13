@@ -3,8 +3,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import (
@@ -58,7 +68,8 @@ class Chapter(Base, TimestampMixin):
         import hashlib
         import json
 
-        return hashlib.sha256(json.dumps([self.title, self.content], ensure_ascii=False).encode()).hexdigest()
+        data = json.dumps([self.title, self.content], ensure_ascii=False).encode()
+        return hashlib.sha256(data).hexdigest()
 
     __table_args__ = (Index("ix_chapter_novel_ordinal", "novel_id", "ordinal"),)
 
@@ -75,6 +86,11 @@ class ChapterReading(Base):
     characters: Mapped[int] = mapped_column(Integer)
     excerpt: Mapped[str] = mapped_column(Text)
     terms: Mapped[list] = mapped_column(JSONB)
+    pairs: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
+    __table_args__ = (
+        Index("ix_chapter_reading_pairs", "pairs", postgresql_using="gin",
+              postgresql_where=text("pairs IS NOT NULL")),
+    )
 
 
 class NovelReading(Base):
@@ -153,7 +169,10 @@ class Script(Base, CodedMixin, TimestampMixin, SoftDeleteMixin):
         "content_blocks", JSONB, nullable=False, default=list, server_default="[]"
     )
     screenplay: Mapped[list["Scene"]] = relationship(
-        primaryjoin="and_(Script.id == Scene.script_id, Scene.script_position.is_not(None), Scene.deleted_at.is_(None))",
+        primaryjoin=(
+            "and_(Script.id == Scene.script_id, Scene.script_position.is_not(None), "
+            "Scene.deleted_at.is_(None))"
+        ),
         order_by="Scene.script_position", viewonly=True,
     )
 

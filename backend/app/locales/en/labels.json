@@ -487,6 +487,8 @@
   "conversation.reviewSandbox": "Review the code and files to be sent to E2B before running.",
   "conversation.reviewActions": "Review the actions below. Only the ones you approve will run.",
   "tools.projectBrowse": "Find creative project resources by title or code. Use parent_id for child resources and next_after to continue.",
+  "tools.searchText": "Search project text by query or terms. Use any, all for co-occurrence, or grep for alias|name or name.{0,60}(event|event). Filter chapters by novel parent_id. One hit per file, spread across the timeline. Pass id and start to find later matches within a file.",
+  "tools.readContext": "Read hit strings in hits or locations with kind, id, expected_updated_at and character offset. Cite numbered passages with 【number】. Up to 12 passages and 12000 characters in total.",
   "tools.projectRead": "Read a page of project content. Continue with expected_updated_at and next_offset. Browse scenes to read a screenplay. Skill files require a selected version.",
   "tools.story.create_novel": "Propose a novel including the first chapter.",
   "tools.story.append_chapter": "Propose a new chapter at the end of an existing novel.",

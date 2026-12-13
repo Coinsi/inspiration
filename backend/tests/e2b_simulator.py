@@ -1,4 +1,4 @@
-"""Loopback-only E2B protocol probe. Only the two hardcoded programs may run in Docker."""
+"""Loopback-only E2B protocol probe. Only the hardcoded programs may run in Docker."""
 
 import base64
 import json
@@ -18,20 +18,30 @@ TEXT = "from pathlib import Path\nPath('result.txt').write_text(str(sum(range(10
 IMAGE = "from pathlib import Path\nPath('result.png').write_bytes(Path('input_1.png').read_bytes())"
 
 
+PASSAGE = (
+    "from pathlib import Path\n"
+    "n = Path('input_1.txt').read_text(encoding='utf-8').count('信物')\n"
+    "Path('result.txt').write_text(str(n))"
+)
+
+
 def run_sample(files):
     program = files["agent.py"].decode()
-    if program not in {TEXT, IMAGE}:
+    if program not in {TEXT, IMAGE, PASSAGE}:
         raise AssertionError("Not a fixed sandbox fixture")
     if os.environ.get("INSPIRATION_TEST_E2B_DOCKER") != "1":
+        if program == PASSAGE:
+            return str(files["input_1.txt"].decode("utf-8").count("信物")).encode()
         return b"5050" if program == TEXT else files["input_1.png"]
+    name = "input_1.txt" if program == PASSAGE else "input_1.png"
     # No host mounts, network, elevated permissions or persistent writes.
     script = (
         "import pathlib,sys,base64\n"
         "source=sys.stdin.buffer.read()\n"
-        "pathlib.Path('input_1.png').write_bytes(base64.b64decode(source))\n"
+        f"pathlib.Path('{name}').write_bytes(base64.b64decode(source))\n"
         + program
         + "\nsys.stdout.buffer.write(pathlib.Path('"
-        + ("result.txt" if program == TEXT else "result.png")
+        + ("result.png" if program == IMAGE else "result.txt")
         + "').read_bytes())"
     )
     return subprocess.run(
@@ -59,7 +69,7 @@ def run_sample(files):
             "-c",
             script,
         ],
-        input=base64.b64encode(files.get("input_1.png", b"")),
+        input=base64.b64encode(files.get(name, b"")),
         capture_output=True,
         check=True,
         timeout=25,
@@ -135,7 +145,7 @@ def server(monkeypatch):
                 self.reply(200, [{"name": filename, "type": "file", "path": path}])
             elif parsed.path == "/process.Process/Start":
                 assert e2b_runner.COMMAND.encode() in body, body[:300]
-                name = "result.txt" if files["agent.py"] == TEXT.encode() else "result.png"
+                name = "result.png" if files["agent.py"] == IMAGE.encode() else "result.txt"
                 files[name] = run_sample(files)
                 self.reply(
                     200,

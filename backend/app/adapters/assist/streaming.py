@@ -16,6 +16,10 @@ class CompletionReadError(ValueError):
     """Only locally authored messages from this reader are safe to show to users."""
 
 
+class CompletionTruncated(CompletionReadError):
+    """Provider explicitly exhausted the output allowance. Never parse the partial action."""
+
+
 class CompletionInterrupted(CompletionReadError):
     """No terminal response was received. Only a new model decision may be retried."""
 
@@ -29,7 +33,7 @@ def _check_finish(reason):
     if not reason or reason == "stop":
         return
     if reason == "length":
-        raise CompletionReadError("模型输出达到长度上限，回复未完整结束")
+        raise CompletionTruncated("模型输出达到长度上限，回复未完整结束")
     if reason == "content_filter":
         raise CompletionReadError("上游模型因内容审核停止了回复")
     raise CompletionReadError("模型回复未完整结束")

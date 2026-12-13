@@ -54,11 +54,12 @@ def _prepare(sessions, ticket, ident):
         if review["result"] != snapshot:
             raise Conflict(msg("sandbox.changed"))
         for blob in set(blobs):
-            db.expunge(blob)
+            if not isinstance(blob, bytes):
+                db.expunge(blob)
     # Resolve fixed CAS identities without holding the run row over object storage.
     files = []
     for info, blob in zip(snapshot["inputs"], blobs, strict=True):
-        data = cas.read_bytes(blob)
+        data = blob if isinstance(blob, bytes) else cas.read_bytes(blob)
         if len(data) != info["bytes"] or runner.digest(data) != info["sha256"]:
             raise Conflict(msg("sandbox.invalidInput"))
         files.append((info["file"], data))

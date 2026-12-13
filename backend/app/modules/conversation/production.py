@@ -446,12 +446,15 @@ def start(db, ctx, conversation, message, data, history):
                 if data.media or not configured():
                     raise Conflict(msg("sandbox.unavailable"))
             plan, quote = None, None
-            policy = schemas.Policy(max_parallel=settings.production_chat_parallel)
+            policy = schemas.Policy(
+                max_parallel=settings.production_chat_parallel,
+                **({} if data.media else {"max_actions": 96, "max_total_actions": 600}),
+            )
             if options.profile == "extended" and not data.media:
                 # More graph/time headroom, never a larger model or paid generation grant.
                 policy = schemas.Policy(
                     max_parallel=settings.production_chat_parallel,
-                    max_tasks=192, max_actions=120, max_total_actions=1500,
+                    max_tasks=192, max_actions=192, max_total_actions=1800,
                     max_active_seconds=7 * 86400, max_model_service_retries=6,
                 )
             from app.modules.harness.generation_context import needed as needs_generation_context
@@ -517,6 +520,9 @@ def start(db, ctx, conversation, message, data, history):
                 "direct_request": bool(data.media),
                 "generation_context_version": 1 if contextual_media else None,
             }
+            from app.modules.harness import research
+
+            research.begin(run, data, history)
             if data.media:
                 run.context = {**run.context, "estimate": quote}
                 # This transaction inserted the run and already owns it. Flush
@@ -1137,6 +1143,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "saved_resources": [
                 item for t in rows for item in t.state.get("saved_resources", [])
             ][-64:],
+            "reading": next((
+                t.state["reading_view"] for t in rows if not t.parent_id
+                and t.status != "superseded" and t.state.get("reading_view")
+            ), None),
             "book_reading": [
                 item for t in rows if t.status != "superseded"
                 for item in t.state.get("book_reading", [])

@@ -20,7 +20,7 @@ class Strict(BaseModel):
 class Policy(Strict):
     max_parallel: int = Field(default=3, ge=1, le=8)
     max_tasks: int = Field(default=64, ge=1, le=256)
-    max_actions: int = Field(default=40, ge=1, le=200)
+    max_actions: int = Field(default=40, ge=1, le=400)
     max_total_actions: int = Field(default=240, ge=1, le=2000)
     max_active_seconds: int = Field(default=7200, ge=60, le=30 * 86400)
     max_preview_jobs: int = Field(default=12, ge=0, le=100)
@@ -253,6 +253,10 @@ class FinishAction(Strict):
     message: str = Field(min_length=1, max_length=8000)
     artifacts: list[dict] = Field(default_factory=list, max_length=MAX_FINISH_SELECTION)
     quality_report_id: uuid.UUID | None = None
+    # Optional so persisted actions and decision fingerprints remain compatible.
+    basis: Literal["unrelated", "insufficient"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 class WaitAction(Strict):

@@ -223,7 +223,7 @@ def _visible(project_id, resource):
     return query
 
 
-def bind_files(db, ctx, files, *, destinations=False):
+def bind_files(db, ctx, files, *, destinations=False, validate_only=False):
     """One scoped query for a mixed batch. Labels always come from the database."""
     if not files:
         return []
@@ -240,7 +240,7 @@ def bind_files(db, ctx, files, *, destinations=False):
         if kind == "novel":
             from app.modules.harness.book_reading import binding
             visible = visible.add_columns(binding().label("book"))
-        elif kind == "chapter":
+        elif kind == "chapter" and not validate_only:
             visible = visible.add_columns(func.length(Chapter.content).label("characters"))
         query = visible.subquery()
         extra = []
@@ -251,7 +251,7 @@ def bind_files(db, ctx, files, *, destinations=False):
             info = literal(None, JSONB)
             if kind == "novel":
                 info = cast(query.c.book, JSONB)
-            elif kind == "chapter":
+            elif kind == "chapter" and not validate_only:
                 info = func.jsonb_build_object(
                     "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
                     "ordinal", query.c.ordinal, "characters", query.c.characters,
@@ -354,7 +354,7 @@ def _adjacent(previous):
     ).scalar_subquery()
 
 
-def read(db, ctx, context, args):
+def read(db, ctx, context, args, *, plain_text=False):
     resource = RESOURCES[args.kind]
     model = resource.model
     query = _visible(ctx.project.id, resource).where(model.id == args.id)
@@ -363,7 +363,7 @@ def read(db, ctx, context, args):
         query = query.add_columns(cast(binding(), JSONB).label("book"))
     elif model is Chapter:
         query = query.add_columns(func.length(Chapter.content).label("characters"))
-        if context is None and args.offset == 0:
+        if context is None:
             query = query.add_columns(
                 cast(_adjacent(True), JSONB).label("previous"),
                 cast(_adjacent(False), JSONB).label("next"),
@@ -379,13 +379,10 @@ def read(db, ctx, context, args):
             func.jsonb_array_length(model.cues).label("cue_count"),
             cue_slice(0, 4).label("preview"),
         )
-    if len(resource.contents) == 1:
-        value = cast(getattr(model, resource.contents[0]), Text)
-    elif resource.contents:
-        columns = [v for k in resource.contents for v in (k, getattr(model, k))]
-        value = cast(func.jsonb_build_object(*columns), Text)
-    else:
-        value = literal("")
+    from app.modules.harness import text_tools
+
+    include_text = resource.contents or (plain_text and model is TranscriptionRun)
+    value = text_tools.content(resource) if include_text else literal("")
     # PostgreSQL slices large chapters/documents before they reach the worker.
     row = (
         db.execute(
@@ -417,7 +414,9 @@ def read(db, ctx, context, args):
         from app.modules.harness import book_reading
 
         result.update(result.pop("book"))
-        result["chapters"] = {"tool": "project.browse", "kind": "chapter", "parent_id": str(args.id)}
+        result["chapters"] = {
+            "tool": "project.browse", "kind": "chapter", "parent_id": str(args.id),
+        }
         if context:
             for ref in context.input_context.get("project_files", []):
                 if (ref["kind"] == "novel" and ref["id"] == str(args.id)
@@ -438,7 +437,7 @@ def read(db, ctx, context, args):
             "id": str(args.id),
             "expected_blob_hash": row.original_hash,
         }
-    if resource.contents:
+    if include_text:
         result["content"] = content[: args.limit]
         result["fields"] = resource.contents
         result["offset"] = args.offset
@@ -481,9 +480,16 @@ def overview(db, ctx, context):
 
 
 def register_tools():
+    from app.modules.harness import text_tools
+
     for name, label, schema, handler in (
         ("project.browse", "tools.projectBrowse", Browse, browse),
         ("project.read", "tools.projectRead", Read, read),
+        ("project.search_text", "tools.searchText", text_tools.SearchText, text_tools.search_text),
+        (
+            "project.read_context", "tools.readContext",
+            text_tools.ReadContext, text_tools.read_context,
+        ),
     ):
         if name in registry.CATALOG:
             continue

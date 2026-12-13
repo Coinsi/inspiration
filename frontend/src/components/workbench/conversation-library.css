@@ -278,6 +278,41 @@
   overflow-wrap: anywhere;
   padding-inline-end: 6px;
 }
+.library-manuscript mark {
+  color: inherit;
+  background: hsl(var(--accent) / 0.16);
+  border-bottom: 1px solid hsl(var(--accent) / 0.5);
+}
+.response-prose .conversation-citation-run { white-space: nowrap; }
+.response-prose p:has(.conversation-citation-run) { text-wrap: pretty; }
+.response-prose .conversation-citation {
+  vertical-align: .18em;
+  font-size: .78em;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  min-width: 1.5em;
+  padding-inline: .3em;
+  margin-inline: .16em;
+  line-height: 1.5;
+  border-radius: 5px;
+  color: hsl(var(--accent));
+  background: hsl(var(--accent) / .09);
+}
+.response-prose .conversation-citation:is(:hover, :focus-visible) {
+  background: hsl(var(--accent) / .2);
+  text-decoration: underline;
+}
+.conversation-run-log.library-investigation li::before { display: none; }
+.library-source-number {
+  display: inline-block;
+  min-width: 1.65em;
+  padding-inline: .3em;
+  border-radius: 5px;
+  font-size: .92em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: hsl(var(--accent) / .09);
+}
 .library-chapter-nav { display: flex; justify-content: space-between; }
 .conversation-run-log.library-reading { font-size: 12px; line-height: 20px; }
 div.library-reading, .conversation-run-log.library-reading summary {

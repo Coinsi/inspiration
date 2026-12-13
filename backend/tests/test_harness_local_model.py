@@ -55,13 +55,15 @@ async def settled(client, path, rid):
 
 @pytest.fixture
 def writer(studio, local_writer, monkeypatch):
-    from app.modules.harness import kernel
+    from app.modules.harness import kernel, research
 
     infer = kernel.cloud
 
     def observed(config, packet, media):
         selected = kernel.system_for(packet, media)
-        group = next((k for k, v in vars(kernel).items() if k.endswith("SYSTEM") and v is selected))
+        group = "RESEARCH_SYSTEM" if selected is research.SYSTEM else next(
+            k for k, v in vars(kernel).items() if k.endswith("SYSTEM") and v is selected
+        )
         print("Contract", group, [tool["name"] for tool in packet.get("tools", [])], flush=True)
         decision = infer(config, packet, media)
         action = decision.action
@@ -196,6 +198,45 @@ async def test_real_project_lookup_uses_actual_rows(writer, tmp_path):
             handle = env.client.get_workflow_handle(workflow_id(key))
             assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
             print("Replayed lookup", (await replay_run(key, client=env.client))["events"])
+
+
+@pytest.mark.asyncio
+async def test_real_middle_chapter_and_unpinned_followup(studio, writer, tmp_path):
+    """Random facts outside the title, first page, and scripted examples."""
+    from app.models.narrative import Chapter
+    from tests.test_book_reading import book
+
+    client, sessions, _, path, _, send = writer
+    ref = book(studio, 90)
+    code = "K" + secrets.token_hex(4).upper()
+    with sessions.begin() as db:
+        rows = db.scalars(select(Chapter).where(
+            Chapter.novel_id == uuid.UUID(ref["id"]), Chapter.ordinal.in_([39, 82]),
+        ))
+        for row in rows:
+            row.content = (
+                f"在雾港，江雪接过一块木牌。木牌背面刻着暗号 {code}。她把木牌收起来。"
+                if row.ordinal == 39 else
+                "归航以后，江雪将木牌交给了守塔人陆予河。陆予河把它放进了灯塔里的保险箱。"
+            )
+    async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=45),
+        dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
+        dev_server_database_filename=str(tmp_path / "reading.db"),
+    ) as env, workers(env.client, sessions, enable_relay=False):
+        for question, expected, ordinal in (
+            ("这本小说里江雪接到的木牌上刻着什么暗号？", code, 39),
+            ("那她后来把木牌交给了谁？", "陆予河", 82),
+        ):
+            rid = send(path, question, project_files=[ref] if ordinal == 39 else [])
+            assert await pump(env.client, sessions) == 1
+            answer = await settled(client, path, rid)
+            assert answer["status"] == "completed" and expected in answer["content"]
+            reading = answer["context"]["production"]["reading"]
+            assert reading["verified_versions"] and reading["passages"]
+            assert any(row["ordinal"] == ordinal for row in reading["sources"])
+            handle = env.client.get_workflow_handle(workflow_id(uuid.UUID(rid)))
+            assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
 
 
 @pytest.mark.asyncio

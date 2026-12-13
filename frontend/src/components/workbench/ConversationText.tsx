@@ -2,13 +2,15 @@ import { useI18n } from "@/lib/i18n";
 
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { ResponseMarkdown } from "../ui/response-markdown";
+import { ResponseMarkdown, type ProseSource } from "../ui/response-markdown";
 
 export function ConversationText({
   content,
   user,
   prefix,
+  sources,
 }: {
+  sources?: ProseSource[];
   prefix?: React.ReactNode;
   content: string;
   user: boolean;
@@ -22,7 +24,7 @@ export function ConversationText({
       <div
         className={`conversation-markdown ${collapsible && !expanded ? "is-collapsed" : ""}`}
       >
-        {user ? <p>{prefix}{content}</p> : <ResponseMarkdown>{content}</ResponseMarkdown>}
+        {user ? <p>{prefix}{content}</p> : <ResponseMarkdown sources={sources}>{content}</ResponseMarkdown>}
       </div>
       {collapsible && (
         <button

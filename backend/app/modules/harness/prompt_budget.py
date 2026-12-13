@@ -67,7 +67,16 @@ def bounded(packet, system):
 
     steps = value.get("steps", [])
     removed += trim(steps, keep=2)
-    removed += trim(value.get("context", {}).get("history", []))
+    history = value.get("context", {}).get("history", [])
+    if used > limit and value.get("research"):
+        from app.modules.harness import research
+
+        removed += trim(steps, keep=1)
+        removed += trim(history, keep=1)
+        if used > limit:
+            research.compact(value)
+            used = size()
+    removed += trim(history)
     for key in groups:
         if used <= limit:
             break
@@ -80,6 +89,11 @@ def bounded(packet, system):
             item.pop("goal", None)
         used = size()
     notes = trim(value.get("personal_memory", []), oldest=False)
+    if used > limit and value.get("research"):
+        from app.modules.harness import research
+
+        research.compact(value, minimal=True)
+        used = size()
     removed += trim(steps)
     if removed or notes:
         value["prompt_omissions"] = {

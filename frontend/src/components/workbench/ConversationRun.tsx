@@ -30,17 +30,23 @@ export const defaultAgentOptions: AgentOptions = { profile: "standard", use_memo
 export type SavedResource = {
   id: string; name: string; kind: string; code?: string; revision?: number;
   parent_name?: string; parent_id?: string; ordinal?: number; entries?: number;
-  characters?: number; expected_updated_at?: string;
+  characters?: number; expected_updated_at?: string; offset?: number;
 };
 export type ReadingCoverage = {
   id: string; name: string; entries: number; indexed: number; characters: number;
-  mode: "indexing" | "full" | "empty" | "excerpts"; sources?: number;
+  mode: "indexing" | "indexed" | "full" | "empty" | "excerpts"; sources?: number;
   samples?: { id: string; name: string; volume?: string; expected_updated_at: string }[];
+};
+export type ReadingTrace = {
+  status: "searching" | "reading" | "reviewing" | "complete" | "closed" | "insufficient";
+  searches: number; passages: number; reviewed: boolean;
+  sources: (SavedResource & { number: number; expected_updated_at: string; offset: number })[];
 };
 export type FileSelection = SavedResource & { expected_updated_at: string };
 
 type Sandbox = {
-  inputs: { name: string; file: string; bytes: number; sha256: string }[];
+  inputs: { name: string; file: string; bytes: number; sha256: string;
+    number?: number; start?: number; end?: number }[];
   template: string;
   output: "image" | "text";
   timeout_seconds: number;
@@ -95,6 +101,7 @@ export type ChatRun = Partial<AgentOptions> & {
   }[];
   saved_resources?: SavedResource[];
   book_reading?: ReadingCoverage[];
+  reading?: ReadingTrace | null;
   outline?: { tools: string[]; completed: number } | null;
   activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
   limits?: { budget_points: number; actions: number; max_total_actions: number };
@@ -198,7 +205,10 @@ function SandboxPreview({ data, code, onRead }: { data: Sandbox; code: string; o
     <p>{data.inputs.length ? t("workbench:runInputs", { n: data.inputs.length }) : t("workbench:runNoInputs")}
       {" · "}{data.output === "image" ? t("workbench:runOutputImage") : t("workbench:runOutputText")}</p>
     {data.inputs.map(item => <div className="run-input-file" key={item.file}>
-      <FileText size={14} /><span>{item.name} · {item.file} · {item.bytes.toLocaleString()} B</span>
+      <FileText size={14} /><span>{item.name}
+        {item.number != null && item.start != null && item.end != null &&
+          " · " + t("workbench:runPassage", { n: item.number, start: item.start + 1, end: item.end })}
+        {" · "}{item.file} · {item.bytes.toLocaleString()} B</span>
     </div>)}
     <details onToggle={e => { if (e.currentTarget.open) onRead(); }}>
       <summary>{t("workbench:runCode")}<ChevronRight size={15} /></summary>

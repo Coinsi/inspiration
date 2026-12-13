@@ -47,12 +47,18 @@ class Program(BaseModel):
     summary: str = Field(min_length=1, max_length=240)
     code: str = Field(min_length=1, max_length=16000)
     inputs: list[SandboxInput] = Field(default_factory=list, max_length=6)
+    passages: list[int] = Field(default_factory=list, max_length=6, exclude_if=lambda v: not v)
     output: Literal["image", "text"]
 
     @model_validator(mode="after")
     def validate_program(self):
         if not self.code.strip() or "\0" in self.code or SECRET.search(self.code):
             raise ValueError(render_labels(msg("sandbox.invalidProgram")))
+        if self.passages and (
+            self.output != "text" or len(self.inputs) + len(self.passages) > 6
+            or len(set(self.passages)) != len(self.passages) or min(self.passages) < 1
+        ):
+            raise ValueError(render_labels(msg("sandbox.invalidInput")))
         if len({(item.kind, item.id) for item in self.inputs}) != len(self.inputs):
             raise ValueError(render_labels(msg("sandbox.invalidInput")))
         return self
@@ -79,6 +85,35 @@ def _authorized(ctx, run, task, *, image=False):
         or "candidate" not in run.policy["effects"]
     ):
         raise Forbidden(msg("sandbox.disabled"))
+
+
+def _passages(db, ctx, run, task, numbers):
+    """Only exact windows read from files explicitly attached to this turn.
+
+    Never use previous conversation locators, chapter IDs from model output or
+    the search snippets. The snapshot is recomputed at every transfer boundary.
+    """
+    from app.modules.harness import text_tools
+    from app.modules.tools.contracts import ToolContext
+
+    pins = run.context.get("project_files") or []
+    known = {s["number"]: s for s in task.state.get("research", {}).get("sources", [])}
+    windows = []
+    for number in numbers:
+        source = known.get(number)
+        if not source or not any(text_tools.covers(pin, source) for pin in pins):
+            raise Forbidden(msg("sandbox.invalidInput"))
+        ref = text_tools.Location.model_validate({
+            key: source[key] for key in text_tools.Location.model_fields
+        })
+        windows.append((ref, source["start"], source["end"]))
+    context = ToolContext(input_context={"project_files": pins})
+    result = text_tools.read_windows(db, ctx, context, windows)
+    for number, source in zip(numbers, result["sources"], strict=True):
+        if (not any(text_tools.covers(pin, source) for pin in pins)
+                or len(source["text"]) != known[number]["end"] - source["start"]):
+            raise Conflict(msg("sandbox.changed"))
+        yield number, source, source["text"].encode("utf-8")
 
 
 def proposal(db, ctx, run, task, args):
@@ -141,6 +176,17 @@ def proposal(db, ctx, run, task, args):
             }
         )
         blobs.append(blob)
+    if args.passages:
+        for number, source, data in _passages(db, ctx, run, task, args.passages):
+            inputs.append({
+                "name": " · ".join(filter(None, (source.get("parent_name"), source["name"]))),
+                "file": f"input_{len(inputs) + 1}.txt", "bytes": len(data),
+                "mime": "text/plain", "sha256": runner.digest(data),
+                "kind": "passage", "id": source["id"], "number": number,
+                "start": source["start"], "end": source["start"] + len(source["text"]),
+                "source_kind": source["kind"], "expected_updated_at": source["expected_updated_at"],
+            })
+            blobs.append(data)
     size = sum(item["bytes"] for item in inputs)
     if size > runner.MAX_INPUT:
         raise CapabilityUnsupported(msg("sandbox.inputTooLarge"))

@@ -53,6 +53,7 @@ _STATE = (
     "generation_brief",
     "saved_resources",
     "book_reading",
+    "reading_view",
     "media_quote",
     "agent_checkpoint",
     "checkpoint",

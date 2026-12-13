@@ -178,6 +178,7 @@ def chat(
     from app.adapters.assist.streaming import (
         CompletionInterrupted,
         CompletionReadError,
+        CompletionTruncated,
         read_sdk_completion,
     )
 
@@ -203,6 +204,8 @@ def chat(
         raise
     except CompletionInterrupted as exc:
         raise _service_error(str(exc)) from None
+    except CompletionTruncated as exc:
+        raise ProviderError(str(exc), {"output_truncated": True}) from None
     except CompletionReadError as exc:
         raise ProviderError(str(exc)) from None
     except Exception as exc:

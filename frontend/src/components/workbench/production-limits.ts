@@ -3,7 +3,7 @@ import type { ProductionRun } from "./ProductionTask";
 const GiB = 2 ** 30;
 export const limits = [
   { key: "max_total_actions", label: "maximumNumberOfTotalExecutionSteps", min: 1, max: 2000, factor: 1 },
-  { key: "max_actions", label: "maximumNumberOfExecutionsPerStep", min: 1, max: 200, factor: 1 },
+  { key: "max_actions", label: "maximumNumberOfExecutionsPerStep", min: 1, max: 400, factor: 1 },
   { key: "max_active_seconds", label: "maximumCumulativeExecutionTimeMinutes", min: 1, max: 30 * 24 * 60, factor: 60 },
   { key: "max_tasks", label: "maxSteps", min: 1, max: 256, factor: 1 },
   { key: "max_parallel", label: "maxConcurrentSteps", min: 1, max: 8, factor: 1 },
