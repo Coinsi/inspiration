@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 export async function createProject({ page, url, button, send, confirm, screenshot, errors, sends, streams, reads }) {
   const phase = process.env.AGENT_TEST_PHASE;
-  const { book, colour, sentence, goal, assemble } = JSON.parse(process.env.AGENT_TEST_STORY);
+  const { book, colour, sentence, goal, assemble, adjust_cut: adjustCut } = JSON.parse(process.env.AGENT_TEST_STORY);
   const last = page.locator(".conversation-message-assistant").last();
   const progress = last.locator(".conversation-outline-title");
   const draft = page.locator(".conversation-decision .story-draft");
@@ -54,19 +54,24 @@ export async function createProject({ page, url, button, send, confirm, screensh
     console.log("Decoded in Chrome", second, "s", center);
   };
 
-  const inspectCut = async () => {
-    const edit = page.locator(".assembly-decision");
+  const inspectCut = async (revised = false) => {
+    const edit = last.locator(".assembly-decision");
     await edit.waitFor({ timeout: 240000 });
     await verify(4, "创建剪辑");
     await edit.scrollIntoViewIfNeeded();
     assert.ok(await button("保存并导出 MP4").isEnabled());
     assert.match(await edit.innerText(), /归港初剪/);
     assert.match(await edit.innerText(), /MP4 · 9:16 · 720p[\s\S]*静音/);
-    assert.match(await edit.innerText(), /0:06[.]000/);
+    assert.match(await edit.innerText(), revised ? /0:04[.]000/ : /0:06[.]000/);
     const rows = edit.locator("li");
     assert.equal(await rows.count(), 2);
-    assert.match(await rows.first().innerText(), /原片 1[\s\S]*0:02[.]000/);
-    assert.match(await rows.last().innerText(), /原片 2[\s\S]*0:04[.]000/);
+    if (revised) {
+      assert.match(await rows.first().innerText(), /原片 2[\s\S]*0:03[.]000[\s\S]*0:00[.]500.+0:03[.]500/);
+      assert.match(await rows.last().innerText(), /原片 1[\s\S]*0:01[.]000[\s\S]*0:01 – 0:02/);
+    } else {
+      assert.match(await rows.first().innerText(), /原片 1[\s\S]*0:02[.]000/);
+      assert.match(await rows.last().innerText(), /原片 2[\s\S]*0:04[.]000/);
+    }
     assert.ok(await edit.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   };
 
@@ -148,8 +153,32 @@ export async function createProject({ page, url, button, send, confirm, screensh
     await page.keyboard.press("Escape");
     await source.waitFor({ state: "hidden" });
     assert.equal(sends.length, 0);
+    if (adjustCut) {
+      await button("调整片段").click();
+      const dialog = page.getByRole("dialog", { name: "调整片段" });
+      const start = dialog.getByLabel("入点（秒）");
+      const end = dialog.getByLabel("出点（秒）");
+      await dialog.getByRole("button", { name: "后移" }).click();
+      assert.equal(await end.inputValue(), "2");
+      await start.fill("1");
+      await dialog.locator(".cut-revision-strip button").first().click();
+      assert.equal(await end.inputValue(), "4");
+      await start.fill("0.5");
+      await end.fill("3.5");
+      assert.match(await dialog.innerText(), /总时长 4 秒/);
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await screenshot("08a-adjust-mobile");
+      await confirm("更新提案");
+      await dialog.waitFor({ state: "hidden", timeout: 60000 });
+      await last.locator(".assembly-clip").first().filter({ hasText: "0:00.500" })
+        .waitFor({ timeout: 90000 });
+      await inspectCut(true);
+      await screenshot("08b-revised-mobile");
+      assert.deepEqual(sends.map(k => k.production?.action), ["revise_cut"]);
+      assert.deepEqual(sends[0].production.cut.map(c => [c.in_point_ms, c.duration_ms]), [[500, 3000], [1000, 1000]]);
+    }
   } else if (assemble && phase === "creation-result") {
-    await inspectCut();
+    await inspectCut(adjustCut);
     await screenshot("09-restored-cut");
     await confirm("保存并导出 MP4");
     await verify(6);
@@ -177,9 +206,9 @@ export async function createProject({ page, url, button, send, confirm, screensh
       return [el.videoWidth, el.videoHeight, el.duration];
     });
     assert.deepEqual(playback.slice(0, 2), [720, 1280]);
-    assert.ok(Math.abs(playback[2] - 6) <= .125, String(playback));
-    await checkFrame(video, 1, "red");
-    await checkFrame(video, 4, "blue");
+    assert.ok(Math.abs(playback[2] - (adjustCut ? 4 : 6)) <= .125, String(playback));
+    await checkFrame(video, 1, adjustCut ? "blue" : "red");
+    await checkFrame(video, adjustCut ? 3.5 : 4, adjustCut ? "red" : "blue");
     await screenshot("11-film-playback");
     assert.deepEqual(sends.map(k => k.production?.action), ["approve_tool"]);
   } else {

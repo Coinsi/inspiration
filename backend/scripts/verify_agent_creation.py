@@ -73,7 +73,7 @@ def visit(phase, project, password, story, port, key, conversation, polls_ready)
         chat.serve(project, token, None, None, password, 0, exercise=exercise)
 
 
-def audit_film(db, digest):
+def audit_film(db, digest, revised):
     """Decode the actual export. Verify picture order and silence, not just settings."""
     from PIL import Image
 
@@ -89,15 +89,16 @@ def audit_film(db, digest):
         peak = re.search(r"max_volume:\s+(-?[\d.]+|-inf) dB", log_text)
         assert peak and float(peak[1]) < -80, "Source audio leaked through mute"
         colors = []
-        for second in (1, 4):
+        for second in ((1, 3.5) if revised else (1, 4)):
             target = Path(f"sample-at-{second}.png")
             media_engine.run([
                 *args, "-ss", str(second), "-vf", "crop=16:16", "-frames:v", "1", str(target),
             ])
             with Image.open(target) as picture:
                 colors.append(picture.convert("RGB").getpixel((8, 8)))
-        assert colors[0][0] > 200 and colors[0][2] < 40, colors
-        assert colors[1][2] > 200 and colors[1][0] < 40, colors
+        red, blue = reversed(colors) if revised else colors
+        assert red[0] > 200 and red[2] < 40, colors
+        assert blue[2] > 200 and blue[0] < 40, colors
         log("Exported frame centers and audio peak (dB)", colors, peak[1])
 
 
@@ -119,7 +120,7 @@ def audit(phase, ledger, story):
         root, = [task for task in tasks if not task.parent_id]
         assert root.goal == story["goal"] and root.run_id == run.id
         controls = db.scalars(select(ProductionEvent).where(
-            ProductionEvent.kind.in_(["user.approve_tool", "user.approve_plan"]),
+            ProductionEvent.kind.in_(["user.approve_tool", "user.approve_plan", "user.revise_cut"]),
         ).order_by(ProductionEvent.sequence)).all()
         turns = db.scalars(select(ConversationMessage).where(
             ConversationMessage.role == "assistant", ConversationMessage.execution_id == run.id,
@@ -128,6 +129,9 @@ def audit(phase, ledger, story):
         view = current.context["production"]
         assembly = story["assemble"]
         rendered = phase == "result" and assembly
+        revised = story.get("adjust_cut") and phase in {"cut", "result"}
+        total = 4000 if revised else 6000
+        intervals = [(500, 3000), (1000, 1000)] if revised else [(0, 2000), (0, 4000)]
         assert view["outline"]["tools"] == [
             "story.create_novel", "story.create_script", "story.append_shots", "media.plan",
         ] + (["project.create_timeline", "media.export_timeline"] if assembly else [])
@@ -157,6 +161,8 @@ def audit(phase, ledger, story):
             log("Script pending after the first approval. No submission or reservation.")
             return str(run.conversation_id), str(run.id)
         expected = ["user.approve_tool"] * 3 + ["user.approve_plan"]
+        if revised:
+            expected.append("user.revise_cut")
         if rendered:
             expected.append("user.approve_tool")
         assert [e.kind for e in controls] == expected
@@ -198,7 +204,13 @@ def audit(phase, ledger, story):
                 assert run.status == "needs_attention" and root.status == "waiting_review"
                 review, = view["reviews"]
                 assert review["tool"] == "project.create_timeline"
-                assert review["proposal"]["duration_ms"] == 6000
+                assert review["proposal"]["duration_ms"] == total
+                clips = review["arguments"]["clips"]
+                assert [(c.get("in_point_ms", 0), c["duration_ms"]) for c in clips] == intervals
+                if revised:
+                    assert current.context["system_copy"][0]["key"] == "harness.assemblyRevised"
+                    assert root.state["review_id"] == review["review_id"]
+                    log("Revised cut pending, no timeline or export. Original charges unchanged.")
             else:
                 assert run.status == "succeeded" and all(t.status == "succeeded" for t in tasks)
             assert all(j.status == "succeeded" for j in all_jobs)
@@ -220,7 +232,10 @@ def audit(phase, ledger, story):
                     .order_by(TimelineItem.ordinal)
                 ).all()
                 by_id = {g.id: g for g in generated}
-                assert [order[str(by_id[i.generation_id].job_id)] for i in items] == [2, 4]
+                assert [order[str(by_id[i.generation_id].job_id)] for i in items] == (
+                    [4, 2] if revised else [2, 4]
+                )
+                assert [(i.in_point_ms, i.duration_ms) for i in items] == intervals
                 render, = renders
                 assert render.target_id == line.id
                 options = render.input_snapshot["options"]
@@ -228,7 +243,7 @@ def audit(phase, ledger, story):
                 assert options["mute"] and options["aspect_ratio"] == "9:16"
                 check, = root.state["technical_checks"]
                 assert check["status"] == "passed" and check["coverage"]["full_decode"]
-                assert abs(check["coverage"]["video_duration_ms"] - 6000) <= 125
+                assert abs(check["coverage"]["video_duration_ms"] - total) <= 125
                 meta = check["metadata"]
                 assert (meta["width"], meta["height"], meta["has_audio"]) == (720, 1280, True)
                 film, = current.context["outputs"]
@@ -237,13 +252,14 @@ def audit(phase, ledger, story):
                 verified, = root.result["verified_outputs"]
                 assert verified["id"] == film["id"] == root.state["outline"]["delivery"]["id"]
                 assert current.context["system_copy"][0]["key"] == "harness.assemblyMutedFile"
-                audit_film(db, film["blob_hash"])
-                log("One pinned 6s MP4 delivered from the approved revision at 720x1280.")
+                audit_film(db, film["blob_hash"], revised)
+                log("Delivered the approved MP4 at 720x1280,", total, "ms.")
             else:
                 assert [order[item["job_id"]] for item in current.context["outputs"]] == [2, 4]
             assert account.reserved == 0 and all(r.status == "settled" for r in reservations)
             assert sorted(r.settled_units for r in reservations) == [250, 500]
-            log("One goal,", len(expected), "approvals,", durations, "ms, 7.50 credits once.")
+            log("One goal,", sum(k.startswith("user.approve") for k in expected),
+                "approvals,", durations, "ms, 7.50 credits once.")
         return str(run.conversation_id), str(run.id)
 
 
@@ -289,7 +305,13 @@ def main():
         "--assemble", action="store_true",
         help="Also review a cut across a third restart and deliver one verified MP4.",
     )
+    parser.add_argument(
+        "--adjust-cut", action="store_true",
+        help="Revise order and trim both clips on mobile before restarting for final approval.",
+    )
     args = parser.parse_args()
+    if args.adjust_cut and not args.assemble:
+        parser.error("--adjust-cut requires --assemble")
     if args.cut_seconds and not args.assemble:
         parser.error("--cut-seconds requires --assemble")
     if not __debug__ or not all(
@@ -328,7 +350,10 @@ def main():
                 "\n6. 我确认剪辑后再导出一条 9:16、720p、静音的 MP4 成片。不要另外生成视频。"
             )
             phases.append("cut")
-        story = dict(goal=goal, book=book, colour=colour, sentence=sentence, assemble=args.assemble)
+        story = dict(
+            goal=goal, book=book, colour=colour, sentence=sentence,
+            assemble=args.assemble, adjust_cut=args.adjust_cut,
+        )
         identity = None
         for phase in [*phases, "result"]:
             engine.dispose()
