@@ -54,27 +54,24 @@ def evidence_ids(db, run, task):
     return [row.id for row in by_id.values() if row.id in found]
 
 
-def evidence_tasks(db, run, task):
+def evidence_tasks(db, run, task, *, jobs_only=False):
+    """Read only delivery evidence for completed sources. Keep the active caller live."""
+    from app.modules.harness.evidence_view import sources
+
     ids = evidence_ids(db, run, task)
     selected = {task.id: task}
     if len(ids) > 1:
+        others = [ident for ident in ids if ident != task.id]
         selected.update({
-            row.id: row
-            for row in db.scalars(
-                select(ProductionTask).where(
-                    ProductionTask.run_id == run.id,
-                    ProductionTask.id.in_(ids),
-                    ProductionTask.id != task.id,
-                )
-            )
+            row.id: row for row in sources(db, run.id, others, jobs_only=jobs_only)
         })
     return [selected[ident] for ident in ids if ident in selected]
 
 
-def collect_receipts(db, run, task, *, state=None):
+def collect_receipts(db, run, task, *, state=None, jobs_only=False):
     """Collect real current receipts, never suggested IDs or cached child snapshots."""
     result, produced = {}, {}
-    for source in evidence_tasks(db, run, task):
+    for source in evidence_tasks(db, run, task, jobs_only=jobs_only):
         current = state if source.id == task.id and state is not None else source.state
         # Reads by an earlier coordinator cannot preempt the actual producer.
         material = source.result if source.status == "succeeded" else {}
@@ -101,6 +98,8 @@ def collect_receipts(db, run, task, *, state=None):
                     key = "job:" + str(uuid.UUID(str(job)))
                 except (ValueError, TypeError):
                     continue
+            elif jobs_only:
+                continue
             else:
                 link = checkpoint.link_key(receipt)
                 key = link or json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str)

@@ -346,3 +346,100 @@ def test_unknown_finish_selector_can_never_turn_into_a_result(
         assert task.status == "failed" and task.attempts == attempts
         assert not task.result.get("verified_outputs") and not task.result.get("message")
         assert forged["id"] not in str(task.error)
+
+
+def test_aggregate_only_retrieves_proof_fields_for_reachable_tasks(studio):
+    import json
+
+    from sqlalchemy import event
+
+    from app.modules.harness import checkpoint
+    from tests.test_screenplay_performance import measured
+
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        run = ProductionRun(
+            project_id=ctx.project.id, created_by=ctx.user.id,
+            request_key=uuid.uuid4(), goal="多段工作交接", status="running",
+        )
+        db.add(run)
+        db.flush()
+        large = "unneeded-body-" + "x" * 16_000
+        sources = []
+        for index in range(24):
+            job_id = str(uuid.uuid4())
+            ref = {"id": str(uuid.uuid4()), "kind": "generation", "expected_blob_hash": "a" * 64}
+            receipt = {
+                "status": "succeeded", "tool": "media.job_observe",
+                "data": {
+                    "job_id": job_id, "status": "succeeded", "technical_validated": True,
+                    "is_mock": False, "outputs": [{
+                        "kind": "image", "reference": ref,
+                        "technical_validation": {"status": "passed", "checks": [large]},
+                    }],
+                },
+            }
+            read = {
+                "status": "succeeded", "tool": "project.read",
+                "data": {"id": str(uuid.uuid4()), "body": large},
+            }
+            row = ProductionTask(
+                run_id=run.id, key=str(index), goal="创作", status="succeeded",
+                plan_position=index,
+                state={"steps": [{"receipt": read}], "job_receipt": receipt, "review": large},
+                result={"receipts": [read, receipt], "message": large},
+                specification={"directives": large},
+            )
+            db.add(row)
+            sources.append(row)
+        db.flush()
+        parent = ProductionTask(
+            run_id=run.id, key="verify", status="running", goal="检查",
+            dependencies=[str(source.id) for source in sources],
+        )
+        db.add(parent)
+        db.flush()
+        ids = run.id, parent.id
+    with sessions() as db:
+        run = db.get(ProductionRun, ids[0])
+        task = db.get(ProductionTask, ids[1])
+        loaded = []
+
+        @event.listens_for(db, "loaded_as_persistent")
+        def record(_, instance):
+            if isinstance(instance, ProductionTask):
+                loaded.append(instance.id)
+
+        with measured(db) as statements:
+            results = collect_receipts(db, run, task)
+        bundle = {"receipts": results}
+        assert len(list(checkpoint._pinned_receipts(bundle))) == 24
+        assert len([v for v in results if v["tool"] == "project.read"]) == 24
+        serialized = json.dumps(bundle)
+        print("handoff SELECTs rows bytes", statements["SELECT"], len(loaded), len(serialized))
+        assert statements["SELECT"] <= 2 and not loaded
+        assert len(serialized) < 24_000 and "unneeded-body-" not in serialized
+
+
+def test_old_parent_aggregate_cannot_restore_a_replaced_dependency(studio):
+    sessions, ids, rid = seeded(
+        studio, plan(("original", {}), ("current", {}), ("bridge", {"dependencies": ["current"]}),
+                     ("delivery", {"dependencies": ["bridge"]})),
+    )
+    with sessions() as db:
+        ctx = context(db, ids)
+        run = db.get(ProductionRun, rid)
+        rows = {task.key: task for task in service.tasks(db, run)}
+        previous, old = produced(db, ctx, ids)
+        current, new = produced(db, ctx, ids)
+        complete(rows["original"], old)
+        rows["original"].status = "superseded"
+        complete(rows["current"], new)
+        rows["bridge"].status = "succeeded"
+        rows["bridge"].result = {"message": "old handoff", "receipts": [old]}
+        db.flush()
+        available = collect_receipts(db, run, rows["delivery"])
+        with pytest.raises(Conflict):
+            verify_output(db, ctx, "artifact", available, artifact_refs=[previous])
+        assert verify_output(db, ctx, "artifact", available)[0]["id"] == current["id"]

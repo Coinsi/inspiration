@@ -51,7 +51,8 @@ def execute_finish_validation(ticket, sessions):
             raise Conflict(
                 msg("harness.deliveryAndAcceptanceRequirementsHaveChangedPleaseReconfirmThe")
             )
-        outputs = artifact_outputs(db, ctx, collect_receipts(db, run, task), action.artifacts)
+        receipts = collect_receipts(db, run, task, jobs_only=True)
+        outputs = artifact_outputs(db, ctx, receipts, action.artifacts)
         prepared = prepare_validations(db, ctx, outputs, expected=request["requirements"])
         prior = task.state.get("finish_technical_checks", [])
 
@@ -79,7 +80,8 @@ def execute_finish_validation(ticket, sessions):
             raise Conflict(msg('harness.theScopeOrRequirementsForDeliveryDuringTheAcceptance'))
         # Edges may have been invalidated while the decoder was working. The
         # completed physical check never restores authority to obsolete outputs.
-        artifact_outputs(db, ctx, collect_receipts(db, run, task), action.artifacts)
+        receipts = collect_receipts(db, run, task, jobs_only=True)
+        artifact_outputs(db, ctx, receipts, action.artifacts)
         checks = record_validations(db, ctx, prepared, checks)
         passed = all(check["status"] == "passed" for check in checks)
         state = copy.deepcopy(task.state)

@@ -8,30 +8,14 @@ job ownership, material availability and output checks in production.py.
 
 from types import SimpleNamespace
 
-from sqlalchemy import case, column, func, select, true
-from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by, array
+from sqlalchemy import case, func, select, true
+from sqlalchemy.dialects.postgresql import JSONB, array
 
-from app.core.jsonb import jsonb_record
+from app.core.jsonb import jsonb_pick, jsonb_project, jsonb_record
 from app.models.generation import GenerationJob as Job
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
 from app.modules.harness.service import task_order
-
-
-def _array(source, projection, *, condition=None):
-    """Map in storage order inside PostgreSQL without expanding the outer row set."""
-    items = (
-        func.jsonb_array_elements(source)
-        .table_valued(column("item", JSONB), with_ordinality="ordinal")
-        .render_derived()
-    )
-    value = items.c.item
-    query = select(
-        func.jsonb_agg(aggregate_order_by(projection(value), items.c.ordinal), type_=JSONB)
-    ).select_from(items)
-    if condition is not None:
-        query = query.where(condition(value))
-    return query.correlate_except(items).scalar_subquery()
 
 
 def _job(source):
@@ -53,10 +37,6 @@ def _job(source):
 
 def _has_job(value):
     return value["data"].has_any(array(["job_id", "preview_job_id"]))
-
-
-def _pick(source, *keys):
-    return func.jsonb_build_object(*(v for k in keys for v in (k, source[k])), type_=JSONB)
 
 
 _STATE = (
@@ -108,12 +88,12 @@ def task_query(run_ids):
         visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
     )
     s, r = state.c, result.c
-    steps = _array(
+    steps = jsonb_project(
         s.steps,
         lambda item: func.jsonb_build_object("receipt", _job(item["receipt"])),
         condition=lambda item: _has_job(item["receipt"]),
     )
-    receipts = _array(r.receipts, _job, condition=_has_job)
+    receipts = jsonb_project(r.receipts, _job, condition=_has_job)
     return (
         select(
             visible.id,
@@ -131,7 +111,9 @@ def task_query(run_ids):
             visible.specification["tool"].astext.label("tool"),
             visible.specification[("arguments", "request_type")].astext.label("request_type"),
             *(s[k] for k in _STATE),
-            case((s.outline.is_not(None), _pick(s.outline, "tools", "index"))).label("outline"),
+            case(
+                (s.outline.is_not(None), jsonb_pick(s.outline, "tools", "index", "film"))
+            ).label("outline"),
             case((visible.status == "waiting_review", s.review)).label("review"),
             case((visible.status == "waiting_input", s.question)).label("question"),
             case((visible.status == "running", visible.model_preview)).label("model_preview"),
@@ -141,12 +123,12 @@ def task_query(run_ids):
             case(
                 (
                     visible.parent_id.is_(None),
-                    _array(r.verified_outputs, lambda item: _pick(item, "reference")),
+                    jsonb_project(r.verified_outputs, lambda item: jsonb_pick(item, "reference")),
                 )
             ).label("verified_outputs"),
             r.status.label("result_status"),
             r.tool.label("result_tool"),
-            _pick(r.data, "job_id", "preview_job_id").label("result_data"),
+            jsonb_pick(r.data, "job_id", "preview_job_id").label("result_data"),
             receipts.label("receipts"),
         )
         .select_from(scoped)
@@ -199,7 +181,7 @@ def jobs(db, owner, ids):
                 "phase",
                 Job.routing_state["phase"],
                 "poll_receipt",
-                _pick(
+                jsonb_pick(
                     Job.routing_state["poll_receipt"],
                     "provider_status", "consecutive_errors", "download_errors",
                 ),
@@ -235,11 +217,13 @@ def run_query(conversation, ids):
             Run.error,
             case((Run.status == "needs_plan_approval", Run.plan)).label("plan"),
             *(c[k] for k in _CONTEXT),
-            _pick(c.conversation_request["media"], "request_type", "provider").label("media"),
-            _array(c.skills, lambda item: _pick(item, "id", "revision", "name")).label("skills"),
-            _array(c.guidance_inbox, lambda item: _pick(item, "id", "status", "decision")).label(
-                "guidance_inbox"
-            ),
+            jsonb_pick(c.conversation_request["media"], "request_type", "provider").label("media"),
+            jsonb_project(
+                c.skills, lambda item: jsonb_pick(item, "id", "revision", "name")
+            ).label("skills"),
+            jsonb_project(
+                c.guidance_inbox, lambda item: jsonb_pick(item, "id", "status", "decision")
+            ).label("guidance_inbox"),
         )
         .select_from(Run)
         .join(context, true())
