@@ -1058,7 +1058,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "role": t.role,
             "error": {
                 k: t.error[k]
-                for k in ("code", "retryable", "recovery", "model_retry", "retry_limit")
+                for k in (
+                    "code", "retryable", "recovery", "model_retry", "retry_limit", "model_service"
+                )
                 if k in t.error
             } if t.error else None,
         }

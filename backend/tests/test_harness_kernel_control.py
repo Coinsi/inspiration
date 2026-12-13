@@ -421,3 +421,112 @@ def test_model_confirmation_waits_for_resume_before_running_pending_guidance(stu
         ticket = service.claim(db, rid)
         assert ticket
         assert ticket["task_id"] == run.context["guidance_inbox"][-1]["impact_task_id"]
+
+
+def _use_text_routes(sessions, ids, rid, monkeypatch):
+    primary, alias, other = profile("primary"), profile("same-server"), profile("other")
+    # Same HTTP service with an alternate path, key or model is still
+    # subject to the first Retry-After, even through a different selector.
+    alias.endpoint += "/other"
+    alias.config = {"model": "alias"}
+    other.endpoint = "http://127.0.0.1:2"
+    other.config = {"model": "other"}
+    available = {"primary": primary, "same-server": alias, "other": other}
+    requests = []
+
+    def infer(engine, config, *_args, **_kwargs):
+        from tests.test_harness_model_retry import unavailable
+
+        requests.append(config["model"])
+        if config["model"] != "other":
+            raise unavailable(7200)
+        return schemas.FinishAction(kind="finish", message="done"), None
+
+    monkeypatch.setattr(channels, "selected_llm", lambda db, pid, name, **kw: available[name])
+    monkeypatch.setattr(kernel, "decide_with_usage", infer)
+    with sessions.begin() as db:
+        command(db, ids, rid, "pause")
+        switch(db, context(db, ids), rid, request(db, rid, "cloud_llm", provider="primary"))
+        command(db, ids, rid, "resume")
+    return requests
+
+
+def test_model_retry_timer_follows_original_service_during_explicit_switch(studio, monkeypatch):
+    from tests.test_harness_credit_retry import claim
+
+    sessions, ids, rid = seeded(studio, max_model_service_retries=6)
+    requests = _use_text_routes(sessions, ids, rid, monkeypatch)
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        due = task.state["retry_after"]
+        note = task.error["model_retry"]
+        assert due - service.now().timestamp() > 7100
+        command(db, ids, rid, "pause")
+        for name in ("same-server", "other", "primary", "other"):
+            selection = request(db, rid, "cloud_llm", provider=name)
+            result = switch(db, context(db, ids), rid, selection, view="inspector")
+            assert result["status"] == "paused" and not service.claim(db, rid)
+            assert task.state["model_service_retries"] == 1
+            if name == "other":
+                assert "retry_after" not in task.state and not result["tasks"][0]["error"]
+            else:
+                assert task.state["retry_after"] == due
+                assert result["tasks"][0]["error"]["model_retry"] == note
+                command(db, ids, rid, "resume")
+                assert not service.claim(db, rid)
+                command(db, ids, rid, "pause")
+        command(db, ids, rid, "resume")
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        assert run.status == "succeeded" and requests == ["fixture-text", "other"]
+        assert "model_waits" not in task.state
+
+
+def test_exhausted_text_service_can_be_replaced_without_starting_a_retry(studio, monkeypatch):
+    from tests.test_harness_credit_retry import claim
+
+    sessions, ids, rid = seeded(studio, max_model_service_retries=0)
+    requests = _use_text_routes(sessions, ids, rid, monkeypatch)
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        assert run.status == "failed" and task.error["model_service"] is True
+        for engine in ("mock", "fixture"):
+            with pytest.raises(Conflict):
+                switch(db, context(db, ids), rid, request(db, rid, engine))
+        data = request(db, rid, "cloud_llm", provider="other")
+        for _ in range(2):
+            latest = switch(db, context(db, ids), rid, data, view="inspector")
+            assert latest["status"] == "failed"
+            assert latest["revision"] == data.expected_revision + 1
+            assert latest["tasks"][0]["error"]["model_service"] is True
+            assert not task.state.get("retries")
+            assert not service.claim(db, rid)
+        command(db, ids, rid, "retry", task_ids=[task.id])
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        assert run.status == "succeeded" and requests == ["fixture-text", "other"]
+        assert task.state["retries"] == 1
+
+
+@pytest.mark.parametrize("reason", ["media", "spent", "ambiguous"])
+def test_other_failed_runs_cannot_use_model_switch_to_bypass_recovery(studio, reason):
+    sessions, ids, rid = seeded(studio, max_retries=2)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        task, = service.tasks(db, run)
+        run.engine, run.status, task.status = "cloud_llm", "failed", "failed"
+        task.error = {"code": "PROVIDER_ERROR", "retryable": reason != "ambiguous"}
+        if reason == "spent":
+            task.error = {**task.error, "model_service": True}
+            task.state = {"retries": 2}
+        with pytest.raises(Conflict):
+            switch(db, context(db, ids), rid, request(db, rid, "cloud_llm", provider="other"))
+        assert run.status == "failed" and not run.model_provider

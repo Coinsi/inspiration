@@ -1,4 +1,4 @@
-"""Explicit kernel replacement on a paused application-owned production graph.
+"""Explicit model replacement before resuming or retrying a production decision.
 
 Switching changes future decisions only. Project data, completed tasks, tool
 receipts, budgets and approval grants remain owned by the production system.
@@ -15,7 +15,15 @@ from app.core.localization import display, msg
 from app.core.permissions import require
 from app.models.harness import ProductionEvent
 from app.models.harness import ProductionTask as Task
-from app.modules.harness import checkpoint, kernel, kernel_modalities, resources, schemas, service
+from app.modules.harness import (
+    checkpoint,
+    kernel,
+    kernel_modalities,
+    resources,
+    retry,
+    schemas,
+    service,
+)
 from app.modules.harness.context import revalidate_context
 
 
@@ -58,7 +66,10 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         raise Conflict(
             msg("harness.taskStatusHasBeenUpdatedPleaseRefreshThePage"), {"revision": run.revision}
         )
-    if run.status != "paused":
+    # A closed model-only failure is also quiescent. Updating the route
+    # must not reopen its workflow or spend the user's manual retry.
+    failed = run.status == "failed" and run.engine == data.engine == "cloud_llm"
+    if run.status != "paused" and not failed:
         raise Conflict(msg('harness.pauseTheTaskFirstSwitchTheKernelAfterCompleting'))
     # Avoid loading completed media results, specifications and old prompts
     # when inspecting an otherwise idle graph with hundreds of steps.
@@ -70,7 +81,10 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
                 Task.status == "running",
                 Task.lease_token.is_not(None),
                 Task.error["code"].astext == resources.MODEL_STOP,
-                Task.status.not_in(service.TERMINAL) & Task.state.op("?")("pending_action"),
+                (Task.status == "failed") & Task.error.op("?")("model_service"),
+                Task.status.not_in(service.TERMINAL) & (
+                    Task.state.op("?")("pending_action") | Task.state.op("?")("model_waits")
+                ),
             ),
         )
         .options(load_only(
@@ -78,6 +92,11 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         ))
         .execution_options(populate_existing=True)
     ).all()
+    if failed and not any(
+        t.status == "failed" and t.error.get("model_service") is True
+        and retry.control_error(run, t).get("retryable") is True for t in rows
+    ):
+        raise Conflict(msg("harness.pauseTheTaskFirstSwitchTheKernelAfterCompleting"))
     if any(t.status == "running" or t.lease_token is not None for t in rows):
         # An expired lease is still unresolved work; do not implicitly reconcile or retry it.
         raise Conflict(msg('harness.thereAreStillStepsInProgressOrPendingVerificationPlease'))
@@ -91,6 +110,7 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
             msg("harness.theExecutionEngineIsIncompatibleWithTheCurrentProject")
         )
     binding = {}
+    origin = None
     if data.engine == "cloud_llm":
         resolved = kernel_modalities.resolve_cloud_input(
             db, live, data.provider, for_request=True
@@ -98,6 +118,7 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         # Validate and pin the *same* concrete route that will make the next
         # decision, even when the selector is a weighted logical model.
         binding = kernel_modalities.route_binding(resolved)
+        origin = retry.model_origin(resolved["config"])
     elif data.provider is not None:
         raise CapabilityUnsupported(
             msg("harness.thisKernelDoesNotUseTextModelConfigurationPleaseDo")
@@ -113,14 +134,16 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         **binding,
         # A manual pause normally permits read-only guidance. After a
         # model change even that lane waits for explicit permission to run.
-        "awaiting_model_resume": True,
+        **({} if failed else {"awaiting_model_resume": True}),
     }
     if run.error.get("code") == resources.MODEL_STOP:
         run.error = {}
     discarded = []
+    now = service.now().timestamp()
     for task in rows:
         if task.error.get("code") == resources.MODEL_STOP:
             task.error = {}
+        retry.select_model_wait(task, origin, now)
         if (
             (task.kind == "agent" or "pending_model_context" in task.state)
             and task.status not in service.TERMINAL
@@ -148,6 +171,7 @@ def switch(db, ctx, run_id, request: SwitchKernelRequest | dict, *, view="full")
         },
         actor_id=live.user.id,
         request_key=data.request_key,
+        notify=not failed,
     )
     db.flush()
     service.publish_transition(db, run)

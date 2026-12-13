@@ -667,7 +667,7 @@ def apply_action(db, ticket, action):
         "pending_action", "pending_memory_versions", "pending_model_context",
         "pending_retry", "authorized_receipt_job_id", "pending_delivery",
         "decision_feedback", "decision_retries", "model_service_retries", "repair_finish",
-        "retry_after",
+        "retry_after", "model_waits",
     ):
         state.pop(key, None)
     from app.modules.harness import generation_context
@@ -1431,7 +1431,12 @@ def execute(ticket, sessions=None):
                     from app.modules.harness.retry import defer_model_request
 
                     # Preserve useful correction feedback across transport failures.
-                    retry = defer_model_request(run, task, state, error, exc.detail, service.now())
+                    retry = defer_model_request(
+                        run, task, state, error, exc.detail, service.now(),
+                        config=prepared["config"] if run.engine == "cloud_llm" else None,
+                    )
+                    if not retry and run.engine == "cloud_llm":
+                        error["model_service"] = True
                 else:
                     count = state.get("decision_retries", 0)
                     retry = count < run.policy.get("max_retries", 2)

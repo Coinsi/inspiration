@@ -1,6 +1,8 @@
 """Bound model retries and recover quota-blocked generations before submission."""
 
+import hashlib
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from sqlalchemy import UUID, Text, case, cast, func, literal_column, select
 
@@ -14,7 +16,40 @@ _SERVICE_DELAYS = (10, 60, 300, 900, 3600, 10800)
 _MAX_WAIT = 7 * 86400
 
 
-def defer_model_request(run, task, state, error, detail, current):
+def model_origin(config):
+    """Key a model wait by HTTP origin. Never store a URL, token, or path."""
+    try:
+        url = urlsplit(config["base_url"])
+        if url.scheme not in {"http", "https"} or not url.hostname:
+            return None
+        port = url.port or (443 if url.scheme == "https" else 80)
+        host = url.hostname.rstrip(".").encode("idna").decode("ascii").lower()
+    except (ValueError, KeyError, TypeError, UnicodeError):
+        return None
+    return hashlib.sha256(f"{url.scheme}://{host}:{port}".encode()).hexdigest()
+
+
+def select_model_wait(task, origin, now):
+    """After an explicit switch, schedule only the chosen service's outstanding wait."""
+    waits = task.state.get("model_waits")
+    if not waits or not origin or task.status not in {"queued", "blocked"}:
+        return
+    if "retry_after" in task.state and not task.error.get("model_retry"):
+        return  # An unrelated timer or a recovered tool action is never accelerated.
+    if task.error and not task.error.get("model_retry"):
+        return
+    active = {key: saved for key, saved in waits.items() if saved["due"] > now}
+    state = {k: v for k, v in task.state.items() if k not in {"model_waits", "retry_after"}}
+    if active:
+        state["model_waits"] = active
+    match = active.get(origin)
+    if match:
+        state["retry_after"] = match["due"]
+    task.error = match["error"] if match else {}
+    task.state = state
+
+
+def defer_model_request(run, task, state, error, detail, current, *, config=None):
     """Only for an unavailable model during inference, before any tool is dispatched."""
     limit = run.policy.get("max_model_service_retries")
     extended = limit is not None
@@ -34,6 +69,14 @@ def defer_model_request(run, task, state, error, detail, current):
     due = current + timedelta(seconds=min(_MAX_WAIT, delay + spread))
     state.update({counter: used + 1, "retry_after": due.timestamp()})
     error["model_retry"] = {"at": due.isoformat(), "number": used + 1, "limit": limit}
+    if config and (origin := model_origin(config)):
+        # A → B → A must recover A's original deadline. The service retry
+        # allowance is shared across routes and bounds the number of entries.
+        waits = {
+            key: saved for key, saved in state.get("model_waits", {}).items()
+            if saved["due"] > current.timestamp()
+        }
+        state["model_waits"] = {**waits, origin: {"due": due.timestamp(), "error": dict(error)}}
     return True
 
 
