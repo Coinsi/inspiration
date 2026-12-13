@@ -248,11 +248,11 @@ def _insert_plan(db, run, plan, parent, contracts, start):
                     if parent and parent.state.get("plan_grant")
                     else {}
                 ),
-                **(
-                    {"read_preconditions": parent.state["read_preconditions"]}
-                    if parent and parent.state.get("read_preconditions")
-                    else {}
-                ),
+                **{
+                    field: parent.state[field]
+                    for field in ("read_preconditions", "approved_file_versions")
+                    if parent and parent.state.get(field)
+                },
             },
             status="queued",
             result={},
@@ -807,6 +807,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             resource, = result["applied"]["resources"]
             task.state = {**task.state, "waiting_import_id": resource["id"]}
         elif saved := result.get("applied", {}).get("resources"):
+            from app.modules.harness import file_pins
+
+            file_pins.record_save(db, ctx, run, task, review, saved)
             task.state = {
                 **task.state,
                 "saved_resources": [*task.state.get("saved_resources", []), *saved][-64:],
@@ -952,6 +955,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             frozen = original.state.get("contract") or prior.get("contract")
             if frozen:
                 state["contract"] = copy.deepcopy(frozen)
+            if original.state.get("approved_file_versions"):
+                state["approved_file_versions"] = original.state["approved_file_versions"]
             reads = copy.deepcopy(state.get("read_preconditions", []))
             for old_id in replaced:
                 for read in by_id[old_id].state.get("read_preconditions", []):
@@ -1005,6 +1010,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                     "generation_grant",
                     "approved_media_plans",
                     "read_preconditions",
+                    "approved_file_versions",
                     "contract",
                     "loaded_tools",
                     "replaces",

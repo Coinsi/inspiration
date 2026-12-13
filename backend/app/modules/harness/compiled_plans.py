@@ -34,7 +34,7 @@ def review(db, ctx, run, parent, plan, command):
     if not names:
         return None, None
     (name,) = names
-    context = tool_context(run, parent.specification)
+    context = tool_context(run, parent.specification, task=parent)
     contract = state.get("contract") or parent.specification.get("contract", {})
     assert_frozen_tool(name, contract, ctx=ctx, context=context)
     compiler = _compiler(KINDS[name])

@@ -124,14 +124,16 @@ def authorize_generation(run, pending, accepted, grant):
         pending.state = {k: v for k, v in pending.state.items() if k != "generation_grant"}
 
 
-def tool_context(run, grants=None):
+def tool_context(run, grants=None, *, task=None):
+    from app.modules.harness import file_pins
+
     return ToolContext(
         scope=(grants or {}).get("scope", run.context.get("scope", [])),
         skill_snapshot=run.context.get("skills", []),
         work_id=run.work_id,
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
-            "project_files": run.context.get("project_files", []),
+            "project_files": file_pins.effective(run, task),
             "narrowed_scope": bool(run.context.get("scope") and grants is not None
                                    and grants.get("scope") != run.context["scope"]),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
@@ -143,7 +145,7 @@ def tool_context(run, grants=None):
 def task_context(run, task):
     """Use identical grants and chat pins during execution and delayed approval."""
     scope = task.specification.get("scope") if task else None
-    context = tool_context(run, {"scope": scope} if scope is not None else None)
+    context = tool_context(run, {"scope": scope} if scope is not None else None, task=task)
     if run.conversation_id and run.context.get("current_attachments"):
         from app.modules.harness.attachment_context import current_references
 
@@ -410,7 +412,7 @@ def proposal_estimate(
     try:
         requests = []
         for task in steps:
-            context = tool_context(run, task_grants(run, task, parent))
+            context = tool_context(run, task_grants(run, task, parent), task=parent)
             _, args = registry.parse(task.tool, task.arguments)
             requests.append((context, args))
         quotes = (
@@ -452,7 +454,7 @@ def validate_plan(db, ctx, run, plan, parent=None):
 
 def _prepare_task(ctx, run, task, parent):
     grants = task_grants(run, task, parent)
-    context = tool_context(run, grants)
+    context = tool_context(run, grants, task=parent)
     names = list(dict.fromkeys([*task.tools, *([task.tool] if task.tool else [])]))
     available = {name: _capability(ctx, context, run, name) for name in names}
     parsed = None

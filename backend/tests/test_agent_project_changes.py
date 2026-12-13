@@ -13,7 +13,7 @@ from app.models.harness import ProductionRun, ProductionTask
 from app.models.narrative import Chapter
 from app.models.prompt import Prompt, PromptFragment
 from app.models.skill import CreativeSkill, CreativeSkillVersion
-from app.modules.harness import authoring, project_changes, project_tools
+from app.modules.harness import authoring, file_pins, project_changes, project_tools
 from app.modules.skill import schemas as skill_schemas
 from app.modules.skill import service as skills
 from app.modules.tools.contracts import ToolContext
@@ -75,6 +75,16 @@ def test_chat_revises_existing_resources_with_locked_approval_and_version_histor
         name="港湾",
         document={"objects": [{"name": "安", "id": actor, "rotation": 5}]},
     )
+    selected = [
+        chapter, prompt, fragment, canvas, scene, {"id": str(skill_id), "kind": "skill"},
+    ]
+    refs = [project_tools.FileReference(
+        kind=item["kind"], id=item["id"], expected_updated_at=current(author, item)
+    ) for item in selected]
+    with sessions.begin() as db:
+        pinned = project_tools.bind_files(db, context(db, ids), refs)
+        run = db.get(ProductionRun, author.run_id)
+        run.context = {**run.context, "project_files": pinned}
     author.save(
         "story.edit_chapter",
         chapter_id=chapter["id"],
@@ -124,6 +134,15 @@ def test_chat_revises_existing_resources_with_locked_approval_and_version_histor
         assert run.status == "succeeded"
         assert run.context["skills"][0]["revision"] == 1
         assert run.context["skills"][0]["instructions"] == "渐弱"
+        run = db.get(ProductionRun, author.run_id)
+        task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == run.id))
+        assert len(task.state[file_pins.KEY]) == len(pinned)
+        effective = file_pins.effective(run, task)
+        assert effective[0]["name"] == "夜色" and run.context["project_files"] == pinned
+        assert all(
+            saved["expected_updated_at"] != old["expected_updated_at"]
+            for saved, old in zip(effective, pinned, strict=True)
+        )
         version = db.get(CreativeSkill, skill_id)
         assert version.document["instructions"] == "保留两声汽笛"
         assert version.document["required_tools"] == ["media.inspect"]

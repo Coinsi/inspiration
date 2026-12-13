@@ -113,8 +113,17 @@ def test_file_browse_pages_long_drafts_without_loading_segments(studio, monkeypa
 def test_edit_and_publish_from_chat_have_separate_replayable_reviews(studio, monkeypatch):
     sessions, _, _, _, _, _, ident = draft(studio, monkeypatch)
     with sessions() as db:
-        cue, = db.get(TranscriptionRun, ident).cues
-    author = Author(studio, monkeypatch)
+        row = db.get(TranscriptionRun, ident)
+        cue, = row.cues
+        files = project_tools.bind_files(db, ctx(db, studio[2]), [
+            project_tools.FileReference(
+                kind="transcription", id=ident, expected_updated_at=row.updated_at
+            ),
+        ])
+    author = Author(
+        studio, monkeypatch,
+        history={"messages": [], "history_truncated": False, "project_files": files},
+    )
     edited, = author.save(
         "project.update_transcription", transcription_id=str(ident), revision=0, edits=[
             {"id": cue["id"], "text": "甲板", "end_ms": 500},
@@ -132,6 +141,7 @@ def test_edit_and_publish_from_chat_have_separate_replayable_reviews(studio, mon
         "project.publish_transcription", transcription_id=str(ident), revision=1
     )
     assert published["published_revision"] == 1 and published["cue_count"] == 2
+    assert author.packets[-1]["project_files"][0] != files[0]
     assert author.called == TRANSCRIPT_TOOLS.keys()
     edited, = author.save(
         "project.update_transcription", transcription_id=str(ident), revision=1,
