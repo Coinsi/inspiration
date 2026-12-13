@@ -57,10 +57,21 @@ def _invalid():
     return DecisionCorrection(msg("harness.invalidOutline"))
 
 
-def begin(ctx, context, run, task, state, tools, edit=None, *, db=None, storyboard=None):
+def begin(
+    ctx, context, run, task, state, tools, edit=None, *, db=None, storyboard=None, clips=None,
+):
     from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
 
-    before = tools[:tools.index(MEDIA)] if MEDIA in tools else tools
+    if clips:
+        if (
+            clips != "recent" or storyboard or db is None
+            or tools not in ([assembly.CREATE], [assembly.CREATE, assembly.EXPORT])
+            or "read" not in run.policy["effects"]
+        ):
+            raise _invalid()
+        before = []
+    else:
+        before = tools[:tools.index(MEDIA)] if MEDIA in tools else tools
     suffix = tools[len(before):]
     assembling = assembly.CREATE in suffix
     rendering = assembly.EXPORT in suffix
@@ -75,9 +86,10 @@ def begin(ctx, context, run, task, state, tools, edit=None, *, db=None, storyboa
             for s in state.get("steps", [])
         )
         or set(before) - DRAFTS
-        or suffix not in (
+        or (not clips and suffix not in (
             [], [MEDIA], [MEDIA, assembly.CREATE], [MEDIA, assembly.CREATE, assembly.EXPORT],
-        )
+        ))
+        or (clips and not rendering and task.specification.get("expected_output") == "artifact")
         or (edit and not assembling)
         or (
             edit and not rendering
@@ -104,6 +116,8 @@ def begin(ctx, context, run, task, state, tools, edit=None, *, db=None, storyboa
         raise DecisionCorrection(msg("harness.outlineNeedsCandidate"))
     requested = set(tools)
     requested.update(review_tools(task.specification))
+    if clips:
+        requested.add("production.read_history")
     if MEDIA in requested:
         requested.add("media.models")
     if storyboard or any(
@@ -139,7 +153,16 @@ def begin(ctx, context, run, task, state, tools, edit=None, *, db=None, storyboa
         outline["edit"] = assembly_settings.propose(
             task.goal, edit or schemas.AssemblyOptions(), rendering=rendering
         )
-    state.update(outline=outline, contract=frozen, loaded_tools=names(outline))
+    if clips:
+        from app.modules.harness import plan_contracts, recent_videos
+
+        plan_contracts.assert_frozen_tool(
+            "production.read_history", frozen, ctx=ctx, context=context,
+        )
+        items = recent_videos.resolve(db, ctx, context, run)
+        state.update(assembly.propose_cut(state, items, tools, 0, outline["edit"]), contract=frozen)
+    else:
+        state.update(outline=outline, contract=frozen, loaded_tools=names(outline))
 
 
 def _files(db, ctx, kind, ids, *, lock=False):

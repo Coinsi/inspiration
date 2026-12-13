@@ -298,13 +298,15 @@ def prepare(db, ticket, *, reserve_text=False):
     if (
         run.conversation_id and task.key == "coordinator" and not packet.get("outline")
         and not names and not packet["steps"] and not packet.get("quote_only")
-        and task.specification.get("output_requirements", {}).get("media_type") == "video"
     ):
-        from app.modules.harness import storyboard_source
+        from app.modules.harness import recent_videos, storyboard_source
 
-        source = storyboard_source.selection(files, bundle.get("history"), goal=task.goal)
-        if source:
-            packet["storyboard_source"] = source[0]
+        if previous := recent_videos.selection(run, context):
+            packet["recent_videos"] = {"count": len(previous["media_outputs"])}
+        elif task.specification.get("output_requirements", {}).get("media_type") == "video":
+            source = storyboard_source.selection(files, bundle.get("history"), goal=task.goal)
+            if source:
+                packet["storyboard_source"] = source[0]
     if context.input_context["allow_sandbox"]:
         from app.adapters.e2b_runner import configured
 
@@ -662,7 +664,7 @@ def apply_action(db, ticket, action):
 
         outline.begin(
             ctx, tool_context(run, ticket, task), run, task, state, action.tools, action.edit,
-            db=db, storyboard=action.storyboard,
+            db=db, storyboard=action.storyboard, clips=action.clips,
         )
         attempt.operation = {**attempt.operation, "phase": "outline", "tools": action.tools}
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)

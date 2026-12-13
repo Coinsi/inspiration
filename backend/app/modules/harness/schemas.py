@@ -203,16 +203,24 @@ class OutlineAction(Strict):
     storyboard: Literal["selected", "recent"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
+    clips: Literal["recent"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
     # Leave persisted pre-assembly actions byte-compatible on replay.
     edit: AssemblyOptions | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
-    def storyboard_entry(self):
-        if self.storyboard:
+    def outline_entry(self):
+        if self.clips:
+            if self.storyboard or self.tools not in (
+                ["project.create_timeline"], ["project.create_timeline", "media.export_timeline"],
+            ):
+                raise ValueError("An existing video set can only start an edit")
+        elif self.storyboard:
             if self.tools[0] != "media.plan":
                 raise ValueError("A storyboard source requires media.plan first")
         elif len(self.tools) < 2:
-            raise ValueError("Only an existing storyboard can start a one-step outline")
+            raise ValueError("A one-step outline needs an existing source")
         return self
 
 

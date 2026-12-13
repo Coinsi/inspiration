@@ -44,13 +44,13 @@ def previous(studio, monkeypatch, *, count=2):
     return author, saved, history
 
 
-def follow(author, history):
+def follow(author, history, content="按分镜每镜独立生成一段视频，先给我报价。"):
     with author.sessions.begin() as db:
         last = db.get(ConversationMessage, author.message_id)
         chat = db.get(Conversation, last.conversation_id)
         message, run, _ = start(
             db, author.ids, chat, ordinal=last.ordinal + 2, history=history,
-            content="按分镜每镜独立生成一段视频，先给我报价。",
+            content=content,
         )
         author.message_id, author.run_id = message.id, run.id
     author.packets.clear()

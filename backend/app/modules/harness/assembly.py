@@ -1,4 +1,4 @@
-"""Bind a reviewed cut to verified clips from a single approved generation plan.
+"""Bind a reviewed cut to verified clips from one approved batch.
 
 No provider, storage or SQL calls here. The normal proposal and export paths
 resolve sources again against live permissions, versions and resource limits.
@@ -63,7 +63,7 @@ def check_batch(plan, outline):
     check_size(total, outline["edit"]["render"])
 
 
-def _clip(receipt):
+def validated_clip(receipt):
     data = receipt.get("data") or {}
     rows = data.get("outputs") or []
     if (
@@ -92,14 +92,18 @@ def _clip(receipt):
 def join(state, children):
     """Build an uncommitted proposal from authoritative children in plan order."""
     previous = state["outline"]
-    items = [_clip(child.result) for child in children]
+    items = [validated_clip(child.result) for child in children]
     if (
         not items or not all(items) or len(items) != len({item["id"] for item in items})
         or [str(child.id) for child in children] != state["children"]
         or previous["tools"][previous["index"] + 1] != CREATE
     ):
         raise Conflict(msg("harness.assemblyEvidence"))
-    edit = previous["edit"]
+    return propose_cut(state, items, previous["tools"], previous["index"] + 1, previous["edit"])
+
+
+def propose_cut(state, items, tools, index, edit):
+    """Accept only verified sources in the approved plan or displayed delivery order."""
     check_size(sum(item["duration_ms"] for item in items), edit["render"])
     arguments = {
         "name": edit["name"] or display("harness.assemblyName"),
@@ -112,7 +116,7 @@ def join(state, children):
     return {
         **state,
         "outline": {
-            "tools": previous["tools"], "index": previous["index"] + 1,
+            "tools": tools, "index": index,
             "assembly": {"sources": items, "render": edit["render"]},
         },
         "loaded_tools": [CREATE],
@@ -219,7 +223,7 @@ def deliver(state, task, job, receipt):
     outline = state["outline"]
     binding = outline["export"]
     origin = job.input_snapshot.get("harness_origin") or {}
-    output = _clip(receipt)
+    output = validated_clip(receipt)
     if (
         not output or origin.get("tool") != EXPORT or origin.get("task_id") != str(task.id)
         or origin.get("run_id") != str(task.run_id) or job.target_type != "timeline"

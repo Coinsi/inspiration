@@ -80,11 +80,11 @@ def approve_cut(author, decision):
         return line.id, line.revision
 
 
-def run_export(author, key, line_id, revision):
+def run_export(author, key, line_id, revision, *, steps=5):
     with author.sessions() as db:
         task = db.get(ProductionTask, key)
         action = task.state["pending_action"]
-        assert action["tool"] == EXPORT and task.state["outline"]["index"] == 4
+        assert action["tool"] == EXPORT and task.state["outline"]["index"] == steps - 1
         assert action["arguments"] == {
             "timeline_id": str(line_id), "revision": revision, "height": 720,
             "aspect_ratio": "9:16", "mute": True,
@@ -112,7 +112,7 @@ def run_export(author, key, line_id, revision):
         assert check["metadata"]["width"] == 720 and check["metadata"]["height"] == 1280
         assert check["coverage"]["full_decode"]
         assert abs(check["coverage"]["video_duration_ms"] - 6000) <= 125
-        assert task.state["outline"]["index"] == 5
+        assert task.state["outline"]["index"] == steps
         assert task.state["outline"]["delivery"]["expected_blob_hash"] == check["blob_hash"]
     return render_id
 
