@@ -12,6 +12,7 @@ from app.models.harness import ProductionRun, ProductionTask
 from app.modules.harness import service
 from app.modules.harness.error_copy import error_fields
 from app.modules.harness.technical_validation import (
+    matching_receipts,
     prepare_validations,
     record_validations,
     validate_prepared,
@@ -60,12 +61,8 @@ def execute_finish_validation(ticket, sessions):
 
     canceled = _cancellation(ticket, sessions)
     checks = [
-        validate_prepared(
-            item,
-            prior_receipt=next((r for r in prior if r.get("blob_hash") == item.blob_hash), None),
-            canceled=canceled,
-        )
-        for item in prepared
+        validate_prepared(item, prior_receipt=previous, canceled=canceled)
+        for item, previous in zip(prepared, matching_receipts(prepared, prior), strict=True)
     ]
     with sessions() as db:
         locked = service.lock_active_attempt(db, ticket)

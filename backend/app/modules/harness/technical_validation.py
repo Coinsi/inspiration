@@ -320,6 +320,27 @@ def _cache_key(prepared):
     )
 
 
+def matching_receipts(prepared, receipts):
+    """Match persisted evidence in one pass, retaining the first valid receipt per key."""
+    wanted = {_cache_key(item): item for item in prepared}
+    matched = {}
+    for check in receipts or ():
+        if not isinstance(check, dict):
+            continue
+        key = (
+            check.get("validator_version"), check.get("blob_hash"), check.get("media_type"),
+            check.get("source_fingerprint"), check.get("expected_fingerprint"),
+        )
+        if not all(isinstance(value, str) for value in key):
+            continue
+        if key in wanted and receipt_matches(wanted[key], check):
+            matched[key] = check
+            del wanted[key]
+        if not wanted:
+            break
+    return [matched.get(_cache_key(item)) for item in prepared]
+
+
 def _cached(prepared, prior_receipt=None):
     for receipt in (prior_receipt, prepared.cached_receipt):
         if receipt_matches(prepared, receipt):
@@ -355,8 +376,8 @@ def cached_descriptions(db, ctx, outputs, *, observed, expected, prior_receipts)
         db, ctx, complete, [expected] * len(complete), sources, delivery=True
     )
     checks = [None] * len(refs)
-    for i, item in zip(indices, prepared, strict=True):
-        prior = next((r for r in prior_receipts if receipt_matches(item, r)), None)
+    prior_checks = matching_receipts(prepared, prior_receipts)
+    for i, item, prior in zip(indices, prepared, prior_checks, strict=True):
         checks[i] = _cached(item, prior)
     return descriptions, checks
 

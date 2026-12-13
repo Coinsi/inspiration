@@ -308,3 +308,42 @@ def test_delivery_can_only_reuse_a_stricter_full_job_receipt(studio, tmp_path):
             {"expected": {**export, "width": True}},
         ):
             assert validation._stricter_delivery(generic, {**stored, **wrong}) is generic
+
+
+def test_large_delivery_indexes_each_receipt_once_without_merging_requirements(monkeypatch):
+    # Many independent jobs may have the same physical output but distinct acceptance criteria.
+    items = [
+        validation.PreparedValidation(
+            reference={}, blob_hash="a" * 64, media_type="image", mime="image/png",
+            size_bytes=10, storage_uri="memory", source_fingerprint="source",
+            expected={"width": i}, expected_fingerprint=str(i), job_id=uuid.uuid4(),
+        )
+        for i in range(1, 513)
+    ]
+    checks = [
+        {**validation._receipt(item), "status": "passed", "technical_ready": True,
+         "coverage": {"full_decode": True, "hash_bytes": 10}}
+        for item in items
+    ]
+    original = validation.receipt_matches
+    count = 0
+
+    def counted(*args):
+        nonlocal count
+        count += 1
+        return original(*args)
+
+    monkeypatch.setattr(validation, "receipt_matches", counted)
+    invalid = [
+        None,
+        {**checks[0], "expected_fingerprint": []},
+        {**checks[0], "status": "not_checked"},
+        {**checks[0], "coverage": {"full_decode": True, "hash_bytes": 1}},
+        {**checks[-1], "source_fingerprint": "other"},
+    ]
+    duplicate = {**checks[3], "status": "failed"}
+    matched = validation.matching_receipts(
+        [*items, items[3]], [*invalid, *reversed(checks[:-1]), duplicate]
+    )
+    assert matched == [*checks[:-1], None, checks[3]]
+    assert count <= len(checks) + len(invalid)

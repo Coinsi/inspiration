@@ -194,18 +194,17 @@ def verify_output(
             for ident in candidates if ident in changes
         )
     if expected == "artifact":
-        from app.modules.harness.technical_validation import prepare_validations, receipt_matches
+        from app.modules.harness.technical_validation import matching_receipts, prepare_validations
 
         # Select only from freshly resolved receipts BEFORE applying final-film
         # requirements; intermediate pictures/audio are not the selected film.
         outputs = artifact_outputs(db, ctx, receipts, artifact_refs)
         missing = False
         inputs = prepare_validations(db, ctx, outputs, expected=requirements, delivery=True)
-        for output, prepared in zip(outputs, inputs, strict=True):
-            check = next(
-                (r for r in validation_receipts or [] if receipt_matches(prepared, r)),
-                prepared.cached_receipt,
-            )
+        prior = matching_receipts(inputs, validation_receipts)
+        for output, prepared, check in zip(outputs, inputs, prior, strict=True):
+            if check is None:
+                check = prepared.cached_receipt
             if check is None:
                 missing = True
                 continue
