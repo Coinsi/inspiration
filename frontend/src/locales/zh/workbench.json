@@ -1159,5 +1159,19 @@
   "assemblyNext": "查看下一段",
   "assemblyClip": "第 {{current}} 段，共 {{total}} 段",
   "assemblyInspectAudio": "这里播放原片，导出时会静音。",
-  "conversationUnavailable": "暂时无法打开这段对话"
+  "conversationUnavailable": "暂时无法打开这段对话",
+  "adjustClip": "调整片段",
+  "adjustLength": "{{seconds}} 秒",
+  "adjustTotal": "总时长 {{seconds}} 秒",
+  "adjustStart": "入点（秒）",
+  "adjustEnd": "出点（秒）",
+  "adjustReset": "恢复整段原片",
+  "adjustUsed": "取用 {{used}} 秒，原片 {{seconds}} 秒",
+  "adjustBadRange": "请在 0 到 {{seconds}} 秒内选取至少 0.1 秒，最多填三位小数。",
+  "adjustEarlier": "前移",
+  "adjustLater": "后移",
+  "adjustNotice": "只更新剪辑提案，原片保持不变。确认新提案后才会保存。",
+  "adjustCancel": "取消",
+  "adjustSubmit": "更新提案",
+  "adjustSent": "按我调整的顺序和取段更新剪辑提案，先让我确认。"
 }

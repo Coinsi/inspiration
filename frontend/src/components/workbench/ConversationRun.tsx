@@ -12,6 +12,7 @@ import { StoryDraftPreview } from "./StoryDraftPreview";
 import { isProjectDecision } from "./project-decision";
 import { ProjectDecision } from "./ProjectDecision";
 import { ShotDecision } from "./ShotDecision";
+import type { CutRange } from "./timeline-decision";
 import { NewTimelineDecision, TimelineDecision } from "./TimelineDecision";
 import { TranscriptDecision } from "./TranscriptDecision";
 import type { ProductionRun } from "./ProductionTask";
@@ -46,7 +47,7 @@ export type Review = {
   proposal?: Record<string, unknown> | null;
   edit?: { expected?: string; before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
 };
-export type Decision = "approve_tool" | "reject_tool" | "approve_plan";
+export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan";
 
 type CanvasNodeQuote = {
   canvas_id: string; revision: number; node_id: string;
@@ -194,12 +195,16 @@ function SandboxPreview({ data, code, onRead }: { data: Sandbox; code: string; o
   </>;
 }
 
-export function RunReview({ projectId, review, disabled, onDecide, showSummary = false }: {
+export function RunReview({
+  projectId, review, disabled, onDecide, onRevise, revisionError, showSummary = false,
+}: {
   projectId: string;
   review: Review;
   disabled: boolean;
   onDecide: (decision: "approve_tool" | "reject_tool") => void;
   showSummary?: boolean;
+  onRevise?: (clips: CutRange[]) => void;
+  revisionError?: string;
 }) {
   const [inspected, setInspected] = useState(false);
   const { tool, arguments: args, sandbox, proposal } = review;
@@ -218,7 +223,7 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
   }
   if (tool === "project.create_timeline") {
     return <NewTimelineDecision key={review.review_id} projectId={projectId} review={review}
-      disabled={disabled} onDecide={onDecide} showSummary={showSummary} />;
+      onRevise={onRevise} revisionError={revisionError} disabled={disabled} onDecide={onDecide} showSummary={showSummary} />;
   }
   if (tool === "project.update_timeline") {
     return <TimelineDecision key={review.review_id} projectId={projectId} review={review}

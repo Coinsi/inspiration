@@ -10,7 +10,7 @@ await build({
   entryPoints: [fileURLToPath(new URL("../src/components/workbench/timeline-decision.ts", import.meta.url))],
   outfile: fileURLToPath(output), platform: "node", format: "esm", bundle: true,
 });
-const { readNewTimeline, readTimelineDecision: preview } = await import(output.href);
+const { adjustableCut, trimClip, moveClip, readNewTimeline, readTimelineDecision: preview } = await import(output.href);
 
 test("all track types can be reviewed with a complete source list", () => {
   const review = timelineReview();
@@ -129,4 +129,31 @@ test("manual cut can reference the same authorized original twice but cannot mix
     mutate(copy);
     assert.equal(readNewTimeline(copy), undefined);
   }
+});
+
+
+test("cut adjustments retain every source and convert exact decimal seconds to milliseconds", () => {
+  const line = assemblyReview();
+  const view = readNewTimeline(line);
+  const original = adjustableCut(view);
+  assert.deepEqual(original.map(c => c.duration_ms), [2000, 4000]);
+  const next = moveClip(original, 1, 0);
+  assert.deepEqual(original.map(c => c.duration_ms), [2000, 4000]);
+  assert.deepEqual(next.map(c => c.generation_id), original.map(c => c.generation_id).reverse());
+  assert.equal(moveClip(next, 1, 2), next);
+  assert.deepEqual(trimClip(next[0], "0,5", "3.750", 4000), {
+    generation_id: original[1].generation_id, in_point_ms: 500, duration_ms: 3250,
+  });
+  assert.equal(trimClip(next[1], "1.9", "2", 2000).duration_ms, 100);
+  for (const [a, b] of [
+    ["1.901", "2"], ["", "2"], ["0.", "2"], ["NaN", "1"], ["-1", "2"], ["2", "1"],
+    ["0", "2.001"], ["1", "1.0001"], ["0", "2e0"], ["0", "0x2"],
+  ]) assert.equal(trimClip(next[1], a, b, 2000), undefined);
+  assert.equal(adjustableCut({ ...view, render: undefined }), undefined);
+  assert.ok(adjustableCut({ ...view, render: null }));
+  view.clips[0].note = "原有批注";
+  assert.equal(adjustableCut(view), undefined);
+  view.clips[0].note = null;
+  view.clips[0].transition = { type: "dissolve", duration_ms: 200 };
+  assert.equal(adjustableCut(view), undefined);
 });

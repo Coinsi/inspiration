@@ -1161,5 +1161,19 @@
   "assemblyNext": "Next clip",
   "assemblyClip": "Clip {{current}} of {{total}}",
   "assemblyInspectAudio": "You’re viewing the original clip. The export will be muted.",
-  "conversationUnavailable": "This conversation is unavailable"
+  "conversationUnavailable": "This conversation is unavailable",
+  "adjustClip": "Adjust clips",
+  "adjustLength": "{{seconds}} s",
+  "adjustTotal": "Total {{seconds}} s",
+  "adjustStart": "In (s)",
+  "adjustEnd": "Out (s)",
+  "adjustReset": "Use full clip",
+  "adjustUsed": "Using {{used}} of {{seconds}} s",
+  "adjustBadRange": "Choose at least 0.1 s within 0–{{seconds}} s. Use up to 3 decimal places.",
+  "adjustEarlier": "Earlier",
+  "adjustLater": "Later",
+  "adjustNotice": "Your original clips stay intact. Review the updated proposal before saving.",
+  "adjustCancel": "Cancel",
+  "adjustSubmit": "Update proposal",
+  "adjustSent": "Update the cut with my clip order and ranges for review."
 }

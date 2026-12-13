@@ -24,6 +24,7 @@ import {
 import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { GenerationModelSelect } from "../GenerationModelSelect";
+import type { CutRange } from "./timeline-decision";
 import { refreshProjectChange } from "./project-decision";
 import { PlanDecision, RunReview, type ChatRun, type EditSettings, type Review as ChatReview } from "./ConversationRun";
 import { differences, ReviewChanges } from "./ReviewChanges";
@@ -118,6 +119,7 @@ export type ProductionControl = {
     | "resume_receipt"
     | "steer"
     | "approve_plan"
+    | "revise_cut"
     | "approve_tool"
     | "reject_tool"
     | "reply"
@@ -126,6 +128,7 @@ export type ProductionControl = {
   message: string;
   budget_points?: number;
   assembly?: EditSettings;
+  cut?: CutRange[];
   limits?: Record<string, number>;
   review_id?: string;
 };
@@ -142,13 +145,15 @@ function ProposalReview({
   projectId,
   workId,
   pending,
+  revisionError,
   onDecide,
 }: {
   task: Task;
   projectId: string;
   workId?: string | null;
   pending: boolean;
-  onDecide: (action: "approve_tool" | "reject_tool", id: string) => void;
+  revisionError?: string;
+  onDecide: (action: "approve_tool" | "reject_tool" | "revise_cut", id: string, cut?: CutRange[]) => void;
 }) {
   const { t: uiText } = useI18n();
   const [open, setOpen] = useState(false);
@@ -165,6 +170,7 @@ function ProposalReview({
       review={{ review_id: reviewId, task_id: task.id, tool: review.tool, arguments: review.arguments || {},
         sandbox: review.tool === "sandbox.run" ? review.result as ChatReview["sandbox"] : null,
         proposal: review.result }}
+      revisionError={revisionError} onRevise={cut => onDecide("revise_cut", reviewId, cut)}
       onDecide={action => onDecide(action, reviewId)} />;
   }
   if (review?.tool !== "object.propose_edit")
@@ -820,7 +826,17 @@ export function ProductionTask({
                       projectId={projectId}
                       workId={run.work_id}
                       pending={update.isPending || run.status === "paused"}
-                      onDecide={(action, id) => send(action, [task.id], "", id)}
+                      revisionError={update.isError && update.variables.action === "revise_cut" &&
+                        update.variables.review_id === task.state?.review_id ? update.error.message : undefined}
+                      onDecide={(action, id, cut) => {
+                        const last = lastRequest.current;
+                        const replay = last && last.action === action && last.expected_revision === run.revision &&
+                          last.review_id === id && JSON.stringify(last.cut) === JSON.stringify(cut);
+                        dispatch(replay ? last : {
+                          action, request_key: crypto.randomUUID(), expected_revision: run.revision,
+                          task_ids: [task.id], review_id: id, message: "", ...(cut ? { cut } : {}),
+                        });
+                      }}
                     />
                   )}
                   {task.status === "waiting_candidate" &&

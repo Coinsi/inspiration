@@ -192,3 +192,34 @@ export function readNewTimeline(value: unknown) {
   if (total !== proposal.duration_ms) return;
   return { ...args, positions, duration: total, render: plan?.render, sources };
 }
+
+
+export type CutRange = { generation_id: string; in_point_ms: number; duration_ms: number };
+export type CutReview = NonNullable<ReturnType<typeof readNewTimeline>>;
+
+export function adjustableCut(data: CutReview) {
+  if (data.render === undefined || data.clips.some(c => c.note || c.transition)) return;
+  return data.clips.map(({ generation_id, in_point_ms, duration_ms }) =>
+    ({ generation_id, in_point_ms, duration_ms }));
+}
+
+// Decimal seconds shown in the editor. A partial or over-precise value
+// never silently becomes zero, rounds into range, or extends a source.
+function milliseconds(text: string) {
+  const match = /^(\d{1,4})(?:[.,](\d{1,3}))?$/.exec(text.trim());
+  if (!match) return NaN;
+  return Number(match[1]) * 1000 + Number((match[2] ?? "").padEnd(3, "0"));
+}
+
+export function trimClip(clip: CutRange, start: string, end: string, duration: number) {
+  const point = milliseconds(start), stop = milliseconds(end);
+  if (!(stop <= duration && point >= 0 && stop - point >= 100)) return;
+  return { generation_id: clip.generation_id, in_point_ms: point, duration_ms: stop - point };
+}
+
+export function moveClip(clips: CutRange[], from: number, to: number) {
+  if (!clips[from] || !clips[to] || from === to) return clips;
+  const next = [...clips];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}

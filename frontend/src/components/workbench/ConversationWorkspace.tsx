@@ -90,6 +90,7 @@ import { ConversationText } from "./ConversationText";
 import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
+import type { CutRange } from "./timeline-decision";
 import { refreshProjectChange } from "./project-decision";
 import { useI18n } from "@/lib/i18n";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/header-menu";
@@ -940,19 +941,22 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   });
   const [prepareControl] = useState(createConversationControls);
   const decisionLock = useRef(false);
+  type DecisionData = {
+    run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string;
+    assembly?: EditSettings; cut?: CutRange[];
+  };
   const decision = useMutation({
-    mutationFn: async ({ run, action, review, budget, maskId, assembly }: {
-      run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string; assembly?: EditSettings;
-    }) => {
+    mutationFn: async ({ run, action, review, budget, maskId, assembly, cut }: DecisionData) => {
       const token = review?.review_id || "plan-" + budget + (maskId ? "-" + maskId : "");
       // Keep the title out of storage keys. Replaying the same edit after
       // a lost response must not use the key of a different configuration.
-      const editId = assembly ? await digest(new Blob([JSON.stringify([
+      const edit = cut ?? (assembly && [
         assembly.name, assembly.render?.height, assembly.render?.aspect_ratio, assembly.render?.mute,
-      ])])) : undefined;
+      ]);
+      const editId = edit && await digest(new Blob([JSON.stringify(edit)]));
       const key = [run.run_id, token, run.revision, ...(editId ? [editId] : [])].join(".");
       const command = prepareControl(scopeKey, key, action);
-      const content = review
+      const content = cut ? uiText("workbench:adjustSent") : review
         ? uiText(action === "approve_tool" ? "workbench:runConfirm" : "workbench:runDecline", { name: actionLabel(review.tool) })
         : uiText("workbench:runApproveBudget", { n: budget });
       const result = await api.post<Detail>(base + "/" + selected + "/messages", {
@@ -961,6 +965,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           ...(review ? { task_ids: [review.task_id], review_id: review.review_id } : { budget_points: budget }),
           ...(maskId ? { review_id: maskId } : {}),
           ...(assembly ? { assembly } : {}),
+          ...(cut ? { cut } : {}),
         },
       });
       command.acknowledge();
@@ -980,12 +985,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     onError: () => void refresh(),
     onSettled: () => { decisionLock.current = false; },
   });
-  const decide = (
-    run: ChatRun, action: Decision, review?: Review, budget?: number, maskId?: string, assembly?: EditSettings,
-  ) => {
+  const decide = (command: DecisionData) => {
     if (decisionLock.current) return;
     decisionLock.current = true;
-    decision.mutate({ run, action, review, budget, maskId, assembly });
+    decision.mutate(command);
   };
   const control = useMutation({
     mutationFn: async ({ message, action }: { message: Message; action: string }) => {
@@ -1579,10 +1582,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   <FileChips files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
                     <PlanDecision key={run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
-                      onDecide={(budget, maskId, edit) => decide(run, "approve_plan", undefined, budget, maskId, edit)} />
+                      onDecide={(budget, maskId, assembly) => decide({ run, action: "approve_plan", budget, maskId, assembly })} />
                     {!detailsOpen && run.reviews?.map(review => review.review_id &&
                       <RunReview projectId={projectId} key={review.review_id} review={review} disabled={disableDecision}
-                        onDecide={action => decide(run, action, review)} />)}
+                        revisionError={decision.isError && decision.variables.action === "revise_cut" &&
+                          decision.variables.review?.review_id === review.review_id ? decision.error.message : undefined}
+                        onRevise={cut => decide({ run, action: "revise_cut", review, cut })}
+                        onDecide={action => decide({ run, action, review })} />)}
                   </>}
                   {canDecide && run && !!run.candidates?.length && !detailsOpen && (
                     <Suspense fallback={<p>{uiText("workbench:readingExecutionProcess")}</p>}>

@@ -407,6 +407,82 @@
   color: hsl(var(--accent));
 }
 
+.assembly-title,
+.cut-revision-summary,
+.cut-revision-actions,
+.cut-revision-move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.assembly-title strong { min-width: 0; overflow-wrap: anywhere; }
+.assembly-title button { color: hsl(var(--accent)); padding-inline: 6px; gap: 5px; }
+.cut-revision {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: hsl(var(--fg));
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.cut-revision > * { flex: none; margin: 0; min-width: 0; }
+.cut-revision-summary span,
+.cut-revision-strip small,
+.cut-revision-span,
+.cut-revision-move span,
+.cut-revision p {
+  color: hsl(var(--muted));
+  font-size: 12px;
+}
+.cut-revision p[role="alert"] { color: hsl(var(--danger)); }
+.cut-revision-preview video { width: 100%; max-height: min(31dvh, 340px); }
+.cut-revision-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+}
+.cut-revision-fields label { display: grid; gap: 5px; font-size: 13px; min-width: 0; }
+.cut-revision-fields input[aria-invalid="true"] { border-color: hsl(var(--danger)); }
+.cut-revision-fields button { height: 36px; }
+.cut-revision-span { display: flex; align-items: center; gap: 10px; }
+.cut-revision-span .assembly-interval { flex: 1; min-width: 24px; height: 6px; }
+.cut-revision-strip {
+  display: flex;
+  gap: 4px;
+  padding-block: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-padding-inline: 4px;
+}
+.cut-revision-strip button {
+  flex: 0 0 86px;
+  height: auto;
+  padding: 7px;
+  display: grid;
+  gap: 3px;
+}
+.cut-revision-strip button[aria-pressed="true"] {
+  border-color: hsl(var(--accent));
+  background: hsl(var(--accent) / 0.1);
+}
+.cut-revision-strip small { font-weight: 400; }
+.cut-revision-move button { gap: 5px; }
+.cut-revision-actions {
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid hsl(var(--border));
+}
+@media (max-width: 520px) {
+  .cut-revision { gap: 10px; padding: 12px; }
+  .cut-revision-preview button, .cut-revision-move button { padding-inline: 7px; font-size: 12px; }
+  .cut-revision-move span { flex: 1; min-width: 30px; text-align: center; text-wrap: balance; }
+  .cut-revision-strip button { flex-basis: 74px; min-height: 54px; }
+}
+
 .assembly-decision ol {
   list-style: none;
   overflow: auto;

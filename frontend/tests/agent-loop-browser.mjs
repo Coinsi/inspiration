@@ -58,6 +58,21 @@ const load = async () => {
   await page.goto(url);
   await page.locator(".conversation-message-assistant").last().waitFor({ timeout: 30_000 });
 };
+// With metadata-only preload a browser is allowed to defer the first
+// frame until playback. Exercise the player before checking the gate.
+const checkFrame = async selector => {
+  const video = page.locator(selector);
+  await video.waitFor({ state: "visible" });
+  await video.evaluate(async el => {
+    el.muted = true;
+    await el.play();
+    el.pause();
+  });
+  await page.waitForFunction(s => {
+    const v = document.querySelector(s);
+    return v?.videoWidth && v.videoHeight && v.readyState >= 2;
+  }, selector, { timeout: 30_000 });
+};
 const controls = [];
 const cap = {
   id: "capped", goal: "整理镜头节奏", engine: "mock", status: "paused", event_sequence: 80, revision: 9,
@@ -358,6 +373,7 @@ try {
   assert.equal(await action("采用这一版").count(), 0);
   assert.ok(await action("放弃这次提议").isEnabled());
   await proposal(adopt);
+  await checkFrame(".decision-footage video");
   await page.waitForFunction(() => !!document.querySelector(".decision-footage video")?.videoWidth &&
     !!document.querySelector(".decision-footage img")?.naturalWidth);
   await page.waitForFunction(() => document.querySelector(".decision-footage video")?.readyState >= 2 &&
@@ -443,10 +459,7 @@ try {
   assert.match(await clipView.innerText(), /时间线\s*0:00 – 0:02/);
   await action("查看下一段", clipView).click();
   await clipView.getByLabel("原片 2", { exact: true }).waitFor();
-  await page.waitForFunction(() => {
-    const video = document.querySelector(".tl-media-view video");
-    return video?.videoWidth && video.readyState >= 2;
-  });
+  await checkFrame(".tl-media-view video");
   assert.match(await clipView.locator("figcaption").innerText(), /原片 2 · 0:00 – 0:04/);
   assert.equal(await page.locator(".tl-media-view video").count(), 1);
   await page.setViewportSize({ width: 320, height: 720 });
@@ -683,6 +696,79 @@ try {
     assembly: { name: "渡口初剪", render: { aspect_ratio: "9:16", height: 1080, mute: true } },
   });
   assert.ok(await page.evaluate(() => Object.keys(localStorage).every(k => !k.includes("渡口初剪"))));
+
+  // The clip editor changes only the next proposal. No draft can approve a save.
+  const revision = assemblyReview();
+  current.progress[0].status = "waiting_review";
+  await page.setViewportSize({ width: 320, height: 720 });
+  await proposal(revision, stages);
+  await action("调整片段").click();
+  const adjust = page.getByRole("dialog", { name: "调整片段" });
+  const refreshCut = action("更新提案", adjust);
+  await adjust.getByLabel("原片 1", { exact: true }).waitFor();
+  await checkFrame(".cut-revision-preview video");
+  assert.ok(await refreshCut.isDisabled());
+  assert.ok(await action("前移", adjust).isDisabled());
+  await action("后移", adjust).click();
+  assert.ok(await action("后移", adjust).isDisabled());
+  assert.ok(await refreshCut.isEnabled());
+  const startSeconds = adjust.getByLabel("入点（秒）");
+  const stopSeconds = adjust.getByLabel("出点（秒）");
+  await startSeconds.fill("1.95");
+  await adjust.getByRole("alert").waitFor();
+  assert.ok(await refreshCut.isDisabled());
+  assert.ok(await action("前移", adjust).isDisabled());
+  await startSeconds.fill("0.5");
+  await stopSeconds.fill("2.001");
+  assert.ok(await refreshCut.isDisabled());
+  await action("恢复整段原片", adjust).click();
+  assert.equal(await startSeconds.inputValue(), "0");
+  assert.equal(await stopSeconds.inputValue(), "2");
+  await startSeconds.fill("1");
+  assert.match(await adjust.innerText(), /总时长 5 秒/);
+  assert.equal(await adjust.locator("video").count(), 1);
+  assert.equal(await adjust.locator(".cut-revision-strip button").last().getAttribute("aria-pressed"), "true");
+  assert.ok(await adjust.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await save("adjust-clips-320");
+  await adjust.locator(".cut-revision-strip button").first().click();
+  assert.equal(await stopSeconds.inputValue(), "4");
+  await startSeconds.fill("0.5");
+  await stopSeconds.fill("3.5");
+  assert.match(await adjust.innerText(), /总时长 4 秒/);
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await checkFrame(".cut-revision-preview video");
+  await save("adjust-clips-1280");
+  refuse = true;
+  await refreshCut.evaluate(el => { el.click(); el.click(); });
+  await adjust.getByRole("alert").filter({ hasText: "回执暂未送达" }).waitFor();
+  assert.equal(sends.length, 12);
+  const [a, b] = revision.proposal.assembly.sources;
+  assert.deepEqual(sends.at(-1).production, {
+    run_id: "review", expected_revision: 8, action: "revise_cut",
+    task_ids: ["tool"], review_id: revision.review_id, cut: [
+      { generation_id: b.id, in_point_ms: 500, duration_ms: 3000 },
+      { generation_id: a.id, in_point_ms: 1000, duration_ms: 1000 },
+    ],
+  });
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/chat/messages") && r.request().method() === "POST"),
+    refreshCut.click(),
+  ]);
+  await page.waitForFunction(() => document.querySelector(".cut-revision-actions button:last-child")?.disabled === false);
+  assert.equal(sends.length, 13);
+  assert.deepEqual(sends[11], sends[12]);
+  refuse = false;
+  await startSeconds.fill("0.25");
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/chat/messages") && r.request().method() === "POST"),
+    refreshCut.click(),
+  ]);
+  await page.waitForFunction(() => document.querySelector(".cut-revision-actions button:last-child")?.disabled === false);
+  assert.equal(sends.length, 14);
+  assert.notEqual(sends[13].request_key, sends[12].request_key);
+  await page.keyboard.press("Escape");
+  await adjust.waitFor({ state: "hidden" });
+  assert.equal(await assembly.locator("video").count(), 0);
 
   const quote = {
     points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,

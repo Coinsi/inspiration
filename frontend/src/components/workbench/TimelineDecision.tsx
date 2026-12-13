@@ -8,6 +8,8 @@ import { Modal } from "@/components/ui/modal";
 import { blobUrl } from "@/lib/api";
 import { message as t } from "@/lib/localization";
 import type { Review } from "./ConversationRun";
+import { CutAdjustment } from "./CutAdjustment";
+import type { CutRange } from "./timeline-decision";
 import { ReviewChanges, type Difference } from "./ReviewChanges";
 import { readNewTimeline, readTimelineDecision, type TimelineReview, type TimelineChange } from "./timeline-decision";
 
@@ -104,6 +106,8 @@ type DecisionProps = {
   disabled: boolean;
   onDecide: (decision: "approve_tool" | "reject_tool") => void;
   showSummary: boolean;
+  onRevise?: (clips: CutRange[]) => void;
+  revisionError?: string;
 };
 
 export function TimelineDecision({ projectId, review, disabled, onDecide, showSummary }: DecisionProps) {
@@ -168,7 +172,9 @@ export function TimelineDecision({ projectId, review, disabled, onDecide, showSu
   </section>;
 }
 
-export function NewTimelineDecision({ projectId, review, disabled, onDecide, showSummary }: DecisionProps) {
+export function NewTimelineDecision({
+  projectId, review, disabled, onDecide, showSummary, onRevise, revisionError,
+}: DecisionProps) {
   const data = useMemo(() => readNewTimeline(review), [review]);
   const [active, setActive] = useState<number>();
   const heading = t("workbench:run.project.create_timeline");
@@ -184,7 +190,11 @@ export function NewTimelineDecision({ projectId, review, disabled, onDecide, sho
       <small>{t("workbench:tlDuration")} · <bdi dir="ltr">{stamp(data.duration)}</bdi></small>}</h4>
     {!data ? <p role="alert">{t("workbench:runCodeMissing")}</p> : <>
       {showSummary && <p>{data.summary}</p>}
-      <strong>{data.name}</strong>
+      <div className="assembly-title">
+        <strong>{data.name}</strong>
+        {onRevise && <CutAdjustment projectId={projectId} data={data}
+          disabled={disabled} onRevise={onRevise} revisionError={revisionError} />}
+      </div>
       <ol aria-label={t("workbench:assemblyOrder")} tabIndex={0}>
         {data.clips.map((item, index) => {
           const input = data.sources.get(item.generation_id);
