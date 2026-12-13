@@ -5,7 +5,7 @@ import { startChatFixture } from './chat-fixture.mjs';
 const { browser, out, url, close } = await startChatFixture('../test-results/production-chat');
 let run, conversation, rejectSend = false, rejectControl = false;
 let controlGate, controlArrived;
-const sends = [], controls = [], errors = [];
+const sends = [], controls = [], changes = [], errors = [];
 function scenario(status, taskStatus, error = {}) {
   run = { id: 'run', goal: '内部评估用户指导，只提出有证据的影响范围', engine: 'mock', status, revision: 7, event_sequence: 1, policy: { budget_points: 0 }, tasks: [{ id: 'task', key: 'story', role: 'writer', goal: '整理雨夜开场', status: taskStatus, state: { question: '配乐偏悬疑还是舒缓？' }, error, result: {} }] };
   conversation = { id: 'chat', title: '雨夜开场', work_id: null, archived: false, updated_at: new Date().toISOString(), has_older: false, messages: [
@@ -27,6 +27,18 @@ try {
       sends.push(route.request().postDataJSON());
       if (rejectSend) return route.fulfill({ status: 409, json: { error: { code: 'VERSION_CONFLICT', message: '制作进展已更新，请查看最新消息后再发送；你的输入已保留' } } });
       return ok(conversation);
+    }
+    if (path === '/production/runs/run/kernel' && method === 'POST') {
+      const body = route.request().postDataJSON();
+      changes.push(body);
+      run = {...run, model_provider: body.provider, error: {}, revision: run.revision+1, event_sequence: run.event_sequence+1};
+      run.tasks[0].error = {};
+      const message = conversation.messages[1];
+      Object.assign(message.context.production, {
+        revision:run.revision, event_sequence:run.event_sequence, model_provider:body.provider, pause_code:null,
+      });
+      message.error = null;
+      return ok(run);
     }
     if (path.endsWith('/control') && method === 'POST') { controls.push(route.request().postDataJSON()); controlArrived?.(); if (controlGate) await controlGate; if (rejectControl) { rejectControl = false; return route.fulfill({ status: 503, json: { error: { code: 'PROVIDER_ERROR', message: '测试连接中断，原步骤未变' } } }); } return ok(path.startsWith('/production') ? run : conversation); }
     if (path.startsWith('/conversations/chat')) return ok(conversation);
@@ -128,6 +140,51 @@ try {
     assert.equal(await page.getByRole('dialog').getByRole('button', {name:/^(重试|重新接收结果)$/}).count(),0);
     await page.keyboard.press('Escape');
   }
+  const beforeConfirmation = controls.length;
+  scenario('paused', 'queued');
+  const paused = conversation.messages[1];
+  const unavailable = '文字模型的配置已变更或不可用。制作已暂停，请在模型设置里确认可用的文字模型，再继续。';
+  run.engine = 'cloud_llm';
+  run.model_provider = 'removed';
+  run.error = {code:'MODEL_CONFIGURATION_REQUIRED',message:unavailable};
+  run.tasks[0].error = run.error;
+  Object.assign(paused.context.production, {
+    event_sequence:1, engine:run.engine, model_provider:run.model_provider, pause_code:run.error.code,
+  });
+  paused.error = unavailable;
+  paused.content = '';
+  paused.progress = [{...run.tasks[0],message:run.tasks[0].goal,tool:'writer'}];
+  await page.setViewportSize({width:320,height:660});
+  await load();
+  await page.locator('.production-brief-toggle').getByText('请确认文字模型').waitFor();
+  await page.locator('.production-brief-action').filter({hasText:'选择模型'}).click();
+  const settings = page.getByRole('dialog');
+  const resume = settings.getByRole('button',{name:'继续',exact:true});
+  const confirmModel = settings.getByRole('button',{name:'确认使用此模型',exact:true});
+  await settings.locator('.production-model-settings').getByText(unavailable).waitFor();
+  assert.ok(await resume.isDisabled());
+  assert.ok(await confirmModel.isDisabled());
+  await settings.locator('.production-model-settings .generation-model-trigger').click();
+  await page.getByRole('option').getByText('text',{exact:true}).last().click();
+  await page.screenshot({path:resolve(out,'confirm-model-320.png')});
+  assert.ok(await confirmModel.evaluate(node => node.getBoundingClientRect().right <= window.innerWidth));
+  await confirmModel.evaluate(node => { node.click(); node.click(); });
+  await settings.getByText(/模型配置已更新/).waitFor();
+  assert.equal(changes.length,1);
+  assert.deepEqual(changes[0],{
+    engine:'cloud_llm',expected_revision:7,provider:'text',request_key:changes[0].request_key,
+  });
+  assert.match(changes[0].request_key,/^[0-9a-f-]{36}$/);
+  assert.equal(controls.length,beforeConfirmation);
+  assert.ok(await resume.isEnabled());
+  await Promise.all([
+    page.waitForResponse(r => r.url().includes('/production/runs/run/control')),
+    resume.click(),
+  ]);
+  assert.equal(controls.length,beforeConfirmation+1);
+  assert.equal(controls.at(-1).action,'resume');
+  assert.equal(controls.at(-1).expected_revision,8);
+  await page.keyboard.press('Escape');
   const nextTry = new Date(Date.now()+317000).toISOString();
   scenario('running', 'queued', {
     code: 'PROVIDER_ERROR', retryable: true, model_retry: {at: nextTry, number: 2, limit: 6},

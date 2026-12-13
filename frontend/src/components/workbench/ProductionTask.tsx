@@ -264,6 +264,10 @@ function retryNotice(error: Task["error"]) {
   if (error?.retry_limit === "receipt") return uiText("workbench:receiptRetriesExhausted");
 }
 
+function needsModelConfirmation(run?: ProductionRun) {
+  return run?.status === "paused" && run.error?.code === "MODEL_CONFIGURATION_REQUIRED";
+}
+
 function scheduledRetry(task: Task) {
   const retry = task.status === "queued" && task.error?.model_retry;
   if (retry && Number.isFinite(Date.parse(retry.at))) return retry;
@@ -279,6 +283,7 @@ function ModelRetryNotice({ retry }: { retry: ModelRetry }) {
 
 export function productionBriefStatus(run: ProductionRun): { status: string; label: string } {
   const tasks = run.tasks.filter(task => task.status !== "superseded");
+  if (needsModelConfirmation(run)) return { status: "paused", label: uiText("workbench:modelPaused") };
   if (blockedByLimit(run)) return { status: "paused", label: uiText("workbench:usageLimitPaused") };
   if (run.status === "succeeded") return { status: run.status, label: uiText("workbench:executionRecord") };
   if (run.status === "needs_attention") {
@@ -402,6 +407,8 @@ export function ProductionTask({
     (query.data?.revision !== projection?.revision || query.data?.status !== projection?.status);
   const run = accessLost(query.error) || outdated ? undefined
     : useSnapshot && !ahead(query.data, projection) ? projection : query.data;
+  const modelConfirmation = needsModelConfirmation(run);
+  const showModelSettings = modelConfirmation || modelSettingsOpen;
   const providers = useQuery({
     queryKey: ["providers", projectId],
     queryFn: () =>
@@ -409,7 +416,8 @@ export function ProductionTask({
     enabled:
       run?.status === "paused" &&
       run.engine === "cloud_llm" &&
-      modelSettingsOpen,
+      (!compact || detailsOpen) &&
+      showModelSettings,
   });
   const { models: textModels, defaultProvider } = textModelDirectory(providers.data);
   useEffect(() => {
@@ -640,7 +648,7 @@ export function ProductionTask({
           {run.status === "paused" ? (
             <button
               type="button"
-              disabled={update.isPending || blockedByLimit(run)}
+              disabled={update.isPending || modelConfirmation || blockedByLimit(run)}
               onClick={() => send("resume")}
             >
               <Play size={14} />{uiText("workbench:continue")}</button>
@@ -670,14 +678,16 @@ export function ProductionTask({
         <div className="production-model-settings">
           {run.engine === "cloud_llm" ? (
             <>
-              <button
+              {modelConfirmation ? (
+                <p role="alert">{run.error?.message || uiText("workbench:confirmModelToContinue")}</p>
+              ) : <button
                 type="button"
                 disabled={update.isPending}
                 aria-expanded={modelSettingsOpen}
                 onClick={() => setModelSettingsOpen(!modelSettingsOpen)}
               >
-                <Settings2 size={14} />{uiText("workbench:modelSettings")}</button>
-              {modelSettingsOpen && (
+                <Settings2 size={14} />{uiText("workbench:modelSettings")}</button>}
+              {showModelSettings && (
                 <>
                   <GenerationModelSelect
                     label={uiText("workbench:textModelUsedInSubsequentSteps")}
@@ -687,7 +697,7 @@ export function ProductionTask({
                     disabled={update.isPending || providers.isPending}
                     onChange={setNextProvider}
                   />
-                  <p>{uiText("workbench:youCanApplyTheModelCapabilitiesJustSavedOr")}</p>
+                  {!modelConfirmation && <p>{uiText("workbench:youCanApplyTheModelCapabilitiesJustSavedOr")}</p>}
                   {providers.error && (
                     <p role="alert" className="production-error">{uiText("workbench:modelListReadingFailed")}<button
                         type="button"
@@ -708,14 +718,15 @@ export function ProductionTask({
                         ))
                     }
                     onClick={applyModel}
-                  >{uiText("workbench:applyingTheLatestModelConfiguration")}</button>
+                  >{modelConfirmation ? uiText("workbench:confirmTextModel")
+                    : uiText("workbench:applyingTheLatestModelConfiguration")}</button>
                 </>
               )}
             </>
           ) : (
             <p>{uiText("workbench:theCurrentTaskUsesAnIndependentExecutorDuringPauses")}</p>
           )}
-          {modelNotice && <p role="status">{modelNotice}</p>}
+          {!modelConfirmation && modelNotice && <p role="status">{modelNotice}</p>}
         </div>
       )}
 
@@ -1045,7 +1056,7 @@ export function ProductionTask({
           <button type="button" onClick={() => void query.refetch()}>{uiText("workbench:reconnect")}</button>
         </div>
       )}
-      {run.error?.message && (
+      {!modelConfirmation && run.error?.message && (
         <p className="production-error" role="alert">
           {run.error.message}
         </p>
@@ -1083,8 +1094,9 @@ export function ProductionTask({
           <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
         </button>
         {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending}
-          onClick={() => blockedByLimit(run) ? onDetailsChange?.(true) : send("resume")}>
-          {blockedByLimit(run) ? uiText("workbench:usageResolve") : uiText("workbench:continue")}
+          onClick={() => modelConfirmation || blockedByLimit(run) ? onDetailsChange?.(true) : send("resume")}>
+          {modelConfirmation ? uiText("workbench:checkModel")
+            : blockedByLimit(run) ? uiText("workbench:usageResolve") : uiText("workbench:continue")}
         </button>}
         {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>{uiText("workbench:retryFailedForLengthItems", { length: retryable.length })}</button>}
         {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? uiText("workbench:reReceiveResults") : uiText("common:retry")}</button>}

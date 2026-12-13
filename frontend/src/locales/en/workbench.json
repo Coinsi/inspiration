@@ -1181,5 +1181,9 @@
   "waitingModelRetry": "Waiting to retry the model",
   "automaticModelRetry": "Automatic retry {{number}} of {{limit}} after {{at}}.",
   "stepRetriesExhausted": "No manual retries remain for this step.",
-  "receiptRetriesExhausted": "No retrieval attempts remain. Check the original job."
+  "receiptRetriesExhausted": "No retrieval attempts remain. Check the original job.",
+  "modelPaused": "Check the text model",
+  "confirmModelToContinue": "The text model changed or is unavailable. Confirm an available text model before continuing.",
+  "confirmTextModel": "Confirm model",
+  "checkModel": "Select model"
 }
