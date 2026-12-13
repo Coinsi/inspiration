@@ -720,8 +720,17 @@ def _media_progress(run, rows, outputs, task_jobs, jobs):
         # routing state or provider receipts into every streamed update.
         priority = sorted(range(len(candidates)), key=lambda i: order[candidates[i]["phase"]])
         indexes = sorted(priority[:8])
+        # Include work outside the bounded sample. Timestamps were normalized
+        # to UTC by media_progress.timestamp before selecting these extrema.
+        result["started_at"] = min(
+            (v["started_at"] for v in candidates if v["started_at"]), default=None
+        )
+        result["updated_at"] = max(
+            (v["updated_at"] for v in candidates if v["updated_at"]), default=None
+        )
         result["batch"] = {
             "total": len(candidates),
+            "retrying_reads": sum(item["stage"] == "retrying_read" for item in candidates),
             "counts": dict(Counter(item["phase"] for item in candidates)),
             "items": [
                 {

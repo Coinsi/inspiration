@@ -298,6 +298,7 @@ def test_output_labels_require_a_unique_producing_job_in_this_delivery():
 
 
 def test_parallel_progress_uses_producers_not_reads_or_unsubmitted_work():
+    from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 
     from app.modules.conversation.media_progress import localized_progress
@@ -360,6 +361,26 @@ def test_parallel_progress_uses_producers_not_reads_or_unsubmitted_work():
     assert big["total"] == 160 and len(big["items"]) == 8
     assert big["counts"]["stopped"] == 152
     assert 159 in [s["position"] for s in big["items"]]
+
+    # The first 8 visible items need not include the oldest, most recent,
+    # or temporarily unreachable one. Do not present a partial retry count.
+    for task in children[:10]:
+        job = item(request_type="video", status="running", routing_state={})
+        task.status, task.state = "waiting_job", {"waiting_job_id": str(job.id)}
+        task_jobs[task.id] = [job.id]
+        jobs.append(job)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    jobs[-1].created_at, jobs[-1].updated_at = start, start + timedelta(days=3)
+    jobs[-2].created_at = jobs[-2].updated_at = start + timedelta(days=1)
+    jobs[-1].routing_state = {"poll_receipt": {"consecutive_errors": 12}}
+    jobs[-2].routing_state = {"poll_receipt": {"download_errors": 2}}
+    snapshot = production._media_progress(
+        run, [parent, *children], outputs, task_jobs, {j.id: j for j in jobs}
+    )
+    assert snapshot["started_at"] == start.isoformat()
+    assert snapshot["updated_at"] == (start + timedelta(days=3)).isoformat()
+    assert snapshot["batch"]["retrying_reads"] == 2
+    assert all(item["stage"] != "retrying_read" for item in snapshot["batch"]["items"])
 
 
 def test_validated_durations_are_available_before_posters_without_extra_queries(studio):
