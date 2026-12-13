@@ -392,6 +392,61 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
                 tools = db.scalars(select(ProductionAttempt.operation["tool"].astext))
                 assert "media.plan" in tools
             assert not submitted and account(studio) == (1000, 0)
+
+        async def offline(hold, phase):
+            from app.core.security import create_access_token
+
+            assert 0 < hold <= 7 * 86400
+            handle = env.client.get_workflow_handle(workflow_id(uuid.UUID(rid)))
+            execution = (await handle.describe()).run_id
+            started = time.monotonic()
+            print("Leaving", phase, "offline for", hold, "seconds", flush=True)
+            await asyncio.sleep(hold)
+            assert (await handle.describe()).run_id == execution
+            previous = client.get(path)
+            if hold >= 60 * settings.access_token_expire_minutes:
+                assert previous.status_code == 401
+            if previous.status_code == 401:
+                token = create_access_token(str(ids["user"]))
+                client.headers["Authorization"] = f"Bearer {token}"
+            assert client.get(path).status_code == 200
+            print("Resumed", phase, "after", int(time.monotonic() - started),
+                  "seconds, previous chat session", previous.status_code, flush=True)
+
+        review = int(os.getenv("HARNESS_APPROVAL_SECONDS", "0"))
+        if review:
+            from app.models.billing import CreditReservation
+            from app.models.harness import ProductionRun
+            from app.models.identity import Project
+
+            # Another editor changes the effective prompts without changing the price.
+            # The cached approval and its duplicate must only re-quote the batch.
+            with sessions.begin() as db:
+                project = db.get(Project, uuid.UUID(str(ids["project"])))
+                project.settings = {
+                    **project.settings,
+                    "creative_preferences": {"generation_guidance": "Warm light"},
+                }
+            await offline(review, "unapproved quote")
+            before = run["revision"]
+            assert rid == send(
+                path, "确认原方案。", production={
+                    "run_id": rid, "action": "approve_plan", "expected_revision": before,
+                    "budget_points": 3,
+                },
+            )
+            run = client.get(path).json()["messages"][-1]["context"]["production"]
+            assert run["status"] == "needs_plan_approval" and run["revision"] == before + 1
+            assert "inputs" in run["plan_estimate"]["changes"]
+            assert Decimal(run["plan_estimate"]["points"]) == Decimal("2.50")
+            with sessions() as db:
+                current = db.get(ProductionRun, uuid.UUID(rid))
+                assert not current.context.get("plan_grants")
+                assert not current.policy["budget_points"]
+                assert not db.scalar(select(GenerationJob.id))
+                assert not db.scalar(select(CreditReservation.job_id))
+            assert not submitted and account(studio) == (1000, 0)
+            print("Stale approval refreshed once without reserving points", flush=True)
         assert rid == send(
             path, "确认制作两段视频。", production={
                 "run_id": rid, "action": "approve_plan", "expected_revision": run["revision"],
@@ -412,29 +467,10 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
         print("Both accepted without an active agent worker", submitted, flush=True)
         hold = int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0"))
         if hold:
-            from app.core.security import create_access_token
-
-            async def workflow_execution():
-                handle = env.client.get_workflow_handle(workflow_id(uuid.UUID(rid)))
-                return (await handle.describe()).run_id
-
-            execution = await workflow_execution()
-            started = time.monotonic()
-            print("Leaving two accepted jobs offline for", hold, "seconds", flush=True)
-            await asyncio.sleep(hold)
-            assert await workflow_execution() == execution
+            await offline(hold, "two accepted jobs")
             assert set(pending()) == set(job_ids)
             assert account(studio) == (750, 250)
             assert polled == submitted == ["clip-1", "clip-2"]
-            previous = client.get(path)
-            if hold >= 60 * settings.access_token_expire_minutes:
-                assert previous.status_code == 401
-            if previous.status_code == 401:
-                token = create_access_token(str(ids["user"]))
-                client.headers["Authorization"] = f"Bearer {token}"
-            assert client.get(path).status_code == 200
-            print("Same jobs after", int(time.monotonic() - started),
-                  "seconds, previous chat session", previous.status_code, flush=True)
         ready.update(submitted)
         for jid in reversed(job_ids):
             poll(jid)
@@ -455,3 +491,61 @@ async def test_real_video_batch_quote_reconnect_and_delivery(studio, writer, tmp
             assert all(t.status == "succeeded" for t in db.scalars(select(ProductionTask)))
         assert submitted == ["clip-1", "clip-2"] and polled == submitted + submitted[::-1]
         assert account(studio) == (750, 0)
+
+
+@pytest.mark.asyncio
+async def test_real_read_only_quote_requires_prices_but_no_plan(writer, tmp_path):
+    from decimal import Decimal
+
+    from app.models.billing import CreditReservation
+    from app.models.generation import GenerationJob
+    from app.models.harness import ProductionRun
+    from tests.test_creative_models import group
+    from tests.test_platform_models import ROOT, admin
+
+    client, sessions, ids, path, _, send = writer
+    admin(sessions, ids)
+    response = client.post(
+        ROOT + "/model-channels",
+        json={
+            "name": "Offline pricing", "endpoint": "http://127.0.0.1:1/v1",
+            "token": "offline", "provider_template_id": "muse",
+        },
+    )
+    assert response.status_code == 200, response.text
+    model = add(
+        client, ROOT, response.json()["id"], name="内部计价", modality="video",
+        protocol="muse_video", model="muse-video", price={"mode": "per_request", "amount": "1.37"},
+    )
+    provider = group(client, ROOT, [model], name="海风视频", modality="video")["provider_name"]
+    async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=60),
+        dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
+        dev_server_database_filename=str(tmp_path / "temporal.db"),
+    ) as env:
+        rid = send(path, "用海风视频分别生成两段视频，一段日出，一段夜航。"
+                         "一共需要多少积分？只询价，不要生成。")
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            answer = await settled(client, path, rid)
+            item = answer["context"]["production"]
+            assert item["status"] == "succeeded" and item["plan"] is None
+            quote = item["media_quote"]
+            assert not quote["submitted"] and quote["requests"] == 2
+            assert Decimal(quote["points"]) == Decimal("2.74")
+            assert all(i["provider"] == provider for i in quote["items"])
+            assert "2.74" in answer["content"]
+            key = uuid.UUID(rid)
+            with sessions() as db:
+                run = db.get(ProductionRun, key)
+                assert run.context["quote_only"] and not run.context.get("plan_grants")
+                assert not db.scalar(select(CreditReservation.job_id))
+                assert not db.scalar(select(GenerationJob.id))
+                tools = db.scalars(select(
+                    ProductionAttempt.operation["tool"].astext
+                ).order_by(ProductionAttempt.number)).all()
+                assert "media.models" in tools and "media.quote" in tools
+                assert not {"media.plan", "media.generate"}.intersection(tools)
+            handle = env.client.get_workflow_handle(workflow_id(key))
+            assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
+            print("Replayed price enquiry", (await replay_run(key, client=env.client))["events"])
