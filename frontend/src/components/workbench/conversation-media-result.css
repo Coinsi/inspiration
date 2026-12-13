@@ -46,3 +46,13 @@
   .conversation-media-result .conversation-media-actions a,
   .conversation-video-range-actions > button { transition: none; }
 }
+
+.conversation-result-title {
+  display: block;
+  margin-block-start: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+}

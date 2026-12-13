@@ -1460,6 +1460,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
                   {!!m.context.outputs?.length && <ConversationMediaResults
                     projectId={projectId}
                     outputs={m.context.outputs}
+                    steps={m.progress}
                     returnTo={returnLink(m)}
                     simulated={m.context.simulated === true}
                     disabled={busy || !!detail.data?.archived}

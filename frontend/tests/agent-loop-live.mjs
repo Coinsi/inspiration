@@ -146,6 +146,8 @@ async function runFirstVisit() {
   await last.scrollIntoViewIfNeeded();
   const clips = last.locator(".media-player");
   assert.equal(await clips.count(), 3);
+  assert.deepEqual(await last.locator(".conversation-result-title").allTextContents(),
+    ["雾中的港口", "系缆绳的手", "远处的航道"]);
   // Publication can precede FFmpeg's browsing copies. Verify actual thumbnails
   // and automatic recovery of any transient Retry-After, before clicking Play.
   await page.waitForFunction(() => {
@@ -242,6 +244,10 @@ async function verifyReturn() {
     return covers.length === 2 && covers.every(el => el.complete && el.naturalWidth > 0);
   }, undefined, { timeout: 48000 });
   assert.deepEqual(await last.locator(".media-duration").allTextContents(), ["0:02", "0:02"]);
+  const earlier = page.locator(".conversation-message-assistant")
+    .filter({ hasText: "三段视频已生成并通过技术检查" });
+  assert.deepEqual(await earlier.locator(".conversation-result-title").allTextContents(),
+    ["雾中的港口", "系缆绳的手", "远处的航道"]);
   await screenshot("09-restored-graph");
   assert.equal(sends.length, 0);
   assert.deepEqual(errors, []);
@@ -558,6 +564,7 @@ async function verifyReturn() {
   await estimate.getByText("仅询价，未提交任务或预扣生成积分。", { exact: false })
     .waitFor({ timeout: 45000 });
   assert.equal(await estimate.locator("li").count(), 2);
+  assert.deepEqual(await estimate.locator(".media-quote-label").allTextContents(), ["日出", "夜航"]);
   assert.equal(await estimate.getByRole("button").count(), 0);
   assert.equal(await button("确认制作计划").count(), 0);
   assert.equal(sends.length, 23);

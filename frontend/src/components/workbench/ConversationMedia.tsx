@@ -39,6 +39,7 @@ import "./conversation-media-result.css";
 export type CreationMode = "text" | "image" | "video" | "audio";
 export type MediaOutput = {
   id: string;
+  job_id?: string;
   type: "image" | "video" | "audio";
   blob_hash: string;
   thumbnail_hash?: string;
@@ -247,6 +248,7 @@ export function ConversationMediaControls({
 export function ConversationMediaResults({
   projectId,
   outputs,
+  steps,
   disabled,
   reuse,
   taskHref,
@@ -257,6 +259,7 @@ export function ConversationMediaResults({
 }: {
   projectId: string;
   outputs: MediaOutput[];
+  steps?: { tool: string; job_id?: string | null; message: string }[];
   disabled: boolean;
   reuse: (output: MediaOutput, mode: CreationMode) => void;
   taskHref?: string;
@@ -265,6 +268,13 @@ export function ConversationMediaResults({
 } & ResultActions) {
   const { t: uiText } = useI18n();
   const [comparing, setComparing] = useState(false);
+  const titles = new Map<string, string>();
+  if (outputs.length > 1) for (const step of steps ?? []) {
+    if (step.tool !== "media.generate" || !step.job_id) continue;
+    // Keep older and ambiguous results numbered. Never infer a name by
+    // matching the position of a provider callback with a plan position.
+    titles.set(step.job_id, titles.has(step.job_id) ? "" : step.message?.trim() || "");
+  }
   const canCompare = outputs.length === 2 && outputs[0].type === outputs[1].type;
   const leaveComparison = (action: () => void) => {
     // Finish the dialog's focus restoration before the action focuses the composer.
@@ -282,6 +292,7 @@ export function ConversationMediaResults({
           key={output.id}
           projectId={projectId}
           output={output}
+          title={output.job_id ? titles.get(output.job_id) : undefined}
           index={index}
           multiple={outputs.length > 1}
           outputCount={outputs.length}
@@ -301,6 +312,7 @@ export function ConversationMediaResults({
       <div className="conversation-result-comparison">
         {outputs.map((output, index) => <ConversationMediaCard key={output.id}
           projectId={projectId} output={output} index={index} multiple outputCount={outputs.length}
+          title={output.job_id ? titles.get(output.job_id) : undefined}
           disabled={disabled} reuse={(item, mode) => leaveComparison(() => reuse(item, mode))}
           taskHref={taskHref} returnTo={returnTo} simulated={simulated}
           onRecreate={onRecreate ? item => leaveComparison(() => onRecreate(item)) : undefined}
@@ -316,6 +328,7 @@ export function ConversationMediaResults({
 export function ConversationMediaCard({
   projectId,
   output,
+  title,
   index,
   multiple,
   outputCount,
@@ -331,6 +344,7 @@ export function ConversationMediaCard({
 }: {
   projectId?: string;
   output: MediaOutput;
+  title?: string;
   index: number;
   multiple: boolean;
   outputCount?: number;
@@ -371,6 +385,7 @@ export function ConversationMediaCard({
   };
   if (output.type === "audio") return (
     <figure className="conversation-media-result" data-output-id={output.id}>
+      {title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
       <MediaAudio src={src} label={multiple ? uiText("workbench:audioTrackValue", { value: index + 1 }) : uiText("workbench:generatedAudio")} />
       <figcaption>
         <Link to={`/projects/${projectId}/materials?generation=${output.id}${returnTo ? `&return=${encodeURIComponent(returnTo)}` : ""}`}>{uiText("workbench:assetDetails")}</Link>
@@ -425,6 +440,7 @@ export function ConversationMediaCard({
           onDimensions={dimensions}
         />
       )}
+      {title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
       <figcaption className="conversation-media-actions">
         <span className="conversation-result-caption">{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>
         <div className="conversation-media-next">

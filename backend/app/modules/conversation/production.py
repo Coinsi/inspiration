@@ -843,6 +843,18 @@ def _activity(rows):
     return {"count": total, "recent": recent[-16:]}
 
 
+def _progress_job(task, task_jobs, published):
+    if waiting := task.state.get("waiting_job_id"):
+        return waiting
+    # Keep the link after validation has consumed the wait state. An agent
+    # can reread many other tasks' jobs. Only label an unambiguous producer.
+    if task.kind == "tool" and task.specification.get("tool") == "media.generate":
+        ids = [str(key) for key in task_jobs.get(task.id, ()) if str(key) in published]
+        if len(ids) == 1:
+            return ids[0]
+    return None
+
+
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     from app.modules.harness import authoring
     from app.modules.harness import guidance as inbox
@@ -972,13 +984,14 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     message.status = STATES.get(run.status, "failed")
     message.content = content
     message.error = error[:1000] if error else None
+    published = {o["job_id"] for o in outputs}
     message.progress = [
         {
             "id": str(t.id),
             "tool": t.specification.get("tool") or t.role,
             "message": t.goal,
             "status": t.status,
-            "job_id": t.state.get("waiting_job_id"),
+            "job_id": _progress_job(t, task_jobs, published),
             "parent_id": str(t.parent_id) if t.parent_id else None,
             "role": t.role,
             "error": {

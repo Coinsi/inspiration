@@ -87,7 +87,7 @@ export type ChatRun = Partial<AgentOptions> & {
 };
 
 export type ChatStep = {
-  id: string; tool: string; role?: string; message: string; status: string; parent_id?: string;
+  id: string; tool: string; role?: string; message: string; status: string; parent_id?: string; job_id?: string | null;
   error?: { code?: string; retryable?: boolean; recovery?: string };
 };
 

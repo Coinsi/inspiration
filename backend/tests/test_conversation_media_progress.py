@@ -279,6 +279,24 @@ def test_completed_legacy_restore_does_not_enable_retry_execution(studio, monkey
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
 
 
+def test_output_labels_require_a_unique_producing_job_in_this_delivery():
+    from types import SimpleNamespace
+
+    jobs = [uuid.uuid4() for _ in range(3)]
+    published = set(map(str, jobs))
+    tasks = [
+        SimpleNamespace(id=uuid.uuid4(), state={}, kind="tool", specification={"tool": tool})
+        for tool in ("media.generate", "media.generate", "media.job_observe")
+    ]
+    links = {t.id: [jid] for t, jid in zip(tasks, reversed(jobs), strict=True)}
+    assert [production._progress_job(t, links, published) for t in tasks] == [
+        str(jobs[2]), str(jobs[1]), None,
+    ]
+    assert production._progress_job(tasks[1], links, set()) is None
+    links[tasks[0].id] = jobs
+    assert production._progress_job(tasks[0], links, published) is None
+
+
 def test_parallel_progress_uses_producers_not_reads_or_unsubmitted_work():
     from types import SimpleNamespace
 
