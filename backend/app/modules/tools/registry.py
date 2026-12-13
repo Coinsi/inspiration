@@ -9,11 +9,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, Locked, NotFound
 from app.core.localization import label_ref, msg, render_labels
-from app.core.permissions import require
+from app.core.permissions import can, require
 from app.models.canvas import Canvas
-from app.models.narrative import Scene, Script
+from app.models.narrative import Novel, Scene, Script
 from app.models.shot import Shot
 from app.modules.assist.targets import get_adapter
 from app.modules.generation import schemas as generation_schemas
@@ -195,24 +195,49 @@ def scoped(run, args):
         raise Forbidden(msg('tools.thisObjectIsNotWithinTheScopeOfAuthorized'))
 
 
+def _containers(args):
+    if not isinstance(args, (ObjectArgs, EditArgs)):
+        return ()
+    return {
+        "shot": (Script, Scene), "scene": (Script,),
+        "setting": (Novel,),
+    }.get(args.target_type, ())
+
+
 def object_state(db, ctx, args, lock=False):
     from app.modules.harness.project_tools import RESOURCES, _visible
 
     adapter = get_adapter(args.target_type)
     resource = RESOURCES[args.target_type]
     model = resource.model
-    # Use the same parent visibility as project reads, including removed scenes.
-    # Keep the row alive for the adapter and its dry run via the identity map.
-    query = _visible(ctx.project.id, resource).with_only_columns(model).where(
-        model.id == args.target_id
-    )
+    query = _visible(ctx.project.id, resource).where(model.id == args.target_id)
+    parents = _containers(args)
+    locked = []
     if lock:
+        # Match the screenplay and batch editors' parent-before-child lock order.
+        # A scene edit can rewrite the screenplay, so lock its script exclusively.
+        for parent in parents:
+            key = query.with_only_columns(parent.id).correlate(None).scalar_subquery()
+            owner = select(parent.id).where(parent.id == key)
+            locked.append(db.scalar(owner.with_for_update(read=model is not Scene)))
         query = query.with_for_update(of=model)
-    obj = db.scalar(query.execution_options(populate_existing=True))
-    if obj is None:
+    fields = [part for parent in parents for part in (parent.id, parent.status)]
+    row = db.execute(
+        query.with_only_columns(model, *fields).execution_options(populate_existing=True)
+    ).one_or_none()
+    if row is None:
         raise adapter.missing()
+    obj, *metadata = row
+    if lock and metadata[::2] != locked:
+        raise Conflict(msg("projectTools.changed"))
+    containers = [str(key) for key in metadata[::2] if key is not None]
+    blocked = any(
+        status in {"locked", "archived"}
+        for status in (getattr(obj, "status", None), *metadata[1::2])
+    )
+    # The adapter reuses the identity map for its dry run and versioning.
     _, state = adapter.read(db, ctx.project.id, args.target_id)
-    return adapter, obj, state
+    return adapter, obj, state, containers, blocked
 
 
 def _read_stamp(args, obj):
@@ -301,9 +326,8 @@ def _execute_parsed(db, ctx, run, tool, a):
         }
     if name in ("object.read", "object.propose_edit"):
         from app.modules.harness import file_pins
-        from app.modules.harness.authoring import writable
 
-        adapter, obj, state = object_state(db, ctx, a)
+        adapter, obj, state, containers, blocked = object_state(db, ctx, a)
         file_pins.require_current(run, a.target_type, obj, editing=name == "object.propose_edit")
         stamp = _read_stamp(a, obj)
         if name == "object.read":
@@ -311,14 +335,15 @@ def _execute_parsed(db, ctx, run, tool, a):
                 **stamp,
                 "state": state,
                 "supported_ops": adapter.ops_help,
-                "editable": getattr(obj, "status", None) not in {"locked", "archived"} and any(
+                "editable": not blocked and can(ctx.role, adapter.edit_action) and any(
                     t["target_type"] == a.target_type and t["target_id"] == str(a.target_id)
                     for t in run.scope
                 ),
             }
         scoped(run, a)
         require(ctx.role, adapter.edit_action)
-        writable({"status": getattr(obj, "status", None)})
+        if blocked:
+            raise Locked(msg("authoring.locked"))
         # Field adapters otherwise accept arbitrary JSON values until SQL flush.
         for op in a.ops:
             if (
@@ -349,6 +374,7 @@ def _execute_parsed(db, ctx, run, tool, a):
         return {
             "summary": a.summary,
             "parent": stamp,
+            "containers": containers,
             "before": state,
             "after": preview,
             "expected": fingerprint(state),
@@ -390,7 +416,7 @@ def _execute_parsed(db, ctx, run, tool, a):
         require(ctx.role, "generation.trigger")
         if a.target_type not in ("asset", "shot"):
             raise CapabilityUnsupported(msg('tools.onlySupportsGeneratingForRolesAssetsOrShots'))
-        _, _, state = object_state(db, ctx, a)
+        _, _, state, _, _ = object_state(db, ctx, a)
         estimate = generation.estimate(db, ctx, a.target_type, a.target_id, generation_input(a))
         return {
             "summary": "生成候选，不自动采用",
@@ -419,15 +445,18 @@ def apply_review(db, ctx, run, step):
     if name in _REVIEW_HANDLERS:
         return _REVIEW_HANDLERS[name](db, ctx, run, a, step["result"])
     scoped(run, a)
-    adapter, obj, state = object_state(db, ctx, a, True)
+    adapter, obj, state, containers, blocked = object_state(db, ctx, a, True)
     if fingerprint(state) != step["result"]["expected"]:
         raise Conflict(msg('tools.theObjectHasChangedAfterTheProposalPleaseReject'))
     if name == "object.propose_edit":
         from app.modules.harness import file_pins
-        from app.modules.harness.authoring import ref, writable
+        from app.modules.harness.authoring import ref
 
         require(ctx.role, adapter.edit_action)
-        writable({"status": getattr(obj, "status", None)})
+        if blocked:
+            raise Locked(msg("authoring.locked"))
+        if step["result"].get("containers", containers) != containers:
+            raise Conflict(msg("projectTools.changed"))
         file_pins.require_current(run, a.target_type, obj, editing=True)
         original = step["result"].get("parent")
         if original and original != _read_stamp(a, obj):
