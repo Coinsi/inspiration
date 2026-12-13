@@ -1,13 +1,14 @@
 import { useI18n } from "@/lib/i18n";
 import { type Lang } from "@/lib/localization";
 import * as Tabs from "@radix-ui/react-tabs";
-import { CircleAlert, LoaderCircle, Plus, X } from "lucide-react";
+import { CircleAlert, CirclePause, LoaderCircle, MessageCircleQuestion, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import type { TabActivity } from "./useConversationTabActivity";
 import type { ConversationTabsState } from "./useConversationTabs";
 
 export function ConversationTabStrip({ tabs, activity, locale }: {
-  tabs: ConversationTabsState; activity: ReadonlyMap<string, "busy" | "error">; locale: Lang;
+  tabs: ConversationTabsState; activity: ReadonlyMap<string, TabActivity>; locale: Lang;
 }) {
   const { t: uiText } = useI18n();
   const list = useRef<HTMLDivElement>(null);
@@ -62,6 +63,10 @@ export function ConversationTabStrip({ tabs, activity, locale }: {
               }}>
               {status === "busy" && <LoaderCircle size={13} role="img" aria-label={statusLabel} className="shrink-0 motion-safe:animate-spin" />}
               {status === "error" && <CircleAlert size={13} role="img" aria-label={statusLabel} className="shrink-0 text-destructive" />}
+              {status === "needs_review" && <MessageCircleQuestion size={13} role="img" className="shrink-0 text-primary"
+                aria-label={uiText("workbench:awaitingYourReview", { lng: locale })} />}
+              {status === "paused" && <CirclePause size={13} role="img" className="shrink-0"
+                aria-label={uiText("workbench:paused", { lng: locale })} />}
               <span>{title}</span>
             </Button>
           </Tabs.Trigger>

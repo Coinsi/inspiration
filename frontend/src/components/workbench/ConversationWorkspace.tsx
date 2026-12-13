@@ -3,6 +3,7 @@ import { message as uiText, formatLocale } from "@/lib/localization";
 import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { ConversationTabStrip } from "./ConversationTabStrip";
+import { useConversationTabActivity, type TabActivity } from "./useConversationTabActivity";
 import { addressTab, useConversationTabs, type ConversationTab, type ConversationTabsState } from "./useConversationTabs";
 import { audioKind } from "@/lib/model-presentation";
 import { beginnings } from "./conversationBeginnings";
@@ -199,8 +200,6 @@ export function ConversationWorkspace({ projectId, visible = true }: { projectId
   return <OpenConversations key={scope} projectId={projectId} scope={scope} visible={visible} />;
 }
 
-type TabActivity = "busy" | "error";
-
 function OpenConversations({ projectId, scope, visible }: { projectId: string; scope: string; visible: boolean }) {
   useI18n();
   const tabs = useConversationTabs(scope, visible);
@@ -215,7 +214,12 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
   const sessions = working.filter(item => !visible || item.tab.id !== tabs.current.id)
     .map(item => tabs.open.find(tab => tab.id === item.tab.id) ?? item.tab);
   if (visible) sessions.push(tabs.current);
-  const activity = new Map(working.map(item => [item.tab.id, item.status]));
+  const local = new Set(working.map(item => item.tab.id));
+  const background = visible ? tabs.open
+    .filter(tab => !tab.draft && tab.id !== tabs.current.id && !local.has(tab.id))
+    .map(tab => tab.id) : [];
+  const activity = useConversationTabActivity(projectId, scope, background);
+  for (const { tab, status } of working) activity.set(tab.id, status);
   return <>{sessions.map(tab => <ConversationSession key={tab.id} projectId={projectId} scope={scope}
     tab={tab} tabs={tabs} visible={visible && tab.id === tabs.current.id} activity={activity} keepWorking={keepWorking} />)}</>;
 }
@@ -336,21 +340,35 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const restoringScroll = useRef(false);
   const restoredPosition = useRef<string | null>(null);
   const skipInitialAutoScroll = useRef(false);
+  const readingAnchor = useRef<{ row: HTMLElement; top: number; offset: number } | null>(null);
   const saveReadingPosition = useCallback((list: HTMLDivElement | null) => {
     if (!list?.clientHeight || !selected || restoredPosition.current !== selected) return;
     const key = scopeKey + ".position";
     try {
       const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
       if (nearEnd && followLatest.current) {
+        readingAnchor.current = null;
         sessionStorage.removeItem(key);
         return;
       }
       const top = list.getBoundingClientRect().top;
-      const anchor = Array.from(list.querySelectorAll<HTMLElement>("article[data-ordinal]"))
-        .find(item => item.getBoundingClientRect().bottom > top + 12);
-      if (anchor) sessionStorage.setItem(key, JSON.stringify({
-        id: anchor.dataset.message, ordinal: Number(anchor.dataset.ordinal), offset: anchor.getBoundingClientRect().top - top,
-      }));
+      // Messages are in reading order. Avoid a layout read for every earlier
+      // message on each scroll event in a long conversation.
+      const rows = list.querySelectorAll<HTMLElement>("article[data-ordinal]");
+      let lo = 0, hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (rows[mid].getBoundingClientRect().bottom > top + 12) hi = mid;
+        else lo = mid + 1;
+      }
+      const row = rows[lo];
+      if (row) {
+        const offset = row.getBoundingClientRect().top - top;
+        readingAnchor.current = { row, top: list.scrollTop, offset };
+        sessionStorage.setItem(key, JSON.stringify({
+          id: row.dataset.message, ordinal: Number(row.dataset.ordinal), offset,
+        }));
+      }
     } catch { /* Reading position is optional. */ }
   }, [scopeKey, selected]);
   useLayoutEffect(() => {
@@ -406,11 +424,12 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const detail = useQuery({
     queryKey: ["conversation", projectId, selected, lang],
     queryFn: ({ signal }) => api.get<Detail>(`${base}/${selected}`, { signal }),
-    enabled: isOpen && !!selected,
+    enabled: visible && !!selected,
     structuralSharing: shareConversation,
+    refetchOnMount: "always",
     refetchInterval: (q) =>
-      isOpen && stream !== "connected" && q.state.data?.messages.some((m) => active.has(m.status))
-        ? (visible ? 2000 : 5000)
+      visible && stream !== "connected" && q.state.data?.messages.some((m) => active.has(m.status))
+        ? 2000
         : false,
   });
   useConversationStream(
@@ -569,6 +588,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     setOlder([]);
     setHasOlder(false);
     restoredPosition.current = null;
+    readingAnchor.current = null;
     followLatest.current = !returnPosition;
     setAtBottom(!returnPosition);
   }, [selected, visible]);
@@ -592,6 +612,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
           list.getBoundingClientRect().top -
           returnPosition!.offset;
       else list.scrollTop = list.scrollHeight;
+      if (target) readingAnchor.current = { row: target, top: list.scrollTop, offset: returnPosition!.offset };
       restoredPosition.current = selected;
       skipInitialAutoScroll.current = !!returnPosition;
       followLatest.current = !returnPosition;
@@ -629,6 +650,18 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     const sync = () => {
       if (restoredPosition.current !== selected) return;
       if (followLatest.current) list.scrollTop = list.scrollHeight;
+      else {
+        // Styles, embeds or a late media size may move a message even after
+        // restoration. Preserve its offset unless a scroll is already under way.
+        const anchor = readingAnchor.current;
+        if (anchor && anchor.top === list.scrollTop && list.contains(anchor.row)) {
+          const delta = anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset;
+          if (Math.abs(delta) >= 1) {
+            list.scrollTop += delta;
+            anchor.top = list.scrollTop;
+          }
+        }
+      }
       setAtBottom(list.scrollHeight - list.scrollTop - list.clientHeight < 80);
     };
     // Approval can shrink a card and mount its successor in separate commits.
@@ -970,7 +1003,7 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
     loadOlder.error;
   const busy = send.isPending || retryTurn.isPending || editRetry.isPending || decision.isPending;
   const unfinished = busy || update.isPending || control.isPending || loadOlder.isPending ||
-    (isOpen && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
+    (visible && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
     attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state));
   const status = unfinished ? "busy" : isOpen && error ? "error" : null;
   useLayoutEffect(() => { keepWorking(tab, status); }, [keepWorking, tab, status]);

@@ -25,7 +25,7 @@ async function run(width, height) {
     const film = conversation("film", "夜景分镜 · 镜头节奏与人物动作", [message("film-1", 1, "黄昏的空镜", "user")]);
     const records = new Map([[story.id, story], [film.id, film]]);
     const creates = [], sends = [], pending = new Map(), received = new EventEmitter();
-    const generating = new Set();
+    const generating = new Set(), detailReads = [], activityPages = [];
     await context.route("**/projects/" + projectId + "/providers", route => route.fulfill({ json: [{
       provider_name: "text-fixture", kind: "llm", enabled: true, config: { model: "text", label: "测试模型", is_default: true },
     }] }));
@@ -33,6 +33,17 @@ async function run(width, height) {
       const req = route.request();
       const [, id, action] = new URL(req.url()).pathname.split("/conversations").at(-1).split("/");
       if (req.method() === "GET") {
+        if (id === "activity") {
+          const ids = new URL(req.url()).searchParams.getAll("ids");
+          assert.ok(ids.length > 0 && ids.length <= 32 && new Set(ids).size === ids.length);
+          activityPages.push(ids);
+          return route.fulfill({ json: ids.flatMap(key => {
+            const messages = records.get(key)?.messages ?? [];
+            const status = messages.find(item => item.status !== "completed")?.status;
+            return status ? [{ id: key, status: status === "running" ? "busy" : status }] : [];
+          }) });
+        }
+        if (id && !action) detailReads.push(id);
         if (action === "events") return route.fulfill({ contentType: "text/event-stream", body: "event: unavailable\ndata: {}\n\n" });
         return route.fulfill({ json: id ? records.get(id) : [...records.values()] });
       }
@@ -110,6 +121,15 @@ async function run(width, height) {
     });
     await log.evaluate(el => { el.scrollTop += el.querySelector('[data-ordinal="15"]').getBoundingClientRect().top - el.getBoundingClientRect().top + 12; });
     await expectPosition();
+    // A late media size above the viewport must not move the message the
+    // reader just selected, even with native scroll anchoring disabled.
+    await log.evaluate(async el => {
+      el.style.overflowAnchor = "none";
+      await new Promise(done => requestAnimationFrame(done));
+      el.querySelector('[data-ordinal="3"]').style.paddingBottom = "91px";
+      await new Promise(done => requestAnimationFrame(done));
+    });
+    await expectPosition();
     await choose(film.title);
     await expectActive(film.title);
     await choose(story.title);
@@ -161,18 +181,37 @@ async function run(width, height) {
     await log.getByText("回复已保存：" + second, { exact: true }).waitFor();
     await input.fill("在第二个会话继续写");
     generating.add(a);
+    story.messages.at(-1).status = "needs_review";
+    film.messages.push({ ...message("film-2", 2, "", "assistant"), status: "paused" });
+    const openedActivity = page.waitForResponse(res => {
+      const url = new URL(res.url());
+      return url.pathname.endsWith("/conversations/activity") && url.searchParams.getAll("ids").includes(a);
+    });
     await reply(a);
+    await openedActivity;
     const progress = list.getByRole("tab", { name: new RegExp(first) }).getByRole("img", { name: "正在处理" });
+    await list.getByRole("img", { name: "等待你审阅" }).waitFor();
+    await list.getByRole("img", { name: "已暂停" }).waitFor();
     await progress.waitFor();
+    assert.deepEqual(activityPages.at(-1).sort(), [a, story.id, film.id].sort());
+    const countBefore = detailReads.filter(key => key === a).length;
+    const activityBefore = activityPages.length;
+    await page.screenshot({ path: resolve(screenshots, "background-" + width + ".png") });
+    story.messages.at(-1).status = "completed";
+    film.messages.pop();
     const background = records.get(a).messages[1];
     background.status = "completed";
     background.content = "回复已保存：" + first;
-    await progress.waitFor({ state: "detached", timeout: 10000 });
+    await progress.waitFor({ state: "detached", timeout: 12000 });
+    assert.ok(activityPages.length > activityBefore);
+    assert.equal(detailReads.filter(key => key === a).length, countBefore, "no background transcript polls");
+    assert.equal(await list.getByRole("img", { name: /已暂停|等待你审阅|正在处理/ }).count(), 0);
     await expectActive(second);
     await expectInput("在第二个会话继续写");
     await list.getByRole("tab", { name: first }).click();
     await log.getByText("回复已保存：" + first, { exact: true }).waitFor();
     assert.equal(await log.getByText("回复已保存：" + second).count(), 0);
+    assert.ok(detailReads.filter(key => key === a).length > countBefore, "refresh the foreground transcript");
     assert.deepEqual(creates, [a, b]);
     assert.deepEqual(sends.map(({ id, content }) => [id, content]), [[a, first], [b, second]]);
     assert.notEqual(sends[0].request_key, sends[1].request_key);
