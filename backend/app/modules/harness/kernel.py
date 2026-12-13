@@ -280,7 +280,8 @@ LIGHT_SYSTEM = """你是 Inspiration 创作助手。当前用户需求在 task.g
 names 从 tools 的 names.items.enum 选择，只选当前步骤必需的工具，通常只需要一个。
 条件明确时直接选匹配的工具，不要照抄示例或拼造工具名。
 查项目文件列表或标题用 project.browse，读正文用 project.read，现有素材检索用 media.search。
-修改多镜头、运镜、时长或绑定角色时，加载 project.browse 和 story.update_shots。
+修改已有分镜、运镜、时长或角色绑定时先查分镜目录，时间线只用于剪辑。按下列格式加载工具
+{"kind":"tool","tool":"capabilities.discover","arguments":{"names":["project.browse","story.update_shots"]}}
 用户要求保存、提案或审阅时，根据要保存的内容选择工具。所有项目写入都会先让用户确认。
 新建小说、建立书名和第一章正文时只加载 story.create_novel。
 {"kind":"tool","tool":"capabilities.discover","arguments":{"names":["story.create_novel"]}}
@@ -409,6 +410,9 @@ BATCH_RESULT_SYSTEM = """你是 Inspiration 创作助手。当前需求在 task.
 
 
 SHOT_TOOLS = {"story.update_shots", "project.browse", "project.read", "object.read"}
+# A timeline schema can be loaded alongside the shot editor. Once used, the
+# task spans both surfaces and needs the full instructions and evidence.
+SHOT_MENU = SHOT_TOOLS | {"media.read_timeline"}
 
 
 SHOT_DIRECTORY_SYSTEM = """你是 Inspiration 创作助手。根据 task.goal 修改已有分镜。
@@ -546,7 +550,7 @@ def pending_lookup(source):
         requested.update(receipt.get("loaded", []))
     return bool(requested) and (
         requested <= {"project.browse", "project.read"}
-        or "story.update_shots" in requested and requested <= SHOT_TOOLS
+        or "story.update_shots" in requested and requested <= SHOT_MENU
         and bool(requested & {"project.browse", "project.read"})
         or "object.read" in requested and requested <= {"object.read", "object.propose_edit"}
     )
@@ -735,7 +739,7 @@ def system_for(packet, media_parts=()):
             return SELECTED_ENTRY_SYSTEM
         if active:
             return SELECTED_SYSTEM
-    if "story.update_shots" in active and active | used <= SHOT_TOOLS:
+    if "story.update_shots" in active and active <= SHOT_MENU and used <= SHOT_TOOLS:
         review = (packet.get("review_decision") or {}).get("tool")
         if review == "story.update_shots":
             return SHOT_RESULT_SYSTEM

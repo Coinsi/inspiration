@@ -764,19 +764,40 @@ def apply_action(db, ticket, action):
                 )
             from app.core.localization import render_labels
 
-            discovered = [
-                {
+            def entry(item, reason):
+                return {
                     "name": item.name,
                     "description": render_labels(item.description),
                     "group": item.group,
                     "available": reason is None,
                     "unavailable_reason": reason,
                 }
+
+            discovered = [
+                entry(item, reason)
                 for item, reason in capabilities.tool_index(
                     ctx=ctx, context=context, allowed=allowed_tools, read_only=impact,
                     **action.arguments,
                 )
             ]
+            # Editing unselected shots requires the real directory and timestamps.
+            # Offer the read contract on the first lookup only, never run a read
+            # or evict an explicit choice. Preserve live grants and the task list.
+            if (
+                requested and "group" not in action.arguments and not context.scope
+                and not state.get("loaded_tools", task.specification.get("tools"))
+                and not state.get("steps")
+                and set(requested) <= {"story.update_shots", "media.read_timeline"}
+                and any(t["name"] == "story.update_shots" and t["available"] for t in discovered)
+            ):
+                discovered.extend(
+                    entry(item, reason)
+                    for item, reason in capabilities.tool_index(
+                        ctx=ctx, context=context, allowed=allowed_tools, read_only=True,
+                        names=["project.browse"],
+                    )
+                    if reason is None
+                )
             # Unfiltered/group discovery is an index, never a bulk schema load.
             selected = discovered if requested else []
             recent = [t["name"] for t in selected if t["available"]]

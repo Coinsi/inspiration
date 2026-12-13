@@ -188,6 +188,12 @@ def test_shot_tool_uses_the_real_directory_then_restores_the_full_edit_contract(
     assert set(tool["input_schema"]["properties"]) == {"kind", "limit"}
     assert tool["input_schema"]["properties"]["kind"]["const"] == "shot"
     assert packet == initial
+    extra = {"name": "media.read_timeline"}
+    mixed = {**packet, "tools": [*packet["tools"], extra]}
+    assert kernel.system_for(mixed) == kernel.SHOT_DIRECTORY_SYSTEM
+    assert kernel.system_for({
+        **mixed, "steps": [discover, {"receipt": {"tool": extra["name"]}}],
+    }) == kernel.SYSTEM
     fetched = {"receipt": {"tool": "project.browse", "status": "succeeded", "data": {
         "kind": "shot", "items": [{"id": "actual", "updated_at": "preserved"}],
     }}}

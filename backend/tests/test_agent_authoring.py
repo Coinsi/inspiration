@@ -651,3 +651,29 @@ def test_whitespace_alone_is_not_valid_chapter_content():
         authoring.NovelDraft(title="书", opening_title="章", opening_text="　\n ", summary="写入")
     with pytest.raises(ValidationError):
         authoring.NewChapter(title="章", novel_id=uuid.uuid4(), content="　\t", summary="写入")
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_shot_editing_offers_only_an_authorized_directory_schema(studio, monkeypatch, allow):
+    author = Author(studio, monkeypatch)
+    if not allow:
+        with author.sessions.begin() as db:
+            task = db.scalar(select(ProductionTask).filter_by(run_id=author.run_id))
+            task.specification = {
+                **task.specification,
+                "allowed_tools": ["story.update_shots", "media.read_timeline"],
+            }
+    key = author.action(
+        kind="tool", tool="capabilities.discover",
+        arguments={"names": ["story.update_shots", "media.read_timeline"]},
+    )
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued", task.error
+        step, = task.state["steps"]
+        assert step["receipt"]["tool"] == "capabilities.discover"
+        assert "story.update_shots" in step["receipt"]["loaded"]
+        assert ("project.browse" in step["receipt"]["loaded"]) is allow
+        assert ("project.browse" in task.state["contract"]["tool_contracts"]) is allow
+        assert kernel.pending_lookup(task.state) is allow
+        assert not task.state.get("review")
