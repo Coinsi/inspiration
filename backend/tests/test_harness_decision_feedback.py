@@ -88,3 +88,23 @@ def test_lookup_projection_keeps_grants_and_evidence_without_incidental_contract
     assert packet["steps"] == [loaded, actual] and len(packet["tools"]) == 2
     assert view["context"] == packet["context"] and view["policy"] == packet["policy"]
     assert kernel.decision_packet(packet, kernel.SYSTEM) is packet
+
+
+def test_draft_contract_remains_focused_through_review_but_not_for_other_side_effects():
+    tools = [{"name": "capabilities.discover"}, {"name": "story.create_novel"}]
+    packet = {"task": {"goal": "create"}, "tools": tools}
+    assert kernel.system_for(packet) == kernel.DRAFT_SYSTEM
+    mixed = {**packet, "tools": [*tools, {"name": "memory.propose"}]}
+    assert kernel.system_for(mixed) == kernel.DRAFT_SYSTEM
+    approval = {
+        **mixed,
+        "review_decision": {"tool": "story.create_novel", "decision": "approve_tool"},
+        "saved_resources": [{"kind": "novel", "name": "First draft"}],
+    }
+    view = kernel.decision_packet(approval, kernel.system_for(approval))
+    assert view["saved_resources"] and view["review_decision"] == approval["review_decision"]
+    assert kernel.system_for(approval) == kernel.DRAFT_SYSTEM
+    assert kernel.system_for({**packet, "skills": ["pinned"]}) == kernel.SYSTEM
+    assert kernel.system_for({**mixed, "tools": [*tools, {"name": "media.generate"}]}) == (
+        kernel.SYSTEM
+    )
