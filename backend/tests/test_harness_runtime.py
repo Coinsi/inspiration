@@ -411,6 +411,7 @@ def test_finish_without_actual_artifact_fails(studio, monkeypatch):
         task = service.tasks(db, run)[0]
         assert task.result == {}
         assert task.error["code"] == "VERSION_CONFLICT"
+        assert not task.state.get("repair_finish") and task.attempts == 1
 
 
 def test_queued_generation_receipt_is_not_a_finished_artifact(studio, monkeypatch):

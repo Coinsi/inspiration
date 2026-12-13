@@ -293,23 +293,38 @@ def test_repair_malformed_final_reference_without_regenerating_or_accepting_mode
 
 
 @pytest.mark.parametrize("retries", [0, 1, 2])
-def test_unknown_finish_selector_can_never_turn_into_a_result(studio, monkeypatch, retries):
+@pytest.mark.parametrize("has_output", [False, True])
+def test_unknown_finish_selector_can_never_turn_into_a_result(
+    studio, monkeypatch, retries, has_output
+):
     from app.modules.harness import kernel
 
-    sessions, _, rid = seeded(
-        studio, plan(("deliver", {"expected_output": "artifact"})), max_retries=retries
-    )
+    if has_output:
+        sessions, ids, rid, _, children, _ = nested(studio)
+        with sessions() as db:
+            run = db.get(ProductionRun, rid)
+            run.policy = {**run.policy, "max_retries": retries}
+            _, receipt = produced(db, context(db, ids), ids)
+            for child in children:
+                complete(db.get(ProductionTask, child), receipt)
+            service.reconcile(db, run)
+            db.commit()
+    else:
+        sessions, _, rid = seeded(
+            studio, plan(("deliver", {"expected_output": "artifact"})), max_retries=retries
+        )
     forged = {"kind": "generation", "id": str(uuid.uuid4()), "expected_blob_hash": "1" * 64}
     monkeypatch.setitem(kernel._KERNELS, "fixture", lambda *_: {
         "kind": "finish", "message": "不应发布", "artifacts": [forged],
     })
-    for _ in range(retries + 1):
+    attempts = 1 + (retries if has_output else 0)
+    for _ in range(attempts):
         ticket = runtime._schedule(sessions, rid, allow_dispatch=True)
         assert ticket
         runtime.execute(ticket, sessions)
     assert runtime._schedule(sessions, rid, allow_dispatch=True) is None
     with sessions() as db:
         task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
-        assert task.status == "failed" and task.attempts == retries + 1
+        assert task.status == "failed" and task.attempts == attempts
         assert not task.result.get("verified_outputs") and not task.result.get("message")
         assert forged["id"] not in str(task.error)

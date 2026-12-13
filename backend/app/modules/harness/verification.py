@@ -102,10 +102,11 @@ def artifact_outputs(db, ctx, receipts, artifact_refs=None):
                 for output in records:
                     ref = output["reference"]
                     available[(ref["id"], ref["expected_blob_hash"])] = output
-    selected = _select_artifacts(available, artifact_refs)
-    if not selected:
+    # A finish-only retry may correct the selection of a real file. With no
+    # completed, verified source it cannot produce one and must stop here.
+    if not available:
         raise Conflict(msg('harness.thereAreNoResultsFromActualProductTestingSubmitting'))
-    return selected
+    return _select_artifacts(available, artifact_refs)
 
 
 def verify_output(
