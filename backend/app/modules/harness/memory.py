@@ -207,16 +207,25 @@ def enabled(run):
 
 
 def _terms(goal):
-    # Explicit title terms and Chinese bigrams also work on a plain PostgreSQL
-    # installation. Limit CPU/parameters independent of transcript length.
-    words = re.findall(r"[a-z0-9_-]{2,40}|[\u3400-\u9fff]{2,}", goal.lower()[:400])
+    # A coordinator goal can be 8,000 characters. Sample distinct terms across
+    # the whole instruction while keeping a fixed bound on SQL expressions.
+    words = re.findall(r"[a-z0-9_-]{2,40}|[\u3400-\u9fff]{2,}", goal.lower()[:8000])
     terms = []
     for word in words:
         if len(word) > 3 and word[0] >= "\u3400":
             terms.extend(word[i : i + 2] for i in range(len(word) - 1))
         else:
             terms.append(word)
-    return list(dict.fromkeys(terms))[:12]
+    unique = list(dict.fromkeys(terms))
+    if len(unique) <= 12:
+        return unique
+    return [unique[i * (len(unique) - 1) // 11] for i in range(12)]
+
+
+def _phrases(goal):
+    # Text in quotation marks is a retrieval hint, never an authorization.
+    values = re.findall(r'[“「『《"]([^”」』》"\n]{1,72})[”」』》"]', goal.lower()[:8000])
+    return list(dict.fromkeys(s.strip() for s in values if s.strip()))[-4:]
 
 
 def recall(db, ctx, run, goal, selected=()):
@@ -226,33 +235,36 @@ def recall(db, ctx, run, goal, selected=()):
 
 
 def _ranked(db, ctx, work_id, query, *, selected=(), search=False):
-    matches = [
-        func.strpos(func.lower(Memory.title + " " + Memory.content), term) > 0
-        for term in _terms(query)
-    ]
-    score = sum((case((match, 1), else_=0) for match in matches), start=0)
-    statement = select(
-        Memory.id,
-        Memory.revision,
-        Memory.work_id,
-        Memory.title,
-        Memory.content,
-        Memory.pinned,
-        Memory.source_message_id,
-    ).where(*_visible(ctx, work_id))
+    value = func.lower(Memory.title + " " + Memory.content)
+    needle = query[:8000].replace("\x00", " ").lower()
+    matches = [func.strpos(value, term) > 0 for term in _terms(needle)]
+    phrases = [func.strpos(value, phrase) > 0 for phrase in _phrases(needle)]
+    # An exact name late in a long brief outranks generic words repeated in
+    # earlier notes. Restrict ownership and work before selecting any content.
+    named = func.strpos(needle, func.lower(Memory.title)) > 0
+    if len(needle) > 1:
+        named = named & (func.length(Memory.title) > 1)
+    statement = select(Memory.id).where(*_visible(ctx, work_id))
     if search:
-        if not matches:
-            return []
-        statement = statement.where(or_(*matches))
+        statement = statement.where(or_(named, *phrases, *matches))
     else:
-        statement = statement.order_by(Memory.pinned.desc())
+        statement = statement.add_columns(
+            Memory.revision, Memory.work_id, Memory.title, Memory.content,
+            Memory.pinned, Memory.source_message_id,
+        ).order_by(Memory.pinned.desc())
         if selected:
             statement = statement.order_by(Memory.id.in_(selected).desc())
-    if matches:
-        statement = statement.order_by(score.desc())
+    statement = statement.order_by(named.desc())
+    for group in (phrases, matches):
+        if group:
+            score = sum((case((match, 1), else_=0) for match in group), start=0)
+            statement = statement.order_by(score.desc())
     statement = statement.order_by(
         Memory.work_id.is_not(None).desc(), Memory.updated_at.desc(), Memory.id
-    ).limit(MAX_RECALL)
+    )
+    if search:
+        return [{"id": str(key)} for key in db.scalars(statement.limit(MAX_RECALL - MAX_PINS))]
+    statement = statement.limit(MAX_RECALL)
     return [
         {
             "id": str(row.id),
@@ -320,7 +332,7 @@ def search(db, ctx, context, args):
     _ensure_context(ctx, context)
     notes = _ranked(db, ctx, context.work_id, args.query, search=True)
     # Use ids only in durable receipts. Hydrate fresh content for the next decision.
-    return {"matches": [note["id"] for note in notes[: MAX_RECALL - MAX_PINS]]}
+    return {"matches": [note["id"] for note in notes]}
 
 
 def register_tools():

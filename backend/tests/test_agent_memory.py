@@ -202,3 +202,65 @@ def test_credentials_and_empty_notes_are_rejected():
     for content in ("   ", "api_key: test-vault-secret", "password=test1234"):
         with pytest.raises(ValidationError):
             memory.Save(**command(content=content))
+
+
+def test_recall_tracks_late_names_and_quoted_details_in_one_scoped_select(studio):
+    from types import SimpleNamespace
+
+    from app.modules.tools.contracts import ToolContext
+    from tests.test_production_scaling import queries
+
+    client, sessions, ids = studio
+    url = f"/api/v1/projects/{ids['project']}/works"
+    private = uuid.UUID(post_ok(client, url, {"title": "另一部片子"})["id"])
+    text = "请先按照这个项目原来的拍摄要求继续整理已完成的部分，"
+    with sessions() as db:
+        ctx = context(db, ids)
+        run = SimpleNamespace(
+            conversation_id=uuid.uuid4(), context={"use_memory": True},
+            project_id=ctx.project.id, created_by=ctx.user.id, work_id=None,
+        )
+
+        def remember(title, content, **overrides):
+            values = {"project_id": ctx.project.id, "created_by": ctx.user.id, **overrides}
+            row = AgentMemory(title=title, content=content, **values)
+            db.add(row)
+            return row
+
+        focus = remember("归港音效", "远处有两声汽笛，混响逐渐减弱。")
+        detail = remember("舞美", "北堤茶棚的遮阳篷是蓝布。")
+        pinned = remember("全项目要求", "只用环境光", pinned=True)
+        fixed = remember("排练版本", "保留脚步")
+        remember("归港音效", "别人的北堤茶棚", created_by=uuid.uuid4(), pinned=True)
+        remember("归港音效", "其他作品的北堤茶棚", work_id=private, pinned=True)
+        for index in range(95):
+            remember(f"镜头 {index}", text)
+        db.flush()
+        # Only the end of the brief names the subject. Ninety-five notes match
+        # the same opening words, including many incidental Chinese bigrams.
+        brief = text * 220 + "用归港音效，记得我对「北堤茶棚」的要求。"
+        assert 5000 < len(brief) <= 8000
+        with queries(db) as statements:
+            found = memory.recall(db, ctx, run, brief, selected=[str(fixed.id)])
+        names = [row["title"] for row in found]
+        print("Long brief", len(brief), "chars", len(statements), "SELECTs. Top", names[:4])
+        assert len(statements) == 1 and len(found) == memory.MAX_RECALL
+        assert names[:2] == [pinned.title, fixed.title]
+        assert [n["id"] for n in found[2:4]] == [str(focus.id), str(detail.id)]
+        assert not any("别人" in n["content"] or "其他作品" in n["content"] for n in found)
+        tool = ToolContext(input_context={"conversation_id": str(run.conversation_id),
+                                          "use_memory": True})
+        with queries(db) as searches:
+            result = memory.search(db, ctx, tool, memory.Search(query=text + "问「北堤茶棚」"))
+        assert result["matches"][0] == str(detail.id) and len(searches) == 1
+        assert "content" not in searches[0].split("FROM")[0]
+        assert "蓝布" not in str(result)
+
+
+def test_long_memory_queries_keep_both_ends_and_fixed_expression_bounds():
+    terms = memory._terms("First " + " ".join(f"term{i}" for i in range(800)) + " Last")
+    assert terms[0] == "first" and terms[-1] == "last" and len(terms) == 12
+    assert memory._phrases('「宁静」《北堤》“音色” "night train" 「宁静」') == [
+        "宁静", "北堤", "音色", "night train",
+    ]
+    assert memory._phrases("「abc\ndef」") == []
