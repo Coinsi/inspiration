@@ -1,5 +1,5 @@
 import { useI18n } from "@/lib/i18n";
-import { message as uiText, formatLocale } from "@/lib/localization";
+import { message as uiText } from "@/lib/localization";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -28,6 +28,8 @@ import { refreshProjectChange } from "./project-decision";
 import { PlanDecision, RunReview, type ChatRun, type Review as ChatReview } from "./ConversationRun";
 import { differences, ReviewChanges } from "./ReviewChanges";
 import { ahead, inspectorInterval, shareInspector } from "./production-inspector";
+import { ResourceSettings } from "./ResourceSettings";
+import { blockedByLimit, stoppedBy } from "./production-limits";
 import "./production-task.css";
 
 type Review = {
@@ -88,6 +90,9 @@ export type ProductionRun = {
   event_sequence: number;
   cursor?: string;
   policy: { budget_points?: number; max_parallel?: number; [key: string]: unknown };
+  execution?: {
+    actions: number; peak_attempts: number; active_ms: number | null; preview_jobs: number; tasks: number;
+  };
   resources?: Record<string, { measured: number; reserved_or_unknown: number; limit: number; remaining: number }>;
   plan_estimate?: ChatRun["plan_estimate"];
   plan?: {
@@ -95,7 +100,7 @@ export type ProductionRun = {
     tasks?: { key: string; goal: string; role?: string; tool?: string; arguments?: Record<string, unknown> }[];
   };
   tasks: Task[];
-  error?: { message?: string };
+  error?: { code?: string; message?: string };
   result?: { message?: string };
 };
 
@@ -127,59 +132,6 @@ type ProductionRequest = ProductionControl & {
   engine?: string;
   provider?: string | null;
 };
-
-const resourceFields = [
-  {key:"max_model_tokens",get label() { return uiText("workbench:maximumTokensUsedForTextModels"); },value:4000000,min:0,max:100000000,factor:1},
-  {key:"max_output_storage_bytes",get label() { return uiText("workbench:maximumFileStorageLimitGib"); },value:2,min:0,max:100,factor:1073741824},
-  {key:"max_media_transfer_bytes",get label() { return uiText("workbench:maximumMediaTransferCapacityGib"); },value:4,min:0,max:200,factor:1073741824},
-  {key:"max_total_actions",get label() { return uiText("workbench:maximumNumberOfTotalExecutionSteps"); },value:240,min:1,max:2000,factor:1},
-  {key:"max_actions",get label() { return uiText("workbench:maximumNumberOfExecutionsPerStep"); },value:40,min:1,max:200,factor:1},
-  {key:"max_active_seconds",get label() { return uiText("workbench:maximumCumulativeExecutionTimeMinutes"); },value:120,min:1,max:30*24*60,factor:60},
-  {key:"max_preview_jobs",get label() { return uiText("workbench:maximumNumberOfPreviewRenderings"); },value:12,min:0,max:100,factor:1},
-];
-function resourceNumber(value:number, unit:string) {
-  if(unit === "model_tokens") return value.toLocaleString(formatLocale());
-  if(value >= 1073741824) return `${(value/1073741824).toFixed(2)} GiB`;
-  if(value >= 1048576) return `${(value/1048576).toFixed(1)} MiB`;
-  if(value >= 1024) return `${(value/1024).toFixed(1)} KiB`;
-  return `${value} B`;
-}
-function ResourceSettings({run,pending,onApply}:{run:ProductionRun;pending:boolean;onApply:(limits:Record<string,number>)=>void}) {
-  const { t: uiText } = useI18n();
-  const [open,setOpen] = useState(false);
-  const [values,setValues] = useState<Record<string,string>>({});
-  const policyKey = JSON.stringify(resourceFields.map(field=>run.policy[field.key]));
-  useEffect(()=>{
-    setValues(Object.fromEntries(resourceFields.map(field=>[field.key,String(typeof run.policy[field.key] === "number" ? (run.policy[field.key] as number)/field.factor : field.value)])));
-  },[run.id,policyKey]);
-  const allowed = ["paused","failed","needs_attention","needs_plan_approval"].includes(run.status);
-  const valid = resourceFields.every(field=>{
-    const value=Number(values[field.key]);
-    return values[field.key]?.trim() && Number.isFinite(value) && value>=field.min && value<=field.max && Number.isInteger(value*field.factor);
-  });
-  return <div className="production-resources">
-    <button type="button" className="production-text-button" aria-expanded={open} onClick={()=>setOpen(!open)}>
-      {open?<ChevronUp size={14}/>:<ChevronDown size={14}/>}{uiText("workbench:usageAndResourceSettings")}</button>
-    {open && <div className="production-resource-body">
-      <div className="production-resource-summary">
-        {Object.entries(run.resources||{}).map(([unit,state])=><div key={unit}>
-          <strong>{{model_tokens:uiText("workbench:writingModel"),output_storage_bytes:uiText("workbench:generatedFiles"),media_transfer_bytes:uiText("workbench:mediaTransmission")}[unit] || unit}</strong>
-          <span>{uiText("workbench:measuredAs")}{resourceNumber(state.measured,unit)}{uiText("workbench:upperLimit")}{resourceNumber(state.limit,unit)}</span>
-          <small>{uiText("workbench:reservedOrNotYetMeasured")}{resourceNumber(state.reserved_or_unknown,unit)}</small>
-        </div>)}
-      </div>
-      <p>{uiText("workbench:reservedUsageRemainsToBeSettledGenerateBudget")}{run.policy.budget_points || 0}{uiText("workbench:point")}</p>
-      {allowed ? <form onSubmit={event=>{event.preventDefault();if(valid&&!pending)onApply(Object.fromEntries(resourceFields.map(field=>[field.key,Number(values[field.key])*field.factor])));}}>
-        <div className="production-resource-fields">{resourceFields.map(field=><label key={field.key}>{field.label}
-          <Input unstyled type="number" min={field.min} max={field.max} step={field.factor===1?1:"any"} value={values[field.key]||""} disabled={pending}
-            onChange={event=>setValues({...values,[field.key]:event.target.value})}/>
-        </label>)}</div>
-        <small>{uiText("workbench:theResourceLimitForThisProductionIsAdjustedOnly")}</small>
-        <button type="submit" disabled={pending||!valid}>{uiText("workbench:maximumNumberOfSavedResources")}</button>
-      </form> : !["succeeded","canceled"].includes(run.status) && <small>{uiText("workbench:afterPausingTheMaximumNumberOfResourcesCanBe")}</small>}
-    </div>}
-  </div>;
-}
 
 function ProposalReview({
   task,
@@ -294,6 +246,7 @@ const labels: Record<string, string> = {
 
 export function productionBriefStatus(run: ProductionRun): { status: string; label: string } {
   const tasks = run.tasks.filter(task => task.status !== "superseded");
+  if (blockedByLimit(run)) return { status: "paused", label: uiText("workbench:usageLimitPaused") };
   if (run.status === "succeeded") return { status: run.status, label: uiText("workbench:executionRecord") };
   if (run.status === "needs_attention") {
     if (tasks.some(task => ["failed", "uncertain"].includes(task.status)))
@@ -475,7 +428,10 @@ export function ProductionTask({
       qc.setQueryData<ProductionRun>(key, old => ahead(old, result) ? old : result);
       lastRequest.current = null;
       if (control.action === "update_limits") {
-        setResourceNotice(uiText("workbench:theResourceLimitHasBeenUpdatedAndTheExisting"));
+        setResourceNotice(stoppedBy(result) ? uiText("workbench:usageBlocked")
+          : result.status === "paused" ? uiText("workbench:usagePaused") : uiText("workbench:usageSaved"));
+      } else {
+        setResourceNotice("");
       }
       if (control.endpoint === "kernel") {
         setModelNotice(
@@ -638,7 +594,7 @@ export function ProductionTask({
           {run.status === "paused" ? (
             <button
               type="button"
-              disabled={update.isPending}
+              disabled={update.isPending || blockedByLimit(run)}
               onClick={() => send("resume")}
             >
               <Play size={14} />{uiText("workbench:continue")}</button>
@@ -718,7 +674,7 @@ export function ProductionTask({
       )}
 
       {detailIntro}
-      <ResourceSettings run={run} pending={update.isPending} onApply={limits=>{
+      <ResourceSettings key={run.id + "/" + (stoppedBy(run) || "usage")} run={run} pending={update.isPending} onApply={limits=>{
         const request:ProductionRequest={request_key:crypto.randomUUID(),expected_revision:run.revision,action:"update_limits",task_ids:[],message:"",limits};
         dispatch(request);
       }}/>
@@ -1057,7 +1013,10 @@ export function ProductionTask({
           {business.length > 1 && ["running", "queued"].includes(run.status) && <small>{completed}/{business.length}</small>}
           <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
         </button>
-        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("resume")}>{uiText("workbench:continue")}</button>}
+        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending}
+          onClick={() => blockedByLimit(run) ? onDetailsChange?.(true) : send("resume")}>
+          {blockedByLimit(run) ? uiText("workbench:usageResolve") : uiText("workbench:continue")}
+        </button>}
         {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>{uiText("workbench:retryFailedForLengthItems", { length: retryable.length })}</button>}
         {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? uiText("workbench:reReceiveResults") : uiText("common:retry")}</button>}
       </div>}

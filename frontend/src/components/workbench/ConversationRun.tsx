@@ -68,6 +68,7 @@ export type ChatRun = Partial<AgentOptions> & {
   scope?: { target_type: string; target_id: string }[];
   skills?: { id: string; revision: number; name?: string }[];
   orchestrator?: "local" | "temporal";
+  pause_code?: string | null;
   reviews?: Review[];
   media_quote?: unknown;
   guidance?: { confirmation?: { expected_revision: number } | null } | null;
@@ -97,6 +98,7 @@ export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): Produ
   if (run.event_sequence === undefined || steps.some(step => step.error?.code === "QUOTA_EXCEEDED")) return;
   return {
     id: run.run_id, goal: "", engine: run.engine || "", model_provider: run.model_provider, status: run.status, revision: run.revision,
+    error: run.pause_code ? { code: run.pause_code, message: error } : undefined,
     event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan, plan_estimate: run.plan_estimate,
     tasks: steps.map(step => ({
       id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,

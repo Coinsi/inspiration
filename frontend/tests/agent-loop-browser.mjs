@@ -56,6 +56,18 @@ const load = async () => {
   await page.goto(url);
   await page.locator(".conversation-message-assistant").last().waitFor();
 };
+const controls = [];
+const cap = {
+  id: "capped", goal: "整理镜头节奏", engine: "mock", status: "paused", event_sequence: 80, revision: 9,
+  error: { code: "TOTAL_ACTION_LIMIT", message: "制作任务已达到累计执行上限，成果已保留" },
+  policy: {
+    max_total_actions: 1500, max_active_seconds: 604801, max_actions: 120, max_model_tokens: 15000000,
+    max_tasks: 192, max_parallel: 4, max_output_storage_bytes: 8326331, max_media_transfer_bytes: 12884901888,
+    max_preview_jobs: 20, budget_points: 160,
+  },
+  execution: { actions: 1500, active_ms: 90002324, peak_attempts: 108, preview_jobs: 11, tasks: 62 },
+  tasks: [{ id: "todo", goal: "整理镜头节奏", role: "worker", status: "queued" }],
+};
 let refuse = false, mask = null, previews = 0;
 await page.route("**/api/v1/**", async route => {
   const address = new URL(route.request().url());
@@ -83,6 +95,18 @@ await page.route("**/api/v1/**", async route => {
     if (!previews++) return route.fulfill({ status: 503, json: { error: { message: "unavailable" } } });
     return ok(mask);
   }
+  if (path === "/production/runs/capped/control") {
+    const request = route.request().postDataJSON();
+    controls.push(request);
+    if (request.action === "update_limits") {
+      cap.policy = { ...cap.policy, ...request.limits };
+      if (cap.policy.max_total_actions > 1500) cap.error = {};
+    } else if (request.action === "resume") cap.status = "running";
+    cap.revision++;
+    cap.event_sequence++;
+    return ok(cap);
+  }
+  if (path === "/production/runs/capped") return ok(cap);
   if (path === "/production/runs/review") {
     const proposal = conversation.messages.at(-1).context.production;
     return ok({ id: "review", goal: "检查选区", policy: proposal.limits, tasks: [], ...proposal });
@@ -469,6 +493,43 @@ try {
   assert.equal(await page.locator(".media-quote").count(), 0);
   await page.setViewportSize({ width: 1280, height: 860 });
 
+  conversation.messages = [first, {
+    ...reply, status: "paused", task_id: cap.id, content: "制作已暂停。",
+    context: { production: { ...production, run_id: cap.id, status: cap.status, pause_code: cap.error.code,
+      revision: cap.revision, event_sequence: cap.event_sequence, saved_resources: [], limits: cap.policy } },
+    progress: [{ id: "todo", tool: "writer", status: "queued", message: "整理镜头节奏" }],
+  }];
+  await page.setViewportSize({ width: 320, height: 808 });
+  await load();
+  await action("调整上限").click();
+  const detail = page.getByRole("dialog", { name: "任务详情" });
+  await detail.waitFor();
+  await detail.getByText("1500 / 1500", { exact: true }).waitFor();
+  await detail.getByText(/25 小时 0 分/).waitFor();
+  const resume = detail.getByRole("button", { name: "继续", exact: true });
+  const apply = detail.getByRole("button", { name: "保存资源上限", exact: true });
+  assert.ok(await resume.isDisabled() && await apply.isDisabled());
+  const input = detail.getByLabel("总执行步数上限");
+  await input.fill("2001");
+  assert.ok(await apply.isDisabled());
+  await input.fill("1600");
+  assert.ok(await apply.isEnabled());
+  assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await save("resource-stop-320");
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await save("resource-stop-desktop");
+  await apply.evaluate(el => { el.click(); el.click(); });
+  await detail.getByText(/已保存，任务仍然暂停/).waitFor();
+  assert.deepEqual(controls.map(c => c.limits), [{ max_total_actions: 1600 }]);
+  assert.equal(controls[0].expected_revision, 9);
+  assert.ok(await resume.isEnabled());
+  await resume.click();
+  await resume.waitFor({ state: "hidden" });
+  assert.deepEqual(controls.map(c => c.action), ["update_limits", "resume"]);
+  assert.equal(controls[1].expected_revision, 10);
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden" });
+
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },
@@ -482,7 +543,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, uncharged estimates, timeline edits and source playback, storyboard approvals, EN, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, uncharged estimates, timeline edits and source playback, storyboard approvals, limit recovery, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);
