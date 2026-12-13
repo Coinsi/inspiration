@@ -1818,5 +1818,9 @@
   "harness.combineIdentical": "同一批里有完全相同的生成输入。请用 count 指定候选数，或分别说明各项的差异。",
   "harness.batchAlreadyApproved": "先核对已批准批次的任务和结果。不要再次提交相同任务。新增内容需另提计划。",
   "harness.batchEstimateRequiresPlan": "单项估价不接受 items。需要提交合计报价供用户确认，请使用 media.plan，传 summary 和 items。",
-  "harness.generationPlanRequired": "该步骤没有付费生成授权。需要制作新内容时，请先提交 media.plan 或新的制作方案，等待用户确认。"
+  "harness.generationPlanRequired": "该步骤没有付费生成授权。需要制作新内容时，请先提交 media.plan 或新的制作方案，等待用户确认。",
+  "timelineTools.missingUsage": "找不到原片段或目标位置，请重新读取对应轨道。",
+  "timelineTools.smallerChanges": "修改预览过长，请分批提议，每次修改更少的片段。",
+  "timelineTools.oneChange": "请把同一片段的修改合并为一项。",
+  "timelineTools.invalidEdit": "请核对剪辑的轨道、时长、位置和素材。"
 }

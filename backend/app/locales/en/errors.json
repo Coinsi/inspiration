@@ -1818,5 +1818,9 @@
   "harness.combineIdentical": "Duplicate batch inputs. Use count for multiple candidates or describe the differences between items.",
   "harness.batchAlreadyApproved": "Check the approved batch and its results. Do not resubmit the same jobs. Propose a separate plan for new work.",
   "harness.batchEstimateRequiresPlan": "Single estimates do not accept items. Use media.plan with summary and items to present a combined quote for approval.",
-  "harness.generationPlanRequired": "This step has no authorization to spend. Submit a media.plan or a new production proposal and wait for approval."
+  "harness.generationPlanRequired": "This step has no authorization to spend. Submit a media.plan or a new production proposal and wait for approval.",
+  "timelineTools.missingUsage": "This item or destination no longer exists. Read the track again.",
+  "timelineTools.smallerChanges": "The preview is too long. Propose fewer edits at a time.",
+  "timelineTools.oneChange": "Combine changes to the same item in a single edit.",
+  "timelineTools.invalidEdit": "Check the track, duration, placement and sources for these edits."
 }

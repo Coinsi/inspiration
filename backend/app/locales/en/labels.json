@@ -542,5 +542,6 @@
   "transcription.invalidEdit": "Identify the cue to edit or delete. A new cue requires start time, end time and text.",
   "tools.project.update_transcription": "Propose up to 20 caption edits pinned to the draft revision. Updates and removals require cue IDs. Insertions require times in milliseconds and text. Saving a draft does not publish it.",
   "tools.project.publish_transcription": "Only on explicit request, propose publishing a specific caption revision to project search. Separate confirmation is required to replace any existing publication for this recording.",
-  "conversation.planRequoted": "The plan changed. The previous confirmation did not submit jobs or increase the budget. Review the new quote before approving."
+  "conversation.planRequoted": "The plan changed. The previous confirmation did not submit jobs or increase the budget. Review the new quote before approving.",
+  "tools.project.update_timeline": "Propose edits to an existing timeline. Get revision and usage IDs from media.read_timeline. Specify track and action for each edit. Omit id for add, supply it for update or remove. Picture positions start at 1. Saves on approval."
 }

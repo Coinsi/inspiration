@@ -62,7 +62,7 @@ def _check_work(db, ctx, timeline_id, work_id, selected):
         raise Forbidden(msg("timelineTools.chooseWork"))
 
 
-def _document(db, ctx, context, args, *, lock=False):
+def capture(db, ctx, context, args, *, lock=False):
     project = ctx.project.id
     row = (
         editing.lock(db, project, args.timeline_id)
@@ -77,7 +77,7 @@ def _document(db, ctx, context, args, *, lock=False):
         for f in context.input_context.get("project_files", [])
     )
     _check_work(db, ctx, row.id, context.work_id, selected)
-    current = editing.document(db, project, row.id)
+    current = editing.capture(db, row)
     if not lock:
         # Read-only browsing and plan preflight must not take a project lock.
         # Detect a save between the separate reads for the different tracks.
@@ -88,7 +88,12 @@ def _document(db, ctx, context, args, *, lock=False):
         )
         if revision != row.revision:
             raise Conflict(msg("projectTools.changed"))
-    return row, current, selected
+    return current, selected
+
+
+def _document(db, ctx, context, args, *, lock=False):
+    current, selected = capture(db, ctx, context, args, lock=lock)
+    return current.timeline, current.document, selected
 
 
 def _item(row):
@@ -111,6 +116,8 @@ def read_timeline(db, ctx, context, args):
         raise CapabilityUnsupported(str(exc)) from exc
     items = current[args.track]
     page = [_item(i) for i in items[args.offset : args.offset + args.limit]]
+    for position, item in enumerate(page, args.offset + 1):
+        item["position"] = position
     if args.track == "items" and page:
         from app.modules.timeline.schemas import TimelineItemIn
 

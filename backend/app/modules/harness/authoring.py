@@ -332,11 +332,13 @@ def tools():
     from app.modules.harness.project_changes import EDITS
     from app.modules.harness.project_decisions import CHOICES
     from app.modules.harness.studio_changes import STUDIO_TOOLS
+    from app.modules.harness.timeline_changes import TOOL as UPDATE_TIMELINE
+    from app.modules.harness.timeline_changes import TimelineUpdate
     from app.modules.harness.transcript_changes import TRANSCRIPT_TOOLS
 
     return {
         **STORY_TOOLS, **STUDIO_TOOLS, **EDITS, **CHOICES, **TRANSCRIPT_TOOLS,
-        IMPORT: ImportAttachment,
+        IMPORT: ImportAttachment, UPDATE_TIMELINE: TimelineUpdate,
     }
 
 

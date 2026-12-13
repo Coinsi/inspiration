@@ -188,10 +188,11 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
     )
     from app.modules.harness.library_import import IMPORT
     from app.modules.harness.project_changes import EDITS
+    from app.modules.harness.timeline_changes import TOOL as UPDATE_TIMELINE
     from app.modules.harness.transcript_changes import TRANSCRIPT_TOOLS
 
-    # The private upload and ASR flows use their own source-backed scenarios.
-    covered = author.called | EDITS.keys() | {IMPORT} | TRANSCRIPT_TOOLS.keys()
+    # Uploads, ASR and timeline edits have separate source-backed scenarios.
+    covered = author.called | EDITS.keys() | {IMPORT, UPDATE_TIMELINE} | TRANSCRIPT_TOOLS.keys()
     assert covered == authoring.tools().keys()
     author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
     assert len(author.packets) == 37
