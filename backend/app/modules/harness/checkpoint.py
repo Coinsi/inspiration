@@ -14,14 +14,16 @@ from app.models.harness import ProductionRun, ProductionTask
 from app.modules.harness import saved_resources
 from app.modules.tools import capabilities, registry
 
-JOB_TOOLS = {
+JOB_PRODUCERS = {
     "sandbox.run",
     "media.generate",
     "media.process",
     "media.export_timeline",
+    "engineering.preview",
+}
+JOB_TOOLS = JOB_PRODUCERS | {
     "media.job_observe",
     "media.resume_receipt",
-    "engineering.preview",
     "engineering.preview_status",
 }
 CANDIDATES = {"engineering.propose", "engineering.compose", "engineering.selective_edit"}
@@ -151,6 +153,29 @@ def record(state, receipt, attempt, *, status):
 
 def references(state):
     return sorted(snapshot(state).get("links", {}).values(), key=lambda x: x["number"])
+
+
+def job_sources(state, result):
+    """First submission order survives observations and out-of-order callbacks."""
+    links = sorted(
+        snapshot(state).get("links", {}).values(),
+        key=lambda link: link.get("first_number", link["number"])
+    )
+    ids = {
+        uuid.UUID(link["id"]): link.get("source_tool", link["tool"])
+        for link in links if link["kind"] == "job"
+    }
+    # Old task states have no index. Collect direct receipts before aggregates.
+    direct = [s.get("receipt") for s in state.get("steps", [])]
+    for receipt in [*direct, state.get("job_receipt"), result]:
+        link = link_key(receipt) if isinstance(receipt, dict) else None
+        if link and link[0] == "job":
+            ids.setdefault(uuid.UUID(link[1]), receipt["tool"])
+    for receipt in result.get("receipts", []):
+        link = link_key(receipt) if isinstance(receipt, dict) else None
+        if link and link[0] == "job":
+            ids.setdefault(uuid.UUID(link[1]), "aggregate")
+    return ids
 
 
 def receipts(state):

@@ -573,41 +573,18 @@ def start(db, ctx, conversation, message, data, history):
     return service.out(db, run, detail=False)
 
 
-def _job_ids(task):
-    """First submission order survives observations and out-of-order callbacks."""
+def _projection_jobs(db, run, rows):
     from app.modules.harness import checkpoint
 
-    links = sorted(
-        checkpoint.references(task.state), key=lambda link: link.get("first_number", link["number"])
-    )
-    ids = {
-        uuid.UUID(link["id"]): link.get("source_tool", link["tool"])
-        for link in links if link["kind"] == "job"
-    }
-    # Old task states have no index. Collect direct receipts before aggregates.
-    direct = [s.get("receipt") for s in task.state.get("steps", [])]
-    for receipt in [*direct, task.state.get("job_receipt"), task.result]:
-        link = checkpoint.link_key(receipt) if isinstance(receipt, dict) else None
-        if link and link[0] == "job":
-            ids.setdefault(uuid.UUID(link[1]), receipt["tool"])
-    for receipt in task.result.get("receipts", []):
-        link = checkpoint.link_key(receipt) if isinstance(receipt, dict) else None
-        if link and link[0] == "job":
-            ids.setdefault(uuid.UUID(link[1]), "aggregate")
-    return ids
-
-
-def _projection_jobs(db, run, rows):
     receipt_ids = defaultdict(dict)
     observed = defaultdict(dict)
     task_jobs = {}
     # A parent may read its children's outputs in reverse order. Use the actual
     # producing task's plan position first and fill gaps from historical reads.
-    producers = {"sandbox.run", "media.generate", "media.process", "engineering.preview"}
     for task in rows:
-        ids = _job_ids(task)
+        ids = checkpoint.job_sources(task.state, task.result)
         for ident, source in ids.items():
-            index = receipt_ids if source in producers else observed
+            index = receipt_ids if source in checkpoint.JOB_PRODUCERS else observed
             index[task.run_id].setdefault(ident, None)
         for key in ("waiting_job_id", "validation_job_id"):
             try:

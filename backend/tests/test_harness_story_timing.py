@@ -126,7 +126,8 @@ def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, t
         }
         assert set(pairs) == {2, 4}
     assert account(studio) == (250, 750)
-    for jid in pairs.values():
+    # Complete the last planned shot first.
+    for jid in (pairs[4], pairs[2]):
         with sessions() as db:
             jobs.execute(db, jid)
             make_poll_due(db, jid)
@@ -158,6 +159,31 @@ def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, t
             assert check["status"] == "passed" and check["coverage"]["full_decode"]
         assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
         assert len(list(db.scalars(select(GenerationJob)))) == 2
+    if not wrong:
+        with sessions.begin() as db:
+            # The coordinator may also have looked at these jobs in a
+            # different order. Reads cannot reorder the approved sequence.
+            parent = db.get(ProductionTask, key)
+            parent.state = {**parent.state, "steps": [
+                {"receipt": {"tool": "media.job_observe", "status": "succeeded",
+                             "data": {"job_id": str(pairs[t])}}}
+                for t in (4, 2)
+            ]}
+        author.action(kind="finish", message="两个镜头均已通过技术验收。")
+        # The parent has a separate validation policy for final delivery.
+        with sessions() as db:
+            needs_check = db.get(ProductionTask, key).status == "validating_job"
+        if needs_check:
+            for _ in range(2):
+                runtime.execute(claim(sessions, author.run_id), sessions)
+        with sessions() as db:
+            parent = db.get(ProductionTask, key)
+            assert parent.status == "succeeded", parent.error
+            completed = db.get(ConversationMessage, author.message_id).context["outputs"]
+            assert [r["job_id"] for r in completed] == [str(pairs[t]) for t in (2, 4)]
+            assert [r["id"] for r in parent.result["verified_outputs"]] == [
+                r["id"] for r in completed
+            ]
 
 
 def test_nonmatching_requested_duration_remains_visible_through_requote(studio, monkeypatch):

@@ -93,6 +93,24 @@ def nested(studio, *, requirements=None):
         return sessions, ids, rid, parent.id, [row.id for row in children], unrelated.id
 
 
+def test_default_delivery_uses_approved_order_even_for_legacy_results(studio):
+    sessions, ids, rid, parent, children, _ = nested(studio)
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        second, right = produced(db, ctx, ids)
+        first, left = produced(db, ctx, ids)
+        complete(db.get(ProductionTask, children[1]), right)
+        complete(db.get(ProductionTask, children[0]), left)
+        service.reconcile(db, db.get(ProductionRun, rid))
+    with sessions() as db:
+        receipts = collect_receipts(db, db.get(ProductionRun, rid), db.get(ProductionTask, parent))
+        ctx = context(db, ids)
+        default = verify_output(db, ctx, "artifact", receipts)
+        assert [item["reference"] for item in default] == [first, second]
+        explicit = verify_output(db, ctx, "artifact", receipts, artifact_refs=[second, first])
+        assert [item["reference"] for item in explicit] == [second, first]
+
+
 def test_parent_finish_selects_real_video_after_children_without_requiring_image_to_be_video(
     studio, changing_video
 ):

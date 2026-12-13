@@ -152,7 +152,8 @@ def audit(phase, ledger, story):
                 assert receipt["status"] == "passed" and receipt["coverage"]["full_decode"]
                 durations.append(receipt["coverage"]["video_duration_ms"])
             assert durations == [2000, 4000], durations
-            assert len(current.context["outputs"]) == 2
+            order = {str(job.id): ledger["seconds"][job.external_job_id] for job in jobs}
+            assert [order[item["job_id"]] for item in current.context["outputs"]] == [2, 4]
             assert account.reserved == 0 and all(r.status == "settled" for r in reservations)
             assert sorted(r.settled_units for r in reservations) == [250, 500]
             log("One goal, four approvals, six writes,", durations, "ms, 7.50 credits once.")

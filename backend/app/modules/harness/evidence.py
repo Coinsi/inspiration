@@ -20,13 +20,15 @@ def evidence_tasks(db, run, task):
         return [task]
     # Traverse compact edges first. Do not pull every unrelated task's prompts,
     # receipts, histories and technical checks into each leaf's transaction.
+    from app.modules.harness.service import task_order
+
     by_id = {
         str(row.id): row
         for row in db.execute(
             select(
                 ProductionTask.id, ProductionTask.parent_id, ProductionTask.status,
                 ProductionTask.dependencies, ProductionTask.state["children"].label("children"),
-            ).where(ProductionTask.run_id == run.id)
+            ).where(ProductionTask.run_id == run.id).order_by(*task_order())
         )
     }
     if str(task.id) not in by_id:
@@ -58,14 +60,20 @@ def evidence_tasks(db, run, task):
                 )
             )
         })
-    return [selected[ident] for ident in found if ident in selected]
+    # DFS establishes membership only. Delivery follows the approved plan.
+    return [selected[row.id] for row in by_id.values() if row.id in selected]
 
 
 def collect_receipts(db, run, task, *, state=None):
     """Collect real current receipts, never suggested IDs or cached child snapshots."""
-    result = {}
+    result, produced = {}, {}
     for source in evidence_tasks(db, run, task):
         current = state if source.id == task.id and state is not None else source.state
+        # Reads by an earlier coordinator cannot preempt the actual producer.
+        material = source.result if source.status == "succeeded" else {}
+        for job_id, tool in checkpoint.job_sources(current, material).items():
+            if tool in checkpoint.JOB_PRODUCERS:
+                produced.setdefault("job:" + str(job_id), None)
         values = [
             *checkpoint.receipts(current),
             *(step.get("receipt") for step in current.get("steps", [])),
@@ -91,4 +99,6 @@ def collect_receipts(db, run, task, *, state=None):
                 key = link or json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str)
             if not receipt.get("locator_only") or key not in result:
                 result[key] = receipt
-    return list(result.values())
+    return [result[key] for key in produced if key in result] + [
+        value for key, value in result.items() if key not in produced
+    ]
