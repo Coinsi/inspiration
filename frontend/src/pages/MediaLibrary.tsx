@@ -34,7 +34,8 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import { usePersistentState } from "@/lib/usePersistentState";
-import { api, blobUrl, type Shot } from "@/lib/api";
+import { api, blobUrl } from "@/lib/api";
+import { useShotChoice } from "@/lib/useShotContext";
 import {
   mediaSize,
   libraryPreviewUrl,
@@ -773,12 +774,8 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
   const [enlarged, setEnlarged] = useState(false);
   const [annotating, setAnnotating] = useState(false);
   const [using, setUsing] = useState(Boolean(params.get("shot")));
-  const shots = useQuery({
-    enabled: using,
-    queryKey: ["all-shots", projectId],
-    queryFn: () => api.get<Shot[]>(`/projects/${projectId}/shots`),
-  });
-  const selectedShot = shots.data?.some((s) => s.id === shotId) ? shotId : "";
+  const shot = useShotChoice(projectId, using ? shotId : "");
+  const selectedShot = shot.data?.id ?? "";
   const startMs = Math.round(Number(start) * 1000),
     endMs = Math.round(Number(end) * 1000);
   const valid =
@@ -1049,21 +1046,17 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
               <div className="space-y-2">
                 <MaterialShotPicker
                   projectId={projectId}
-                  shots={shots.data || []}
-                  selected={selectedShot}
-                  loading={shots.isPending}
-                  error={shots.isError}
-                  onRetry={() => void shots.refetch()}
+                  saved={shot.data}
                   onSelect={(id) => {
                     setShotId(id);
                     reference.reset();
                   }}
                 />
               </div>
-              {shots.isError && (
+              {shot.isError && (
                 <button
                   className="studio-link text-xs"
-                  onClick={() => void shots.refetch()}
+                  onClick={() => void shot.refetch()}
                 >
                   {uiText("library:failedToLoadShotsRetry")}
                 </button>

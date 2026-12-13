@@ -1,7 +1,7 @@
 """shot 路由(对照 04 §3.5)。"""
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -11,6 +11,8 @@ from app.modules.shot import schemas, service
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["shot"])
 EDIT = require_action("shot.edit")
+READ = Depends(get_project_context)
+DB = Depends(get_db, scope="function")
 
 
 @router.get("/scripts/{script_id}/storyboard-overview")
@@ -99,6 +101,34 @@ def list_all_shots(
 @router.get("/shots/board", response_model=schemas.BoardOut)
 def board(ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
     return service.board(db, ctx.project.id)
+
+
+@router.get("/shots/sources")
+def shot_sources(
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+):
+    from app.modules.shot import choices
+
+    return choices.sources(db, ctx.project.id)
+
+
+@router.get("/shots/choices")
+def shot_choices(
+    q: str = Query("", max_length=120),
+    script_id: uuid.UUID | None = None,
+    unlinked: bool = False,
+    after: uuid.UUID | None = None,
+    shot_id: uuid.UUID | None = None,
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+):
+    from app.modules.shot import choices
+
+    return choices.page(
+        db, ctx.project.id, q=q, script_id=script_id, unlinked=unlinked,
+        after=after, shot_id=shot_id,
+    )
 
 
 @router.get("/shots/{shot_id}", response_model=schemas.ShotOut)

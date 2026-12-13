@@ -1,7 +1,6 @@
 import { message as uiText } from "@/lib/localization";
 import { ShotNameDialog } from "@/components/ShotNameDialog";
 import { useCanEditShots } from "@/components/ShotActions";
-import { useShotContext } from "@/lib/useShotContext";
 import { useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
@@ -69,7 +68,6 @@ function ShotsWorkspace() {
   const { t: tr, lang } = useI18n();
   const [renaming, setRenaming] = useState<Shot | null>(null);
   const canEdit = useCanEditShots(projectId!);
-  const context = useShotContext(projectId!);
   const navigate = useNavigate();
   const [shotQuery, setShotQuery] = useState("");
   const referencesOpen = requestedTab === "refs";
@@ -122,12 +120,10 @@ function ShotsWorkspace() {
     .filter((s) => s.scene_id === open?.scene_id)
     .sort((a, b) => a.ordinal - b.ordinal);
   const currentIndex = sceneShots.findIndex((s) => s.id === open?.id);
-  const currentScript = open
-    ? context.data?.scenes[open.scene_id]?.script
-    : undefined;
+  const currentScript = open?.script_id ? { id: open.script_id, title: open.script_title } : undefined;
   const relatedShots = (shots ?? []).filter((s) =>
     currentScript
-      ? context.data?.scenes[s.scene_id]?.script.id === currentScript.id
+      ? s.script_id === currentScript.id
       : s.novel_id === open?.novel_id,
   );
   const sceneOptions = Array.from(

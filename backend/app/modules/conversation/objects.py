@@ -26,6 +26,7 @@ from app.models.narrative import Chapter, Novel, Scene, Script
 from app.models.setting import Setting
 from app.models.shot import Shot
 from app.modules.harness import project_tools
+from app.modules.shot.choices import selected_output
 
 Kind = Literal["script", "scene", "shot", "asset", "setting"]
 BrowseKind = Literal[Kind, "novel"]
@@ -138,12 +139,7 @@ def _page(project_id, kind, q, source_id, after):
             fields.extend([
                 Scene.title.label("scene"), Generation.output_blob_hash.label("image"),
             ])
-            query = query.outerjoin(Generation, and_(
-                Generation.id == Shot.selected_generation_id,
-                Generation.project_id == Shot.project_id,
-                Generation.target_type == "shot", Generation.target_id == Shot.id,
-                Generation.output_type.in_(("image", "video")),
-            ))
+            query = query.outerjoin(Generation, selected_output())
     if q := q.strip():
         query = query.where(or_(*(col.icontains(q, autoescape=True) for col in searchable)))
     if after:

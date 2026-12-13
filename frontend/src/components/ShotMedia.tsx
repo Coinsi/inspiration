@@ -15,33 +15,39 @@ export function ShotMedia({
   contain = false,
 }: {
   projectId: string;
-  shot: Shot;
+  shot: Pick<Shot, "id" | "title" | "ordinal" | "selected_generation_id" | "selected_preview">;
   thumbnail?: boolean;
   contain?: boolean;
 }) {
   const { lang } = useI18n();
+  // The directory resolves each selected generation in the same SQL query.
+  // A review can override the ID to show an earlier version of this shot.
+  const selected = shot.selected_preview?.generation_id === shot.selected_generation_id
+    ? shot.selected_preview : undefined;
   const { data, isLoading, isError } = useQuery({
     queryKey: ["gens", "shot", shot.id],
     queryFn: () =>
       api.get<Generation[]>(
         `/projects/${projectId}/generations?target_type=shot&target_id=${shot.id}`,
       ),
-    enabled: !!shot.selected_generation_id,
+    enabled: !!shot.selected_generation_id && !selected,
   });
-  const result = data?.find((g) => g.id === shot.selected_generation_id);
-  const hash = result?.output_blob_hash;
-  if (hash && (result?.output_type === "image" || thumbnail)) {
+  const result = selected ? undefined : data?.find((g) => g.id === shot.selected_generation_id);
+  const hash = selected ? selected.blob_hash : result?.output_blob_hash;
+  const type = selected ? selected.type : result?.output_type;
+  if (hash && (type === "image" || (thumbnail && type === "video"))) {
     return (
       <MediaImage
         src={blobUrl(projectId, hash, thumbnail ? "thumbnail" : "display")}
         alt={shotName(shot, lang)}
+        deferUntilVisible={thumbnail}
         className={
           thumbnail ? "[&_span]:sr-only [&_svg]:h-4 [&_svg]:w-4" : contain ? "[&_img]:object-contain" : undefined
         }
       />
     );
   }
-  if (hash && result?.output_type === "video") {
+  if (hash && type === "video") {
     return (
       <MediaVideo
         src={blobUrl(projectId, hash, "playback")}

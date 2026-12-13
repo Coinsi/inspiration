@@ -8,6 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.enums import ProductionStatus, RefMode
 
 
+class SelectedPreview(BaseModel):
+    generation_id: uuid.UUID
+    type: Literal["image", "video"] | None = None
+    blob_hash: str | None = None
+
+
 class ShotOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -21,6 +27,9 @@ class ShotOut(BaseModel):
     selected_generation_id: uuid.UUID | None
     created_at: datetime | None = None
     # 关联上下文(镜头 → 场次 → 章节 → 小说),单镜头查询时为空,看板列表会填充
+    script_id: uuid.UUID | None = None
+    script_title: str | None = None
+    selected_preview: SelectedPreview | None = None
     scene_code: str | None = None
     scene_title: str | None = None
     chapter_id: uuid.UUID | None = None

@@ -1,9 +1,8 @@
 import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
-import { useShotContext } from "@/lib/useShotContext";
+import { type ShotChoice, useShotChoice, useShotChoices } from "@/lib/useShotContext";
 import { shotName } from "@/lib/shotLabels";
 import { Check, ChevronRight, Film } from "lucide-react";
-import { type Shot } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -13,65 +12,26 @@ import { ShotMedia } from "@/components/ShotMedia";
 import "./material-shot-picker.css";
 
 export function MaterialShotPicker({
-  projectId,
-  shots,
-  selected,
-  loading,
-  error,
-  onRetry,
-  onSelect,
+  projectId, saved, onSelect,
 }: {
   projectId: string;
-  shots: Shot[];
-  selected: string;
-  loading: boolean;
-  error: boolean;
-  onRetry: () => void;
+  saved?: ShotChoice | null;
   onSelect: (id: string) => void;
 }) {
+  const selected = saved?.id ?? "";
   const locale = useI18n().lang;
   const [open, setOpen] = useState(false);
   const [candidate, setCandidate] = useState(selected);
   const [query, setQuery] = useState("");
   const [scriptId, setScriptId] = useState("");
-  const [limit, setLimit] = useState(30);
-  const context = useShotContext(projectId, open || Boolean(selected));
-  const sceneName = (s: Shot) =>
-    s.scene_title ||
-    context.data?.scenes[s.scene_id]?.scene.title ||
-    (uiText("library:untitledScene"));
-  const scriptName = (s: Shot) =>
-    context.data?.scenes[s.scene_id]?.script.title ||
-    (context.isPending
-      ? uiText("library:loadingScript")
-      : uiText("library:sourceScriptUnavailable"));
-  const sourceName = (s: Shot) =>
-    context.data?.scenes[s.scene_id]?.script.title ||
-    (s.novel_title
-      ? `${uiText("nar.title")} · ${s.novel_title}`
-      : scriptName(s));
-  const matches = shots.filter(
-    (s) =>
-      (!scriptId ||
-        (scriptId === "unlinked"
-          ? !context.data?.scenes[s.scene_id]
-          : context.data?.scenes[s.scene_id]?.script.id === scriptId)) &&
-      [
-        shotName(s, locale),
-        s.description,
-        s.code,
-        sceneName(s),
-        scriptName(s),
-        s.chapter_title,
-        s.novel_title,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
-  const chosen = shots.find((s) => s.id === candidate);
-  const saved = shots.find((s) => s.id === selected);
+  const { sources, pages, loading, total, matches } = useShotChoices(projectId, open, query, scriptId);
+  const inspected = useShotChoice(projectId, open ? candidate : "");
+  const chosen = inspected.data;
+  const sceneName = (s: ShotChoice) => s.scene_title || uiText("library:untitledScene");
+  const scriptName = (s: ShotChoice) => s.script_title || uiText("library:sourceScriptUnavailable");
+  const sourceName = (s: ShotChoice) => s.script_title || (s.novel_title
+    ? `${uiText("nar.title")} · ${s.novel_title}`
+    : scriptName(s));
   return (
     <>
       <button
@@ -117,37 +77,30 @@ export function MaterialShotPicker({
             placeholder={
               uiText("library:searchDescriptionsPeopleScenesOrChapters")
             }
-            value={query}
-            onValueChange={(value) => {
-              setQuery(value);
-              setLimit(30);
-            }}
+            value={query} maxLength={120} onValueChange={setQuery}
           />
           <SelectField
             label={uiText("library:filterByScript")}
             value={scriptId}
-            disabled={!context.data}
+            disabled={!sources.data}
             options={[
               { value: "", label: uiText("library:allScripts") },
               {
                 value: "unlinked",
                 label: uiText("library:shotsFromOtherSources"),
               },
-              ...(context.data?.scripts || []).map((s) => ({
+              ...(sources.data || []).map((s) => ({
                 value: s.id,
                 label: s.title,
               })),
             ]}
-            onChange={(value) => {
-              setScriptId(value);
-              setLimit(30);
-            }}
+            onChange={setScriptId}
           />
         </div>
-        {context.isError && (
+        {sources.isError && (
           <div className="material-shot-context-error" role="alert">
             {uiText("library:scriptContextUnavailableSceneAndShotDetailsRemainAvailable")}
-            <button onClick={() => void context.refetch()}>
+            <button onClick={() => void sources.refetch()}>
               {uiText("common:retry")}
             </button>
           </div>
@@ -157,10 +110,10 @@ export function MaterialShotPicker({
             <p className="material-shot-count">
               {loading
                 ? uiText("library:loadingShots")
-                : uiText("library:lengthShots", { length: matches.length })}
+                : uiText("library:lengthShots", { length: total })}
             </p>
-            {error ? (
-              <Button variant="ghost" onClick={onRetry}>
+            {pages.isError && !pages.data ? (
+              <Button variant="ghost" onClick={() => void pages.refetch()}>
                 {uiText("library:retryShots")}
               </Button>
             ) : (
@@ -168,7 +121,7 @@ export function MaterialShotPicker({
                 role="group"
                 aria-label={uiText("library:availableShots")}
               >
-                {matches.slice(0, limit).map((s) => (
+                {matches.map((s) => (
                   <button
                     key={s.id}
                     className="material-shot-option"
@@ -203,18 +156,19 @@ export function MaterialShotPicker({
                 ))}
                 {!loading && !matches.length && (
                   <p className="material-shot-empty">
-                    {shots.length
+                    {query.trim() || scriptId
                       ? uiText("library:noMatchingShotsTryAnotherDescription")
                       : uiText("library:createAShotInStoryboardFirst")}
                   </p>
                 )}
-                {matches.length > limit && (
+                {pages.hasNextPage && !loading && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => setLimit(limit + 30)}
+                    disabled={pages.isFetchingNextPage}
+                    onClick={() => void pages.fetchNextPage()}
                   >
-                    {uiText("library:loadMoreShots")}
+                    {uiText(pages.isFetchNextPageError ? "library:retryShots" : "library:loadMoreShots")}
                   </Button>
                 )}
               </div>
@@ -224,7 +178,13 @@ export function MaterialShotPicker({
             className="material-shot-inspect"
             aria-label={uiText("library:shotDetails")}
           >
-            {chosen ? (
+            {candidate && inspected.isError ? (
+              <Button variant="ghost" onClick={() => void inspected.refetch()}>
+                {uiText("library:retryShots")}
+              </Button>
+            ) : candidate && inspected.isPending ? (
+              <p role="status">{uiText("library:loadingShots")}</p>
+            ) : chosen ? (
               <>
                 <div
                   className={`material-shot-cover ${chosen.selected_generation_id ? "" : "is-empty"}`}
@@ -264,11 +224,11 @@ export function MaterialShotPicker({
                 <p className="material-shot-description">
                   {chosen.description || (uiText("library:noDescription"))}
                 </p>
-                {context.data?.scenes[chosen.scene_id]?.scene.summary && (
+                {chosen.scene_summary && (
                   <>
                     <h4>{uiText("library:sceneSummary")}</h4>
                     <p className="material-shot-description">
-                      {context.data.scenes[chosen.scene_id].scene.summary}
+                      {chosen.scene_summary}
                     </p>
                   </>
                 )}
@@ -289,7 +249,7 @@ export function MaterialShotPicker({
             {uiText("library:confirmYourSelectionThenSaveTheAssetReferences")}
           </span>
           <Button
-            disabled={!chosen || loading || error}
+            disabled={!chosen || inspected.isError || inspected.isFetching}
             onClick={() => {
               if (chosen) {
                 onSelect(chosen.id);

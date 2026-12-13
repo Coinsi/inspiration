@@ -5,7 +5,6 @@ import { ShotBatchControl } from "@/components/ShotBatchControl";
 import { RemovedShotsDialog } from "@/components/RemovedShotsDialog";
 import { ShotActions, ShotDestinations, shotLink, useCanEditShots, useRemoveShots } from "@/components/ShotActions";
 import { SceneVisuals } from "@/components/SceneVisuals";
-import { useShotContext } from "@/lib/useShotContext";
 import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
 import { useWorkspaceScroll } from "@/lib/useWorkspaceScroll";
@@ -36,7 +35,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -190,7 +189,6 @@ function StoryboardContent() {
   const base = `/projects/${projectId}`;
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const context = useShotContext(projectId!);
   const [scriptFilter, setScriptFilter] = usePersistentState<string>(
     `sb.script.${projectId}`,
     "",
@@ -268,18 +266,20 @@ function StoryboardContent() {
     },
     enabled: !scopePending,
   });
-  const scenes = allScenes?.filter(
-    (s) =>
-      !scriptFilter ||
-      (scriptFilter === "other"
-        ? !context.data?.scenes[s.id]
-        : context.data?.scenes[s.id]?.script.id === scriptFilter),
-  );
+  const scripts = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const row of allScenes ?? []) {
+      if (!row.removed_from_script && row.script_id && row.script_title) titles.set(row.script_id, row.script_title);
+    }
+    return Array.from(titles, ([value, label]) => ({ value, label }));
+  }, [allScenes]);
+  const scenes = allScenes?.filter(row => !scriptFilter || sceneSource(row) === scriptFilter);
   useEffect(() => {
     const requested = params.get("scene");
-    if (!requested || !allScenes || !context.data) return;
-    if (allScenes.some((s) => s.id === requested)) {
-      setScriptFilter(context.data.scenes[requested]?.script.id || "other");
+    if (!requested || !allScenes) return;
+    const match = allScenes.find(row => row.id === requested);
+    if (match) {
+      setScriptFilter(sceneSource(match));
       setSceneId(requested);
       setVisitedSceneId(requested);
       const next = new URLSearchParams(params);
@@ -289,9 +289,9 @@ function StoryboardContent() {
       setNovelId("");
       setChapterId("");
     }
-  }, [params, allScenes, context.data, novelId, chapterId]);
+  }, [params, allScenes, novelId, chapterId]);
   const sceneId =
-    !scopePending && !scenesError && (!scriptFilter || !!context.data)
+    !scopePending && !scenesError
       ? (scenes?.find((s) => s.id === savedSceneId)?.id ??
         scenes?.[0]?.id ??
         null)
@@ -299,7 +299,6 @@ function StoryboardContent() {
   useEffect(() => {
     if (
       !params.get("scene") &&
-      (!scriptFilter || context.data) &&
       scenes &&
       !scopePending &&
       !scenesError &&
@@ -315,7 +314,6 @@ function StoryboardContent() {
     setSceneId,
     params,
     scriptFilter,
-    context.data,
   ]);
   const scene = scenes?.find((s) => s.id === sceneId) ?? null;
   // A directory search or script filter narrows navigation, not the chapter's running time.
@@ -504,10 +502,10 @@ function StoryboardContent() {
               className="w-full"
               label={uiText("production:chooseScript")}
               value={scriptFilter}
-              disabled={!context.data}
+              disabled={!allScenes}
               options={[
                 { value: "", label: uiText("production:allScriptsAndNovels") },
-                ...(context.data?.scripts || []).map((s) => ({ value: s.id, label: s.title })),
+                ...scripts,
                 { value: "other", label: uiText("production:otherSceneSources") },
               ]}
               onChange={(value) => {
@@ -594,8 +592,8 @@ function StoryboardContent() {
                       {sc.title || (uiText("production:sceneOrdinal", { ordinal: sc.ordinal }))}
                     </span>
                     <span className="storyboard-scene-origin">
-                      {context.data?.scenes[sc.id]?.script.title || sc.novel_title || (uiText("production:otherSource"))}
-                      {!context.data?.scenes[sc.id] && sc.chapter_ordinal != null && (
+                      {(!sc.removed_from_script && sc.script_title) || sc.novel_title || (uiText("production:otherSource"))}
+                      {sceneSource(sc) === "other" && sc.chapter_ordinal != null && (
                         <> · {tr("nar.chapterN", { n: String(sc.chapter_ordinal) })}</>
                       )}
                     </span>
@@ -1142,4 +1140,8 @@ function StoryboardFrame({ projectId, shot, onDimensions }: {
       </strong>
     </Link>
   );
+}
+
+function sceneSource(scene: SceneListItem) {
+  return !scene.removed_from_script && scene.script_id && scene.script_title ? scene.script_id : "other";
 }

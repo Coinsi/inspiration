@@ -440,6 +440,11 @@ export interface Shot {
   prompt_override: string | null;
   selected_generation_id: string | null;
   created_at?: string | null;
+  script_id?: string | null;
+  script_title?: string | null;
+  selected_preview?: {
+    generation_id: string; type: "image" | "video" | null; blob_hash: string | null;
+  } | null;
   scene_code?: string | null;
   scene_title?: string | null;
   chapter_id?: string | null;

@@ -15,9 +15,10 @@ from app.models.asset import Asset
 from app.models.enums import AssetType, ProductionStatus
 from app.models.generation import Generation
 from app.models.library import LibraryMedia, MediaUsage, MediaVersion
-from app.models.narrative import Chapter, Novel, Scene, Script
+from app.models.narrative import Scene, Script
 from app.models.shot import Shot, ShotAssetRef
-from app.modules.shot import breakdown, schemas
+from app.modules.narrative.sources import chapter_index
+from app.modules.shot import breakdown, choices, schemas
 
 # 制作状态机:允许的流转
 TRANSITIONS: dict[ProductionStatus, set[ProductionStatus]] = {
@@ -131,24 +132,18 @@ def list_all_shots(
     chapter_id: uuid.UUID | None = None,
 ) -> list[schemas.ShotOut]:
     """看板镜头列表:连带场次/章节/小说上下文,支持按小说、章节筛选。"""
-    chapters = (
-        select(
-            Chapter.id, Chapter.ordinal, Chapter.title,
-            Novel.id.label("novel_id"), Novel.title.label("novel_title"),
-        )
-        .join(Novel, Chapter.novel_id == Novel.id)
-        .where(Novel.project_id == project_id)
-        .subquery()
-    )
+    chapters = chapter_index(project_id)
     stmt = (
         select(
             Shot,
-            Scene.code, Scene.title,
+            Scene.code, Scene.title, choices.linked(), Script.id, Script.title,
+            Generation.output_type, Generation.output_blob_hash,
             chapters.c.id, chapters.c.ordinal, chapters.c.title,
             chapters.c.novel_id, chapters.c.novel_title,
         )
         .join(Scene, and_(Shot.scene_id == Scene.id, Scene.project_id == project_id))
         .join(Script, and_(Script.id == Scene.script_id, Script.project_id == project_id))
+        .outerjoin(Generation, choices.selected_output())
         .outerjoin(
             chapters,
             chapters.c.id == func.coalesce(Scene.adapted_from_chapter_id, Script.source_chapter_id),
@@ -162,15 +157,25 @@ def list_all_shots(
     if novel_id is not None:
         stmt = stmt.where(chapters.c.novel_id == novel_id)
     out: list[schemas.ShotOut] = []
-    for shot, sc_code, sc_title, ch_id, ch_ord, ch_title, nv_id, nv_title in db.execute(
-        stmt.order_by(Shot.code, Shot.id)
-    ):
+    for (
+        shot, sc_code, sc_title, linked, script_id, script_title,
+        media_type, blob_hash, ch_id, ch_ord, ch_title, nv_id, nv_title,
+    ) in db.execute(stmt.order_by(Shot.code, Shot.id)):
+        # Deleted scripts and scenes detached by a rewrite are still in the shot
+        # directory. Do not treat the old parent as their current screenplay.
+        preview = None
+        if shot.selected_generation_id:
+            preview = schemas.SelectedPreview(
+                generation_id=shot.selected_generation_id, type=media_type, blob_hash=blob_hash,
+            )
         out.append(
             schemas.ShotOut(
                 id=shot.id, code=shot.code, scene_id=shot.scene_id, ordinal=shot.ordinal,
                 title=shot.title, description=shot.description,
                 production_status=shot.production_status, prompt_override=shot.prompt_override,
                 selected_generation_id=shot.selected_generation_id, created_at=shot.created_at,
+                script_id=script_id if linked else None,
+                script_title=script_title if linked else None, selected_preview=preview,
                 scene_code=sc_code, scene_title=sc_title,
                 chapter_id=ch_id, chapter_ordinal=ch_ord, chapter_title=ch_title,
                 novel_id=nv_id, novel_title=nv_title, storyboard=shot.storyboard or {},
