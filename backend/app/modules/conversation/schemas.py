@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.localization import display, msg, render_labels
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.generation.workbench import Reference
+from app.modules.harness.assembly_settings import Settings as AssemblySettings
 from app.modules.harness.project_tools import FileReference
 from app.modules.skill.schemas import SkillUse
 from app.modules.tools.contracts import Target
@@ -66,10 +67,14 @@ class ProductionControl(BaseModel):
     task_ids: list[uuid.UUID] = Field(default_factory=list, max_length=256)
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     guidance_id: uuid.UUID | None = None
+    assembly: AssemblySettings | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def operation(self):
         from app.modules.harness.schemas import Control as RunControl
+
+        if self.assembly is not None and self.action != "approve_plan":
+            raise ValueError(display("harness.assemblyPlanOnly"))
 
         if (
             self.expected_event_sequence is not None or self.start_if_completed

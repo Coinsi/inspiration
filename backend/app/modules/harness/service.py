@@ -604,6 +604,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         )
         from app.modules.harness import compiled_plans
 
+        if data.assembly is not None:
+            if (
+                not pending or not pending.state.get("pending_media_plan")
+                or not (edit := pending.state.get("outline", {}).get("edit"))
+                or bool(edit["render"]) != bool(data.assembly.render)
+                or pending.state.get("pending_plan_estimate", {}).get("assembly") != edit
+                or data.review_id is not None
+            ):
+                raise Conflict(msg("harness.assemblyBound"))
         if pending and pending.state.get("pending_media_plan"):
             from app.modules.harness import media_plan, plan_contracts
 
@@ -648,6 +657,14 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 effects.discard("generate")
             policy["effects"] = sorted(effects)
             run.policy = policy
+        if data.assembly is not None:
+            # The quote pins and budget were rechecked first. The new settings
+            # change no paid step. Save/export still need the final cut review.
+            from app.modules.harness import assembly
+
+            configured = {**pending.state["outline"], "edit": data.assembly.model_dump()}
+            assembly.check_batch(plan, configured)
+            pending.state = {**pending.state, "outline": configured}
         grant = str(data.request_key)
         run.context = {**run.context, "plan_grants": [*run.context.get("plan_grants", []), grant]}
         if pending:

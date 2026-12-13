@@ -403,6 +403,7 @@ def start(db, ctx, conversation, message, data, history):
                     task_ids=guidance.task_ids,
                     message=data.content,
                     budget_points=getattr(guidance, "budget_points", None),
+                    assembly=getattr(guidance, "assembly", None),
                     review_id=getattr(guidance, "review_id", None),
                     limits=getattr(guidance, "limits", {}),
                 ),

@@ -111,11 +111,11 @@ def begin(ctx, context, run, task, state, tools, edit=None):
         contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
     outline = {"tools": tools, "index": 0}
     if assembling:
-        options = edit or schemas.AssemblyOptions()
-        outline["edit"] = {
-            "name": options.name.strip() if options.name else None,
-            "render": options.model_dump(exclude={"name"}) if rendering else None,
-        }
+        from app.modules.harness import assembly_settings
+
+        outline["edit"] = assembly_settings.propose(
+            task.goal, edit or schemas.AssemblyOptions(), rendering=rendering
+        )
     state.update(outline=outline, contract=frozen, loaded_tools=names(outline))
 
 

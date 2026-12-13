@@ -495,6 +495,8 @@ def _request_plan(
             state["pending_quote_pins"] = signatures(quotes)
             if shot_seconds:
                 state["pending_plan_estimate"]["shot_seconds"] = shot_seconds
+            if edit := state.get("outline", {}).get("edit"):
+                state["pending_plan_estimate"]["assembly"] = edit
         elif state.get("pending_media_plan"):
             raise DecisionCorrection(msg("harness.quoteUnavailable"))
     if run.status != "needs_plan_approval":

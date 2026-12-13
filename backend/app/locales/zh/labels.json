@@ -549,5 +549,6 @@
   "conversation.outlineDeclined": "这一步没有保存，后续步骤已暂停。请说明要怎样修改，也可以停止任务。",
   "harness.assemblyName": "分镜初剪",
   "harness.assemblySave": "按确认的制作顺序保存一条新的剪辑时间线。",
-  "harness.assemblyRender": "按确认的制作顺序保存新时间线，再导出 MP4。"
+  "harness.assemblyRender": "按确认的制作顺序保存新时间线，再导出 MP4。",
+  "harness.assemblyPlanOnly": "请在确认视频制作计划时设置剪辑参数。"
 }

@@ -340,3 +340,105 @@ def test_wire_guards_keep_old_decisions_and_forbid_export_argument_substitution(
                 state, schemas.ToolAction(kind="tool", tool=EXPORT, arguments=args | diff)
             )
     outline.guard(state, schemas.ToolAction(kind="tool", tool=EXPORT, arguments=args))
+
+@pytest.mark.parametrize("content,name,ratio,muted,height", [
+    (
+        "第一章《归港》正文“画面里写着导出16:9”。保存为新时间线《渡口剪辑》。"
+        "导出一条 9:16、720p、静音的 MP4 成片。",
+        "渡口剪辑", "9:16", True, 720,
+    ),
+    (
+        'Make a timeline named "Port". Export a muted MP4 at 1080p 1:1.',
+        "Port", "1:1", True, 1080,
+    ),
+    (
+        "原片是 16:9。创建时间线「星空」。导出 9：16 保留原声。",
+        "星空", "9:16", False, 720,
+    ),
+    (
+        "分镜《导出 1080p》对白“时间线《噪声》要静音”。"
+        "参考导出 1:1。不要静音。不要输出 9:16。机器时间 09:16:08。",
+        "默认", "16:9", False, 720,
+    ),
+    ("导出时比例可能是 9:16 或者 1:1。", "默认", "16:9", False, 720),
+    ("输出设置示例 `导出 9:16 静音`", "默认", "16:9", False, 720),
+])
+def test_explicit_export_fields_are_separate_from_quoted_project_content(
+    content, name, ratio, muted, height
+):
+    from app.modules.harness import assembly_settings, schemas
+
+    options = schemas.AssemblyOptions(name="默认")
+    assert assembly_settings.propose(content, options, rendering=True) == {
+        "name": name, "render": {"height": height, "aspect_ratio": ratio, "mute": muted}
+    }
+    assert not assembly_settings.propose(content, options, rendering=False)["render"]
+
+
+def test_edit_changes_are_user_controlled_pinned_and_idempotent(studio, monkeypatch):
+    from app.core.errors import Conflict
+    from tests.test_agent_plan_quotes import change_inputs
+    from tests.test_harness_story_timing import story
+
+    author, key, items = story(studio, monkeypatch, finish=[CREATE, EXPORT], edit=OPTIONS)
+    author.action(kind="tool", tool="media.plan", arguments={"summary": "制作", "items": items})
+    with author.sessions() as db:
+        view = db.get(ConversationMessage, author.message_id).context["production"]
+        initial = view["plan_estimate"]["assembly"]
+        assert initial["render"]["mute"] is True and initial["name"] == OPTIONS["name"]
+    edited = {
+        "name": "夜港", "render": {"aspect_ratio": "1:1", "height": 1080, "mute": False},
+    }
+
+    def submit(revision, value, request):
+        with author.sessions.begin() as db:
+            return command(
+                db, author.ids, author.run_id, "approve_plan",
+                expected_revision=revision, request_key=request, budget_points=8, assembly=value,
+            )
+
+    with pytest.raises(Conflict):
+        submit(view["revision"], {**edited, "render": None}, uuid.uuid4())
+    change_inputs(author)
+    fresh = submit(view["revision"], edited, uuid.uuid4())
+    assert fresh["status"] == "needs_plan_approval"
+    assert fresh["plan_estimate"]["assembly"] == initial
+    token = uuid.uuid4()
+    for _ in range(2):
+        submit(fresh["revision"], edited, token)
+    with pytest.raises(Conflict):
+        submit(fresh["revision"], initial, token)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.state["outline"]["edit"] == edited
+        assert task.status == "waiting_children" and len(task.state["children"]) == 2
+        assert not db.scalar(select(GenerationJob.id))
+        assert not db.scalar(select(Timeline.id))
+
+
+def test_clients_cannot_add_export_to_a_save_only_plan(studio, monkeypatch):
+    from pydantic import ValidationError
+
+    from app.core.errors import Conflict
+    from app.modules.conversation.schemas import ProductionControl
+    from app.modules.harness import schemas
+    from tests.test_harness_story_timing import story
+
+    author, _, items = story(studio, monkeypatch, finish=[CREATE])
+    author.action(kind="tool", tool="media.plan", arguments={"summary": "制作", "items": items})
+    edit = {"name": "私改", "render": {"aspect_ratio": "9:16", "height": 720, "mute": True}}
+    with pytest.raises(Conflict), author.sessions.begin() as db:
+        command(db, author.ids, author.run_id, "approve_plan", budget_points=8, assembly=edit)
+    with author.sessions() as db:
+        assert not db.scalar(select(GenerationJob.id))
+        assert not db.get(ProductionRun, author.run_id).context.get("plan_grants")
+    for schema, options in (
+        (schemas.Control, {"request_key": uuid.uuid4()}),
+        (ProductionControl, {"run_id": author.run_id}),
+    ):
+        base = {"expected_revision": 1, **options}
+        assert "assembly" not in schema(**base, action="approve_plan").model_dump(mode="json")
+        with pytest.raises(ValidationError):
+            schema(**base, action="reply", assembly=edit)
+        with pytest.raises(ValidationError):
+            schema(**base, action="approve_plan", assembly={**edit, "render": {"mute": True}})

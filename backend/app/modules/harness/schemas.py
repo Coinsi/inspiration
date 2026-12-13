@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.localization import display
+from app.modules.harness.assembly_settings import Settings as AssemblySettings
 from app.modules.harness.guidance import Decision as GuidanceDecision
 from app.modules.skill.schemas import SkillUse
 from app.modules.tools.contracts import Target
@@ -155,10 +156,13 @@ class Control(Strict):
     message: str = Field(default="", max_length=8000)
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     review_id: uuid.UUID | None = None
+    assembly: AssemblySettings | None = Field(default=None, exclude_if=lambda v: v is None)
     limits: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def content(self):
+        if self.assembly is not None and self.action != "approve_plan":
+            raise ValueError(display("harness.assemblyPlanOnly"))
         if self.action == "resume_receipt" and len(self.task_ids) != 1:
             raise ValueError(display('harness.selectASingleStepWhereYouNeedToReceive'))
         if self.action == "update_limits":

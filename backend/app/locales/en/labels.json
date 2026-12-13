@@ -549,5 +549,6 @@
   "conversation.outlineDeclined": "This step was declined. Later steps are on hold. Describe the changes you want or stop the task.",
   "harness.assemblyName": "Storyboard rough cut",
   "harness.assemblySave": "Save a new timeline in the approved production order.",
-  "harness.assemblyRender": "Save a new timeline in the approved production order and export an MP4."
+  "harness.assemblyRender": "Save a new timeline in the approved production order and export an MP4.",
+  "harness.assemblyPlanOnly": "Set edit options when approving a video production plan."
 }

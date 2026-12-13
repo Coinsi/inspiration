@@ -46,9 +46,20 @@ _EXECUTE = re.compile(
 )
 
 
-def instruction(goal: str) -> str:
+def instruction(goal: str, *, on_literal=None) -> str:
     """Keep quoted titles, dialogue and punctuation out of intent checks."""
-    return _LITERAL.sub(" ", goal)
+    if on_literal is None:
+        return _LITERAL.sub(" ", goal)
+    end = 0
+
+    def replace(match):
+        nonlocal end
+        prefix = re.split(r"[。；;！？!?\n]", goal[end:match.start()])[-1]
+        on_literal(prefix, match.group()[1:-1])
+        end = match.end()
+        return " "
+
+    return _LITERAL.sub(replace, goal)
 
 
 def enquiry(goal: str) -> bool:
