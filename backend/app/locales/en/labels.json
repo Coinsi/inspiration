@@ -552,5 +552,7 @@
   "harness.assemblyRender": "Save a new timeline in the approved production order and export an MP4.",
   "harness.assemblyPlanOnly": "Set edit options when approving a video production plan.",
   "harness.assemblyMutedFile": "I saved the timeline and exported a muted {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable.",
-  "harness.assemblyFile": "I saved the timeline and exported a {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable."
+  "harness.assemblyFile": "I saved the timeline and exported a {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable.",
+  "harness.assemblyRevisionOnly": "Adjust clip order and ranges separately on a pending cut.",
+  "harness.assemblyRevised": "The cut proposal now reflects your changes. Check the order and ranges before saving."
 }

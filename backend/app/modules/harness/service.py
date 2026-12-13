@@ -446,6 +446,16 @@ def publish_transition(db, run):
         publish(db, run)
 
 
+def _waiting_review(db, rows, data):
+    task = next(t for t in rows if t.id == data.task_ids[0])
+    if task.status != "waiting_review" or task.state.get("review_id") != str(data.review_id):
+        raise Conflict(msg('harness.reviewRecordHasChangedPleaseRefreshThePageBefore'))
+    attempt = db.get(ProductionAttempt, data.review_id)
+    if not attempt or attempt.task_id != task.id or not attempt.result.get("review"):
+        raise NotFound(msg('harness.reviewRecordDoesNotExist'))
+    return task, attempt
+
+
 def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=None):
     """Apply a command to a run already locked by get_run in this transaction."""
     require(ctx.role, "agent.run")
@@ -811,13 +821,20 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             task.status, task.error = "queued", {}
         run.status = "queued"
         run.error = {}
+    elif data.action == "revise_cut":
+        from app.modules.harness import assembly
+
+        task, attempt = _waiting_review(db, rows, data)
+        updated = assembly.revised_proposal(db, ctx, run, task, attempt, data.cut)
+        # The previous attempt stays immutable. Queue a server-bound dry run,
+        # which assigns a distinct review ID and cannot authorize a render.
+        task.state = {
+            **{k: v for k, v in task.state.items() if k not in {"review", "review_id"}},
+            "pending_action": updated,
+        }
+        task.status, run.status = "queued", "queued"
     elif data.action in {"approve_tool", "reject_tool"}:
-        task = next(t for t in rows if t.id == data.task_ids[0])
-        if task.status != "waiting_review" or task.state.get("review_id") != str(data.review_id):
-            raise Conflict(msg('harness.reviewRecordHasChangedPleaseRefreshThePageBefore'))
-        attempt = db.get(ProductionAttempt, data.review_id)
-        if not attempt or attempt.task_id != task.id or not attempt.result.get("review"):
-            raise NotFound(msg('harness.reviewRecordDoesNotExist'))
+        task, attempt = _waiting_review(db, rows, data)
         result = {"decision": data.action, "message": data.message}
         if data.action == "approve_tool":
             proposal = attempt.result["review"]
@@ -1190,6 +1207,7 @@ def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None, le
     states = {"waiting_children", "blocked", "waiting_plan"}
     targeted = {
         "approve_tool": "waiting_review", "reject_tool": "waiting_review",
+        "revise_cut": "waiting_review",
         "resume_receipt": "failed", "retry": "failed", "reply": "waiting_input",
         "update_limits": "failed",
     }.get(action)
@@ -1213,7 +1231,9 @@ def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None, le
     ]
     if active:
         fields = [ProductionTask.state, ProductionTask.error]
-        if action in {"approve_tool", "reject_tool", "resume_receipt", "approve_plan"} or (
+        if action in {
+            "approve_tool", "reject_tool", "revise_cut", "resume_receipt", "approve_plan",
+        } or (
             maintenance and any(t.status == "waiting_transcription" for t in rows)
         ):
             fields.append(ProductionTask.specification)

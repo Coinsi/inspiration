@@ -327,6 +327,7 @@ def _validate(db, run, entry, decision):
                     "user.approve_plan",
                     "user.approve_tool",
                     "user.reject_tool",
+                    "user.revise_cut",
                     "user.retry",
                 ]
             ),

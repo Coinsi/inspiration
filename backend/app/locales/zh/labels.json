@@ -552,5 +552,7 @@
   "harness.assemblyRender": "按确认的制作顺序保存新时间线，再导出 MP4。",
   "harness.assemblyPlanOnly": "请在确认视频制作计划时设置剪辑参数。",
   "harness.assemblyMutedFile": "已保存时间线，导出 {{seconds}} 秒的静音 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。",
-  "harness.assemblyFile": "已保存时间线，导出 {{seconds}} 秒的 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。"
+  "harness.assemblyFile": "已保存时间线，导出 {{seconds}} 秒的 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。",
+  "harness.assemblyRevisionOnly": "只能单独调整待确认剪辑的顺序和取段。",
+  "harness.assemblyRevised": "按你的调整更新了剪辑提案。请检查顺序和取段，确认后才会保存。"
 }

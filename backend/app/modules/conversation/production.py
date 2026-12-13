@@ -358,7 +358,7 @@ def start(db, ctx, conversation, message, data, history):
         # A review is bound to the files that were present at proposal time.
         # An empty approval message must not erase them before validation, and
         # its own new inputs may not retroactively authorize the proposal.
-        reviewing = guidance.action in {"approve_tool", "reject_tool"}
+        reviewing = guidance.action in {"approve_tool", "reject_tool", "revise_cut"}
         if not reviewing:
             merge_run_inputs(db, ctx, run, history)
         db.flush()
@@ -404,6 +404,7 @@ def start(db, ctx, conversation, message, data, history):
                     message=data.content,
                     budget_points=getattr(guidance, "budget_points", None),
                     assembly=getattr(guidance, "assembly", None),
+                    cut=getattr(guidance, "cut", None),
                     review_id=getattr(guidance, "review_id", None),
                     limits=getattr(guidance, "limits", {}),
                 ),
@@ -965,10 +966,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             if review.get("tool") == "project.create_timeline" and (
                 cut := review["result"].get("assembly")
             ):
-                parts.append(
-                    label_ref("harness.assemblyRender") if cut["render"]
-                    else label_ref("harness.assemblySave")
-                )
+                from app.modules.harness.assembly import proposal_message
+
+                parts.append(proposal_message(review, cut))
                 continue
             if review.get("tool") == "story.update_shots":
                 # A model summary can describe more shots than the actual proposal.

@@ -1,11 +1,22 @@
 """Explicit user settings for a proposed edit. These cannot request an export."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.localization import display
+
+
+class ClipRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    generation_id: UUID
+    in_point_ms: int = Field(strict=True, ge=0, le=1_800_000)
+    duration_ms: int = Field(strict=True, ge=100, le=1_800_000)
+
+
+CutRevision = Annotated[list[ClipRange], Field(min_length=1, max_length=64)]
 
 
 class Render(BaseModel):

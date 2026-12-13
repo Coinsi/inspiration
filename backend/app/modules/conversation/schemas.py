@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.localization import display, msg, render_labels
 from app.core.media_limits import CHAT_ATTACHMENT_LIMIT, GENERATION_REFERENCE_LIMIT
 from app.modules.generation.workbench import Reference
+from app.modules.harness.assembly_settings import CutRevision
 from app.modules.harness.assembly_settings import Settings as AssemblySettings
 from app.modules.harness.project_tools import FileReference
 from app.modules.skill.schemas import SkillUse
@@ -57,6 +58,7 @@ class ProductionControl(BaseModel):
     run_id: uuid.UUID
     action: Literal[
         "steer", "reply", "approve_plan", "guidance", "confirm_guidance", "respond",
+        "revise_cut",
         "approve_tool", "reject_tool", "update_limits", "resume_receipt",
     ]
     review_id: uuid.UUID | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -68,11 +70,14 @@ class ProductionControl(BaseModel):
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     guidance_id: uuid.UUID | None = None
     assembly: AssemblySettings | None = Field(default=None, exclude_if=lambda v: v is None)
+    cut: CutRevision | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def operation(self):
         from app.modules.harness.schemas import Control as RunControl
 
+        if (self.action == "revise_cut") != (self.cut is not None):
+            raise ValueError(display("harness.assemblyRevisionOnly"))
         if self.assembly is not None and self.action != "approve_plan":
             raise ValueError(display("harness.assemblyPlanOnly"))
 
@@ -80,11 +85,14 @@ class ProductionControl(BaseModel):
             self.expected_event_sequence is not None or self.start_if_completed
         ) and self.action != "respond":
             raise ValueError(render_labels(msg("conversation.reviewId")))
-        if self.action in {"approve_tool", "reject_tool", "resume_receipt", "update_limits"}:
+        if self.action in {
+            "revise_cut", "approve_tool", "reject_tool", "resume_receipt", "update_limits",
+        }:
             RunControl(
                 request_key=uuid.UUID(int=0), expected_revision=self.expected_revision,
                 action=self.action, task_ids=self.task_ids,
                 review_id=self.review_id, limits=self.limits,
+                cut=self.cut, budget_points=self.budget_points,
             )
         elif (self.review_id and self.action != "approve_plan") or self.limits:
             raise ValueError(render_labels(msg("conversation.reviewId")))

@@ -192,6 +192,19 @@ def check_render(binding, snapshot):
         raise Conflict(msg("harness.assemblyBound"))
 
 
+def proposal_message(review, cut):
+    from app.core.localization import label_ref
+
+    clips = review["arguments"]["clips"]
+    if len(clips) != len(cut["sources"]) or any(
+        clip["generation_id"] != original["id"] or clip.get("in_point_ms")
+        or clip["duration_ms"] != original["duration_ms"] or clip.get("transition")
+        for clip, original in zip(clips, cut["sources"], strict=True)
+    ):
+        return label_ref("harness.assemblyRevised")
+    return label_ref("harness.assemblyRender" if cut["render"] else "harness.assemblySave")
+
+
 def delivery_message(film):
     from app.core.localization import label_ref
 
@@ -254,3 +267,58 @@ def deliver(state, task, job, receipt):
             "kind": "finish", "message": str(delivery_message(film)),
             "artifacts": [state["outline"]["delivery"]],
         }
+
+
+def revised_proposal(db, ctx, run, task, attempt, clips):
+    """A human may re-order or trim an assembled set, never substitute inputs or effects."""
+    from app.modules.harness import authoring, plan_contracts
+    from app.modules.tools.registry import parse
+
+    state = task.state
+    proposal = attempt.result["review"]
+    outline = state.get("outline") or {}
+    binding = outline.get("assembly")
+    if (
+        not clips or not binding or task.kind != "agent"
+        or proposal.get("tool") != CREATE or not run.conversation_id
+        or not matches(proposal, state.get("review", {}).get("review"))
+        or state.get("pending_action") or state.get("pending_model_context")
+        or state.get("pending_memory_versions")
+    ):
+        raise Conflict(msg("harness.assemblyBound"))
+    if run.context.get("guidance_pending") or run.status == "paused":
+        raise Conflict(msg("authoring.pending"))
+    check_stages(ctx, run, task)
+    context = plan_contracts.task_context(run, task)
+    current = plan_contracts.assert_frozen_tool(CREATE, state["contract"], ctx=ctx, context=context)
+    if proposal.get("version") != current.version:
+        raise Conflict(msg("harness.theToolVersionOrExecutionContractHasChangedConfirm"))
+    _, previous = parse(CREATE, proposal["arguments"])
+    # Do not silently move a transition or detach a clip note. More complex
+    # edits still go through the ordinary request for changes.
+    if any(item.transition or item.note for item in previous.clips):
+        raise Conflict(msg("harness.assemblyBound"))
+    ranges = [c.model_dump(mode="json") for c in clips]
+    originals = [
+        c.model_dump(mode="json", include={"generation_id", "in_point_ms", "duration_ms"})
+        for c in previous.clips
+    ]
+    if (
+        matches(originals, ranges) or len(originals) != len(ranges)
+        or {item["generation_id"] for item in originals} != {i["generation_id"] for i in ranges}
+    ):
+        raise Conflict(msg("harness.assemblyBound"))
+    # Validate against the original decoded files, even if the previous cut
+    # was already trimmed. The next dry run and approval also verify current access.
+    pins = {c["id"]: c["expected_blob_hash"] for c in binding["sources"]}
+    expected = review(binding, clips, pins, sum(c.duration_ms for c in clips))
+    if not matches(proposal["result"].get("assembly"), expected):
+        raise Conflict(msg("harness.assemblyBound"))
+    if not matches(authoring.propose(db, ctx, context, previous), proposal["result"]):
+        raise Conflict(msg("projectTools.changed"))
+    return {
+        "kind": "tool", "tool": CREATE,
+        "arguments": {
+            "name": previous.name, "summary": display("harness.assemblyRevised"), "clips": ranges,
+        },
+    }
