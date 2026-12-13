@@ -16,12 +16,19 @@
 | 找到并检查项目文件 | `project.browse`、`project.read`、`media.search`、`media.inspect` | 分页，按项目与来源权限读取。媒体按预算抽样 |
 | 维护故事、分镜和资料 | `story.create_novel`、`story.append_chapter`、`story.edit_chapter`、`story.create_script`、`story.append_shots`、`project.create_setting`、`project.create_asset` | 变更先出候选。已修改的引用需重新确认 |
 | 管理画布、场景、提示词与技能 | `project.create_canvas`、`project.update_canvas`、`project.create_director_scene`、`project.update_director_scene`、`project.save_prompt`、`project.update_prompt`、`project.create_skill`、`project.update_skill` | 按已实现的数据结构和授权操作，不能运行任意插件 |
-| 生成图片、视频和音频 | `media.models`、`media.estimate`、`media.generate`、`media.target_plan`、`media.inpaint_plan`、`canvas.plan` | 以当前账号的真实路由能力和审批额度为准。局部重绘要核对原图、蒙版与目标 |
+| 查模型和价格 | `media.models`、`media.estimate`、`media.quote` | 纯询价只读。检查各项数量、请求数与预估积分，不预留制作费用 |
+| 生成图片、视频和音频 | `media.plan`、`media.generate`、`media.target_plan`、`media.inpaint_plan`、`canvas.plan` | 以当前账号的真实路由能力和审批额度为准。局部重绘要核对原图、蒙版与目标 |
 | 追踪生成和恢复收件 | `media.job_observe`、`media.resume_receipt` | 使用已核实的原始句柄。是否受理不明时停下核单 |
 | 原件入库、视频加工和转写 | `project.import_attachment`、`media.process`、`media.transcribe`、`media.transcription_status`、`project.update_transcription`、`project.publish_transcription` | 私有附件转为项目素材要确认。转写需要自托管服务。详见[媒体工具](../../HARNESS_MEDIA_TOOLS.md) |
 | 编辑、预览及选择性修改 | `engineering.compose`、`engineering.propose`、`engineering.read`、`engineering.preview`、`engineering.feedback`、`engineering.selective_edit` | 依据固定的文档修订和预览定位。选择性替换限于受支持的引用 |
-| 送审和交付 | `project.adopt_media`、`project.request_review`、`project.decide_review`、`project.add_comment`、`project.create_timeline`、`media.read_timeline`、`media.export_timeline`、`project.create_cut`、`project.finalize_cut` | 校验操作者、目标状态与修订。导出前检查素材一致性和预算 |
+| 送审和交付 | `project.adopt_media`、`project.request_review`、`project.decide_review`、`project.add_comment`、`project.create_timeline`、`media.read_timeline`、`project.update_timeline`、`media.export_timeline`、`project.create_cut`、`project.finalize_cut` | 校验操作者、目标状态与修订。导出前检查素材一致性和预算 |
 | 保持上下文、执行短时计算 | `memory.search`、`memory.propose`、`sandbox.run` | 私人记忆可控。沙箱默认关闭，执行有时限和配额 |
+
+### 三个可以直接试的请求
+
+- “只询价，分别生成两段日出和一段夜航视频要多少积分？不要提交。” 查价成功后可以核对模型、每项小计和总价。目录受账号与项目范围限制。
+- “用项目里的视频模型做两段视频，一段灯塔亮起，一段渡轮入港。先给我合计报价，确认后制作。” 计划确认前不会发起制作。待批期间价格、路线或生成要求有变化，会刷新报价并再次请求确认。
+- “读取当前剪辑，把第二条字幕改成‘最后一班渡轮’，先让我检查。确认后重新读取并导出。” 先核对时间线修订和具体条目。导出需要可用的素材及其引用权限。
 
 ## 可靠性怎么判断
 

@@ -115,6 +115,8 @@ API、生成执行器和共享存储仍须启动。不要把容器中的 `postgr
 
 有 `cursor` 时可携带 `known=<cursor>` 再查。服务端每次重新校验权限。版本、语言和步骤都没变时返回 204，无需解析响应体。是否能重试还取决于其他账本的额度错误不会返回游标。客户端按项目、运行和语言缓存，收到更高的事件序号或修订时短暂合并更新。活动详情接有对话快照时，兜底查询间隔为 30 秒。
 
+对话 SSE 增量订阅使用独立的版本检查。稳定等待时，每次探测仍校验登录、成员和对话归属。到刷新时间后，同一条查询额外比较运行、任务和已关联生成任务的变动，覆盖批次里没显示的条目。没有变动就省去任务正文、检查点和回执。在此期间每 30 秒重新读取一次，处理旧写入者未更新时间戳的情况。已有成功回执、部分产物、执行中的动作或缺少来源信息时，继续核对活跃消息及其产物。连接恢复后先取完整消息页。
+
 ## 排查一个停在队列里的任务
 
 以下命令在 `backend` 下执行。先看汇总和指定运行，再按需要查 Temporal。汇总使用固定 3 条查询，只给出最多 20 条异常信号样本，不下载所有历史或模型输入。
@@ -163,7 +165,7 @@ python -m app.maintenance agent-wake RUN_ID --apply
 
 ## 升级与回退
 
-此版本包含从 `0084_temporal_orchestration` 到 `0099_asr_receipts` 的增量迁移。`0097_import_wait` 允许等待入库，`0098_media_leases` 给素材与识别增加独立执行权，`0099_asr_receipts` 保存转写写入回执。先停止旧 API 中的素材和转写线程，再切换至支持执行令牌的新版本。自管的外部进程也要一起停止和升级。使用 `alembic current`、`alembic heads` 核对目标版本。不要将新旧领取逻辑同时运行在同一队列上。
+此版本包含从 `0084_temporal_orchestration` 到 `0100_task_preview` 的增量迁移。`0097_import_wait` 允许等待入库，`0098_media_leases` 给素材与识别增加独立执行权，`0099_asr_receipts` 保存转写写入回执，`0100_task_preview` 将流式文字预览从任务检查点分离。先停止旧 API 中的素材和转写线程，再切换至支持执行令牌的新版本。自管的外部进程也要一起停止和升级。使用 `alembic current`、`alembic heads` 核对目标版本。不要将新旧领取逻辑同时运行在同一队列上。
 
 已批准的计划固定工具参数结构、实现版本和输入。即使是给 `project.browse` 和 `project.read` 增加字幕类型，旧计划的契约校验也可能失败。先处理待批事项或保留兼容版本处理存量。遇到契约变化时重新规划并确认，不要改写旧审批摘要。历史可回放与工具仍能执行要分开检查。
 
@@ -213,6 +215,65 @@ python backend/scripts/verify_agent_containers.py --image inspiration-backend:dr
 4. 加速时间演练需要本地可执行的 Temporal 测试时钟程序。将 `TEMPORAL_TEST_SERVER` 指向它，用隔离的 PostgreSQL 测试库运行 `backend/tests/test_harness_temporal_week.py`。未配置时，带时钟的用例会跳过。后一个长场景依次等待三段各 24 小时的视频，中间加入 8 小时人工等待、重复回复和 Worker 替换。`TEMPORAL_TEST_CLI` 则用于依赖本机 Temporal CLI 的独立测试。
 5. [手动工作流](../../../.github/workflows/agent-drill.yml) 包含前两项短演练，使用只读仓库权限。脚本不会主动触发发布。运行结果要区分本地进程、容器镜像、托管 CI、生产集群和外部供应商，不能互相替代。
 
-浏览器脚本覆盖 14 次运行，包括记忆提案、保存故事、隔离计算、并行视频、画布依赖、局部重绘、镜头与角色候选、工程退回与采用、送审、时间线导出、定剪、录音入库和字幕校对发布。还会在工作流等待时关闭 Chrome、重新登录后核对结果，检查控制请求重复发送和丢失校对确认时的恢复。
+浏览器脚本覆盖 15 次运行，包括记忆提案、保存故事、隔离计算、并行视频、画布依赖、局部重绘、镜头与角色候选、工程退回与采用、送审、时间线修改与导出、定剪、录音入库、字幕校对发布和批量询价。还会在工作流等待时关闭 Chrome、重新登录后核对结果，检查控制请求重复发送和丢失校对确认时的恢复。
 
 浏览器验收保留真实的 SDK 编解码、数据库、浏览器、视频处理和工作流。模型决策使用固定的结构化脚本，视频上游由回环服务模拟。E2B SDK 的 API 和沙箱地址都指向回环服务，在禁网容器里执行测试程序。该检查覆盖协议和应用授权，无法证明真实云模板、供应商可用性、跨区域时延或计价。
+
+### 在本地替换自托管的 Temporal 和历史库
+
+准备 支持 `configs.content` 的 Docker Compose、已构建的后端镜像和前述数据库镜像。以下使用与 [Temporal 自托管文档](https://docs.temporal.io/self-hosted-guide/deployment) 一致的 Server 和 Admin Tools 分工，参考 [PostgreSQL 样例](https://github.com/temporalio/samples-server/blob/main/compose/docker-compose-postgres.yml)。在仓库根目录执行。
+
+```sh
+docker pull temporalio/server:1.32.3
+docker pull temporalio/admin-tools:1.32.3
+python backend/scripts/verify_agent_containers.py --image inspiration-backend:drill --postgres-history
+```
+
+脚本按次创建隔离网络、随机凭据和独立卷，[Compose 文件](../../../deploy/temporal/compose.yml) 不向宿主机发布端口。使用另外一个 PostgreSQL 实例保存工作流及可见性数据，站点业务数据保留在应用库。验收脚本负责创建和清理自己的资源，应用和 Temporal 均不连接开发环境或线上集群。
+
+1. API、生成执行器启动，暂时不启动 Temporal Worker。重复提交一条 HTTP 请求，核对只有一条业务运行和唤醒记录，尚未执行动作。
+2. 重发暂停命令，启动 Worker，确认工作流进入已记录计时器的等待状态。停止 Worker，强制停止并重建服务端和历史数据库容器，保留数据库卷。
+3. 在 Worker 仍未启动时，读回原执行 ID，按事件顺序对比已存在的历史摘要。重发同一条恢复请求，再启 Worker。核对同一执行最终结束，只有三次离线动作，生成任务、积分预留和账本流水均为零。
+4. 再次停止 Worker。过期心跳须令就绪探针变为不可用。恢复后再查已完成的任务，核对没有重复动作。
+
+该环境只有一个 Temporal 节点，未配置外部访问认证、高可用或备份。集群内部网络仅供本机隔离验收使用。测试命名空间 `inspiration-local` 的已关闭历史保留期为七天，与运行期限分开设置。测试结束后清理临时卷，所以不会长期保存这次历史。生产部署需独立安排访问控制、监控、数据库容灾与容量，参见 [Temporal 生产检查表](https://docs.temporal.io/self-hosted-guide/production-checklist)。
+
+
+需要用本机的 Python 和浏览器访问同一类自托管环境时，另外两种演练也可加 `--postgres-history`。它们临时叠加[回环端口配置](../../../deploy/temporal/compose.loopback.yml)，在专用 Docker 桥接网络上关闭 IP 伪装，只将 Temporal 前端绑定到 `127.0.0.1` 的一个随机端口。历史库只连接内部网络。适用于本机 Docker Engine，不要把 `DOCKER_HOST` 指向远程主机。
+
+```sh
+python backend/scripts/verify_workflow_recovery.py --postgres-history --users 5 --shots 11 --shared-project --schedulers 2
+python backend/scripts/verify_agent_chat.py --postgres-history --restart-after-close
+```
+
+第一条在验收和轮询过程中中断执行器，清空临时 Redis 队列，重启应用数据库并重建 Temporal 和历史数据库容器。用 `--soak-seconds 45000 --restart-rounds 4 --extended-outage` 可以延长到约 12.5 小时，再重建四次。第二条在画布的第一段视频受理后关闭浏览器和服务，再验证后续节点与正常交付。两条都要求所有工作流成功关闭、可回放且通过业务审计。长时间演练要保留脚本父进程及其临时目录，父进程承担模拟上游和最终对账。
+
+### 用本机模型复验
+
+本机准备好可信的 `llama-server`、GGUF 文件和 Temporal CLI。不要把密钥写进命令。下例从仓库根目录运行。使用前面安装的开发依赖及 PostgreSQL、Redis 两个本地镜像。所有选项都可以指向本机已有文件。
+
+```sh
+python backend/scripts/verify_agent_model.py \
+  --llama-server /opt/llama/llama-server \
+  --gguf /opt/models/Qwen3.5-4B-Q5_K_M.gguf \
+  --temporal-cli /opt/temporal/temporal
+```
+
+三个路径也可由 `HARNESS_LLAMA_SERVER`、`HARNESS_GGUF`、`TEMPORAL_TEST_CLI` 提供。使用本地 GGUF 离线推理，测试服务绑定回环地址。运行器临时创建数据库、Redis、测试用户、工作流和文件空间，退出时回收。模型输出随模型文件、推理程序与硬件变化。小模型可能问错问题或选错工具，这也会导致验收失败。跳过用例不计通过。
+
+| `--case` | 断言 |
+| --- | --- |
+| `all` | 默认串行运行下列五项 |
+| `lookup` | 从项目实际记录读取随机生成的测试资料 |
+| `memory` | 用户确认前不写，确认后开启新对话，召回同一用户的记忆 |
+| `authoring` | 拒绝写入后不保存草稿 |
+| `price` | 选择路由模型，给两项只读报价，不创建生成任务、预留或审批 |
+| `video` | 汇总双镜头计划，确认后独立提交，倒序回执，检查交付与结算并回放 |
+
+给 `video` 或 `all` 追加以下参数进行真实等待。每段默认零秒，最长七天。时间较长时需保持测试机、容器与 Temporal 服务可用。退出这个临时测试进程会释放环境。生产环境的恢复由独立的持久化服务承担。
+
+- `--approval-seconds 48900` 在计划待批期间停止 Worker。模拟另一位编辑修改生成要求，保持原价，检查旧确认及其重发只能触发一次报价刷新。新确认才可执行。
+- `--accepted-seconds 50400` 在模拟视频服务已受理两个请求后停止 Worker。恢复时核对相同的工作流执行、任务标识、上游句柄及冻结积分。
+- 任一段单独超过 12 小时，检查旧登录被拒绝，签发新的测试令牌后仍能看到同一对话。超过两分钟的等待将启用本机模型空闲卸载，要求推理程序支持 `--sleep-idle-seconds`。
+
+这些用例使用实际的对话模型推理、应用 API、数据库、Temporal 本地服务与媒体校验。视频服务返回测试片段，使用测试积分账本，不调用云视频或 E2B。生产模型质量及上游真实服务需要独立验收。

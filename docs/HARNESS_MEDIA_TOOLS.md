@@ -60,9 +60,12 @@ Harness 先在同一事务保存转写意图、系统请求标识和资源预留
 
 `media.capabilities` 返回具体支持范围、当前配置及原因。
 
+- `media.models` 只显示有权使用的目录信息。任务中点名的模型优先展示，默认推荐仍按输入框规则选择。长目录看 `next_offset`，压缩行可按相同筛选条件、`offset=detail_offset` 和 `limit=1` 读取。极大的单条参数表会标注 `parameters_omitted`。最终参数必须由估价工具校验。
+- `media.estimate` 核算单次请求，`media.quote` 一次可询价最多 64 个独立请求。每项的 `count` 表示一次请求中的份数，`copies` 表示重复该请求的次数。合计已经包含两者的影响。以应用回执的 `points` 为准。只有询价的对话不允许发起计划、生成或写入项目。调整参数后新估价失败，旧回执不能用于完成本轮询价。
+- `media.plan` 提交独立生成计划，先校验参数和引用，再给出合计与最低预算。重发同一次确认不会新增任务。明确指定的 `copies` 分别获得独立任务标识。用户确认只授权审阅过的任务，追加制作需重新确认。已受理的任务按原句柄继续收件。
 - `media.inpaint_plan` 绑定已有图片、蒙版和目标。确认选区和费用后使用支持局部重绘的模型。`media.target_plan` 可批量指定资产和镜头，`canvas.plan` 按节点依赖组织生成。
 - `media.generate` 的 `request_type=audio` 可走语音、音乐或音效模型。先通过 `media.models` 查询当前目录，再结合输入类型和实际通道估价。没有可用型号时不能承诺生成。
-- `media.read_timeline` 分页读取剪辑。`media.export_timeline` 依据已核实的工程修订和固定素材导出并验证。制作候选、采用与定剪是独立操作。
+- `media.read_timeline` 分页读取剪辑。`project.update_timeline` 按稳定条目标识增删改，一次最多 24 项。确认前检查变更和关联作品，修订变化后需重新读取。`media.export_timeline` 依据已核实的工程修订和固定素材导出并验证。制作候选、采用与定剪是独立操作。
 - 目前没有通用生成式视频延长、自动逐字强制对齐或口型同步执行器。
 
 ## 验收范围
