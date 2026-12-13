@@ -1652,6 +1652,16 @@ class AttemptLock:
     def __iter__(self):
         return iter((self.run, self.task, self.attempt))
 
+    def has_live_lease(self) -> bool:
+        return (
+            self.run.status not in TERMINAL
+            and self.task.lease_token == self.attempt.lease_token
+            and self.task.status == "running"
+            and self.attempt.status == "started"
+            and self.task.lease_expires_at is not None
+            and self.task.lease_expires_at > now()
+        )
+
     def matches(self, db, ticket):
         return (
             self.transaction is (db.get_nested_transaction() or db.get_transaction())
@@ -1697,19 +1707,7 @@ def lock_attempt(db, ticket):
 def lock_active_attempt(db, ticket) -> AttemptLock | None:
     """Authorize a live worker before it begins or publishes detached work."""
     locked = lock_attempt(db, ticket)
-    if not locked:
-        return None
-    run, task, attempt = locked
-    if (
-        run.status in TERMINAL
-        or task.lease_token != attempt.lease_token
-        or task.status != "running"
-        or attempt.status != "started"
-        or not task.lease_expires_at
-        or task.lease_expires_at <= now()
-    ):
-        return None
-    return locked
+    return locked if locked and locked.has_live_lease() else None
 
 
 def renew_lease(db, ticket, *, lease_seconds=180):

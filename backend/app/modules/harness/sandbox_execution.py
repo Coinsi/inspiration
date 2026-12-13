@@ -66,7 +66,7 @@ def _prepare(sessions, ticket, ident):
         locked = service.lock_active_attempt(db, ticket)
         if not locked:
             return
-        run, task, _ = locked
+        run, task, attempt = locked
         if run.status == "paused" or run.context.get("guidance_pending"):
             service.finish_attempt(db, ticket, locked=locked, status="queued")
             db.commit()
@@ -78,6 +78,9 @@ def _prepare(sessions, ticket, ident):
             or sandbox_tools.proposal(db, ctx, run, task, program)[0] != snapshot
         ):
             raise Conflict(msg("sandbox.changed"))
+        # Only this attempt can report a late cleanup for this approval. Earlier
+        # attempts may still be returning from storage with the same review ID.
+        attempt.operation = {**attempt.operation, "sandbox_started": True}
         row.state = "creating"
         row.expires_at = service.now() + timedelta(seconds=snapshot["timeout_seconds"] + 20)
         db.commit()
@@ -258,24 +261,46 @@ def _complete(sessions, ticket, ident, program, snapshot, output, cleaned):
         else:
             status = "succeeded" if task.kind == "tool" else "queued"
         checkpoint.record(state, receipt, attempt, status=status)
-        service.finish_attempt(
+        if not service.finish_attempt(
             db, ticket, locked=locked, status=status, state=state, result=receipt
-        )
+        ):
+            # Roll back the candidate as well if the lease expired during import.
+            raise Conflict(msg("sandbox.interrupted"))
         db.commit()
 
 
 def _failed(sessions, ticket, ident, exc, cleaned, *, sandbox_id=None):
     with sessions() as db:
-        locked = service.lock_active_attempt(db, ticket)
-        row = db.get(SandboxExecution, ident)
-        if not row or row.state == "succeeded":
+        locked = service.lock_attempt(db, ticket)
+        if not locked:
             return
-        row.state = "failed" if locked else "interrupted"
-        if sandbox_id and not row.sandbox_id and row.run_id == uuid.UUID(ticket["run_id"]):
+        run, task, attempt = locked
+        if (
+            attempt.operation.get("phase") != "sandbox"
+            or attempt.operation.get("execution_id") != str(ident)
+        ):
+            return
+        active = locked.has_live_lease()
+        started = attempt.operation.get("sandbox_started") is True
+        if not active and not started:
+            return
+        expected = {"creating", "running", "interrupted"} if started else {"approved"}
+        row = db.get(SandboxExecution, ident)
+        if (
+            not row
+            or row.run_id != run.id
+            or row.task_id != task.id
+            or row.created_by != run.created_by
+            or (row.sandbox_id and row.sandbox_id != sandbox_id)
+            or row.state not in expected
+        ):
+            return
+        row.state = "failed" if active else "interrupted"
+        if started and sandbox_id and not row.sandbox_id:
             row.sandbox_id = sandbox_id
-        row.cleaned_at = service.now() if cleaned else None
-        if locked:
-            run, task, _ = locked
+        if started and cleaned and not row.cleaned_at:
+            row.cleaned_at = service.now()
+        if active:
             message = exc.message if isinstance(exc, AppError) else msg("sandbox.executionFailed")
             state = copy.deepcopy(task.state)
             state.pop("sandbox_execution_id", None)

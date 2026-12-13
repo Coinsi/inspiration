@@ -341,3 +341,112 @@ def test_revocation_at_external_boundaries_stops_subsequent_transfers(studio, mo
         assert [req[1] for req in requests] == [
             "/v2/sandboxes", *(["/files"] if files else []), "/sandboxes/test-only",
         ]
+
+
+@pytest.mark.parametrize("state", ["approved", "creating", "running", "canceled"])
+def test_late_input_error_cannot_consume_a_reclaimed_grant(studio, monkeypatch, state):
+    from types import SimpleNamespace
+
+    from app.modules.harness import sandbox_execution
+
+    with server(monkeypatch) as (requests, _):
+        sessions, ids, rid, review = setup(studio, monkeypatch, image=True)
+        ident = review["review_id"]
+        with sessions.begin() as db:
+            command(db, ids, rid, "approve_tool", **review)
+        with sessions.begin() as db:
+            old = service.claim(db, rid)
+            assert runtime.prepare(db, old)["sandbox_execution_id"] == str(ident)
+        # The original owner is reading inputs outside the lock. A new worker
+        # can safely recover the unconsumed approval while that read is stuck.
+        with sessions.begin() as db:
+            if state == "canceled":
+                command(db, ids, rid, "cancel")
+            else:
+                task = db.get(ProductionTask, review["task_ids"][0])
+                task.lease_expires_at = service.now() - timedelta(seconds=1)
+        if state != "canceled":
+            with sessions.begin() as db:
+                assert not service.claim(db, rid)  # First local poll marks the lease uncertain.
+            with sessions.begin() as db:
+                new = service.claim(db, rid)
+                assert new and new["lease_token"] != old["lease_token"]
+                assert runtime.prepare(db, new)["sandbox_execution_id"] == str(ident)
+            if state != "approved":
+                program, snapshot, _ = sandbox_execution._prepare(sessions, new, ident)
+                if state == "running":
+                    sandbox_execution._connected(
+                        sessions, new, ident, SimpleNamespace(sandbox_id="other"), program, snapshot
+                    )
+        sandbox_execution._failed(sessions, old, ident, TimeoutError(), False)
+        with sessions() as db:
+            row = db.get(SandboxExecution, ident)
+            assert row.state == state
+            assert row.sandbox_id == ("other" if state == "running" else None)
+            if state != "canceled":
+                assert service.lock_active_attempt(db, new)
+        assert not requests
+
+
+def test_cleanup_after_cancellation_is_recorded_only_for_original_box(studio, monkeypatch):
+    from app.modules.harness import sandbox_execution
+
+    with server(monkeypatch) as (requests, _):
+        sessions, ids, rid, review = setup(studio, monkeypatch)
+        ident = review["review_id"]
+        with sessions.begin() as db:
+            command(db, ids, rid, "approve_tool", **review)
+        with sessions.begin() as db:
+            ticket = service.claim(db, rid)
+            assert runtime.prepare(db, ticket)["sandbox_execution_id"] == str(ident)
+        program, snapshot, _ = sandbox_execution._prepare(sessions, ticket, ident)
+        box = runner.create(ident)
+        try:
+            sandbox_execution._connected(sessions, ticket, ident, box, program, snapshot)
+            with sessions.begin() as db:
+                command(db, ids, rid, "cancel")
+            sandbox_execution._failed(
+                sessions, ticket, ident, TimeoutError(), True, sandbox_id="other"
+            )
+            with sessions() as db:
+                assert db.get(SandboxExecution, ident).cleaned_at is None
+        finally:
+            assert runner.kill(box)
+        sandbox_execution._failed(
+            sessions, ticket, ident, TimeoutError(), True, sandbox_id=box.sandbox_id
+        )
+        sandbox_execution._failed(
+            sessions, ticket, ident, TimeoutError(), False, sandbox_id=box.sandbox_id
+        )
+        with sessions() as db:
+            row = db.get(SandboxExecution, ident)
+            assert row.state == "interrupted" and row.cleaned_at
+            assert row.sandbox_id == box.sandbox_id
+            assert db.get(ProductionRun, rid).status == "canceled"
+            assert not service.claim(db, rid)
+        assert [method for method, *_ in requests] == ["POST", "DELETE"]
+
+
+def test_expiry_during_sandbox_import_rolls_back_candidate(studio, monkeypatch):
+    from app.modules.harness import sandbox_execution
+
+    with server(monkeypatch) as (requests, _):
+        sessions, ids, rid, review = setup(studio, monkeypatch, image=True)
+        with sessions.begin() as db:
+            command(db, ids, rid, "approve_tool", **review)
+        save = sandbox_execution._image
+
+        def slow_save(db, run, task, *args):
+            candidate = save(db, run, task, *args)
+            task.lease_expires_at = service.now() - timedelta(seconds=1)
+            return candidate
+
+        monkeypatch.setattr(sandbox_execution, "_image", slow_save)
+        step(sessions, rid)
+        with sessions() as db:
+            row = db.get(SandboxExecution, review["review_id"])
+            assert row.state != "succeeded" and row.cleaned_at
+            assert db.scalar(select(func.count()).select_from(GenerationJob)) == 0
+            assert db.scalar(select(func.count()).select_from(Generation)) == 0
+            assert not service.claim(db, rid)
+        assert [item[1] for item in requests].count("/process.Process/Start") == 1
