@@ -871,6 +871,7 @@ def _progress_job(task, task_jobs, published):
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     from app.modules.harness import authoring
     from app.modules.harness import guidance as inbox
+    from app.modules.harness.checkpoint import validation_progress
 
     current_guidance = (message.context or {}).get("guidance_id")
     guidance_entry = next(
@@ -1048,6 +1049,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "message": t.goal,
             "status": t.status,
             "job_id": _progress_job(t, task_jobs, published),
+            **validation_progress(t.status, t.result),
             "parent_id": str(t.parent_id) if t.parent_id else None,
             "role": t.role,
             "error": {

@@ -325,3 +325,26 @@ def test_only_the_latest_valid_request_can_offer_a_retry(studio):
         assert len(statements) == 2 and "production_attempt.result" not in statements[1]
         assert [t["error"]["retryable"] for t in view["tasks"]] == [False] * 7 + [True] * 3
         assert len(json.dumps(view, default=str)) < 15000
+
+
+def test_progress_counts_exclude_private_check_data_in_a_single_inspector_query(studio):
+    _, sessions, ids = studio
+    rid, _ = setup_run(sessions, ids, task_count=4)
+    with sessions.begin() as db:
+        run = db.get(ProductionRun, rid)
+        tasks = service.tasks(db, run)
+        for i, task in enumerate(tasks):
+            task.status = ["running", "validating_job", "succeeded", "validating_job"][i]
+            task.result = {
+                "validated_files": 24 if i < 3 else 48, "total_files": 48,
+                "technical_checks": [{"private": "unused-decode-proof" * 1000}],
+            }
+        db.flush()
+        user = ctx(db, ids)
+        with queries(db) as statements:
+            value = inspector.read(db, user, rid)
+        assert len(statements) == 1
+        assert "unused-decode-proof" not in str(value)
+        assert [step.get("validation") for step in value["tasks"]] == [
+            {"done": 24, "total": 48}, {"done": 24, "total": 48}, None, None,
+        ]

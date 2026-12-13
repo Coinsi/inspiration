@@ -237,6 +237,8 @@ def test_large_chat_refresh_reads_locators_without_returning_payloads(studio):
                 task.parent_id = rows[0].id
         rows[-1].status = "waiting_input"
         rows[-1].state = {**rows[-1].state, "question": "继续吗？"}
+        rows[-2].status = "validating_job"
+        rows[-2].result = {**rows[-2].result, "validated_files": 7, "total_files": 8}
         db.flush()
         compact = list(production_view.tasks(db, [rid]))
         (current,) = production_view.runs(db, chat, [rid])
@@ -257,7 +259,10 @@ def test_large_chat_refresh_reads_locators_without_returning_payloads(studio):
             )
             return vars(message)
 
-        assert render(run, rows) == render(current, compact)
+        full_projection = render(run, rows)
+        assert full_projection == render(current, compact)
+        assert full_projection["progress"][-2]["validation"] == {"done": 7, "total": 8}
+        assert "validation" not in full_projection["progress"][-1]
 
         def payload(statement):
             data = statement.subquery()

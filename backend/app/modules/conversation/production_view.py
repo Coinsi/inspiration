@@ -87,7 +87,8 @@ def task_query(run_ids):
         visible.state, *_STATE, "children", "steps", "review", "question", "job_receipt", "outline"
     )
     result = jsonb_record(
-        visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
+        visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs",
+        "validated_files", "total_files",
     )
     s, r = state.c, result.c
     steps = jsonb_project(
@@ -132,6 +133,7 @@ def task_query(run_ids):
                     jsonb_project(r.verified_outputs, lambda item: jsonb_pick(item, "reference")),
                 )
             ).label("verified_outputs"),
+            r.validated_files, r.total_files,
             r.status.label("result_status"),
             r.tool.label("result_tool"),
             jsonb_pick(r.data, "job_id", "preview_job_id").label("result_data"),
@@ -163,6 +165,7 @@ def tasks(db, run_ids):
         }
         task.result = {
             "message": row.message,
+            "validated_files": row.validated_files, "total_files": row.total_files,
             "tool": row.result_tool,
             "status": row.result_status,
             "data": row.result_data,

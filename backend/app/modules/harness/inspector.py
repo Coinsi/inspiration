@@ -11,6 +11,7 @@ from app.core.localization import current_language, msg
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
 from app.modules.harness import resources, retry, service
+from app.modules.harness.checkpoint import validation_progress
 from app.modules.harness.error_copy import localized_error
 
 
@@ -28,7 +29,7 @@ def _stamp():
     )
     # This checksum is only a conditional read hint. Access checks run every time.
     return func.md5(func.concat_ws(
-        "/", "inspector-v2", current_language(), Run.id, Run.updated_at, Run.status,
+        "/", "inspector-v3", current_language(), Run.id, Run.updated_at, Run.status,
         Run.revision, Run.event_sequence, versions,
     )).label("cursor")
 
@@ -54,10 +55,17 @@ def _steps():
         func.nullif(Task.result["review"], literal(None, type_=JSONB)),
         Task.state["review"]["review"],
     )))
+    validation = case((
+        Task.status.in_(("validating_job", "running")),
+        func.jsonb_build_object(
+            "validated_files", Task.result["validated_files"],
+            "total_files", Task.result["total_files"],
+        ),
+    ))
     step = func.jsonb_build_object(
         "id", Task.id, "parent_id", Task.parent_id, "key", Task.key, "role", Task.role,
         "goal", Task.goal, "status", Task.status, "error", Task.error,
-        "state", state, "review", review, "attempts", Task.attempts,
+        "state", state, "review", review, "attempts", Task.attempts, "counts", validation,
     )
     return (
         select(func.jsonb_agg(aggregate_order_by(step, *service.task_order()), type_=JSONB))
@@ -119,6 +127,7 @@ def read(db, ctx, run_id, known=None):
     tasks = []
     for step in value.pop("tasks") or []:
         state = step.pop("state") or {}
+        step.update(validation_progress(step["status"], step.pop("counts") or {}))
         review = step.pop("review")
         if review:
             step["result"] = {"review": review}

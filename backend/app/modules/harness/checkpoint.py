@@ -381,6 +381,16 @@ def _pinned_receipts(value):
             }
 
 
+def validation_progress(status, result):
+    """Show only the checked prefix. A file count is not a delivery receipt."""
+    if status not in {"validating_job", "running"}:
+        return {}
+    done, total = result.get("validated_files"), result.get("total_files")
+    if type(done) is int and type(total) is int and 0 < done < total:
+        return {"validation": {"done": done, "total": total}}
+    return {}
+
+
 def validated_media_counts(receipt):
     """A presentation hint only. Delivery still resolves actual files and checks them."""
     if (
