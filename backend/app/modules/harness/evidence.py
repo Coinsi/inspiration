@@ -13,11 +13,12 @@ from app.models.harness import ProductionTask
 from app.modules.harness import checkpoint
 
 
-def evidence_tasks(db, run, task):
+def evidence_ids(db, run, task):
+    """Current authorized source IDs in delivery order, without large task payloads."""
     if task.run_id != run.id:
         return []
     if not task.dependencies and not task.state.get("children"):
-        return [task]
+        return [task.id]
     # Traverse compact edges first. Do not pull every unrelated task's prompts,
     # receipts, histories and technical checks into each leaf's transaction.
     from app.modules.harness.service import task_order
@@ -49,19 +50,25 @@ def evidence_tasks(db, run, task):
             child = by_id.get(str(ident))
             if child and child.parent_id == current.id and child.status == "succeeded":
                 pending.append(child)
+    # DFS establishes membership only. Delivery follows the approved plan.
+    return [row.id for row in by_id.values() if row.id in found]
+
+
+def evidence_tasks(db, run, task):
+    ids = evidence_ids(db, run, task)
     selected = {task.id: task}
-    if len(found) > 1:
+    if len(ids) > 1:
         selected.update({
             row.id: row
             for row in db.scalars(
                 select(ProductionTask).where(
-                    ProductionTask.run_id == run.id, ProductionTask.id.in_(found.keys()),
+                    ProductionTask.run_id == run.id,
+                    ProductionTask.id.in_(ids),
                     ProductionTask.id != task.id,
                 )
             )
         })
-    # DFS establishes membership only. Delivery follows the approved plan.
-    return [selected[row.id] for row in by_id.values() if row.id in selected]
+    return [selected[ident] for ident in ids if ident in selected]
 
 
 def collect_receipts(db, run, task, *, state=None):

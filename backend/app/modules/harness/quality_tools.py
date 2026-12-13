@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import select
 
 from app.core.errors import Conflict, Forbidden
 from app.core.localization import display, msg
@@ -19,8 +20,8 @@ from app.models.engineering import EngineeringChange
 from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 from app.modules.harness.context import ContextReference, effective_facts, revalidate_context
-from app.modules.harness.media_context import describe_media
-from app.modules.harness.technical_validation import cached_validation
+from app.modules.harness.evidence import evidence_ids
+from app.modules.harness.technical_validation import cached_descriptions
 from app.modules.tools import capabilities, registry
 from app.modules.tools.capabilities import ToolPolicy
 
@@ -116,35 +117,42 @@ def _media_identity(reference):
     return reference["kind"], str(reference["id"]), reference["expected_blob_hash"]
 
 
-def _receipt(db, run, consumer, ident, tool, allowed_ids=None):
-    if allowed_ids is None:
-        from app.modules.harness.evidence import evidence_tasks
-
-        allowed_ids = {row.id for row in evidence_tasks(db, run, consumer)}
-    attempt = db.get(ProductionAttempt, uuid.UUID(str(ident)), populate_existing=True)
-    task = db.get(ProductionTask, attempt.task_id, populate_existing=True) if attempt else None
-    receipt = attempt.result or {} if attempt else {}
-    if (
-        not attempt
-        or not task
-        or task.run_id != run.id
-        or task.id not in allowed_ids
-        or attempt.status != "succeeded"
-        or task.status in {"superseded", "canceled", "failed"}
-        or receipt.get("status") != "succeeded"
-        or receipt.get("tool") != tool
-        or not isinstance(receipt.get("data"), dict)
-    ):
-        raise Conflict(msg('harness.theRealReceiptReferencedInTheQualityCheckDoes'))
-    cutoff = task.state.get("evidence_invalid_before")
-    if cutoff:
-        try:
-            stale = attempt.created_at < datetime.fromisoformat(cutoff)
-        except (ValueError, TypeError):
-            raise Conflict(msg('harness.theTaskEvidenceBoundaryIsInvalidItNeedsTo')) from None
-        if stale:
-            raise Conflict(msg('harness.thisObservationOrQualityReportWasPreparedPriorTo'))
-    return receipt["data"]
+def _receipts(db, run, allowed_ids, ids, tool):
+    """Fetch just the scoped successful evidence, never full attempts or task states."""
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(
+            ProductionAttempt.id,
+            ProductionAttempt.created_at,
+            ProductionAttempt.result["data"].label("data"),
+            ProductionTask.state["evidence_invalid_before"].astext.label("cutoff"),
+        )
+        .join(ProductionTask, ProductionTask.id == ProductionAttempt.task_id)
+        .where(
+            ProductionAttempt.id.in_(ids),
+            ProductionAttempt.status == "succeeded",
+            ProductionAttempt.result["status"].astext == "succeeded",
+            ProductionAttempt.result["tool"].astext == tool,
+            ProductionTask.run_id == run.id,
+            ProductionTask.id.in_(allowed_ids),
+            ProductionTask.status.not_in(("superseded", "canceled", "failed")),
+        )
+    )
+    receipts = {}
+    for row in rows:
+        if row.cutoff:
+            try:
+                stale = row.created_at < datetime.fromisoformat(row.cutoff)
+            except (ValueError, TypeError):
+                raise Conflict(msg("harness.theTaskEvidenceBoundaryIsInvalidItNeedsTo")) from None
+            if stale:
+                raise Conflict(msg("harness.thisObservationOrQualityReportWasPreparedPriorTo"))
+        if isinstance(row.data, dict):
+            receipts[row.id] = row.data
+    if receipts.keys() != set(ids):
+        raise Conflict(msg("harness.theRealReceiptReferencedInTheQualityCheckDoes"))
+    return receipts
 
 
 def _applies(criterion, artifact):
@@ -212,24 +220,35 @@ def _human_review(db, run, report):
     value = {"status": "pending", "adopted": False, "candidate_id": None}
     if not report.candidate_id:
         return value
-    change = db.get(EngineeringChange, report.candidate_id, populate_existing=True)
-    if (
-        not change
-        or str(change.work_id) != str(run.work_id)
-        or change.fingerprint != report.candidate_fingerprint
+    change = db.execute(
+        select(
+            EngineeringChange.id, EngineeringChange.fingerprint,
+            EngineeringChange.status, EngineeringChange.committed_revision,
+        ).where(
+            EngineeringChange.id == report.candidate_id,
+            EngineeringChange.work_id == run.work_id,
+            EngineeringChange.fingerprint == report.candidate_fingerprint,
+        )
+    ).one_or_none()
+    if not change:
+        raise Conflict(msg("harness.theEngineeringCandidatesReviewedManuallyDoNotMatch"))
+    previews = dict(
+        db.execute(
+            select(Generation.id, Generation.output_blob_hash)
+            .join(GenerationJob, GenerationJob.id == Generation.job_id)
+            .where(
+                Generation.id.in_([ref.id for ref in report.artifacts]),
+                Generation.project_id == run.project_id,
+                GenerationJob.project_id == run.project_id,
+                GenerationJob.input_snapshot["engineering_change_id"].astext == str(change.id),
+            )
+        ).all()
+    )
+    if any(
+        ref.kind != "generation" or previews.get(ref.id) != ref.expected_blob_hash
+        for ref in report.artifacts
     ):
-        raise Conflict(msg('harness.theEngineeringCandidatesReviewedManuallyDoNotMatch'))
-    for ref in report.artifacts:
-        generation = db.get(Generation, ref.id) if ref.kind == "generation" else None
-        job = db.get(GenerationJob, generation.job_id) if generation else None
-        if (
-            not generation
-            or not job
-            or job.project_id != run.project_id
-            or generation.output_blob_hash != ref.expected_blob_hash
-            or job.input_snapshot.get("engineering_change_id") != str(change.id)
-        ):
-            raise Conflict(msg('harness.theFixedPreviewDoesNotCheckTheProductAs'))
+        raise Conflict(msg("harness.theFixedPreviewDoesNotCheckTheProductAs"))
     return {
         "status": "accepted"
         if change.status == "accepted"
@@ -243,7 +262,7 @@ def _human_review(db, run, report):
     }
 
 
-def _evaluate(db, ctx, run, task, report, report_id):
+def _evaluate(db, ctx, run, task, report, report_id, *, allowed_ids=None):
     requirements = QualityRequirements.model_validate(
         task.specification.get("quality_requirements") or {}
     )
@@ -251,7 +270,21 @@ def _evaluate(db, ctx, run, task, report, report_id):
     findings = {item.criterion_id: item for item in report.findings}
     if set(findings) - set(criteria):
         raise Conflict(msg('harness.theQualityReportCannotAddOrReplaceAcceptanceRequirementsThat'))
-    artifacts = [describe_media(db, ctx, ref) for ref in report.artifacts]
+    ids = {ident for finding in report.findings for ident in finding.observation_ids}
+    if ids and allowed_ids is None:
+        allowed_ids = evidence_ids(db, run, task)
+    observations = _receipts(db, run, allowed_ids, ids, "media.inspect")
+    observed = []
+    for value in observations.values():
+        if not isinstance(value.get("reference"), dict):
+            raise Conflict(msg("harness.theObservationReceiptDoesNotContainFixedMediaReferences"))
+        observed.append(ContextReference.model_validate(value["reference"]))
+    artifacts, cached = cached_descriptions(
+        db, ctx, report.artifacts,
+        observed=observed,
+        expected=task.specification.get("output_requirements"),
+        prior_receipts=task.state.get("finish_technical_checks", []),
+    )
     active, _ = effective_facts(run.context.get("facts", []))
     decisions = {fact.id: fact for fact in active if fact.kind == "user_decision"}
     exceptions = {}
@@ -273,23 +306,6 @@ def _evaluate(db, ctx, run, task, report, report_id):
                 msg("harness.forCertainExceptionsThisQualityRequirementAndFixedMaterials")
             )
         exceptions[(exception.criterion_id, exception.artifact_index)] = fact.id
-    from app.modules.harness.evidence import evidence_tasks
-
-    allowed_ids = {row.id for row in evidence_tasks(db, run, task)}
-    observations = {}
-    for finding in report.findings:
-        for ident in finding.observation_ids:
-            if ident in observations:
-                continue
-            value = _receipt(db, run, task, ident, "media.inspect", allowed_ids)
-            # A valid ID is not visual evidence. Reauthorize fixed bytes and keep actual coverage.
-            if not isinstance(value.get("reference"), dict):
-                raise Conflict(
-                    msg("harness.theObservationReceiptDoesNotContainFixedMediaReferences")
-                )
-            fixed = ContextReference.model_validate(value["reference"])
-            describe_media(db, ctx, fixed)
-            observations[ident] = value
     checks = []
     for criterion in requirements.criteria:
         finding = findings.get(criterion.id)
@@ -353,26 +369,8 @@ def _evaluate(db, ctx, run, task, report, report_id):
             }
         )
     technical = []
-    for artifact in artifacts:
+    for artifact, checked in zip(artifacts, cached, strict=True):
         ref = artifact["reference"]
-        # Technical acceptance applies to full delivered files, never just a selected region.
-        if ref.get("start_ms") is not None or ref.get("region"):
-            checked = None
-        else:
-            checked = cached_validation(
-                db,
-                ctx,
-                ref,
-                expected=task.specification.get("output_requirements"),
-                prior_receipt=next(
-                    (
-                        r
-                        for r in task.state.get("finish_technical_checks", [])
-                        if r.get("blob_hash") == ref.get("expected_blob_hash")
-                    ),
-                    None,
-                ),
-            )
         technical.append(
             {
                 "reference": ref,
@@ -467,21 +465,24 @@ def verify_quality(db, ctx, run, task, report_id, verified_outputs):
         return None
     if not report_id:
         raise Conflict(msg('harness.aQualityInspectionReportWithRealObservationEvidenceHas'))
-    stored = _receipt(db, run, task, report_id, "quality.check")
+    allowed_ids = evidence_ids(db, run, task)
+    ident = uuid.UUID(str(report_id))
+    stored = _receipts(db, run, allowed_ids, {ident}, "quality.check")[ident]
     if stored.get("requirements_hash") != _digest(requirements.model_dump(mode="json")):
         raise Conflict(msg('harness.theQualityRequirementsHaveChangedSoWeNeedTo'))
     report = QualityReport.model_validate(stored["report"])
     outputs = [value.get("reference", value) for value in verified_outputs]
-    actual = {
+    actual = [
         _media_identity(value)
         for value in outputs
         if isinstance(value, dict) and value.get("expected_blob_hash")
-    }
-    if not actual or actual != {
-        _media_identity(ref.model_dump(mode="json")) for ref in report.artifacts
-    }:
-        raise Conflict(msg('harness.theQualityReportDoesNotMatchTheActualDeliveredProduct'))
-    result = _evaluate(db, ctx, run, task, report, report_id)
+    ]
+    reviewed = [_media_identity(ref.model_dump(mode="json")) for ref in report.artifacts]
+    # Continuity and per-position exceptions depend on the reviewed sequence.
+    # Never collapse repeated instances of a file into one delivered item.
+    if not actual or len(actual) != len(outputs) or actual != reviewed:
+        raise Conflict(msg("harness.theQualityReportDoesNotMatchTheActualDeliveredProduct"))
+    result = _evaluate(db, ctx, run, task, report, report_id, allowed_ids=allowed_ids)
     if not result["ready"]:
         raise Conflict(
             msg('harness.deliveryAcceptanceHasNotPassedThereAreStillUnchecked'), {"quality": result}

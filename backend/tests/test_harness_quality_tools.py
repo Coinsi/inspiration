@@ -300,6 +300,10 @@ def test_continuity_and_local_exception_are_bound_to_active_explicit_user_decisi
         result, saved = check(db, ctx, run, task, data)
         assert result["ready"]
         assert result["creative_assessment"]["checks"][0]["adjacent_pairs"] == [[0, 1]]
+        assert quality.verify_quality(db, ctx, run, task, saved.id, [ref, other])["ready"]
+        for changed in ([other, ref], [ref, ref, other]):
+            with pytest.raises(Conflict):
+                quality.verify_quality(db, ctx, run, task, saved.id, changed)
         exception["status"] = "withdrawn"
         run.context = {"facts": [fact("costume", "全片红衣", 1), exception]}
         db.flush()
@@ -496,3 +500,37 @@ def test_quality_cannot_borrow_unrelated_same_run_or_before_reopened_boundary(st
         db.flush()
         with pytest.raises(Conflict):
             quality.verify_quality(db, ctx, run, task, saved.id, [ref])
+
+
+def test_batch_quality_round_trips_do_not_scale_with_artifacts_or_observations(studio):
+    from tests.test_screenplay_performance import measured
+
+    _, sessions, ids = studio
+    with sessions() as db:
+        ctx = context(db, ids)
+        run, task, source = rows(db, ctx)
+        refs, observations, counts = [], [], []
+        for index in range(24):
+            ref = image(db, ids, ctx, (index, 11, 16))
+            refs.append(ref)
+            inspected = inspect_media(db, ctx, ref)
+            observations.extend(receipt(db, source, "media.inspect", inspected) for _ in range(2))
+            if len(refs) not in {1, 24}:
+                continue
+            with measured(db) as checking:
+                result, saved = check(db, ctx, run, task, report(refs, observations))
+            assert result["ready"]
+            with measured(db) as finishing:
+                done = quality.verify_quality(db, ctx, run, task, saved.id, refs)
+            assert done["ready"]
+            detail = done["creative_assessment"]["checks"][0]
+            assert len(detail["observations"]) == len(observations)
+            counts.append((checking["SELECT"], finishing["SELECT"]))
+        print("quality SELECTs", counts)
+        assert counts[0] == counts[1] and max(counts[1]) <= 16, counts
+
+        # A single stale observation invalidates the whole batch on a later delivery.
+        observations[-1].status = "failed"
+        db.flush()
+        with pytest.raises(Conflict):
+            quality.verify_quality(db, ctx, run, task, saved.id, refs)

@@ -123,10 +123,14 @@ def _prepare_batch(db, ctx, refs, requirements):
         if ref.kind == "document" or ref.start_ms is not None or ref.region:
             raise ValueError("技术交付验收要求完整固定媒体，不能用区域或片段检查代替整份结果")
     sources = media_context._sources(db, ctx, refs)
+    return _prepare_authorized(db, ctx, refs, requirements, sources)
+
+
+def _prepare_authorized(db, ctx, refs, requirements, sources):
     job_ids = {
-        row.job_id
-        for (kind, _), (row, _, _) in sources.items()
-        if kind == "generation" and row.job_id
+        source[0].job_id for ref in refs
+        if ref.kind == "generation"
+        and (source := sources.get((ref.kind, ref.id))) and source[0].job_id
     }
     cached = {}
     if job_ids:
@@ -227,6 +231,28 @@ def _cached(prepared, prior_receipt=None):
 def cached_validation(db, ctx, output, *, expected=None, prior_receipt=None):
     """Fast cache lookup; authorization and physical identity are checked again."""
     return _cached(prepare_validation(db, ctx, output, expected=expected), prior_receipt)
+
+
+def cached_descriptions(db, ctx, outputs, *, observed, expected, prior_receipts):
+    """Authorize all report media together. Only whole outputs can reuse a full check."""
+    ctx = revalidate_context(db, ctx)
+    refs = [_reference(output) for output in outputs]
+    sources = media_context._sources(db, ctx, [*refs, *observed])
+    # The same bytes can appear with different ranges, crops or hashes.
+    # Every occurrence must be resolved against the current scoped records.
+    for ref in observed:
+        media_context._resolve(db, ctx, ref, sources=sources)
+    descriptions = [media_context._resolve(db, ctx, ref, sources=sources)[2] for ref in refs]
+    indices = [
+        i for i, ref in enumerate(refs) if ref.start_ms is None and ref.region is None
+    ]
+    complete = [refs[i] for i in indices]
+    prepared = _prepare_authorized(db, ctx, complete, [expected] * len(complete), sources)
+    checks = [None] * len(refs)
+    for i, item in zip(indices, prepared, strict=True):
+        prior = next((r for r in prior_receipts if receipt_matches(item, r)), None)
+        checks[i] = _cached(item, prior)
+    return descriptions, checks
 
 
 def _receipt(prepared):
