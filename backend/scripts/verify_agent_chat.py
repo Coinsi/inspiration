@@ -592,11 +592,14 @@ def scripted_decision(packet):
 
 
 @contextmanager
-def upstream(detached_seconds=0):
+def upstream(detached_seconds=0, *, polls_ready=None):
     """Serve SDK-compatible SSE and asynchronous media over loopback."""
     logbook = {"decisions": [], "videos": {}, "polls": Counter(), "errors": [], "images": []}
 
     logbook["asr"] = []
+    timed = polls_ready is not None
+    if timed:
+        logbook.update(seconds={}, release=threading.Event())
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -647,10 +650,23 @@ def upstream(detached_seconds=0):
                 if self.path == "/v1/videos":
                     # Independent ledger. A duplicate submission cannot reuse a receipt.
                     key = uuid.uuid4().hex
+                    if timed:
+                        from email.parser import BytesParser
+                        from email.policy import default
+
+                        header = f"Content-Type: {self.headers['Content-Type']}\r\n\r\n"
+                        message = BytesParser(policy=default).parsebytes(header.encode() + raw)
+                        fields = {
+                            part.get_param("name", header="content-disposition"): part.get_content()
+                            for part in message.iter_parts()
+                        }
+                        assert fields["model"] == "muse-video" and fields["seconds"] in {"2", "4"}
+                        logbook["seconds"][key] = int(fields["seconds"])
                     logbook["videos"][key] = time.monotonic()
                     log("Video accepted", len(logbook["videos"]))
                     self.send({"id": key})
                     return
+                assert not timed, "A real local writer must receive the model request"
                 assert self.path == "/v1/chat/completions", self.path
                 body = json.loads(raw)
                 assert body["stream"] and body["model"] == "offline-writer"
@@ -698,14 +714,21 @@ def upstream(detached_seconds=0):
                     log("Injecting HTTP 503 on a single video read")
                     self.send_error(503)
                     return
+                if timed and len(logbook["videos"]) == 2 and min(
+                    logbook["polls"][handle] for handle in logbook["videos"]
+                ) >= 2:
+                    polls_ready.set()
                 index = list(logbook["videos"]).index(key)
                 delay = max(4, detached_seconds) if index == 3 else 4
                 if (
                     logbook["polls"][key] == 1
+                    or (timed and not logbook["release"].is_set())
                     or time.monotonic() - logbook["videos"][key] < delay
                 ):
                     self.send({"status": "running"})
                 else:
+                    if timed:
+                        index = logbook["seconds"][key] // 2 - 1
                     self.send({"status": "completed", "url": endpoint + f"/sample{index}.mp4"})
             elif self.path in [f"/v1/sample{i}.mp4" for i in range(5)]:
                 self.send(Path(self.path.split("/")[-1]).read_bytes(), "video/mp4")
@@ -757,7 +780,7 @@ def verify_expiry(token, seconds):
         client.close()
 
 
-def seed(endpoint, password):
+def seed(endpoint, password, *, writer=None):
     from alembic.config import Config
     from fastapi.testclient import TestClient
 
@@ -819,11 +842,16 @@ def seed(endpoint, password):
     client.headers["Authorization"] = "Bearer " + token
     created = client.post(f"/api/v1/projects/{project_id}/works", json={"title": "归港 · 正片"})
     assert created.is_success, created.status_code
-    root, channel = setup(client, project_id, name="本机协议验收", endpoint=endpoint)
+    text_url, key = writer or (endpoint, "test-secret")
+    root, channel = setup(
+        client, project_id, name="本机协议验收", endpoint=text_url, token=key
+    )
     add(
-        client, root, channel, name="创作助手", model="offline-writer", modality="text",
-        protocol="cloud_llm", is_default=True,
-        input_capabilities={"modalities": ["text", "image"], "max_images": 4},
+        client, root, channel, name="创作助手", modality="text", protocol="cloud_llm",
+        model="local-writer" if writer else "offline-writer", is_default=True,
+        input_capabilities={"modalities": ["text"]} if writer else {
+            "modalities": ["text", "image"], "max_images": 4
+        },
     )
     # Customer-owned channels are intentionally not charged by the platform.
     # A synthetic platform route exercises the actual reservation and settlement ledger.
@@ -837,9 +865,22 @@ def seed(endpoint, password):
     assert channel.status_code == 200, channel.text
     profile = add(
         client, ROOT, channel.json()["id"], model="muse-video", modality="video",
-        protocol="muse_video", price={"mode": "per_request", "amount": "1.25"},
+        protocol="muse_video", parameters={"duration": [2, 4, 6]} if writer else {},
+        price={"mode": "per_second" if writer else "per_request", "amount": "1.25"},
     )
-    routed = group(client, ROOT, [profile], name="本地视频", modality="video", is_default=True)
+    routed = group(
+        client, ROOT, [profile], name="潮声视频" if writer else "本地视频",
+        modality="video", is_default=True,
+    )
+    if writer:
+        client.close()
+        for i, duration in enumerate((2, 4)):
+            media_engine.run([
+                "-f", "lavfi", "-i", f"testsrc2=size=480x270:rate=24:duration={duration}",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                f"sample{i}.mp4",
+            ])
+        return project_id, token
     image_channel = client.post(
         ROOT + "/model-channels",
         json={"name": "局部重绘", "endpoint": endpoint, "token": "test-secret"},
@@ -1209,7 +1250,9 @@ async def measure_loop():
         log("Browser drill event loop delays above 1s", len(lag), "max ms", max(lag, default=0))
 
 
-async def run_browser(project, token, logbook, requests, password, seconds, *, phase="both"):
+async def run_browser(
+    project, token, logbook, requests, password, seconds, *, phase="both", exercise=None,
+):
     import uvicorn
     from fastapi.responses import FileResponse
     from starlette.staticfiles import StaticFiles
@@ -1266,15 +1309,17 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                     await asyncio.sleep(0.05)
                 url = f"http://{host}:{sock.getsockname()[1]}/projects/{project}/workbench"
                 log("Running Chrome against isolated API")
-                async def scenario(address, auth, phase):
+                async def scenario(address, auth, phase, *, options=None):
                     result = await asyncio.to_thread(
                         subprocess.run, ["node", "tests/agent-loop-live.mjs"],
                         cwd=FRONTEND,
                         env={
                             **os.environ, "AGENT_TEST_URL": address,
                             "AGENT_TEST_TOKEN": auth, "AGENT_TEST_PHASE": phase,
+                            **(options or {}),
                         },
-                        timeout=1000, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        timeout=2400 if exercise else 1000,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                         errors="replace",
                     )
@@ -1283,6 +1328,8 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                         await diagnose_browser(client)
                         raise RuntimeError("Live browser scenario failed")
 
+                if exercise:
+                    return await exercise(client, scenario, url, frames)
                 if phase != "return":
                     await scenario(url, token, "start")
                 if phase == "start":
@@ -1312,7 +1359,7 @@ async def run_browser(project, token, logbook, requests, password, seconds, *, p
                 await asyncio.wait_for(task, timeout=15)
 
 
-def serve(project, token, logbook, requests, password, seconds, phase="both"):
+def serve(project, token, logbook, requests, password, seconds, phase="both", *, exercise=None):
     """Each call creates new application workers and a fresh Temporal client."""
     from app.core.database import engine
     from app.modules.engineering import delivery
@@ -1333,7 +1380,10 @@ def serve(project, token, logbook, requests, password, seconds, phase="both"):
         factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
         with asyncio.Runner(loop_factory=factory) as runner:
             run_ids = runner.run(
-                run_browser(project, token, logbook, requests, password, seconds, phase=phase)
+                run_browser(
+                    project, token, logbook, requests, password, seconds,
+                    phase=phase, exercise=exercise,
+                )
             )
     if run_ids:
         asyncio.run(verify_histories(run_ids))

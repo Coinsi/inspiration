@@ -13,8 +13,7 @@ from app.models.shot import Shot
 from app.modules.harness.temporal_worker import pump, workers, workflow_id
 
 
-async def approve_story(env, writer, settled):
-    client, sessions, _, path, _, send = writer
+def story_goal():
     book = "海岸日记" + secrets.token_hex(2)
     colour = secrets.choice(("蓝色", "红色", "白色"))
     sentence = f"{colour}灯塔亮起，渡轮驶入港口。"
@@ -28,6 +27,12 @@ async def approve_story(env, writer, settled):
         "请写明灯塔颜色和船的类型，不用参考图。先报合计费用我确认后再制作。"
         "全部完成后简短告诉我拿到几段视频。"
     )
+    return goal, book, colour, sentence
+
+
+async def approve_story(env, writer, settled):
+    client, sessions, _, path, _, send = writer
+    goal, book, colour, sentence = story_goal()
     rid = send(path, goal)
     workflow = env.client.get_workflow_handle(workflow_id(uuid.UUID(rid)))
     execution = None

@@ -31,6 +31,25 @@ def local_file(path):
     return str(resolved)
 
 
+def configure_writer(args):
+    # A developer's .env and test flags must not pick a real datasource or
+    # route calls through an HTTP proxy. The local server has its own token.
+    for key in list(os.environ):
+        if key.upper() in {
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "PYTEST_ADDOPTS",
+            "CREDENTIALS_FERNET_KEY",
+            "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+        }:
+            os.environ.pop(key, None)
+    os.environ.update(
+        HARNESS_LLAMA_SERVER=args.llama_server, HARNESS_GGUF=args.gguf,
+        ACCESS_TOKEN_EXPIRE_MINUTES="720", PRODUCTION_HARNESS_ENABLED="true",
+        PRODUCTION_ORCHESTRATOR="local", TEMPORAL_API_KEY="",
+        LLM_BASE_URL="http://127.0.0.1:1/v1", OPENAI_BASE_URL="http://127.0.0.1:1/v1",
+        LLM_API_KEY="", E2B_ENABLED="false", E2B_API_KEY="", NO_PROXY="127.0.0.1,localhost",
+    )
+
+
 class Results:
     """A deselected or skipped exercise is not evidence of a completed workflow."""
 
@@ -75,25 +94,12 @@ def main():
     with ExitStack() as stack:
         root = stack.enter_context(TemporaryDirectory(prefix="inspiration-agent-model-"))
         stack.enter_context(chdir(root))
-        # A developer's .env and test flags must not pick a real datasource or
-        # route calls through an HTTP proxy. The local server has its own token.
-        for key in list(os.environ):
-            if key.upper() in {
-                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "PYTEST_ADDOPTS",
-                "CREDENTIALS_FERNET_KEY",
-                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
-            }:
-                os.environ.pop(key, None)
+        configure_writer(args)
         os.environ.update(
-            HARNESS_LLAMA_SERVER=args.llama_server, HARNESS_GGUF=args.gguf,
             TEMPORAL_TEST_CLI=args.temporal_cli,
             HARNESS_WAIT_CASE="journey" if args.case == "all" else args.case,
             HARNESS_APPROVAL_SECONDS=str(args.approval_seconds),
             HARNESS_ACCEPTED_SECONDS=str(args.accepted_seconds),
-            ACCESS_TOKEN_EXPIRE_MINUTES="720", PRODUCTION_HARNESS_ENABLED="true",
-            PRODUCTION_ORCHESTRATOR="local", TEMPORAL_API_KEY="",
-            LLM_BASE_URL="http://127.0.0.1:1/v1", OPENAI_BASE_URL="http://127.0.0.1:1/v1",
-            LLM_API_KEY="", E2B_ENABLED="false", E2B_API_KEY="", NO_PROXY="127.0.0.1,localhost",
         )
         infrastructure(stack)
         os.environ["TEST_DATABASE_URL"] = os.environ["DATABASE_URL"]

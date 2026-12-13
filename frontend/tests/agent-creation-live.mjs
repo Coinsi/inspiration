@@ -1,0 +1,120 @@
+// Shared strict loopback route, synthetic identity and in-process double-click helper.
+import assert from "node:assert/strict";
+
+export async function createProject({ page, url, button, send, confirm, screenshot, errors, sends, streams, reads }) {
+  const phase = process.env.AGENT_TEST_PHASE;
+  const { book, colour, sentence, goal } = JSON.parse(process.env.AGENT_TEST_STORY);
+  const last = page.locator(".conversation-message-assistant").last();
+  const progress = last.locator(".conversation-outline-title");
+  const draft = page.locator(".conversation-decision .story-draft");
+  const verify = async (completed, stage) => {
+    const all = page.locator(".conversation-outline-title").filter({ hasText: `${completed}/4` });
+    await all.waitFor({ timeout: 720000 });
+    assert.equal(await progress.count(), 1);
+    if (stage) assert.ok((await progress.innerText()).includes(stage));
+    assert.ok(await progress.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const summary = last.locator("summary:has(.conversation-outline-title)");
+    await summary.click();
+    assert.equal(await last.locator('.conversation-outline li[data-done="true"]').count(), completed);
+    assert.equal(await last.locator('.conversation-outline li[aria-current="step"]').count(), completed === 4 ? 0 : 1);
+    await summary.click();
+  };
+  const inspectScript = async () => {
+    await draft.filter({ hasText: "归港" }).locator(".story-draft-line").first().waitFor({ timeout: 720000 });
+    assert.equal(await draft.locator("li").count(), 1);
+    const actions = await draft.innerText();
+    assert.ok(actions.includes(colour[0]) && actions.includes("灯塔") && actions.includes("渡轮"));
+    await verify(1, "新建分场剧本");
+    assert.match(await page.locator(".conversation-decision").innerText(), /码头夜色/);
+    await draft.scrollIntoViewIfNeeded();
+  };
+
+  if (phase === "creation-plan") await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url.href);
+  if (phase === "creation-story") {
+    await button("助手设置").click();
+    await page.getByText("标准流程", { exact: true }).click();
+    await page.getByRole("option", { name: "长流程" }).click();
+    await button("完成").click();
+    await send(goal);
+    await draft.getByText(sentence, { exact: true }).waitFor({ timeout: 720000 });
+    await verify(0, "新建小说");
+    assert.ok((await page.locator(".conversation-decision").innerText()).includes(book));
+    await draft.scrollIntoViewIfNeeded();
+    await screenshot("01-novel");
+    await confirm("确认保存");
+    await inspectScript();
+    await screenshot("02-script");
+    assert.equal(sends.length, 2);
+    assert.equal(sends[0].agent_options.profile, "extended");
+    assert.equal(sends[1].production.action, "approve_tool");
+    assert.ok(streams.length && streams.every(v => v === "1"));
+  } else if (phase === "creation-plan") {
+    await inspectScript();
+    await screenshot("03-restored-mobile");
+    await confirm("确认保存");
+    await draft.getByText("4 秒", { exact: true }).waitFor({ timeout: 720000 });
+    await verify(2, "添加分镜");
+    const shots = draft.locator("li");
+    assert.equal(await shots.count(), 2);
+    assert.match(await shots.first().innerText(), /灯塔亮起[\s\S]*2 秒/);
+    assert.match(await shots.last().innerText(), /渡轮入港[\s\S]*4 秒/);
+    assert.ok((await shots.first().innerText()).includes(colour[0]));
+    await draft.scrollIntoViewIfNeeded();
+    await screenshot("04-shots-mobile");
+    await confirm("确认保存");
+    const quote = page.locator(".conversation-plan-decision");
+    await quote.locator("details p").nth(1).waitFor({ timeout: 720000 });
+    await verify(3, "报价与生成媒体");
+    const [first, second] = await quote.locator("details p").allInnerTexts();
+    assert.match(first, /灯塔[\s\S]*潮声视频[\s\S]*2 秒[\s\S]*2\.5/);
+    assert.match(second, /渡轮[\s\S]*潮声视频[\s\S]*4 秒[\s\S]*5/);
+    assert.ok(first.includes(colour[0]));
+    assert.ok(await button("确认制作计划").isDisabled());
+    assert.equal(await quote.getByRole("checkbox").count(), 0);
+    await button("按估价填入 8 点").click();
+    assert.ok(await button("确认制作计划").isEnabled());
+    assert.ok(await quote.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await quote.scrollIntoViewIfNeeded();
+    await screenshot("05-quote-mobile");
+    await confirm("确认制作计划");
+    const jobs = page.locator(".conversation-batch li");
+    await jobs.nth(1).waitFor({ timeout: 180000 });
+    assert.equal(await jobs.count(), 2);
+    await screenshot("06-accepted-mobile");
+    assert.deepEqual(sends.map(k => k.production?.action), ["approve_tool", "approve_tool", "approve_plan"]);
+    assert.equal(sends.at(-1).production.budget_points, 8);
+    assert.equal(new Set(sends.map(item => item.production.run_id)).size, 1);
+  } else {
+    assert.equal(phase, "creation-result");
+    await verify(4);
+    const movies = last.locator(".media-player");
+    await movies.nth(1).waitFor({ timeout: 75000 });
+    assert.equal(await movies.count(), 2);
+    await page.waitForFunction(() => {
+      const turn = [...document.querySelectorAll(".conversation-message-assistant")].at(-1);
+      const images = [...turn.querySelectorAll(".media-player-poster img")];
+      return images.length === 2 && images.every(el => el.complete && el.naturalWidth > 0);
+    }, null, { timeout: 65000 });
+    assert.deepEqual(await movies.locator(".media-duration").allTextContents(), ["0:02", "0:04"]);
+    await last.scrollIntoViewIfNeeded();
+    await screenshot("07-results");
+    for (const i of [0, 1]) {
+      const movie = movies.nth(i);
+      await movie.locator(".media-play-surface").click();
+      const video = movie.locator("video");
+      await video.waitFor();
+      await page.waitForFunction(el => el.readyState >= 2 && el.currentTime > 0 && !el.paused, await video.elementHandle());
+      assert.deepEqual(await video.evaluate(el => {
+        el.pause();
+        return [el.videoWidth, el.videoHeight, el.duration];
+      }), [480, 270, 2 + 2 * i]);
+    }
+    await screenshot("08-playback");
+    assert.equal(sends.length, 0);
+  }
+  assert.equal(new Set(sends.map(s => s.request_key)).size, sends.length);
+  assert.equal(reads.length, 0);
+  assert.deepEqual(errors, []);
+  console.log("PASS Chrome", phase, "mutations", sends.length, "streams", streams.length, "details", reads.length);
+}

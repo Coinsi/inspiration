@@ -662,7 +662,10 @@ async function verifyReturn() {
 }
 
 try {
-  if (process.env.AGENT_TEST_PHASE === "return") await verifyReturn();
+  if (process.env.AGENT_TEST_PHASE?.startsWith("creation-")) {
+    const { createProject } = await import("./agent-creation-live.mjs");
+    await createProject({ page, url, button, editor, send, confirm, screenshot, errors, sends, streams, reads });
+  } else if (process.env.AGENT_TEST_PHASE === "return") await verifyReturn();
   else await runFirstVisit();
 } catch (error) {
   await screenshot("error");
