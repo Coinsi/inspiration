@@ -240,3 +240,76 @@ def test_creative_quality_requirements_only_apply_to_actual_artifact_delivery():
     assert schemas.TaskSpec(
         key="valid", goal="校验", expected_output="artifact", quality_requirements=quality
     )
+
+
+def test_repair_malformed_final_reference_without_regenerating_or_accepting_model_evidence(
+    studio, monkeypatch
+):
+    from app.modules.harness import kernel
+
+    sessions, ids, rid, parent_id, children, _ = nested(studio)
+    with sessions() as db:
+        ctx = context(db, ids)
+        own, receipt = produced(db, ctx, ids)
+        for child in children:
+            complete(db.get(ProductionTask, child), receipt)
+        service.reconcile(db, db.get(ProductionRun, rid))
+        db.commit()
+
+    calls = []
+
+    def decide(_, packet, media):
+        calls.append(True)
+        if len(calls) == 1:
+            # A real local writer nested a claimed technical result inside the locator.
+            forged = {"reference": {**own, "technical_validation": {"status": "passed"}}}
+            return {"kind": "finish", "message": "未经核对", "artifacts": [forged]}
+        assert packet["repair_finish"] and not packet["tools"]
+        assert "artifacts" in packet["decision_feedback"]
+        if len(calls) == 2:
+            # Even another attempt at discovery cannot reopen the tool phase.
+            return {"kind": "tool", "tool": "capabilities.discover", "arguments": {}}
+        return {"kind": "finish", "message": "已经核对了结果", "artifacts": []}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", decide)
+    for index in range(3):
+        ticket = runtime._schedule(sessions, rid, allow_dispatch=True)
+        assert ticket and ticket["task_id"] == str(parent_id)
+        runtime.execute(ticket, sessions)
+        with sessions() as db:
+            parent = db.get(ProductionTask, parent_id)
+            if index < 2:
+                assert parent.status == "queued", parent.error
+                assert parent.state["repair_finish"] is True
+                assert parent.state["decision_retries"] == index + 1
+                assert not parent.state.get("steps") and not parent.result.get("verified_outputs")
+            else:
+                assert parent.status == "succeeded", parent.error
+                assert parent.result["message"] == "已经核对了结果"
+                assert not parent.state.get("repair_finish")
+                assert [out["id"] for out in parent.result["verified_outputs"]] == [own["id"]]
+            assert all(db.get(ProductionTask, c).status == "succeeded" for c in children)
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("retries", [0, 1, 2])
+def test_unknown_finish_selector_can_never_turn_into_a_result(studio, monkeypatch, retries):
+    from app.modules.harness import kernel
+
+    sessions, _, rid = seeded(
+        studio, plan(("deliver", {"expected_output": "artifact"})), max_retries=retries
+    )
+    forged = {"kind": "generation", "id": str(uuid.uuid4()), "expected_blob_hash": "1" * 64}
+    monkeypatch.setitem(kernel._KERNELS, "fixture", lambda *_: {
+        "kind": "finish", "message": "不应发布", "artifacts": [forged],
+    })
+    for _ in range(retries + 1):
+        ticket = runtime._schedule(sessions, rid, allow_dispatch=True)
+        assert ticket
+        runtime.execute(ticket, sessions)
+    assert runtime._schedule(sessions, rid, allow_dispatch=True) is None
+    with sessions() as db:
+        task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
+        assert task.status == "failed" and task.attempts == retries + 1
+        assert not task.result.get("verified_outputs") and not task.result.get("message")
+        assert forged["id"] not in str(task.error)

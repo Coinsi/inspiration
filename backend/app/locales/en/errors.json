@@ -1825,5 +1825,6 @@
   "timelineTools.invalidEdit": "Check the track, duration, placement and sources for these edits.",
   "harness.quoteOnly": "This is a price enquiry. Read media.models, then obtain a price from media.quote or media.estimate without planning or submitting. Ask a question if a parameter is missing.",
   "shotChanges.binding": "Pinning requires a version of this asset. Only link can resolve a subject. Omit the version when unpinning or removing a reference.",
-  "shotChanges.alreadyLinked": "This asset is already linked. Pin a version, unpin or match an unresolved subject."
+  "shotChanges.alreadyLinked": "This asset is already linked. Pin a version, unpin or match an unresolved subject.",
+  "harness.finishSelectionOnly": "The final selection could not be verified. Correct only the final response. Omit artifacts to include all outputs. Do not generate again."
 }

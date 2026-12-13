@@ -67,7 +67,11 @@ DISCOVER = {
 
 
 class DecisionCorrection(Conflict):
-    """The decision broke the discovery protocol before invoking any tool."""
+    """A decision can be repaired before invoking a tool."""
+
+
+class FinishCorrection(DecisionCorrection):
+    """The model may correct the final selection, never restart production."""
 
 
 def _discovery(ctx, context, task):
@@ -243,7 +247,7 @@ def prepare(db, ticket, *, reserve_text=False):
             {k: skill.get(k) for k in ("id", "name", "revision")}
             for skill in context.skill_snapshot
         ],
-        "tools": [
+        "tools": [] if task.state.get("repair_finish") else [
             _discovery(ctx, context, task),
             *capabilities.catalogue(names=names, ctx=ctx, context=context),
         ],
@@ -261,6 +265,8 @@ def prepare(db, ticket, *, reserve_text=False):
         "policy": run.policy,
         "resources": resource_summary(run),
     }
+    if task.state.get("repair_finish"):
+        packet["repair_finish"] = True
     if run.conversation_id and (run.context.get("history_truncated") or bundle.get("omitted")):
         packet["earlier_messages"] = "production.read_history"
     if run.context.get("quote_only"):
@@ -402,7 +408,10 @@ def prepare(db, ticket, *, reserve_text=False):
         "engine": run.engine,
         "config": config,
         "packet": generation_packet or bound_request(packet, kernel.SYSTEM),
-        "stream_reply": bool(run.conversation_id and not task.parent_id and not generation_packet),
+        "stream_reply": bool(
+            run.conversation_id and not task.parent_id and not generation_packet
+            and not packet.get("repair_finish")
+        ),
         "generation_preparation": bool(generation_packet),
         "generation_brief": task.state.get("generation_brief"),
         "media": [],
@@ -511,6 +520,8 @@ def apply_action(db, ticket, action):
         state["decision_feedback"] = "用户刚刚修改或移除了记忆，请按当前有效记忆重新判断。"
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
         return
+    if state.get("repair_finish") and not isinstance(action, schemas.FinishAction):
+        raise FinishCorrection(msg("harness.finishSelectionOnly"))
     impact = guidance.is_impact(task)
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
@@ -538,7 +549,7 @@ def apply_action(db, ticket, action):
         return
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
-        "decision_feedback", "decision_retries",
+        "decision_feedback", "decision_retries", "repair_finish",
         "retry_after",
     ):
         state.pop(key, None)
@@ -998,7 +1009,11 @@ def apply_action(db, ticket, action):
         from app.modules.harness.evidence import collect_receipts
 
         receipts = collect_receipts(db, run, task, state=state)
-        from app.modules.harness.verification import ArtifactValidationRequired, verify_output
+        from app.modules.harness.verification import (
+            ArtifactValidationRequired,
+            InvalidArtifactSelection,
+            verify_output,
+        )
 
         try:
             verified = verify_output(
@@ -1011,6 +1026,10 @@ def apply_action(db, ticket, action):
                 artifact_refs=action.artifacts,
                 validation_receipts=state.get("finish_technical_checks", []),
             )
+        except InvalidArtifactSelection as exc:
+            if task.kind != "agent":
+                raise
+            raise FinishCorrection(msg("harness.finishSelectionOnly")) from exc
         except ArtifactValidationRequired as needed:
             state["validation_finish"] = {
                 "action": {**action.model_dump(mode="json"), "artifacts": needed.references},
@@ -1197,24 +1216,22 @@ def execute(ticket, sessions=None):
             ):
                 run, task, _ = locked
                 count = task.state.get("decision_retries", 0)
-                if count < run.policy.get("max_retries", 2):
-                    state = {
-                        **task.state,
-                        "decision_retries": count + 1,
-                        "retry_after": service.now().timestamp() + (2**count if transient else 0),
-                        "decision_feedback": str(message),
-                    }
-                    # A recovered/suspended decision is consumed by this feedback.
-                    # Retrying the stale payload would bypass the model entirely.
-                    for key in (
-                        "pending_action", "pending_memory_versions", "pending_model_context",
-                    ):
-                        state.pop(key, None)
-                    service.finish_attempt(
-                        db, ticket, locked=locked, status="queued", error=error, state=state
-                    )
-                else:
-                    service.finish_attempt(db, ticket, locked=locked, status="failed", error=error)
+                retry = count < run.policy.get("max_retries", 2)
+                state = {**task.state, "decision_feedback": str(message)}
+                if isinstance(exc, FinishCorrection):
+                    state["repair_finish"] = True
+                if retry:
+                    state["decision_retries"] = count + 1
+                    delay = 2**count if transient else 0
+                    state["retry_after"] = service.now().timestamp() + delay
+                # Never consume the stale action a second time, including after
+                # a manual retry once the automatic correction budget runs out.
+                for key in ("pending_action", "pending_memory_versions", "pending_model_context"):
+                    state.pop(key, None)
+                service.finish_attempt(
+                    db, ticket, locked=locked, status="queued" if retry else "failed",
+                    error=error, state=state,
+                )
             else:
                 service.finish_attempt(db, ticket, locked=locked, status="failed", error=error)
             db.commit()

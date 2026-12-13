@@ -11,6 +11,10 @@ from app.models.engineering import EngineeringChange
 from app.models.generation import GenerationJob
 
 
+class InvalidArtifactSelection(Conflict):
+    """Only a model-supplied selector is invalid. No authorization or media check failed."""
+
+
 class ArtifactValidationRequired(Conflict):
     def __init__(self, outputs):
         super().__init__("交付文件需要按本步骤的要求进行技术检查")
@@ -36,7 +40,7 @@ def _select_artifacts(available, requested):
         try:
             ref = ContextReference.model_validate(item.get("reference", item))
         except (ValidationError, AttributeError):
-            raise Conflict(
+            raise InvalidArtifactSelection(
                 msg("harness.theDeliveryOptionsMustIncludeAFixedGeneratedRecordId")
             ) from None
         if (
@@ -45,10 +49,14 @@ def _select_artifacts(available, requested):
             or ref.start_ms is not None
             or ref.region is not None
         ):
-            raise Conflict(msg('harness.theDeliveryOptionsMustReferenceTheCompleteAndFinalized'))
+            raise InvalidArtifactSelection(
+                msg("harness.theDeliveryOptionsMustReferenceTheCompleteAndFinalized")
+            )
         key = (str(ref.id), ref.expected_blob_hash)
         if key not in available:
-            raise Conflict(msg('harness.theSelectedDeliverableIsNotPartOfTheActual'))
+            raise InvalidArtifactSelection(
+                msg("harness.theSelectedDeliverableIsNotPartOfTheActual")
+            )
         selected[key] = available[key]
     return list(selected.values())
 
@@ -112,7 +120,7 @@ def verify_output(
     validation_receipts=None,
 ):
     if artifact_refs and expected != "artifact":
-        raise Conflict(msg('harness.onlyDuringTheActualProductDeliveryStepsCanYou'))
+        raise InvalidArtifactSelection(msg('harness.onlyDuringTheActualProductDeliveryStepsCanYou'))
     if expected == "reply":
         return []
     verified = []
