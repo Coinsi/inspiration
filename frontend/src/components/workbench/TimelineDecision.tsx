@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Clapperboard, Eye } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Clapperboard, Eye } from "lucide-react";
 import { Link } from "react-router-dom";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaSegmentPlayer } from "@/components/MediaSegmentPlayer";
@@ -16,6 +16,11 @@ type Source = TimelineReview["media"][number];
 
 function stamp(ms: number) {
   return Math.floor(ms / 60000) + ":" + (ms % 60000 / 1000).toFixed(3).padStart(6, "0");
+}
+
+function spanText(start: number, end: number) {
+  const compact = (value: number) => stamp(value).replace(/\.000$/, "");
+  return <bdi dir="ltr">{compact(start)} – {compact(end)}</bdi>;
 }
 
 function entries(row: Row): Record<string, string> {
@@ -74,8 +79,8 @@ function difference({ before, after, action, track }: TimelineChange): Differenc
   };
 }
 
-function Footage({ projectId, source, label, row }: {
-  projectId: string; source: Source; label: string; row?: Row | { in_point_ms: number; duration_ms: number };
+function Footage({ projectId, source, label, row, showTrim }: {
+  showTrim?: boolean; projectId: string; source: Source; label: string; row?: Row | { in_point_ms: number; duration_ms: number };
 }) {
   const start = row && "in_point_ms" in row ? row.in_point_ms : 0;
   const end = row && "out_point_ms" in row && row.out_point_ms ||
@@ -84,7 +89,8 @@ function Footage({ projectId, source, label, row }: {
   const src = blobUrl(projectId, source.blob_hash, image ? "display" :
     source.media_type === "video" ? "playback" : undefined);
   return <figure>
-    <figcaption>{label} · <bdi dir="ltr">{source.generation_id.slice(0, 10)}</bdi></figcaption>
+    <figcaption title={source.generation_id}>{label} · {showTrim ? spanText(start, end)
+      : <bdi dir="ltr">{source.generation_id.slice(0, 10)}</bdi>}</figcaption>
     {image
       ? <div className="decision-footage"><MediaImage src={src} alt={label} priority showLoadingLabel /></div>
       : <MediaSegmentPlayer src={src} label={label} audioOnly={source.media_type === "audio"}
@@ -179,11 +185,17 @@ export function NewTimelineDecision({ projectId, review, disabled, onDecide, sho
         {data.clips.map((item, index) => {
           const input = data.sources.get(item.generation_id);
           const label = input ? t("workbench:assemblySource", { n: input.number }) : item.generation_id.slice(0, 10);
+          const { start, end } = data.positions[index];
+          const trimmed = !input || item.in_point_ms !== 0 || item.duration_ms !== input.duration_ms;
           return <li key={index}>
             <span className="assembly-order" aria-hidden>{index + 1}</span>
-            <div>
-              <span>{label}</span>
-              <small><bdi dir="ltr">{stamp(item.in_point_ms)} – {stamp(item.in_point_ms + item.duration_ms)}</bdi></small>
+            <div className="assembly-clip">
+              <span>{label} <bdi dir="ltr">{stamp(item.duration_ms)}</bdi></span>
+              <small>{t("workbench:assemblyPosition")} {spanText(start, end)}</small>
+              <div className="assembly-interval" aria-hidden dir="ltr">
+                <i style={{ left: start / data.duration * 100 + "%", width: item.duration_ms / data.duration * 100 + "%" }} />
+              </div>
+              {trimmed && <small>{t("workbench:assemblyTrim")} {spanText(item.in_point_ms, item.in_point_ms + item.duration_ms)}</small>}
               {item.note && <small>{item.note}</small>}
               {item.transition && <small>{t("workbench:tl." + item.transition.type)} · {stamp(item.transition.duration_ms)}</small>}
             </div>
@@ -209,9 +221,26 @@ export function NewTimelineDecision({ projectId, review, disabled, onDecide, sho
     </footer>
     <Modal open={!!source} onClose={() => setActive(undefined)}
       title={t("workbench:tlInspect")} bodyClassName="tl-media-view min-h-0 overflow-y-auto p-4">
-      {clip && source && <Footage projectId={projectId}
-        source={{ generation_id: source.id, media_type: "video", blob_hash: source.blob_hash }}
-        label={t("workbench:assemblySource", { n: source.number })} row={clip} />}
+      {data && active !== undefined && clip && source && <>
+        <Footage key={source.id} showTrim projectId={projectId}
+          source={{ generation_id: source.id, media_type: "video", blob_hash: source.blob_hash }}
+          label={t("workbench:assemblySource", { n: source.number })} row={clip} />
+        <div className="assembly-pager">
+          <Button type="button" size="sm" variant="outline" disabled={!active}
+            aria-label={t("workbench:assemblyPrevious")} onClick={() => setActive(active - 1)}>
+            <ChevronLeft size={16} />
+          </Button>
+          <div aria-live="polite" aria-atomic="true">
+            <strong>{t("workbench:assemblyClip", { current: active + 1, total: data.clips.length })}</strong>
+            <small>{t("workbench:assemblyPosition")} {spanText(data.positions[active].start, data.positions[active].end)}</small>
+          </div>
+          <Button type="button" size="sm" variant="outline" disabled={active + 1 === data.clips.length}
+            aria-label={t("workbench:assemblyNext")} onClick={() => setActive(active + 1)}>
+            <ChevronRight size={16} />
+          </Button>
+        </div>
+        {render?.mute && <p className="assembly-sound-note">{t("workbench:assemblyInspectAudio")}</p>}
+      </>}
     </Modal>
   </section>;
 }

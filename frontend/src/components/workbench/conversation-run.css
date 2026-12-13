@@ -426,6 +426,42 @@
 .assembly-decision li + li { border-top: 1px solid hsl(var(--border)); }
 .assembly-order { color: hsl(var(--muted)); font-size: 12px; min-width: 1.3em; text-align: center; }
 .assembly-decision li button { gap: 5px; padding-inline: 8px; }
+.assembly-clip { display: grid; min-width: 0; gap: 2px; }
+.assembly-clip > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.assembly-clip > span bdi { color: hsl(var(--muted)); font-size: 12px; }
+.assembly-clip small { overflow-wrap: anywhere; }
+.assembly-interval {
+  position: relative;
+  height: 4px;
+  margin: 3px 0;
+  border-radius: 2px;
+  background: hsl(var(--muted) / 0.18);
+  overflow: hidden;
+}
+.assembly-interval i {
+  display: block;
+  position: absolute;
+  height: 100%;
+  background: hsl(var(--accent));
+  border-radius: inherit;
+}
+.assembly-pager {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 14px;
+}
+.assembly-pager small, .assembly-sound-note {
+  display: block;
+  font-size: 12px;
+  color: hsl(var(--muted));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.assembly-sound-note { margin: 12px 0 0; }
 .assembly-format { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; }
 .assembly-format small { flex-basis: 100%; }
 

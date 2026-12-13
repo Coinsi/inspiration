@@ -62,12 +62,22 @@ test("review shows the source number even when a returned cut changed order", ()
   value.proposal.duration_ms -= 500;
   const data = readNewTimeline(value);
   assert.equal(data.duration, 5500);
+  assert.deepEqual(data.positions, [{ start: 0, end: 4000 }, { start: 3500, end: 5500 }]);
   assert.equal(data.sources.get(data.clips[0].generation_id).number, 2);
   assert.equal(data.render.mute, true);
   value.proposal.assembly.render = null;
   assert.equal(readNewTimeline(value).render, null);
   delete value.proposal.assembly;
   assert.equal(readNewTimeline(value).render, undefined);
+});
+
+test("show timeline positions independent of the source trim range", () => {
+  const value = assemblyReview();
+  Object.assign(value.arguments.clips[0], { duration_ms: 1250, in_point_ms: 750 });
+  value.proposal.duration_ms = 5250;
+  assert.deepEqual(readNewTimeline(value).positions, [
+    { start: 0, end: 1250 }, { start: 1250, end: 5250 },
+  ]);
 });
 
 test("reject incomplete, ambiguous or overlong shot lists and malformed export details", () => {

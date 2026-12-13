@@ -1154,5 +1154,11 @@
   "assemblySize": "Export resolution",
   "assemblyLater": "Review the cut after generation. Saving the timeline and exporting the MP4 require separate confirmation.",
   "assemblyLaterSave": "Review the cut after generation. Saving the timeline requires separate confirmation.",
-  "planShotName": "Shot {{index}} · {{title}}"
+  "planShotName": "Shot {{index}} · {{title}}",
+  "assemblyPosition": "Timeline",
+  "assemblyTrim": "Source range",
+  "assemblyPrevious": "Previous clip",
+  "assemblyNext": "Next clip",
+  "assemblyClip": "Clip {{current}} of {{total}}",
+  "assemblyInspectAudio": "You’re viewing the original clip. The export will be muted."
 }

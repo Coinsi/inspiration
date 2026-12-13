@@ -413,6 +413,14 @@ try {
     assert.match(await assembly.innerText(), /MP4 · 9:16 · 720p/);
     assert.equal(await assembly.locator("video").count(), 0);
     assert.equal(await assembly.locator("li").count(), 2);
+    assert.match(await assembly.locator("li").last().innerText(), /时间线\s*0:02 – 0:06/);
+    const spans = await assembly.locator(".assembly-interval").evaluateAll(tracks =>
+      tracks.map(track => {
+        const box = track.getBoundingClientRect(), span = track.firstElementChild.getBoundingClientRect();
+        return [Math.round((span.left - box.left) / box.width * 100), Math.round(span.width / box.width * 100)];
+      }));
+    assert.deepEqual(spans, [[0, 33], [33, 67]]);
+    assert.ok(await assembly.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     // The fixture reloads the same conversation, which retains the prior
     // reading position. Bring the new review into view as a reader would.
     await assembly.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
@@ -427,6 +435,23 @@ try {
   await page.waitForFunction(() => !!document.querySelector(".tl-media-view video")?.videoWidth);
   const clipView = page.getByRole("dialog", { name: "查看源素材" });
   assert.equal(await clipView.locator("video").count(), 1);
+  assert.ok(await action("查看下一段", clipView).isDisabled());
+  assert.match(await clipView.innerText(), /这里播放原片，导出时会静音/);
+  await action("查看上一段", clipView).click();
+  await clipView.getByLabel("原片 1", { exact: true }).waitFor();
+  assert.ok(await action("查看上一段", clipView).isDisabled());
+  assert.match(await clipView.innerText(), /时间线\s*0:00 – 0:02/);
+  await action("查看下一段", clipView).click();
+  await clipView.getByLabel("原片 2", { exact: true }).waitFor();
+  await page.waitForFunction(() => {
+    const video = document.querySelector(".tl-media-view video");
+    return video?.videoWidth && video.readyState >= 2;
+  });
+  assert.match(await clipView.locator("figcaption").innerText(), /原片 2 · 0:00 – 0:04/);
+  assert.equal(await page.locator(".tl-media-view video").count(), 1);
+  await page.setViewportSize({ width: 320, height: 720 });
+  assert.ok(await clipView.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await save("assembly-pager-320");
   await page.keyboard.press("Escape");
   await clipView.waitFor({ state: "hidden" });
   newLine.proposal.assembly.render = null;

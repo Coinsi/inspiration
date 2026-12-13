@@ -165,13 +165,17 @@ export function readNewTimeline(value: unknown) {
   const sources = new Map(plan?.sources.map((s, i) => [s.id, { ...s, number: i + 1 }]));
   if (plan && (sources.size !== clips.length || new Set(clips.map(c => c.generation_id)).size !== clips.length)) return;
   let total = 0;
+  const positions: { start: number; end: number }[] = [];
   for (const [i, c] of clips.entries()) {
     const source = sources.get(c.generation_id);
     if (plan && (!source || c.in_point_ms + c.duration_ms > source.duration_ms)) return;
     const overlap = c.transition?.duration_ms || 0;
     if (2 * overlap > Math.min(c.duration_ms, clips[i + 1]?.duration_ms || 0)) return;
+    // Transitions overlap the next source. Show the complete occupied
+    // interval of each clip, independent of its source in-point.
+    positions.push({ start: total, end: total + c.duration_ms });
     total += c.duration_ms - overlap;
   }
   if (total !== proposal.duration_ms) return;
-  return { ...args, duration: total, render: plan?.render, sources };
+  return { ...args, positions, duration: total, render: plan?.render, sources };
 }

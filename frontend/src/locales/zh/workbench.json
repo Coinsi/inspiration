@@ -1152,5 +1152,11 @@
   "assemblySize": "导出分辨率",
   "assemblyLater": "生成后会先展示剪辑提案。再次确认后才保存时间线并导出 MP4。",
   "assemblyLaterSave": "生成后会先展示剪辑提案。再次确认后才保存时间线。",
-  "planShotName": "分镜 {{index}} · {{title}}"
+  "planShotName": "分镜 {{index}} · {{title}}",
+  "assemblyPosition": "时间线",
+  "assemblyTrim": "截取",
+  "assemblyPrevious": "查看上一段",
+  "assemblyNext": "查看下一段",
+  "assemblyClip": "第 {{current}} 段，共 {{total}} 段",
+  "assemblyInspectAudio": "这里播放原片，导出时会静音。"
 }
