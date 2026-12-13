@@ -99,14 +99,19 @@ class Sequence(Change):
             .limit(1)
         ):
             raise NotFound(msg("generation.theMaterialIsNotFound"))
+        binding = context.input_context.get("assembly")
         pins = {}
         for clip, reference in zip(self.clips, refs, strict=True):
             _, blob, info, _ = media_context._resolve(db, ctx, reference, sources=sources)
             end = clip.in_point_ms + clip.duration_ms
             if info["media_type"] == "image":
+                if binding:
+                    raise Conflict(msg("harness.assemblyBound"))
                 if clip.in_point_ms:
                     raise CapabilityUnsupported(msg("harness.theSourcePointOfTheStaticImageMustBe"))
-            elif info["media_type"] != "video" or end > (info["metadata"].get("duration_ms") or 0):
+            elif info["media_type"] != "video" or (
+                not binding and end > (info["metadata"].get("duration_ms") or 0)
+            ):
                 raise CapabilityUnsupported(
                     msg("harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed")
                 )
@@ -118,6 +123,12 @@ class Sequence(Change):
         if total > 1_800_000:
             raise CapabilityUnsupported(msg("timeline.theTimelineIsUpTo30MinutesLong"))
         snapshot = {"duration_ms": total, "clip_count": len(refs), "sources": fingerprint(pins)}
+        if binding:
+            from app.modules.harness import assembly
+
+            # The hash-bound decoder receipt is available before thumbnails
+            # and blob metadata. It pins both the order and the usable spans.
+            snapshot["assembly"] = assembly.review(binding, self.clips, pins, total)
         if context.work_id:
             snapshot["work"] = source(
                 db, ctx, "work", uuid.UUID(str(context.work_id)), context=context

@@ -167,6 +167,8 @@ def task_context(run, task):
             if ref["kind"] == "attachment"
             and all(ref.get(field) is None for field in ("region", "start_ms", "end_ms"))
         }
+    if cut := (getattr(task, "state", None) or {}).get("outline", {}).get("assembly"):
+        context.input_context["assembly"] = cut
     # Worker packets and persisted proposal arguments use serialized work IDs.
     context.work_id = str(run.work_id) if run.work_id else None
     return context

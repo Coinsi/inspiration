@@ -1827,9 +1827,12 @@
   "shotChanges.binding": "固定引用需要指定该资产的版本。仅关联资产时可以匹配待确认主体，取消固定或移除时请省略版本。",
   "shotChanges.alreadyLinked": "镜头已关联这份资产，请直接调整固定版本或匹配待确认主体。",
   "harness.finishSelectionOnly": "交付文件引用未通过核对。请只修正最后的答复，交付全部结果时省略 artifacts，不能重复制作。",
-  "harness.invalidOutline": "创作顺序无效。请检查可用的保存工具，独立媒体制作只能放在最后。",
+  "harness.invalidOutline": "请检查创作顺序和当前可用的工具。生成后只能接本批视频的剪辑提案和导出。",
   "harness.outlineSource": "请先用 project.read 读取上一步保存的来源，按 outline.argument 传入它的原始 ID。",
   "harness.outlineNext": "请完成并确认当前步骤，再继续后续创作。",
   "harness.durationMismatch": "视频时长、画面或媒体类型与生成参数冲突，请核对时长后再提交。",
-  "harness.videoDuration": "请用 provider_params.duration 指定模型支持的正整数秒数。"
+  "harness.videoDuration": "请用 provider_params.duration 指定模型支持的正整数秒数。",
+  "harness.assemblyVideos": "每个制作任务须生成一段视频。按已保存分镜制作时，请为每个镜头安排一个任务。",
+  "harness.assemblyEvidence": "无法用这批结果核实全部视频、文件版本和时长。已有素材已保留，未继续剪辑或重新生成。",
+  "harness.assemblyBound": "只能用这批已验收的视频和已确认的剪辑版本。请检查素材、顺序、时长和导出设置。"
 }

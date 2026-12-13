@@ -1827,9 +1827,12 @@
   "shotChanges.binding": "Pinning requires a version of this asset. Only link can resolve a subject. Omit the version when unpinning or removing a reference.",
   "shotChanges.alreadyLinked": "This asset is already linked. Pin a version, unpin or match an unresolved subject.",
   "harness.finishSelectionOnly": "The final selection could not be verified. Correct only the final response. Omit artifacts to include all outputs. Do not generate again.",
-  "harness.invalidOutline": "Invalid sequence. Check available project changes and keep independent media generation last.",
+  "harness.invalidOutline": "Check the sequence and available tools. After generation, only an edit of these videos and its export can follow.",
   "harness.outlineSource": "Read the saved source with project.read first. Use its exact ID in outline.argument.",
   "harness.outlineNext": "Complete and confirm the current step before continuing.",
   "harness.durationMismatch": "The expected duration, video stream or media type conflicts with this generation request. Check the duration before submitting.",
-  "harness.videoDuration": "Set provider_params.duration to a positive whole number of seconds supported by this model."
+  "harness.videoDuration": "Set provider_params.duration to a positive whole number of seconds supported by this model.",
+  "harness.assemblyVideos": "Use one video per task. When working from approved shots, provide one task per shot.",
+  "harness.assemblyEvidence": "The complete set of videos, versions or durations could not be verified. Existing footage was retained. No further editing or generation started.",
+  "harness.assemblyBound": "Use only this batch of verified videos and the approved timeline revision. Check the sources, order, durations and export settings."
 }

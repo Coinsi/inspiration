@@ -53,9 +53,19 @@ def video_model(studio, monkeypatch, *, timed=True):
     return provider
 
 
-def story(studio, monkeypatch, *, timed=True):
+def story(studio, monkeypatch, *, timed=True, finish=None, edit=None):
     provider = video_model(studio, monkeypatch, timed=timed)
-    author, key = start(studio, monkeypatch, [SCRIPT, SHOTS, MEDIA])
+    if finish:
+        from tests.test_agent_authoring import Author
+
+        author = Author(studio, monkeypatch, content="保存剧本和分镜，生成视频后剪辑成片。")
+        tools = [SCRIPT, SHOTS, MEDIA, *finish]
+        key = author.action(kind="outline", tools=tools, edit=edit)
+        with author.sessions() as db:
+            row = db.get(ProductionTask, key)
+            assert row.state.get("outline"), (row.status, row.error, row.state)
+    else:
+        author, key = start(studio, monkeypatch, [SCRIPT, SHOTS, MEDIA])
     _, scene = author.save(SCRIPT, title="码头夜色", scenes=SCENES)
     read(author, "scene", scene["id"])
     author.save(SHOTS, scene_id=scene["id"], shots=[
@@ -69,9 +79,8 @@ def story(studio, monkeypatch, *, timed=True):
     ]
 
 
-@pytest.mark.parametrize("wrong", [True, False])
-def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, tmp_path, wrong):
-    author, key, items = story(studio, monkeypatch)
+def submitted_video(studio, monkeypatch, tmp_path, *, wrong=False, finish=None, edit=None):
+    author, key, items = story(studio, monkeypatch, finish=finish, edit=edit)
     sessions = author.sessions
     author.action(kind="tool", tool=MEDIA, arguments={"summary": "按分镜生成", "items": items})
     with sessions() as db:
@@ -159,6 +168,13 @@ def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, t
             assert check["status"] == "passed" and check["coverage"]["full_decode"]
         assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
         assert len(list(db.scalars(select(GenerationJob)))) == 2
+    return author, key, pairs
+
+
+@pytest.mark.parametrize("wrong", [True, False])
+def test_shot_duration_reaches_quote_wire_and_full_decode(studio, monkeypatch, tmp_path, wrong):
+    author, key, pairs = submitted_video(studio, monkeypatch, tmp_path, wrong=wrong)
+    sessions = author.sessions
     if not wrong:
         with sessions.begin() as db:
             # The coordinator may also have looked at these jobs in a

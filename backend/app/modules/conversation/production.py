@@ -824,7 +824,7 @@ def _outline(rows):
         if outline := task.state.get("outline"):
             tools = outline["tools"]
             done = outline["index"]
-            if tools[-1] == "media.plan" and task.status != "succeeded":
+            if tools[-1] in {"media.plan", "media.export_timeline"} and task.status != "succeeded":
                 done = min(done, len(tools) - 1)
             return {"tools": tools, "completed": done}
     return None
@@ -961,6 +961,14 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             if parts:
                 parts.append("\n\n")
             review = task.state.get("review", {}).get("review", {})
+            if review.get("tool") == "project.create_timeline" and (
+                cut := review["result"].get("assembly")
+            ):
+                parts.append(
+                    label_ref("harness.assemblyRender") if cut["render"]
+                    else label_ref("harness.assemblySave")
+                )
+                continue
             if review.get("tool") == "story.update_shots":
                 # A model summary can describe more shots than the actual proposal.
                 # The confirmation surface only describes the checked, atomic batch.

@@ -198,6 +198,10 @@ def execute_validation(ticket, sessions):
 
         state["steps"] = effective_steps([*state.get("steps", []), {"receipt": receipt}])[-20:]
         if passed:
+            if state.get("outline", {}).get("export"):
+                from app.modules.harness import assembly
+
+                assembly.deliver(state, task, job, receipt)
             status, error = ("succeeded" if task.kind == "tool" else "queued"), None
         else:
             status, error = (

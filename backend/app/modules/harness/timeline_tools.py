@@ -266,6 +266,10 @@ def export_timeline(db, ctx, context, args):
     if prior:
         return {**observe_job(db, ctx, prior), "reused": True, "revision": args.revision}
     snapshot, details = _prepare(db, ctx, context, args, lock=True)
+    if binding := task.state.get("outline", {}).get("export"):
+        from app.modules.harness import assembly
+
+        assembly.check_render(binding, snapshot)
     if task.kind == "tool" and task.specification["contract"]["preflight"] != details:
         raise Conflict(msg("projectTools.changed"))
     output_requirements(snapshot, task.specification.get("output_requirements"))

@@ -184,11 +184,20 @@ class ToolAction(Strict):
     message: str = Field(default="", max_length=2000)
 
 
+class AssemblyOptions(Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=120, pattern=r"\S")
+    height: Literal[720, 1080] = 720
+    aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    mute: bool = Field(default=False, strict=True)
+
+
 class OutlineAction(Strict):
     kind: Literal["outline"]
     tools: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(
         min_length=2, max_length=16
     )
+    # Leave persisted pre-assembly actions byte-compatible on replay.
+    edit: AssemblyOptions | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PlanAction(Strict):

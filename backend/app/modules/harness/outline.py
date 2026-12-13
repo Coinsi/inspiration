@@ -9,7 +9,7 @@ import uuid
 
 from app.core.errors import Conflict
 from app.core.localization import msg
-from app.modules.harness import schemas
+from app.modules.harness import assembly, schemas
 from app.modules.tools import capabilities
 
 MEDIA = "media.plan"
@@ -50,9 +50,13 @@ def _invalid():
     return DecisionCorrection(msg("harness.invalidOutline"))
 
 
-def begin(ctx, context, run, task, state, tools):
+def begin(ctx, context, run, task, state, tools, edit=None):
     from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
 
+    before = tools[:tools.index(MEDIA)] if MEDIA in tools else tools
+    suffix = tools[len(before):]
+    assembling = assembly.CREATE in suffix
+    rendering = assembly.EXPORT in suffix
     if (
         not run.conversation_id or task.parent_id or task.kind != "agent"
         or task.key != "coordinator" or task.role != "coordinator" or task.revision != 1
@@ -63,10 +67,26 @@ def begin(ctx, context, run, task, state, tools):
             s.get("receipt", {}).get("tool") != "capabilities.discover"
             for s in state.get("steps", [])
         )
-        or set(tools[:-1]) - DRAFTS or tools[-1] not in DRAFTS | {MEDIA}
-        or (
-            task.specification.get("expected_output") == "artifact" and tools[-1] != MEDIA
+        or set(before) - DRAFTS
+        or suffix not in (
+            [], [MEDIA], [MEDIA, assembly.CREATE], [MEDIA, assembly.CREATE, assembly.EXPORT],
         )
+        or (edit and not assembling)
+        or (
+            edit and not rendering
+            and edit.model_dump(exclude={"name"}) != schemas.AssemblyOptions().model_dump(
+                exclude={"name"}
+            )
+        )
+        or (task.specification.get("expected_output") == "artifact" and not suffix)
+        or (
+            assembling
+            and task.specification.get("output_requirements", {}).get("media_type", "video")
+            != "video"
+        )
+        or (rendering and (
+            "preview" not in run.policy["effects"] or not run.policy.get("max_preview_jobs", 12)
+        ))
     ):
         raise _invalid()
     requested = set(tools)
@@ -90,6 +110,12 @@ def begin(ctx, context, run, task, state, tools):
     for name in sorted(requested):
         contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
     outline = {"tools": tools, "index": 0}
+    if assembling:
+        options = edit or schemas.AssemblyOptions()
+        outline["edit"] = {
+            "name": options.name.strip() if options.name else None,
+            "render": options.model_dump(exclude={"name"}) if rendering else None,
+        }
     state.update(outline=outline, contract=frozen, loaded_tools=names(outline))
 
 
@@ -121,6 +147,10 @@ def confirm(db, ctx, state, review):
     if saved.get("status") != "saved" or not saved.get("resources"):
         raise Conflict(msg("harness.invalidOutline"))
     outline = {"tools": previous["tools"], "index": previous["index"] + 1}
+    if "edit" in previous:
+        outline["edit"] = previous["edit"]
+    if current(outline) == assembly.EXPORT:
+        outline["export"] = assembly.after_approval(previous, saved, review)
     source = SOURCES.get((review["tool"], current(outline)))
     if source:
         kind, argument = source
@@ -145,6 +175,10 @@ def confirm(db, ctx, state, review):
                 for row in requested
             ]
     next_state = {**state, "outline": outline, "loaded_tools": names(outline)}
+    if export := outline.get("export"):
+        next_state["pending_action"] = {
+            "kind": "tool", "tool": assembly.EXPORT, "arguments": export["arguments"],
+        }
     if len(outline.get("sources", [])) == 1:
         # No model inference should be needed to copy a single server-issued
         # UUID. This still claims a normal, independently checked read attempt.
@@ -154,7 +188,10 @@ def confirm(db, ctx, state, review):
     return next_state
 
 
-def check_quote(db, ctx, state):
+def check_quote(db, ctx, state, plan=None):
+    outline = state.get("outline", {})
+    if outline.get("edit"):
+        assembly.check_batch(plan, outline)
     if shots := state.get("outline", {}).get("shots"):
         actual = _files(db, ctx, "shot", [f["id"] for f in shots], lock=True)
         if actual != shots:
@@ -167,6 +204,14 @@ def visible(state):
     result = {
         "tools": outline["tools"], "index": outline["index"], "current": target,
     }
+    if cut := outline.get("assembly"):
+        result["clips"] = [
+            {"generation_id": s["id"], "duration_ms": s["duration_ms"]} for s in cut["sources"]
+        ]
+    if binding := outline.get("export"):
+        result["export"] = binding["arguments"]
+    if outline.get("delivery"):
+        result["delivered"] = True
     if sources := outline.get("sources"):
         result.update(
             sources=sources, argument=outline["argument"], read_ids=outline.get("read_ids", []),
@@ -210,6 +255,10 @@ def guard(state, action):
         if action.tool in READS or (target == MEDIA and action.tool == "media.models"):
             return
         if action.tool == target:
+            if target == assembly.EXPORT and not assembly.matches(
+                action.arguments, outline["export"]["arguments"]
+            ):
+                raise DecisionCorrection(msg("harness.assemblyBound"))
             if key := outline.get("argument"):
                 source = action.arguments.get(key)
                 if not isinstance(source, str) or source not in outline.get("read_ids", []):
@@ -225,6 +274,13 @@ def approved_batch(state):
     if current(outline) != MEDIA:
         raise Conflict(msg("harness.invalidOutline"))
     # No next step is runnable until the existing child join succeeds.
+    if edit := outline.get("edit"):
+        return {
+            **state, "loaded_tools": [],
+            "outline": {
+                "tools": outline["tools"], "index": outline["index"], "joining": True, "edit": edit,
+            },
+        }
     return {
         **state, "loaded_tools": [],
         "outline": {"tools": outline["tools"], "index": len(outline["tools"])},

@@ -612,9 +612,11 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 media_plan.TOOL, spec, ctx=ctx, context=plan_contracts.task_context(run, pending)
             )
             if pending.state.get("outline"):
-                from app.modules.harness import outline
+                from app.modules.harness import assembly, outline
 
-                outline.check_quote(db, ctx, pending.state)
+                if pending.state["outline"].get("edit"):
+                    assembly.check_stages(ctx, run, pending)
+                outline.check_quote(db, ctx, pending.state, plan)
             if media_plan.signature(plan) != pending.state["pending_media_plan"]:
                 raise Conflict(msg("harness.invalidProposal"))
         quotes = None
@@ -814,6 +816,10 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             current = assert_frozen_tool(proposal["tool"], frozen, ctx=ctx, context=context)
             if proposal.get("version") != current.version:
                 raise Conflict(msg("harness.theToolVersionOrExecutionContractHasChangedConfirm"))
+            if task.state.get("outline", {}).get("assembly"):
+                from app.modules.harness import assembly
+
+                assembly.check_stages(ctx, run, task)
             result["applied"] = apply_review(db, ctx, context, proposal)
             from fastapi.encoders import jsonable_encoder
 
@@ -1250,6 +1256,20 @@ def _reconcile(db, run, rows):
                     {"id": str(c.id), "result": compact_result(c.result)} for c in children
                 ],
             }
+            if task.state.get("outline", {}).get("joining"):
+                from app.core.errors import CapabilityUnsupported
+                from app.modules.harness import assembly
+
+                try:
+                    task.state = assembly.join(task.state, children)
+                except (Conflict, CapabilityUnsupported) as exc:
+                    # Never roll back a good final child because a composite
+                    # cannot be built. Do not resubmit that paid child either.
+                    task.status = "failed"
+                    task.error = {
+                        "code": "ASSEMBLY_UNAVAILABLE", **error_fields(exc.message),
+                        "retryable": False,
+                    }
     if run.status in {"paused", "canceled", "needs_plan_approval"}:
         return
     if run.context.get("guidance_pending"):

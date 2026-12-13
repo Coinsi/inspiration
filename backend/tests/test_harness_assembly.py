@@ -1,0 +1,342 @@
+"""One paid batch, an independently approved cut and an immutable local film."""
+
+# ruff: noqa: F811
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from app.models.billing import CreditReservation
+from app.models.conversation import ConversationMessage
+from app.models.generation import GenerationJob
+from app.models.harness import ProductionRun, ProductionTask
+from app.models.timeline import Timeline
+from app.modules.generation import jobs
+from app.modules.harness import runtime
+from app.modules.harness.assembly import CREATE, EXPORT
+from tests.test_generation_billing import account
+from tests.test_harness_credit_retry import claim
+from tests.test_harness_runtime import command
+from tests.test_harness_story_timing import submitted_video
+from tests.test_media_workflow import studio  # noqa: F401
+
+OPTIONS = {"name": "归港初剪", "height": 720, "aspect_ratio": "9:16", "mute": True}
+
+
+def present(studio, monkeypatch, tmp_path, *, render=True):
+    author, key, pairs = submitted_video(
+        studio, monkeypatch, tmp_path, finish=[CREATE, EXPORT] if render else [CREATE],
+        edit=OPTIONS if render else {"name": OPTIONS["name"]},
+    )
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued", (task.status, task.error)
+        assert task.state["pending_action"]["tool"] == CREATE
+        assert task.state["outline"]["index"] == 3
+        expected = task.state["outline"]["assembly"]["sources"]
+        assert [s["duration_ms"] for s in expected] == [2000, 4000]
+        assert not db.scalar(select(Timeline.id))
+    before = len(author.packets)
+    author.action(kind="finish", message="服务端创建草案")
+    assert len(author.packets) == before
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_review", (
+            task.status, task.error, task.state["steps"][-1], task.state.get("decision_feedback"),
+        )
+        ctx = db.get(ConversationMessage, author.message_id).context
+        view = ctx["production"]
+        assert [out["job_id"] for out in ctx["outputs"]] == [str(pairs[t]) for t in (2, 4)]
+        assert view["outline"]["completed"] == 3
+        review, = view["reviews"]
+        assert review["tool"] == CREATE
+        assert review["arguments"]["name"] == OPTIONS["name"]
+        assert review["proposal"]["duration_ms"] == 6000
+        assert [i["generation_id"] for i in review["arguments"]["clips"]] == [
+            source["id"] for source in expected
+        ]
+        proposal = review["proposal"]["assembly"]
+        assert [s["blob_hash"] for s in proposal["sources"]] == [
+            source["expected_blob_hash"] for source in expected
+        ]
+        assert proposal["render"] == (
+            {k: v for k, v in OPTIONS.items() if k != "name"} if render else None
+        )
+        assert not db.scalar(select(Timeline.id))
+        assert not db.scalar(select(GenerationJob.id).where(GenerationJob.provider == "local"))
+        return author, key, expected, {
+            "task_ids": [key], "review_id": review["review_id"],
+            "expected_revision": view["revision"], "request_key": uuid.uuid4(),
+        }
+
+
+def approve_cut(author, decision):
+    for _ in range(2):
+        with author.sessions.begin() as db:
+            command(db, author.ids, author.run_id, "approve_tool", **decision)
+    with author.sessions() as db:
+        line, = db.scalars(select(Timeline))
+        assert line.name == OPTIONS["name"]
+        return line.id, line.revision
+
+
+def run_export(author, key, line_id, revision):
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        action = task.state["pending_action"]
+        assert action["tool"] == EXPORT and task.state["outline"]["index"] == 4
+        assert action["arguments"] == {
+            "timeline_id": str(line_id), "revision": revision, "height": 720,
+            "aspect_ratio": "9:16", "mute": True,
+        }
+        assert not db.scalar(select(GenerationJob.id).where(GenerationJob.provider == "local"))
+    ticket = claim(author.sessions, author.run_id)
+    runtime.execute(ticket, author.sessions)
+    runtime.execute(ticket, author.sessions)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_job", (
+            task.status, task.error, task.state["steps"][-1], task.state.get("decision_feedback"),
+        )
+        render, = db.scalars(select(GenerationJob).where(GenerationJob.provider == "local"))
+        assert render.target_id == line_id and render.input_snapshot["options"]["mute"] is True
+        assert [c["duration_ms"] for c in render.input_snapshot["clips"]] == [2000, 4000]
+        render_id = render.id
+        jobs.execute(db, render_id)
+    runtime.execute(claim(author.sessions, author.run_id), author.sessions)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued", (task.status, task.error)
+        check, = task.state["technical_checks"]
+        assert check["status"] == "passed"
+        assert check["metadata"]["width"] == 720 and check["metadata"]["height"] == 1280
+        assert check["coverage"]["full_decode"]
+        assert abs(check["coverage"]["video_duration_ms"] - 6000) <= 125
+        assert task.state["outline"]["index"] == 5
+        assert task.state["outline"]["delivery"]["expected_blob_hash"] == check["blob_hash"]
+    return render_id
+
+
+def test_save_then_export_publishes_only_the_approved_verified_film(studio, monkeypatch, tmp_path):
+    author, key, expected, decision = present(studio, monkeypatch, tmp_path)
+    ident, revision = approve_cut(author, decision)
+    render_id = run_export(author, key, ident, revision)
+    # A stale model response can neither add a raw take nor replace the requested film.
+    author.action(kind="finish", message="已导出初剪。", artifacts=[expected[1]])
+    with author.sessions() as db:
+        needs_check = db.get(ProductionTask, key).status == "validating_job"
+    if needs_check:
+        for _ in range(2):
+            runtime.execute(claim(author.sessions, author.run_id), author.sessions)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "succeeded", (task.status, task.error)
+        assert db.get(ProductionRun, author.run_id).status == "succeeded"
+        ctx = db.get(ConversationMessage, author.message_id).context
+        assert ctx["production"]["outline"]["completed"] == 5
+        film, = ctx["outputs"]
+        assert film["job_id"] == str(render_id)
+        verified, = task.result["verified_outputs"]
+        assert film["id"] == verified["id"] == task.state["outline"]["delivery"]["id"]
+        assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
+        assert len(list(db.scalars(select(GenerationJob)))) == 3
+    assert account(studio) == (250, 0)
+
+def test_timeline_only_does_not_export_without_a_render_grant(studio, monkeypatch, tmp_path):
+    author, key, _, decision = present(studio, monkeypatch, tmp_path, render=False)
+    line_id, _ = approve_cut(author, decision)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert "pending_action" not in task.state
+        assert task.state["outline"]["index"] == 4
+        assert not db.scalar(select(GenerationJob.id).where(GenerationJob.provider == "local"))
+    author.action(kind="tool", tool=EXPORT, arguments={"timeline_id": str(line_id), "revision": 1})
+    with author.sessions() as db:
+        assert db.get(ProductionTask, key).state["decision_retries"] == 1
+        assert not db.scalar(select(GenerationJob.id).where(GenerationJob.provider == "local"))
+
+
+def test_refusal_waits_for_user_before_allowing_a_different_cut(studio, monkeypatch, tmp_path):
+    from app.modules.harness import service
+
+    author, key, original, decision = present(studio, monkeypatch, tmp_path)
+    for _ in range(2):
+        with author.sessions.begin() as db:
+            command(db, author.ids, author.run_id, "reject_tool", **decision)
+    with author.sessions.begin() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_input" and not db.scalar(select(Timeline.id))
+        assert not service.claim(db, author.run_id)
+        command(db, author.ids, author.run_id, "reply", message="渡轮在前，灯塔只留后 1 秒。")
+
+    def propose(clips):
+        author.action(kind="tool", tool=CREATE, arguments={
+            "name": OPTIONS["name"], "summary": "重排并缩短第二段", "clips": clips,
+        })
+
+    first = {"generation_id": original[1]["id"], "duration_ms": 4000}
+    second = {"generation_id": original[0]["id"], "in_point_ms": 1000, "duration_ms": 1000}
+    propose([first, {**second, "in_point_ms": 1001}])
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued"
+        assert task.state["steps"][-1]["receipt"]["status"] == "failed"
+        assert not db.scalar(select(Timeline.id))
+    propose([first, second])
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_review", (task.error, task.state["steps"][-1])
+        review = task.state["review"]["review"]
+        assert review["result"]["duration_ms"] == 5000
+        decision.update(review_id=task.state["review_id"], request_key=uuid.uuid4(),
+                        expected_revision=db.get(ProductionRun, author.run_id).revision)
+    line_id, _ = approve_cut(author, decision)
+    runtime.execute(claim(author.sessions, author.run_id), author.sessions)
+    with author.sessions() as db:
+        render, = db.scalars(select(GenerationJob).where(GenerationJob.target_id == line_id))
+        clips = render.input_snapshot["clips"]
+        assert [c["generation_id"] for c in clips] == [original[1]["id"], original[0]["id"]]
+        assert [c["duration_ms"] for c in clips] == [4000, 1000]
+        assert clips[1]["in_point_ms"] == 1000
+        assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]
+
+
+@pytest.mark.parametrize("phase", ["proposal", "revision", "file"])
+def test_changed_sources_or_timeline_cannot_silently_replace_the_reviewed_film(
+    studio, monkeypatch, tmp_path, phase
+):
+    from app.core.errors import Conflict
+    from app.models.generation import Generation
+
+    author, key, original, decision = present(studio, monkeypatch, tmp_path)
+    if phase != "proposal":
+        line_id, _ = approve_cut(author, decision)
+    with author.sessions.begin() as db:
+        if phase == "revision":
+            db.get(Timeline, line_id).revision += 1
+        else:
+            source = db.get(Generation, uuid.UUID(original[0]["id"]))
+            source.output_blob_hash = original[1]["expected_blob_hash"]
+    if phase == "proposal":
+        with pytest.raises(Conflict), author.sessions.begin() as db:
+            command(db, author.ids, author.run_id, "approve_tool", **decision)
+        with author.sessions() as db:
+            assert not db.scalar(select(Timeline.id))
+            assert db.get(ProductionTask, key).status == "waiting_review"
+    else:
+        runtime.execute(claim(author.sessions, author.run_id), author.sessions)
+        with author.sessions() as db:
+            parent = db.get(ProductionTask, key)
+            assert parent.state["steps"][-1]["receipt"]["status"] == "failed"
+            assert "delivery" not in parent.state["outline"]
+    with author.sessions() as db:
+        assert not db.scalar(select(GenerationJob.id).where(GenerationJob.provider == "local"))
+        assert len(list(db.scalars(select(GenerationJob)))) == 2
+    assert account(studio) == (250, 0)
+
+
+def test_failed_child_keeps_paid_results_without_starting_a_cut(studio, monkeypatch, tmp_path):
+    author, key, _ = submitted_video(
+        studio, monkeypatch, tmp_path, wrong=True, finish=[CREATE, EXPORT]
+    )
+    with author.sessions() as db:
+        parent = db.get(ProductionTask, key)
+        assert parent.status == "blocked"
+        assert parent.state["outline"]["joining"] and "pending_action" not in parent.state
+        assert not db.scalar(select(Timeline.id))
+        assert len(list(db.scalars(select(GenerationJob)))) == 2
+
+@pytest.mark.parametrize("tools,edit", [
+    (["media.plan", EXPORT], None), ([CREATE, EXPORT], None),
+    (["media.plan", CREATE, CREATE], None),
+    (["media.plan", CREATE, EXPORT, EXPORT], None),
+    (["story.create_script", "media.plan"], OPTIONS),
+    (["media.plan", CREATE], OPTIONS),
+])
+def test_only_one_ordered_assembly_after_generation(studio, monkeypatch, tools, edit):
+    from tests.test_agent_authoring import Author
+
+    author = Author(studio, monkeypatch)
+    key = author.action(kind="outline", tools=tools, edit=edit)
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert not task.state.get("outline") and task.state["decision_retries"] == 1
+        assert not db.scalar(select(GenerationJob.id))
+        assert not db.scalar(select(Timeline.id))
+
+
+@pytest.mark.parametrize("fault", ["count", "image", "missing", "length"])
+def test_invalid_assembly_fails_before_pricing_or_reservation(studio, monkeypatch, fault):
+    from tests.test_harness_story_timing import story
+
+    author, key, items = story(studio, monkeypatch, finish=[CREATE, EXPORT])
+    if fault == "missing":
+        items.pop()
+    elif fault == "length":
+        items[0]["provider_params"] = {"duration": 1800}
+    elif fault == "count":
+        items[1]["count"] = 2
+    else:
+        items[1]["request_type"] = "image"
+    author.action(
+        kind="tool", tool="media.plan", arguments={"summary": "制作并剪辑", "items": items}
+    )
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "queued"
+        assert not task.state.get("pending_plan") and not task.state.get("pending_media_plan")
+        assert not db.scalar(select(CreditReservation.job_id))
+        assert not db.scalar(select(GenerationJob.id))
+
+
+@pytest.mark.parametrize("fault", ["contract", "effect", "storage"])
+def test_recheck_export_policy_before_spending_a_credit(studio, monkeypatch, fault):
+    import copy
+
+    from app.core.errors import Conflict, RunLimitExceeded
+    from tests.test_agent_plan_quotes import approve
+    from tests.test_harness_story_timing import story
+
+    author, key, items = story(studio, monkeypatch, finish=[CREATE, EXPORT])
+    author.action(
+        kind="tool", tool="media.plan", arguments={"summary": "制作并剪辑", "items": items}
+    )
+    with author.sessions.begin() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_plan", task.error
+        run = db.get(ProductionRun, author.run_id)
+        revision = run.revision
+        if fault == "contract":
+            frozen = copy.deepcopy(task.state["contract"])
+            frozen["tool_contracts"][EXPORT]["version"] = "retired"
+            task.state = {**task.state, "contract": frozen}
+        if fault == "storage":
+            run.policy = {**run.policy, "max_output_storage_bytes": 1024}
+        if fault == "effect":
+            run.policy = {**run.policy, "effects": ["read", "candidate"]}
+        assert not run.context.get("preview_reservations")
+    error = RunLimitExceeded if fault == "storage" else Conflict
+    with pytest.raises(error), author.sessions.begin() as db:
+        approve(author, db, uuid.uuid4(), revision, budget=8)
+    with author.sessions() as db:
+        assert db.get(ProductionTask, key).status == "waiting_plan"
+        assert not db.scalar(select(CreditReservation.job_id))
+        assert not db.scalar(select(GenerationJob.id))
+
+
+def test_wire_guards_keep_old_decisions_and_forbid_export_argument_substitution():
+    from app.modules.harness import outline, schemas
+
+    old = {"kind": "outline", "tools": ["story.create_script", "media.plan"]}
+    assert schemas.OutlineAction.model_validate(old).model_dump(mode="json") == old
+    args = {"timeline_id": str(uuid.uuid4()), "revision": 1, "mute": False}
+    state = {"outline": {
+        "tools": ["media.plan", CREATE, EXPORT], "index": 2, "export": {"arguments": args}
+    }}
+    for diff in [{"timeline_id": str(uuid.uuid4())}, {"revision": 2}, {"mute": 0},
+                 {"mute": True}, {"height": 1080}, {"subtitle_mode": "track"}]:
+        with pytest.raises(runtime.DecisionCorrection):
+            outline.guard(
+                state, schemas.ToolAction(kind="tool", tool=EXPORT, arguments=args | diff)
+            )
+    outline.guard(state, schemas.ToolAction(kind="tool", tool=EXPORT, arguments=args))

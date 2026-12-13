@@ -546,5 +546,8 @@
   "tools.project.update_timeline": "Propose edits to an existing timeline. Get revision and usage IDs from media.read_timeline. Specify track and action for each edit. Omit id for add, supply it for update or remove. Picture positions start at 1. Saves on approval.",
   "tools.story.update_shots": "Propose edits to 1–24 existing shots. Copy each id and updated_at from project.browse or project.read to shot_id and expected_updated_at. Include changed storyboard fields only. Empty strings clear fields. Only specify changed references with link, pin, unpin or remove.",
   "conversation.reviewStoryboard": "Proposed shots {{shots}} · Changes {{changes}}. Nothing has been saved yet.",
-  "conversation.outlineDeclined": "This step was declined. Later steps are on hold. Describe the changes you want or stop the task."
+  "conversation.outlineDeclined": "This step was declined. Later steps are on hold. Describe the changes you want or stop the task.",
+  "harness.assemblyName": "Storyboard rough cut",
+  "harness.assemblySave": "Save a new timeline in the approved production order.",
+  "harness.assemblyRender": "Save a new timeline in the approved production order and export an MP4."
 }

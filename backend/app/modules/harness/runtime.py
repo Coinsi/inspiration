@@ -620,7 +620,9 @@ def apply_action(db, ticket, action):
     if isinstance(action, schemas.OutlineAction):
         from app.modules.harness import outline
 
-        outline.begin(ctx, tool_context(run, ticket, task), run, task, state, action.tools)
+        outline.begin(
+            ctx, tool_context(run, ticket, task), run, task, state, action.tools, action.edit
+        )
         attempt.operation = {**attempt.operation, "phase": "outline", "tools": action.tools}
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
     elif isinstance(action, schemas.ToolAction):
@@ -903,9 +905,14 @@ def apply_action(db, ticket, action):
                     msg("harness.theNumberOfProductionTasksHasReachedTheLimit")
                 )
             if state.get("outline"):
-                from app.modules.harness import outline
+                from app.modules.harness import assembly, outline
 
-                outline.check_quote(db, ctx, state)
+                if state["outline"].get("edit"):
+                    assembly.check_stages(ctx, run, task)
+                try:
+                    outline.check_quote(db, ctx, state, standalone)
+                except CapabilityUnsupported as exc:
+                    raise DecisionCorrection(exc.message) from exc
             state["pending_media_plan"] = signature
             _request_plan(
                 db, ticket, locked, ctx, state, standalone,
@@ -1102,6 +1109,11 @@ def apply_action(db, ticket, action):
             verify_output,
         )
 
+        if delivery := state.get("outline", {}).get("delivery"):
+            # A model cannot accidentally publish every intermediate clip, or
+            # substitute another result for the approved and verified render.
+            expected = "artifact"
+            action = action.model_copy(update={"artifacts": [delivery]})
         if expected == "reply" and echoes_saved_resources(state, action.artifacts):
             # Discard duplicate project links. Neither the suggestion nor
             # the stored approval can stand in for generated file evidence.
