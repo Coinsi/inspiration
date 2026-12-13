@@ -543,6 +543,47 @@ try {
   await page.keyboard.press("Escape");
   await detail.waitFor({ state: "hidden" });
 
+  cap.status = "failed";
+  cap.error = {};
+  cap.tasks = [{
+    id: "paid", goal: "生成下一段视频", role: "worker", status: "failed",
+    error: { code: "QUOTA_EXCEEDED", message: "本次制作的资源预算不足", retryable: false,
+      detail: { run_limits: { max_output_storage_bytes: 2 ** 28 + 1, max_media_transfer_bytes: 13 * 2 ** 30 } } },
+  }];
+  cap.revision++;
+  cap.event_sequence++;
+  conversation.messages = [first, {
+    ...reply, status: "failed", task_id: cap.id, content: "已有成果已保留。",
+    context: { production: { ...production, run_id: cap.id, status: cap.status,
+      revision: cap.revision, event_sequence: cap.event_sequence, saved_resources: [], limits: cap.policy } },
+    progress: [{ id: "paid", tool: "media.generate", status: "failed", message: "生成下一段视频",
+      error: { code: "QUOTA_EXCEEDED" } }],
+  }];
+  await page.setViewportSize({ width: 320, height: 808 });
+  await load();
+  await page.locator(".production-brief-toggle").click();
+  await detail.getByText(/建议填 0.251 /).waitFor();
+  await detail.getByText(/建议填 13 /).waitFor();
+  assert.equal(await detail.locator(".production-resource-stop").count(), 2);
+  assert.equal(await detail.locator('a[href*="/billing"]').count(), 0);
+  assert.equal(await action("重试", detail).count(), 0);
+  assert.ok(await apply.isDisabled());
+  assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const outputLimit = detail.getByLabel("生成文件存储上限（GiB）");
+  assert.equal(await outputLimit.getAttribute("placeholder"), "当前 8,326,331 B");
+  await outputLimit.scrollIntoViewIfNeeded();
+  await save("quota-stop-320");
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await save("quota-stop-desktop");
+  await outputLimit.fill("0.251");
+  await apply.click();
+  await detail.getByText(/仍有执行上限未解除/).waitFor();
+  assert.equal(await detail.locator(".production-resource-stop").count(), 1);
+  assert.deepEqual(controls.at(-1).limits, { max_output_storage_bytes: Math.floor(0.251 * 2 ** 30) });
+  assert.equal(controls.length, 3);
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden" });
+
   conversation.messages = Array.from({ length: 24 }, (_, i) => ({
     ...reply, ordinal: i + 1, id: "past-" + i, task_id: "task-" + i, context: {
       production: { ...production, run_id: "task-" + i },

@@ -9,7 +9,7 @@ await build({
   outfile: fileURLToPath(output),
   format: "esm",
 });
-const { blockedByLimit, stoppedBy, displayLimit, limits, limitPatch } = await import(output.href);
+const { blockedByLimit, stoppedBy, displayLimit, limits, limitPatch, resourceShortfalls, suggestedLimit } = await import(output.href);
 
 test("only submit edited limits, even with non-round minute and GiB balances", () => {
   const policy = {
@@ -47,4 +47,40 @@ test("a manual pause stays resumable, a cumulative stop needs a limit change", (
   run.tasks[0].error.code = "QUOTA_EXCEEDED";
   assert.equal(stoppedBy(run), undefined);
   assert.equal(blockedByLimit(run), false);
+});
+
+test("only outstanding production resources are highlighted across multiple failed steps", () => {
+  function failed(run_limits) {
+    return { status: "failed", error: { code: "QUOTA_EXCEEDED", detail: { run_limits } } };
+  }
+  const run = {
+    status: "failed",
+    policy: { max_output_storage_bytes: 60, max_model_tokens: 3, max_preview_jobs: 5, max_parallel: 1 },
+    tasks: [
+      failed({ max_output_storage_bytes: 130, max_model_tokens: 100, max_parallel: 8 }),
+      failed({ max_output_storage_bytes: 100, max_model_tokens: 200 }),
+      failed({ max_model_tokens: "250", max_preview_jobs: 4 }),
+      { ...failed({ max_preview_jobs: 8 }), status: "superseded" },
+    ],
+  };
+  assert.deepEqual(resourceShortfalls(run), { max_output_storage_bytes: 130, max_model_tokens: 200 });
+  assert.equal(stoppedBy(run), "max_model_tokens");
+  run.policy.max_model_tokens = 200;
+  assert.equal(stoppedBy(run), "max_output_storage_bytes");
+  run.policy.max_output_storage_bytes = 130;
+  assert.equal(stoppedBy(run), undefined);
+  assert.deepEqual(resourceShortfalls(run), {});
+  run.policy.max_output_storage_bytes = 0;
+  run.status = "canceled";
+  assert.equal(stoppedBy(run), undefined);
+});
+
+test("GiB examples never leave the last attempt one byte short", () => {
+  const field = limits.find(field => field.key === "max_output_storage_bytes");
+  for (const bytes of [1, 53, 2 ** 26, 2 ** 27 + 1, 2 ** 30 - 1, 100 * 2 ** 30]) {
+    const suggestion = suggestedLimit(bytes, field);
+    const patch = limitPatch({ [field.key]: 0 }, { [field.key]: String(suggestion) });
+    assert.ok(patch[field.key] >= bytes);
+    assert.ok(suggestion <= field.max);
+  }
 });

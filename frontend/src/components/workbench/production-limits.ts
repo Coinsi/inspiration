@@ -39,13 +39,40 @@ export function limitPatch(policy: Policy, edits: Record<string, string>) {
   return result;
 }
 
-export function stoppedBy(run: Pick<ProductionRun, "status" | "error" | "tasks">) {
+type Run = Pick<ProductionRun, "status" | "error" | "tasks" | "policy">;
+const resources = ["max_preview_jobs", "max_model_tokens", "max_output_storage_bytes", "max_media_transfer_bytes"] as const;
+
+// A receipt describes the last attempt. Never sum different steps' thresholds
+// or apply a proposed increase before the user edits and saves the form.
+export function resourceShortfalls(run: Run) {
+  const required: Partial<Record<Field["key"], number>> = {};
+  if (!["needs_attention", "failed", "paused", "needs_plan_approval"].includes(run.status)) return required;
+  for (const { status, error } of run.tasks) {
+    if (status !== "failed" || error?.code !== "QUOTA_EXCEEDED" || !error.detail?.run_limits) continue;
+    for (const key of resources) {
+      const value = error.detail.run_limits[key];
+      const current = run.policy?.[key];
+      if (typeof current === "number" && Number.isSafeInteger(value) && value > current) {
+        required[key] = Math.max(required[key] || 0, value);
+      }
+    }
+  }
+  return required;
+}
+
+export function suggestedLimit(minimum: number, { factor }: Field) {
+  // Give a usable GiB example, rounding up to avoid suggesting even one byte too little.
+  return factor === 1 ? minimum : Math.ceil(minimum * 1000 / factor) / 1000;
+}
+
+export function stoppedBy(run: Run, required = resourceShortfalls(run)) {
   if (run.status === "paused") {
     if (run.error?.code === "TOTAL_ACTION_LIMIT") return "max_total_actions";
     if (run.error?.code === "ACTIVE_TIME_LIMIT") return "max_active_seconds";
   }
   if (["needs_attention", "failed", "paused"].includes(run.status) &&
       run.tasks.some(task => task.status === "failed" && task.error?.code === "ACTION_LIMIT")) return "max_actions";
+  return resources.find(key => required[key] !== undefined);
 }
 
 export function blockedByLimit(run: Pick<ProductionRun, "status" | "error">) {

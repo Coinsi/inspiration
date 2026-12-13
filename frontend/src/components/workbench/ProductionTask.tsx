@@ -58,7 +58,10 @@ type Task = {
     message?: string;
     retryable?: boolean;
     recovery?: string;
-    detail?: { reason?: string; required_units?: number; available_units?: number; shortfall_units?: number };
+    detail?: {
+      reason?: string; required_units?: number; available_units?: number; shortfall_units?: number;
+      run_limits?: Record<string, number>;
+    };
   };
   result?: { message?: string; review?: Review };
   state?: {
@@ -801,7 +804,9 @@ export function ProductionTask({
                       </div>
                     )}
                   {task.error?.message && (
-                    <p className="production-error">{task.error.message}</p>
+                    <p className="production-error">{task.error.detail?.run_limits
+                      ? uiText(task.error.retryable ? "workbench:usageReadyToRetry" : "workbench:usageStepBlocked")
+                      : task.error.message}</p>
                   )}
                   {task.status === "uncertain" && (
                     <p>{uiText("workbench:theResultHasNotBeenVerifiedResubmissionIsOn")}</p>
@@ -855,7 +860,7 @@ export function ProductionTask({
                       >
                         <RotateCcw size={14} />{uiText("common:retry")}</button>
                     )}
-                  {task.status === "failed" && task.error?.code === "QUOTA_EXCEEDED" && (
+                  {task.status === "failed" && task.error?.code === "QUOTA_EXCEEDED" && !task.error.detail?.run_limits && (
                     <a className="production-credit-link" href={`/billing?section=memberships&project=${encodeURIComponent(projectId)}`}>
                       {task.error.detail?.reason === "insufficient_personal_credits" ? uiText("workbench:additionalPoints") : uiText("workbench:viewCreditsAndQuotas")}
                     </a>

@@ -1105,5 +1105,12 @@
   "usageLimitPaused": "执行已达上限，成果已保留",
   "usageRetry": "提高单步上限后，受阻的步骤会重新排队。",
   "shotEditScope": "实际改动的镜头",
-  "shotEditChanges": "{{n}} 处改动"
+  "shotEditChanges": "{{n}} 处改动",
+  "usageReadyToRetry": "资源上限已满足上次请求。点击「重试」提交原生成任务。",
+  "usageStepBlocked": "这一步超出了本次制作的资源上限。请查看「用量与资源设置」。",
+  "usageNeeded": "按上次尝试的用量，建议填 {{value}} 或更高，最多 {{max}}。",
+  "usageExceedsCap": "上次尝试所需的用量超过可设上限 {{max}}。请拆分任务或减少用量。",
+  "usageAfterChange": "满足所需上限后，普通步骤会重新排队。付费生成仍需点击「重试」。",
+  "usageExactBytes": "当前 {{value}} B",
+  "usageExactSeconds": "当前 {{value}} 秒"
 }

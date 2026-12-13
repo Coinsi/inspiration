@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
 import { formatLocale, message as t } from "@/lib/localization";
 import type { ProductionRun } from "./ProductionTask";
-import { displayLimit, limitPatch, limits, stoppedBy } from "./production-limits";
+import { displayLimit, limitPatch, limits, resourceShortfalls, stoppedBy, suggestedLimit } from "./production-limits";
 
 function amount(value: number, unit: string) {
   if (unit === "model_tokens") return value.toLocaleString(formatLocale());
@@ -66,16 +66,32 @@ function EditLimits({ run, pending, onApply }: SettingsProps) {
   const { policy } = run;
   const [edits, setEdits] = useState<Record<string, string>>({});
   const patch = limitPatch(policy, edits);
-  const hit = stoppedBy(run);
+  const required = resourceShortfalls(run);
+  const hit = stoppedBy(run, required);
   const available = limits.filter(field => typeof policy[field.key] === "number");
-  const primary = available.find(field => field.key === hit);
-  const fields = available.filter(field => field.key !== hit);
-  const hardStop = primary && Number(policy[primary.key]) >= primary.max * primary.factor;
+  const attention = available.filter(field => field.key === hit || required[field.key] !== undefined);
+  const fields = available.filter(field => !attention.includes(field));
+  function hint(field: typeof limits[number]) {
+    const minimum = required[field.key];
+    const cap = field.max * field.factor;
+    if (minimum && minimum > cap) return t("workbench:usageExceedsCap", { max: field.max });
+    if (minimum) return t("workbench:usageNeeded", { value: suggestedLimit(minimum, field), max: field.max });
+    if (Number(policy[field.key]) >= cap) return t("workbench:usageHardStop");
+    return t("workbench:usageRaise", { max: field.max });
+  }
   function input(field: typeof limits[number]) {
+    const exact = displayLimit(policy, field);
+    // Avoid clipping a 17-digit decimal on a phone. Keep the exact saved
+    // bytes/seconds visible, and submit only values explicitly typed here.
+    const useHint = field.factor > 1 && exact.length > 12;
+    const current = useHint ? t(field.factor === 60 ? "workbench:usageExactSeconds" : "workbench:usageExactBytes", {
+      value: Number(policy[field.key]).toLocaleString(formatLocale()),
+    }) : undefined;
     return <label key={field.key}>{t("workbench:" + field.label)}
       <Input unstyled type="number" name={field.key} min={field.min} max={field.max}
         step={field.factor === 1 ? 1 : "any"} disabled={pending}
-        value={edits[field.key] ?? displayLimit(policy, field)}
+        value={edits[field.key] ?? (useHint ? "" : exact)} placeholder={current}
+        title={current}
         onChange={event => setEdits({ ...edits, [field.key]: event.target.value })} />
     </label>;
   }
@@ -84,16 +100,17 @@ function EditLimits({ run, pending, onApply }: SettingsProps) {
     event.preventDefault();
     if (canSave) onApply(patch);
   }}>
-    {primary && <div className="production-resource-fields production-resource-stop" role="status">
-      {input(primary)}
-      <small>{hardStop ? t("workbench:usageHardStop") : t("workbench:usageRaise", { max: primary.max })}</small>
-    </div>}
-    {primary ? <details>
+    {attention.map(field => <div key={field.key} className="production-resource-fields production-resource-stop">
+      {input(field)}
+      <small>{hint(field)}</small>
+    </div>)}
+    {attention.length > 0 ? <details>
       <summary>{t("workbench:usageOther")}</summary>
       <div className="production-resource-fields">{fields.map(input)}</div>
     </details> : <div className="production-resource-fields">{fields.map(input)}</div>}
     {!patch && <small role="alert">{t("workbench:usageInvalid")}</small>}
-    {hit === "max_actions" && !hardStop && <small>{t("workbench:usageRetry")}</small>}
+    {attention.some(field => field.key === "max_actions" && Number(policy.max_actions) < field.max) && <small>{t("workbench:usageRetry")}</small>}
+    {Object.keys(required).length > 0 && <small>{t("workbench:usageAfterChange")}</small>}
     <small>{t("workbench:usageScope")}</small>
     <button type="submit" disabled={!canSave}>{t("workbench:maximumNumberOfSavedResources")}</button>
   </form>;

@@ -1107,5 +1107,12 @@
   "usageLimitPaused": "Limit reached. Completed work is saved.",
   "usageRetry": "Raising the per-step limit requeues the affected steps.",
   "shotEditScope": "Shots with changes",
-  "shotEditChanges": "{{n}} edits"
+  "shotEditChanges": "{{n}} edits",
+  "usageReadyToRetry": "The previous request now fits. Select Retry to submit the original generation.",
+  "usageStepBlocked": "This step exceeded a resource limit for this run. Check usage and resource settings.",
+  "usageNeeded": "Based on the last attempt, enter {{value}} or more, up to {{max}}.",
+  "usageExceedsCap": "The last attempt needed more than the maximum of {{max}}. Split the task or reduce its size.",
+  "usageAfterChange": "Once the limits allow it, ordinary steps rejoin the queue. Paid generation still requires Retry.",
+  "usageExactBytes": "Current {{value}} B",
+  "usageExactSeconds": "Current {{value}} s"
 }
