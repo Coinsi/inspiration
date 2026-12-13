@@ -537,7 +537,18 @@ def test_hidden_tab_activity_is_one_bounded_read_without_transcripts(studio):
         for field in ("content", "progress", "context", "input_snapshot", "routing_state"):
             assert "." + field not in statements[0]
 
+        with sql(db) as statements:
+            page = service.conversation_page(db, ctx, archived=False, offset=0, q="")
+        assert len(statements) == 1 and len(page) == 30
+        assert {r["id"] for r in page} == set(keys) - {keys[1], keys[2]}
+        assert {r["id"] for r in page if r.get("activity") == "busy"} == {keys[0], *keys[6:]}
+        for field in ("content", "progress", "context", "input_snapshot", "routing_state"):
+            assert "." + field not in statements[0]
+
     url = f"/api/v1/projects/{ids['project']}/conversations/activity"
+    restored = client.get(url.removesuffix("/activity"))
+    assert restored.status_code == 200
+    assert sum(r.get("activity") == "busy" for r in restored.json()) == 27
     result = client.get(url, params={"ids": [str(cid) for cid in keys]})
     assert result.status_code == 200
     assert len(result.json()) == 27
@@ -573,3 +584,7 @@ def test_hidden_tab_tracks_real_run_and_ignores_stale_or_mislinked_messages(stud
             db.flush()
             expected = [{"id": first.id, "status": public}] if public else []
             assert service.tab_activity(db, ctx, [first.id, second.id]) == expected
+            page = service.conversation_page(db, ctx, archived=False, offset=0, q="")
+            assert {row["id"]: row.get("activity") for row in page} == {
+                first.id: public, second.id: None,
+            }

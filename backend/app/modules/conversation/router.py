@@ -4,12 +4,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, _bearer, get_project_context, require_action
-from app.models.conversation import Conversation
 from app.modules.conversation import schemas, service
 
 router = APIRouter(prefix="/projects/{project_id}/conversations", tags=["conversations"])
@@ -48,19 +46,7 @@ def listing(
     offset: int = Query(0, ge=0),
     q: str = Query("", max_length=120),
 ):
-    query = select(Conversation).where(
-        Conversation.project_id == ctx.project.id,
-        Conversation.created_by == ctx.user.id,
-        Conversation.archived_at.is_not(None) if archived else Conversation.archived_at.is_(None),
-    )
-    if q.strip():
-        query = query.where(Conversation.title.ilike(f"%{q.strip()}%"))
-    return [
-        service.summary(c)
-        for c in db.scalars(
-            query.order_by(Conversation.updated_at.desc(), Conversation.id).offset(offset).limit(30)
-        )
-    ]
+    return service.conversation_page(db, ctx, archived=archived, offset=offset, q=q)
 
 
 @router.post("")

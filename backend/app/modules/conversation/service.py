@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from sqlalchemy import and_, case, func, literal_column, select
+from sqlalchemy.orm import aliased
 
 from app.core import audit
 from app.core.config import settings
@@ -139,13 +140,16 @@ def update(db, ctx, conversation_id, data):
     return summary(c)
 
 
-def tab_activity(db, ctx, ids):
-    """Report active tabs in one owner-scoped query. Never read the transcript."""
+_TAB_STATUS = {1: "paused", 2: "busy", 3: "needs_review"}
+
+
+def _tab_activity(c):
+    """Aggregate only an authorized page or a bounded set of owned tabs."""
     from app.models.generation import GenerationJob as Job
     from app.models.harness import ProductionRun as Run
     from app.modules.conversation import media, production
 
-    c, m = Conversation, ConversationMessage
+    m = ConversationMessage
     priority = {"paused": 1, "queued": 2, "running": 2, "needs_review": 3}
 
     def rank(states, column):
@@ -159,8 +163,8 @@ def tab_activity(db, ctx, ids):
         (m.execution_kind == "generation", rank(media.STATES, Job.status)),
         else_=case(priority, value=m.status, else_=0),
     )
-    rows = db.execute(
-        select(c.id, func.max(state))
+    return (
+        select(c.id, func.max(state).label("activity"))
         .select_from(c)
         .join(m, m.conversation_id == c.id)
         .outerjoin(Run, and_(
@@ -173,14 +177,45 @@ def tab_activity(db, ctx, ids):
             Job.project_id == c.project_id, Job.created_by == c.created_by,
         ))
         .where(
-            c.id.in_(ids), c.project_id == ctx.project.id, c.created_by == ctx.user.id,
             m.role == literal_column("'assistant'"), m.status.in_(ACTIVE),
         )
         .group_by(c.id)
-        .order_by(c.id)
     )
-    statuses = {1: "paused", 2: "busy", 3: "needs_review"}
-    return [{"id": cid, "status": statuses[value]} for cid, value in rows if value]
+
+
+def tab_activity(db, ctx, ids):
+    """Report active tabs in one owner-scoped query. Never read the transcript."""
+    c = Conversation
+    rows = db.execute(
+        _tab_activity(c).where(
+            c.id.in_(ids), c.project_id == ctx.project.id, c.created_by == ctx.user.id,
+        ).order_by(c.id)
+    )
+    return [{"id": cid, "status": _TAB_STATUS[value]} for cid, value in rows if value]
+
+
+def conversation_page(db, ctx, *, archived, offset, q):
+    c = Conversation
+    query = select(c).where(
+        c.project_id == ctx.project.id,
+        c.created_by == ctx.user.id,
+        c.archived_at.is_not(None) if archived else c.archived_at.is_(None),
+    )
+    if q.strip():
+        query = query.where(c.title.ilike(f"%{q.strip()}%"))
+    # Limit before joining messages. A returning user can find approvals and
+    # pending deliveries even after closing the original browser session.
+    page = aliased(c, query.order_by(c.updated_at.desc(), c.id).offset(offset).limit(30).cte())
+    activity = _tab_activity(page).subquery()
+    rows = db.execute(
+        select(page, activity.c.activity)
+        .outerjoin(activity, activity.c.id == page.id)
+        .order_by(page.updated_at.desc(), page.id)
+    )
+    return [
+        {**summary(chat), "activity": _TAB_STATUS[value]} if value else summary(chat)
+        for chat, value in rows
+    ]
 
 
 def _has_active(db, c, *, include_production):
