@@ -1589,6 +1589,24 @@ def lock_attempt(db, ticket):
     return AttemptLock(db.get_nested_transaction() or db.get_transaction(), run, *pair)
 
 
+def lock_active_attempt(db, ticket) -> AttemptLock | None:
+    """Authorize a live worker before it begins or publishes detached work."""
+    locked = lock_attempt(db, ticket)
+    if not locked:
+        return None
+    run, task, attempt = locked
+    if (
+        run.status in TERMINAL
+        or task.lease_token != attempt.lease_token
+        or task.status != "running"
+        or attempt.status != "started"
+        or not task.lease_expires_at
+        or task.lease_expires_at <= now()
+    ):
+        return None
+    return locked
+
+
 def renew_lease(db, ticket, *, lease_seconds=180):
     run_id = uuid.UUID(ticket["run_id"])
     if not db.scalar(

@@ -16,7 +16,7 @@ from app.models.enums import Role
 from app.models.generation import Generation, GenerationJob
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask, SandboxExecution
 from app.models.identity import Membership, Project, User
-from app.modules.harness import checkpoint, resources, runtime, sandbox_tools, service
+from app.modules.harness import checkpoint, resources, sandbox_tools, service
 from app.modules.harness.error_copy import error_fields
 from app.storage import cas
 
@@ -38,7 +38,7 @@ def _approval(db, task, run, ident):
 
 def _prepare(sessions, ticket, ident):
     with sessions() as db:
-        locked = runtime._get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         if not locked:
             return
         run, task, _ = locked
@@ -63,7 +63,7 @@ def _prepare(sessions, ticket, ident):
             raise Conflict(msg("sandbox.invalidInput"))
         files.append((info["file"], data))
     with sessions() as db:
-        locked = runtime._get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         if not locked:
             return
         run, task, _ = locked
@@ -86,7 +86,7 @@ def _prepare(sessions, ticket, ident):
 
 def _connected(sessions, ticket, ident, box, program, snapshot):
     with sessions() as db:
-        locked = runtime._get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         if not locked:
             raise Conflict(msg("sandbox.interrupted"))
         run, task, _ = locked
@@ -210,7 +210,7 @@ def _complete(sessions, ticket, ident, program, snapshot, output, cleaned):
             if program.output == "image"
             else None
         )
-        locked = runtime._get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         if not locked:
             raise Conflict(msg("sandbox.interrupted"))
         run, task, attempt = locked
@@ -266,7 +266,7 @@ def _complete(sessions, ticket, ident, program, snapshot, output, cleaned):
 
 def _failed(sessions, ticket, ident, exc, cleaned, *, sandbox_id=None):
     with sessions() as db:
-        locked = runtime._get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         row = db.get(SandboxExecution, ident)
         if not row or row.state == "succeeded":
             return

@@ -38,7 +38,6 @@ def _cancellation(ticket, sessions):
 def execute_finish_validation(ticket, sessions):
     """Validate a fixed final selection against its coordinator's requirements."""
     from app.modules.harness.evidence import collect_receipts
-    from app.modules.harness.runtime import _get_locked
     from app.modules.harness.schemas import FinishAction
     from app.modules.harness.verification import artifact_outputs
 
@@ -66,7 +65,7 @@ def execute_finish_validation(ticket, sessions):
         for item in prepared
     ]
     with sessions() as db:
-        locked = _get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         if not locked:
             service.finish_attempt(db, ticket, locked=locked, result={"technical_checks": checks})
             db.commit()
@@ -113,7 +112,6 @@ def execute_finish_validation(ticket, sessions):
 
 def execute_validation(ticket, sessions):
     from app.modules.harness.media_tools import observe_job
-    from app.modules.harness.runtime import _get_locked
 
     with sessions() as db:
         run = db.get(ProductionRun, uuid.UUID(ticket["run_id"]))
@@ -143,14 +141,14 @@ def execute_validation(ticket, sessions):
     canceled = _cancellation(ticket, sessions)
     checks = [validate_prepared(item, canceled=canceled) for item in prepared]
     with sessions() as db:
-        locked = _get_locked(db, ticket)
+        locked = service.lock_active_attempt(db, ticket)
         if not locked:
             service.finish_attempt(
                 db, ticket, locked=locked, result={"technical_checks": checks, "job_id": job_id}
             )
             db.commit()
             return
-        run, task, _ = locked
+        run, task, attempt = locked
         from app.modules.harness.resources import settle_media
 
         ctx = service.execution_context(db, run)
@@ -205,7 +203,7 @@ def execute_validation(ticket, sessions):
                     "job_id": job_id,
                 },
             )
-        record(state, receipt, locked.attempt, status=status)
+        record(state, receipt, attempt, status=status)
         service.finish_attempt(
             db, ticket, locked=locked, status=status, state=state, result=receipt, error=error
         )

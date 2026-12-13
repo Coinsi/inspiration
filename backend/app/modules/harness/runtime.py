@@ -25,9 +25,20 @@ from app.core.errors import (
 from app.core.localization import Message, msg
 from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
-from app.modules.harness import kernel, media_plan, schemas, service
+
+# Load all three execution stages together. A detached media receipt can be
+# the first invocation of validation many hours after this worker started.
+from app.modules.harness import (
+    kernel,
+    media_plan,
+    sandbox_execution,
+    schemas,
+    service,
+    validation_stage,
+)
 from app.modules.harness.compiled_plans import PENDING as COMPILED_PLANS
 from app.modules.harness.error_copy import error_fields
+from app.modules.harness.service import lock_active_attempt as _get_locked
 from app.modules.tools import capabilities
 from app.modules.tools.invocation import invoke
 
@@ -96,23 +107,6 @@ def tool_context(run, ticket, task=None):
         },
     })
     return context
-
-
-def _get_locked(db, ticket):
-    locked = service.lock_attempt(db, ticket)
-    if not locked:
-        return None
-    run, task, attempt = locked
-    if (
-        run.status in service.TERMINAL
-        or task.lease_token != attempt.lease_token
-        or task.status != "running"
-        or attempt.status != "started"
-        or not task.lease_expires_at
-        or task.lease_expires_at <= service.now()
-    ):
-        return None
-    return locked
 
 
 def _reserve_decision(db, ticket, locked, prepared, media):
@@ -1075,19 +1069,13 @@ def execute(ticket, sessions=None):
             return
         preparing_generation = bool(prepared.get("generation_preparation"))
         if prepared.get("sandbox_execution_id"):
-            from app.modules.harness import sandbox_execution
-
             sandbox_execution.execute(ticket, sessions, prepared["sandbox_execution_id"])
             return
         if prepared.get("validation_finish"):
-            from app.modules.harness.validation_stage import execute_finish_validation
-
-            execute_finish_validation(ticket, sessions)
+            validation_stage.execute_finish_validation(ticket, sessions)
             return
         if prepared.get("validation_job_id"):
-            from app.modules.harness.validation_stage import execute_validation
-
-            execute_validation(ticket, sessions)
+            validation_stage.execute_validation(ticket, sessions)
             return
         if prepared["pending_action"]:
             action = kernel.ACTION.validate_python(prepared["pending_action"])
