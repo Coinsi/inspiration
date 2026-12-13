@@ -16,6 +16,10 @@ class CompletionReadError(ValueError):
     """Only locally authored messages from this reader are safe to show to users."""
 
 
+class CompletionInterrupted(CompletionReadError):
+    """No terminal response was received. Only a new model decision may be retried."""
+
+
 def _check_transport(size):
     if size > MAX_TRANSPORT_BYTES:
         raise CompletionReadError("模型回复的传输数据超过平台接收上限")
@@ -64,7 +68,7 @@ class _Reply:
 
     def result(self):
         if not self.finished:
-            raise CompletionReadError("模型回复中断，未收到上游结束标记")
+            raise CompletionInterrupted("模型回复中断，未收到上游结束标记")
         if not self.size:
             raise CompletionReadError("上游模型返回了空回复")
         return self.text.getvalue(), self.usage
@@ -121,7 +125,7 @@ def read_completion(response):
 
     while True:
         if time.monotonic() >= deadline:
-            raise CompletionReadError("接收模型回复超时，已超过 4 分钟接收时限")
+            raise CompletionInterrupted("接收模型回复超时，已超过 4 分钟接收时限")
         line = response.readline(MAX_TRANSPORT_BYTES - wire_bytes + 1)
         if not line:
             consume()
@@ -145,7 +149,7 @@ def read_sdk_completion(response):
     try:
         for chunk in response:
             if time.monotonic() >= deadline:
-                raise CompletionReadError("接收模型回复超时，已超过 4 分钟接收时限")
+                raise CompletionInterrupted("接收模型回复超时，已超过 4 分钟接收时限")
             data = chunk.model_dump() if hasattr(chunk, "model_dump") else chunk
             envelope_bytes += len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
             _check_transport(envelope_bytes)
@@ -155,7 +159,7 @@ def read_sdk_completion(response):
         if hasattr(response, "received_finish_reason") and not (
             response.received_finish_reason or response.intermittent_finish_reason
         ):
-            raise CompletionReadError("模型回复中断，未收到上游结束标记")
+            raise CompletionInterrupted("模型回复中断，未收到上游结束标记")
         # The SDK can estimate tokens when the provider omits usage. Do not
         # record an estimate as confirmed upstream usage in the resource ledger.
         if hasattr(response, "chunks") and not any(

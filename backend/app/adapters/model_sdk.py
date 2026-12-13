@@ -1,7 +1,12 @@
 """In-process model transport. Routing, billing and retries belong to our job layer."""
 
+import math
 import os
+import time
+from collections.abc import Mapping
 from contextlib import contextmanager
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 
 from app.core.errors import ProviderError
@@ -84,6 +89,38 @@ def failure(exc, operation="模型请求"):
     )
 
 
+def _retry_delay(value, now):
+    """Read a single HTTP Retry-After field without storing raw response metadata."""
+    if not isinstance(value, str) or len(value) > 128:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdecimal():
+        return min(int(value), 604801)  # Larger than the automatic seven-day horizon.
+    try:
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is None:  # Obsolete asctime dates in HTTP are UTC.
+            date = date.replace(tzinfo=UTC)
+        return min(604801, max(0, math.ceil(date.timestamp() - now)))
+    except (IndexError, ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+def _service_error(message, cause=None):
+    detail = {"retryable": True, "model_service": True}
+    # A normalized SDK exception can drop headers. Check its transport cause
+    # and context, without following an unbounded chain or copying any body.
+    if cause is not None:
+        for exc in (cause, cause.__cause__, cause.__context__):
+            for owner in (exc, getattr(exc, "response", None)):
+                headers = getattr(owner, "headers", None)
+                if isinstance(headers, Mapping):
+                    value = headers.get("retry-after") or headers.get("Retry-After")
+                    if (delay := _retry_delay(value, time.time())) is not None:
+                        detail["retry_after_seconds"] = delay
+                        return ProviderError(message, detail)
+    return ProviderError(message, detail)
+
+
 def _chat_failure(exc, *, receiving):
     import httpx
     import openai
@@ -98,35 +135,28 @@ def _chat_failure(exc, *, receiving):
         receiving = not exc.is_pre_first_chunk
     status = getattr(cause, "status_code", None)
     if status in {500, 502, 503}:
-        error = failure(cause)
-        error.detail["retryable"] = True
-        return error
+        return _service_error(failure(cause).message, cause)
     if status == 504:
-        return ProviderError(
-            msg("adapters.modelGatewayResponseTimedOutHttp504PleaseTry"), {"retryable": True}
-        )
+        return _service_error(msg("adapters.modelGatewayResponseTimedOutHttp504PleaseTry"), cause)
     if status == 408:
-        return ProviderError(
-            msg("adapters.modelRequestTimeoutHttp408PleaseTryAgainLater"), {"retryable": True}
-        )
+        return _service_error(msg("adapters.modelRequestTimeoutHttp408PleaseTryAgainLater"), cause)
     if status == 429:
-        return ProviderError(
-            msg("adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry"), {"retryable": True}
+        return _service_error(
+            msg("adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry"), cause
         )
+    if isinstance(status, int) and 400 <= status < 500:
+        return failure(cause)
     transport = (cause, cause.__cause__, cause.__context__)
     timeout_types = (TimeoutError, httpx.TimeoutException, openai.APITimeoutError)
     if any(isinstance(err, timeout_types) for err in transport):
-        return ProviderError(
-            msg("adapters.waitingForTheModelServiceResponseTimedOutPleaseTry"), {"retryable": True}
-        )
+        return _service_error(msg("adapters.waitingForTheModelServiceResponseTimedOutPleaseTry"))
     connection_types = (ConnectionError, httpx.TransportError, openai.APIConnectionError)
     if any(isinstance(err, connection_types) for err in transport):
         message = "模型回复传输中断，未收到完整结果" if receiving else "无法连接模型服务"
-        return ProviderError(message, {"retryable": True})
+        return _service_error(message)
     if stream_failure and receiving:
-        return ProviderError(
-            msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived"),
-            {"retryable": True},
+        return _service_error(
+            msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived")
         )
     return failure(cause)
 
@@ -142,7 +172,11 @@ def chat(
     max_output_tokens=None,
     temperature=None,
 ):
-    from app.adapters.assist.streaming import CompletionReadError, read_sdk_completion
+    from app.adapters.assist.streaming import (
+        CompletionInterrupted,
+        CompletionReadError,
+        read_sdk_completion,
+    )
 
     params = connection(endpoint, token, provider)
     # Let each model use its supported default. Reasoning models can reject
@@ -164,6 +198,8 @@ def chat(
         return read_sdk_completion(response)
     except ProviderError:
         raise
+    except CompletionInterrupted as exc:
+        raise _service_error(str(exc)) from None
     except CompletionReadError as exc:
         raise ProviderError(str(exc)) from None
     except Exception as exc:

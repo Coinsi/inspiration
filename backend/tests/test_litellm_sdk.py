@@ -26,7 +26,7 @@ def local_connections(monkeypatch):
 
 
 @contextmanager
-def upstream(reply):
+def upstream(reply, *, headers=None):
     calls = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -38,6 +38,8 @@ def upstream(reply):
             calls.append((self.command, self.path, dict(self.headers), body))
             status, content_type, result = reply(self.command, self.path, body)
             self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(result)))
             self.end_headers()
@@ -112,6 +114,34 @@ def test_sdk_does_not_replay_failed_submit(status):
             assert "超时" in exc.value.message
         assert "secret" not in str(exc.value)
         assert len(calls) == 1
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_sdk_preserves_retry_after_without_replaying_or_copying_headers(status):
+    def reply(*_):
+        return status, "application/json", b'{"error":{"message":"private-response"}}'
+
+    headers = {"Retry-After": "317", "X-Private": "private-header"}
+    with upstream(reply, headers=headers) as (endpoint, calls):
+        with pytest.raises(ProviderError) as error:
+            chat("system", "hi", endpoint, "test-key", "test")
+        assert len(calls) == 1
+        assert error.value.detail == {
+            "retryable": True, "model_service": True, "retry_after_seconds": 317
+        }
+        assert "private" not in str(error.value)
+
+
+def test_retry_after_is_bounded_and_supports_relative_and_absolute_time():
+    from app.adapters.model_sdk import _retry_delay
+
+    now = 946684798.5
+    assert _retry_delay(" Fri, 31 Dec 1999 23:59:59 GMT ", now) == 1
+    assert _retry_delay("Fri, 31 Dec 1999 23:59:57 GMT", now) == 0
+    assert _retry_delay("00125", now) == 125
+    assert _retry_delay("9999999999", now) > 7 * 86400
+    for malformed in [None, [], "1" * 1024, "１", "-2", "5.0", "3, 2", "text"]:
+        assert _retry_delay(malformed, now) is None
 
 
 def test_real_sdk_image_generation_and_edit_preserve_reference_and_mask():
@@ -214,9 +244,11 @@ def test_real_sdk_incomplete_stream_is_never_an_action(reason, expected):
         }
         return 200, "text/event-stream", b"data: " + json.dumps(event).encode() + b"\n\n"
 
-    with upstream(reply) as (endpoint, calls), pytest.raises(ProviderError, match=expected):
+    with upstream(reply) as (endpoint, calls), pytest.raises(ProviderError, match=expected) as err:
         chat("system", "hi", endpoint, "test", "test")
     assert len(calls) == 1
+    assert bool(err.value.detail.get("model_service")) == (reason is None)
+    assert bool(err.value.detail.get("retryable")) == (reason is None)
 
 
 @pytest.mark.parametrize("timed_out", [False, True])
