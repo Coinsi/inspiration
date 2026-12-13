@@ -412,10 +412,15 @@ async function verifyReturn() {
   await send("以采用的夜航镜头开场，叠化到画布的两段视频。粗剪后片头多留 0.3 秒，加归港字幕，导出 720p，我来确认定剪。");
   const proposal = page.locator(".conversation-decision");
   await proposal.getByText("夜航终版", { exact: true }).waitFor({ timeout: 140000 });
+  const initial = page.locator(".assembly-decision");
+  await initial.getByText("仅保存新时间线，不导出文件。", { exact: true }).waitFor();
+  assert.match(await initial.innerText(), /0:03\.900/);
   await screenshot("24-timeline");
-  await confirm("确认保存");
+  await confirm("确认并保存剪辑");
+  // The second revision uses the same button label. Do not reload until
+  // the actual change proposal replaces the initial cut.
   const edits = page.locator(".timeline-decision");
-  const saveTimeline = button("确认并保存剪辑");
+  const saveTimeline = edits.getByRole("button", { name: "确认并保存剪辑", exact: true });
   await saveTimeline.waitFor({ timeout: 120000 });
   await page.reload();
   await saveTimeline.waitFor();
