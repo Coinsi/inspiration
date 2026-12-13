@@ -2,7 +2,7 @@
 
 import tempfile
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from alembic.config import Config
@@ -11,10 +11,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.temporal_probe import TEMPORAL_HEARTBEAT_TTL
 
 # Populated by the application lifespan with checks bound to actual worker threads.
 background_workers = {}
-TEMPORAL_HEARTBEAT_TTL = timedelta(seconds=45)
 
 
 def background_status():

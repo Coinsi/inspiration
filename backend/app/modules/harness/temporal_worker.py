@@ -1,5 +1,6 @@
 """Standalone worker: python -m app.modules.harness.temporal_worker."""
 
+import argparse
 import asyncio
 import logging
 import signal
@@ -18,6 +19,7 @@ from temporalio.worker import Worker
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.temporal_probe import ContainerHeartbeat
 from app.modules.harness import wake, wake_listener
 from app.modules.harness.temporal_activities import Activities
 from app.modules.harness.temporal_flow import ProductionFlow
@@ -117,6 +119,7 @@ async def queue_health(client, *, started=False):
 @dataclass
 class DeliveryProgress:
     last_sweep: datetime | None = None
+    probe: ContainerHeartbeat | None = None
 
 
 async def health_monitor(client, sessions, progress):
@@ -130,6 +133,10 @@ async def health_monitor(client, sessions, progress):
                 if checked is not None and checked != published:
                     # Preserve the time of the sweep even after a slow health RPC.
                     await asyncio.to_thread(wake.mark_healthy, sessions, seen_at=checked)
+                    if progress.probe:
+                        # The DB row may belong to a healthy peer. Only update
+                        # this process's private marker after its own DB round trip.
+                        progress.probe.publish(checked)
                     published = checked
                 elif checked is None:
                     # The initial RPC may win the race with the first outbox read.
@@ -139,9 +146,9 @@ async def health_monitor(client, sessions, progress):
         await asyncio.sleep(delay)
 
 
-async def relay(client, sessions):
+async def relay(client, sessions, *, probe=None):
     async with wake_listener.watch(sessions) as hints, asyncio.TaskGroup() as tasks:
-        progress = DeliveryProgress()
+        progress = DeliveryProgress(probe=probe)
         tasks.create_task(health_monitor(client, sessions, progress))
         while True:
             try:
@@ -156,20 +163,24 @@ async def relay(client, sessions):
                 await asyncio.sleep(3)
 
 
-async def supervise_relay(client, sessions):
+async def supervise_relay(client, sessions, *, probe=None):
     """Restart the publisher independently, leaving ongoing action leases untouched."""
     while True:
         try:
-            await relay(client, sessions)
+            await relay(client, sessions, probe=probe)
         except Exception as exc:
             log.error("Temporal relay restarting (%s)", failure_code(exc))
         else:
             log.error("Temporal relay stopped unexpectedly, restarting")
+        finally:
+            if probe:
+                with suppress(OSError):
+                    probe.clear()
         await asyncio.sleep(RELAY_RESTART_DELAY)
 
 
 @asynccontextmanager
-async def workers(client, sessions=SessionLocal, *, enable_relay=True):
+async def workers(client, sessions=SessionLocal, *, enable_relay=True, probe=None):
     # Register exactly the same domain tools as the API, without starting its lifespan.
     from app.main import app  # noqa: F401
 
@@ -200,7 +211,8 @@ async def workers(client, sessions=SessionLocal, *, enable_relay=True):
             )
         )
         publisher = (
-            asyncio.create_task(supervise_relay(client, sessions)) if enable_relay else None
+            asyncio.create_task(supervise_relay(client, sessions, probe=probe))
+            if enable_relay else None
         )
         try:
             yield
@@ -211,7 +223,9 @@ async def workers(client, sessions=SessionLocal, *, enable_relay=True):
                     await publisher
 
 
-async def serve():
+async def serve(*, probe=None):
+    if probe:
+        probe.clear()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -220,7 +234,7 @@ async def serve():
     while not stop.is_set():
         try:
             client = await connect()
-            async with workers(client):
+            async with workers(client, probe=probe):
                 log.info("Temporal production worker ready")
                 await stop.wait()
         except Exception as exc:
@@ -231,4 +245,10 @@ async def serve():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(serve())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--container-probe", action="store_true",
+        help="Update this worker's marker in a private /run/inspiration-worker tmpfs.",
+    )
+    args = parser.parse_args()
+    asyncio.run(serve(probe=ContainerHeartbeat() if args.container_probe else None))

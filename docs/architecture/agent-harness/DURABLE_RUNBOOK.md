@@ -55,6 +55,10 @@ API、生成执行器和共享存储仍须启动。不要把容器中的 `postgr
 
 `/health` 只说明 API 存活。`/health/ready` 在启用 Temporal 时检查本目标最近 45 秒的 Worker 心跳，还会按配置检查迁移、存储、队列和生成执行器。心跳记录最近一次成功扫描投递表的时间，只有在任务队列探测也通过后才会更新。单个投递循环异常退出会独立重启。旧实例的迟到心跳不能把另一实例的健康时间写回过去。心跳是整个目标的信号，无法证明某一次运行的活动已经开始或所有信号均已送达。
 
+Compose 还会独立检查每个 Worker 容器。`--container-probe` 只在当前进程通过队列检查、扫描过发件表并完成数据库心跳写入后，才把本次扫描时间记到容器私有的 `/run/inspiration-worker` 内存文件系统。健康命令 `python -m app.core.temporal_probe` 不访问数据库，不向外监听端口。重启会清空标记，其他副本的心跳不能使本容器通过检查。不要把这个目录放到共享卷。检查旧版本是否还在消费同一队列时，仍需逐台查看进程和镜像版本。
+
+Windows 上 `python start.py --action status` 包括本工作区的 Temporal Worker。启动器在复用 Worker 前最多等 30 秒，确认同一目标的心跳继续前进。停止和重启只识别本工作区的虚拟环境与对应模块。重启本机 Worker 后要等到新的心跳才算成功。进行中且有外部副作用的动作应先等回执再停机，旧执行器被强制中断后可能需要人工查单。
+
 ### 数据库通知与连接池
 
 同一调度目标下，每个启用通知的投递进程在普通连接池外保留一个专用连接，应用名为 `inspiration-wake`。用 PostgreSQL 会话锁选出一个监听者。其他投递进程仍能按到期时间并发领取。待发送记录、业务更改和空负载的 [NOTIFY](https://www.postgresql.org/docs/16/sql-notify.html) 同时提交。监听者建立 [LISTEN](https://www.postgresql.org/docs/16/sql-listen.html) 后会再扫描一次，填补订阅前的空档。

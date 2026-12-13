@@ -203,7 +203,7 @@ async def test_relay_is_supervised_even_when_startup_raises_or_returns(monkeypat
     running = asyncio.Event()
     stopped = asyncio.Event()
 
-    async def publisher(client, sessions):
+    async def publisher(client, sessions, *, probe=None):
         calls.append((client, sessions))
         if len(calls) == 1:
             raise RuntimeError("private details from a disconnected database")
@@ -272,3 +272,82 @@ def test_delayed_heartbeat_cannot_rewind_a_healthy_peer(studio):
     wake.mark_healthy(sessions, seen_at=now - timedelta(minutes=2))
     with sessions() as db:
         assert db.get(ProductionWorker, settings.temporal_target).seen_at == now
+
+
+@pytest.mark.asyncio
+async def test_container_waits_for_its_own_successful_sweep_and_write(monkeypatch, tmp_path):
+    from app.core.temporal_probe import ContainerHeartbeat
+
+    peer = ContainerHeartbeat(tmp_path / "peer")
+    peer.publish(service.now())
+    local = ContainerHeartbeat(tmp_path / "local")
+    progress = temporal_worker.DeliveryProgress(probe=local)
+    progress.last_sweep = service.now()
+    probes, failures = [], []
+    available = False
+    can_write = False
+
+    async def healthy(client, *, started):
+        probes.append(started)
+        return available
+
+    def record(sessions, *, seen_at):
+        if not can_write:
+            failures.append(seen_at)
+            raise ConnectionError
+
+    monkeypatch.setattr(temporal_worker, "queue_health", healthy)
+    monkeypatch.setattr(wake, "mark_healthy", record)
+    monkeypatch.setattr(temporal_worker, "HEALTH_INTERVAL", 0.01)
+    task = asyncio.create_task(temporal_worker.health_monitor(None, None, progress))
+    try:
+        await until(lambda: len(probes) > 1)
+        assert peer.healthy() and not local.healthy() and not failures
+        available = True
+        await until(lambda: bool(failures))
+        assert not local.healthy()
+        can_write = True
+        await until(local.healthy)
+        # The poller may remain connected while the local outbox gets stuck.
+        local.publish(service.now() - timedelta(seconds=46))
+        before = len(probes)
+        await until(lambda: len(probes) > before + 1)
+        assert not local.healthy() and peer.healthy()
+        local.path.write_text("corrupt", encoding="ascii")
+        assert not local.healthy()
+        progress.last_sweep = service.now()
+        await until(local.healthy)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.asyncio
+async def test_relay_failure_and_shutdown_clear_the_local_mark(monkeypatch, tmp_path):
+    from app.core.temporal_probe import ContainerHeartbeat
+
+    local = ContainerHeartbeat(tmp_path / "own")
+    restarts = []
+    ready = asyncio.Event()
+
+    async def publish(client, sessions, *, probe):
+        assert not probe.healthy()
+        probe.publish(service.now())
+        restarts.append(1)
+        if len(restarts) == 1:
+            raise ConnectionError
+        ready.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(temporal_worker, "relay", publish)
+    monkeypatch.setattr(temporal_worker, "RELAY_RESTART_DELAY", 0)
+    task = asyncio.create_task(temporal_worker.supervise_relay(1, 2, probe=local))
+    try:
+        await asyncio.wait_for(ready.wait(), 3)
+        assert local.healthy()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert not local.healthy() and len(restarts) == 2

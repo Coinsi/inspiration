@@ -75,7 +75,15 @@ services:
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
       TEMPORAL_ADDRESS: temporal:7233
-    command: ["python", "-m", "app.modules.harness.temporal_worker"]
+    command: ["python", "-m", "app.modules.harness.temporal_worker", "--container-probe"]
+    tmpfs:
+      - /run/inspiration-worker:rw,noexec,nosuid,nodev,size=64k
+    healthcheck:
+      test: [CMD, python, -m, app.core.temporal_probe]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 4
     restart: unless-stopped
     depends_on:
       temporal: { condition: service_healthy }

@@ -264,6 +264,13 @@ def drill(image, *, postgres=False):
                 args.append("--rm")
             if memory:
                 args.extend(["--memory", memory])
+            if alias == "actions":
+                args.extend([
+                    "--tmpfs", "/run/inspiration-worker:rw,noexec,nosuid,nodev,size=64k",
+                    "--health-cmd", "python -m app.core.temporal_probe",
+                    "--health-interval", "5s", "--health-timeout", "5s",
+                    "--health-start-period", "60s",
+                ])
             if name == image:
                 args.extend(["-v", nonce + ":/data"])
                 for key in config:
@@ -354,9 +361,22 @@ def drill(image, *, postgres=False):
         if postgres:
             python(CLIENT + CONTROL, rid, "pause")
         worker = launch(
-            "actions", image, "python", "-m", "app.modules.harness.temporal_worker", memory="768m"
+            "actions", image, "python", "-m", "app.modules.harness.temporal_worker",
+            "--container-probe", memory="768m",
         )
-        wait_for("API and both worker types ready", lambda: ready(True))
+
+        def worker_ready():
+            status = docker("inspect", "-f", "{{.State.Health.Status}}", worker)
+            return status == "healthy" and ready(True)
+
+        wait_for("API and both worker types ready", worker_ready)
+        # Same app image, queue and database, but the API process must not pass
+        # the worker-only check. No local heartbeat is shared via the data mount.
+        assert python(
+            "from app.core.temporal_probe import ContainerHeartbeat; "
+            "print(ContainerHeartbeat().healthy())"
+        ).splitlines()[-1] == "False"
+        log("Healthy peer cannot satisfy a different container's probe")
 
         def history(expected, prefix=0):
             raw = python(HISTORY, rid, str(prefix), optional=True)
@@ -377,7 +397,7 @@ def drill(image, *, postgres=False):
             log("Same execution and identical prefix", old[2], "events")
             python(CLIENT + CONTROL, rid, "resume")
             docker("start", worker)
-            wait_for("Worker resumes the old workflow", lambda: ready(True))
+            wait_for("Worker resumes the old workflow", worker_ready)
         python(CLIENT + VERIFY, rid)
         closed = wait_for("Workflow closed", lambda: history("COMPLETED"))
         if postgres:
@@ -386,7 +406,7 @@ def drill(image, *, postgres=False):
         docker("kill", worker)
         wait_for("Stale heartbeat makes readiness fail", lambda: ready(False))
         docker("start", worker)
-        wait_for("Readiness restored after worker restart", lambda: ready(True))
+        wait_for("Readiness restored after worker restart", worker_ready)
         python(CLIENT + VERIFY, rid)
         confirmed = wait_for("History readable after worker restart", lambda: history("COMPLETED"))
         assert confirmed == closed
