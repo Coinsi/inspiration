@@ -879,3 +879,42 @@ def test_composer_cannot_confirm_a_new_unseen_decision_on_the_same_revision(stud
             )
         assert initial.context["production"]["is_current"]
         assert run.status == "needs_plan_approval"
+
+
+@pytest.mark.parametrize("receipt", [False, True])
+def test_spent_retry_allowance_is_consistent_in_history_details_and_inspector(studio, receipt):
+    from app.modules.harness import inspector
+
+    _, sessions, ids = studio
+    with sessions() as db:
+        message, run, _ = start(db, ids, conversation(db, ids))
+        task, = service.tasks(db, run)
+        task.status = "failed"
+        task.error = (
+            {"message": "暂未收到文件", "recovery": "resume_receipt", "retryable": False}
+            if receipt else {"message": "模型暂时不可用", "retryable": True}
+        )
+        original = copy.deepcopy(task.error)
+        counter = "receipt_retries" if receipt else "retries"
+        limit = run.policy["max_retries"]
+        task.state = {**task.state, counter: limit - 1}
+        db.flush()
+        service.reconcile(db, run)
+        production.publish(db, run)
+        assert message.progress[0]["error"] == {
+            k: v for k, v in original.items() if k != "message"
+        }
+        task.state = {**task.state, counter: limit}
+        db.flush()
+        production.publish(db, run)
+        db.commit()
+        assert not message.context["production"]["retryable"]
+        for error in (
+            message.progress[0]["error"],
+            service.out(db, run)["tasks"][0]["error"],
+            inspector.read(db, context(db, ids), run.id)["tasks"][0]["error"],
+        ):
+            assert error["retryable"] is False
+            assert error["retry_limit"] == ("receipt" if receipt else "step")
+            assert error.get("recovery") != "resume_receipt"
+        assert task.error == original

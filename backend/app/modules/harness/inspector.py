@@ -48,7 +48,7 @@ def _steps():
         (Task.status == "waiting_review", _fields("review_id")),
         (
             Task.status == "failed",
-            _fields("waiting_job_id", "authorized_receipt_job_id", "retries"),
+            _fields("waiting_job_id", "authorized_receipt_job_id", "retries", "receipt_retries"),
         ),
     )
     review = case((Task.status == "waiting_review", func.coalesce(

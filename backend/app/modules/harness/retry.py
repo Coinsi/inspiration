@@ -120,12 +120,32 @@ def blocked_generation_actions(db, run, tasks):
     }
 
 
-def error_view(db, run, task, *, blocked_actions=None):
+def control_error(run, task, *, blocked_actions=None):
+    """Expose only controls that still have a manual retry allowance."""
     error = dict(task.error or {})
+    if task.status != "failed" or not error:
+        return error
     if error.get("code") == "QUOTA_EXCEEDED":
-        if blocked_actions is None:
-            blocked_actions = retryable_generation_ids(db, run, [task])
-        error["retryable"] = task.id in blocked_actions and task.state.get(
-            "retries", 0
-        ) < run.policy.get("max_retries", 2)
+        # Chat snapshots cannot authorize paid work. The inspector refreshes
+        # this decision against the creation and generation ledgers.
+        error["retryable"] = blocked_actions is not None and task.id in blocked_actions
+    closed = run.status in {"canceled", "succeeded", "superseded"}
+    limit = run.policy.get("max_retries", 2)
+    if error.get("recovery") == "resume_receipt":
+        error["retryable"] = False
+        if closed or task.state.get("receipt_retries", 0) >= limit:
+            error["recovery"] = "inspect_existing_job_before_authorizing_new_generation"
+            if not closed:
+                error["retry_limit"] = "receipt"
+    elif error.get("retryable") and (closed or task.state.get("retries", 0) >= limit):
+        error["retryable"] = False
+        if not closed:
+            error["retry_limit"] = "step"
+    return error
+
+
+def error_view(db, run, task, *, blocked_actions=None):
+    if blocked_actions is None and task.error.get("code") == "QUOTA_EXCEEDED":
+        blocked_actions = retryable_generation_ids(db, run, [task])
+    error = control_error(run, task, blocked_actions=blocked_actions)
     return localized_error(error)

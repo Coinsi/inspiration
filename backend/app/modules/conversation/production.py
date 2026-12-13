@@ -781,6 +781,7 @@ def _project_many(db, pairs, *, watches=None):
     if not pairs:
         return
     from app.modules.harness import guidance as inbox
+    from app.modules.harness.retry import control_error
 
     by_run = {run.id: (message, run) for message, run in pairs}
     grouped = defaultdict(list)
@@ -792,6 +793,8 @@ def _project_many(db, pairs, *, watches=None):
             inbox.pending(run),
         ):
             continue
+        if task.status == "failed":
+            task.error = control_error(run, task)
         grouped[task.run_id].append(task)
         rows.append(task)
 
@@ -908,6 +911,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         for t in rows
         if t.status == "waiting_input"
     ]
+    failures = [t for t in rows if t.status == "failed"]
     errors = [t.error for t in rows if t.error and t.status in {"failed", "uncertain", "blocked"}]
     error_record = run.error or next(iter(errors), {})
     error = error_record.get("message")
@@ -1054,7 +1058,8 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "role": t.role,
             "error": {
                 k: t.error[k]
-                for k in ("code", "retryable", "recovery", "model_retry") if k in t.error
+                for k in ("code", "retryable", "recovery", "model_retry", "retry_limit")
+                if k in t.error
             } if t.error else None,
         }
         for t in rows
@@ -1150,7 +1155,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             }
             if guidance_entry
             else None,
-            "retryable": any(t.status == "failed" and t.error.get("retryable") for t in rows),
+            # A legacy retry on the whole message targets every failed step.
+            "retryable": bool(failures) and all(
+                t.error.get("retryable") is True for t in failures
+            ),
             "task_ids": [str(t.id) for t in rows],
         },
     }

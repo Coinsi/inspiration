@@ -41,6 +41,8 @@ def _has_job(value):
 
 
 _STATE = (
+    "retries",
+    "receipt_retries",
     "waiting_job_id",
     "waiting_candidate",
     "validation_job_id",
