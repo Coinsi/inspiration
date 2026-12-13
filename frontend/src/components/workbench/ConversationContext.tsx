@@ -1,287 +1,233 @@
 import { useI18n } from "@/lib/i18n";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, FileText, Image, Sparkles } from "lucide-react";
-import { api, blobUrl, type Asset, type Shot } from "@/lib/api";
-import { useShotContext } from "@/lib/useShotContext";
+import { Check, FileText, Image, ListFilter, Sparkles } from "lucide-react";
+import { api, blobUrl } from "@/lib/api";
 import type { SkillCard, SkillUse } from "@/lib/skills";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
-import { SelectField } from "@/components/ui/select-field";
-import { ShotMedia } from "@/components/ShotMedia";
 import { navigateTabs } from "@/lib/tab-navigation";
 
 export type ConversationTarget = { target_type: string; target_id: string };
-export function useConversationObjects(projectId: string, enabled: boolean) {
-  const { t: uiText } = useI18n();
-  const context = useShotContext(projectId, enabled);
+type TargetKind = "script" | "scene" | "shot" | "asset" | "setting";
+type SourceKind = "script" | "novel";
+type Source = { id: string; name: string; kind: SourceKind };
+type Entry = {
+  id: string; name: string | null; ordinal?: number; image?: string | null;
+  scene?: string | null; script?: string; novel?: string | null; chapter?: string | null;
+  blocks?: number; scenes?: number; category?: string; description?: string | null;
+};
+type Page = { items: Entry[]; next_after: string | null; counts?: Record<TargetKind, number> };
+type Chip = { id: string; kind: TargetKind; name: string | null };
+
+export function useConversationObjects(projectId: string, targets: ConversationTarget[], visible: boolean) {
+  const { t } = useI18n();
+  const ids = [...new Set(targets.map(target => target.target_id))].sort();
   const query = useQuery({
-    queryKey: ["conversation-object-catalog", projectId],
-    enabled,
-    queryFn: async () => {
-      const [shots, assets] = await Promise.all([
-        api.get<Shot[]>(`/projects/${projectId}/shots`),
-        api.get<Asset[]>(`/projects/${projectId}/assets`),
-      ]);
-      return { shots, assets };
+    queryKey: ["conversation-object-labels", projectId, ids],
+    enabled: visible && ids.length > 0,
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams();
+      for (const id of ids) params.append("ids", id);
+      return api.get<Chip[]>(`/projects/${projectId}/conversations/objects/labels?${params}`, { signal });
     },
   });
-  const items = [
-    ...(context.data?.scripts || []).map((s) => ({
-      id: s.id,
-      type: "script",
-      name: s.title || uiText("scripts.untitled"),
-      source: uiText("scripts.title"),
-      description: uiText("workbench:scenesValueParagraphsValue2", { value: s.scene_count ?? 0, value2: s.block_count ?? 0 }),
-      scriptId: s.id,
-      shot: undefined as Shot | undefined,
-      image: null as string | null,
-    })),
-    ...(query.data?.shots || []).map((s) => {
-      const c = context.data?.scenes[s.scene_id];
-      return {
-        id: s.id,
-        type: "shot",
-        name: s.title || uiText("workbench:shotOrdinal", { ordinal: s.ordinal }),
-        source: [
-          c?.script.title || s.novel_title || uiText("workbench:otherSource"),
-          c?.scene.title || s.scene_title || uiText("workbench:untitledScene"),
-          s.chapter_title,
-        ]
-          .filter(Boolean)
-          .join(" / "),
-        description: s.description || uiText("workbench:noVisualDescriptionYet"),
-        scriptId:
-          c?.script.id || (s.novel_id ? `story:${s.novel_id}` : "unlinked"),
-        shot: s,
-        image: null as string | null,
-      };
-    }),
-    ...(query.data?.assets || []).map((a) => ({
-      id: a.id,
-      type: "asset",
-      name: a.name,
-      source:
-        (
-          { character: uiText("se.bt.character"), scene: uiText("asset.location"), prop: uiText("asset.prop") } as Record<
-            string,
-            string
-          >
-        )[a.type] || uiText("workbench:charactersAndSettings"),
-      description: a.summary || uiText("workbench:noDescriptionForThisSettingYet"),
-      scriptId: "",
-      shot: undefined as Shot | undefined,
-      image: a.representative_blob_hash,
-    })),
-  ];
   return {
-    items,
-    scripts: context.data?.scripts || [],
-    stories: [
-      ...new Map(
-        (query.data?.shots || [])
-          .filter((s) => s.novel_id && !context.data?.scenes[s.scene_id])
-          .map((s) => [
-            s.novel_id!,
-            { id: `story:${s.novel_id}`, title: s.novel_title || uiText("workbench:unnamedStory") },
-          ]),
-      ).values(),
-    ],
-    loading: query.isPending || context.isPending,
-    error: query.isError || context.isError,
-    retry: () => {
-      void query.refetch();
-      void context.refetch();
-    },
+    items: (query.data ?? []).map(row => ({
+      ...row, type: row.kind, source: t(`workbench:library.${row.kind}`),
+    })),
+    loading: query.isPending,
+    error: query.isError,
   };
 }
+
+function useObjectPage(projectId: string, kind: TargetKind | SourceKind, query: string, source?: string) {
+  const [search, setSearch] = useState("");
+  const [counts, setCounts] = useState<Page["counts"]>();
+  const [cursors, setCursors] = useState<string[]>([]);
+  const after = cursors[cursors.length - 1];
+  const pending = search !== query.trim();
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setSearch(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query, pending]);
+  const result = useQuery({
+    queryKey: ["conversation-object-catalog", projectId, kind, search, source, after],
+    enabled: !pending,
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ kind });
+      if (!counts) params.set("totals", "true");
+      if (after) params.set("after", after);
+      if (source) params.set("source_id", source);
+      if (search) params.set("q", search);
+      return api.get<Page>(`/projects/${projectId}/conversations/objects?${params}`, { signal });
+    },
+  });
+  const totals = result.data?.counts;
+  useEffect(() => { if (totals) setCounts(totals); }, [totals]);
+  return {
+    counts, loading: pending || result.isPending, error: result.isError, retry: result.refetch,
+    rows: result.data?.items ?? [], more: result.data?.next_after,
+    cursors, setCursors, reset: () => setCursors([]),
+  };
+}
+
 export function ConversationObjectDialog({
-  projectId,
-  catalog,
-  value,
-  mediaMode,
-  onChange,
-  onClose,
+  projectId, value, mediaMode, onChange, onClose,
 }: {
   projectId: string;
-  catalog: ReturnType<typeof useConversationObjects>;
   value: ConversationTarget[];
   mediaMode: boolean;
   onChange: (value: ConversationTarget[]) => void;
   onClose: () => void;
 }) {
-  const { t: uiText } = useI18n();
+  const { t } = useI18n();
   const [selection, setSelection] = useState(value);
-  const [kind, setKind] = useState("script");
+  const [kind, setKind] = useState<TargetKind>("script");
   const [query, setQuery] = useState("");
-  const [script, setScript] = useState("");
-  const [limit, setLimit] = useState(24);
-  const matches = catalog.items.filter(
-    (i) =>
-      i.type === kind &&
-      (!script || i.scriptId === script) &&
-      `${i.name} ${i.source} ${i.description}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const [source, setSource] = useState<Source>();
+  const [sourcePicker, setSourcePicker] = useState<SourceKind>();
+  const [sourceSearch, setSourceSearch] = useState("");
+  const filterable = kind === "shot" || kind === "scene";
+  const search = sourcePicker ? sourceSearch : query;
+  const page = useObjectPage(
+    projectId, sourcePicker ?? kind, search,
+    !sourcePicker && filterable ? source?.id : undefined,
   );
-  return (
-    <Modal
-      open
-      title={uiText("workbench:whatWouldYouLikeToModifyTogetherThisTime")}
-      width={920}
-      onClose={onClose}
-      bodyClassName="conversation-picker"
-    >
-      <p className="conversation-picker-intro">{uiText("workbench:findTheScriptShotsOrSettingsByContentAndAdd")}</p>
-      <div
-        className="conversation-picker-tabs"
-        role="tablist"
-        aria-label={uiText("workbench:contentType")}
-        onKeyDown={navigateTabs}
-      >
-        {[
-          ["script", uiText("scripts.title")],
-          ["shot", uiText("workbench:shot")],
-          ["asset", uiText("workbench:charactersAndSettings")],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={kind === id}
-            tabIndex={kind === id ? 0 : -1}
+  const results = useRef<HTMLDivElement>(null);
+  function reset() {
+    page.reset();
+    if (results.current) results.current.scrollTop = 0;
+  }
+  function pickSource(next?: Source) {
+    setSource(next);
+    setSourcePicker(undefined);
+    setSourceSearch("");
+    reset();
+  }
+  const kinds: TargetKind[] = ["script", "scene", "shot", "asset", "setting"];
+  const sources: SourceKind[] = ["script", "novel"];
+  const sourceTitle = source ? t(source.kind === "script" ? "workbench:scriptTitle" : "workbench:storyTitle", {
+    title: source.name,
+  }) : t("workbench:allScriptAndSources");
+  const related = (row: Entry) => [row.script, row.scene, row.novel, row.chapter].filter(Boolean).join(" / ");
+  const describe = (row: Entry) => {
+    if (sourcePicker) return { category: t(`workbench:library.${sourcePicker}`), detail: "" };
+    if (kind === "script") return {
+      category: t("scripts.title"),
+      detail: t("workbench:scenesValueParagraphsValue2", { value: row.scenes ?? 0, value2: row.blocks ?? 0 }),
+    };
+    if (kind === "asset") {
+      const category: Record<string, string> = {
+        character: t("se.bt.character"), location: t("asset.location"),
+        scene: t("asset.location"), prop: t("asset.prop"),
+      };
+      return { category: category[row.category ?? ""] || t("workbench:library.asset"),
+        detail: row.description || t("workbench:noDescriptionForThisSettingYet") };
+    }
+    if (kind === "setting") return {
+      category: [row.category, row.novel].filter(Boolean).join(" / "),
+      detail: row.description || t("workbench:noDescriptionForThisSettingYet"),
+    };
+    return { category: related(row), detail: row.description || t("workbench:noVisualDescriptionYet") };
+  };
+  return <Modal open title={t(sourcePicker ? "workbench:sourceOfTheScriptOrStory" :
+    "workbench:whatWouldYouLikeToModifyTogetherThisTime")} width={920}
+    onClose={onClose} bodyClassName="conversation-picker">
+    <p className="conversation-picker-intro">{t(sourcePicker ? "workbench:chooseSourceHint" :
+      "workbench:objectScopeHint")}</p>
+    <div className="conversation-picker-tabs" role="tablist" aria-label={t("workbench:contentType")} onKeyDown={navigateTabs}>
+      {(sourcePicker ? sources : kinds).map(id => {
+        const active = (sourcePicker ?? kind) === id;
+        return <button key={id} role="tab" aria-selected={active} tabIndex={active ? 0 : -1}
+          onClick={() => {
+            if (sourcePicker) setSourcePicker(id as SourceKind);
+            else setKind(id as TargetKind);
+            reset();
+          }}>
+          {t(`workbench:library.${id}`)}
+          {!sourcePicker && id !== "novel" && page.counts && <small>{page.counts[id]}</small>}
+        </button>;
+      })}
+    </div>
+    <div className="conversation-picker-search">
+      <SearchField label={t("workbench:searchForCreativeContent")} maxLength={120}
+        placeholder={t("workbench:searchForNamesDescriptionsCharactersOrScenes")} value={search}
+        onValueChange={text => {
+          if (sourcePicker) setSourceSearch(text);
+          else setQuery(text);
+          reset();
+        }} />
+      {sourcePicker
+        ? <Button variant="outline" onClick={() => pickSource()}>{t("workbench:allScriptAndSources")}</Button>
+        : filterable && <Button variant="outline" aria-label={t("workbench:sourceOfTheScriptOrStory")}
+          title={sourceTitle} onClick={() => { setSourcePicker(source?.kind ?? "script"); reset(); }}>
+          <ListFilter size={16} /><span className="truncate">{sourceTitle}</span>
+        </Button>}
+    </div>
+    <div className="conversation-picker-results" ref={results}>
+      {page.loading ? <p role="status">{t("workbench:readingCreativeContent")}</p>
+        : page.error ? <p role="alert">{t("workbench:contentReadingFailed")}
+          <button onClick={() => void page.retry()}>{t("common:retryClipdetails")}</button>
+        </p>
+        : page.rows.length ? page.rows.map(row => {
+          const checked = sourcePicker ? source?.id === row.id :
+            selection.some(item => item.target_type === kind && item.target_id === row.id);
+          const { category, detail } = describe(row);
+          const name = row.name || t(kind === "shot" ? "workbench:shotOrdinal" :
+            "workbench:sceneOrdinal", { ordinal: row.ordinal });
+          const Cover = kind === "asset" || kind === "shot" && !sourcePicker ? Image : FileText;
+          return <button key={`${sourcePicker ?? kind}:${row.id}`} className="conversation-object-row"
+            aria-pressed={checked} disabled={!sourcePicker && !checked && selection.length >= 12}
             onClick={() => {
-              setKind(id);
-              setScript("");
-              setLimit(24);
-            }}
-          >
-            {label}
-            <small>{catalog.items.filter((i) => i.type === id).length}</small>
-          </button>
-        ))}
+              if (sourcePicker) return pickSource({ id: row.id, name, kind: sourcePicker });
+              setSelection(checked
+                ? selection.filter(item => !(item.target_type === kind && item.target_id === row.id))
+                : [...selection, { target_type: kind, target_id: row.id }]);
+            }}>
+            <span className="conversation-object-cover">
+              {row.image
+                ? <img src={blobUrl(projectId, row.image, "thumbnail")} alt="" loading="lazy" />
+                : <Cover size={23} />}
+            </span>
+            <span className="conversation-object-copy">
+              <small>{category}</small><strong>{name}</strong>{detail && <span>{detail}</span>}
+            </span>
+            <span className="conversation-choice-check">{checked && <Check size={14} />}</span>
+          </button>;
+        }) : <p className="conversation-picker-empty">
+          {search || source || page.cursors.length ? t("workbench:noMatchingContentFoundTryOtherKeywordsOrSources")
+            : t("workbench:thereIsNoContentHereYetYouCanReturnTo")}
+        </p>}
+      {!page.loading && (!!page.more || page.cursors.length > 0) && <div className="conversation-picker-pagination">
+        <Button variant="ghost" disabled={!page.cursors.length} onClick={() => {
+          page.setCursors(page.cursors.slice(0, -1));
+          if (results.current) results.current.scrollTop = 0;
+        }}>{t("common:previous")}</Button>
+        <Button variant="ghost" disabled={!page.more} onClick={() => {
+          page.setCursors([...page.cursors, page.more!]);
+          if (results.current) results.current.scrollTop = 0;
+        }}>{t("common:next")}</Button>
+      </div>}
+    </div>
+    <footer className="conversation-picker-footer">
+      <span>{t("workbench:selectedLengthOf12", { length: selection.length })}{selection.length > 0 && !sourcePicker &&
+        <button onClick={() => setSelection([])}>{t("workbench:clear")}</button>}
+      </span>
+      <div>
+        {sourcePicker ? <Button variant="ghost" onClick={() => pickSource(source)}>{t("common.cancel")}</Button>
+          : <>
+            <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
+            <Button onClick={() => { onChange(selection); onClose(); }}>
+              {mediaMode && selection.length ? t("workbench:quoteAndSwitchToDialogue") : t("workbench:confirmTheSelection")}
+            </Button>
+          </>}
       </div>
-      <div className="conversation-picker-search">
-        <SearchField
-          label={uiText("workbench:searchForCreativeContent")}
-          placeholder={uiText("workbench:searchForNamesDescriptionsCharactersOrScenes")}
-          value={query}
-          onValueChange={(v) => {
-            setQuery(v);
-            setLimit(24);
-          }}
-        />
-        {kind === "shot" && (
-          <SelectField
-            label={uiText("workbench:sourceOfTheScriptOrStory")}
-            value={script}
-            onChange={(v) => {
-              setScript(v);
-              setLimit(24);
-            }}
-            options={[
-              { value: "", label: uiText("workbench:allScriptAndSources") },
-              ...catalog.scripts.map((s) => ({
-                value: s.id,
-                label: uiText("workbench:scriptTitle", { title: s.title }),
-              })),
-              ...catalog.stories.map((s) => ({
-                value: s.id,
-                label: uiText("workbench:storyTitle", { title: s.title }),
-              })),
-              { value: "unlinked", label: uiText("workbench:otherSource") },
-            ]}
-          />
-        )}
-      </div>
-      <div className="conversation-picker-results">
-        {catalog.loading ? (
-          <p role="status">{uiText("workbench:readingCreativeContent")}</p>
-        ) : catalog.error ? (
-          <p role="alert">{uiText("workbench:contentReadingFailed")}<button onClick={catalog.retry}>{uiText("common:retryClipdetails")}</button>
-          </p>
-        ) : matches.length ? (
-          matches.slice(0, limit).map((i) => {
-            const checked = selection.some(
-              (t) => t.target_type === i.type && t.target_id === i.id,
-            );
-            return (
-              <button
-                key={`${i.type}:${i.id}`}
-                className="conversation-object-row"
-                aria-pressed={checked}
-                disabled={!checked && selection.length >= 12}
-                onClick={() =>
-                  setSelection(
-                    checked
-                      ? selection.filter(
-                          (t) =>
-                            !(t.target_type === i.type && t.target_id === i.id),
-                        )
-                      : [
-                          ...selection,
-                          { target_type: i.type, target_id: i.id },
-                        ],
-                  )
-                }
-              >
-                <span className="conversation-object-cover">
-                  {i.shot ? (
-                    <ShotMedia projectId={projectId} shot={i.shot} thumbnail />
-                  ) : i.image ? (
-                    <img
-                      src={blobUrl(projectId, i.image, "thumbnail")}
-                      alt=""
-                      loading="lazy"
-                    />
-                  ) : i.type === "script" ? (
-                    <FileText size={23} />
-                  ) : (
-                    <Image size={23} />
-                  )}
-                </span>
-                <span className="conversation-object-copy">
-                  <small>{i.source}</small>
-                  <strong>{i.name}</strong>
-                  <span>{i.description}</span>
-                </span>
-                <span className="conversation-choice-check">
-                  {checked && <Check size={14} />}
-                </span>
-              </button>
-            );
-          })
-        ) : (
-          <p className="conversation-picker-empty">
-            {query || script
-              ? uiText("workbench:noMatchingContentFoundTryOtherKeywordsOrSources")
-              : uiText("workbench:thereIsNoContentHereYetYouCanReturnTo")}
-          </p>
-        )}
-        {matches.length > limit && (
-          <Button variant="ghost" onClick={() => setLimit(limit + 24)}>{uiText("workbench:viewMoreLimitLength", { limit, length: matches.length })}</Button>
-        )}
-      </div>
-      <footer className="conversation-picker-footer">
-        <span>{uiText("workbench:selectedLengthOf12", { length: selection.length })}{selection.length > 0 && (
-            <button onClick={() => setSelection([])}>{uiText("workbench:clear")}</button>
-          )}
-        </span>
-        <div>
-          <Button variant="ghost" onClick={onClose}>{uiText("common.cancel")}</Button>
-          <Button
-            onClick={() => {
-              onChange(selection);
-              onClose();
-            }}
-          >
-            {mediaMode && selection.length > 0 ? uiText("workbench:quoteAndSwitchToDialogue") : uiText("workbench:confirmTheSelection")}
-          </Button>
-        </div>
-      </footer>
-    </Modal>
-  );
+    </footer>
+  </Modal>;
 }
 
 export function ConversationSkillDialog({

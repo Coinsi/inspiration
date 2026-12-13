@@ -1056,5 +1056,7 @@
   "productionElapsed": "Elapsed {{duration}}",
   "productionUpdated": "Updated {{time}}",
   "productionRetrying": "Waiting for {{n}} results. We’ll check again using the original requests.",
-  "backgroundConversations": "{{n}} other chats are active or need your attention"
+  "backgroundConversations": "{{n}} other chats are active or need your attention",
+  "objectScopeHint": "Select up to 12 items for this conversation to edit. You’ll review changes before they’re saved.",
+  "chooseSourceHint": "Filter scenes and shots by script or novel. Your selections will be kept."
 }

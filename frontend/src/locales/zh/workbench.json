@@ -1054,5 +1054,7 @@
   "productionElapsed": "本轮已过 {{duration}}",
   "productionUpdated": "最近更新 {{time}}",
   "productionRetrying": "有 {{n}} 项暂时无法读取结果，将用原任务编号继续查询。",
-  "backgroundConversations": "另有 {{n}} 个对话正在处理或等你查看"
+  "backgroundConversations": "另有 {{n}} 个对话正在处理或等你查看",
+  "objectScopeHint": "选择本轮对话可以修改的对象，最多 12 项。修改前会请你审阅。",
+  "chooseSourceHint": "选择剧本或小说来筛选场次和分镜，原来的勾选会保留。"
 }

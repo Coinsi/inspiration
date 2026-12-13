@@ -545,7 +545,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const activeText = mode === "text" ? continuing : null;
   const visibleTargets = activeText?.scope ?? targets;
   const visibleSkills = activeText?.skills ?? skills;
-  const objects = useConversationObjects(projectId, contextOpen || visibleTargets.length > 0);
+  const objects = useConversationObjects(projectId, visibleTargets, visible && mode === "text");
   const ongoing = !!latestAssistant?.context.production && ["queued", "running"].includes(latestAssistant.context.production.status);
   const awaitingReply = latestAssistant?.status === "needs_review";
   const scrollToLatest = () => {
@@ -1944,7 +1944,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       {contextOpen && (
         <ConversationObjectDialog
           projectId={projectId}
-          catalog={objects}
           value={targets}
           mediaMode={mode !== "text"}
           onChange={next => {

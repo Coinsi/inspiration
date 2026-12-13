@@ -691,10 +691,13 @@
 }
 .conversation-picker-tabs {
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 8px;
   padding: 0 24px 16px;
 }
 .conversation-picker-tabs button {
+  flex-shrink: 0;
   display: flex;
   gap: 8px;
   align-items: center;
