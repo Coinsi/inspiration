@@ -17,7 +17,7 @@ from jsonschema import validate
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.deps import get_project_context
-from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden
+from app.core.errors import AppError, CapabilityUnsupported, Conflict, Forbidden, RunLimitExceeded
 from app.core.localization import msg
 from app.core.permissions import require
 from app.modules.assist.targets import OpError, get_adapter
@@ -81,6 +81,8 @@ def _failure(error: AppError) -> ToolFailure:
                 detail[key] = value
     if error.code == "QUOTA_EXCEEDED" and error.detail.get("capacity"):
         detail = {"capacity": error.detail["capacity"]}
+    if isinstance(error, RunLimitExceeded):
+        detail = error.detail
     return ToolFailure(
         code=error.code, message=error.message, category=category, recovery=recovery, detail=detail
     )

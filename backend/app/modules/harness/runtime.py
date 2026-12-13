@@ -21,6 +21,7 @@ from app.core.errors import (
     Forbidden,
     ProviderError,
     QuotaExceeded,
+    RunLimitExceeded,
 )
 from app.core.localization import Message, msg
 from app.models.creation import Creation
@@ -1169,6 +1170,8 @@ def execute(ticket, sessions=None):
             **error_fields(message),
             "retryable": isinstance(exc, Conflict) or preparing_generation or invalid or transient,
         }
+        if isinstance(exc, RunLimitExceeded):
+            error["detail"] = exc.detail
         with sessions() as db:
             locked = _get_locked(db, ticket)
             if locked and deciding:

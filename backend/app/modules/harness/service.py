@@ -555,24 +555,25 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
 
         if run.status not in {"paused", "failed", "needs_attention", "needs_plan_approval"}:
             raise Conflict(msg('harness.pauseProductionFirstThenAdjustResourceLimits'))
-        run.policy = schemas.Policy.model_validate({**run.policy, **data.limits}).model_dump(
+        before = run.policy
+        run.policy = schemas.Policy.model_validate({**before, **data.limits}).model_dump(
             mode="json"
         )
-        failures = [t for t in rows if t.status == "failed"]
-        generation_failures = generation_quota_attempts(db, failures)
-        for task in failures:
-            # Resource settings do not authorize replaying an original paid
-            # action. Keep its failure until the user explicitly retries it.
-            if (
-                task.error.get("detail", {}).get("reason") == "insufficient_personal_credits"
-                or task.id in generation_failures
-            ):
-                continue
-            recoverable_limit = task.error.get("code") == "QUOTA_EXCEEDED" or (
-                task.error.get("code") == "ACTION_LIMIT"
-                and task.attempts < run.policy["max_actions"]
+        eligible = [
+            task for task in rows
+            if task.status == "failed" and (
+                resources.limit_relieved(task.error, before, run.policy)
+                or (
+                    task.error.get("code") == "ACTION_LIMIT"
+                    and before.get("max_actions", 40) <= task.attempts < run.policy["max_actions"]
+                )
             )
-            if recoverable_limit:
+        ]
+        generation_failures = generation_quota_attempts(db, eligible)
+        for task in eligible:
+            # A policy change does not authorize a paid submission, even when
+            # storage or transfer would now permit it. Require explicit retry.
+            if task.id not in generation_failures:
                 task.status, task.error = "queued", {}
         if was_paused and run.error.get("code") in resources.EXECUTION_STOPS:
             stop = resources.execution_stop(db, run, rows)

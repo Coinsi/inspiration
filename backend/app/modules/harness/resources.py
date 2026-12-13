@@ -3,7 +3,7 @@
 from sqlalchemy import BigInteger, cast, func, or_, select, text, tuple_
 
 from app.core.config import settings
-from app.core.errors import QuotaExceeded
+from app.core.errors import QuotaExceeded, RunLimitExceeded
 from app.core.localization import msg
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 
@@ -33,6 +33,7 @@ def reserve_units(run, key, amounts, *, job_id=None, pending_jobs=()):
             entries[key] = {**entries[key], "job_id": str(job_id)}
             run.context = {**run.context, "resource_reservations": entries}
         return
+    blocked, waiting = {}, None
     for unit, amount in amounts.items():
         field, default = LIMITS[unit]
         used = sum(
@@ -55,13 +56,19 @@ def reserve_units(run, key, amounts, *, job_id=None, pending_jobs=()):
                     <= run.policy.get(field, default)
                 )
             ):
-                raise QuotaExceeded(
-                    msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=unit),
-                    {"capacity": dict(amounts)},
-                )
-            raise QuotaExceeded(
-                msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=unit)
-            )
+                waiting = waiting or unit
+                continue
+            blocked[field] = used + amount
+    if blocked:
+        unit = next(unit for unit in amounts if LIMITS[unit][0] in blocked)
+        raise RunLimitExceeded(
+            msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=unit), blocked
+        )
+    if waiting:
+        raise QuotaExceeded(
+            msg("harness.theBudgetForThisProductionIsInsufficientUnitThe", unit=waiting),
+            {"capacity": dict(amounts)},
+        )
     entries[key] = {
         "reserved": dict(amounts),
         "actual": {},
@@ -72,11 +79,54 @@ def reserve_units(run, key, amounts, *, job_id=None, pending_jobs=()):
 
 
 def ensure_limits(run):
+    blocked = {}
     for unit, state in summary(run).items():
-        if state["measured"] + state["reserved_or_unknown"] > state["limit"]:
-            raise QuotaExceeded(
-                msg("harness.thisProductionHasExceededTheResourceLimitUnitPlease", unit=unit)
+        used = state["measured"] + state["reserved_or_unknown"]
+        if used > state["limit"]:
+            blocked[LIMITS[unit][0]] = used
+    if blocked:
+        unit = next(unit for unit in LIMITS if LIMITS[unit][0] in blocked)
+        raise RunLimitExceeded(
+            msg("harness.thisProductionHasExceededTheResourceLimitUnitPlease", unit=unit), blocked
+        )
+
+
+def limit_relieved(error, before, after):
+    """A policy patch can clear only the resource shortage it actually resolves."""
+    if error.get("code") != "QUOTA_EXCEEDED":
+        return False
+    detail = error.get("detail", {})
+    if not isinstance(detail, dict) or detail.keys() - {"run_limits"}:
+        return False
+    defaults = {field: default for field, default in LIMITS.values()}
+    defaults["max_preview_jobs"] = 12
+    if "run_limits" in detail:
+        required = detail["run_limits"]
+        return (
+            RunLimitExceeded.valid(required)
+            and all(after[field] >= minimum for field, minimum in required.items())
+            and any(
+                before.get(field, defaults[field]) < minimum for field, minimum in required.items()
             )
+        )
+
+    # Older worker receipts carried a template and unit but no numeric threshold.
+    # Never infer a resumable shortage from localized prose or an untyped quota.
+    key = error.get("message_key")
+    if key == "harness.theNumberOfPreviewAttemptsForThisProductionHas":
+        field = "max_preview_jobs"
+    elif key in (
+        "harness.theBudgetForThisProductionIsInsufficientUnitThe",
+        "harness.thisProductionHasExceededTheResourceLimitUnitPlease",
+    ):
+        args = error.get("message_args")
+        unit = args.get("unit") if isinstance(args, dict) else None
+        if not isinstance(unit, str) or unit not in LIMITS:
+            return False
+        field = LIMITS[unit][0]
+    else:
+        return False
+    return after[field] > before.get(field, defaults[field])
 
 
 def settle_units(run, key, actual):
@@ -383,7 +433,10 @@ def reserve_render(run, key, selected, *, job_id=None, cap=512 * 1024 * 1024):
             raise QuotaExceeded(msg("harness.theSameResourceCannotBeReservedForAnotherTask"))
     if key not in reservations:
         if len(reservations) >= run.policy.get("max_preview_jobs", 12):
-            raise QuotaExceeded(msg('harness.theNumberOfPreviewAttemptsForThisProductionHas'))
+            raise RunLimitExceeded(
+                msg("harness.theNumberOfPreviewAttemptsForThisProductionHas"),
+                {"max_preview_jobs": len(reservations) + 1},
+            )
         reserve_units(
             run,
             "preview:" + key,

@@ -41,6 +41,29 @@ class QuotaExceeded(AppError):
     code, http_status = "QUOTA_EXCEEDED", 402
 
 
+class RunLimitExceeded(QuotaExceeded):
+    """Application-owned resource caps, separate from billing and provider quotas."""
+
+    fields = frozenset({
+        "max_preview_jobs", "max_model_tokens", "max_output_storage_bytes",
+        "max_media_transfer_bytes",
+    })
+
+    @classmethod
+    def valid(cls, required):
+        return (
+            isinstance(required, dict)
+            and bool(required)
+            and required.keys() <= cls.fields
+            and all(type(value) is int and value > 0 for value in required.values())
+        )
+
+    def __init__(self, message: str, required: dict[str, int]):
+        if not self.valid(required):
+            raise ValueError("Invalid production limit requirements")
+        super().__init__(message, {"run_limits": dict(required)})
+
+
 class ProviderError(AppError):
     code, http_status = "PROVIDER_ERROR", 502
 
