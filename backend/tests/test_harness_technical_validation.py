@@ -233,8 +233,12 @@ def test_oversized_object_is_not_downloaded_and_validator_never_adopts(studio, m
         assert receipt["error"]["code"] == "SOURCE_SIZE_LIMIT"
         assert db.get(Generation, uuid.UUID(ref["id"])).is_selected is False
 
+
+@pytest.mark.parametrize("contract", [True, False])
 @pytest.mark.parametrize(("frames", "delay"), [(1, 0), (1, 3), (4, 0)])
-def test_longer_audio_or_late_start_cannot_hide_missing_video(studio, tmp_path, frames, delay):
+def test_longer_audio_or_late_start_cannot_hide_missing_video(
+    studio, tmp_path, frames, delay, contract
+):
     _, sessions, ids = studio
     path = tmp_path / "asymmetric.mp4"
     media_engine.run([
@@ -243,10 +247,10 @@ def test_longer_audio_or_late_start_cannot_hide_missing_video(studio, tmp_path, 
         "-vf", f"setpts=PTS+{delay}/TB", "-fps_mode", "passthrough",
         "-c:a", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path),
     ])
-    ref = source(sessions, ids, path.read_bytes(), "video", duration_ms=4000)
+    ref = source(sessions, ids, path.read_bytes(), "video", duration_ms=4000 if contract else None)
     with sessions() as db:
         receipt = validation.validate_output(
-            db, ctx(db, ids), ref, expected={"duration_ms": 4000},
+            db, ctx(db, ids), ref, expected={"duration_ms": 4000} if contract else {},
         )
     assert abs(receipt["metadata"]["duration_ms"] - 4000) < 50
     if frames == 1:
@@ -255,4 +259,10 @@ def test_longer_audio_or_late_start_cannot_hide_missing_video(studio, tmp_path, 
         assert not receipt["technical_ready"] and not receipt["coverage"]["full_decode"]
     else:
         assert receipt["status"] == "passed", receipt
+        with sessions() as db:
+            prepared = validation.prepare_validation(db, ctx(db, ids), ref)
+            assert validation.receipt_matches(prepared, receipt)
+            legacy = copy.deepcopy(receipt)
+            legacy["coverage"].pop("video_duration_ms")
+            assert not validation.receipt_matches(prepared, legacy)
     assert abs(receipt["coverage"]["video_duration_ms"] - frames * 1000) < 50

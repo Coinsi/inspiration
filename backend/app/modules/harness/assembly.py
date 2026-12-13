@@ -74,17 +74,13 @@ def _clip(receipt):
     check = output.get("technical_validation") or {}
     coverage = check.get("coverage") or {}
     length = (check.get("metadata") or {}).get("duration_ms")
-    timed = coverage.get("video_duration_ms", length)
+    timed = coverage.get("video_duration_ms")
     if (
         output.get("kind") != "video" or ref.get("kind") != "generation"
         or not ref.get("id") or ref["id"] != output.get("id")
         or not ref.get("expected_blob_hash") or ref["expected_blob_hash"] != output.get("blob_hash")
         or check.get("blob_hash") != output["blob_hash"] or check.get("status") != "passed"
         or check.get("media_type") != "video" or not coverage.get("full_decode")
-        or (
-            (check.get("expected") or {}).get("duration_ms")
-            and not coverage.get("video_duration_ms")
-        )
         or type(length) is not int or type(timed) is not int or min(timed, length) < 100
     ):
         return None

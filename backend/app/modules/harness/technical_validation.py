@@ -185,6 +185,11 @@ def _prepare_one(blob, info, job_id, stored, expected):
     return prepared
 
 
+def _has_video_timing(receipt):
+    span = receipt.get("coverage", {}).get("video_duration_ms")
+    return type(span) is int and span > 0
+
+
 def receipt_matches(prepared, receipt):
     """Only terminal full verification evidence is reusable, never timeouts."""
     return bool(
@@ -201,6 +206,12 @@ def receipt_matches(prepared, receipt):
                 receipt.get("technical_ready") is True
                 and receipt.get("coverage", {}).get("full_decode") is True
                 and receipt.get("coverage", {}).get("hash_bytes") == prepared.size_bytes
+                # Old @2 receipts for videos without duration requirements
+                # only timed the muxed output. Recheck just those files.
+                and (
+                    prepared.media_type != "video"
+                    or _has_video_timing(receipt)
+                )
             )
         )
     )
@@ -438,7 +449,10 @@ def _av(path, prepared, result, canceled, started):
     # A longer audio track can make both the container and ffmpeg's progress
     # clock appear complete while most of the requested pictures are missing.
     # Measure actual video PTS in this same decode, not another media read.
-    timed = prepared.media_type == "video" and prepared.expected.get("duration_ms")
+    # For an unconstrained output the container still declares how long
+    # pictures should be present. Metadata workers can finish after this check.
+    video_duration = prepared.expected.get("duration_ms") or duration
+    timed = video_duration if prepared.media_type == "video" else None
     timings = [
         "-vf", "metadata=mode=add:key=studio:value=1,metadata=mode=print:key=studio:file=pts",
         "-frames:v", str(MAX_TIMED_FRAMES + 1),
@@ -496,7 +510,7 @@ def _av(path, prepared, result, canceled, started):
             actual=actual, expected=timed,
         ):
             return _stop(result, "failed", "INCOMPLETE_VIDEO", "画面轨时长与约定的时长不一致")
-    tolerance = max(100, round(2000 / metadata.get("frame_rate", 24)))
+    tolerance = max(100, round(2000 / (metadata.get("frame_rate") or 24)))
     if not _check(
         result,
         "decoded_duration",
