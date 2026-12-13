@@ -11,7 +11,7 @@ from app.models.canvas import Canvas, CanvasRun
 from app.models.conversation import ConversationMessage
 from app.models.harness import ProductionRun, ProductionTask
 from app.models.narrative import Chapter, Novel, Scene, Script
-from app.models.shot import Shot
+from app.models.shot import Shot, ShotAssetRef
 from app.models.skill import CreativeSkill
 from app.models.timeline import TimelineItem
 from app.modules.conversation.production import publish
@@ -136,6 +136,16 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
     (asset,) = author.save(
         "project.create_asset", type="character", name="安", description="灰色外套，抬头倾听"
     )
+    with author.sessions() as db:
+        shot = db.get(Shot, uuid.UUID(second["id"]))
+        when = shot.updated_at.isoformat()
+    author.save(
+        "story.update_shots", edits=[{
+            "shot_id": second["id"], "expected_updated_at": when,
+            "storyboard": {"duration_sec": 2.5, "camera_angle": "low"},
+            "references": [{"action": "link", "asset_id": asset["id"]}],
+        }],
+    )
     author.save("project.save_prompt", kind="prompt", name="夜色", positive="雨后河口", tags=["夜"])
     author.save("project.save_prompt", kind="fragment", name="色调", positive="灰蓝色")
     author.save(
@@ -195,7 +205,7 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
     covered = author.called | EDITS.keys() | {IMPORT, UPDATE_TIMELINE} | TRANSCRIPT_TOOLS.keys()
     assert covered == authoring.tools().keys()
     author.action(kind="finish", message="剧本、镜头和粗剪已保存。")
-    assert len(author.packets) == 37
+    assert len(author.packets) == 39
     assert author.packets[-1]["saved_resources"][-1]["kind"] == "skill"
     with author.sessions() as db:
         run = db.get(ProductionRun, author.run_id)
@@ -204,6 +214,10 @@ def test_full_story_to_studio_from_one_conversation(studio, monkeypatch):
         assert db.scalar(select(func.count()).select_from(Chapter)) == 2
         assert db.get(Script, uuid.UUID(script["id"])).content_blocks[2]["text"] == "安"
         assert db.get(Shot, uuid.UUID(first["id"])).storyboard["motion_prompt"] == "推进"
+        closer = db.get(Shot, uuid.UUID(second["id"]))
+        assert closer.storyboard["duration_sec"] == 2.5 and closer.storyboard["dialogue"] == "听。"
+        linked = db.scalar(select(ShotAssetRef).where(ShotAssetRef.shot_id == closer.id))
+        assert str(linked.asset_id) == asset["id"]
         assert db.scalar(select(func.count()).select_from(Canvas)) == 1
         assert not db.scalar(select(CanvasRun))
         assert str(db.scalar(select(TimelineItem.generation_id))) == image["id"]

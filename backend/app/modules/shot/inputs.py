@@ -87,7 +87,7 @@ def appearance(db, asset):
     return appearances(db, [asset])[asset.id]
 
 
-def pinned_versions(db, project_id, refs, *, include_content=True):
+def pinned_versions(db, project_id, refs, *, include_content=True, lock=False):
     ids = {r.pinned_version_id for r in refs if r.ref_mode == "pinned" and r.pinned_version_id}
     if not ids:
         return {}
@@ -95,7 +95,11 @@ def pinned_versions(db, project_id, refs, *, include_content=True):
         Version.project_id == project_id, Version.entity_type == "asset", Version.id.in_(ids)
     )
     if not include_content:
-        stmt = stmt.options(load_only(Version.project_id, Version.entity_id, Version.entity_type))
+        stmt = stmt.options(load_only(
+            Version.project_id, Version.entity_id, Version.entity_type, Version.version_no,
+        ))
+    if lock:
+        stmt = stmt.order_by(Version.id).with_for_update(read=True)
     return {version.id: version for version in db.scalars(stmt)}
 
 

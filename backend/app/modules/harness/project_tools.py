@@ -293,10 +293,35 @@ def browse(db, ctx, context, args):
     }
 
 
+def _related(project_id, args):
+    """Return only the first page of binding metadata, never version bodies."""
+    from app.models.shot import ShotAssetRef
+    from app.models.versioning import Version
+
+    if args.kind == "shot":
+        link = ShotAssetRef
+        rows = select(
+            Asset.id.label("asset_id"), Asset.name, Asset.current_version_id,
+            Asset.deleted_at.is_not(None).label("removed"),
+            link.role, link.ref_mode, link.pinned_version_id,
+        ).select_from(link).join(Asset, link.asset_id == Asset.id).where(
+            link.shot_id == args.id, Asset.project_id == project_id,
+        ).order_by(link.ordinal, link.id)
+    else:
+        rows = select(Version.id, Version.version_no, Version.label, Version.status).where(
+            Version.entity_type == "asset", Version.entity_id == args.id,
+            Version.project_id == project_id,
+        ).order_by(Version.version_no.desc())
+    items = rows.limit(13).subquery()
+    return select(func.jsonb_agg(items.table_valued())).scalar_subquery()
+
+
 def read(db, ctx, context, args):
     resource = RESOURCES[args.kind]
     model = resource.model
     query = _visible(ctx.project.id, resource).where(model.id == args.id)
+    if args.kind in {"shot", "asset"} and args.offset == 0:
+        query = query.add_columns(_related(ctx.project.id, args).label("related"))
     if model is TranscriptionRun:
         from app.modules.transcription.service import cue_slice
 
@@ -333,6 +358,11 @@ def read(db, ctx, context, args):
                     raise Conflict(msg("projectTools.changed"))
     result = dict(row)
     content = result.pop("excerpt") or ""
+    if "related" in result:
+        related = result.pop("related") or []
+        key = "asset_references" if args.kind == "shot" else "versions"
+        result[key] = related[:12]
+        result[key + "_truncated"] = len(related) > 12
     if args.kind == "script":
         result["scenes"] = {"tool": "project.browse", "kind": "scene", "parent_id": str(args.id)}
     if args.kind == "transcription":

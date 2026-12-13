@@ -344,6 +344,8 @@ def tools():
     from app.modules.harness.library_import import IMPORT, ImportAttachment
     from app.modules.harness.project_changes import EDITS
     from app.modules.harness.project_decisions import CHOICES
+    from app.modules.harness.shot_changes import TOOL as UPDATE_SHOTS
+    from app.modules.harness.shot_changes import ShotUpdate
     from app.modules.harness.studio_changes import STUDIO_TOOLS
     from app.modules.harness.timeline_changes import TOOL as UPDATE_TIMELINE
     from app.modules.harness.timeline_changes import TimelineUpdate
@@ -351,7 +353,7 @@ def tools():
 
     return {
         **STORY_TOOLS, **STUDIO_TOOLS, **EDITS, **CHOICES, **TRANSCRIPT_TOOLS,
-        IMPORT: ImportAttachment, UPDATE_TIMELINE: TimelineUpdate,
+        IMPORT: ImportAttachment, UPDATE_TIMELINE: TimelineUpdate, UPDATE_SHOTS: ShotUpdate,
     }
 
 

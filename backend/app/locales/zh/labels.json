@@ -543,5 +543,6 @@
   "tools.project.update_transcription": "提议修改转写草稿。按 revision 和字幕 id 更新或移除，插入须有文字和起止毫秒。单次最多 20 处，确认后保存，不发布。",
   "tools.project.publish_transcription": "只有用户明确要求时，提议将指定 revision 的字幕发布到项目检索。需单独核对确认，会替换这个原件版本的既有转写发布。",
   "conversation.planRequoted": "制作条件有变化。原确认没有提交生成或增加预算，请核对后重新确认。",
-  "tools.project.update_timeline": "提议修改已有剪辑。先用 media.read_timeline 读取 revision 和轨内 id。edits 每项指定 track 和 action，add 省略 id，update 和 remove 必须带 id。主轨 position 从 1 排序。确认后保存。"
+  "tools.project.update_timeline": "提议修改已有剪辑。先用 media.read_timeline 读取 revision 和轨内 id。edits 每项指定 track 和 action，add 省略 id，update 和 remove 必须带 id。主轨 position 从 1 排序。确认后保存。",
+  "tools.story.update_shots": "提议批量修改 1 至 24 个现有镜头。先用 project.browse 或 project.read 取得各镜头 id 和 updated_at，填入 shot_id 和 expected_updated_at。storyboard 里只传要改的字段，空字符串清除。references 只传改动，link 关联资产，pin 固定版本，unpin 跟随最新版本，remove 解除引用。"
 }

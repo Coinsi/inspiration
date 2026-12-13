@@ -1,8 +1,7 @@
 """Prepare shot references without mutating project state until save."""
 
 from dataclasses import dataclass
-
-from sqlalchemy import func
+from datetime import UTC, datetime
 
 from app.core.errors import Conflict, NotFound
 from app.core.localization import msg
@@ -19,7 +18,7 @@ class ReferenceChanges:
     desired: list[dict]
     board_patch: dict
 
-    def save(self, db) -> list[ShotAssetRef]:
+    def save(self, db, *, update_root=True) -> list[ShotAssetRef]:
         remaining = self.previous.copy()
         saved = []
         changed = False
@@ -38,12 +37,12 @@ class ReferenceChanges:
             saved.append(ref)
         for removed in remaining.values():
             db.delete(removed)
-        if self.board_patch:
+        if update_root and self.board_patch:
             self.shot.storyboard = {**(self.shot.storyboard or {}), **self.board_patch}
-        if changed or remaining:
+        if update_root and (changed or remaining):
             # A change of casting or pin changes the actual production input,
             # even when no visible text was edited.
-            self.shot.updated_at = func.now()
+            self.shot.updated_at = datetime.now(UTC)
         return saved
 
 

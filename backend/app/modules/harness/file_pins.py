@@ -119,6 +119,11 @@ def _record_targets(db, ctx, run, task, resources):
 
 def record_save(db, ctx, run, task, review, resources):
     """Consume only a checked, locked, same-object save, in its approval transaction."""
+    if review["tool"] == "story.update_shots":
+        expected = [_key(change["target"]) for change in review["result"]["changes"]]
+        if expected == [_key(resource) for resource in resources]:
+            _record_targets(db, ctx, run, task, resources)
+        return
     if len(resources) != 1:
         return
     from app.modules.harness.project_changes import EDITS
