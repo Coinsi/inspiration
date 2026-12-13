@@ -53,8 +53,10 @@ def local_writer(tmp_path, monkeypatch):
         "--threads", "3", "--threads-batch", "4", "--poll", "0", "--ctx-size", "16384",
         "--cache-ram", "0", "--seed", "123", "--temp", "0", "--reasoning", "off",
     ]
-    if int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0")) > 120:
-        # Release the model while both jobs are pending. The last turn must
+    if any(int(os.getenv(name, "0")) > 120 for name in (
+        "HARNESS_APPROVAL_SECONDS", "HARNESS_ACCEPTED_SECONDS",
+    )):
+        # Release the model during long waits. The last turn must
         # reconstruct its context entirely from persisted production receipts.
         command.extend(["--sleep-idle-seconds", "90"])
     env = {
