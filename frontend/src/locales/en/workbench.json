@@ -1190,5 +1190,21 @@
   "modelRetryHint": "This changes the text model for future steps. After confirming, retry the failed step.",
   "modelUpdatedBeforeRetry": "Text model updated. Select Retry on the step you want to run.",
   "originWaitHint": "Switch to a different service to continue sooner. Models on the same service share the original retry time.",
-  "assemblyExportFormat": "MP4 · {{aspect}} · {{height}}p"
+  "assemblyExportFormat": "MP4 · {{aspect}} · {{height}}p",
+  "librarySaved": "Saved to project",
+  "libraryEntries": "{{n}} entries",
+  "libraryCharacters": "{{n}} characters",
+  "libraryWhole": "Whole book",
+  "libraryChooseBook": "Attach entire book",
+  "libraryChooseChapter": "Attach this chapter",
+  "libraryChapterEmpty": "This entry has no body text.",
+  "library.previous": "Previous",
+  "library.next": "Next",
+  "reading.indexing": "Indexing {{indexed}} of {{total}} entries",
+  "reading.full": "Full text provided · {{n}} characters",
+  "reading.empty": "No text in the directory",
+  "reading.excerpts": "{{indexed}} entries indexed · {{n}} excerpts selected",
+  "readingSources": "Excerpts supplied to the model. Open a chapter to read the original.",
+  "readingFullSources": "Chapters supplied to the model",
+  "libraryPosition": "Entry {{n}}"
 }

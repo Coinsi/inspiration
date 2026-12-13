@@ -269,8 +269,17 @@ def _get_chapter(
     db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, *,
     allow_archived=False, lock=False, for_edit=False,
 ) -> Chapter:
+    return chapter_with_title(
+        db, project_id, chapter_id, allow_archived=allow_archived, lock=lock, for_edit=for_edit,
+    )[0]
+
+
+def chapter_with_title(
+    db: Session, project_id: uuid.UUID, chapter_id: uuid.UUID, *,
+    allow_archived=False, lock=False, for_edit=False,
+) -> tuple[Chapter, str]:
     query = (
-        select(Chapter, Novel.status)
+        select(Chapter, Novel.status, Novel.title)
         .join(Novel)
         .where(Chapter.id == chapter_id, Novel.project_id == project_id)
     )
@@ -281,10 +290,10 @@ def _get_chapter(
     row = db.execute(query).one_or_none()
     if row is None:
         raise NotFound(msg('narrative.theChapterDoesNotExist'))
-    chapter, status = row
+    chapter, status, title = row
     if (for_edit or lock) and status in {"locked", "archived"}:
         raise Locked(msg("authoring.locked"))
-    return chapter
+    return chapter, title
 
 
 # ── 剧本 / 场次 ──

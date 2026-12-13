@@ -1137,6 +1137,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "saved_resources": [
                 item for t in rows for item in t.state.get("saved_resources", [])
             ][-64:],
+            "book_reading": [
+                item for t in rows if t.status != "superseded"
+                for item in t.state.get("book_reading", [])
+            ][:12],
             "limits": {
                 "actions": (
                     rows[0].total_actions if rows and hasattr(rows[0], "total_actions")

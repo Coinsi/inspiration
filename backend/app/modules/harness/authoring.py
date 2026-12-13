@@ -54,6 +54,11 @@ def source(db, ctx, kind, ident, lock=False, *, context=None):
 def ref(kind, row):
     name = getattr(row, "title", None) or getattr(row, "name", None)
     result = {"kind": kind, "id": str(row.id), "name": name}
+    if kind == "chapter":
+        result.update(
+            parent_id=str(row.novel_id), ordinal=row.ordinal, characters=len(row.content or ""),
+            expected_updated_at=row.updated_at.isoformat(),
+        )
     if hasattr(row, "code"):
         result["code"] = row.code
     if hasattr(row, "revision"):
@@ -135,7 +140,7 @@ class NovelDraft(Change):
                 expected_revision=first.content_revision,
             ),
         )
-        return [ref("novel", novel), ref("chapter", chapter)]
+        return [{**ref("novel", novel), "entries": 1}, {**ref("chapter", chapter), "parent_name": novel.title}]
 
 
 class NewChapter(Change):
@@ -162,7 +167,7 @@ class NewChapter(Change):
                 expected_revision=chapter.content_revision,
             ),
         )
-        return [ref("chapter", chapter)]
+        return [{**ref("chapter", chapter), "parent_name": snapshot["parent"]["name"]}]
 
 
 class Block(Model):

@@ -119,7 +119,7 @@ class ChapterUpdate(Change):
     _prepared: tuple = PrivateAttr()
 
     def preview(self, db, ctx, context, *, lock):
-        chapter = narrative._get_chapter(
+        chapter, novel_title = narrative.chapter_with_title(
             db, ctx.project.id, self.chapter_id, lock=lock, for_edit=True,
         )
         _pin(context, "chapter", chapter)
@@ -152,11 +152,13 @@ class ChapterUpdate(Change):
             changes.append(("append", "", self.append))
         changes.insert(0, ("title", chapter.title, title))
         if lock:
-            self._prepared = chapter, title, content, revision
+            self._prepared = novel_title, (chapter, title, content, revision)
         return _summary("chapter", chapter, changes, revision)
 
     def apply(self, db, ctx, context, snapshot):
-        return [ref("chapter", narrative.save_chapter(db, *self._prepared))]
+        novel_title, edit = self._prepared
+        chapter = narrative.save_chapter(db, *edit)
+        return [{**ref("chapter", chapter), "parent_name": novel_title}]
 
 
 class PromptUpdate(Change):

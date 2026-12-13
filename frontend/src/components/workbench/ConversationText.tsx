@@ -7,7 +7,9 @@ import { ResponseMarkdown } from "../ui/response-markdown";
 export function ConversationText({
   content,
   user,
+  prefix,
 }: {
+  prefix?: React.ReactNode;
   content: string;
   user: boolean;
 }) {
@@ -20,7 +22,7 @@ export function ConversationText({
       <div
         className={`conversation-markdown ${collapsible && !expanded ? "is-collapsed" : ""}`}
       >
-        {user ? <p>{content}</p> : <ResponseMarkdown>{content}</ResponseMarkdown>}
+        {user ? <p>{prefix}{content}</p> : <ResponseMarkdown>{content}</ResponseMarkdown>}
       </div>
       {collapsible && (
         <button

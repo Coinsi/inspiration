@@ -183,40 +183,129 @@
 .assistant-settings .library-toggle { border-top: 1px solid hsl(var(--border)); padding-top: 12px; }
 .conversation-file-chips {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
   align-items: center;
   margin-block: 6px;
   max-width: 100%;
 }
-.conversation-message-user .conversation-file-chips { justify-content: flex-end; }
+.conversation-user-content .conversation-file-chips {
+  display: inline;
+  margin: 0;
+}
 .conversation-file-chips > span {
-  max-width: min(100%, 250px);
+  max-width: min(100%, 270px);
   display: inline-flex;
+  vertical-align: middle;
   align-items: stretch;
-  gap: 2px;
-  border: 1px solid hsl(var(--border));
-  background: hsl(var(--card));
-  border-radius: 9px;
+  border-radius: 8px;
+  background: hsl(var(--fg) / .075);
+}
+.conversation-user-content .conversation-file-chips > span {
+  margin: 1px 6px 2px 0;
+  max-width: min(calc(100% - 6px), 270px);
 }
 .conversation-file-chips button {
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 9px;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
   min-width: 0;
-  font-size: 13px;
+  min-height: 22px;
+  line-height: 18px;
+  font-size: 12px;
+  font-weight: 500;
+  color: hsl(var(--fg));
 }
-.conversation-file-chips button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.conversation-file-chips button:hover { background: hsl(var(--elevated) / .65); }
-.conversation-file-chips svg { flex: none; color: hsl(var(--accent)); }
-.conversation-file-chips button + button { flex-shrink: 0; }
+.conversation-file-chips button > :is(span, small), .conversation-file-outputs button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.conversation-file-chips small {
+  max-width: 7em;
+  font-size: 11px;
+  color: hsl(var(--muted));
+  font-weight: 400;
+}
+.conversation-file-chips small:first-of-type:not(:last-child) {
+  padding-inline-end: 4px;
+  border-inline-end: 1px solid hsl(var(--border-strong) / .65);
+  line-height: 12px;
+}
+.conversation-file-chips button > small:last-child { flex: none; }
+.conversation-file-chips button:hover, .conversation-file-outputs button:hover { background: hsl(var(--fg) / .07); }
+.conversation-file-chips svg { flex: none; color: hsl(var(--muted)); }
+.conversation-file-chips .library-type-icon {
+  width: 18px;
+  height: 18px;
+  padding: 1.5px;
+  background: hsl(var(--card) / .85);
+  border-radius: 6px;
+}
+.conversation-file-chips button + button { flex-shrink: 0; padding-inline: 5px; }
+.conversation-compose-body .conversation-file-chips button { min-height: 28px; }
+.conversation-file-outputs {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  max-width: 100%;
+  padding: 4px 2px;
+  margin-block: 8px;
+}
+.conversation-file-outputs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 10px;
+  height: 66px;
+  width: 66px;
+  border: 1px solid hsl(var(--border) / .85);
+  background: hsl(var(--surface) / .5);
+  font-size: 10px;
+  line-height: 15px;
+}
+.conversation-file-outputs button span { max-width: 54px; }
+.conversation-file-outputs button:focus-visible { outline: 2px solid hsl(var(--ring)); }
+.library-manuscript {
+  font-size: 15px;
+  line-height: 2;
+  overflow-wrap: anywhere;
+  padding-inline-end: 6px;
+}
+.library-chapter-nav { display: flex; justify-content: space-between; }
+.conversation-run-log.library-reading { font-size: 12px; line-height: 20px; }
+div.library-reading, .conversation-run-log.library-reading summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.library-reading svg { flex-shrink: 0; }
+.library-reading ol {
+  max-height: 30dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.library-reading ol button {
+  text-align: start;
+  color: hsl(var(--accent));
+  overflow-wrap: anywhere;
+}
+.library-reading ol button:hover { text-decoration: underline; }
 @media (max-width: 980px) {
   .conversation-library-toggle span { display: none; }
 }
 @media (max-width: 767px) {
-  .conversation-library-toggle, .conversation-file-chips button, .library-folder-index section button,
+  .conversation-user-content .conversation-file-chips button { min-height: 32px; }
+  .conversation-compose-body .conversation-file-chips button { min-height: 40px; }
+  .conversation-file-chips button + button { min-width: 36px; justify-content: center; }
+  .conversation-library-toggle, .library-folder-index section button,
   .library-toggle, .conversation-library button { min-height: 44px; }
   .conversation-library-toggle { min-width: 40px; }
   .conversation-library header { gap: 12px; padding-inline: 14px; }

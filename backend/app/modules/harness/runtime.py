@@ -31,6 +31,7 @@ from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 # Load all three execution stages together. A detached media receipt can be
 # the first invocation of validation many hours after this worker started.
 from app.modules.harness import (
+    book_reading,
     kernel,
     media_plan,
     sandbox_execution,
@@ -191,6 +192,13 @@ def prepare(db, ticket, *, reserve_text=False):
     deciding = compile_generation or (
         task.kind == "agent" and not task.state.get("pending_action")
     )
+    reading = None
+    if (deciding or recovered) and run.context.get("project_files"):
+        reading = book_reading.prepare(
+            db, locked, tool_context(run, ticket, task).input_context["project_files"]
+        )
+        if reading and "book_index" in reading:
+            return reading
     notes = (
         memory.recall(db, ctx, run, task.goal, task.state.get("memory_selection", []))
         if deciding or recovered else []
@@ -315,6 +323,8 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["quote_only"] = True
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
+    if reading:
+        book_reading.attach(db, locked, packet, reading["books"])
     if (
         run.conversation_id and task.key == "coordinator" and not packet.get("outline")
         and not names and not packet["steps"] and not packet.get("quote_only")
@@ -1191,6 +1201,7 @@ def apply_action(db, ticket, action):
             status="waiting_candidate", state=state, result={"message": action.message}
         )
     elif isinstance(action, schemas.FinishAction):
+        book_reading.verify(db, run, task)
         if run.context.get("quote_only") and not state.get("media_quote"):
             raise DecisionCorrection(msg("harness.quoteOnly"))
         if kernel.pending_lookup(state):
@@ -1290,6 +1301,9 @@ def execute(ticket, sessions=None):
             prepared = prepare(db, ticket, reserve_text=True)
             db.commit()
         if prepared is None:
+            return
+        if prepared.get("book_index"):
+            book_reading.advance(ticket, sessions, prepared, deadline)
             return
         preparing_generation = bool(prepared.get("generation_preparation"))
         if prepared.get("sandbox_execution_id"):

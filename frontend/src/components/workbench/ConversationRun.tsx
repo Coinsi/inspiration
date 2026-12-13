@@ -27,7 +27,16 @@ export type AgentOptions = {
 
 export const defaultAgentOptions: AgentOptions = { profile: "standard", use_memory: true, allow_sandbox: false };
 
-export type SavedResource = { id: string; name: string; kind: string; code?: string; revision?: number };
+export type SavedResource = {
+  id: string; name: string; kind: string; code?: string; revision?: number;
+  parent_name?: string; parent_id?: string; ordinal?: number; entries?: number;
+  characters?: number; expected_updated_at?: string;
+};
+export type ReadingCoverage = {
+  id: string; name: string; entries: number; indexed: number; characters: number;
+  mode: "indexing" | "full" | "empty" | "excerpts"; sources?: number;
+  samples?: { id: string; name: string; volume?: string; expected_updated_at: string }[];
+};
 export type FileSelection = SavedResource & { expected_updated_at: string };
 
 type Sandbox = {
@@ -85,6 +94,7 @@ export type ChatRun = Partial<AgentOptions> & {
     task_id: string; work_id: string; change_id: string; fingerprint: string; message?: string;
   }[];
   saved_resources?: SavedResource[];
+  book_reading?: ReadingCoverage[];
   outline?: { tools: string[]; completed: number } | null;
   activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
   limits?: { budget_points: number; actions: number; max_total_actions: number };

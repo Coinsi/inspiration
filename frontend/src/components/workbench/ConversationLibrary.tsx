@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft, BookMarked, Captions, ChevronRight, Clapperboard, FileText, Files, FolderClosed,
-  Image, Layers, MessageSquareText, Paperclip, Sparkles, X,
+  ArrowLeft, BookMarked, BookOpen, Boxes, Captions, ChevronRight, Clapperboard,
+  ClipboardCheck, Film, FileText, Files, GalleryHorizontalEnd, Image, Images, Layers,
+  LibraryBig, ListVideo, MessageSquareText, NotebookPen, Package, Paperclip,
+  Scissors, ScrollText, Sparkles, Palette, Video, WandSparkles, X, type LucideIcon,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { mediaTime } from "@/lib/library";
@@ -13,13 +15,13 @@ import { api, ApiError } from "@/lib/api";
 import { formatLocale, message as t } from "@/lib/localization";
 import { ReferencePreview, type ComposerReference } from "./ComposerReferences";
 import { ConversationMemory, type MemorySource } from "./ConversationMemory";
-import type { FileSelection, SavedResource } from "./ConversationRun";
+import type { FileSelection, ReadingCoverage, SavedResource } from "./ConversationRun";
 import "./conversation-library.css";
 
 type FileItem = SavedResource & {
-  parent_id?: string; published_revision?: number | null; cue_count?: number;
+  published_revision?: number | null; cue_count?: number;
   preview?: { id: string; start_ms: number; end_ms: number; text: string }[];
-  updated_at: string; expected_updated_at?: string; ordinal?: number; content?: string;
+  updated_at: string; content?: string; previous?: SavedResource; next?: SavedResource;
   width?: number; height?: number; next_offset?: number | null; media_type?: string; original_hash?: string;
 };
 
@@ -52,14 +54,26 @@ const children: Record<string, string[]> = {
   novel: ["chapter", "setting"], script: ["scene"], scene: ["shot"], media: ["media_version"], media_version: ["transcription"],
   timeline: ["timeline_item", "cut"], review: ["annotation"],
 };
-function fileIcon(kind: string) {
-  if (kind === "transcription") return Captions;
-  if (kind === "skill") return Sparkles;
-  if (["script", "shot", "scene", "director", "cut"].includes(kind)) return Clapperboard;
-  if (["media", "media_version", "asset"].includes(kind)) return Image;
-  if (["timeline", "timeline_item", "canvas"].includes(kind)) return Layers;
-  if (["review", "annotation"].includes(kind)) return MessageSquareText;
-  return FileText;
+const fileIcons: Record<string, [LucideIcon, string]> = {
+  work: [LibraryBig, "accent"], novel: [BookOpen, "success"], chapter: [NotebookPen, "success"],
+  script: [ScrollText, "info"], scene: [Clapperboard, "info"], shot: [Film, "info"],
+  setting: [Boxes, "warning"], asset: [Package, "warning"], media: [Image, "info"],
+  media_version: [Images, "info"], transcription: [Captions, "success"], canvas: [Palette, "accent"],
+  director: [Video, "info"], timeline: [ListVideo, "warning"], timeline_item: [GalleryHorizontalEnd, "warning"],
+  cut: [Scissors, "warning"], review: [ClipboardCheck, "success"], annotation: [MessageSquareText, "info"],
+  prompt: [WandSparkles, "warning"], fragment: [Layers, "accent"], skill: [Sparkles, "warning"],
+};
+function FileIcon({ kind, size = 17 }: { kind: string; size?: number }) {
+  const [Icon, tone] = fileIcons[kind] || [FileText, "accent"];
+  return <Icon size={size} aria-hidden className="library-type-icon" style={{ color: "hsl(var(--" + tone + "))" }} />;
+}
+function amount(n: number) { return n.toLocaleString(formatLocale()); }
+function metadata(file: SavedResource) {
+  return [
+    file.parent_name,
+    file.entries != null && t("workbench:libraryEntries", { n: amount(file.entries) }),
+    file.characters != null && t("workbench:libraryCharacters", { n: amount(file.characters) }),
+  ].filter(Boolean);
 }
 function label(kind: string) { return t("workbench:library." + kind, { defaultValue: t("workbench:libraryOpen") }); }
 function name(file: SavedResource) {
@@ -81,29 +95,55 @@ function asMedia(item: FileItem): ComposerReference | undefined {
   };
 }
 
-export function FileChips({ files, open, remove, disabled }: {
+export function FileChips({ files, open, remove, disabled, output }: {
   files?: SavedResource[]; open: (item: SavedResource) => void;
-  remove?: (file: SavedResource) => void; disabled?: boolean;
+  remove?: (file: SavedResource) => void; disabled?: boolean; output?: boolean;
 }) {
   const [all, setAll] = useState(false);
   if (!files?.length) return null;
   // A single run can create, revise and lock the same file. Keep its latest label.
   const unique = Array.from(new Map(files.map(file => [file.kind + file.id, file])).values());
-  const display = all || remove ? unique : unique.slice(0, 6);
-  return <div className="conversation-file-chips" aria-label={t("workbench:libraryOpen")}>
+  const display = all || remove || output ? unique : unique.slice(0, 6);
+  return <span className={output ? "conversation-file-outputs" : "conversation-file-chips"} role="group"
+    aria-label={t(output ? "workbench:librarySaved" : "workbench:libraryOpen")}>
     {display.map(file => {
-      const Icon = fileIcon(file.kind);
+      const description = [label(file.kind), name(file), ...metadata(file)].join(" · ");
       return <span key={file.kind + file.id}>
         <button type="button" onClick={() => open(file)}
-          aria-label={t("workbench:libraryRead", { name: name(file) })} title={label(file.kind) + " · " + name(file)}>
-          <Icon size={15} /><span>{name(file)}</span>
+          aria-label={t("workbench:libraryRead", { name: name(file) })} aria-description={description} title={description}>
+          <FileIcon kind={file.kind} size={output ? 25 : 15} />
+          {!output && file.kind === "chapter" && file.parent_name && <small>{file.parent_name}</small>}
+          <span>{name(file)}</span>
+          {!output && file.kind === "novel" && <small>{t("workbench:libraryWhole")}</small>}
         </button>
         {remove && <button type="button" disabled={disabled} aria-label={t("workbench:libraryRemove", { name: name(file) })}
           onClick={() => remove(file)}><X size={14} /></button>}
       </span>;
     })}
     {display.length < unique.length && <Button type="button" variant="ghost" size="sm" onClick={() => setAll(true)}>+{unique.length - display.length}</Button>}
-  </div>;
+  </span>;
+}
+
+export function BookReading({ book, open }: { book: ReadingCoverage; open: (item: SavedResource) => void }) {
+  const progress = t("workbench:reading." + book.mode, {
+    total: amount(book.entries), indexed: amount(book.indexed),
+    n: amount(book.mode === "full" ? book.characters : book.sources ?? 0),
+  });
+  const title = <><FileIcon kind="novel" size={14} /><span><bdi>{book.name}</bdi> · {progress}</span></>;
+  if (!book.samples?.length) return <div className="conversation-run-log library-reading">{title}</div>;
+  return <details className="conversation-run-log library-reading">
+    <summary>{title}<ChevronRight size={14} aria-hidden /></summary>
+    <div>
+      <small>{t(book.mode === "full" ? "workbench:readingFullSources" : "workbench:readingSources")}</small>
+      <ol>
+        {book.samples.map(sample => <li key={sample.id}>
+          <button type="button" onClick={() => open({
+            ...sample, parent_id: book.id, parent_name: book.name, kind: "chapter",
+          })}>{[sample.volume, sample.name || t("workbench:libraryFallback")].filter(Boolean).join(" · ")}</button>
+        </li>)}
+      </ol>
+    </div>
+  </details>;
 }
 
 function FolderIndex({ onSelect }: { onSelect: (kind: string) => void }) {
@@ -111,7 +151,7 @@ function FolderIndex({ onSelect }: { onSelect: (kind: string) => void }) {
     {groups.map(group => <section key={group.label}>
       <h4>{t(group.label)}</h4>
       {group.entries.map(kind => <button type="button" key={kind} onClick={() => onSelect(kind)}>
-        <FolderClosed size={16} />{label(kind)}<ChevronRight size={15} />
+        <FileIcon kind={kind} />{label(kind)}<ChevronRight size={15} />
       </button>)}
     </section>)}
   </nav>;
@@ -150,7 +190,6 @@ function PageList({ projectId, folder, onChoose }: {
     staleTime: 15000, retry: 1,
   });
   const rows = query.data?.pages.flatMap(page => page.items) || [];
-  const Icon = fileIcon(kind);
   const hint = t("workbench:librarySearch", { kind: label(kind) });
   return <>
     {parent && <p className="library-hint">{name(parent)}</p>}
@@ -161,7 +200,8 @@ function PageList({ projectId, folder, onChoose }: {
     <ul className="library-file-list">
       {rows.map(file => <li key={file.id}>
         <button type="button" onClick={() => onChoose({ ...file, kind })}>
-          <Icon size={16} /><span>{name({ ...file, kind })}<small>{[file.code, file.ordinal && "#" + file.ordinal, stamp(file)].filter(Boolean).join(" · ")}</small></span>
+          <FileIcon kind={kind} /><span>{name({ ...file, kind })}<small>{[...metadata(file), file.code,
+            kind !== "chapter" && file.ordinal && "#" + file.ordinal, stamp(file)].filter(Boolean).join(" · ")}</small></span>
           <ChevronRight size={15} />
         </button>
       </li>)}
@@ -219,10 +259,9 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
     : !media && !isSkill && !existing && files.length >= 12 ? t("workbench:libraryTooMany") : undefined;
   const text = query.data?.pages.map(page => page.item.content || "").join("") || "";
   const pages = query.data?.pages.length || 0;
-  const Icon = fileIcon(kind);
   return <div className="library-preview">
-    <h4><Icon size={17} />{name({ ...data, kind })}</h4>
-    <p className="library-hint">{[label(kind), data.code, t("workbench:libraryUpdated", { date: stamp(data) })].filter(Boolean).join(" · ")}</p>
+    <h4><FileIcon kind={kind} />{name({ ...data, kind })}</h4>
+    <p className="library-hint">{[label(kind), ...metadata(data), data.code, t("workbench:libraryUpdated", { date: stamp(data) })].filter(Boolean).join(" · ")}</p>
     {kind === "transcription" && data.parent_id && <>
       <p className="library-hint">{t(data.revision === data.published_revision
         ? "workbench:libraryTranscriptPublished" : "workbench:libraryTranscriptDraft",
@@ -239,21 +278,36 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
       </Link>
     </>}
     {media && <div className="library-thumbnail"><ReferencePreview projectId={projectId} item={media} /></div>}
-    {text && <pre className="library-content" tabIndex={0}>{formatContent(text)}</pre>}
+    {text && (kind === "chapter" || kind === "novel"
+      ? <article className="library-content library-manuscript" tabIndex={0}>{text}</article>
+      : <pre className="library-content" tabIndex={0}>{formatContent(text)}</pre>)}
+    {kind === "chapter" && !text && <p className="library-hint">{t("workbench:libraryChapterEmpty")}</p>}
     {query.isError && <ErrorNotice error={query.error} retry={() => void query.fetchNextPage()} />}
     {query.hasNextPage && (pages < 16 ?
       <Button type="button" size="sm" variant="ghost" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{t("workbench:libraryReadMore")}</Button>
       : <p className="library-hint">{t("workbench:libraryTextLimit", { n: pages })}</p>)}
+    {kind === "chapter" && (data.previous || data.next) && <nav className="library-chapter-nav">
+      {(["previous", "next"] as const).map(direction => {
+        const adjacent = data[direction];
+        return <Button key={direction} type="button" variant="ghost" size="sm" disabled={!adjacent}
+          title={adjacent?.name} onClick={() => props.open({ mode: "files", item: adjacent })}>
+          {t("workbench:library." + direction)}
+        </Button>;
+      })}
+    </nav>}
     {children[kind]?.filter(child => child !== "transcription" || data.media_type !== "image").map(child => <Button type="button" variant="outline" key={child} onClick={() => chooseFolder({ kind: child, parent: item })}>
       {t("workbench:libraryBrowse", { kind: label(child) })}<ChevronRight size={15} />
     </Button>)}
     {limit && <p className="library-hint">{limit}</p>}
     <Button type="button" disabled={disabled || selected || !!limit} onClick={() => onChoose({
       id, kind, name: name(data), expected_updated_at: data.updated_at, revision: data.revision,
+      parent_id: data.parent_id, parent_name: data.parent_name, ordinal: data.ordinal,
+      entries: data.entries, characters: data.characters,
     }, media)}>
       {isSkill ? <Sparkles size={15} /> : <Paperclip size={15} />}
       {selected ? t("workbench:libraryAttached") : isSkill ? t("workbench:libraryChooseSkill")
-        : media ? t("workbench:libraryUseMedia") : t("workbench:libraryChoose")}
+        : media ? t("workbench:libraryUseMedia") : kind === "novel" ? t("workbench:libraryChooseBook")
+        : kind === "chapter" ? t("workbench:libraryChooseChapter") : t("workbench:libraryChoose")}
     </Button>
   </div>;
 }

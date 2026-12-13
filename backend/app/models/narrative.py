@@ -1,8 +1,9 @@
 """narrative:原著→章节、大纲、剧本、场次。可版本化实体持 current_version_id。"""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -60,6 +61,32 @@ class Chapter(Base, TimestampMixin):
         return hashlib.sha256(json.dumps([self.title, self.content], ensure_ascii=False).encode()).hexdigest()
 
     __table_args__ = (Index("ix_chapter_novel_ordinal", "novel_id", "ordinal"),)
+
+
+class ChapterReading(Base):
+    """Derived chapter excerpts. A cache hit must match both the source and algorithm."""
+
+    __tablename__ = "chapter_reading"
+    chapter_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("chapter.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    algorithm: Mapped[int] = mapped_column(Integer)
+    characters: Mapped[int] = mapped_column(Integer)
+    excerpt: Mapped[str] = mapped_column(Text)
+    terms: Mapped[list] = mapped_column(JSONB)
+
+
+class NovelReading(Base):
+    """One versioned selection per book. No chapter text is duplicated here."""
+
+    __tablename__ = "novel_reading"
+    novel_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("novel.id", ondelete="CASCADE"), primary_key=True
+    )
+    edition: Mapped[str] = mapped_column(String(32))
+    algorithm: Mapped[int] = mapped_column(Integer)
+    sections: Mapped[list] = mapped_column(JSONB)
 
 
 class NovelImport(Base, TimestampMixin):

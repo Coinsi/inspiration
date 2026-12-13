@@ -562,8 +562,8 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
                 }
                 changed.append(_record(db, run, task, "task.sandbox_interrupted", task.error))
             continue
-        if phase in {"claimed", "validate"}:
-            # Neither phase sends a model/provider request. Revalidate using the
+        if phase in {"claimed", "validate", "book_index"}:
+            # None of these phases sends a model/provider request. Revalidate using the
             # same persisted output; never submit a new generation to recover it.
             task.status = "validating_job" if phase == "validate" else "queued"
             task.lease_token, task.lease_expires_at, task.error = None, None, {}

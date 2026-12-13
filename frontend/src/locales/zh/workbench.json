@@ -1188,5 +1188,21 @@
   "modelRetryHint": "只更改后续步骤使用的文字模型。确认后，选中失败的步骤并重试。",
   "modelUpdatedBeforeRetry": "已更新文字模型。请在需要继续的步骤上点“重试”。",
   "originWaitHint": "更换到另一台服务后可以继续。使用原服务的其他模型仍需等到重试时间。",
-  "assemblyExportFormat": "MP4 · {{aspect}} · {{height}}p"
+  "assemblyExportFormat": "MP4 · {{aspect}} · {{height}}p",
+  "librarySaved": "已保存到项目",
+  "libraryEntries": "{{n}} 条目录",
+  "libraryCharacters": "{{n}} 字符",
+  "libraryWhole": "整本",
+  "libraryChooseBook": "引用整本小说",
+  "libraryChooseChapter": "引用本章",
+  "libraryChapterEmpty": "这条目录没有正文。",
+  "library.previous": "上一章",
+  "library.next": "下一章",
+  "reading.indexing": "正在建立索引 {{indexed}} / {{total}}",
+  "reading.full": "已提供全文 · {{n}} 字符",
+  "reading.empty": "目录中暂无正文",
+  "reading.excerpts": "已索引 {{indexed}} 条目录 · 选取 {{n}} 处原文",
+  "readingSources": "本次提供给模型的摘选，点章节查看原文",
+  "readingFullSources": "本次提供给模型的章节",
+  "libraryPosition": "目录第 {{n}} 项"
 }

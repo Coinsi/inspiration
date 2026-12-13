@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import Text, cast, func, literal, or_, select, tuple_, union_all
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import label_ref, msg
@@ -187,6 +188,8 @@ def _visible(project_id, resource):
                 (Novel.project_id == project_id) & Novel.deleted_at.is_(None),
             )
         )
+        if model is Chapter:
+            query = query.add_columns(Novel.title.label("parent_name"))
     elif model in (Scene, Shot):
         if model is Shot:
             query = query.join(Scene, Scene.id == Shot.scene_id).where(
@@ -233,11 +236,28 @@ def bind_files(db, ctx, files, *, destinations=False):
     queries = []
     for kind, ids in batches.items():
         resource = RESOURCES[kind]
-        query = _visible(ctx.project.id, resource).where(resource.model.id.in_(ids)).subquery()
+        visible = _visible(ctx.project.id, resource).where(resource.model.id.in_(ids))
+        if kind == "novel":
+            from app.modules.harness.book_reading import binding
+            visible = visible.add_columns(binding().label("book"))
+        elif kind == "chapter":
+            visible = visible.add_columns(func.length(Chapter.content).label("characters"))
+        query = visible.subquery()
         extra = []
         if destinations:
             category = query.c.type if kind == "asset" else literal(None)
             extra = [query.c.code, category.label("asset_kind")]
+        else:
+            info = literal(None, JSONB)
+            if kind == "novel":
+                info = cast(query.c.book, JSONB)
+            elif kind == "chapter":
+                info = func.jsonb_build_object(
+                    "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
+                    "ordinal", query.c.ordinal, "characters", query.c.characters,
+                    type_=JSONB,
+                )
+            extra = [info.label("metadata")]
         queries.append(
             select(
                 literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at, *extra
@@ -254,6 +274,8 @@ def bind_files(db, ctx, files, *, destinations=False):
         data = {**ref.model_dump(mode="json"), "name": row.name}
         if destinations:
             data.update(code=row.code, asset_kind=row.asset_kind)
+        elif row.metadata:
+            data.update(row.metadata)
         result.append(data)
     return result
 
@@ -316,10 +338,36 @@ def _related(project_id, args):
     return select(func.jsonb_agg(items.table_valued())).scalar_subquery()
 
 
+def _adjacent(previous):
+    # Both lookups use the novel and ordinal index, within the original scoped read.
+    other = Chapter.__table__.alias("sibling")
+    here = tuple_(Chapter.ordinal, Chapter.id)
+    there = tuple_(other.c.ordinal, other.c.id)
+    order = (other.c.ordinal, other.c.id)
+    return select(func.jsonb_build_object(
+        "kind", "chapter", "id", other.c.id, "name", other.c.title,
+        "expected_updated_at", other.c.updated_at,
+    )).where(
+        other.c.novel_id == Chapter.novel_id, there < here if previous else there > here,
+    ).order_by(*(col.desc() if previous else col for col in order)).limit(1).correlate(
+        Chapter
+    ).scalar_subquery()
+
+
 def read(db, ctx, context, args):
     resource = RESOURCES[args.kind]
     model = resource.model
     query = _visible(ctx.project.id, resource).where(model.id == args.id)
+    if model is Novel:
+        from app.modules.harness.book_reading import binding
+        query = query.add_columns(cast(binding(), JSONB).label("book"))
+    elif model is Chapter:
+        query = query.add_columns(func.length(Chapter.content).label("characters"))
+        if context is None and args.offset == 0:
+            query = query.add_columns(
+                cast(_adjacent(True), JSONB).label("previous"),
+                cast(_adjacent(False), JSONB).label("next"),
+            )
     if args.kind in {"shot", "asset"} and args.offset == 0:
         query = query.add_columns(_related(ctx.project.id, args).label("related"))
     if model is TranscriptionRun:
@@ -365,6 +413,17 @@ def read(db, ctx, context, args):
         result[key + "_truncated"] = len(related) > 12
     if args.kind == "script":
         result["scenes"] = {"tool": "project.browse", "kind": "scene", "parent_id": str(args.id)}
+    if args.kind == "novel":
+        from app.modules.harness import book_reading
+
+        result.update(result.pop("book"))
+        result["chapters"] = {"tool": "project.browse", "kind": "chapter", "parent_id": str(args.id)}
+        if context:
+            for ref in context.input_context.get("project_files", []):
+                if (ref["kind"] == "novel" and ref["id"] == str(args.id)
+                        and ref.get("edition") and ref["edition"] != result["edition"]):
+                    raise Conflict(msg("projectTools.changed"))
+            result.update(book_reading.page(db, args.id, args.offset, args.limit))
     if args.kind == "transcription":
         result["preview"] = [
             {**cue, "text": cue["text"][:400]} for cue in result["preview"]

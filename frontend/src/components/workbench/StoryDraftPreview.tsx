@@ -25,12 +25,14 @@ function DraftDetails({ shot }: { shot: DraftShot }) {
 export function StoryDraftPreview({ draft }: { draft: StoryDraft }) {
   if (draft.tool === "story.create_novel" || draft.tool === "story.append_chapter") {
     const create = draft.tool === "story.create_novel";
+    const heading = create ? draft.arguments.opening_title : draft.arguments.title;
+    const body = create ? draft.arguments.opening_text : draft.arguments.content;
     return <>
       <strong>{create ? draft.arguments.title : draft.proposal.parent.name}</strong>
       <section className="story-draft" tabIndex={0} aria-label={t("workbench:draftChapter")}>
-        <h5>{t("workbench:draftChapterHeading", { n: create ? 1 : draft.proposal.ordinal })}
-          <bdi>{create ? draft.arguments.opening_title : draft.arguments.title}</bdi></h5>
-        <p>{create ? draft.arguments.opening_text : draft.arguments.content}</p>
+        <h5><bdi>{heading || t("workbench:libraryPosition", { n: create ? 1 : draft.proposal.ordinal })}</bdi>
+          <small>{t("workbench:libraryCharacters", { n: Array.from(body).length })}</small></h5>
+        <p>{body}</p>
       </section>
     </>;
   }

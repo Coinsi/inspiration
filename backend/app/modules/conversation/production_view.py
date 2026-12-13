@@ -52,6 +52,7 @@ _STATE = (
     "review_id",
     "generation_brief",
     "saved_resources",
+    "book_reading",
     "media_quote",
     "agent_checkpoint",
     "checkpoint",

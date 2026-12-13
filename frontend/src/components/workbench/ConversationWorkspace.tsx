@@ -107,7 +107,7 @@ import { ComposerModelPicker } from "./ComposerModelPicker";
 import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ConversationTaskState } from "./ConversationTaskState";
 import { ProductionTask } from "./ProductionTask";
-import { ConversationLibrary, FileChips, type LibraryView } from "./ConversationLibrary";
+import { BookReading, ConversationLibrary, FileChips, type LibraryView } from "./ConversationLibrary";
 import { AssistantSettings } from "./ConversationMemory";
 import {
   actionLabel, defaultAgentOptions, PlanDecision, RunActivity, RunReview, snapshot,
@@ -1533,20 +1533,23 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 </ActionMenu>}
                 {m.context.mode === "test" && <span>{uiText("workbench:offlineMechanismTest")}</span>}
               </div>
+              {run?.book_reading?.map(book => <BookReading key={book.id} book={book}
+                open={item => setLibrary({ mode: "files", item })} />)}
               {run && <RunActivity run={run} onInspect={currentRun ? () => setDetailsId(m.id) : undefined} />}
               {m.role === "user" ? (
                 <>
-                  <FileChips files={m.context.project_files} open={item => setLibrary({ mode: "files", item })} />
                   <MessageAttachments
                     projectId={projectId}
                     attachments={m.context.attachments}
                     references={m.context.references}
                     onReuse={busy || !!detail.data?.archived ? undefined : reuseAttachment}
                   />
-                  {(m.content || m.context.cut_selection) && (
+                  {(m.content || m.context.cut_selection || !!m.context.project_files?.length) && (
                     <div className="conversation-user-content">
                       {m.context.cut_selection && <small>{m.context.cut_selection.timeline} · {(m.context.cut_selection.start_ms / 1000).toFixed(2)}–{(m.context.cut_selection.end_ms / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: m.context.cut_selection.revision })}</small>}
-                      {m.content && <ConversationText content={m.content} user />}
+                      <ConversationText content={m.content || ""} user prefix={
+                        <FileChips files={m.context.project_files} open={item => setLibrary({ mode: "files", item })} />
+                      } />
                     </div>
                   )}
                 </>
@@ -1579,7 +1582,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               )}
               {m.role === "assistant" && (
                 <>
-                  <FileChips files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
+                  <FileChips output files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
                     <PlanDecision key={run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
                       onDecide={(budget, maskId, assembly) => decide({ run, action: "approve_plan", budget, maskId, assembly })} />
