@@ -573,6 +573,12 @@ def start(db, ctx, conversation, message, data, history):
     return service.out(db, run, detail=False)
 
 
+def _job_ids(task):
+    from app.modules.harness import checkpoint
+
+    return checkpoint.job_sources(task.state, task.result)
+
+
 def _projection_jobs(db, run, rows):
     from app.modules.harness import checkpoint
 
@@ -582,7 +588,7 @@ def _projection_jobs(db, run, rows):
     # A parent may read its children's outputs in reverse order. Use the actual
     # producing task's plan position first and fill gaps from historical reads.
     for task in rows:
-        ids = checkpoint.job_sources(task.state, task.result)
+        ids = _job_ids(task)
         for ident, source in ids.items():
             index = receipt_ids if source in checkpoint.JOB_PRODUCERS else observed
             index[task.run_id].setdefault(ident, None)
