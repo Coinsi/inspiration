@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 export async function createProject({ page, url, button, send, confirm, screenshot, errors, sends, streams, reads }) {
   const phase = process.env.AGENT_TEST_PHASE;
-  const { book, colour, sentence, goal, assemble, adjust_cut: adjustCut } = JSON.parse(process.env.AGENT_TEST_STORY);
+  const {
+    book, colour, sentence, goal, assemble, adjust_cut: adjustCut, outage_seconds: outage,
+  } = JSON.parse(process.env.AGENT_TEST_STORY);
   const last = page.locator(".conversation-message-assistant").last();
   const progress = last.locator(".conversation-outline-title");
   const draft = page.locator(".conversation-decision .story-draft");
@@ -77,12 +79,25 @@ export async function createProject({ page, url, button, send, confirm, screensh
 
   if (phase === "creation-plan" || phase === "creation-cut") await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url.href);
-  if (phase === "creation-story") {
+  const first = phase === (outage ? "creation-outage" : "creation-story");
+  if (first) {
     await button("助手设置").click();
     await page.getByText("标准流程", { exact: true }).click();
     await page.getByRole("option", { name: "长流程" }).click();
     await button("完成").click();
     await send(goal);
+  }
+  if (phase === "creation-outage") {
+    await last.getByText("等待模型重试", { exact: true }).waitFor({ timeout: 120000 });
+    const notice = last.locator(".production-brief-note time");
+    assert.match(await notice.innerText(), /自动重试（1\/6）/);
+    assert.ok(Date.parse(await notice.getAttribute("datetime")) > Date.now());
+    assert.equal(await button("重试").count(), 0);
+    await notice.scrollIntoViewIfNeeded();
+    await screenshot("00-model-limit");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].agent_options.profile, "extended");
+  } else if (phase === "creation-story") {
     await draft.getByText(sentence, { exact: true }).waitFor({ timeout: 720000 });
     await verify(0, "新建小说");
     assert.ok((await page.locator(".conversation-decision").innerText()).includes(book));
@@ -91,9 +106,9 @@ export async function createProject({ page, url, button, send, confirm, screensh
     await confirm("确认保存");
     await inspectScript();
     await screenshot("02-script");
-    assert.equal(sends.length, 2);
-    assert.equal(sends[0].agent_options.profile, "extended");
-    assert.equal(sends[1].production.action, "approve_tool");
+    assert.equal(sends.length, first ? 2 : 1);
+    if (first) assert.equal(sends[0].agent_options.profile, "extended");
+    assert.equal(sends.at(-1).production.action, "approve_tool");
     assert.ok(streams.length && streams.every(v => v === "1"));
   } else if (phase === "creation-plan") {
     await inspectScript();

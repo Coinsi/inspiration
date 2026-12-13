@@ -2,7 +2,7 @@
 
 Run from backend after building the frontend. Requires Chrome, Playwright,
 the dev dependencies, local llama-server and GGUF files, and the same local
-Docker images as verify_agent_chat.py. Only video receipts are simulated.
+Docker images as verify_agent_chat.py. Video receipts and optional rate limits are simulated.
 """
 import argparse
 import asyncio
@@ -12,8 +12,11 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
-from contextlib import ExitStack, chdir
+from contextlib import ExitStack, chdir, contextmanager
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,6 +28,35 @@ sys.path.insert(0, str(BACKEND))
 from scripts import verify_agent_chat as chat  # noqa: E402
 from scripts.verify_agent_model import configure_writer, local_file  # noqa: E402
 from scripts.verify_workflow_recovery import local_port, log  # noqa: E402
+
+
+@contextmanager
+def rate_limited(port, seconds):
+    """Fail the real SDK request once on the same loopback route used by the writer."""
+    paths = []
+
+    class Limit(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            paths.append(self.path)
+            self.send_response(429)
+            self.send_header("Retry-After", str(seconds))
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":{"message":"local rate limit"}}')
+
+    with ThreadingHTTPServer(("127.0.0.1", port), Limit) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            server.shutdown()
+            thread.join()
+    assert paths == ["/v1/chat/completions"], paths
 
 
 def visit(phase, project, password, story, port, key, conversation, polls_ready):
@@ -50,7 +82,7 @@ def visit(phase, project, password, story, port, key, conversation, polls_ready)
             assert await asyncio.to_thread(polls_ready.wait, 300), "Receipts not polled twice"
         if phase != "result":
             # A persisted cut can already be waiting before the next browser opens.
-            if phase != "cut":
+            if phase not in {"cut", "outage"}:
                 assert frames["snapshot"] and frames["changes"]
             return
         with SessionLocal() as db:
@@ -61,7 +93,10 @@ def visit(phase, project, password, story, port, key, conversation, polls_ready)
 
     with ExitStack() as stack:
         patch = stack.enter_context(MonkeyPatch.context())
-        if story["assemble"] and phase in {"cut", "result"}:
+        if phase == "outage":
+            patch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+            stack.enter_context(rate_limited(port, story["outage_seconds"]))
+        elif story["assemble"] and phase in {"cut", "result"}:
             # These transitions are bound to the signed proposal. The writer
             # must remain off even when the user's session has expired.
             patch.setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -107,7 +142,7 @@ def audit(phase, ledger, story):
     from app.models.billing import CreditAccount, CreditReservation
     from app.models.conversation import ConversationMessage
     from app.models.generation import Generation, GenerationJob
-    from app.models.harness import ProductionEvent, ProductionRun, ProductionTask
+    from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
     from app.models.narrative import Chapter, Novel, Scene, Script
     from app.models.shot import Shot
     from app.models.timeline import Timeline, TimelineItem
@@ -127,6 +162,27 @@ def audit(phase, ledger, story):
         )).all()
         current, = [t for t in turns if t.context.get("production", {}).get("is_current")]
         view = current.context["production"]
+        if story.get("outage_seconds"):
+            attempts = db.scalars(
+                select(ProductionAttempt).where(ProductionAttempt.task_id == root.id)
+                .order_by(ProductionAttempt.number).limit(2)
+            ).all()
+            first = attempts[0]
+            retry = first.error["model_retry"]
+            due = datetime.fromisoformat(retry["at"])
+            assert first.status == "failed" and retry["number"] == 1 and retry["limit"] == 6
+            assert (due - first.created_at).total_seconds() >= story["outage_seconds"]
+            if phase == "outage":
+                assert len(attempts) == len(tasks) == 1 and root.status == "queued"
+                assert not root.lease_token and root.state["retry_after"] == due.timestamp()
+                assert current.progress[0]["error"]["model_retry"] == retry
+                assert not (controls or ledger["videos"] or db.scalar(select(Novel.id)))
+                assert not db.scalar(select(GenerationJob.id))
+                assert not db.scalar(select(CreditReservation.id))
+                log("One 429. Waiting until", retry["at"], "without a lease or paid submission.")
+                return str(run.conversation_id), str(run.id)
+            assert attempts[1].created_at >= due
+            assert not attempts[1].error
         assembly = story["assemble"]
         rendered = phase == "result" and assembly
         revised = story.get("adjust_cut") and phase in {"cut", "result"}
@@ -297,6 +353,10 @@ def main():
         parser.add_argument("--" + flag, type=local_file, default=value, required=not value)
     parser.add_argument("--accepted-seconds", type=int, default=0)
     parser.add_argument(
+        "--model-outage-seconds", type=int, default=0,
+        help="Inject HTTP 429 with Retry-After before the first decision. Allow time for Chrome.",
+    )
+    parser.add_argument(
         "--cut-seconds", type=int, default=0,
         help="Stay offline after both clips are verified, before accepting the cut.",
     )
@@ -315,7 +375,8 @@ def main():
     if args.cut_seconds and not args.assemble:
         parser.error("--cut-seconds requires --assemble")
     if not __debug__ or not all(
-        0 <= value <= 7 * 86400 for value in (args.accepted_seconds, args.cut_seconds)
+        0 <= value <= 7 * 86400
+        for value in (args.accepted_seconds, args.cut_seconds, args.model_outage_seconds)
     ):
         parser.error("Use assertions and an offline wait between zero and seven days")
     if not args.gguf.lower().endswith(".gguf"):
@@ -344,6 +405,8 @@ def main():
         project, token = chat.seed(endpoint, password, writer=writer)
         goal, book, colour, sentence = story_goal()
         phases = ["story", "plan"]
+        if args.model_outage_seconds:
+            phases.insert(0, "outage")
         if args.assemble:
             goal = goal.removesuffix("全部完成后简短告诉我拿到几段视频。") + (
                 "\n5. 两段视频都验收后，按分镜顺序把本批视频剪成新时间线《归港初剪》，让我确认。"
@@ -353,6 +416,7 @@ def main():
         story = dict(
             goal=goal, book=book, colour=colour, sentence=sentence,
             assemble=args.assemble, adjust_cut=args.adjust_cut,
+            outage_seconds=args.model_outage_seconds,
         )
         identity = None
         for phase in [*phases, "result"]:
@@ -377,6 +441,20 @@ def main():
             engine.dispose()
             crash(require_queued=False)
             restart()
+            if phase == "outage":
+                from app.core.database import SessionLocal
+                from app.models.harness import ProductionTask
+
+                with SessionLocal() as db:
+                    due = db.scalars(select(ProductionTask)).one().state["retry_after"]
+                # Reopen before the timer fires. Reconnecting must neither trigger
+                # an early request nor require a user to send the goal again.
+                engine.dispose()
+                wait = max(0, due - time.time() - 90)
+                log("Worker offline before model retry for", int(wait), "seconds")
+                time.sleep(wait)
+                assert audit(phase, ledger, story) == identity
+                chat.verify_expiry(token, int(wait))
             if phase == "plan":
                 start = time.monotonic()
                 log("Offline accepted jobs for", args.accepted_seconds, "seconds")
