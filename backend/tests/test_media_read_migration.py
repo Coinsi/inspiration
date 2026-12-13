@@ -93,6 +93,25 @@ def test_concurrent_index_upgrade_can_resume_after_an_interruption(monkeypatch):
             cfg = Config("alembic.ini")
             cfg.attributes.update(connection=conn, version_table_schema=schema)
             command.upgrade(cfg, PREVIOUS)
+            cfg.cmd_opts = argparse.Namespace(x=["media_indexes_concurrently=1"])
+            # A same-name index on the right table can still be unrelated. Do
+            # not stamp the migration, delete it or create the remaining names.
+            for name, ddl in (
+                ("generation_file", "ON generation (project_id, output_blob_hash) "
+                 "WHERE output_blob_hash IS NOT NULL"),
+                ("generation_file", "ON generation (output_blob_hash, project_id)"),
+                ("frames", "ON media_segment USING gin (frames)"),
+            ):
+                index = "ix_media_read_" + name
+                with conn.begin():
+                    conn.execute(text(f"CREATE INDEX {index} {ddl}"))
+                with pytest.raises(RuntimeError, match="mismatched index"):
+                    command.upgrade(cfg, REVISION)
+                conn.rollback()
+                with conn.begin():
+                    assert conn.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS
+                    assert installed(conn) == {index}
+                    conn.execute(text(f"DROP INDEX {index}"))
             # First index already exists, as if the original process exited.
             with conn.begin():
                 conn.execute(text("""
@@ -100,7 +119,6 @@ def test_concurrent_index_upgrade_can_resume_after_an_interruption(monkeypatch):
                     ON generation (output_blob_hash, project_id)
                     WHERE output_blob_hash IS NOT NULL
                 """))
-            cfg.cmd_opts = argparse.Namespace(x=["media_indexes_concurrently=1"])
             command.upgrade(cfg, REVISION)
             assert installed(conn) == expected()
             conn.commit()

@@ -51,30 +51,61 @@ def _concurrent():
     return context.get_x_argument(as_dictionary=True).get("media_indexes_concurrently") == "1"
 
 
+def _verify_indexes(*, partial):
+    """IF NOT EXISTS is not proof of the intended index. Check all names in one read."""
+    if op.get_context().as_sql:
+        return
+    wanted = {name: (table, columns, options) for name, table, columns, options in _indexes()}
+    rows = op.get_bind().execute(sa.text("""
+        SELECT c.relname, t.relname AS owner, am.amname,
+               i.indisvalid AND i.indisready AND NOT i.indisunique
+                 AND i.indnatts = i.indnkeyatts AND i.indexprs IS NULL AS usable,
+               pg_get_expr(i.indpred, i.indrelid) AS predicate,
+               ARRAY(SELECT pg_get_indexdef(c.oid, k, false)
+                     FROM generate_series(1, i.indnkeyatts) AS k) AS fields,
+               ARRAY(SELECT CASE WHEN o.opcdefault THEN '' ELSE o.opcname::text END
+                     FROM unnest(i.indclass) WITH ORDINALITY AS u(id, pos)
+                     JOIN pg_opclass o ON o.oid = u.id ORDER BY pos) AS operators
+        FROM pg_class c
+        LEFT JOIN pg_index i ON c.oid = i.indexrelid
+        LEFT JOIN pg_class t ON i.indrelid = t.oid
+        LEFT JOIN pg_am am ON c.relam = am.oid
+        WHERE c.relnamespace = current_schema()::regnamespace AND c.relname IN :names
+    """).bindparams(sa.bindparam("names", expanding=True)), {"names": list(wanted)})
+    for row in rows:
+        table, columns, options = wanted.pop(row.relname)
+        predicate = options.get("postgresql_where")
+        ops = options.get("postgresql_ops", {})
+        if (
+            not row.usable or row.owner != table or row.fields != columns
+            or row.amname != options.get("postgresql_using", "btree")
+            or row.operators != [ops.get(column, "") for column in columns]
+            or row.predicate != (f"({predicate})" if predicate is not None else None)
+        ):
+            raise RuntimeError(f"Check invalid or mismatched index {row.relname} on {table}")
+    if not partial and wanted:
+        raise RuntimeError(f"Missing media indexes: {sorted(wanted)}")
+
+
 def upgrade():
     concurrent = _concurrent()
     with op.get_context().autocommit_block() if concurrent else nullcontext():
+        if concurrent:
+            _verify_indexes(partial=True)
         for name, table, columns, options in _indexes():
             op.create_index(
                 name, table, columns, **options,
                 postgresql_concurrently=concurrent, if_not_exists=concurrent,
             )
-            # A failed concurrent operation can leave a named but invalid index.
-            # Refuse to stamp this revision until the operator has repaired it.
-            if concurrent and not op.get_context().as_sql:
-                valid = op.get_bind().scalar(sa.text("""
-                    SELECT i.indisvalid AND i.indisready
-                    FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-                    WHERE c.relnamespace = current_schema()::regnamespace
-                      AND c.relname = :name AND i.indrelid = to_regclass(:tbl)
-                """), {"name": name, "tbl": table})
-                if not valid:
-                    raise RuntimeError(f"Check invalid PostgreSQL index {name} on {table}")
+        if concurrent:
+            _verify_indexes(partial=False)
 
 
 def downgrade():
     concurrent = _concurrent()
     with op.get_context().autocommit_block() if concurrent else nullcontext():
+        if concurrent:
+            _verify_indexes(partial=True)
         for name, table, _, _ in reversed(list(_indexes())):
             op.drop_index(
                 name, table_name=table, postgresql_concurrently=concurrent,
