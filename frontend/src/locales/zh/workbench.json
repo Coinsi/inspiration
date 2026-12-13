@@ -1145,5 +1145,11 @@
   "assemblyOriginal": "保留原声",
   "assemblyResult": "保存新时间线后导出文件。保留原片，不会自动定剪。",
   "assemblyNoExport": "仅保存新时间线，不导出文件。",
-  "assemblyExport": "保存并导出 MP4"
+  "assemblyExport": "保存并导出 MP4",
+  "assemblyAfter": "视频生成后",
+  "assemblyName": "时间线名称",
+  "assemblyFrame": "导出画幅",
+  "assemblySize": "导出分辨率",
+  "assemblyLater": "生成后会先展示剪辑提案。再次确认后才保存时间线并导出 MP4。",
+  "assemblyLaterSave": "生成后会先展示剪辑提案。再次确认后才保存时间线。"
 }

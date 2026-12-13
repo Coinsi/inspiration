@@ -25,7 +25,7 @@ import { api, ApiError, type ProviderConfig } from "@/lib/api";
 import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { GenerationModelSelect } from "../GenerationModelSelect";
 import { refreshProjectChange } from "./project-decision";
-import { PlanDecision, RunReview, type ChatRun, type Review as ChatReview } from "./ConversationRun";
+import { PlanDecision, RunReview, type ChatRun, type EditSettings, type Review as ChatReview } from "./ConversationRun";
 import { differences, ReviewChanges } from "./ReviewChanges";
 import { ahead, inspectorInterval, shareInspector } from "./production-inspector";
 import { ResourceSettings } from "./ResourceSettings";
@@ -125,6 +125,7 @@ export type ProductionControl = {
   task_ids: string[];
   message: string;
   budget_points?: number;
+  assembly?: EditSettings;
   limits?: Record<string, number>;
   review_id?: string;
 };
@@ -709,10 +710,11 @@ export function ProductionTask({
           {run.plan_estimate && run.policy.budget_points != null
             ? <PlanDecision key={run.revision} projectId={projectId}
                 run={{ ...run, run_id: run.id, limits: run.policy }} providers={providers.data}
-                disabled={update.isPending} onDecide={(limit, maskId) => dispatch({
+                disabled={update.isPending} onDecide={(limit, maskId, assembly) => dispatch({
                   request_key: crypto.randomUUID(), expected_revision: run.revision,
                   action: "approve_plan", task_ids: [], message: "", budget_points: limit,
                   ...(maskId ? { review_id: maskId } : {}),
+                  ...(assembly ? { assembly } : {}),
                 })} />
             : <>
           <div className="production-approval">

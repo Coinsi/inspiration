@@ -56,7 +56,7 @@ const save = async name => {
 };
 const load = async () => {
   await page.goto(url);
-  await page.locator(".conversation-message-assistant").last().waitFor();
+  await page.locator(".conversation-message-assistant").last().waitFor({ timeout: 30_000 });
 };
 const controls = [];
 const cap = {
@@ -619,6 +619,41 @@ try {
   await checked.check();
   assert.ok(await action("确认制作计划").isEnabled());
   assert.equal(sends.length, 10);
+
+  timed.revision++;
+  timed.plan_estimate.shot_seconds = [2, 4];
+  timed.plan.tasks[1].arguments.provider_params.duration = 4;
+  timed.outline.tools = [...tools, "project.create_timeline", "media.export_timeline"];
+  timed.plan_estimate.assembly = { name: "码头", render: { aspect_ratio: "16:9", height: 720, mute: false } };
+  await page.setViewportSize({ width: 320, height: 772 });
+  await load();
+  const recipe = plan.locator(".plan-edit-settings");
+  await recipe.waitFor();
+  await action("按估价填入 8 点").click();
+  const recipeTitle = recipe.getByRole("textbox", { name: "时间线名称" });
+  await recipeTitle.fill(" ");
+  assert.ok(await action("确认制作计划").isDisabled());
+  await recipeTitle.fill("渡口初剪");
+  await action("导出画幅 · 16:9").click();
+  await page.getByRole("option", { name: "9:16", exact: true }).click();
+  await action("导出分辨率 · 720p").click();
+  await page.getByRole("option", { name: "1080p", exact: true }).click();
+  await recipe.getByRole("checkbox", { name: "静音" }).check();
+  assert.ok(await action("确认制作计划").isEnabled());
+  assert.ok(await plan.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await plan.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await save("assembly-quote-320");
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await plan.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await save("assembly-quote-desktop");
+  await action("确认制作计划").evaluate(el => { el.click(); el.click(); });
+  await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision button:last-of-type")?.disabled);
+  assert.equal(sends.length, 11);
+  assert.deepEqual(sends.at(-1).production, {
+    action: "approve_plan", run_id: "review", budget_points: 8, expected_revision: timed.revision,
+    assembly: { name: "渡口初剪", render: { aspect_ratio: "9:16", height: 1080, mute: true } },
+  });
+  assert.ok(await page.evaluate(() => Object.keys(localStorage).every(k => !k.includes("渡口初剪"))));
 
   const quote = {
     points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,

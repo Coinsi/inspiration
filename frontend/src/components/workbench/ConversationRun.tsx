@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { BookMarked, Check, ChevronRight, ClipboardCheck, CodeXml, FileText, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select-field";
 import type { ProviderConfig } from "@/lib/api";
 import { generationSettings, modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
@@ -59,6 +60,11 @@ type TargetQuote = {
   sheet: boolean; skills: string[];
 };
 
+export type EditSettings = {
+  name: string;
+  render: { height: 720 | 1080; aspect_ratio: "16:9" | "9:16" | "1:1"; mute: boolean } | null;
+};
+
 export type ChatRun = Partial<AgentOptions> & {
   run_id: string;
   is_current: boolean;
@@ -88,6 +94,7 @@ export type ChatRun = Partial<AgentOptions> & {
     changes?: ("model" | "price" | "inputs" | "refresh")[];
     previous_points?: string | null;
     shot_seconds?: (number | null)[];
+    assembly?: EditSettings;
     items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
@@ -303,15 +310,48 @@ function planSettings(args: Record<string, unknown> | undefined, shot?: number |
   return { settings, changed, shot };
 }
 
+function EditOptions({ value, disabled, onChange }: {
+  value: EditSettings; disabled: boolean; onChange: (next: EditSettings) => void;
+}) {
+  const render = value.render;
+  return <fieldset className="plan-edit-settings" disabled={disabled}>
+    <legend>{t("workbench:assemblyAfter")}</legend>
+    <div>
+      <label>{t("workbench:assemblyName")}
+        <Input value={value.name} maxLength={120} required aria-invalid={!value.name.trim()}
+          onChange={e => onChange({ ...value, name: e.target.value })} />
+      </label>
+      {render && <>
+        <SelectField label={t("workbench:assemblyFrame")} value={render.aspect_ratio} disabled={disabled}
+          options={["16:9", "9:16", "1:1"].map(v => ({ label: v, value: v }))}
+          onChange={ratio => {
+            if (ratio === "16:9" || ratio === "9:16" || ratio === "1:1")
+              onChange({ ...value, render: { ...render, aspect_ratio: ratio } });
+          }} />
+        <SelectField label={t("workbench:assemblySize")} value={String(render.height)} disabled={disabled}
+          options={["720", "1080"].map(v => ({ label: v + "p", value: v }))}
+          onChange={height => onChange({ ...value, render: { ...render, height: height === "720" ? 720 : 1080 } })} />
+        <label><input checked={render.mute} type="checkbox"
+          onChange={e => onChange({ ...value, render: { ...render, mute: e.target.checked } })} />
+          {t("workbench:assemblyMuted")}
+        </label>
+      </>}
+    </div>
+    <small>{t(render ? "workbench:assemblyLater" : "workbench:assemblyLaterSave")}</small>
+  </fieldset>;
+}
+
 export function PlanDecision({ projectId, run, providers, disabled, onDecide, hidden }: {
   projectId: string; hidden?: boolean;
   run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate"> & { limits?: { budget_points?: number } };
-  providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string) => void;
+  providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string, assembly?: EditSettings) => void;
 }) {
   const [value, setValue] = useState(String(run.limits?.budget_points ?? 0));
   const [acceptedTiming, setAcceptedTiming] = useState<string>();
   const budget = Number(value);
   const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;
+  const [edited, setEdited] = useState<EditSettings>();
+  const assembly = estimate?.assembly && (edited ?? estimate.assembly);
   const mask = run.status === "needs_plan_approval" ? estimate?.items.find(item => item.inpaint)?.inpaint : undefined;
   const review = useMaskReview(projectId, run.run_id, mask);
   // Keep the draft budget and preview query alive while the inspector opens.
@@ -370,6 +410,7 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
         </p>;
       })}
     </details>}
+    {assembly && <EditOptions value={assembly} disabled={disabled} onChange={setEdited} />}
     {timingKey && <label className="plan-timing-confirm">
       <input type="checkbox" disabled={disabled} checked={acceptedTiming === timingKey}
         onChange={event => setAcceptedTiming(event.target.checked ? timingKey : undefined)} />
@@ -386,9 +427,9 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
         onClick={() => setValue(String(suggested))}>
         {t("workbench:runEstimateBudget", { n: suggested })}
       </Button>}
-    <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready ||
+    <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready || (!!assembly && !assembly.name.trim()) ||
       (!!timingKey && acceptedTiming !== timingKey) || (suggested != null && budget < suggested)}
-      onClick={() => onDecide(budget, review.reviewId)}>
+      onClick={() => onDecide(budget, review.reviewId, assembly && { ...assembly, name: assembly.name.trim() })}>
       {updated ? t("workbench:runQuoteApprove") : t("workbench:runPlanApprove")}
     </Button>
     <span role="status">{!valid ? t("workbench:enterAWholeNumberBetween0And1000")

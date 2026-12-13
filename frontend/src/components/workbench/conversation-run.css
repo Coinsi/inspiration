@@ -428,3 +428,21 @@
 .assembly-decision li button { gap: 5px; padding-inline: 8px; }
 .assembly-format { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; }
 .assembly-format small { flex-basis: 100%; }
+
+.plan-edit-settings {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.plan-edit-settings legend { font-weight: 550; margin-block-end: 6px; }
+.plan-edit-settings > div { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; }
+.plan-edit-settings label:first-child { flex: 1 0 min(100%, 240px); min-width: 0; white-space: nowrap; }
+.plan-edit-settings label:first-child input { flex: 1; min-width: 0; height: 34px; }
+.plan-edit-settings label:last-child:has(input[type="checkbox"]) { min-height: 34px; cursor: pointer; }
+.plan-edit-settings small { display: block; margin-top: 5px; color: hsl(var(--muted)); font-size: 12px; }
+@media (max-width: 520px) {
+  .plan-edit-settings label:first-child { flex-basis: 100%; }
+  .plan-edit-settings label:first-child input { font-size: 16px; height: 42px; }
+}

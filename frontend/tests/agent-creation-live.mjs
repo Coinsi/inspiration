@@ -92,7 +92,13 @@ export async function createProject({ page, url, button, send, confirm, screensh
     assert.match(second, /渡轮[\s\S]*潮声视频[\s\S]*4 秒[\s\S]*5/);
     assert.ok(first.includes(colour[0]));
     assert.ok(await button("确认制作计划").isDisabled());
-    assert.equal(await quote.getByRole("checkbox").count(), 0);
+    if (assemble) {
+      const options = quote.locator(".plan-edit-settings");
+      assert.equal(await options.getByRole("textbox", { name: "时间线名称" }).inputValue(), "归港初剪");
+      assert.ok(await options.getByRole("checkbox", { name: "静音" }).isChecked());
+      assert.ok(await button("导出画幅 · 9:16").isEnabled());
+      assert.ok(await button("导出分辨率 · 720p").isEnabled());
+    } else assert.equal(await quote.getByRole("checkbox").count(), 0);
     await button("按估价填入 8 点").click();
     assert.ok(await button("确认制作计划").isEnabled());
     assert.ok(await quote.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
@@ -105,6 +111,9 @@ export async function createProject({ page, url, button, send, confirm, screensh
     await screenshot("06-accepted-mobile");
     assert.deepEqual(sends.map(k => k.production?.action), ["approve_tool", "approve_tool", "approve_plan"]);
     assert.equal(sends.at(-1).production.budget_points, 8);
+    if (assemble) assert.deepEqual(sends.at(-1).production.assembly, {
+      name: "归港初剪", render: { height: 720, aspect_ratio: "9:16", mute: true },
+    });
     assert.equal(new Set(sends.map(item => item.production.run_id)).size, 1);
   } else if (assemble && phase === "creation-cut") {
     await inspectCut();

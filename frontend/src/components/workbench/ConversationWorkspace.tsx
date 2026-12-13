@@ -23,6 +23,7 @@ import { createConversationControls, prepareConversationRequest } from "./conver
 import type { UIBlock } from "./GenerativeMessage";
 import { ConversationAnswer } from "./ConversationAnswer";
 import { SelectField } from "@/components/ui/select-field";
+import { digest } from "@/lib/library";
 import {
   ConversationMediaControls,
   ConversationMediaResults,
@@ -109,7 +110,7 @@ import { ConversationLibrary, FileChips, type LibraryView } from "./Conversation
 import { AssistantSettings } from "./ConversationMemory";
 import {
   actionLabel, defaultAgentOptions, PlanDecision, RunActivity, RunReview, snapshot,
-  type AgentOptions, type ChatRun, type ChatStep, type Decision, type FileSelection, type Review,
+  type AgentOptions, type ChatRun, type ChatStep, type Decision, type EditSettings, type FileSelection, type Review,
 } from "./ConversationRun";
 import { ConversationListItem } from "./ConversationListItem";
 import "./composer.css";
@@ -923,11 +924,16 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const [prepareControl] = useState(createConversationControls);
   const decisionLock = useRef(false);
   const decision = useMutation({
-    mutationFn: async ({ run, action, review, budget, maskId }: {
-      run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string;
+    mutationFn: async ({ run, action, review, budget, maskId, assembly }: {
+      run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string; assembly?: EditSettings;
     }) => {
       const token = review?.review_id || "plan-" + budget + (maskId ? "-" + maskId : "");
-      const key = [run.run_id, token, run.revision].join(".");
+      // Keep the title out of storage keys. Replaying the same edit after
+      // a lost response must not use the key of a different configuration.
+      const editId = assembly ? await digest(new Blob([JSON.stringify([
+        assembly.name, assembly.render?.height, assembly.render?.aspect_ratio, assembly.render?.mute,
+      ])])) : undefined;
+      const key = [run.run_id, token, run.revision, ...(editId ? [editId] : [])].join(".");
       const command = prepareControl(scopeKey, key, action);
       const content = review
         ? uiText(action === "approve_tool" ? "workbench:runConfirm" : "workbench:runDecline", { name: actionLabel(review.tool) })
@@ -937,6 +943,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           run_id: run.run_id, expected_revision: run.revision, action,
           ...(review ? { task_ids: [review.task_id], review_id: review.review_id } : { budget_points: budget }),
           ...(maskId ? { review_id: maskId } : {}),
+          ...(assembly ? { assembly } : {}),
         },
       });
       command.acknowledge();
@@ -956,10 +963,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     onError: () => void refresh(),
     onSettled: () => { decisionLock.current = false; },
   });
-  const decide = (run: ChatRun, action: Decision, review?: Review, budget?: number, maskId?: string) => {
+  const decide = (
+    run: ChatRun, action: Decision, review?: Review, budget?: number, maskId?: string, assembly?: EditSettings,
+  ) => {
     if (decisionLock.current) return;
     decisionLock.current = true;
-    decision.mutate({ run, action, review, budget, maskId });
+    decision.mutate({ run, action, review, budget, maskId, assembly });
   };
   const control = useMutation({
     mutationFn: async ({ message, action }: { message: Message; action: string }) => {
@@ -1548,7 +1557,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   <FileChips files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
                     <PlanDecision key={run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
-                      onDecide={(budget, maskId) => decide(run, "approve_plan", undefined, budget, maskId)} />
+                      onDecide={(budget, maskId, edit) => decide(run, "approve_plan", undefined, budget, maskId, edit)} />
                     {!detailsOpen && run.reviews?.map(review => review.review_id &&
                       <RunReview projectId={projectId} key={review.review_id} review={review} disabled={disableDecision}
                         onDecide={action => decide(run, action, review)} />)}
