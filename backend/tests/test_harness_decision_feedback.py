@@ -264,3 +264,31 @@ def test_shot_tool_uses_the_real_directory_then_restores_the_full_edit_contract(
     assert kernel.system_for(packet, [{"type": "video"}]) == kernel.SYSTEM
     packet["tools"].append({"name": "media.generate"})
     assert kernel.system_for(packet) == kernel.SYSTEM
+
+
+def test_invalid_edit_feedback_supplies_only_declared_keys_and_does_not_grant_export():
+    marker = "unknown-provider-input"
+    action = {
+        "kind": "outline", "tools": ["project.create_timeline", "media.export_timeline"],
+        "clips": "recent", "edit": {"name": "Cut"},
+    }
+    for extra in [
+        {"export": {"mute": True, "note": marker}},
+        {"edit": {"name": "Cut", marker: "nested"}},
+        {marker: "discarded"},
+    ]:
+        with pytest.raises(ValidationError) as captured:
+            kernel.ACTION.validate_python({**action, **extra})
+        feedback = str(kernel.decision_feedback(captured.value))
+        assert "edit {name, height, aspect_ratio, mute}" in feedback
+        assert "export" not in feedback and marker not in feedback
+    with pytest.raises(ValidationError) as captured:
+        kernel.ACTION.validate_python({"kind": "finish", "message": "OK", marker: "nested"})
+    response = str(kernel.decision_feedback(captured.value))
+    assert "artifacts" in response and "edit" not in response and marker not in response
+    # Only the corrected explicit action, still subject to review, can pass.
+    corrected = kernel.ACTION.validate_python({
+        **action, "edit": {"name": "Cut", "height": 720, "aspect_ratio": "9:16", "mute": True},
+    })
+    assert corrected.edit.mute and corrected.edit.aspect_ratio == "9:16"
+    assert all(name in kernel.RECENT_VIDEOS_SYSTEM for name in schemas.AssemblyOptions.model_fields)

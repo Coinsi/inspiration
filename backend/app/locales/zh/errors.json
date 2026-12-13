@@ -1837,5 +1837,6 @@
   "harness.assemblyBound": "只能用这批已验收的视频和已确认的剪辑版本。请检查素材、顺序、时长和导出设置。",
   "harness.outlineNeedsCandidate": "本次要求人工采用。请先通过工程候选和对应的预览进行审阅，单独的生成或导出不能完成采用。",
   "harness.outlineCheckFilm": "请使用 outline.delivery 中的成片引用核验本次导出。报告中只保留该引用。",
-  "harness.noStoryboardSource": "找不到一组完整的分镜。请在对话中按顺序引用需要的分镜，再重新报价。"
+  "harness.noStoryboardSource": "找不到一组完整的分镜。请在对话中按顺序引用需要的分镜，再重新报价。",
+  "worker.EXECUTION_ERROR.decisionKeys": "模型决策字段无效（{{fields}}）。请删除未知字段。{{action}} 仅允许 {{allowed}}。"
 }

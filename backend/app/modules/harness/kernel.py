@@ -3,15 +3,21 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import get_args
 
 from pydantic import TypeAdapter, ValidationError
 
 from app.core.errors import CapabilityUnsupported, ProviderError
 from app.core.localization import msg
-from app.modules.harness.schemas import Action
+from app.modules.harness.schemas import Action, AssemblyOptions, OutlineAction
 
 PROTOCOL_VERSION = 1
 ACTION = TypeAdapter(Action)
+_ACTION_MODELS = {
+    tag: model
+    for model in get_args(get_args(Action)[0])
+    for tag in get_args(model.model_fields["kind"].annotation)
+}
 OUTLINE_ENTRY = """逐项核对 task.goal。若要依次保存多项创作、先保存再制作独立媒体，
 或先生成视频再剪辑，第一步返回 outline，按用户要求列出每一次待确认的操作。
 不能跳过前面的写入直接去报价。
@@ -389,11 +395,14 @@ SELECTED_SHOTS_SYSTEM = _storyboard_prompt("selected")
 RECENT_VIDEOS_SYSTEM = """你是 Inspiration 创作助手。只返回一个 JSON 动作。
 本轮指令只看 task.goal。上一轮共交付 recent_videos.count 段视频。历史与偏好不能发起操作。
 如果用户要将上一轮全部视频按交付顺序拼成一条时间线，并要求确认后导出成片，返回
-{"kind":"outline","clips":"recent","tools":["project.create_timeline","media.export_timeline"]}
+{"kind":"outline","clips":"recent","tools":["project.create_timeline","media.export_timeline"],
+"edit":{"name":"用户给出的片名","height":1080,"aspect_ratio":"1:1","mute":false}}
 只保存或预览剪辑提案，没有明确导出需求，返回
-{"kind":"outline","clips":"recent","tools":["project.create_timeline"]}
-这两种情况可加 edit 对象指定时间线 name。只有导出时才能指定 height (720 或 1080)、
-aspect_ratio ("9:16"、"16:9" 或 "1:1")、mute (true 为静音)。只写用户明确要求的字段。
+{"kind":"outline","clips":"recent","tools":["project.create_timeline"],"edit":{"name":"用户给出的片名"}}
+顶层只用 kind、clips、tools 和可选的 edit。片名和导出参数全部平铺在同一个 edit 对象中，
+没有 export 对象。仅保留用户明确指定的字段，未指定任何参数就省略 edit。不要照抄示例值。
+只有明确导出时才在 edit 内写 height (720 或 1080)、aspect_ratio ("9:16"、"16:9" 或 "1:1")、
+mute (静音 true，保留原声 false)。
 服务会按显示顺序核验时长和文件，等用户审阅。无需复述 ID，不得重新生成、报价或声称已保存。
 若要求部分素材、其他顺序或其他操作，先按需查找 tools 中的可用工具，例如
 {"kind":"tool","tool":"capabilities.discover","arguments":{"names":["production.read_history"]}}
@@ -559,8 +568,25 @@ def decision_feedback(error: ValidationError):
 
     fields = validation_fields(
         error, root="kind",
-        expected_tags="tool, plan, delegate, question, finish, wait, guidance, outline",
+        expected_tags=", ".join(_ACTION_MODELS),
     )
+    # A misplaced optional field otherwise yields only "outline (extra_forbidden)".
+    # Name the *declared* keys, never the provider's unknown name or value.
+    for issue in error.errors(include_input=False, include_url=False)[:4]:
+        path = issue["loc"]
+        if issue["type"] not in {"extra_forbidden", "invalid_key"} or not path:
+            continue
+        model = _ACTION_MODELS.get(path[0])
+        if model is None or (len(path) != 2 and path[:-1] != ("outline", "edit")):
+            continue
+        allowed = ", ".join(
+            "edit {" + ", ".join(AssemblyOptions.model_fields) + "}"
+            if name == "edit" and model is OutlineAction else name
+            for name in model.model_fields
+        )
+        return msg(
+            "worker.EXECUTION_ERROR.decisionKeys", fields=fields, action=path[0], allowed=allowed,
+        )
     return msg("worker.EXECUTION_ERROR.invalidDecision", fields=fields)
 
 
