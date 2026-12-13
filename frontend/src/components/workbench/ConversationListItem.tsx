@@ -11,9 +11,11 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import type { TabActivity } from "./useConversationTabActivity";
 
 export function ConversationListItem({
   conversation,
+  activity,
   selected,
   disabled,
   base,
@@ -21,6 +23,7 @@ export function ConversationListItem({
   onSaved,
 }: {
   conversation: { id: string; title: string; archived: boolean };
+  activity?: TabActivity;
   selected: boolean;
   disabled: boolean;
   base: string;
@@ -28,6 +31,10 @@ export function ConversationListItem({
   onSaved: (title?: string) => Promise<void>;
 }) {
   const { t: uiText } = useI18n();
+  const status = activity === "paused" ? uiText("workbench:paused")
+    : activity === "needs_review" ? uiText("workbench:awaitingYourReview")
+    : activity === "error" ? uiText("workbench:actionFailed")
+    : activity === "busy" ? uiText("workbench:inProgress") : undefined;
   const [editing, setEditing] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -115,11 +122,14 @@ export function ConversationListItem({
             className="conversation-row-select"
             aria-current={selected ? "page" : undefined}
             title={conversation.title}
+            aria-label={conversation.title}
+            aria-description={status}
             onClick={onSelect}
             disabled={disabled}
           >
             <MessageSquare size={15} />
             <span>{conversation.title}</span>
+            {status && <small data-activity={activity}>{status}</small>}
           </button>
           <div className="conversation-row-actions">
             <button

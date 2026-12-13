@@ -408,7 +408,32 @@
   white-space: nowrap;
   color: hsl(var(--muted));
 }
+.conversation-row-select > small {
+  flex: none;
+  font-size: 12px;
+  margin-inline-start: auto;
+  color: hsl(var(--muted));
+}
+.conversation-row-select > small[data-activity="needs_review"] { color: hsl(var(--primary)); }
+.conversation-row-select > small[data-activity="error"] { color: hsl(var(--danger)); }
+.conversation-activity-count {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: -4px;
+  border-radius: 10px;
+  min-width: 15px;
+  padding-inline: 3px;
+  text-align: center;
+  line-height: 15px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: hsl(var(--fg));
+  color: hsl(var(--bg));
+  pointer-events: none;
+}
 .conversation-sidebar-toggle {
+  position: relative;
   display: flex;
   padding: 6px;
   border-radius: 6px;

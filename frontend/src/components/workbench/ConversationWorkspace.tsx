@@ -154,6 +154,7 @@ type Message = {
   progress: ChatStep[];
 };
 type Conversation = {
+  activity?: Exclude<TabActivity, "error">;
   work_id: string | null;
   id: string;
   title: string;
@@ -200,6 +201,16 @@ export function ConversationWorkspace({ projectId, visible = true }: { projectId
   return <OpenConversations key={scope} projectId={projectId} scope={scope} visible={visible} />;
 }
 
+function useRecentConversations(projectId: string, scope: string, visible: boolean) {
+  return useQuery({
+    queryKey: ["conversations", projectId, false, "", 0, scope],
+    queryFn: ({ signal }) => api.get<Conversation[]>(
+      `/projects/${projectId}/conversations?archived=false&offset=0&q=`, { signal },
+    ),
+    enabled: visible,
+  });
+}
+
 function OpenConversations({ projectId, scope, visible }: { projectId: string; scope: string; visible: boolean }) {
   useI18n();
   const tabs = useConversationTabs(scope, visible);
@@ -214,17 +225,25 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
   const sessions = working.filter(item => !visible || item.tab.id !== tabs.current.id)
     .map(item => tabs.open.find(tab => tab.id === item.tab.id) ?? item.tab);
   if (visible) sessions.push(tabs.current);
+  const recent = useRecentConversations(projectId, scope, visible);
   const local = new Set(working.map(item => item.tab.id));
   const background = visible ? tabs.open
     .filter(tab => !tab.draft && tab.id !== tabs.current.id && !local.has(tab.id))
     .map(tab => tab.id) : [];
-  const activity = useConversationTabActivity(projectId, scope, background);
+  const persisted = new Map<string, Exclude<TabActivity, "error">>();
+  if (visible) for (const row of recent.data ?? []) {
+    if (row.activity && row.id !== tabs.current.id && !local.has(row.id)) persisted.set(row.id, row.activity);
+  }
+  const activity = useConversationTabActivity(
+    projectId, scope, background, persisted, recent.dataUpdatedAt,
+  );
   for (const { tab, status } of working) activity.set(tab.id, status);
   return <>{sessions.map(tab => <ConversationSession key={tab.id} projectId={projectId} scope={scope}
-    tab={tab} tabs={tabs} visible={visible && tab.id === tabs.current.id} activity={activity} keepWorking={keepWorking} />)}</>;
+    tab={tab} tabs={tabs} recent={recent} visible={visible && tab.id === tabs.current.id} activity={activity} keepWorking={keepWorking} />)}</>;
 }
 
-function ConversationSession({ projectId, scope, tab, tabs, visible, activity, keepWorking }: {
+function ConversationSession({ projectId, scope, tab, tabs, recent, visible, activity, keepWorking }: {
+  recent: ReturnType<typeof useRecentConversations>;
   projectId: string; scope: string; tab: ConversationTab; tabs: ConversationTabsState; visible: boolean;
   activity: ReadonlyMap<string, TabActivity>;
   keepWorking: (tab: ConversationTab, status: TabActivity | null) => void;
@@ -232,6 +251,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const { lang } = useI18n();
   const locale = lang;
   const navigationHost = useContext(ConversationNavigationHost);
+  const backgroundCount = activity.size - Number(activity.has(tab.id));
+  const activityHint = backgroundCount
+    ? uiText("workbench:backgroundConversations", { n: backgroundCount }) : undefined;
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -407,18 +429,18 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
   const [moreOpen, setMoreOpen] = useState(false);
   const [completionNotice, setCompletionNotice] = useState("");
   const [submission, setSubmission] = useState<{ content: string; mode: CreationMode; items: MessageAttachmentItem[] } | null>(null);
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const list = useQuery({
-    queryKey: ["conversations", projectId, archived, query, offset],
-    enabled: visible,
-    queryFn: () =>
+    queryKey: ["conversations", projectId, archived, search, offset, scope],
+    enabled: visible && sidebarOpen && query.trim() === search,
+    queryFn: ({ signal }) =>
       api.get<Conversation[]>(
-        `${base}?archived=${archived}&offset=${offset}&q=${encodeURIComponent(query)}`,
+        `${base}?archived=${archived}&offset=${offset}&q=${encodeURIComponent(search)}`, { signal },
       ),
-  });
-  const recent = useQuery({
-    queryKey: ["conversations", projectId, false, "", 0],
-    queryFn: () => api.get<Conversation[]>(`${base}?archived=false&offset=0&q=`),
-    enabled: visible,
   });
   const [stream, setStream] = useState<StreamState>("idle");
   const detail = useQuery({
@@ -1252,6 +1274,9 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
             <ConversationListItem
               key={c.id}
               conversation={c}
+              activity={activity.get(c.id) ?? (
+                archived || search || offset || selected === c.id ? c.activity : undefined
+              )}
               selected={selected === c.id}
               disabled={busy && selected === c.id}
               base={base}
@@ -1296,10 +1321,15 @@ function ConversationSession({ projectId, scope, tab, tabs, visible, activity, k
               className="conversation-sidebar-toggle"
               aria-label={uiText("workbench:allConversations")}
               aria-controls="conversation-sidebar"
+              aria-description={activityHint}
+              title={activityHint || uiText("workbench:allConversations")}
               aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
             >
               <History size={18} />
+              {backgroundCount > 0 && <span aria-hidden="true" className="conversation-activity-count">
+                {backgroundCount > 99 ? "99+" : backgroundCount}
+              </span>}
             </button>
             <ConversationTabStrip tabs={tabs} activity={activity} locale={locale} />
           </div>

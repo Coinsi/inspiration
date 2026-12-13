@@ -1055,5 +1055,6 @@
   "quoteIncomplete": "The estimate is incomplete. Request a new quote.",
   "productionElapsed": "Elapsed {{duration}}",
   "productionUpdated": "Updated {{time}}",
-  "productionRetrying": "Waiting for {{n}} results. We’ll check again using the original requests."
+  "productionRetrying": "Waiting for {{n}} results. We’ll check again using the original requests.",
+  "backgroundConversations": "{{n}} other chats are active or need your attention"
 }

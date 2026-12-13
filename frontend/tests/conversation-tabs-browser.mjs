@@ -23,6 +23,7 @@ async function run(width, height) {
     const story = conversation("story", "第一章 · 雨夜的相遇", Array.from({ length: 38 }, (_, i) =>
       message("story-" + i, i + 1, "远处传来雨声，镜头缓缓移向街角。".repeat(12), i % 2 ? "assistant" : "user")));
     const film = conversation("film", "夜景分镜 · 镜头节奏与人物动作", [message("film-1", 1, "黄昏的空镜", "user")]);
+    film.activity = "paused";
     const records = new Map([[story.id, story], [film.id, film]]);
     const creates = [], sends = [], pending = new Map(), received = new EventEmitter();
     const generating = new Set(), detailReads = [], activityPages = [];
@@ -112,6 +113,18 @@ async function run(width, height) {
     };
     await page.goto(url + "?conversation=story");
     await expectActive(story.title);
+    // Only this conversation is open, but a previous session left work paused.
+    // The recent list seeds the indicator without fetching any other transcript.
+    const badge = all.locator(".conversation-activity-count");
+    await badge.filter({ hasText: /^1$/ }).waitFor();
+    assert.equal(await list.getByRole("tab").count(), 1);
+    assert.equal(detailReads.includes(film.id), false);
+    assert.deepEqual(activityPages, []);
+    await all.click();
+    await dialog.getByRole("button", { name: film.title, exact: true }).getByText("已暂停").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    delete film.activity;
     const log = page.getByRole("log", { name: "对话内容" });
     await log.locator('[data-ordinal="38"]').waitFor();
     await page.evaluate(() => document.fonts.ready);
@@ -193,6 +206,8 @@ async function run(width, height) {
     await list.getByRole("img", { name: "等待你审阅" }).waitFor();
     await list.getByRole("img", { name: "已暂停" }).waitFor();
     await progress.waitFor();
+    assert.equal(await badge.innerText(), "3");
+    assert.match(await all.getAttribute("aria-description"), /3 个对话/);
     assert.deepEqual(activityPages.at(-1).sort(), [a, story.id, film.id].sort());
     const countBefore = detailReads.filter(key => key === a).length;
     const activityBefore = activityPages.length;
@@ -204,6 +219,7 @@ async function run(width, height) {
     background.content = "回复已保存：" + first;
     await progress.waitFor({ state: "detached", timeout: 12000 });
     assert.ok(activityPages.length > activityBefore);
+    await badge.waitFor({ state: "detached" });
     assert.equal(detailReads.filter(key => key === a).length, countBefore, "no background transcript polls");
     assert.equal(await list.getByRole("img", { name: /已暂停|等待你审阅|正在处理/ }).count(), 0);
     await expectActive(second);

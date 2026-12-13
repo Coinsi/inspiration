@@ -9,20 +9,28 @@ const pageSize = 32;
 /** Only the foreground tab streams or polls complete conversation details.
  * Each background page stops polling as soon as all of its tabs have finished.
  */
-export function useConversationTabActivity(projectId: string, scope: string, ids: string[]) {
-  const sorted = [...new Set(ids)].sort();
+export function useConversationTabActivity(
+  projectId: string, scope: string, open: string[],
+  persisted: ReadonlyMap<string, ActiveTab["status"]>, readAt: number,
+) {
+  const sorted = [...new Set([...open, ...persisted.keys()])].sort();
   const pages = [];
   for (let index = 0; index < sorted.length; index += pageSize) {
     const page = sorted.slice(index, index + pageSize);
     const params = new URLSearchParams();
     for (const id of page) params.append("ids", id);
+    const seed = page.every(id => persisted.has(id))
+      ? page.map(id => ({ id, status: persisted.get(id)! })) : undefined;
     pages.push(queryOptions({
       queryKey: ["conversation-tab-activity", scope, page],
       queryFn: ({ signal }) => api.get<ActiveTab[]>(
         `/projects/${projectId}/conversations/activity?${params}`, { signal },
       ),
+      // Resume from a fresh list after login without an immediate duplicate GET.
+      initialData: seed,
+      initialDataUpdatedAt: readAt,
       gcTime: 0,
-      staleTime: 0,
+      staleTime: 5_000,
       retry: 1,
       refetchInterval: query => {
         if (query.state.error) return 15_000;
