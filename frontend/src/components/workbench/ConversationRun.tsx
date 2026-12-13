@@ -106,7 +106,7 @@ export type ChatStep = {
   id: string; tool: string; role?: string; message: string; status: string; parent_id?: string; job_id?: string | null;
   error?: {
     code?: string; retryable?: boolean; recovery?: string;
-    model_retry?: ModelRetry; retry_limit?: "step" | "receipt";
+    model_retry?: ModelRetry; model_service?: boolean; retry_limit?: "step" | "receipt";
   };
 };
 

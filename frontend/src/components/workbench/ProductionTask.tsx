@@ -62,6 +62,7 @@ type Task = {
     message?: string;
     retryable?: boolean;
     model_retry?: ModelRetry;
+    model_service?: boolean;
     retry_limit?: "step" | "receipt";
     recovery?: string;
     detail?: {
@@ -408,14 +409,16 @@ export function ProductionTask({
   const run = accessLost(query.error) || outdated ? undefined
     : useSnapshot && !ahead(query.data, projection) ? projection : query.data;
   const modelConfirmation = needsModelConfirmation(run);
+  const modelBeforeRetry = run?.status === "failed" && run.engine === "cloud_llm" &&
+    run.tasks.some(task => task.status === "failed" && task.error?.model_service && task.error.retryable);
+  const canChooseModel = run?.engine === "cloud_llm" && (run.status === "paused" || modelBeforeRetry);
   const showModelSettings = modelConfirmation || modelSettingsOpen;
   const providers = useQuery({
     queryKey: ["providers", projectId],
     queryFn: () =>
       api.get<ProviderConfig[]>(`/projects/${projectId}/providers`),
     enabled:
-      run?.status === "paused" &&
-      run.engine === "cloud_llm" &&
+      canChooseModel &&
       (!compact || detailsOpen) &&
       showModelSettings,
   });
@@ -482,7 +485,8 @@ export function ProductionTask({
       }
       if (control.endpoint === "kernel") {
         setModelNotice(
-          uiText("workbench:theModelConfigurationHasBeenUpdatedCompletedStepsAnd"),
+          result.status === "failed" ? uiText("workbench:modelUpdatedBeforeRetry")
+            : uiText("workbench:theModelConfigurationHasBeenUpdatedCompletedStepsAnd"),
         );
         setModelSettingsOpen(false);
       }
@@ -587,8 +591,7 @@ export function ProductionTask({
     if (
       !run ||
       update.isPending ||
-      run.status !== "paused" ||
-      run.engine !== "cloud_llm"
+      !canChooseModel
     )
       return;
     const request: ProductionRequest = {
@@ -674,7 +677,7 @@ export function ProductionTask({
         </div>
       </header>
 
-      {run.status === "paused" && (
+      {(run.status === "paused" || modelBeforeRetry) && (
         <div className="production-model-settings">
           {run.engine === "cloud_llm" ? (
             <>
@@ -686,7 +689,8 @@ export function ProductionTask({
                 aria-expanded={modelSettingsOpen}
                 onClick={() => setModelSettingsOpen(!modelSettingsOpen)}
               >
-                <Settings2 size={14} />{uiText("workbench:modelSettings")}</button>}
+                <Settings2 size={14} />{modelBeforeRetry ? uiText("workbench:modelBeforeRetry")
+                  : uiText("workbench:modelSettings")}</button>}
               {showModelSettings && (
                 <>
                   <GenerationModelSelect
@@ -697,7 +701,9 @@ export function ProductionTask({
                     disabled={update.isPending || providers.isPending}
                     onChange={setNextProvider}
                   />
-                  {!modelConfirmation && <p>{uiText("workbench:youCanApplyTheModelCapabilitiesJustSavedOr")}</p>}
+                  {!modelConfirmation && <p>{modelBeforeRetry ? uiText("workbench:modelRetryHint")
+                    : tasks.some(scheduledRetry) ? uiText("workbench:originWaitHint")
+                    : uiText("workbench:youCanApplyTheModelCapabilitiesJustSavedOr")}</p>}
                   {providers.error && (
                     <p role="alert" className="production-error">{uiText("workbench:modelListReadingFailed")}<button
                         type="button"
@@ -718,7 +724,7 @@ export function ProductionTask({
                         ))
                     }
                     onClick={applyModel}
-                  >{modelConfirmation ? uiText("workbench:confirmTextModel")
+                  >{modelConfirmation || modelBeforeRetry ? uiText("workbench:confirmTextModel")
                     : uiText("workbench:applyingTheLatestModelConfiguration")}</button>
                 </>
               )}
@@ -1098,6 +1104,11 @@ export function ProductionTask({
           {modelConfirmation ? uiText("workbench:checkModel")
             : blockedByLimit(run) ? uiText("workbench:usageResolve") : uiText("workbench:continue")}
         </button>}
+        {modelBeforeRetry && <button type="button" className="production-brief-action"
+          disabled={update.isPending} onClick={() => {
+            setModelSettingsOpen(true);
+            onDetailsChange?.(true);
+          }}>{uiText("workbench:checkModel")}</button>}
         {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>{uiText("workbench:retryFailedForLengthItems", { length: retryable.length })}</button>}
         {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? uiText("workbench:reReceiveResults") : uiText("common:retry")}</button>}
       </div>}

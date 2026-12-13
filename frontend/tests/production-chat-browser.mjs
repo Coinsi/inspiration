@@ -32,12 +32,12 @@ try {
       const body = route.request().postDataJSON();
       changes.push(body);
       run = {...run, model_provider: body.provider, error: {}, revision: run.revision+1, event_sequence: run.event_sequence+1};
-      run.tasks[0].error = {};
+      if (run.status !== 'failed') run.tasks[0].error = {};
       const message = conversation.messages[1];
       Object.assign(message.context.production, {
         revision:run.revision, event_sequence:run.event_sequence, model_provider:body.provider, pause_code:null,
       });
-      message.error = null;
+      if (run.status !== 'failed') message.error = null;
       return ok(run);
     }
     if (path.endsWith('/control') && method === 'POST') { controls.push(route.request().postDataJSON()); controlArrived?.(); if (controlGate) await controlGate; if (rejectControl) { rejectControl = false; return route.fulfill({ status: 503, json: { error: { code: 'PROVIDER_ERROR', message: '测试连接中断，原步骤未变' } } }); } return ok(path.startsWith('/production') ? run : conversation); }
@@ -184,6 +184,41 @@ try {
   assert.equal(controls.length,beforeConfirmation+1);
   assert.equal(controls.at(-1).action,'resume');
   assert.equal(controls.at(-1).expected_revision,8);
+  await page.keyboard.press('Escape');
+  scenario('failed','failed',{
+    code:'PROVIDER_ERROR',message:'文字服务暂不可用',model_service:true,retryable:true,
+  });
+  run.engine = 'cloud_llm';
+  run.model_provider = 'removed';
+  const interrupted = conversation.messages[1];
+  interrupted.status = 'failed';
+  interrupted.content = '';
+  Object.assign(interrupted.context.production, {
+    event_sequence:1, engine:run.engine, model_provider:run.model_provider,
+  });
+  interrupted.progress = [{...run.tasks[0],message:run.tasks[0].goal,tool:'writer'}];
+  await load();
+  const chooseAnother = page.locator('.production-brief-action').filter({hasText:'选择模型'});
+  await chooseAnother.waitFor();
+  await page.screenshot({path:resolve(out,'switch-failed-320.png')});
+  await chooseAnother.click();
+  await settings.getByText('重试前更换文字模型').waitFor();
+  await settings.locator('.production-model-settings .generation-model-trigger').click();
+  await page.getByRole('option').getByText('text',{exact:true}).last().click();
+  await confirmModel.click();
+  await settings.getByText(/已更新文字模型/).waitFor();
+  assert.equal(changes.length,2);
+  assert.equal(changes[1].provider,'text');
+  assert.equal(controls.length,beforeConfirmation+1);
+  assert.equal(await resume.count(),0);
+  await page.screenshot({path:resolve(out,'model-ready-320.png')});
+  await Promise.all([
+    page.waitForResponse(r => r.url().includes('/production/runs/run/control')),
+    settings.getByRole('button',{name:'重试',exact:true}).click(),
+  ]);
+  assert.equal(controls.at(-1).action,'retry');
+  assert.equal(controls.at(-1).expected_revision,8);
+  assert.deepEqual(controls.at(-1).task_ids,['task']);
   await page.keyboard.press('Escape');
   const nextTry = new Date(Date.now()+317000).toISOString();
   scenario('running', 'queued', {
