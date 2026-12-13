@@ -572,6 +572,30 @@ async function verifyReturn() {
   await estimate.scrollIntoViewIfNeeded();
   await screenshot("33-read-only-price");
   console.log("PASS three read-only estimates after reload without any production grant.");
+  await send("请在海上这一场新增两个片尾补镜。初稿各三秒，确认后再改为两秒全景和四秒推镜。"
+    + "第二镜关联阿宁，加一句对白“船到了。”改完请回读。");
+  await done("片尾新增两个海港镜头");
+  await confirm("确认保存");
+  const batch = page.getByRole("region", { name: "修改现有分镜" });
+  await batch.waitFor({ timeout: 120000 });
+  await batch.getByText("3 秒", { exact: true }).waitFor();
+  await batch.getByText("2 秒", { exact: true }).waitFor();
+  await page.reload();
+  await batch.waitFor({ timeout: 45000 });
+  await batch.getByRole("button", { name: "下一个待审镜头" }).click();
+  await batch.getByText("4 秒", { exact: true }).waitFor();
+  await batch.getByText("船到了。", { exact: true }).waitFor();
+  await batch.getByText("角色 · 阿宁", { exact: true }).waitFor();
+  assert.ok(await button("确认保存 2 镜").isEnabled());
+  await batch.scrollIntoViewIfNeeded();
+  await screenshot("35-storyboard");
+  await confirm("确认保存 2 镜");
+  await done("片尾两镜已保存并核对，共六秒。第二镜已关联阿宁。");
+  assert.equal(await batch.count(), 0);
+  assert.equal(sends.length, 26);
+  assert.equal(new Set(sends.map(s => s.request_key)).size, 26);
+  await screenshot("36-storyboard-saved");
+  console.log("PASS two new shots, reloaded review, double-approved batch, read back timing and casting.");
   const captions = [];
   page.on("request", req => {
     const path = new URL(req.url()).pathname;

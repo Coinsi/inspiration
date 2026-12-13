@@ -195,6 +195,57 @@ def make_film(steps, saved):
     )
 
 
+def edit_storyboard(packet):
+    tools = ("project.browse", "project.read", "story.append_shots", "story.update_shots")
+    if not set(tools) <= {t["name"] for t in packet["tools"]}:
+        return discover(*tools)
+    receipts = [s["receipt"] for s in packet["steps"]]
+    catalog = {
+        r["data"]["kind"]: r["data"]["items"] for r in receipts if r["tool"] == "project.browse"
+    }
+    saved = packet.get("saved_resources", [])
+    if not saved:
+        if "scene" not in catalog:
+            return tool("project.browse", kind="scene", search="海上")
+        scene, = catalog["scene"]
+        return tool(
+            "story.append_shots", scene_id=scene["id"], summary="片尾新增两个海港镜头",
+            shots=[
+                {"title": "片尾补镜一", "description": "港口全景", "duration_sec": 3},
+                {"title": "片尾补镜二", "description": "岸边的人抬头", "duration_sec": 3},
+            ],
+        )
+    if len(saved) == 2:
+        if "shot" not in catalog:
+            return tool("project.browse", kind="shot", search="片尾补镜")
+        if "asset" not in catalog:
+            return tool("project.browse", kind="asset", search="阿宁")
+        asset, = catalog["asset"]
+        rows = {item["id"]: item for item in catalog["shot"]}
+        assert rows.keys() == {item["id"] for item in saved}
+        return tool(
+            "story.update_shots", summary="两镜分别改为两秒、四秒，第二镜由阿宁出场",
+            edits=[
+                {
+                    "shot_id": item["id"], "expected_updated_at": rows[item["id"]]["updated_at"],
+                    "storyboard": (
+                        {"duration_sec": 4, "camera_move": "push_in", "dialogue": "船到了。"}
+                        if i else {"duration_sec": 2, "shot_size": "long"}
+                    ),
+                    "references": [{"action": "link", "asset_id": asset["id"]}] if i else [],
+                }
+                for i, item in enumerate(saved)
+            ],
+        )
+    assert len(saved) == 4 and [r["id"] for r in saved[:2]] == [r["id"] for r in saved[2:]]
+    reads = [r["data"]["item"] for r in receipts if r["tool"] == "project.read"]
+    if len(reads) < 2:
+        return tool("project.read", kind="shot", id=saved[len(reads)]["id"])
+    assert [json.loads(r["content"])["storyboard"]["duration_sec"] for r in reads] == [2, 4]
+    assert not reads[0]["asset_references"] and reads[1]["asset_references"][0]["name"] == "阿宁"
+    return finish("片尾两镜已保存并核对，共六秒。第二镜已关联阿宁。")
+
+
 def scripted_decision(packet):
     """Drive the real structured action interface, and check its input at each turn."""
     from tests.e2b_simulator import TEXT
@@ -204,6 +255,8 @@ def scripted_decision(packet):
     log("Decision", goal[:28], len(steps))
     if steps and steps[-1].get("receipt", {}).get("status") == "failed":
         raise AssertionError(steps[-1]["receipt"].get("error"))
+    if "片尾补镜" in goal:
+        return edit_storyboard(packet)
     if "只询价" in goal:
         assert packet["quote_only"]
         receipts = {s["receipt"]["tool"]: s["receipt"] for s in steps}
@@ -866,7 +919,7 @@ def audit(logbook, requests):
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
     assert logbook["asr"] == ["health", "pcm"]
-    assert Counter(logbook["decisions"])["finish"] == 15
+    assert Counter(logbook["decisions"])["finish"] == 16
     assert Counter(logbook["decisions"])["wait"] == 2
     assert Counter(logbook["images"]) == {"mask": 1, "image": 1, "sheet": 1}
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
@@ -897,7 +950,7 @@ def audit(logbook, requests):
         assert caption.source["reviewed"] and caption.text == "远处有两声汽笛。"
         assert caption.source["revision"] == 1
         assert audio.status == "ready" and audio.completed == audio.total == len(audio.cues) == 1
-        assert len(runs) == 15 and all(
+        assert len(runs) == 16 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
@@ -939,7 +992,15 @@ def audit(logbook, requests):
         assert len([job for job in jobs if job.target_type == "shot"]) == 3
         assert not db.scalar(select(Asset.representative_blob_hash))
         selected = db.scalars(select(Generation).where(Generation.is_selected)).one()
-        subject = db.scalars(select(Shot)).one()
+        from app.models.shot import ShotAssetRef
+
+        subject, ending, close = db.scalars(select(Shot).order_by(Shot.ordinal)).all()
+        assert ending.storyboard["duration_sec"] == 2 and ending.storyboard["shot_size"] == "long"
+        assert close.storyboard["duration_sec"] == 4
+        assert close.storyboard["camera_move"] == "push_in"
+        assert close.storyboard["dialogue"] == "船到了。"
+        link = db.scalars(select(ShotAssetRef)).one()
+        assert link.shot_id == close.id and db.get(Asset, link.asset_id).name == "阿宁"
         assert selected.id == subject.selected_generation_id
         review = db.scalars(select(Review)).one()
         assert review.status == "approved" and review.generation_id == selected.id
@@ -1034,10 +1095,10 @@ def audit(logbook, requests):
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
         assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
-        log("PASS 15 Temporal workflows,", len(logbook["decisions"]),
+        log("PASS 16 Temporal workflows,", len(logbook["decisions"]),
             "local SDK completions, one E2B test, 5 videos, 3 images,",
             "8 settlements, 2 previews, 1 commit, 1 approved shot, 1 re-edit,",
-            "1 export, 1 locked cut,",
+            "1 export, 1 locked cut, 2 new shots edited and verified together,",
             "1 private recording shared, 1 corrected draft and 1 separately authorized publication")
         return [str(r.id) for r in runs]
 
