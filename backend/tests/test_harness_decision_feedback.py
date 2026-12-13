@@ -94,6 +94,9 @@ def test_draft_contract_remains_focused_through_review_but_not_for_other_side_ef
     tools = [{"name": "capabilities.discover"}, {"name": "story.create_novel"}]
     packet = {"task": {"goal": "create"}, "tools": tools}
     assert kernel.system_for(packet) == kernel.DRAFT_SYSTEM
+    both = {**packet, "tools": [*tools, {"name": "story.append_chapter"}]}
+    assert kernel.system_for(both) == kernel.DRAFT_SYSTEM
+    assert kernel.decision_packet(both, kernel.DRAFT_SYSTEM)["tools"] == both["tools"]
     mixed = {**packet, "tools": [*tools, {"name": "memory.propose"}]}
     assert kernel.system_for(mixed) == kernel.DRAFT_SYSTEM
     approval = {

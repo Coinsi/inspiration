@@ -69,6 +69,17 @@ def test_selected_source_keeps_versions_and_receipts_through_approval(kind, chan
     assert change in {t["name"] for t in view["tools"]}
     for key in ("personal_memory", "policy", "context", "project_files"):
         assert view[key] == packet[key]
+    rejected = {"receipt": {
+        "status": "failed", "tool": change, "error": {"recovery": "correct_input"},
+    }}
+    packet["steps"].append(rejected)
+    assert kernel.system_for(packet) == kernel.SOURCE_DRAFT_SYSTEM
+    view = kernel.decision_packet(packet, kernel.SOURCE_DRAFT_SYSTEM)
+    assert view["steps"] == [detail, rejected]
+    assert [t["name"] for t in view["tools"]] == names
+    rejected["receipt"]["error"] = {"recovery": "refresh_context"}
+    assert kernel.system_for(packet) == kernel.SYSTEM
+    packet["steps"].pop()
     packet["review_decision"] = {"tool": change, "decision": "reject_tool"}
     assert kernel.system_for(packet) == kernel.SOURCE_DRAFT_SYSTEM
     packet["review_decision"] = {
@@ -130,6 +141,7 @@ def test_source_read_is_never_fabricated_from_a_prior_message_or_another_file():
     assert "capabilities.discover" in {tool["name"] for tool in view["tools"]}
     assert json.loads(json.dumps(view))["project_files"] == [source]
 
+
 def test_wire_compaction_preserves_exact_author_text_and_media(monkeypatch):
     from app.adapters.assist import cloud_llm
 
@@ -137,13 +149,17 @@ def test_wire_compaction_preserves_exact_author_text_and_media(monkeypatch):
     packet["task"]["goal"] = '  原文 ,  :  “甲”  \n 乙  '
     packet["project_files"][0]["name"] = '"quoted" ： 章， 节'
     media = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}}]
+    packet["decision_feedback"] = "Check loaded tools"
     original = copy.deepcopy(packet)
 
     def provider(system, content, *_args, **_kwargs):
         assert system == kernel.SYSTEM  # A multimodal request retains the full contract.
         text = content[0]["text"]
         assert len(text) < len(json.dumps(packet, ensure_ascii=False))
-        assert json.loads(text) == original and content[1:] == media
+        received = json.loads(text)
+        assert received == original and content[1:] == media
+        assert list(received)[-3:] == ["personal_memory", "task", "decision_feedback"]
+        assert list(original)[1] == "tools"
         return '{"kind":"finish","message":"OK","artifacts":[]}', {"total_tokens": 15}
 
     monkeypatch.setattr(cloud_llm, "_chat", provider)
