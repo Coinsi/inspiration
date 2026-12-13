@@ -266,3 +266,45 @@ def test_longer_audio_or_late_start_cannot_hide_missing_video(
             legacy["coverage"].pop("video_duration_ms")
             assert not validation.receipt_matches(prepared, legacy)
     assert abs(receipt["coverage"]["video_duration_ms"] - frames * 1000) < 50
+
+
+def test_delivery_can_only_reuse_a_stricter_full_job_receipt(studio, tmp_path):
+    _, sessions, ids = studio
+    content = video(tmp_path / "export.mp4")
+    ref = source(sessions, ids, content, "video", duration_ms=1000)
+    export = {
+        "width": 160, "height": 90, "has_video": True, "has_audio": True,
+        "media_type": "video", "duration_ms": 1000, "duration_tolerance_ms": 125,
+    }
+    with sessions.begin() as db:
+        stored = validation.validate_output(db, ctx(db, ids), ref, expected=export)
+        assert stored["status"] == "passed"
+    validation._CACHE.clear()
+    with sessions() as db:
+        grant = ctx(db, ids)
+
+        def lookup(expected):
+            item, = validation.prepare_validations(
+                db, grant, [ref], expected=expected, delivery=True
+            )
+            return item.cached_receipt
+
+        generic = validation.prepare_validation(db, grant, ref)
+        assert generic.cached_receipt is None
+        assert not validation.receipt_matches(generic, stored)
+        assert lookup({}) == stored
+        assert lookup({"duration_ms": 1125}) == stored
+        for changed in (
+            {"width": 320}, {"height": 180}, {"has_audio": False}, {"media_type": "audio"},
+            {"duration_ms": 1126}, {"duration_ms": 874}, {"duration_tolerance_ms": 124},
+        ):
+            assert lookup(changed) is None
+        partial = {**stored["coverage"], "full_decode": False}
+        no_clock = {**stored["coverage"], "video_duration_ms": 0}
+        for wrong in (
+            {"source_fingerprint": "old"}, {"validator_version": "old"},
+            {"expected_fingerprint": "changed"}, {"status": "failed"},
+            {"coverage": partial}, {"coverage": no_clock}, {"blob_hash": "f" * 64},
+            {"expected": {**export, "width": True}},
+        ):
+            assert validation._stricter_delivery(generic, {**stored, **wrong}) is generic

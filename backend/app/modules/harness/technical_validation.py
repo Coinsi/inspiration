@@ -16,14 +16,14 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
 
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from app.core.errors import Conflict
@@ -112,21 +112,21 @@ def prepare_validation(db, ctx, output, *, expected=None):
     return prepare_validations(db, ctx, [output], expected=expected)[0]
 
 
-def prepare_validations(db, ctx, outputs, *, expected=None):
+def prepare_validations(db, ctx, outputs, *, expected=None, delivery=False):
     refs = [_reference(output) for output in outputs]
-    return _prepare_batch(db, ctx, refs, [expected] * len(refs))
+    return _prepare_batch(db, ctx, refs, [expected] * len(refs), delivery=delivery)
 
 
-def _prepare_batch(db, ctx, refs, requirements):
+def _prepare_batch(db, ctx, refs, requirements, *, delivery=False):
     ctx = revalidate_context(db, ctx)
     for ref in refs:
         if ref.kind == "document" or ref.start_ms is not None or ref.region:
             raise ValueError("技术交付验收要求完整固定媒体，不能用区域或片段检查代替整份结果")
     sources = media_context._sources(db, ctx, refs)
-    return _prepare_authorized(db, ctx, refs, requirements, sources)
+    return _prepare_authorized(db, ctx, refs, requirements, sources, delivery=delivery)
 
 
-def _prepare_authorized(db, ctx, refs, requirements, sources):
+def _prepare_authorized(db, ctx, refs, requirements, sources, *, delivery=False):
     job_ids = {
         source[0].job_id for ref in refs
         if ref.kind == "generation"
@@ -148,7 +148,10 @@ def _prepare_authorized(db, ctx, refs, requirements, sources):
         if job_id and job_id not in cached:
             raise Conflict(msg("harness.theGenerationTaskDoesNotBelongToTheCurrentProject"))
         stored = (cached.get(job_id) or {}).get(blob.hash)
-        result.append(_prepare_one(blob, info, job_id, stored, expected))
+        item = _prepare_one(blob, info, job_id, stored, expected)
+        if delivery and stored and not item.cached_receipt:
+            item = _stricter_delivery(item, stored)
+        result.append(item)
     return result
 
 
@@ -183,6 +186,44 @@ def _prepare_one(blob, info, job_id, stored, expected):
     if stored and receipt_matches(prepared, stored):
         return PreparedValidation(**{**prepared.__dict__, "cached_receipt": copy.deepcopy(stored)})
     return prepared
+
+
+def _stricter_delivery(item, stored):
+    """Retain a stricter successful job check across a coordinator handoff.
+
+    An approved timeline pins dimensions, streams and a ±125ms interval.
+    A parent asking for a video has a different hash. Only accept a fully
+    reauthenticated receipt whose whole interval fits inside the parent's.
+    Never reuse a weaker, incompatible, obsolete or failed check.
+    """
+    if not isinstance(stored, dict) or stored.get("status") != "passed":
+        return item
+    prior = stored.get("expected")
+    try:
+        Expectations.model_validate(prior, strict=True)
+    except ValidationError:
+        return item
+    stronger = replace(item, expected=prior, expected_fingerprint=_digest(prior))
+    if not receipt_matches(stronger, stored):
+        return item
+    wanted = item.expected
+    for key in ("media_type", "width", "height", "has_audio", "has_video"):
+        if wanted.get(key) is not None and prior.get(key) != wanted[key]:
+            return item
+    target = wanted.get("duration_ms")
+    if not target and item.media_type == "video":
+        # Full video checks also time the pictures against the probed
+        # container length when the brief itself has no duration.
+        target = (stored.get("metadata") or {}).get("duration_ms")
+        if type(target) is not int or target <= 0:
+            return item
+    if target is not None:
+        span, tolerance = prior.get("duration_ms"), prior.get("duration_tolerance_ms")
+        if span is None or tolerance is None or (
+            abs(target - span) + tolerance > wanted["duration_tolerance_ms"]
+        ):
+            return item
+    return replace(stronger, cached_receipt=copy.deepcopy(stored))
 
 
 def _has_video_timing(receipt):
@@ -310,7 +351,9 @@ def cached_descriptions(db, ctx, outputs, *, observed, expected, prior_receipts)
         i for i, ref in enumerate(refs) if ref.start_ms is None and ref.region is None
     ]
     complete = [refs[i] for i in indices]
-    prepared = _prepare_authorized(db, ctx, complete, [expected] * len(complete), sources)
+    prepared = _prepare_authorized(
+        db, ctx, complete, [expected] * len(complete), sources, delivery=True
+    )
     checks = [None] * len(refs)
     for i, item in zip(indices, prepared, strict=True):
         prior = next((r for r in prior_receipts if receipt_matches(item, r)), None)

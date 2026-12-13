@@ -53,7 +53,9 @@ def execute_finish_validation(ticket, sessions):
             )
         receipts = collect_receipts(db, run, task, jobs_only=True)
         outputs = artifact_outputs(db, ctx, receipts, action.artifacts)
-        prepared = prepare_validations(db, ctx, outputs, expected=request["requirements"])
+        prepared = prepare_validations(
+            db, ctx, outputs, expected=request["requirements"], delivery=True
+        )
         prior = task.state.get("finish_technical_checks", [])
 
     canceled = _cancellation(ticket, sessions)

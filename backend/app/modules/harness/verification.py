@@ -200,7 +200,7 @@ def verify_output(
         # requirements; intermediate pictures/audio are not the selected film.
         outputs = artifact_outputs(db, ctx, receipts, artifact_refs)
         missing = False
-        inputs = prepare_validations(db, ctx, outputs, expected=requirements)
+        inputs = prepare_validations(db, ctx, outputs, expected=requirements, delivery=True)
         for output, prepared in zip(outputs, inputs, strict=True):
             check = next(
                 (r for r in validation_receipts or [] if receipt_matches(prepared, r)),
