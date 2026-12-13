@@ -501,3 +501,38 @@ def test_new_storyboard_uses_the_selected_scene_and_script_versions(studio, pin)
         )
         with pytest.raises(Conflict):
             draft.preview(db, ctx, ToolContext(input_context=inputs), lock=False)
+
+
+def test_unloaded_authoring_can_only_discover_the_reviewed_tool(studio, monkeypatch):
+    from app.models.harness import ProductionAttempt
+
+    author = Author(studio, monkeypatch)
+    name = "story.create_novel"
+    key = author.action(
+        kind="tool", tool=name, arguments={"summary": "未读参数", "title": "不能冒然保存"},
+    )
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        attempt = db.scalars(select(ProductionAttempt).filter_by(task_id=key)).one()
+        assert task.status == "queued" and not task.state.get("review")
+        assert attempt.operation["tool"] == "capabilities.discover"
+        assert attempt.operation["requested_tool"] == name
+        assert attempt.operation["arguments"] == {"names": [name]}
+        assert attempt.result["loaded"] == [name]
+        assert "不能冒然保存" not in str((task.state, attempt.operation, attempt.result))
+        assert not db.scalar(select(Novel.id))
+    # A fresh decision with different arguments presents a real proposal, never a save.
+    key2 = author.action(
+        kind="tool", tool=name, arguments={
+            "title": "新提案", "summary": "已检查参数",
+            "opening_title": "清晨", "opening_text": "潮起。",
+        },
+    )
+    assert key2 == key and "不能冒然保存" not in str(author.packets[-1])
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_review"
+        message = db.get(ConversationMessage, author.message_id)
+        review, = message.context["production"]["reviews"]
+        assert review["arguments"]["title"] == "新提案"
+        assert not db.scalar(select(Novel.id))

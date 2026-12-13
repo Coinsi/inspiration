@@ -493,21 +493,26 @@ def _request_plan(db, ticket, locked, ctx, state, plan, *, compiled_quotes=None)
     service.finish_attempt(db, ticket, locked=locked, status="waiting_plan", state=state)
 
 
-def _read_preflight(action, *, task, state, ctx, context, allowed):
-    """Resolve a premature read to discovery only. No arguments survive to the next turn."""
+def _schema_preflight(action, *, task, state, ctx, context, allowed, impact):
+    """Resolve an unloaded tool to discovery only. No arguments survive to the next turn."""
     if (
         task.kind != "agent"
         or action.tool in {"capabilities.discover", "media.resume_receipt"}
         or action.tool in state.get("loaded_tools", task.specification.get("tools", []))
     ):
         return None
-    # The catalog applies live project grants, task scope and the read-only
-    # filter. In particular a plan awaiting authorization is not a plain read.
-    entries = capabilities.tool_index(
-        ctx=ctx, context=context, names=[action.tool], allowed=allowed, read_only=True,
-    )
-    if not any(reason is None for _, reason in entries):
-        return None
+    # Never recover by executing the requested action. The live catalog
+    # excludes paid plans, checks current scope and respects per-task grants.
+    filters = dict(ctx=ctx, context=context, names=[action.tool], allowed=allowed)
+    reads = capabilities.tool_index(**filters, read_only=True)
+    if not any(reason is None for _, reason in reads):
+        if impact:
+            return None
+        # An authoring tool only qualifies when it requires review. Sandbox,
+        # memory, generation and adoption are outside this group.
+        drafts = capabilities.tool_index(**filters, group="authoring")
+        if not any(tool.review and reason is None for tool, reason in drafts):
+            return None
     return schemas.ToolAction(
         kind="tool", tool="capabilities.discover", arguments={"names": [action.tool]},
     )
@@ -589,10 +594,11 @@ def apply_action(db, ticket, action):
     if isinstance(action, schemas.ToolAction):
         context = tool_context(run, ticket, task)
         allowed_tools = task.specification.get("allowed_tools")
-        if discovery := _read_preflight(
-            action, task=task, state=state, ctx=ctx, context=context, allowed=allowed_tools,
+        if discovery := _schema_preflight(
+            action, task=task, state=state, ctx=ctx, context=context,
+            allowed=allowed_tools, impact=impact,
         ):
-            attempt.operation = {**attempt.operation, "requested_read": action.tool}
+            attempt.operation = {**attempt.operation, "requested_tool": action.tool}
             action = discovery
         fingerprint = hashlib.sha256(
             json.dumps(action.model_dump(mode="json", exclude={"message"}), sort_keys=True).encode()

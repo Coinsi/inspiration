@@ -329,7 +329,7 @@ def test_preflight_discovery_drops_unloaded_read_arguments_and_asks_again(studio
         assert task.status == "queued" and task.state.get("loaded_tools") == ["project.overview"]
         assert attempt.operation["tool"] == "capabilities.discover"
         assert attempt.operation["arguments"] == {"names": ["project.overview"]}
-        assert attempt.operation["requested_read"] == "project.overview"
+        assert attempt.operation["requested_tool"] == "project.overview"
         assert attempt.result["loaded"] == ["project.overview"]
         assert not task.state.get("decision_retries") and not task.state.get("pending_action")
         assert "private-guess" not in str((task.state, attempt.result, attempt.operation))
@@ -359,5 +359,5 @@ def test_preflight_discovery_never_relaxes_a_task_tool_allowlist(studio, monkeyp
         task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == rid))
         attempt = db.scalars(select(ProductionAttempt).filter_by(task_id=task.id)).one()
         assert task.status == "failed"
-        assert not task.state.get("loaded_tools") and not attempt.operation.get("requested_read")
+        assert not task.state.get("loaded_tools") and not attempt.operation.get("requested_tool")
         assert attempt.operation.get("tool") != "capabilities.discover"
