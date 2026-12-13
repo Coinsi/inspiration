@@ -25,7 +25,7 @@ from app.core.errors import (
 from app.core.localization import Message, msg
 from app.models.creation import Creation
 from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
-from app.modules.harness import kernel, schemas, service
+from app.modules.harness import kernel, media_plan, schemas, service
 from app.modules.harness.compiled_plans import PENDING as COMPILED_PLANS
 from app.modules.harness.error_copy import error_fields
 from app.modules.tools import capabilities
@@ -449,6 +449,8 @@ def _request_plan(db, ticket, run, task, ctx, state, plan, *, compiled_quotes=No
         )
         if quotes:
             state["pending_quote_pins"] = signatures(quotes)
+        elif state.get("pending_media_plan"):
+            raise DecisionCorrection(msg("harness.quoteUnavailable"))
     if run.status != "needs_plan_approval":
         run.plan = state["pending_plan"]
         run.context = {**run.context, "pending_plan_task_id": str(task.id)}
@@ -554,11 +556,19 @@ def apply_action(db, ticket, action):
             "tool": action.tool,
             "arguments": action.arguments,
         }
-        if action.tool in COMPILED_PLANS and (
+        if (action.tool in COMPILED_PLANS or action.tool == media_plan.TOOL) and (
             task.kind != "agent" or impact or not run.conversation_id
         ):
             raise Forbidden(msg("harness.planInChatOnly"))
+        if action.tool == media_plan.TOOL and (
+            allowed_tools is not None and "media.generate" not in allowed_tools
+        ):
+            raise Forbidden(msg("harness.theToolIsNotWithinTheScopeOfAuthorization"))
         if action.tool == "media.generate":
+            # A batch approved in chat grants its individual nodes, not an
+            # open-ended spending authority to the proposing coordinator.
+            if task.kind == "agent" and state.get("approved_media_plans"):
+                raise DecisionCorrection(msg("harness.batchAlreadyApproved"))
             from app.modules.harness.media_tools import GenerateArgs
 
             try:
@@ -727,6 +737,10 @@ def apply_action(db, ticket, action):
                 if len(reads) > 64:
                     raise Conflict(msg('harness.theProjectHasTooManyDependenciesToBeProcessed'))
                 state["read_preconditions"] = reads
+        standalone = (
+            schemas.Plan.model_validate(receipt["data"].pop("plan"))
+            if action.tool == media_plan.TOOL and receipt["status"] == "succeeded" else None
+        )
         approval = (
             receipt["data"].pop("approval")
             if action.tool in COMPILED_PLANS and receipt["status"] == "succeeded" else None
@@ -735,6 +749,17 @@ def apply_action(db, ticket, action):
             *state.get("steps", []),
             {"fingerprint": fingerprint, "receipt": _trim_receipt(receipt)},
         ][-20:]
+        if standalone:
+            signature = media_plan.signature(standalone)
+            if signature in state.get("approved_media_plans", []):
+                raise DecisionCorrection(msg("harness.batchAlreadyApproved"))
+            if run.context.get("graph_size", 1) + len(standalone.tasks) > run.policy["max_tasks"]:
+                raise DecisionCorrection(
+                    msg("harness.theNumberOfProductionTasksHasReachedTheLimit")
+                )
+            state["pending_media_plan"] = signature
+            _request_plan(db, ticket, run, task, ctx, state, standalone)
+            return
         if approval:
             plan = schemas.Plan.model_validate(approval.pop("plan"))
             quotes = approval.pop("estimates")
@@ -859,6 +884,8 @@ def apply_action(db, ticket, action):
         if action.kind == "plan":
             _request_plan(db, ticket, run, task, ctx, state, action.plan)
         else:
+            if state.get("approved_media_plans"):
+                raise DecisionCorrection(msg("harness.batchAlreadyApproved"))
             # Delegation only subdivides an explicitly approved production plan.
             approved = task.state.get("plan_grant") in run.context.get("plan_grants", [])
             if not approved:

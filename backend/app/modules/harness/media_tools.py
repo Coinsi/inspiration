@@ -502,9 +502,26 @@ def preview_status(db, ctx, context, args):
 
 def register_tools():
     """Called by application composition, never by a model-supplied plugin path."""
-    from app.modules.harness import canvas_plan, inpaint_plan, target_plan
+    from app.modules.harness import canvas_plan, inpaint_plan, media_plan, target_plan
 
     definitions = [
+        (
+            media_plan.TOOL,
+            "为独立创作提交一批生成提案，自动估价，等待用户确认后才执行。"
+            "先查 media.models。每项填写实际 provider、request_type 和 prompt。"
+            "相同输入使用 count，不重复列出。镜头或资产候选改用 media.target_plan。",
+            media_plan.Request,
+            media_plan.propose,
+            ToolPolicy(
+                effect="read",
+                permissions=("agent.run", "generation.trigger"),
+                scope="conversation",
+                idempotency="read_only",
+                cancellation="not_applicable",
+                recovery="repeat_read",
+                output_kind="generation_batch_proposal",
+            ),
+        ),
         (
             "media.target_plan",
             "将一批独立图片、视频或音频候选生成到指定镜头或资产，请用户先审批目标和总价。"

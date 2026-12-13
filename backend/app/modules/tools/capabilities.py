@@ -186,6 +186,10 @@ def tool_index(*, ctx, context, allowed=None, read_only=False, names=None, group
         if (
             name in {"finish", "generation.request"}
             or (allowed is not None and name not in allowed)
+            or (
+                name in {"media.plan", "media.inpaint_plan", "media.target_plan", "canvas.plan"}
+                and (read_only or (allowed is not None and "media.generate" not in allowed))
+            )
             or (names is not None and name not in names)
             or (group is not None and tool.group != group)
             or (read_only and (not policy or policy.effect != "read"))

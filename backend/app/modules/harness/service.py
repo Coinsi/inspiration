@@ -565,6 +565,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         )
         from app.modules.harness import compiled_plans
 
+        if pending and pending.state.get("pending_media_plan"):
+            from app.modules.harness import media_plan, plan_contracts
+
+            spec = pending.state.get("contract") or pending.specification.get("contract", {})
+            plan_contracts.assert_frozen_tool(
+                media_plan.TOOL, spec, ctx=ctx, context=plan_contracts.task_context(run, pending)
+            )
+            if media_plan.signature(plan) != pending.state["pending_media_plan"]:
+                raise Conflict(msg("harness.invalidProposal"))
         quotes = None
         if (
             run.conversation_id and pending and not data.review_id
@@ -610,11 +619,18 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 db, run, [(plan, pending)], current=rows, ctx=ctx, compiled_quotes=quotes
             )
         if pending:
+            if signature := pending.state.get("pending_media_plan"):
+                pending.state = {
+                    **{k: v for k, v in pending.state.items() if k != "plan_grant"},
+                    "approved_media_plans": [
+                        *pending.state.get("approved_media_plans", []), signature
+                    ],
+                }
             pending.state = {
                 k: v for k, v in pending.state.items()
                 if k not in {
                     "pending_plan", "pending_plan_estimate", "pending_quote_pins",
-                    *compiled_plans.PENDING.values()
+                    "pending_media_plan", *compiled_plans.PENDING.values()
                 }
             }
         if not pending:

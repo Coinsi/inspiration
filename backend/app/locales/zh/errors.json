@@ -1814,5 +1814,7 @@
   "harness.proposalAlreadyApproved": "用户已批准本次操作。请使用之前的回执，不要重复提案。",
   "harness.proposalAlreadyDeclined": "用户已拒绝本次操作。请尊重此决定，不要重复提案。",
   "harness.quoteChanged": "本次媒体制作的模型、价格或输入已变化。尚未按新条件提交，请重新核对计划。",
-  "harness.quoteUnavailable": "无法核实当前报价。请检查模型和参考素材后重新确认计划。"
+  "harness.quoteUnavailable": "无法核实当前报价。请检查模型和参考素材后重新确认计划。",
+  "harness.combineIdentical": "同一批里有完全相同的生成输入。请用 count 指定候选数，或分别说明各项的差异。",
+  "harness.batchAlreadyApproved": "先核对已批准批次的任务和结果。不要再次提交相同任务。新增内容需另提计划。"
 }
