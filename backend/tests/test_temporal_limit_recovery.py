@@ -152,6 +152,10 @@ async def test_recover_closed_workflow_after_approved_write_without_replaying_it
             ).order_by(ConversationMessage.ordinal.desc())).first()
             assert saved.status == "failed", saved.status
 
+        unchanged = control("update_limits", limits={"max_parallel": 4})
+        assert unchanged["status"] == "failed" and chat()["status"] == "failed"
+        assert await pump(env.client, sessions) == 0
+        assert (await closed.describe()).run_id == first
         recovered = control("update_limits", limits={"max_actions": 3})
         assert recovered["status"] == "running" and recovered["execution"]["actions"] == 2
         assert chat()["status"] == "running"

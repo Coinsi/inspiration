@@ -30,7 +30,7 @@ def now():
     return datetime.now(UTC)
 
 
-def event(db, run, kind, payload=None, *, actor_id=None, request_key=None):
+def event(db, run, kind, payload=None, *, actor_id=None, request_key=None, notify=True):
     run.event_sequence += 1
     item = ProductionEvent(
         run_id=run.id,
@@ -41,7 +41,7 @@ def event(db, run, kind, payload=None, *, actor_id=None, request_key=None):
         payload=payload or {},
     )
     db.add(item)
-    if run.orchestrator == "temporal" and (actor_id or kind.startswith("user.")):
+    if notify and run.orchestrator == "temporal" and (actor_id or kind.startswith("user.")):
         from app.modules.harness.wake import enqueue
 
         enqueue(db, run)
@@ -1081,6 +1081,11 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     if was_paused and run.status != "paused" and data.action not in {"resume", "cancel", "pause"}:
         run.context = {**run.context, "resume_status": run.status}
         run.status = "paused"
+    # A closed run may record several edits before it can make progress.
+    # Avoid creating an empty Temporal history for every unrelated change.
+    defer_wake = (
+        run.orchestrator == "temporal" and run.status == "failed" and data.action == "update_limits"
+    )
     event(
         db,
         run,
@@ -1088,10 +1093,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         {"request": data.model_dump(mode="json")},
         actor_id=ctx.user.id,
         request_key=data.request_key,
+        notify=not defer_wake,
     )
     db.flush()
     # A new plan or steer introduces tasks outside the original snapshot.
     reconcile(db, run, None if data.action in {"approve_plan", "steer"} else rows)
+    if defer_wake and run.status not in TERMINAL:
+        from app.modules.harness.wake import enqueue
+
+        enqueue(db, run)
 
 
 def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None, lease_cutoff=None):
