@@ -746,6 +746,12 @@ def apply_action(db, ticket, action):
                 state["inspection"]["reference"] = receipt["data"]["reference"]
             if action.tool == "memory.search" and receipt["status"] == "succeeded":
                 state["memory_selection"] = receipt["data"]["matches"]
+            if receipt["status"] == "succeeded" and action.tool in {
+                "object.read", "project.read", "project.browse",
+            }:
+                from app.modules.harness.file_pins import track_read
+
+                track_read(state, context.scope, action.tool, receipt["data"])
             if action.tool == "engineering.read" and receipt["status"] == "succeeded":
                 from app.modules.harness.read_tracking import track
 

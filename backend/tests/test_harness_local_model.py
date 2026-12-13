@@ -237,6 +237,83 @@ async def test_real_project_lookup_uses_actual_rows(writer, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_real_selected_shot_review_and_read_back(writer, tmp_path):
+    from app.models.shot import Shot
+
+    client, sessions, ids, path, _, send = writer
+    target = uuid.UUID(ids["shot"])
+    scope = [{"target_type": "shot", "target_id": ids["shot"]}]
+    original = "渡轮" + secrets.token_hex(3)
+    updated = original + "归港"
+    with sessions.begin() as db:
+        shot = db.get(Shot, target)
+        shot.title = original
+        other = Shot(
+            project_id=shot.project_id, scene_id=shot.scene_id, code="SH-2",
+            ordinal=2, title="渡轮经过海堤", description="不要覆盖",
+        )
+        db.add(other)
+        db.flush()
+        untouched = other.id
+
+    def verify(title):
+        with sessions() as db:
+            assert db.get(Shot, target).title == title
+            assert db.get(Shot, untouched).title == "渡轮经过海堤"
+            assert db.get(Shot, untouched).description == "不要覆盖"
+
+    async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=45),
+        dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
+        dev_server_database_filename=str(tmp_path / "temporal.db"),
+    ) as env:
+        rid = send(
+            path, "请读一下我选中的镜头，只在镜头原有标题的末尾追加“归港”两个字，"
+            "保留原名的全部字符，不加标点和空格。先给我看修改提案。", scope=scope,
+        )
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            reply = await settled(client, path, rid)
+            verify(original)
+            run = reply["context"]["production"]
+            assert run["status"] == "needs_attention"
+            (review,) = run["reviews"]
+            assert review["tool"] == "object.propose_edit"
+            args = review["arguments"]
+            assert args["target_id"] == str(target) and args["target_type"] == "shot"
+            assert args["ops"] == [{"op": "set_field", "field": "title", "value": updated}]
+        assert rid == send(
+            path, "确认修改。请告诉我保存后的完整标题。", production={
+                "run_id": rid, "action": "approve_tool", "expected_revision": run["revision"],
+                "review_id": review["review_id"], "task_ids": [review["task_id"]],
+            },
+        )
+        verify(updated)
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            result = await settled(client, path, rid)
+            assert result["context"]["production"]["status"] == "succeeded"
+            assert updated in result["content"]
+            with sessions.begin() as db:
+                db.get(Shot, target).title = updated + "校订"
+            *_, fresh = api_conversation((client, sessions, ids))
+            next_id = send(
+                fresh, "请读出我选中的镜头当前实际保存的完整标题，只查询，不修改。",
+                scope=scope,
+            )
+            assert next_id != rid and await pump(env.client, sessions) == 1
+            read_back = await settled(client, fresh, next_id)
+            assert read_back["context"]["production"]["status"] == "succeeded"
+            assert updated + "校订" in read_back["content"]
+            verify(updated + "校订")
+            for ident in (rid, next_id):
+                key = uuid.UUID(ident)
+                handle = env.client.get_workflow_handle(workflow_id(key))
+                assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
+                print("Replayed edit", (await replay_run(key, client=env.client))["events"])
+
+
+@pytest.mark.asyncio
 async def test_real_authoring_respects_rejection(writer, tmp_path):
     from app.models.narrative import Chapter, Novel
 

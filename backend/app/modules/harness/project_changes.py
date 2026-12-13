@@ -7,7 +7,6 @@ The model cannot submit a whole document in place of a partial edit.
 
 import json
 import uuid
-from datetime import datetime
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PrivateAttr
@@ -31,13 +30,9 @@ from app.modules.tools.registry import fingerprint
 
 
 def _pin(context, kind, row):
-    for item in context.input_context.get("project_files", []):
-        if (
-            item["kind"] == kind
-            and str(item["id"]) == str(row.id)
-            and datetime.fromisoformat(item["expected_updated_at"]) != row.updated_at
-        ):
-            raise Conflict(msg("projectTools.changed"))
+    from app.modules.harness.file_pins import require_current
+
+    require_current(context, kind, row)
 
 
 def _text(value):

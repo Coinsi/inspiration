@@ -196,12 +196,30 @@ def scoped(run, args):
 
 
 def object_state(db, ctx, args, lock=False):
+    from app.modules.harness.project_tools import RESOURCES, _visible
+
     adapter = get_adapter(args.target_type)
-    obj, state = adapter.read(db, ctx.project.id, args.target_id)
+    resource = RESOURCES[args.target_type]
+    model = resource.model
+    # Use the same parent visibility as project reads, including removed scenes.
+    # Keep the row alive for the adapter and its dry run via the identity map.
+    query = _visible(ctx.project.id, resource).with_only_columns(model).where(
+        model.id == args.target_id
+    )
     if lock:
-        db.refresh(obj, with_for_update=True)
-        obj, state = adapter.read(db, ctx.project.id, args.target_id)
-    return adapter, state
+        query = query.with_for_update(of=model)
+    obj = db.scalar(query.execution_options(populate_existing=True))
+    if obj is None:
+        raise adapter.missing()
+    _, state = adapter.read(db, ctx.project.id, args.target_id)
+    return adapter, obj, state
+
+
+def _read_stamp(args, obj):
+    return {
+        "kind": args.target_type, "id": str(args.target_id),
+        "updated_at": obj.updated_at.isoformat(),
+    }
 
 
 def execute(db, ctx, run, name, args):
@@ -282,18 +300,25 @@ def _execute_parsed(db, ctx, run, tool, a):
             "next_offset": a.offset + a.limit if len(rows) > a.limit else None,
         }
     if name in ("object.read", "object.propose_edit"):
-        adapter, state = object_state(db, ctx, a)
+        from app.modules.harness import file_pins
+        from app.modules.harness.authoring import writable
+
+        adapter, obj, state = object_state(db, ctx, a)
+        file_pins.require_current(run, a.target_type, obj, editing=name == "object.propose_edit")
+        stamp = _read_stamp(a, obj)
         if name == "object.read":
             return {
+                **stamp,
                 "state": state,
                 "supported_ops": adapter.ops_help,
-                "editable": any(
+                "editable": getattr(obj, "status", None) not in {"locked", "archived"} and any(
                     t["target_type"] == a.target_type and t["target_id"] == str(a.target_id)
                     for t in run.scope
                 ),
             }
         scoped(run, a)
         require(ctx.role, adapter.edit_action)
+        writable({"status": getattr(obj, "status", None)})
         # Field adapters otherwise accept arbitrary JSON values until SQL flush.
         for op in a.ops:
             if (
@@ -303,7 +328,6 @@ def _execute_parsed(db, ctx, run, tool, a):
             ):
                 raise CapabilityUnsupported(msg('tools.pleaseUseTextValuesForTheTextFields'))
         preview = adapter.apply(db, ctx, a.target_id, a.ops, dry_run=True)["state"]
-        obj, _ = adapter.read(db, ctx.project.id, a.target_id)
         values = preview.get(
             "fields", {"title": preview.get("title"), "content_blocks": preview.get("blocks")}
         )
@@ -324,6 +348,7 @@ def _execute_parsed(db, ctx, run, tool, a):
             raise CapabilityUnsupported(msg('tools.theProposalHasNotChangedAnything'))
         return {
             "summary": a.summary,
+            "parent": stamp,
             "before": state,
             "after": preview,
             "expected": fingerprint(state),
@@ -365,7 +390,7 @@ def _execute_parsed(db, ctx, run, tool, a):
         require(ctx.role, "generation.trigger")
         if a.target_type not in ("asset", "shot"):
             raise CapabilityUnsupported(msg('tools.onlySupportsGeneratingForRolesAssetsOrShots'))
-        _, state = object_state(db, ctx, a)
+        _, _, state = object_state(db, ctx, a)
         estimate = generation.estimate(db, ctx, a.target_type, a.target_id, generation_input(a))
         return {
             "summary": "生成候选，不自动采用",
@@ -394,12 +419,23 @@ def apply_review(db, ctx, run, step):
     if name in _REVIEW_HANDLERS:
         return _REVIEW_HANDLERS[name](db, ctx, run, a, step["result"])
     scoped(run, a)
-    adapter, state = object_state(db, ctx, a, True)
+    adapter, obj, state = object_state(db, ctx, a, True)
     if fingerprint(state) != step["result"]["expected"]:
         raise Conflict(msg('tools.theObjectHasChangedAfterTheProposalPleaseReject'))
     if name == "object.propose_edit":
+        from app.modules.harness import file_pins
+        from app.modules.harness.authoring import ref, writable
+
         require(ctx.role, adapter.edit_action)
-        return adapter.apply(db, ctx, a.target_id, a.ops, dry_run=False)
+        writable({"status": getattr(obj, "status", None)})
+        file_pins.require_current(run, a.target_type, obj, editing=True)
+        original = step["result"].get("parent")
+        if original and original != _read_stamp(a, obj):
+            raise Conflict(msg("projectTools.changed"))
+        applied = adapter.apply(db, ctx, a.target_id, a.ops, dry_run=False)
+        if getattr(run, "input_context", {}).get("approval_key"):
+            applied["resources"] = [ref(a.target_type, obj)]
+        return applied
     if name == "generation.request":
         require(ctx.role, "generation.trigger")
         estimate = generation.estimate(db, ctx, a.target_type, a.target_id, generation_input(a))
