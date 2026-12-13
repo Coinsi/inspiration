@@ -38,8 +38,8 @@ def _cancellation(ticket, sessions):
 
 def execute_finish_validation(ticket, sessions):
     """Validate a fixed final selection against its coordinator's requirements."""
+    from app.modules.harness import checkpoint
     from app.modules.harness.evidence import collect_receipts
-    from app.modules.harness.schemas import FinishAction
     from app.modules.harness.verification import artifact_outputs
 
     with sessions() as db:
@@ -47,13 +47,13 @@ def execute_finish_validation(ticket, sessions):
         task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
         ctx = service.execution_context(db, run)
         request = copy.deepcopy(task.state["validation_finish"])
-        action = FinishAction.model_validate(request["action"])
+        _, refs = checkpoint.delivery_action(request["action"])
         if request["requirements"] != task.specification.get("output_requirements", {}):
             raise Conflict(
                 msg("harness.deliveryAndAcceptanceRequirementsHaveChangedPleaseReconfirmThe")
             )
         receipts = collect_receipts(db, run, task, jobs_only=True)
-        outputs = artifact_outputs(db, ctx, receipts, action.artifacts)
+        outputs = artifact_outputs(db, ctx, receipts, refs)
         prepared = prepare_validations(
             db, ctx, outputs, expected=request["requirements"], delivery=True
         )
@@ -80,7 +80,7 @@ def execute_finish_validation(ticket, sessions):
         # Edges may have been invalidated while the decoder was working. The
         # completed physical check never restores authority to obsolete outputs.
         receipts = collect_receipts(db, run, task, jobs_only=True)
-        artifact_outputs(db, ctx, receipts, action.artifacts)
+        artifact_outputs(db, ctx, receipts, refs)
         checks = record_validations(db, ctx, prepared, checks)
         passed = all(check["status"] == "passed" for check in checks)
         state = copy.deepcopy(task.state)
@@ -89,7 +89,7 @@ def execute_finish_validation(ticket, sessions):
         if passed:
             # Replay is persisted: after a crash or pause no model has to repeat
             # its choice, and Finish still performs the creative/human gates.
-            state["pending_action"] = action.model_dump(mode="json")
+            checkpoint.bind_delivery(state, request["action"], request["requirements"])
         error = (
             None
             if passed

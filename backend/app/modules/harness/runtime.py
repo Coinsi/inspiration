@@ -581,11 +581,24 @@ def apply_action(db, ticket, action):
     from app.modules.tools.registry import fingerprint as digest
 
     origin = attempt.operation.get("origin")
-    if origin in {"credit_retry", "receipt_control", "outline_read", "assembly"}:
+    if origin in {"credit_retry", "receipt_control", "outline_read", "assembly", "delivery"}:
         if checkpoint.pending_origin(state) != origin:
             raise Conflict(msg("harness.decisionChanged"))
         pending = kernel.ACTION.validate_python(state["pending_action"])
         if digest(pending.model_dump(mode="json")) != digest(action.model_dump(mode="json")):
+            raise Conflict(msg("harness.decisionChanged"))
+    pinned = None
+    if "pending_delivery" in state:
+        pinned = checkpoint.delivery_selection(state)
+        if (
+            origin != "delivery"
+            or (
+                task.specification.get("expected_output") != "artifact"
+                and not state.get("outline", {}).get("delivery")
+            )
+            or task.specification.get("output_requirements", {})
+            != state["pending_delivery"]["requirements"]
+        ):
             raise Conflict(msg("harness.decisionChanged"))
     if attempt.operation.get("phase") == "decided":
         if digest(attempt.operation["decision"]) != digest(action.model_dump(mode="json")):
@@ -632,7 +645,7 @@ def apply_action(db, ticket, action):
     corrections = state.get("decision_retries", 0)
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
-        "pending_retry", "authorized_receipt_job_id",
+        "pending_retry", "authorized_receipt_job_id", "pending_delivery",
         "decision_feedback", "decision_retries", "repair_finish",
         "retry_after",
     ):
@@ -1178,6 +1191,8 @@ def apply_action(db, ticket, action):
             # A model cannot accidentally publish every intermediate clip, or
             # substitute another result for the approved and verified render.
             expected = "artifact"
+            if pinned and pinned != [delivery]:
+                raise Conflict(msg("harness.decisionChanged"))
             action = action.model_copy(update={"artifacts": [delivery]})
         if expected == "reply" and echoes_saved_resources(state, action.artifacts):
             # Discard duplicate project links. Neither the suggestion nor
@@ -1191,11 +1206,11 @@ def apply_action(db, ticket, action):
                 receipts,
                 work_id=run.work_id,
                 requirements=task.specification.get("output_requirements"),
-                artifact_refs=action.artifacts,
+                artifact_refs=pinned or action.artifacts,
                 validation_receipts=state.get("finish_technical_checks", []),
             )
         except InvalidArtifactSelection as exc:
-            if task.kind != "agent":
+            if pinned or task.kind != "agent":
                 raise
             raise FinishCorrection(msg("harness.finishSelectionOnly")) from exc
         except ArtifactValidationRequired as needed:

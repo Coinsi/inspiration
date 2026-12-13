@@ -70,6 +70,46 @@ def _receipt_control(state, pending):
     )
 
 
+def delivery_action(action):
+    """Parse a server-frozen selection, including requests persisted before this upgrade."""
+    from app.modules.harness import schemas
+
+    refs = action.get("artifacts")
+    if not isinstance(refs, list) or not refs:
+        raise Conflict(msg("harness.decisionChanged"))
+    # A coordinator may deliver the entire collection. The model's schema only
+    # permits a short explicit list. Never feed an expanded collection to it.
+    selected = refs if len(refs) <= schemas.MAX_FINISH_SELECTION else []
+    return schemas.FinishAction.model_validate({**action, "artifacts": selected}), refs
+
+
+def bind_delivery(state, action, requirements):
+    """Keep the original Finish and fixed file identities together on the next lease."""
+    pending, refs = delivery_action(action)
+    serialized = pending.model_dump(mode="json")
+    state["pending_action"] = serialized
+    state["pending_delivery"] = {
+        "references": refs if not pending.artifacts else [],
+        "requirements": requirements,
+        "fingerprint": registry.fingerprint([serialized, refs, requirements]),
+    }
+
+
+def delivery_selection(state):
+    pending = state.get("pending_action") or {}
+    binding = state["pending_delivery"]
+    refs = binding.get("references") or pending.get("artifacts")
+    if (
+        pending.get("kind") != "finish" or not isinstance(refs, list) or not refs
+        or (pending.get("artifacts") and pending["artifacts"] != refs)
+        or state.get("pending_memory_versions") or state.get("pending_model_context")
+        or binding.get("fingerprint")
+        != registry.fingerprint([pending, refs, binding.get("requirements")])
+    ):
+        raise Conflict(msg("harness.decisionChanged"))
+    return refs
+
+
 def pending_origin(state):
     """A model switch can discard tentative model output, never a proven control.
 
@@ -77,6 +117,9 @@ def pending_origin(state):
     before any effect. Older receipt grants were bound to a single job ID.
     """
     pending = state.get("pending_action") or {}
+    if "pending_delivery" in state:
+        delivery_selection(state)
+        return "delivery"
     if "pending_retry" in state:
         if (
             pending.get("kind") != "tool" or pending.get("tool") != "media.generate"

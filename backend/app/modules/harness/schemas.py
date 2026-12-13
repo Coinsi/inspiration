@@ -241,10 +241,13 @@ class QuestionAction(Strict):
     message: str = Field(min_length=1, max_length=4000)
 
 
+MAX_FINISH_SELECTION = 32
+
+
 class FinishAction(Strict):
     kind: Literal["finish"]
     message: str = Field(min_length=1, max_length=8000)
-    artifacts: list[dict] = Field(default_factory=list, max_length=32)
+    artifacts: list[dict] = Field(default_factory=list, max_length=MAX_FINISH_SELECTION)
     quality_report_id: uuid.UUID | None = None
 
 
