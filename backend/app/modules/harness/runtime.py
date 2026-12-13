@@ -646,7 +646,7 @@ def apply_action(db, ticket, action):
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
         "pending_retry", "authorized_receipt_job_id", "pending_delivery",
-        "decision_feedback", "decision_retries", "repair_finish",
+        "decision_feedback", "decision_retries", "model_service_retries", "repair_finish",
         "retry_after",
     ):
         state.pop(key, None)
@@ -1400,15 +1400,23 @@ def execute(ticket, sessions=None):
                 )
             ):
                 run, task, _ = locked
-                count = task.state.get("decision_retries", 0)
-                retry = count < run.policy.get("max_retries", 2)
-                state = {**task.state, "decision_feedback": str(message)}
-                if isinstance(exc, FinishCorrection):
-                    state["repair_finish"] = True
-                if retry:
-                    state["decision_retries"] = count + 1
-                    delay = 2**count if transient else 0
-                    state["retry_after"] = service.now().timestamp() + delay
+                state = dict(task.state)
+                state.pop("retry_after", None)
+                if transient and exc.detail.get("model_service"):
+                    from app.modules.harness.retry import defer_model_request
+
+                    # Preserve useful correction feedback across transport failures.
+                    retry = defer_model_request(run, task, state, error, exc.detail, service.now())
+                else:
+                    count = state.get("decision_retries", 0)
+                    retry = count < run.policy.get("max_retries", 2)
+                    state["decision_feedback"] = str(message)
+                    if isinstance(exc, FinishCorrection):
+                        state["repair_finish"] = True
+                    if retry:
+                        state["decision_retries"] = count + 1
+                        delay = 2**count if transient else 0
+                        state["retry_after"] = service.now().timestamp() + delay
                 # Never consume the stale action a second time, including after
                 # a manual retry once the automatic correction budget runs out.
                 for key in (

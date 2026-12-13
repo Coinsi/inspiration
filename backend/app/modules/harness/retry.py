@@ -1,4 +1,6 @@
-"""Recover a quota-blocked generation only before any durable submission."""
+"""Bound model retries and recover quota-blocked generations before submission."""
+
+from datetime import timedelta
 
 from sqlalchemy import UUID, Text, case, cast, func, literal_column, select
 
@@ -7,6 +9,32 @@ from app.models.generation import GenerationJob
 from app.models.harness import ProductionAttempt as Attempt
 from app.modules.harness import resources
 from app.modules.harness.error_copy import localized_error
+
+_SERVICE_DELAYS = (10, 60, 300, 900, 3600, 10800)
+_MAX_WAIT = 7 * 86400
+
+
+def defer_model_request(run, task, state, error, detail, current):
+    """Only for an unavailable model during inference, before any tool is dispatched."""
+    limit = run.policy.get("max_model_service_retries")
+    extended = limit is not None
+    if not extended:
+        limit = run.policy.get("max_retries", 2)
+    # Existing policies share the original correction budget. Long chat runs
+    # have a separate service allowance, never more media or approval retries.
+    counter = "model_service_retries" if extended else "decision_retries"
+    used = state.get(counter, 0)
+    earliest = detail.get("retry_after_seconds", 0)
+    if used >= limit or earliest > _MAX_WAIT:
+        return False
+    delay = max(earliest, _SERVICE_DELAYS[used] if extended else 2**used)
+    # Spread simultaneous rate-limit releases. Persist the exact deadline so
+    # restarts, early wake signals and duplicate inspections cannot move it.
+    spread = min(60, delay / 5) * (task.id.int % 1000) / 1000
+    due = current + timedelta(seconds=min(_MAX_WAIT, delay + spread))
+    state.update({counter: used + 1, "retry_after": due.timestamp()})
+    error["model_retry"] = {"at": due.isoformat(), "number": used + 1, "limit": limit}
+    return True
 
 
 def _generation_attempts(ids, *columns):

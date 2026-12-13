@@ -74,6 +74,9 @@ def test_chat_fanout_is_pinned_at_creation(studio, monkeypatch, profile):
         _, first, _ = start(db, ids, conversation(db, ids), agent_options={"profile": profile})
         monkeypatch.setattr(settings, "production_chat_parallel", 1)
         _, second, _ = start(db, ids, conversation(db, ids), agent_options={"profile": profile})
+        limit = 6 if profile == "extended" else None
+        assert first.policy.get("max_model_service_retries") == limit
+        assert first.policy["max_retries"] == second.policy["max_retries"] == 2
         assert first.policy["max_parallel"] == 7
         assert second.policy["max_parallel"] == 1
         assert first.policy["budget_points"] == second.policy["budget_points"] == 0

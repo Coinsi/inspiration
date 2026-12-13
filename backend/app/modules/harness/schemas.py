@@ -30,6 +30,10 @@ class Policy(Strict):
     max_media_transfer_bytes: int = Field(default=4294967296, ge=0, le=214748364800)
     max_depth: int = Field(default=3, ge=0, le=5)
     max_retries: int = Field(default=2, ge=0, le=5)
+    # Omit the opt-in field to preserve historical idempotency fingerprints.
+    max_model_service_retries: int | None = Field(
+        default=None, ge=0, le=6, exclude_if=lambda v: v is None
+    )
     effects: list[Literal["read", "candidate", "generate", "preview"]] = Field(
         default_factory=lambda: ["read", "candidate", "preview"]
     )

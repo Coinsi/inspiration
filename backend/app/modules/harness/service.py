@@ -817,7 +817,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 raise Conflict(msg('harness.thisStepHasReachedTheMaximumNumberOfRetries'))
         for task in targets:
             task.state = {
-                **task.state,
+                **{k: v for k, v in task.state.items()
+                   if k not in {"model_service_retries", "retry_after"}},
                 "retries": task.state.get("retries", 0) + 1,
                 "decision_retries": 0,
             }
@@ -1615,18 +1616,26 @@ def claim(
         publish_transition(db, run)
         return None
     # Reconciliation may have unblocked a task outside the initial queue projection.
-    if "waiting_capacity" in (hints[task.id] if task.id in hints else task.state):
+    metadata = hints[task.id] if task.id in hints else task.state
+    if "retry_after" in metadata:
+        task.error = {}
+    if "waiting_capacity" in metadata:
         task.state = {k: v for k, v in task.state.items() if k != "waiting_capacity"}
     token = uuid.uuid4()
+    # Use one lease clock. PostgreSQL now() is the transaction start, which
+    # would charge the time spent waiting for the run lock to this activity.
+    started = now()
     task.model_preview = None
     task.status, task.lease_token, task.lease_expires_at = (
         "running",
         token,
-        now() + timedelta(seconds=lease_seconds),
+        started + timedelta(seconds=lease_seconds),
     )
     task.attempts += 1
     attempt = ProductionAttempt(
         task_id=task.id,
+        created_at=started,
+        updated_at=started,
         number=task.attempts,
         lease_token=token,
         operation={"phase": "claimed"},

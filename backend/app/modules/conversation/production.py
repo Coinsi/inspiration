@@ -452,7 +452,7 @@ def start(db, ctx, conversation, message, data, history):
                 policy = schemas.Policy(
                     max_parallel=settings.production_chat_parallel,
                     max_tasks=192, max_actions=120, max_total_actions=1500,
-                    max_active_seconds=7 * 86400,
+                    max_active_seconds=7 * 86400, max_model_service_retries=6,
                 )
             from app.modules.harness.generation_context import needed as needs_generation_context
 
@@ -1053,7 +1053,8 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "parent_id": str(t.parent_id) if t.parent_id else None,
             "role": t.role,
             "error": {
-                k: t.error[k] for k in ("code", "retryable", "recovery") if k in t.error
+                k: t.error[k]
+                for k in ("code", "retryable", "recovery", "model_retry") if k in t.error
             } if t.error else None,
         }
         for t in rows
