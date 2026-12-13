@@ -7,9 +7,10 @@ Deletion still requires fencing new references and writers, not a prior audit re
 """
 
 import re
+from functools import lru_cache
 
-from sqlalchemy import JSON, cast, func, literal, or_, select
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy import JSON, bindparam, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, array
 
 from app.models import Base
 from app.models.storage import Blob
@@ -30,33 +31,78 @@ def sources():
     return result
 
 
-def inspect_blob(db, digest):
+def _params(digest):
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Expected a SHA-256 content hash")
-    blob = db.get(Blob, digest)
-    reasons = []
-    for table, column, kind in sources():
-        predicate = column == digest
-        if table.name == "media_rendition":
-            predicate &= table.c.source_hash != digest
-        if kind != "foreign_key":
+    return {"retention_digest": digest, "retention_variables": {"digest": digest}}
+
+
+@lru_cache(maxsize=4)
+def _inventory(roots, *, detailed):
+    """Build from the live metadata, never cache a digest, schema name or lookup result."""
+    digest = bindparam("retention_digest", type_=Blob.hash.type)
+    variables = bindparam("retention_variables", type_=JSONB)
+    value_path = cast("$.** ? (@ == $digest)", JSONPATH)
+    key_path = cast('$.** ? (@.type() == "object").keyvalue().key ? (@ == $digest)', JSONPATH)
+    documents = {}
+    checks, groups = [], []
+    for index, (table, column, kind) in enumerate(roots):
+        if kind == "foreign_key":
+            predicate = column == digest
+            if table.name == "media_rendition":
+                predicate &= table.c.source_hash != digest
+            found = select(1).select_from(table).where(predicate).exists()
+            checks.append(array([found]) if detailed else found)
+            groups.append([index])
+        else:
             value = cast(column, JSONB)
-            variables = cast({"digest": digest}, JSONB)
             predicate = or_(
-                func.jsonb_path_exists(value, cast("$.** ? (@ == $digest)", JSONPATH), variables),
-                func.jsonb_path_exists(
-                    value,
-                    cast('$.** ? (@.type() == "object").keyvalue().key ? (@ == $digest)', JSONPATH),
-                    variables,
-                ),
+                func.jsonb_path_exists(value, value_path, variables),
+                func.jsonb_path_exists(value, key_path, variables),
             )
-        # Existence avoids expensive counts and exposes no other tenant's identities.
-        if db.scalar(select(literal(True)).select_from(table).where(predicate).limit(1)):
-            reasons.append({"table": table.name, "field": column.name, "kind": kind})
+            documents.setdefault(table, []).append((index, predicate))
+    for table, fields in documents.items():
+        indexes, predicates = zip(*fields, strict=True)
+        if detailed:
+            # One pass over each document table. Do not return user documents or IDs.
+            flags = array([func.bool_or(p) for p in predicates])
+            checks.append(select(flags).select_from(table).scalar_subquery())
+            groups.append(indexes)
+        else:
+            # A GC recheck needs only the first match, even on a very large table.
+            checks.append(select(1).select_from(table).where(or_(*predicates)).exists())
+    if not checks:
+        raise RuntimeError("Storage retention roots are missing")
+    if not detailed:
+        return select(or_(*checks)), None
+    size = select(Blob.size_bytes).where(Blob.hash == digest).scalar_subquery()
+    return select(size, *checks), groups
+
+
+def retained(db, digest):
+    """Boolean check for guarded reclaims. Absence must be explicit."""
+    parameters = _params(digest)
+    query, _ = _inventory(tuple(sources()), detailed=False)
+    return db.execute(query, parameters).scalar_one() is not False
+
+
+def inspect_blob(db, digest):
+    parameters = _params(digest)
+    roots = tuple(sources())
+    query, groups = _inventory(roots, detailed=True)
+    size, *matches = db.execute(query, parameters).one()
+    present = {
+        index for indexes, flags in zip(groups, matches, strict=True)
+        for index, flag in zip(indexes, flags, strict=True) if flag
+    }
+    reasons = [
+        {"table": table.name, "field": column.name, "kind": kind}
+        for index, (table, column, kind) in enumerate(roots) if index in present
+    ]
     return {
         "hash": digest,
-        "registered": blob is not None,
-        "size_bytes": blob.size_bytes if blob else None,
+        "registered": size is not None,
+        "size_bytes": size,
         "retained": bool(reasons),
         "reasons": reasons,
         "physical_delete_allowed": False,

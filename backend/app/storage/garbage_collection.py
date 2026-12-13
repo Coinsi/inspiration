@@ -28,7 +28,7 @@ def mark(db, digest, *, grace_seconds=86400):
     enabled()
     if grace_seconds < 0:
         raise ValueError("Invalid grace period")
-    if retention.inspect_blob(db, digest)["retained"]:
+    if retention.retained(db, digest):
         raise ValueError("Content is still retained")
     blob = db.get(Blob, digest)
     if not blob:
@@ -69,7 +69,7 @@ def claim(db, operation_id):
     if (
         not blob
         or blob.storage_uri != operation.storage_uri
-        or retention.inspect_blob(db, operation.blob_hash)["retained"]
+        or retention.retained(db, operation.blob_hash)
     ):
         operation.status = "canceled"
         return operation
@@ -133,7 +133,7 @@ def execute(sessions, operation_id):
             if (
                 blob
                 and blob.storage_uri == operation.storage_uri
-                and retention.inspect_blob(db, blob.hash)["retained"]
+                and retention.retained(db, blob.hash)
             ):
                 raise RuntimeError("Unexpected retained source under a deletion tombstone")
             delete_object(operation)

@@ -62,6 +62,17 @@ def verify_and_lock(db):
     expected = {t.name for t in Base.metadata.sorted_tables}
     if tables - {"alembic_version"} != expected:
         raise RuntimeError("Storage GC schema coverage is incomplete")
+    # Prose is not a CAS reference. If either schema gains a real reference it
+    # must be guarded before GC can run, just like the other retention roots.
+    from app.storage.retention import sources
+
+    roots = {table.name for table, _, _ in sources()}
+    required = (expected - EXCLUDED - TEXT_ONLY) | roots
+    # PostgreSQL acquires these in the supplied order. Hold all locks until
+    # commit and check trigger coverage while concurrent DDL is fenced out.
+    quote = db.bind.dialect.identifier_preparer.quote
+    members = ", ".join(f"{quote(schema)}.{quote(name)}" for name in sorted(required))
+    db.execute(text(f"LOCK TABLE {members} IN SHARE ROW EXCLUSIVE MODE NOWAIT"))
     guarded = set(
         db.scalars(
             text("""SELECT c.relname FROM pg_trigger t
@@ -70,16 +81,5 @@ def verify_and_lock(db):
             {"schema": schema},
         )
     )
-    # Prose is not a CAS reference. If either schema gains a real reference it
-    # must be guarded before GC can run, just like the other retention roots.
-    from app.storage.retention import sources
-
-    roots = {table.name for table, _, _ in sources()}
-    required = (expected - EXCLUDED - TEXT_ONLY) | roots
     if not required <= guarded:
         raise RuntimeError("Storage reference guards are not installed")
-    quote = db.bind.dialect.identifier_preparer.quote
-    for name in sorted(required):
-        db.execute(
-            text(f"LOCK TABLE {quote(schema)}.{quote(name)} IN SHARE ROW EXCLUSIVE MODE NOWAIT")
-        )
