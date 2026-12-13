@@ -450,8 +450,13 @@ def document_render_snapshot(db, ctx, timeline_id, data, *, current=None, allow_
     data, cues, audio, visuals = editing.prepare_document(
         db, ctx, timeline_id, data, current=current, allow_probe=allow_probe
     )
-    clips = []
     sources = service.clip_sources(db, ctx.project.id, data.items)
+    return resolved_render_snapshot(data, cues, audio, visuals, sources)
+
+
+def resolved_render_snapshot(data, cues, audio, visuals, sources):
+    """Build an immutable recipe from the editor's already validated inputs."""
+    clips = []
     for item, g in zip(data.items, sources, strict=True):
         if not g:
             raise CapabilityUnsupported(msg('generation.theFootageHasNotBeenSelectedYet'))

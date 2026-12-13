@@ -85,22 +85,28 @@ def _validate(draft):
 
 def append_batch(db, ctx, work_id, drafts):
     """Append one dependency level under the caller's work lock; reuse exact revisions."""
-    if not drafts:
-        return {}
-    signatures = {}
-    by_id = {}
-    for draft in drafts:
-        key = draft.document_id
-        signature = _validate(draft)
-        if key in by_id:
+    return _append_level(db, ctx, {work_id: drafts})
+
+
+def _append_level(db, ctx, groups):
+    """Publish one level for a bounded page of locked works, never sharing identities."""
+    signatures, by_id, owners = {}, {}, {}
+    for work_id, drafts in groups.items():
+        for draft in drafts:
+            key = draft.document_id
+            signature = _validate(draft)
+            if key not in by_id:
+                by_id[key], signatures[key], owners[key] = draft, signature, work_id
+                continue
             previous = by_id[key]
             if (
-                previous.kind != draft.kind or previous.timeline_id != draft.timeline_id
-                or signatures[key] != signature
+                owners[key] != work_id or previous.kind != draft.kind
+                or previous.timeline_id != draft.timeline_id or signatures[key] != signature
             ):
                 raise Conflict(msg("engineering.oneChangeCannotOverwriteTheSameDocument"))
-            continue  # Multiple names may reference a single, immutable resource.
-        by_id[key], signatures[key] = draft, signature
+            # Multiple names may reference a single immutable resource in this work.
+    if not by_id:
+        return {}
     wanted = values(
         column("id", Document.id.type), column("version", Revision.schema_version.type),
         column("digest", Revision.content_hash.type), name="wanted",
@@ -124,6 +130,7 @@ def append_batch(db, ctx, work_id, drafts):
     stored = {row.id: row for row in db.execute(query)}
     documents, revisions, output = [], [], {}
     for key, draft in by_id.items():
+        work_id = owners[key]
         doc = stored.get(key)
         if doc and (
             doc.work_id != work_id or doc.kind != draft.kind
@@ -209,6 +216,10 @@ def _fixed(db, work_id, keys):
 
 def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
     """Create resource leaves then sequence roots atomically with the candidate."""
+    return _store_page(db, ctx, {work_id: (snapshot, aspects)})[work_id]
+
+
+def _resource_drafts(work_id, snapshot):
     leaves, roots = [], {}
     for item in snapshot["resources"]:
         resource_id = uuid.uuid5(
@@ -221,18 +232,13 @@ def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
                 "source_kind", "source_id", "resource_id", "blob_hash", "media_type"
             )},
         ))
-    resources = append_batch(db, ctx, work_id, leaves)
-    resource_refs = {usage: resources[ident] for usage, ident in roots.items()}
-    snapshot["resource_roots"] = resource_refs
+    return leaves, roots
+
+
+def _sequence_drafts(db, work_id, snapshot, aspects, names):
     refs = copy.deepcopy(snapshot.get("document_roots", {}))
+    resource_refs = snapshot["resource_roots"]
     captures = snapshot.get("timeline_captures", {})
-    timeline_ids = {uuid.UUID(tid) for tid in captures}
-    names = {}
-    if timeline_ids:
-        names = dict(db.execute(
-            select(Timeline.id, Timeline.name)
-            .where(Timeline.id.in_(timeline_ids), Timeline.project_id == ctx.project.id)
-        ).all())
     prior = _fixed(db, work_id, (
         _key(refs[tid]) for tid in captures if tid in refs and not (aspects or {}).get(tid)
     ))
@@ -261,9 +267,12 @@ def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
             {"editor": editor, "render_snapshot": frozen, "aspect_ratio": aspect or "16:9"},
             timeline_id,
         ))
-    stored = append_batch(db, ctx, work_id, sequences)
-    refs.update({tid: stored[key] for tid, key in keys.items()})
-    snapshot["document_roots"] = refs
+    return sequences, refs, keys
+
+
+def _manifest_draft(db, work_id, snapshot):
+    refs = snapshot["document_roots"]
+    resource_refs = snapshot["resource_roots"]
     inputs = {
         "sequence:" + tid: {"target": ref, "accepts": "sequence.timeline"}
         for tid, ref in refs.items()
@@ -288,20 +297,40 @@ def store_snapshot(db, ctx, work_id, snapshot, aspects=None):
             else snapshot.get("preserved_output_streams", {}).get(key, []),
         }
         snapshot.setdefault("preserved_output_streams", {})[key] = outputs[key]["streams"]
-    snapshot["manifest_ref"] = append(
-        db,
-        ctx,
-        work_id,
-        uuid.uuid5(work_id, "manifest"),
-        "work.manifest",
-        "作品工程清单",
-        inputs,
-        {
-            "format": 1,
-            "outputs": outputs,
-        },
+    return Draft(
+        uuid.uuid5(work_id, "manifest"), "work.manifest", "作品工程清单", inputs,
+        {"format": 1, "outputs": outputs},
     )
-    snapshot["document_format"] = 1
+
+
+def _store_page(db, ctx, page):
+    """Use the same document format for standalone commits and linked timeline saves."""
+    leaves, roots = {}, {}
+    timeline_ids = set()
+    for wid, (snapshot, _) in page.items():
+        leaves[wid], roots[wid] = _resource_drafts(wid, snapshot)
+        timeline_ids.update(uuid.UUID(tid) for tid in snapshot.get("timeline_captures", {}))
+    resources = _append_level(db, ctx, leaves)
+    names = {}
+    if timeline_ids:
+        names = dict(db.execute(
+            select(Timeline.id, Timeline.name)
+            .where(Timeline.id.in_(timeline_ids), Timeline.project_id == ctx.project.id)
+        ).all())
+    drafts, refs, keys = {}, {}, {}
+    for wid, (snapshot, aspects) in page.items():
+        snapshot["resource_roots"] = {use: resources[key] for use, key in roots[wid].items()}
+        drafts[wid], refs[wid], keys[wid] = _sequence_drafts(db, wid, snapshot, aspects, names)
+    sequences = _append_level(db, ctx, drafts)
+    manifests = {}
+    for wid, (snapshot, _) in page.items():
+        refs[wid].update({tid: sequences[key] for tid, key in keys[wid].items()})
+        snapshot["document_roots"] = refs[wid]
+        manifests[wid] = [_manifest_draft(db, wid, snapshot)]
+    saved = _append_level(db, ctx, manifests)
+    for wid, (snapshot, _) in page.items():
+        snapshot["manifest_ref"] = saved[manifests[wid][0].document_id]
+        snapshot["document_format"] = 1
     return refs
 
 
@@ -401,20 +430,19 @@ def index(db, work_id):
     return list(documents.values())
 
 
-def sync_working(db, ctx, work_id, timeline_id):
-    """Persist an editable revision without promoting it to adopted content."""
-    from app.models.work import WorkTimeline
-    from app.modules.engineering import service, timeline
-    from app.modules.generation.jobs import document_render_snapshot
-    from app.modules.timeline import editing
+def _working_snapshot(db, ctx, timeline_id, document, edit=None):
+    from app.modules.engineering import timeline
+    from app.modules.generation.jobs import document_render_snapshot, resolved_render_snapshot
     from app.modules.timeline.schemas import TimelineDocumentIn
 
-    service.work(db, ctx, work_id, lock=True)
-    document = editing.document(db, ctx.project.id, timeline_id)
     if document["items"]:
-        document, frozen = document_render_snapshot(
-            db, ctx, timeline_id, TimelineDocumentIn.model_validate(document)
-        )
+        dto = TimelineDocumentIn.model_validate(document)
+        if edit is None:
+            document, frozen = document_render_snapshot(db, ctx, timeline_id, dto, current=document)
+        else:
+            document, frozen = resolved_render_snapshot(
+                dto, document["subtitles"], edit.tracks, edit.overlays, edit.sources
+            )
     else:
         if document["audio"] or document["visuals"] or document["subtitles"]:
             raise CapabilityUnsupported(
@@ -423,40 +451,107 @@ def sync_working(db, ctx, work_id, timeline_id):
         frozen = {"clips": [], "tracks": {"audio": [], "visuals": [], "subtitles": []}}
     snapshot = {"resources": []}
     timeline.store(snapshot, timeline_id, document, frozen)
-    pins = service.pin_items(db, ctx, work_id, snapshot["resources"])
-    for item, src in zip(snapshot["resources"], pins, strict=True):
-        if src.blob_hash != item["blob_hash"]:
-            raise Conflict(msg('engineering.theWorkingDocumentMediaSourceHasChanged'))
-        item.update(resource_id=str(src.id), blob_hash=src.blob_hash, media_type=src.media_type)
-    # Keep output profile from the prior working revision when saving the editor.
+    return snapshot
+
+
+def _working_aspects(db, links, tid):
+    # Working aspect ratios belong to each work, even for a shared timeline.
+    wanted = {
+        (uuid.uuid5(link.work_id, "sequence:" + tid), link.document_revision): link.work_id
+        for link in links if link.document_revision
+    }
+    if not wanted:
+        return {}
+    stored = db.execute(
+        select(Document, Revision)
+        .join(Revision, Revision.document_id == Document.id)
+        .where(tuple_(Revision.document_id, Revision.revision).in_(wanted))
+        .execution_options(populate_existing=True)
+    )
+    aspects = {}
+    for doc, revision in stored:
+        owner = wanted[doc.id, revision.revision]
+        if (
+            doc.work_id != owner or doc.kind != "sequence.timeline"
+            or str(doc.source_timeline_id) != tid
+        ):
+            raise Conflict(msg("engineering.theDocumentIdentityDoesNotMatchTheTypeOrAffiliation"))
+        verified_revision(doc, revision)
+        aspects[owner] = {tid: revision.payload["aspect_ratio"]}
+    if len(aspects) != len(wanted):
+        raise NotFound(msg("engineering.noDocumentRevisionsExist"))
+    return aspects
+
+
+def _sync_page(db, ctx, links, timeline_id, template):
+    from app.modules.engineering import service
+
+    tid = str(timeline_id)
+    works = [link.work_id for link in links]
+    aspects = _working_aspects(db, links, tid)
+    by_work = service.pin_shared_items(db, ctx, works, template["resources"])
+    page = {}
+    for wid in works:
+        # Capture and usage IDs are common. Resource identities and document
+        # hashes depend on the destination work, never copy another work's pins.
+        resources = []
+        for item, src in zip(template["resources"], by_work[wid], strict=True):
+            if src.blob_hash != item["blob_hash"]:
+                raise Conflict(msg("engineering.theWorkingDocumentMediaSourceHasChanged"))
+            resources.append({**item, "resource_id": str(src.id), "media_type": src.media_type})
+        page[wid] = ({**template, "resources": resources}, aspects.get(wid))
+    refs = _store_page(db, ctx, page)
+    for link in links:
+        link.document_revision = refs[link.work_id][tid]["revision"]
+    db.flush()
+    return refs
+
+
+def sync_working(db, ctx, work_id, timeline_id):
+    """Persist an editable revision without promoting it to adopted content."""
+    from app.models.work import WorkTimeline
+    from app.modules.engineering import service
+    from app.modules.timeline import editing
+
+    service.work(db, ctx, work_id, lock=True)
+    document = editing.document(db, ctx.project.id, timeline_id)
+    template = _working_snapshot(db, ctx, timeline_id, document)
     link = db.get(WorkTimeline, (work_id, timeline_id))
-    aspects = None
-    if link and link.document_revision:
-        _, prior = read_revision(
-            db, work_id, uuid.uuid5(work_id, "sequence:" + str(timeline_id)), link.document_revision
-        )
-        aspects = {str(timeline_id): prior.payload["aspect_ratio"]}
-    refs = store_snapshot(db, ctx, work_id, snapshot, aspects)
     if not link:
         link = WorkTimeline(work_id=work_id, timeline_id=timeline_id)
         db.add(link)
-    link.document_revision = refs[str(timeline_id)]["revision"]
-    db.flush()
-    return refs[str(timeline_id)]
+    return _sync_page(db, ctx, [link], timeline_id, template)[work_id][str(timeline_id)]
 
 
-def sync_linked(db, ctx, timeline_id):
-    from app.models.work import WorkTimeline
+def sync_linked(db, ctx, timeline_id, *, document, edit):
+    """Fan out the locked editor capture without re-reading it per linked work."""
+    from app.models.work import CreativeWork, WorkTimeline
 
-    work_ids = list(
-        db.scalars(
-            select(WorkTimeline.work_id)
-            .where(WorkTimeline.timeline_id == timeline_id)
-            .order_by(WorkTimeline.work_id)
-        )
-    )
-    for work_id in work_ids:
-        sync_working(db, ctx, work_id, timeline_id)
+    links = list(db.scalars(
+        select(WorkTimeline)
+        .where(WorkTimeline.timeline_id == timeline_id)
+        .order_by(WorkTimeline.work_id)
+        .execution_options(populate_existing=True)
+    ))
+    if not links:
+        return
+    template = _working_snapshot(db, ctx, timeline_id, document, edit)
+    # The caller already owns the project lock. Lock works in UUID order,
+    # rechecking every association, and bound memory for large subtitle tracks.
+    for start in range(0, len(links), 16):
+        batch = links[start : start + 16]
+        owners = list(db.scalars(
+            select(CreativeWork.id)
+            .where(
+                CreativeWork.project_id == ctx.project.id,
+                CreativeWork.id.in_([link.work_id for link in batch]),
+            )
+            .order_by(CreativeWork.id)
+            .with_for_update()
+        ))
+        if len(owners) != len(batch):
+            raise NotFound(msg("engineering.theWorkDoesNotExist"))
+        _sync_page(db, ctx, batch, timeline_id, template)
 
 
 def initialize(db, ctx, work_id):

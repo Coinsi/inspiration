@@ -86,15 +86,15 @@ def set_items(
     from app.modules.timeline import editing
 
     t = editing.lock(db, ctx.project.id, timeline_id)
-    current = editing.document(db, ctx.project.id, timeline_id)
+    loaded = editing.capture(db, t)
+    current = loaded.document
     data = schemas.TimelineDocumentIn(
         revision=t.revision if revision is None else revision,
         items=items,
         audio=current["audio"],
         subtitles=current["subtitles"],
     )
-    editing.save_document(db, ctx, timeline_id, data)
-    return list_items(db, ctx.project.id, timeline_id)
+    return editing.save_locked(db, ctx, editing.prepare_edit(db, ctx, loaded, data))[1]
 
 
 def generation_sources(db, project_id, ids):
@@ -139,9 +139,8 @@ def clip_sources(db, project_id, items):
     return [sources.get(gid) for gid in ids]
 
 
-def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, items):
-    t = _get_timeline(db, ctx.project.id, timeline_id)
-    sources = clip_sources(db, ctx.project.id, items)
+def _replace_items(db: Session, t, previous, items, sources):
+    """Apply the exact clip list and sources checked by editing.prepare_edit."""
     for it, g in zip(items, sources, strict=True):
         if g:
             if g.output_type not in ("image", "video"):
@@ -150,16 +149,9 @@ def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, ite
                 raise CapabilityUnsupported(msg('timeline.theMaterialDoesNotBelongToThisShot'))
         if it.out_point_ms and it.out_point_ms <= it.in_point_ms:
             raise CapabilityUnsupported(msg('timeline.theOutputPointMustBeLaterThanTheInputPoint'))
-    existing = {it.id: it for it in list_items(db, ctx.project.id, t.id)}
-    ids = [it.id for it in items if it.id]
-    if len(ids) != len(set(ids)):
-        raise CapabilityUnsupported(msg('timeline.theSegmentIdentifierCannotBeRepeated'))
-    if ids and db.scalar(
-        select(TimelineItem.id)
-        .where(TimelineItem.id.in_(ids), TimelineItem.timeline_id != t.id)
-        .limit(1)
-    ):
-        raise Conflict(msg('timeline.theClipDoesNotBelongToThisTimeline'))
+    # prepare_document already checked clip ID uniqueness and ownership
+    # in this transaction, including IDs supplied by another editor.
+    existing = {it.id: it for it in previous}
     created = []
     for i, it in enumerate(items):
         ti = existing.pop(it.id, None) if it.id else None
@@ -187,13 +179,16 @@ def _replace_items(db: Session, ctx: ProjectContext, timeline_id: uuid.UUID, ite
     return created
 
 
-def list_items(db: Session, project_id: uuid.UUID, timeline_id: uuid.UUID) -> list[TimelineItem]:
+def list_items(
+    db: Session, project_id: uuid.UUID, timeline_id: uuid.UUID, *, refresh=False
+) -> list[TimelineItem]:
     _get_timeline(db, project_id, timeline_id)
     return list(
         db.scalars(
             select(TimelineItem)
             .where(TimelineItem.timeline_id == timeline_id)
-            .order_by(TimelineItem.ordinal)
+            .order_by(TimelineItem.ordinal, TimelineItem.id)
+            .execution_options(populate_existing=refresh)
         )
     )
 

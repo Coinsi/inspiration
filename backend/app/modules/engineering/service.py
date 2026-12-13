@@ -106,12 +106,16 @@ def pin(db, ctx, work_id, command):
 
 
 def _pin_many(db, ctx, work_id, commands, *, existing_only=False):
-    """Resolve a mixed batch while holding the work lock, in stable library lock order."""
+    return _pin_page(db, ctx, [work_id], commands, existing_only=existing_only)[work_id]
+
+
+def _pin_page(db, ctx, work_ids, commands, *, existing_only=False):
+    """Resolve one shared source set while holding all destination work locks."""
     from app.models.library import MediaVersion
     from app.modules.library.service import lock_version_roots
 
     if not commands:
-        return []
+        return {wid: [] for wid in work_ids}
     keys = [(c.source_kind, c.source_id) for c in commands]
     versions = {ident for kind, ident in keys if kind == "library"}
     generations = {ident for kind, ident in keys if kind == "generation"}
@@ -144,41 +148,48 @@ def _pin_many(db, ctx, work_id, commands, *, existing_only=False):
     resource_query = (
         select(Resource)
         .where(
-            Resource.work_id == work_id,
+            Resource.work_id.in_(work_ids),
             tuple_(Resource.source_kind, Resource.source_id).in_(sources.keys()),
         )
         .execution_options(populate_existing=True)
     )
-    found = {(r.source_kind, r.source_id): r for r in db.scalars(resource_query)}
+    found = {
+        (r.work_id, (r.source_kind, r.source_id)): r for r in db.scalars(resource_query)
+    }
     created = []
-    for key in dict.fromkeys(keys):
-        source_kind, source_id = key
-        blob_hash, media_type = sources[key]
-        if not blob_hash:
-            raise CapabilityUnsupported(msg("engineering.theSourceFileIsUnavailable"))
-        if row := found.get(key):
-            if row.blob_hash != blob_hash or row.media_type != media_type:
-                raise Conflict(msg("engineering.theSourceVersionContentHasChangedAndCannotBe"))
-            continue
-        if existing_only:
-            raise Conflict(msg("engineering.projectReferenceAndFixedSourcesDoNotMatch"))
-        found[key] = Resource(
-            work_id=work_id,
-            source_kind=source_kind,
-            source_id=source_id,
-            blob_hash=blob_hash,
-            media_type=media_type,
-            media_version_id=source_id if source_kind == "library" else None,
-            generation_id=source_id if source_kind == "generation" else None,
-        )
-        created.append(found[key])
+    for work_id in work_ids:
+        for key in dict.fromkeys(keys):
+            source_kind, source_id = key
+            blob_hash, media_type = sources[key]
+            if not blob_hash:
+                raise CapabilityUnsupported(msg("engineering.theSourceFileIsUnavailable"))
+            if row := found.get((work_id, key)):
+                if row.blob_hash != blob_hash or row.media_type != media_type:
+                    raise Conflict(msg("engineering.theSourceVersionContentHasChangedAndCannotBe"))
+                continue
+            if existing_only:
+                raise Conflict(msg("engineering.projectReferenceAndFixedSourcesDoNotMatch"))
+            found[work_id, key] = Resource(
+                work_id=work_id,
+                source_kind=source_kind,
+                source_id=source_id,
+                blob_hash=blob_hash,
+                media_type=media_type,
+                media_version_id=source_id if source_kind == "library" else None,
+                generation_id=source_id if source_kind == "generation" else None,
+            )
+            created.append(found[work_id, key])
     if created:
         db.add_all(created)
         db.flush()
-    return [found[key] for key in keys]
+    return {wid: [found[wid, key] for key in keys] for wid in work_ids}
 
 
 def pin_items(db, ctx, work_id, items, *, existing_only=False):
+    return pin_shared_items(db, ctx, [work_id], items, existing_only=existing_only)[work_id]
+
+
+def pin_shared_items(db, ctx, work_ids, items, *, existing_only=False):
     commands = [
         schemas.Add(
             operation="resource.add",
@@ -186,7 +197,7 @@ def pin_items(db, ctx, work_id, items, *, existing_only=False):
         )
         for item in items
     ]
-    return _pin_many(db, ctx, work_id, commands, existing_only=existing_only)
+    return _pin_page(db, ctx, work_ids, commands, existing_only=existing_only)
 
 
 def validate_sources(db, ctx, work_id, snapshot, *, reachable=None):

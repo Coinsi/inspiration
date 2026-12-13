@@ -3,6 +3,7 @@
 import copy
 import uuid
 from collections import defaultdict, deque
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -41,14 +42,29 @@ def document(db, project_id, timeline_id):
 
 def document_with_items(db, project_id, timeline_id):
     """Return the ordered source rows alongside the canonical JSON for cut snapshots."""
-    t = service._get_timeline(db, project_id, timeline_id)
-    items = service.list_items(db, project_id, timeline_id)
-    audio = db.scalars(
+    loaded = capture(db, service._get_timeline(db, project_id, timeline_id))
+    return loaded.items, loaded.document
+
+
+@dataclass(frozen=True)
+class Captured:
+    timeline: Timeline
+    items: list[TimelineItem]
+    audio: list[AudioTrack]
+    document: dict
+
+
+def capture(db, t):
+    # A worker may hold identities from a preflight before the lock. A fresh
+    # revision must never be combined with those stale clips or audio configs.
+    items = service.list_items(db, t.project_id, t.id, refresh=True)
+    audio = list(db.scalars(
         select(AudioTrack)
         .where(AudioTrack.timeline_id == t.id)
+        .execution_options(populate_existing=True)
         .order_by(AudioTrack.config["_ordinal"].as_integer().asc().nullslast(), AudioTrack.id)
-    ).all()
-    return items, _snapshot(t, items, audio)
+    ))
+    return Captured(t, items, audio, _snapshot(t, items, audio))
 
 
 def _snapshot(t, items, audio):
@@ -107,24 +123,22 @@ def remember_batch(db, timelines, user_id, label):
     )
 
 
-def remember(db, t, user_id, label):
-    exists = db.scalar(
-        select(TimelineRevision.id).where(
-            TimelineRevision.timeline_id == t.id,
-            TimelineRevision.revision == t.revision,
-        )
-    )
+def _remember_save(db, t, user_id, before, after, label):
+    # A legitimate prior revision is immutable. Autosave usually already
+    # recorded it, so skip the extra payload and write only the new snapshot.
+    exists = db.scalar(select(TimelineRevision.id).where(
+        TimelineRevision.timeline_id == t.id,
+        TimelineRevision.revision == before["revision"],
+    ))
+    entries = [(after, label)]
     if not exists:
-        db.add(
-            TimelineRevision(
-                timeline_id=t.id,
-                revision=t.revision,
-                snapshot=document(db, t.project_id, t.id),
-                label=label,
-                created_by=user_id,
-            )
-        )
-        db.flush()
+        entries.insert(0, (before, "初始状态"))
+    for doc, name in entries:
+        db.add(TimelineRevision(
+            timeline_id=t.id, revision=doc["revision"], snapshot=doc,
+            label=name, created_by=user_id,
+        ))
+    db.flush()
 
 
 def track_sources(db, project_id, tracks):
@@ -224,32 +238,63 @@ def prepare_document(db, ctx, timeline_id, data, *, current=None, allow_probe=Tr
     return data, cues, tracks, resolved_visuals
 
 
+@dataclass(frozen=True)
+class Prepared:
+    current: Captured
+    data: schemas.TimelineDocumentIn
+    cues: list
+    tracks: list
+    overlays: list
+    sources: list
+
+
+def prepare_edit(db, ctx, current, data, *, allow_probe=True):
+    t = current.timeline
+    if t.project_id != ctx.project.id or t.deleted_at:
+        raise NotFound(msg("timeline.theTimelineDoesNotExist"))
+    if data.revision != t.revision or current.document["revision"] != t.revision:
+        raise Conflict(msg("timeline.theTimelineHasBeenModifiedOnAnotherPagePlease"))
+    draft, cues, tracks, overlays = prepare_document(
+        db, ctx, t.id, data, current=current.document, allow_probe=allow_probe
+    )
+    sources = service.clip_sources(db, ctx.project.id, draft.items)
+    return Prepared(current, draft, cues, tracks, overlays, sources)
+
+
 def save_document(db, ctx, timeline_id, data, label="保存剪辑"):
     t = lock(db, ctx.project.id, timeline_id)
-    if data.revision != t.revision:
-        raise Conflict(msg('timeline.theTimelineHasBeenModifiedOnAnotherPagePlease'))
-    data, cues, tracks, _ = prepare_document(db, ctx, timeline_id, data)
-    visuals = data.visuals
-    remember(db, t, ctx.user.id, "初始状态")
-    service._replace_items(db, ctx, t.id, data.items)
-    existing_audio = {
-        a.id: a for a in db.scalars(select(AudioTrack).where(AudioTrack.timeline_id == t.id))
-    }
+    edit = prepare_edit(db, ctx, capture(db, t), data)
+    return save_locked(db, ctx, edit, label)[0]
+
+
+def save_locked(db, ctx, edit, label="保存剪辑"):
+    """Apply a validated edit in the transaction holding the project and timeline locks."""
+    current, data = edit.current, edit.data
+    t = current.timeline
+    if t.project_id != ctx.project.id or t.deleted_at:
+        raise NotFound(msg("timeline.theTimelineDoesNotExist"))
+    if data.revision != t.revision or current.document["revision"] != t.revision:
+        raise Conflict(msg("timeline.theTimelineHasBeenModifiedOnAnotherPagePlease"))
+    clips = service._replace_items(db, t, current.items, data.items, edit.sources)
+    existing_audio = {a.id: a for a in current.audio}
+    tracks, ordered = edit.tracks, []
     for ordinal, (a, blob) in enumerate(tracks):
         track = existing_audio.pop(a.id, None)
         if track is None:
             track = AudioTrack(id=a.id, timeline_id=t.id)
             db.add(track)
+        ordered.append(track)
         track.kind = a.kind
         track.blob_hash = blob.hash
         track.config = {**a.model_dump(mode="json"), "_ordinal": ordinal}
     for removed in existing_audio.values():
         db.delete(removed)
-    t.subtitles = sorted(cues, key=lambda c: (c["start_ms"], c["end_ms"]))
-    t.visuals = [v.model_dump(mode="json") for v in visuals]
+    t.subtitles = sorted(edit.cues, key=lambda c: (c["start_ms"], c["end_ms"]))
+    t.visuals = [v.model_dump(mode="json") for v in data.visuals]
     t.revision += 1
     db.flush()
-    remember(db, t, ctx.user.id, label)
+    document = _snapshot(t, clips, ordered)
+    _remember_save(db, t, ctx.user.id, current.document, document, label)
     audit.record(
         db,
         action="timeline.save",
@@ -260,8 +305,8 @@ def save_document(db, ctx, timeline_id, data, label="保存剪辑"):
         detail={"revision": t.revision, "label": label},
     )
     from app.modules.engineering.documents import sync_linked
-    sync_linked(db, ctx, t.id)
-    return document(db, ctx.project.id, t.id)
+    sync_linked(db, ctx, t.id, document=document, edit=edit)
+    return document, clips
 
 
 def history(db, ctx, timeline_id, offset=0):
