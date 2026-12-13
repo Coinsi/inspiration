@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, literal_column, select
 
 from app.core import audit
 from app.core.config import settings
@@ -137,6 +137,50 @@ def update(db, ctx, conversation_id, data):
     c.updated_at = datetime.now(UTC)
     db.flush()
     return summary(c)
+
+
+def tab_activity(db, ctx, ids):
+    """Report active tabs in one owner-scoped query. Never read the transcript."""
+    from app.models.generation import GenerationJob as Job
+    from app.models.harness import ProductionRun as Run
+    from app.modules.conversation import media, production
+
+    c, m = Conversation, ConversationMessage
+    priority = {"paused": 1, "queued": 2, "running": 2, "needs_review": 3}
+
+    def rank(states, column):
+        values = {key: priority[value] for key, value in states.items() if value in priority}
+        return case(values, value=column, else_=0)
+
+    # A final receipt can already have committed while the saved assistant
+    # message is still marked running. Match the ownership checks in refresh.
+    state = case(
+        (m.execution_kind == production.KIND, rank(production.STATES, Run.status)),
+        (m.execution_kind == "generation", rank(media.STATES, Job.status)),
+        else_=case(priority, value=m.status, else_=0),
+    )
+    rows = db.execute(
+        select(c.id, func.max(state))
+        .select_from(c)
+        .join(m, m.conversation_id == c.id)
+        .outerjoin(Run, and_(
+            m.execution_kind == production.KIND, Run.id == m.execution_id,
+            Run.conversation_id == c.id, Run.project_id == c.project_id,
+            Run.created_by == c.created_by,
+        ))
+        .outerjoin(Job, and_(
+            m.execution_kind == "generation", Job.id == m.execution_id,
+            Job.project_id == c.project_id, Job.created_by == c.created_by,
+        ))
+        .where(
+            c.id.in_(ids), c.project_id == ctx.project.id, c.created_by == ctx.user.id,
+            m.role == literal_column("'assistant'"), m.status.in_(ACTIVE),
+        )
+        .group_by(c.id)
+        .order_by(c.id)
+    )
+    statuses = {1: "paused", 2: "busy", 3: "needs_review"}
+    return [{"id": cid, "status": statuses[value]} for cid, value in rows if value]
 
 
 def _has_active(db, c, *, include_production):

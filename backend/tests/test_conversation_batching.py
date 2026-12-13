@@ -498,3 +498,78 @@ def test_live_wait_reconciles_unstamped_changes_and_late_output(studio, monkeypa
         output, = tick()["outputs"]
         assert output["id"] == str(generation.id)
         assert not state.watches
+
+
+def test_hidden_tab_activity_is_one_bounded_read_without_transcripts(studio):
+    from app.models.identity import User
+
+    client, sessions, ids = studio
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        chats = [conversation(db, ids) for _ in range(32)]
+        keys = [chat.id for chat in chats]
+        other = User(username="neighbor", email="neighbor@example.com", display_name="Other")
+        db.add(other)
+        db.flush()
+        chats[1].created_by = other.id
+        chats[2].project_id = ids["other"]
+        for index, chat in enumerate(chats):
+            job = persisted_job(db, ids, status="succeeded" if index == 3 else "running")
+            if index == 4:
+                job.created_by = other.id
+            if index == 5:
+                job.project_id = ids["other"]
+            db.add(message(
+                chat.id, 2, role="assistant", status="running", execution_kind="generation",
+                execution_id=job.id, content="private" * 8192, context={"secret": "x" * 32000},
+            ))
+            db.add_all(
+                message(chat.id, i, role="assistant", status="completed", content="old")
+                for i in range(3, 103)
+            )
+        db.flush()
+        with sql(db) as statements:
+            rows = service.tab_activity(db, ctx, [*keys, keys[0]])
+        assert len(rows) == 27
+        assert {r["id"] for r in rows} == {keys[0], *keys[6:]}
+        assert {r["status"] for r in rows} == {"busy"}
+        assert len(statements) == 1
+        for field in ("content", "progress", "context", "input_snapshot", "routing_state"):
+            assert "." + field not in statements[0]
+
+    url = f"/api/v1/projects/{ids['project']}/conversations/activity"
+    result = client.get(url, params={"ids": [str(cid) for cid in keys]})
+    assert result.status_code == 200
+    assert len(result.json()) == 27
+    assert len(result.content) < 2048 and "private" not in result.text
+    assert client.get(url, params={"ids": [str(keys[0])] * 33}).status_code == 422
+    assert client.get(url).status_code == 422
+
+
+def test_hidden_tab_tracks_real_run_and_ignores_stale_or_mislinked_messages(studio):
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        first, second = conversation(db, ids), conversation(db, ids)
+        run = ProductionRun(
+            conversation_id=first.id, created_by=ids["user"], project_id=first.project_id,
+            goal="private", request_key=uuid.uuid4(), status="needs_plan_approval",
+        )
+        db.add(run)
+        db.flush()
+        for chat in (first, second):
+            db.add(message(
+                chat.id, 1, role="assistant", status="running",
+                execution_kind="production", execution_id=run.id,
+            ))
+        db.add(message(second.id, 2, role="user", status="running"))
+        db.flush()
+        for state, public in (
+            ("needs_plan_approval", "needs_review"), ("running", "busy"),
+            ("paused", "paused"), ("needs_attention", "needs_review"),
+            ("succeeded", None), ("canceled", None), ("failed", None),
+        ):
+            run.status = state
+            db.flush()
+            expected = [{"id": first.id, "status": public}] if public else []
+            assert service.tab_activity(db, ctx, [first.id, second.id]) == expected

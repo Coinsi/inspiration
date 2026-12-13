@@ -1,4 +1,5 @@
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
@@ -65,6 +66,15 @@ def listing(
 @router.post("")
 def create(data: schemas.Create, ctx: ProjectContext = WRITE, db: Session = DB):
     return service.create(db, ctx, data)
+
+
+@router.get("/activity")
+def tab_activity(
+    ids: Annotated[list[uuid.UUID], Query(min_length=1, max_length=32)],
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+):
+    return service.tab_activity(db, ctx, ids)
 
 
 @router.get("/{conversation_id}")
