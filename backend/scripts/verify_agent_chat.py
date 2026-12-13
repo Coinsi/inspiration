@@ -877,7 +877,9 @@ def seed(endpoint, password, *, writer=None):
         for i, duration in enumerate((2, 4)):
             media_engine.run([
                 "-f", "lavfi", "-i", f"testsrc2=size=480x270:rate=24:duration={duration}",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                "-f", "lavfi", "-i", f"sine=frequency={440 * (i + 1)}:duration={duration}",
+                "-vf", f"drawbox=x=200:y=95:w=80:h=80:color={'blue' if i else 'red'}:t=fill",
+                "-c:a", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                 f"sample{i}.mp4",
             ])
         return project_id, token

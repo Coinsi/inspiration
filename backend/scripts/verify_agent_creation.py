@@ -9,6 +9,7 @@ import asyncio
 import json
 import multiprocessing
 import os
+import re
 import secrets
 import sys
 import time
@@ -58,8 +59,46 @@ def visit(phase, project, password, story, port, key, conversation, polls_ready)
         assert await asyncio.wait_for(handle.result(), 90) == "succeeded"
         return [run_id]
 
-    with MonkeyPatch.context() as patch, start_writer(Path.cwd(), patch, port=port, key=key):
+    with ExitStack() as stack:
+        patch = stack.enter_context(MonkeyPatch.context())
+        if story["assemble"] and phase in {"cut", "result"}:
+            # These transitions are bound to the signed proposal. The writer
+            # must remain off even when the user's session has expired.
+            patch.setenv("NO_PROXY", "127.0.0.1,localhost")
+            patch.setenv("no_proxy", "127.0.0.1,localhost")
+            patch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+            log("Language model offline for", phase)
+        else:
+            stack.enter_context(start_writer(Path.cwd(), patch, port=port, key=key))
         chat.serve(project, token, None, None, password, 0, exercise=exercise)
+
+
+def audit_film(db, digest):
+    """Decode the actual export. Verify picture order and silence, not just settings."""
+    from PIL import Image
+
+    from app.models.storage import Blob
+    from app.modules.generation import media_engine
+    from app.storage import cas
+
+    with cas.local_file(db.get(Blob, digest)) as path:
+        args = ["-protocol_whitelist", "file,pipe", "-i", str(path)]
+        log_text = media_engine.run([
+            *args, "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-",
+        ])
+        peak = re.search(r"max_volume:\s+(-?[\d.]+|-inf) dB", log_text)
+        assert peak and float(peak[1]) < -80, "Source audio leaked through mute"
+        colors = []
+        for second in (1, 4):
+            target = Path(f"sample-at-{second}.png")
+            media_engine.run([
+                *args, "-ss", str(second), "-vf", "crop=16:16", "-frames:v", "1", str(target),
+            ])
+            with Image.open(target) as picture:
+                colors.append(picture.convert("RGB").getpixel((8, 8)))
+        assert colors[0][0] > 200 and colors[0][2] < 40, colors
+        assert colors[1][2] > 200 and colors[1][0] < 40, colors
+        log("Exported frame centers and audio peak (dB)", colors, peak[1])
 
 
 def audit(phase, ledger, story):
@@ -197,6 +236,8 @@ def audit(phase, ledger, story):
                 assert film["blob_hash"] == check["blob_hash"]
                 verified, = root.result["verified_outputs"]
                 assert verified["id"] == film["id"] == root.state["outline"]["delivery"]["id"]
+                assert current.context["system_copy"][0]["key"] == "harness.assemblyMutedFile"
+                audit_film(db, film["blob_hash"])
                 log("One pinned 6s MP4 delivered from the approved revision at 720x1280.")
             else:
                 assert [order[item["job_id"]] for item in current.context["outputs"]] == [2, 4]
