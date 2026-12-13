@@ -107,6 +107,17 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
   const keys = new Set(["project-library"]);
   const preview = change.proposal || change.result;
   const target = file.safeParse(preview?.parent).data?.id;
+  if (tool === "story.update_shots" || tool === "object.propose_edit" || tool === "story.append_shots") {
+    for (const name of ["conversation-object-catalog", "conversation-object-labels", "material-shot-context",
+      "scenes-all", "all-shots", "scene-shots", "shots", "shot-prompt", "shot-production-references",
+      "shot-reference-subjects", "assets", "asset-usages"]) keys.add(name);
+    const changes = z.array(z.object({ target: z.object({ id }) })).max(24).safeParse(preview?.changes);
+    if (changes.success) {
+      const ids = new Set<string>(changes.data.map(item => item.target.id));
+      void qc.invalidateQueries({ predicate: q =>
+        q.queryKey[0] === "shot-refs" && ids.has(String(q.queryKey[1])) });
+    }
+  }
   if (tool === "project.update_timeline") {
     for (const name of ["timelines", "timeline", "timeline-document", "timeline-history",
       "timeline-works", "work-timelines", "engineering-documents", "engineering-history",
@@ -139,7 +150,7 @@ export function refreshProjectChange(qc: QueryClient, projectId: string, change?
     for (const name of ["timelines", "work-timelines", "baselines", "cuts"]) keys.add(name);
   }
   if ((isProjectDecision(tool) && tool !== "project.import_attachment") ||
-      tool === "project.request_review" || tool === "story.append_shots") {
+      tool === "project.request_review") {
     for (const name of ["all-shots", "scene-shots", "shots"]) keys.add(name);
   }
   for (const name of keys) void qc.invalidateQueries({ queryKey: [name, projectId] });

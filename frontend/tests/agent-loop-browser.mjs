@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { shotReview } from "./shot-decision-fixture.mjs";
 import { timelineReview } from "./timeline-decision-fixture.mjs";
 import { startChatFixture } from "./chat-fixture.mjs";
 
@@ -397,6 +398,49 @@ try {
   assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"], review_id: editTimeline.review_id,
     run_id: "review", expected_revision: 8 });
 
+  const editShots = shotReview();
+  const incomplete = structuredClone(editShots);
+  incomplete.proposal.changes[1].references.length = 0;
+  await proposal(incomplete);
+  await page.getByRole("alert").filter({ hasText: "预览不完整" }).waitFor();
+  assert.equal(await action("确认保存 3 镜").count(), 0);
+  assert.ok(await action("放弃这次提议").isEnabled());
+  await proposal(editShots);
+  const batch = page.locator(".shot-decision");
+  await action("确认保存 3 镜").waitFor();
+  assert.match(await batch.innerText(), /阿宁/);
+  await action("查看全部 12 处改动").waitFor();
+  assert.match(await batch.innerText(), /固定版本 v3/);
+  assert.equal(await batch.locator(".production-diff").count(), 4);
+  assert.ok(await action("上一个待审镜头").isDisabled());
+  await save("shots-desktop");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    await load();
+    await action("下一个待审镜头").click();
+    await batch.getByText("2.5 秒", { exact: true }).waitFor();
+    assert.match(await batch.innerText(), /雾中的码头/);
+    assert.match(await batch.innerText(), /听，船来了。/);
+    assert.ok((await batch.locator("a").getAttribute("href")).includes(editShots.arguments.edits[1].shot_id));
+    await save("shots-mobile-" + width);
+    await action("查看全部 12 处改动").click();
+    const full = page.getByRole("dialog", { name: "全部分镜改动" });
+    await full.waitFor();
+    assert.equal(await full.locator(".production-diff").count(), 12);
+    await full.getByText("SH-3 · 汽笛声里的告别", { exact: true }).scrollIntoViewIfNeeded();
+    assert.ok(await full.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await save("shots-all-" + width);
+    await page.keyboard.press("Escape");
+    await full.waitFor({ state: "hidden" });
+  }
+  await action("下一个待审镜头").click();
+  assert.ok(await action("下一个待审镜头").isDisabled());
+  await action("确认保存 3 镜").evaluate(el => { el.click(); el.click(); });
+  await page.waitForFunction(() => !!document.querySelector(".shot-decision footer button:enabled"));
+  assert.equal(sends.length, 9);
+  assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"], review_id: editShots.review_id,
+    run_id: "review", expected_revision: 8 });
+
   const quote = {
     points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,
     items: [
@@ -438,7 +482,7 @@ try {
   await page.getByRole("dialog", { name: "任务详情" }).waitFor();
   assert.equal(reads.length, 1);
   assert.deepEqual(errors, []);
-  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, uncharged estimates, timeline edits and source playback, EN, frozen settings, 320/390 and desktop.");
+  console.log("PASS 24 messages, 0 full reads until inspector, one query on open, pinned file, memory CRUD, settings, E2B preview, guarded replay, mask retry and inspector, review diff, incomplete review, rejection, adoption, feedback, cut guards, uncharged estimates, timeline edits and source playback, storyboard approvals, EN, frozen settings, 320/390 and desktop.");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png"), fullPage: true });
   console.error(errors);

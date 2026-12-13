@@ -69,15 +69,15 @@ export function previewChanges(proposal: Record<string, unknown> | null | undefi
   });
 }
 
-export function ReviewChanges({ changes, total = changes.length, renderDetail }: {
-  changes: Difference[]; total?: number; renderDetail?: (index: number) => ReactNode;
+export function ReviewChanges({ changes, total = changes.length, renderDetail, showAll }: {
+  changes: Difference[]; total?: number; renderDetail?: (index: number) => ReactNode; showAll?: boolean;
 }) {
-  const [count, setCount] = useState(6);
+  const [count, setCount] = useState(showAll ? changes.length : 6);
   return <>
     {total > changes.length
       ? <small>{uiText("workbench:reviewCount", { visible: Math.min(changes.length, count), n: total })}</small>
       : changes.some(item => item.clipped) && <small>{uiText("workbench:reviewExcerpt")}</small>}
-    <div className="production-diff-list" tabIndex={0}>
+    <div className="production-diff-list" tabIndex={showAll ? undefined : 0}>
       {changes.slice(0, count).map((change, index) => (
         <div className="production-diff" key={`${change.path}-${index}`}>
           <strong>{change.path}</strong>
