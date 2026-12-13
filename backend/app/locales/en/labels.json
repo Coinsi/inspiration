@@ -64,7 +64,7 @@
   "activity.visualIndex": "Visual index",
   "admin.checkPermissions": "Check the credentials and permissions for this model service.",
   "admin.connectionOrTaskTimeoutPleaseCheckTheServiceStatus": "Connection or task timeout. Please check the service status and existing receipts.",
-  "admin.executionExceptionOccurredPleaseUseTheTaskIdTo": "Execution exception occurred. Please use the task ID to investigate the service logs; the original error, which may contain private content, is not displayed here.",
+  "admin.executionExceptionOccurredPleaseUseTheTaskIdTo": "Execution failed. Use the timestamp and diagnostic ID to locate the service logs.",
   "admin.indexProcessingEncounteredAnExceptionPleaseCheckTheConfiguration": "Index processing encountered an exception. Please check the configuration and running status of the index service.",
   "admin.needsAttention": "This task needs attention. Check the status of the original task.",
   "admin.noErrorRecorded": "No execution error has been recorded.",
@@ -560,5 +560,12 @@
   "harness.batchVideos": "All {{count}} videos are ready in the order you approved. You can preview each clip or continue editing.",
   "harness.batchImages": "All {{count}} images are ready in the order you approved. Compare them before deciding which ones to use.",
   "harness.batchAudio": "All {{count}} audio clips are ready in the order you approved. Listen to them before choosing which ones to use.",
-  "harness.batchUnavailable": "Some delivered files are no longer available. Check the files and your project permissions."
+  "harness.batchUnavailable": "Some delivered files are no longer available. Check the files and your project permissions.",
+  "admin.upstreamFailure": "The upstream service failed. Check channel availability and receipts for that time.",
+  "admin.invalidInputs": "The service rejected the inputs. Check file types, size and duration limits.",
+  "admin.insufficientQuota": "Check user credits, project quota and the channel balance.",
+  "admin.runLimit": "Execution hit a limit or stopped making progress. Check the last step and run budget.",
+  "admin.providerFailure": "The model request failed. Check the selected model, channel and service configuration.",
+  "admin.generationFailure": "Generation failed. Check the related job, channel, submission phase and receipt.",
+  "admin.stepFailed": "The step did not finish. Check the last tool, attempts and linked jobs."
 }

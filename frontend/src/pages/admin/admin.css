@@ -1,3 +1,51 @@
+.admin-review-row { flex-wrap: wrap; overflow-wrap: anywhere; }
+.admin-review-row + .admin-review-row { border-top: 1px solid hsl(var(--border)); }
+.admin-review {
+  display: grid;
+  grid-template-columns: minmax(218px, 29%) minmax(0, 1fr);
+  height: clamp(410px, 69dvh, 1024px);
+}
+.admin-review nav, .admin-review article {
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.admin-review nav { border-inline-end: 1px solid hsl(var(--border)); padding: 8px; }
+.admin-review nav > button {
+  display: flex;
+  width: 100%;
+  text-align: start;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  padding: 12px;
+}
+.admin-review nav > button:hover, .admin-review nav > button[aria-current=true] { background: hsl(var(--surface)); }
+.admin-review nav > button[aria-current=true] { color: hsl(var(--accent)); }
+.admin-review small, .admin-failed-step small { display: block; margin-block: 4px; color: hsl(var(--muted)); }
+.admin-review article { padding: clamp(16px, 3vw, 38px); }
+.admin-review h2 { margin: 0 0 12px; font-size: 19px; font-weight: 600; }
+.admin-review article p { margin-block: 12px; white-space: pre-wrap; line-height: 1.9; }
+.admin-review article section { margin-top: 16px; border-bottom: 1px solid hsl(var(--border)); }
+.admin-review :is(video, img, audio) { max-height: 52dvh; width: 100%; object-fit: contain; }
+.admin-review .admin-review-back { display: none; }
+.admin-failed-step { margin-top: 12px; padding-top: 12px; border-top: 1px solid hsl(var(--border)); overflow-wrap: anywhere; }
+.admin-failed-step strong { margin-inline-end: 8px; }
+.admin-failed-step summary { font-size: 12px; cursor: pointer; color: hsl(var(--muted)); }
+.admin-failed-step details { font-size: 12px; margin-top: 8px; }
+.admin-failed-step a { display: inline-block; }
+.admin-copy { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+.admin-copy svg { flex-shrink: 0; }
+.admin-copy:hover { color: hsl(var(--accent)); }
+.admin-resource-table small.admin-task-error { max-width: 28em; white-space: normal; color: hsl(var(--fg)); margin-top: 5px; }
+@media (max-width: 767px) {
+  .admin-review { display: block; height: auto; }
+  .admin-review .admin-review-back { display: inline-flex; margin-bottom: 12px; }
+  .admin-review[data-selected=true] nav, .admin-review[data-selected=false] article { display: none; }
+  .admin-review nav { border: none; }
+}
 .admin-shell {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);

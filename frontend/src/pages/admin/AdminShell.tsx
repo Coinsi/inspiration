@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
+  FolderSearch,
   ArrowUpRight,
   BookOpen,
   ChevronDown,
@@ -28,6 +29,7 @@ const getEntries = localizedData(() => ([
   ["/admin/users", uiText("administration:userManagement"), Users],
   ["/admin/models", uiText("administration:modelServices"), Server],
   ["/admin/tasks", uiText("nav.tasks"), Activity],
+  ["/admin/projects", uiText("administration:projectReview"), FolderSearch],
   ["/admin/quotas", uiText("administration:amountsAndCredits"), Wallet],
   ["/admin/billing", uiText("administration:paymentAndCredits"), CreditCard],
   ["/admin/website", uiText("administration:officialWebsiteContent"), BookOpen],
@@ -46,7 +48,7 @@ export default function AdminShell() {
   const navTrigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
   const visibleEntries = getEntries().filter(([path]) =>
-    path !== "/admin/billing" || me?.user.platform_role == null || me.user.platform_role === "super",
+    !["/admin/billing", "/admin/projects"].includes(path) || me?.user.platform_role == null || me.user.platform_role === "super",
   );
   const currentSection = visibleEntries.find(([path]) =>
     pathname === path || (path !== "/admin" && pathname.startsWith(path + "/")),

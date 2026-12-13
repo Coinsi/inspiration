@@ -246,6 +246,12 @@ def get_blob(
                 status_code=503, headers={"Cache-Control": "no-store", "Retry-After": "2"}
             )
         blob = rendition
+    return stream_blob(db, blob, range, download=download, if_none_match=if_none_match, if_range=if_range)
+
+
+def stream_blob(db, blob, range, *, download=False, if_none_match=None, if_range=None):
+    """Stream bytes after the caller has checked access to this exact object."""
+    blob_hash = blob.hash
     # Streaming must not hold a DB pool connection for the duration of a long video.
     db.expunge(blob)
     db.commit()

@@ -1839,5 +1839,6 @@
   "harness.outlineCheckFilm": "Use the film reference from outline.delivery for inspection and include only that reference in the report.",
   "harness.noStoryboardSource": "A complete storyboard was not found. Attach the shots in order and request a new quote.",
   "worker.EXECUTION_ERROR.decisionKeys": "Invalid model decision ({{fields}}). Remove unexpected fields. Only {{allowed}} are supported for {{action}}.",
-  "harness.confirmModelToResume": "The language model configuration changed or is unavailable. Production is paused. Confirm an available text model in model settings before resuming."
+  "harness.confirmModelToResume": "The language model configuration changed or is unavailable. Production is paused. Confirm an available text model in model settings before resuming.",
+  "admin.reviewExpired": "Review expired or permission denied. Start a new review."
 }

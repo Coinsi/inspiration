@@ -23,9 +23,11 @@ from app.models.identity import AuditLog, Membership, Project, User, UserIdentit
 from app.models.library import MediaVersion
 from app.models.storage import Blob
 from app.models.work import CreativeWork
-from app.modules.admin import accounts, tasks
+from app.modules.admin import accounts, project_review, tasks
+from app.modules.identity.names import admin_name
 
 router = APIRouter(prefix="/admin", tags=["platform-admin"])
+router.include_router(project_review.router)
 DB = Depends(get_db, scope="function")
 ADMIN = Depends(platform_admin)
 SUPER = Depends(super_admin)
@@ -95,6 +97,7 @@ def users(
     if search.strip():
         filters.append(
             or_(
+                User.username.icontains(search.strip().removeprefix("创作者 "), autoescape=True),
                 *(
                     c.icontains(search.strip(), autoescape=True)
                     for c in (User.username, User.display_name, User.email)
@@ -170,7 +173,7 @@ def user_action(
 def task_list(
     kind: TaskKind | None = None,
     state: str = Query("", max_length=32),
-    search: str = Query("", max_length=64),
+    search: str = Query("", max_length=254),
     user_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
     offset: int = Query(0, ge=0),
@@ -297,7 +300,7 @@ def quota_members(
             )
         )
     return [
-        {"id": member.id, "display_name": member.display_name, "email": member.email}
+        {"id": member.id, "display_name": admin_name(member), "email": member.email}
         for member in db.scalars(stmt.order_by(User.display_name, User.id).limit(25))
     ]
 
@@ -410,13 +413,17 @@ def audit_list(
         )
     )
     targets = {
-        str(u.id): u.display_name or u.username
+        str(u.id): admin_name(u)
         for u in db.scalars(
             select(User).where(
                 User.id.in_([r.target_id for r in rows if r.target_type == "user" and r.target_id])
             )
         )
     }
+    project_targets = [r.target_id for r in rows if r.target_type == "project" and r.target_id]
+    names = dict(db.execute(
+        select(Project.id, Project.name).where(Project.id.in_(project_targets))
+    ).all()) if project_targets else {}
     return {
         "total": count(db, AuditLog, *filters),
         "items": tasks.describe(
@@ -429,7 +436,9 @@ def audit_list(
                     "target_type": r.target_type,
                     "target_name": targets.get(str(r.target_id))
                     if r.target_type == "user"
-                    else None,
+                    else names.get(r.target_id) if r.target_type == "project" else None,
+                    "read_kind": r.detail.get("kind") if r.action == "admin.project.read" else None,
+                    "read_id": r.detail.get("item_id") if r.action == "admin.project.read" else None,
                     "target_id": r.target_id,
                     "created_at": r.created_at,
                     "reason": r.detail.get("reason") if r.action.startswith("admin.") else None,

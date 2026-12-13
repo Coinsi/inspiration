@@ -1839,5 +1839,6 @@
   "harness.outlineCheckFilm": "请使用 outline.delivery 中的成片引用核验本次导出。报告中只保留该引用。",
   "harness.noStoryboardSource": "找不到一组完整的分镜。请在对话中按顺序引用需要的分镜，再重新报价。",
   "worker.EXECUTION_ERROR.decisionKeys": "模型决策字段无效（{{fields}}）。请删除未知字段。{{action}} 仅允许 {{allowed}}。",
-  "harness.confirmModelToResume": "文字模型的配置已变更或不可用。制作已暂停，请在模型设置里确认可用的文字模型，再继续。"
+  "harness.confirmModelToResume": "文字模型的配置已变更或不可用。制作已暂停，请在模型设置里确认可用的文字模型，再继续。",
+  "admin.reviewExpired": "项目审查已过期或无权查看，请重新进入。"
 }

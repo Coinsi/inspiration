@@ -64,7 +64,7 @@ def test_minimal_registration_and_email_password_login(studio):
     assert registered.status_code == 200, registered.text
     user = registered.json()
     assert user["email"] == "new.writer@example.com"
-    assert user["display_name"] == "新用户"
+    assert user["display_name"] == "创作者 " + user["username"][2:10].upper()
     assert re.fullmatch(r"u_[0-9a-f]{32}", user["username"])
     assert not user["is_platform_admin"]
     assert "password_hash" not in user

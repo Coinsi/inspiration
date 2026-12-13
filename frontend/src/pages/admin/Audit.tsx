@@ -24,8 +24,20 @@ type Record = {
   target_id: string | null;
   created_at: string;
   reason?: string;
+  read_kind?: string;
+  read_id?: string;
 };
+function readLabel(value: string) {
+  const [kind, preview] = value.split(".");
+  const name = kind === "conversation" ? uiText("administration:conversations")
+    : kind === "generation" ? uiText("administration:generatedMedia")
+    : uiText("workbench:library." + kind, { defaultValue: kind });
+  return preview ? name + " · " + uiText("common:preview") : name;
+}
 const actions: { [key: string]: string } = {
+  get "admin.project.inspect"() { return uiText("administration:reviewStarted"); },
+  get "admin.project.close"() { return uiText("administration:reviewClosed"); },
+  get "admin.project.read"() { return uiText("administration:reviewRead"); },
   get "admin.user.disable"() { return uiText("administration:disableAccount"); },
   get "admin.user.enable"() { return uiText("administration:restoreAccount"); },
   get "admin.user.revoke_sessions"() { return uiText("administration:cancelLoginSession"); },
@@ -119,6 +131,7 @@ export default function AdminAudit() {
                     <tr key={r.id}>
                       <td>
                         <strong>{actions[r.action] || r.action}</strong>
+                        {r.read_kind && <small>{readLabel(r.read_kind)}</small>}
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:operator")}</span>
@@ -135,6 +148,8 @@ export default function AdminAudit() {
                         {r.target_name ||
                           {
                             user: uiText("administration:userAccount"),
+                            project: uiText("administration:projectOverview"),
+                            project_review: uiText("administration:projectReview"),
                             quota: uiText("administration:projectBudget"),
                             blog_post: uiText("administration:blogPost"),
                             credit_account: uiText("administration:userPointsAccount"),
@@ -147,6 +162,7 @@ export default function AdminAudit() {
                           <summary className="text-muted-foreground text-xs">{uiText("administration:troubleshootingInformation")}</summary>
                           <small>{r.action}</small>
                           <small>{r.target_id || r.id}</small>
+                          {r.read_id && <small>{r.read_id}</small>}
                         </details>
                       </td>
                       <td>

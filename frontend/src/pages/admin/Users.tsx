@@ -184,6 +184,7 @@ export default function AdminUsers() {
 }
 
 function UserInfo({ id }: { id: string }) {
+  const { me } = useAuth();
   const { t: uiText } = useI18n();
   const [notice, setNotice] = useState("");
   const q = useQuery({
@@ -236,6 +237,7 @@ function UserInfo({ id }: { id: string }) {
       <p>{uiText("administration:generatedTasksJobsTimesRecordedActualUsage", { jobs: u.generation_usage.jobs })}{amount(u.generation_usage.recorded_actual)}{uiText("administration:noUnknownJobsInstancesHaveBeenRecordedYet", { unknown_jobs: u.generation_usage.unknown_jobs })}</p>
       <div className="admin-inline-actions">
         <Link to={`/admin/tasks?user_id=${u.id}`}>{uiText("administration:viewRelatedTasks")}</Link>
+        {me?.user.platform_role !== "admin" && <Link to={`/admin/projects?user_id=${u.id}`}>{uiText("administration:projectReview")}</Link>}
         <Link to={`/admin/quotas?user_id=${u.id}`}>{uiText("administration:viewPersonalProjectQuota")}</Link>
       </div>
       <Notice>{uiText("administration:thisPageShowsAccountAndUsageInformationPrivateConversations")}</Notice>

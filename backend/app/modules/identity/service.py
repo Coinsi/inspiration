@@ -15,6 +15,7 @@ from app.core.security import create_access_token, hash_password, verify_passwor
 from app.models.enums import Role
 from app.models.identity import Membership, Project, User
 from app.modules.identity import schemas
+from app.modules.identity.names import profile_name
 
 
 def register_user(db: Session, data: schemas.RegisterIn) -> User:
@@ -35,7 +36,7 @@ def register_user(db: Session, data: schemas.RegisterIn) -> User:
         username=username,
         email=email,
         password_hash=hash_password(data.password),
-        display_name=data.display_name or "新用户",
+        display_name=profile_name(username, data.display_name),
     )
     try:
         with db.begin_nested():

@@ -26,6 +26,7 @@ const AdminShell = lazy(() => import("@/pages/admin/AdminShell"));
 const AdminOverview = lazy(() => import("@/pages/admin/Overview"));
 const AdminUsers = lazy(() => import("@/pages/admin/Users"));
 const AdminTasks = lazy(() => import("@/pages/admin/Tasks"));
+const AdminProjects = lazy(() => import("@/pages/admin/Projects"));
 const AdminQuotas = lazy(() => import("@/pages/admin/Quotas"));
 const AdminSystem = lazy(() => import("@/pages/admin/System"));
 const AdminAudit = lazy(() => import("@/pages/admin/Audit"));
@@ -135,6 +136,7 @@ export default function App() {
             <Route path="users" element={<AdminUsers />} />
             <Route path="models" element={<ModelAdmin />} />
             <Route path="tasks" element={<AdminTasks />} />
+            <Route path="projects" element={<AdminProjects />} />
             <Route path="quotas" element={<AdminQuotas />} />
             <Route path="billing" element={<AdminBilling />} />
             <Route path="system" element={<AdminSystem />} />

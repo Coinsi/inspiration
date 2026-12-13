@@ -10,6 +10,7 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.core.platform_permissions import role
 from app.models.identity import User
+from app.modules.identity.names import admin_name
 
 
 class AccountChange(BaseModel):
@@ -85,7 +86,7 @@ def out(user):
     return {
         "id": user.id,
         "username": user.username,
-        "display_name": user.display_name,
+        "display_name": admin_name(user),
         "email": user.email,
         "is_active": user.is_active,
         "role": role(user),

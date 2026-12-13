@@ -127,6 +127,15 @@ export function Badge({ value }: { value: string }) {
     not_configured: uiText("administration:unconfigured"),
     uncertain: uiText("administration:unclearAcceptanceStatus"),
     submission_unknown: uiText("administration:unclearAcceptanceStatus"),
+    waiting_review: uiText("administration:awaitingConfirmation"),
+    waiting_input: uiText("administration:waitingInput"),
+    waiting_job: uiText("administration:waitingGeneration"),
+    waiting_children: uiText("administration:waitingSteps"),
+    waiting_candidate: uiText("administration:waitingCandidate"),
+    waiting_transcription: uiText("administration:audioAndVideoTranscription"),
+    waiting_import: uiText("administration:waitingImport"),
+    blocked: uiText("administration:blockedStep"),
+    superseded: uiText("administration:superseded"),
   };
   const tone = ["failed", "unavailable"].includes(value)
     ? "danger"

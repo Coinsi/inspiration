@@ -64,7 +64,7 @@
   "activity.visualIndex": "画面索引",
   "admin.checkPermissions": "服务鉴权或权限异常，请检查对应模型服务。",
   "admin.connectionOrTaskTimeoutPleaseCheckTheServiceStatus": "连接或任务等待超时，请核对服务状态及已有回执。",
-  "admin.executionExceptionOccurredPleaseUseTheTaskIdTo": "执行异常。请使用任务 ID 排查服务日志；此处不展示可能包含私人内容的原始错误。",
+  "admin.executionExceptionOccurredPleaseUseTheTaskIdTo": "执行异常。请按任务时间和排查编号核对服务日志。",
   "admin.indexProcessingEncounteredAnExceptionPleaseCheckTheConfiguration": "索引处理异常，请检查索引服务配置和运行状态。",
   "admin.needsAttention": "任务需要处理；请核对原任务状态。",
   "admin.noErrorRecorded": "暂未记录执行错误。",
@@ -560,5 +560,12 @@
   "harness.batchVideos": "已交付 {{count}} 段视频，按制作计划排列。你可以逐段预览，也可以继续剪辑。",
   "harness.batchImages": "已交付 {{count}} 张图片，按制作计划排列。你可以先对比，再决定采用哪一张。",
   "harness.batchAudio": "已交付 {{count}} 段音频，按制作计划排列。你可以先试听，再决定是否采用。",
-  "harness.batchUnavailable": "部分交付文件当前无法访问，请核对文件和项目权限。"
+  "harness.batchUnavailable": "部分交付文件当前无法访问，请核对文件和项目权限。",
+  "admin.upstreamFailure": "上游服务异常。检查对应渠道当时的可用性和任务回执。",
+  "admin.invalidInputs": "上游拒绝了请求参数。核对模型支持的输入类型、大小和时长。",
+  "admin.insufficientQuota": "可用额度不足。请核对用户余额、项目额度和渠道余额。",
+  "admin.runLimit": "流程达到执行限制或多次未取得进展。请查看最后一个步骤及运行预算。",
+  "admin.providerFailure": "模型服务请求失败。核对所选模型、渠道状态及服务配置。",
+  "admin.generationFailure": "生成步骤失败。请核对关联任务的渠道、提交阶段与回执。",
+  "admin.stepFailed": "执行步骤未完成。请核对最后使用的工具、尝试次数和关联任务。"
 }
