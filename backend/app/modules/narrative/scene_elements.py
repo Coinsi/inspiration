@@ -1,6 +1,7 @@
 """The scene roster exists before storyboard shots. Artwork choices belong to the use."""
 
 import re
+from collections import defaultdict
 
 from sqlalchemy import select
 
@@ -69,18 +70,32 @@ def visible_lines(scene):
 
 
 def sync(db, scene, suggestions=None, names=None, *, partial=False):
-    from app.modules.narrative.tool_tasks import fingerprint
-
-    rows = {
-        (r.kind, r.name_key): r
-        for r in db.scalars(select(SceneElement).where(SceneElement.scene_id == scene.id))
-    }
-    lines = visible_lines(scene)
-    seen = set()
     if names is None:
         names = AssetNames(
             db, scene.project_id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
         )
+    sync_many(db, [(scene, suggestions)], names, partial=partial)
+
+
+def sync_many(db, updates, names, *, partial=False):
+    """Caller holds the scene locks. Match and flush all affected rosters together."""
+    updates = list(updates)
+    if not updates:
+        return
+    ids = {scene.id for scene, _ in updates}
+    members = defaultdict(dict)
+    for row in db.scalars(select(SceneElement).where(SceneElement.scene_id.in_(ids))):
+        members[row.scene_id][row.kind, row.name_key] = row
+    for scene, suggestions in updates:
+        _merge(db, scene, suggestions, names, members[scene.id], partial)
+    db.flush()
+
+
+def _merge(db, scene, suggestions, names, rows, partial):
+    from app.modules.narrative.tool_tasks import fingerprint
+
+    lines = visible_lines(scene)
+    seen = set()
     candidates = [*seed_elements(scene.script_blocks or []), *(suggestions or [])]
     for index, draft in enumerate(candidates):
         name, evidence = draft.name.strip(), draft.evidence.strip()
@@ -118,13 +133,10 @@ def sync(db, scene, suggestions=None, names=None, *, partial=False):
         scene.elements_revision = (
             fingerprint(scene.script_blocks) if suggestions is not None else None
         )
-    db.flush()
 
 
 def extract_for_script(db, script, strategy, text):
     """Show grounded scene uses in the script's Extract Assets tool, too."""
-    from collections import defaultdict
-
     from app.modules.narrative.schemas import EntityDraftOut
     from app.modules.narrative.screenplay import locked_scenes
     from app.modules.narrative.tool_tasks import fingerprint
@@ -157,10 +169,9 @@ def extract_for_script(db, script, strategy, text):
             names = AssetNames(
                 db, script.project_id, scope_for(db, script.id, script.source_chapter_id)
             )
-            for s in scenes:
-                if s.id in matched:
-                    db.refresh(s, with_for_update=True)
-                    sync(db, s, matched[s.id], names, partial=True)
+            # locked_scenes refreshed and locked all these rows after extraction.
+            updates = [(s, matched[s.id]) for s in scenes if s.id in matched]
+            sync_many(db, updates, names, partial=True)
     result = []
     rows = db.execute(
         select(SceneElement, Scene)

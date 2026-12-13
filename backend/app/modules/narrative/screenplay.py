@@ -63,6 +63,7 @@ def write(db, script, blocks, elements_by_anchor=None):
     project = db.scalar(select(Project).where(Project.id == script.project_id).with_for_update())
     present = set()
     ordered = []
+    created = []
     changes = []
     for position, group in enumerate(sections(blocks), 1):
         key = anchor(group)
@@ -77,11 +78,10 @@ def write(db, script, blocks, elements_by_anchor=None):
             row = Scene(
                 project_id=project.id,
                 script_id=script.id,
-                code=coding.next_code(db, project, "scene"),
                 created_by=script.created_by,
                 adapted_from_chapter_id=script.source_chapter_id,
             )
-            db.add(row)
+            created.append(row)
         if row.id and row.status == "locked" and row.script_blocks != group:
             raise Locked(msg('narrative.thisSceneHasBeenLockedPleaseUnlockItBefore'))
         if row.script_blocks != group or row.script_position is None:
@@ -102,20 +102,25 @@ def write(db, script, blocks, elements_by_anchor=None):
             changes.append((row, row.script_blocks, None))
             # Keep its last text and playable work available from the storyboard.
             row.script_position = None
+    codes = coding.reserve_codes(db, project, "scene", len(created))
+    for row, code in zip(created, codes, strict=True):
+        row.code = code
+    db.add_all(created)
     script.legacy_blocks = []
     db.flush()
-    names = None
-    for row, before, after in changes:
-        script_sources.update_scene(db, row, before, after)
-        if after:
-            if names is None:
-                names = AssetNames(
-                    db, script.project_id, scope_for(db, script.id, script.source_chapter_id)
-                )
-            scene_elements.sync(db, row, (elements_by_anchor or {}).get(row.script_anchor), names)
     reordered = old_order != [r.id for r in ordered]
-    if reordered:
-        script_sources.refresh_continuity(db, script.id)
+    script_sources.update_scenes(
+        db, script.id, {row.id: row for row in rows}, changes, reordered=reordered
+    )
+    updates = [
+        (row, (elements_by_anchor or {}).get(row.script_anchor))
+        for row, _, after in changes if after
+    ]
+    if updates:
+        names = AssetNames(
+            db, script.project_id, scope_for(db, script.id, script.source_chapter_id)
+        )
+        scene_elements.sync_many(db, updates, names)
     if changes or reordered:
         script.updated_at = func.now()
     db.flush()

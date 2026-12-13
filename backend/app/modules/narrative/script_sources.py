@@ -101,57 +101,80 @@ def attach_new(db, shot, scene, suggestion, previous):
             )
 
 
-def update_scene(db, scene, before, after):
-    old, current = passages(before), passages(after)
-    if old and old != current:
-        # Old/manual shots without evidence get an explicitly scene-level comparison.
+def update_scenes(db, script_id, existing, changes, *, reordered):
+    """Refresh direct sources once per write, then evaluate continuity in the final order."""
+    current = {}
+    old_text = {}
+    for scene, before, after in changes:
+        if scene.id not in existing:
+            continue  # Brand new scenes have neither pre-existing shots nor quotes.
+        previous = passages(before)
+        current[scene.id] = passages(after)
+        if previous and previous != current[scene.id]:
+            old_text[scene.id] = previous[""]
+    if old_text:
+        # Give manual/legacy shots a scene-level comparison, but do not
+        # replace a narrower link or mistake a continuity quote for one.
         earlier = (
             select(ShotScriptSource.id)
             .where(
                 ShotScriptSource.shot_id == Shot.id,
-                ShotScriptSource.scene_id == scene.id,
+                ShotScriptSource.scene_id == Shot.scene_id,
             )
             .exists()
         )
-        for shot_id in db.scalars(select(Shot.id).where(Shot.scene_id == scene.id, ~earlier)):
-            db.add(
-                ShotScriptSource(
-                    shot_id=shot_id,
-                    scene_id=scene.id,
-                    block_id="",
-                    accepted_text=old[""],
-                    current_text=current.get(""),
-                )
+        missing = select(Shot.id, Shot.scene_id).where(Shot.scene_id.in_(old_text), ~earlier)
+        for shot_id, sid in db.execute(missing):
+            db.add(ShotScriptSource(
+                shot_id=shot_id, scene_id=sid, block_id="",
+                accepted_text=old_text[sid], current_text=current[sid].get(""),
+            ))
+    if current:
+        direct = (
+            select(ShotScriptSource)
+            .join(Shot, Shot.id == ShotScriptSource.shot_id)
+            .where(
+                ShotScriptSource.scene_id.in_(current),
+                Shot.scene_id == ShotScriptSource.scene_id,
             )
-    for row in db.scalars(
-        select(ShotScriptSource)
-        .join(Shot, Shot.id == ShotScriptSource.shot_id)
-        .where(ShotScriptSource.scene_id == scene.id, Shot.scene_id == scene.id)
-    ):
-        row.current_text = current.get(row.block_id)
-    refresh_continuity(db, scene.script_id, scene.id)
+        )
+        for row in db.scalars(direct):
+            row.current_text = current[row.scene_id].get(row.block_id)
+    if (reordered and existing) or current:
+        _refresh_continuity(db, script_id, existing, None if reordered else current.keys())
 
 
-def refresh_continuity(db, script_id, origin_id=None):
-    """A previous-scene quote is valid only while the two scenes are adjacent."""
+def _refresh_continuity(db, script_id, existing, origin_ids):
+    """One text lookup per source scene, even when many shots quote the same passage."""
     from sqlalchemy.orm import aliased
 
     destination = aliased(Scene)
     query = (
-        select(ShotScriptSource, Scene, destination.script_position)
+        select(ShotScriptSource, destination.script_position)
         .join(Scene, Scene.id == ShotScriptSource.scene_id)
         .join(Shot, Shot.id == ShotScriptSource.shot_id)
         .join(destination, destination.id == Shot.scene_id)
         .where(Scene.script_id == script_id, Shot.scene_id != Scene.id)
     )
-    if origin_id:
-        query = query.where(Scene.id == origin_id)
+    if origin_ids is not None:
+        query = query.where(Scene.id.in_(origin_ids))
+    links = db.execute(query).all()
+    # Soft-deleted source scenes may still have historical links. Load
+    # those once, never repeat the full scene JSON for every quoted line.
+    missing = {row.scene_id for row, _ in links} - existing.keys()
+    if missing:
+        existing = {**existing, **{
+            s.id: s for s in db.scalars(select(Scene).where(Scene.id.in_(missing)))
+        }}
     texts = {}
-    for row, origin, position in db.execute(query):
+    for row, position in links:
+        origin = existing.get(row.scene_id)
+        if origin is None or not position or origin.script_position != position - 1:
+            row.current_text = None
+            continue
         if origin.id not in texts:
             texts[origin.id] = passages(origin.script_blocks)
-        adjacent = position and origin.script_position == position - 1
-        row.current_text = texts[origin.id].get(row.block_id) if adjacent else None
+        row.current_text = texts[origin.id].get(row.block_id)
 
 
 def revision(rows):
