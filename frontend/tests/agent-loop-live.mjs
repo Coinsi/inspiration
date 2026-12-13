@@ -582,7 +582,7 @@ async function verifyReturn() {
   await batch.getByText("2 秒", { exact: true }).waitFor();
   await page.reload();
   await batch.waitFor({ timeout: 45000 });
-  await batch.getByRole("button", { name: "下一个待审镜头" }).click();
+  await batch.getByRole("button", { name: /片尾补镜二/ }).click();
   await batch.getByText("4 秒", { exact: true }).waitFor();
   await batch.getByText("船到了。", { exact: true }).waitFor();
   await batch.getByText("角色 · 阿宁", { exact: true }).waitFor();

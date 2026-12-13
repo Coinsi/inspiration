@@ -1105,5 +1105,7 @@
   "usageSaved": "Saved. Completed work is preserved.",
   "usagePaused": "Saved. The run is paused. Choose Continue to resume.",
   "usageLimitPaused": "Limit reached. Completed work is saved.",
-  "usageRetry": "Raising the per-step limit requeues the affected steps."
+  "usageRetry": "Raising the per-step limit requeues the affected steps.",
+  "shotEditScope": "Shots with changes",
+  "shotEditChanges": "{{n}} edits"
 }

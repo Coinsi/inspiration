@@ -46,12 +46,11 @@ function differences(row: ShotChanges): Difference[] {
   return items;
 }
 
-export function ShotDecision({ projectId, review, disabled, onDecide, showSummary }: {
+export function ShotDecision({ projectId, review, disabled, onDecide }: {
   projectId: string;
   review: Review;
   disabled: boolean;
   onDecide: (decision: "approve_tool" | "reject_tool") => void;
-  showSummary: boolean;
 }) {
   const data = useMemo(() => readShotDecision(review), [review]);
   const [position, setPosition] = useState(0);
@@ -63,23 +62,34 @@ export function ShotDecision({ projectId, review, disabled, onDecide, showSummar
   return <section className="conversation-decision project-decision shot-decision" aria-label={title}>
     <h4><Clapperboard size={17} />{title}{data && <small>{t("workbench:shotEditCount", { n })}</small>}</h4>
     {row && data ? <>
-      {showSummary && <p>{data.summary}</p>}
-      <div className="shot-decision-nav">
-        <Button type="button" size="icon" variant="outline" disabled={position === 0}
-          aria-label={t("workbench:shotEditPrev")} onClick={() => setPosition(position - 1)}>
-          <ChevronLeft size={16} />
-        </Button>
-        <StudioSelect value={row.target.id} aria-label={t("workbench:shotEditPick")}
-          onValueChange={key => setPosition(data.changes.findIndex(item => item.target.id === key))}>
-          {data.changes.map((item, i) => <option key={item.target.id} value={item.target.id}>
-            {(i + 1) + "/" + n + " · " + label(item)}
-          </option>)}
-        </StudioSelect>
-        <Button type="button" size="icon" variant="outline" disabled={position + 1 >= n}
-          aria-label={t("workbench:shotEditNext")} onClick={() => setPosition(position + 1)}>
-          <ChevronRight size={16} />
-        </Button>
-      </div>
+      {n === 1 ? <h5 dir="auto">{label(row)}</h5> : n <= 4 ? (
+        <ol className="shot-decision-scope" aria-label={t("workbench:shotEditScope")}>
+          {data.changes.map((item, i) => <li key={item.target.id}>
+            <button type="button" aria-current={i === position ? "step" : undefined}
+              onClick={() => setPosition(i)} title={label(item)}>
+              <span dir="auto">{label(item)}</span>
+              <small>{t("workbench:shotEditChanges", { n: item.fields.length + item.references.length })}</small>
+            </button>
+          </li>)}
+        </ol>
+      ) : (
+        <div className="shot-decision-nav">
+          <Button type="button" size="icon" variant="outline" disabled={position === 0}
+            aria-label={t("workbench:shotEditPrev")} onClick={() => setPosition(position - 1)}>
+            <ChevronLeft size={16} />
+          </Button>
+          <StudioSelect value={row.target.id} aria-label={t("workbench:shotEditPick")}
+            onValueChange={key => setPosition(data.changes.findIndex(item => item.target.id === key))}>
+            {data.changes.map((item, i) => <option key={item.target.id} value={item.target.id}>
+              {(i + 1) + "/" + n + " · " + label(item)}
+            </option>)}
+          </StudioSelect>
+          <Button type="button" size="icon" variant="outline" disabled={position + 1 >= n}
+            aria-label={t("workbench:shotEditNext")} onClick={() => setPosition(position + 1)}>
+            <ChevronRight size={16} />
+          </Button>
+        </div>
+      )}
       <div className="shot-decision-title" aria-live="polite">
         <button type="button" className="production-text-button" aria-haspopup="dialog"
           onClick={() => setAll(true)}>{t("workbench:shotEditView", { n: total })}</button>
@@ -91,7 +101,7 @@ export function ShotDecision({ projectId, review, disabled, onDecide, showSummar
       <small>{t("workbench:shotEditTotal", { n })}</small>
       {all && <Modal open onClose={() => setAll(false)} title={t("workbench:shotEditFull")}
         width={800} bodyClassName="min-h-0 flex-1 overflow-y-auto px-4 pb-4 shot-decision-detail">
-        <p>{data.summary}</p>
+        <p>{t("workbench:shotEditTotal", { n })}</p>
         {data.changes.map(item => <section key={item.target.id}>
           <h3 dir="auto">{label(item)}</h3>
           <ReviewChanges changes={differences(item)} showAll />

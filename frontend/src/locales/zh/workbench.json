@@ -1103,5 +1103,7 @@
   "usageSaved": "已保存，已有成果保留。",
   "usagePaused": "已保存，任务仍然暂停。点击「继续」恢复执行。",
   "usageLimitPaused": "执行已达上限，成果已保留",
-  "usageRetry": "提高单步上限后，受阻的步骤会重新排队。"
+  "usageRetry": "提高单步上限后，受阻的步骤会重新排队。",
+  "shotEditScope": "实际改动的镜头",
+  "shotEditChanges": "{{n}} 处改动"
 }

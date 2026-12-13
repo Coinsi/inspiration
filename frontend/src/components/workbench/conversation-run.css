@@ -211,6 +211,30 @@
 .tl-pins { max-height: 32dvh; overflow-y: auto; overscroll-behavior: contain; }
 .tl-pins summary { cursor: pointer; color: hsl(var(--warning)); }
 .tl-pins > div { margin-top: 6px; }
+.shot-decision-scope {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.shot-decision-scope button {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  color: hsl(var(--muted));
+  font-size: 13px;
+  text-align: start;
+  border-radius: 6px;
+}
+.shot-decision-scope button span, .shot-decision > h5 { overflow-wrap: anywhere; }
+.shot-decision-scope button small { flex: none; font-variant-numeric: tabular-nums; }
+.shot-decision-scope button:is([aria-current], :hover) {
+  color: hsl(var(--fg));
+  background: hsl(var(--accent) / .08);
+}
+.shot-decision-scope button[aria-current] { font-weight: 600; }
 .shot-decision-nav {
   display: grid;
   align-items: center;

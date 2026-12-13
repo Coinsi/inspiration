@@ -167,7 +167,7 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
     : previewChanges(proposal), [editing, edit, proposal]);
   if (tool === "story.update_shots") {
     return <ShotDecision key={review.review_id} projectId={projectId} review={review}
-      disabled={disabled} onDecide={onDecide} showSummary={showSummary} />;
+      disabled={disabled} onDecide={onDecide} />;
   }
   if (tool === "project.update_timeline") {
     return <TimelineDecision key={review.review_id} projectId={projectId} review={review}
