@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from uuid import UUID
 
-from temporalio.api.enums.v1 import EventType
+from temporalio.api.enums.v1 import EventType, TimeoutType
 from temporalio.worker import Replayer
 
 from app.core.config import settings
@@ -23,8 +23,12 @@ class CoordinatorStats:
     completed: int = 0
     failed: int = 0
     timed_out: int = 0
+    queue_timeouts: int = 0
+    execution_timeouts: int = 0
+    unclassified_timeouts: int = 0
     longest_queue_ms: int = 0
     longest_execution_ms: int = 0
+    longest_completed_ms: int = 0
 
     def observe(self, events):
         # Event IDs restart with each history. A workflow has at most one open
@@ -45,10 +49,31 @@ class CoordinatorStats:
                 continue
             if kind == EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED:
                 self.completed += 1
+                if running is not None:
+                    self.longest_completed_ms = max(
+                        self.longest_completed_ms, event.event_time.ToMilliseconds() - running
+                    )
             elif kind == EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED:
                 self.failed += 1
             elif kind == EventType.EVENT_TYPE_WORKFLOW_TASK_TIMED_OUT:
                 self.timed_out += 1
+                # A sticky queue can expire before a replacement worker ever
+                # sees the task. Distinguish that from a slow cold replay.
+                reason = event.workflow_task_timed_out_event_attributes.timeout_type
+                if reason == TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START or (
+                    not reason and scheduled is not None and running is None
+                ):
+                    self.queue_timeouts += 1
+                    if scheduled is not None:
+                        self.longest_queue_ms = max(
+                            self.longest_queue_ms, event.event_time.ToMilliseconds() - scheduled
+                        )
+                elif reason == TimeoutType.TIMEOUT_TYPE_START_TO_CLOSE or (
+                    not reason and running is not None
+                ):
+                    self.execution_timeouts += 1
+                else:
+                    self.unclassified_timeouts += 1
             else:
                 continue
             if running is not None:

@@ -259,6 +259,27 @@ def test_replay_timing_distinguishes_slow_queue_from_coordinator_timeout():
     ])
     assert (stats.started, stats.completed, stats.failed, stats.timed_out) == (4, 1, 1, 2)
     assert stats.longest_queue_ms == 1374 and stats.longest_execution_ms == 30000
+    assert stats.longest_completed_ms == 3
+    assert stats.queue_timeouts == stats.execution_timeouts == 1
+    assert stats.unclassified_timeouts == 0
+
+    from temporalio.api.enums.v1 import TimeoutType
+
+    def timeout(ms, kind):
+        event = item(ms, "WORKFLOW_TASK_TIMED_OUT")
+        event.workflow_task_timed_out_event_attributes.timeout_type = kind
+        return event
+
+    stats.observe([
+        item(0, "WORKFLOW_TASK_SCHEDULED"),
+        timeout(5000, TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START),
+        timeout(15000, TimeoutType.TIMEOUT_TYPE_START_TO_CLOSE),
+        item(20000, "WORKFLOW_TASK_TIMED_OUT"),
+    ])
+    assert stats.longest_queue_ms == 5000
+    assert stats.longest_execution_ms == 30000 and stats.longest_completed_ms == 3
+    assert stats.queue_timeouts == stats.execution_timeouts == 2
+    assert stats.unclassified_timeouts == 1 and stats.timed_out == 5
 
 
 def test_core_diagnostics_cannot_dump_event_payloads_to_text_or_structured_logs(caplog):
