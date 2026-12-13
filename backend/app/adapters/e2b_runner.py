@@ -112,7 +112,7 @@ def run_code(
     files: list[tuple[str, bytes]],
     output: str,
     *,
-    still_authorized: Callable[[], bool],
+    still_authorized: Callable[[bool], bool],
     timeout: int,
 ):
     """The caller owns creation/kill and the lease. Nothing from the model is a host path."""
@@ -122,8 +122,14 @@ def run_code(
     stopped = threading.Event()
     interrupted = threading.Event()
 
-    def check():
-        if interrupted.is_set() or time.monotonic() >= deadline or not still_authorized():
+    def check(*, dispatching=False):
+        # A pause can block new uploads or commands while an already running
+        # command still has permission to finish and return its output.
+        if (
+            interrupted.is_set()
+            or time.monotonic() >= deadline
+            or not still_authorized(dispatching)
+        ):
             raise Conflict(msg("sandbox.interrupted"))
 
     def watchdog():
@@ -139,9 +145,9 @@ def run_code(
     watcher.start()
     try:
         for name, data in [*files, ("agent.py", code.encode("utf-8"))]:
-            check()
+            check(dispatching=True)
             box.files.write(ROOT + "/" + name, data, user="user", request_timeout=15)
-        check()
+        check(dispatching=True)
         box.commands.run(
             COMMAND,
             user="user",

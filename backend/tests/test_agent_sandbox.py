@@ -30,7 +30,7 @@ def test_offline_official_sdk_wire_contract(monkeypatch):
         box = runner.create(approval)
         try:
             output = runner.run_code(
-                box, TEXT, [], "text", still_authorized=lambda: True, timeout=60
+                box, TEXT, [], "text", still_authorized=lambda _: True, timeout=60
             )
             assert output.data == b"5050"
         finally:
@@ -405,6 +405,7 @@ def test_cleanup_after_cancellation_is_recorded_only_for_original_box(studio, mo
             sandbox_execution._connected(sessions, ticket, ident, box, program, snapshot)
             with sessions.begin() as db:
                 command(db, ids, rid, "cancel")
+                assert db.get(SandboxExecution, ident).state == "interrupted"
             sandbox_execution._failed(
                 sessions, ticket, ident, TimeoutError(), True, sandbox_id="other"
             )
@@ -450,3 +451,50 @@ def test_expiry_during_sandbox_import_rolls_back_candidate(studio, monkeypatch):
             assert db.scalar(select(func.count()).select_from(Generation)) == 0
             assert not service.claim(db, rid)
         assert [item[1] for item in requests].count("/process.Process/Start") == 1
+
+
+@pytest.mark.parametrize("boundary", ["upload", "command", "guidance", "readback"])
+def test_pause_blocks_further_sandbox_dispatch_but_keeps_completed_work(
+    studio, monkeypatch, boundary
+):
+    from app.modules.harness import sandbox_execution
+
+    with server(monkeypatch) as (requests, files):
+        sessions, ids, rid, review = setup(studio, monkeypatch, image=True)
+        with sessions.begin() as db:
+            command(db, ids, rid, "approve_tool", **review)
+        alive = sandbox_execution._alive
+        changed = False
+
+        def authorize(*args, **kwargs):
+            nonlocal changed
+            if not changed and (
+                (boundary == "upload" and files)
+                or (boundary in {"guidance", "command"} and "agent.py" in files)
+                or (boundary == "readback" and any(
+                    req[1] == "/process.Process/Start" for req in requests
+                ))
+            ):
+                with sessions.begin() as db:
+                    if boundary == "guidance":
+                        run = db.get(ProductionRun, rid)
+                        run.context = {**run.context, "guidance_pending": str(uuid.uuid4())}
+                    else:
+                        command(db, ids, rid, "pause")
+                changed = True
+            return alive(*args, **kwargs)
+
+        monkeypatch.setattr(sandbox_execution, "_alive", authorize)
+        step(sessions, rid)
+        assert changed
+        assert len(files.keys() - {"result.png"}) == (1 if boundary == "upload" else 2)
+        sent = boundary == "readback"
+        paths = [req[1] for req in requests]
+        assert paths.count("/process.Process/Start") == int(sent)
+        assert paths.count("/v2/sandboxes") == paths.count("/sandboxes/test-only") == 1
+        with sessions() as db:
+            row = db.get(SandboxExecution, review["review_id"])
+            assert row.state == ("succeeded" if sent else "failed") and row.cleaned_at
+            assert db.scalar(select(func.count()).select_from(GenerationJob)) == int(sent)
+            if boundary != "guidance":
+                assert db.get(ProductionRun, rid).status == "paused"

@@ -106,11 +106,15 @@ def _connected(sessions, ticket, ident, box, program, snapshot):
         db.commit()
 
 
-def _alive(sessions, ticket, ident, *, image):
+def _alive(sessions, ticket, ident, *, image, dispatching):
     """One live, narrow authorization query per transfer boundary or watchdog tick."""
     if not runner.configured():
         return False
     run, task, box = ProductionRun, ProductionTask, SandboxExecution
+    admission = (
+        (run.status != "paused", run.context["guidance_pending"].astext.is_(None))
+        if dispatching else ()
+    )
     with sessions() as db:
         role = db.scalar(
             select(Membership.role)
@@ -126,6 +130,7 @@ def _alive(sessions, ticket, ident, *, image):
                 task.id == uuid.UUID(ticket["task_id"]),
                 run.id == uuid.UUID(ticket["run_id"]),
                 run.status.not_in(service.TERMINAL),
+                *admission,
                 task.status == "running",
                 task.lease_token == uuid.UUID(ticket["lease_token"]),
                 task.lease_expires_at > service.now(),
@@ -332,8 +337,9 @@ def execute(ticket, sessions, execution_id):
                 program.code,
                 files,
                 program.output,
-                still_authorized=lambda: _alive(
-                    sessions, ticket, ident, image=program.output == "image"
+                still_authorized=lambda dispatching: _alive(
+                    sessions, ticket, ident,
+                    image=program.output == "image", dispatching=dispatching,
                 ),
                 timeout=snapshot["timeout_seconds"] - 15,
             )

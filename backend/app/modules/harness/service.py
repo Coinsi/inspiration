@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import literal_column, select, text, update
+from sqlalchemy import case, literal_column, select, text, update
 from sqlalchemy.orm import SessionTransaction, load_only
 
 from app.core.config import settings
@@ -557,8 +557,13 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
 
             db.execute(
                 update(SandboxExecution)
-                .where(SandboxExecution.run_id == run.id, SandboxExecution.state == "approved")
-                .values(state="canceled")
+                .where(
+                    SandboxExecution.run_id == run.id,
+                    SandboxExecution.state.in_(("approved", "creating", "running")),
+                )
+                .values(state=case(
+                    (SandboxExecution.state == "approved", "canceled"), else_="interrupted"
+                ))
             )
         run.status = "canceled"
         for task in rows:
