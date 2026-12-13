@@ -6,10 +6,11 @@ transaction; completion is fenced by the task lease, never by a global run lock.
 
 import copy
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import literal_column, select, text, update
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import SessionTransaction, load_only
 
 from app.core.config import settings
 from app.core.errors import Conflict, Forbidden, NotFound
@@ -1534,6 +1535,32 @@ def claim(
     }
 
 
+@dataclass(frozen=True, slots=True)
+class AttemptLock:
+    """The exact writer transaction that read these rows after locking their run."""
+
+    transaction: SessionTransaction
+    run: ProductionRun
+    task: ProductionTask
+    attempt: ProductionAttempt
+
+    def __iter__(self):
+        return iter((self.run, self.task, self.attempt))
+
+    def matches(self, db, ticket):
+        return (
+            self.transaction is (db.get_nested_transaction() or db.get_transaction())
+            and self.transaction.is_active
+            and all(row in db for row in self)
+            and self.run.id == uuid.UUID(ticket["run_id"])
+            and self.task.id == uuid.UUID(ticket["task_id"])
+            and self.attempt.id == uuid.UUID(ticket["attempt_id"])
+            and self.attempt.lease_token == uuid.UUID(ticket["lease_token"])
+            and self.run.id == self.task.run_id
+            and self.task.id == self.attempt.task_id
+        )
+
+
 def lock_attempt(db, ticket):
     # All writers lock the run first. Read the child rows in a second statement,
     # after any previous writer commits, never from a worker's stale identity map.
@@ -1557,7 +1584,9 @@ def lock_attempt(db, ticket):
         )
         .execution_options(populate_existing=True)
     ).one_or_none()
-    return (run, *pair) if pair else None
+    if not pair:
+        return None
+    return AttemptLock(db.get_nested_transaction() or db.get_transaction(), run, *pair)
 
 
 def renew_lease(db, ticket, *, lease_seconds=180):
@@ -1596,8 +1625,13 @@ def renew_lease(db, ticket, *, lease_seconds=180):
     return renewed is not None
 
 
-def finish_attempt(db, ticket, *, result=None, error=None, status="queued", state=None):
-    locked = lock_attempt(db, ticket)
+def finish_attempt(
+    db, ticket, *, result=None, error=None, status="queued", state=None, locked=None,
+):
+    # A tool can commit its intent and release the lock for I/O. Reuse only
+    # a lock from this transaction. Always recheck the live lease below.
+    if locked is None or not locked.matches(db, ticket):
+        locked = lock_attempt(db, ticket)
     if not locked:
         raise NotFound(msg('harness.executionCredentialNotFound'))
     run, task, attempt = locked
@@ -1634,6 +1668,7 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
         )
         if run.status not in TERMINAL:
             reconcile(db, run)
+            publish_transition(db, run)
         return False
     attempt.status = "failed" if error else "succeeded"
     task.model_preview = None
@@ -1649,4 +1684,5 @@ def finish_attempt(db, ticket, *, result=None, error=None, status="queued", stat
     )
     db.flush()
     reconcile(db, run)
+    publish_transition(db, run)
     return True

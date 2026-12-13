@@ -68,7 +68,7 @@ def _prepare(sessions, ticket, ident):
             return
         run, task, _ = locked
         if run.status == "paused" or run.context.get("guidance_pending"):
-            service.finish_attempt(db, ticket, status="queued")
+            service.finish_attempt(db, ticket, locked=locked, status="queued")
             db.commit()
             return
         row = _approval(db, task, run, ident)
@@ -258,10 +258,9 @@ def _complete(sessions, ticket, ident, program, snapshot, output, cleaned):
         else:
             status = "succeeded" if task.kind == "tool" else "queued"
         checkpoint.record(state, receipt, attempt, status=status)
-        service.finish_attempt(db, ticket, status=status, state=state, result=receipt)
-        from app.modules.conversation.production import publish
-
-        publish(db, run)
+        service.finish_attempt(
+            db, ticket, locked=locked, status=status, state=state, result=receipt
+        )
         db.commit()
 
 
@@ -283,13 +282,11 @@ def _failed(sessions, ticket, ident, exc, cleaned, *, sandbox_id=None):
             service.finish_attempt(
                 db,
                 ticket,
+                locked=locked,
                 status="failed",
                 state=state,
                 error={"code": "SANDBOX_FAILED", **error_fields(message), "retryable": False},
             )
-            from app.modules.conversation.production import publish
-
-            publish(db, run)
         db.commit()
 
 

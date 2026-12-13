@@ -68,7 +68,7 @@ def execute_finish_validation(ticket, sessions):
     with sessions() as db:
         locked = _get_locked(db, ticket)
         if not locked:
-            service.finish_attempt(db, ticket, result={"technical_checks": checks})
+            service.finish_attempt(db, ticket, locked=locked, result={"technical_checks": checks})
             db.commit()
             return
         run, task, _ = locked
@@ -102,14 +102,12 @@ def execute_finish_validation(ticket, sessions):
         service.finish_attempt(
             db,
             ticket,
+            locked=locked,
             status="queued" if passed else "failed",
             state=state,
             result={"technical_checks": checks},
             error=error,
         )
-        from app.modules.conversation.production import publish
-
-        publish(db, run)
         db.commit()
 
 
@@ -148,7 +146,7 @@ def execute_validation(ticket, sessions):
         locked = _get_locked(db, ticket)
         if not locked:
             service.finish_attempt(
-                db, ticket, result={"technical_checks": checks, "job_id": job_id}
+                db, ticket, locked=locked, result={"technical_checks": checks, "job_id": job_id}
             )
             db.commit()
             return
@@ -207,9 +205,8 @@ def execute_validation(ticket, sessions):
                     "job_id": job_id,
                 },
             )
-        record(state, receipt, locked[2], status=status)
-        service.finish_attempt(db, ticket, status=status, state=state, result=receipt, error=error)
-        from app.modules.conversation.production import publish
-
-        publish(db, run)
+        record(state, receipt, locked.attempt, status=status)
+        service.finish_attempt(
+            db, ticket, locked=locked, status=status, state=state, result=receipt, error=error
+        )
         db.commit()

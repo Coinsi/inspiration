@@ -361,7 +361,7 @@ def prepare(db, ticket):
             if k not in {"pending_action", "pending_memory_versions", "pending_model_context"}
         }
         state["decision_feedback"] = "恢复期间依据已更新，请按当前资料重新判断。"
-        service.finish_attempt(db, ticket, status="queued", state=state)
+        service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
         return None
     attempt.operation = {
         "phase": "decision",
@@ -438,7 +438,8 @@ def save_decision(db, ticket, action, usage):
         }
 
 
-def _request_plan(db, ticket, run, task, ctx, state, plan, *, compiled_quotes=None):
+def _request_plan(db, ticket, locked, ctx, state, plan, *, compiled_quotes=None):
+    run, task, _ = locked
     state["pending_plan"] = plan.model_dump(mode="json")
     if run.conversation_id:
         from app.modules.harness.plan_contracts import proposal_estimate
@@ -456,13 +457,15 @@ def _request_plan(db, ticket, run, task, ctx, state, plan, *, compiled_quotes=No
         run.plan = state["pending_plan"]
         run.context = {**run.context, "pending_plan_task_id": str(task.id)}
     run.status = "needs_plan_approval"
-    service.finish_attempt(db, ticket, status="waiting_plan", state=state)
+    service.finish_attempt(db, ticket, locked=locked, status="waiting_plan", state=state)
 
 
 def apply_action(db, ticket, action):
     locked = _get_locked(db, ticket)
     if not locked:
-        service.finish_attempt(db, ticket, result={"action": action.model_dump(mode="json")})
+        service.finish_attempt(
+            db, ticket, locked=locked, result={"action": action.model_dump(mode="json")}
+        )
         return
     run, task, attempt = locked
     ctx = service.execution_context(db, run)
@@ -482,7 +485,7 @@ def apply_action(db, ticket, action):
         state.pop("pending_memory_versions", None)
         state.pop("pending_model_context", None)
         state["decision_feedback"] = "用户刚刚修改或移除了记忆，请按当前有效记忆重新判断。"
-        service.finish_attempt(db, ticket, status="queued", state=state)
+        service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
         return
     impact = guidance.is_impact(task)
     if isinstance(action, guidance.Decision):
@@ -507,7 +510,7 @@ def apply_action(db, ticket, action):
             from app.modules.harness.checkpoint import decision_proof
 
             state["pending_model_context"] = decision_proof(attempt.operation)
-        service.finish_attempt(db, ticket, status="queued", state=state)
+        service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
         return
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
@@ -536,6 +539,7 @@ def apply_action(db, ticket, action):
             service.finish_attempt(
                 db,
                 ticket,
+                locked=locked,
                 status="failed",
                 error={
                     "code": "NO_PROGRESS",
@@ -732,8 +736,9 @@ def apply_action(db, ticket, action):
             ).model_dump(mode="json")
             # A cancel/replan can arrive during execution; keep the receipt as a
             # late attempt without publishing it into the current task state.
-            if not _get_locked(db, ticket):
-                service.finish_attempt(db, ticket, result=_trim_receipt(receipt))
+            locked = _get_locked(db, ticket)
+            if not locked:
+                service.finish_attempt(db, ticket, locked=locked, result=_trim_receipt(receipt))
                 return
             if (
                 action.tool == "media.inspect"
@@ -797,13 +802,13 @@ def apply_action(db, ticket, action):
                     msg("harness.theNumberOfProductionTasksHasReachedTheLimit")
                 )
             state["pending_media_plan"] = signature
-            _request_plan(db, ticket, run, task, ctx, state, standalone)
+            _request_plan(db, ticket, locked, ctx, state, standalone)
             return
         if approval:
             plan = schemas.Plan.model_validate(approval.pop("plan"))
             quotes = approval.pop("estimates")
             state[COMPILED_PLANS[action.tool]] = approval
-            _request_plan(db, ticket, run, task, ctx, state, plan, compiled_quotes=quotes)
+            _request_plan(db, ticket, locked, ctx, state, plan, compiled_quotes=quotes)
             return
         if receipt["status"] == "review_required":
             # A proposal is a non-charging dry run. Compare its actual preview,
@@ -840,7 +845,7 @@ def apply_action(db, ticket, action):
                     state["waiting_job_id"] = str(matches[0].id)
                     state["waiting_tool"] = action.tool
                     service.finish_attempt(
-                        db, ticket, status="waiting_job", state=state, result=receipt
+                        db, ticket, locked=locked, status="waiting_job", state=state, result=receipt
                     )
                     return
             if action.tool in ASYNC_TOOLS and failure.get("category") == "internal":
@@ -848,6 +853,7 @@ def apply_action(db, ticket, action):
                 service.finish_attempt(
                     db,
                     ticket,
+                    locked=locked,
                     status="uncertain",
                     state=state,
                     error={**failure, "retryable": False},
@@ -861,7 +867,7 @@ def apply_action(db, ticket, action):
                 state["waiting_capacity"] = capacity
                 state["pending_action"] = action.model_dump(mode="json")
                 state["pending_memory_versions"] = versions
-                service.finish_attempt(db, ticket, status="queued", state=state)
+                service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
                 return
             budget_blocked = failure.get("code") == "QUOTA_EXCEEDED"
             status = "failed" if task.kind == "tool" or budget_blocked else "queued"
@@ -914,6 +920,7 @@ def apply_action(db, ticket, action):
         service.finish_attempt(
             db,
             ticket,
+            locked=locked,
             status=status,
             state=state,
             result=receipt if receipt["status"] == "review_required" else _trim_receipt(receipt),
@@ -921,7 +928,7 @@ def apply_action(db, ticket, action):
         )
     elif isinstance(action, schemas.PlanAction):
         if action.kind == "plan":
-            _request_plan(db, ticket, run, task, ctx, state, action.plan)
+            _request_plan(db, ticket, locked, ctx, state, action.plan)
         else:
             if state.get("approved_media_plans"):
                 raise DecisionCorrection(msg("harness.batchAlreadyApproved"))
@@ -941,18 +948,22 @@ def apply_action(db, ticket, action):
                 )
             new_state = copy.deepcopy(task.state)
             task.status = "running"  # completion fences the claim before marking children pending
-            service.finish_attempt(db, ticket, status="waiting_children", state=new_state)
+            service.finish_attempt(
+                db, ticket, locked=locked, status="waiting_children", state=new_state
+            )
     elif isinstance(action, schemas.QuestionAction):
         state["question"] = action.message
         service.finish_attempt(
-            db, ticket, status="waiting_input", state=state, result={"message": action.message}
+            db, ticket, locked=locked,
+            status="waiting_input", state=state, result={"message": action.message}
         )
     elif isinstance(action, schemas.WaitAction):
         from app.modules.harness.candidate_wait import begin
 
         state = begin(db, ctx, run, task, action)
         service.finish_attempt(
-            db, ticket, status="waiting_candidate", state=state, result={"message": action.message}
+            db, ticket, locked=locked,
+            status="waiting_candidate", state=state, result={"message": action.message}
         )
     elif isinstance(action, schemas.FinishAction):
         if run.context.get("quote_only") and not state.get("media_quote"):
@@ -981,7 +992,7 @@ def apply_action(db, ticket, action):
                 "action": {**action.model_dump(mode="json"), "artifacts": needed.references},
                 "requirements": task.specification.get("output_requirements", {}),
             }
-            service.finish_attempt(db, ticket, status="validating_job", state=state)
+            service.finish_attempt(db, ticket, locked=locked, status="validating_job", state=state)
             return
         quality = None
         if task.specification.get("quality_requirements") or action.quality_report_id:
@@ -992,6 +1003,7 @@ def apply_action(db, ticket, action):
         service.finish_attempt(
             db,
             ticket,
+            locked=locked,
             status="succeeded",
             state=state,
             result={
@@ -1095,7 +1107,7 @@ def execute(ticket, sessions=None):
                 if (run.status == "paused" or guidance.pending(run)) and not guidance.is_impact(
                     task
                 ):
-                    service.finish_attempt(db, ticket, status="queued")
+                    service.finish_attempt(db, ticket, locked=locked, status="queued")
                     db.commit()
                     return
                 # Access may have changed during a long detached media decode.
@@ -1128,9 +1140,6 @@ def execute(ticket, sessions=None):
         preparing_generation = False
         with sessions() as db:
             apply_action(db, ticket, action)
-            from app.modules.conversation.production import publish
-
-            publish(db, db.get(ProductionRun, uuid.UUID(ticket["run_id"])))
             db.commit()
     except Exception as exc:
         # Never store provider credentials or raw responses in a public failure.
@@ -1159,21 +1168,22 @@ def execute(ticket, sessions=None):
             if locked and deciding:
                 from app.modules.harness import resources
 
-                resources.settle_model(locked[0], ticket, None, attempt=locked[2])
+                resources.settle_model(locked.run, ticket, None, attempt=locked.attempt)
             if (
                 locked
-                and locked[2].operation.get("phase") == "tool"
-                and locked[2].operation.get("tool") in ASYNC_TOOLS
+                and locked.attempt.operation.get("phase") == "tool"
+                and locked.attempt.operation.get("tool") in ASYNC_TOOLS
                 and not isinstance(exc, AppError)
             ):
                 # The tool may have committed before an exception (including
                 # during message projection). Reattach by persisted intent only.
                 service.finish_attempt(
-                    db, ticket, status="uncertain", error={**error, "retryable": False}
+                    db, ticket, locked=locked,
+                    status="uncertain", error={**error, "retryable": False}
                 )
             elif locked and (
                 invalid or transient or (
-                    isinstance(exc, DecisionCorrection) and locked[1].kind == "agent"
+                    isinstance(exc, DecisionCorrection) and locked.task.kind == "agent"
                 )
             ):
                 run, task, _ = locked
@@ -1191,14 +1201,13 @@ def execute(ticket, sessions=None):
                         "pending_action", "pending_memory_versions", "pending_model_context",
                     ):
                         state.pop(key, None)
-                    service.finish_attempt(db, ticket, status="queued", error=error, state=state)
+                    service.finish_attempt(
+                        db, ticket, locked=locked, status="queued", error=error, state=state
+                    )
                 else:
-                    service.finish_attempt(db, ticket, status="failed", error=error)
+                    service.finish_attempt(db, ticket, locked=locked, status="failed", error=error)
             else:
-                service.finish_attempt(db, ticket, status="failed", error=error)
-            from app.modules.conversation.production import publish
-
-            publish(db, db.get(ProductionRun, uuid.UUID(ticket["run_id"])))
+                service.finish_attempt(db, ticket, locked=locked, status="failed", error=error)
             db.commit()
     finally:
         heartbeat_stop.set()
