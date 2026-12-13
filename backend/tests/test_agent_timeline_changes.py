@@ -40,7 +40,7 @@ def review_in_chat(db, author):
 
 def test_chat_multitrack_patch_replayed_once_and_matches_history(studio, monkeypatch):
     _, sessions, ids = studio
-    args, _ = line(studio)
+    args, sources = line(studio)
     author = Author(studio, monkeypatch)
     tid = uuid.UUID(args["timeline_id"])
     wid = uuid.UUID(str(work(studio)))
@@ -77,6 +77,11 @@ def test_chat_multitrack_patch_replayed_once_and_matches_history(studio, monkeyp
         }
         assert proposal["duration_before_ms"] == 1000 and proposal["duration_after_ms"] == 1100
         assert proposal["linked_count"] == 1 and len(proposal["linked_names"]) == 1
+        assert proposal["media"] == [
+            {"generation_id": src["id"], "media_type": kind,
+             "blob_hash": src["expected_blob_hash"]}
+            for src, kind in zip(sources, ["image", "image", "audio"], strict=True)
+        ]
         changes = proposal["changes"]
         assert len(changes) == 5 and changes[0]["before"]["position"] == 2
         assert changes[0]["after"]["position"] == 1 and changes[-1]["before"] is None
@@ -171,6 +176,7 @@ def test_96_shots_preview_and_locked_add_remove_are_bounded(studio):
         with queries(db) as first:
             proposal = authoring.propose(db, ctx, scope, change)
         assert len(proposal["changes"]) == 24
+        assert len(proposal["media"]) == 3
         scope.input_context["approval_key"] = str(uuid.uuid4())
         with queries(db) as second:
             authoring.approve(db, ctx, scope, change, proposal)
@@ -244,7 +250,12 @@ def test_shot_fallback_is_shown_and_cannot_switch_after_preview(studio, monkeypa
         TOOL, **args, edits=[operation(before, "subtitles", text="入港")]
     )
     with sessions.begin() as db:
-        assert review_in_chat(db, author)["auto_pinned"] == [{
+        proposal = review_in_chat(db, author)
+        assert proposal["media"] == [{
+            "generation_id": pic["id"], "blob_hash": pic["expected_blob_hash"],
+            "media_type": "image",
+        }]
+        assert proposal["auto_pinned"] == [{
             "id": before["items"][0]["id"], "position": 1, "generation_id": pic["id"],
         }]
         db.get(Shot, shot_id).selected_generation_id = uuid.UUID(other["id"])

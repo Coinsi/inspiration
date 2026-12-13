@@ -179,7 +179,29 @@ def _sources(db, ctx, edit):
         edit.data, edit.cues, edit.tracks, edit.overlays, edit.sources
     )
     timeline_tools._visible(db, {"clips": recipe["clips"], "options": recipe["tracks"]})
-    return fingerprint(recipe)
+    return recipe
+
+
+def _media(recipe, changes, auto_pinned):
+    """Allow on-demand inspection without loading a generation per clip."""
+    tracks = recipe["tracks"]
+    sources = {
+        item["generation_id"]: item
+        for item in [*recipe["clips"], *tracks["audio"], *tracks["visuals"]]
+    }
+    refs = [
+        change["after"]["generation_id"] for change in changes
+        if change["after"] and change["track"] != "subtitles"
+    ]
+    refs.extend(item["generation_id"] for item in auto_pinned)
+    return [
+        {
+            "generation_id": gid,
+            "media_type": sources[gid].get("output_type", "audio"),
+            "blob_hash": sources[gid]["blob_hash"],
+        }
+        for gid in dict.fromkeys(refs)
+    ]
 
 
 def _linked(db, ctx, timeline_id):
@@ -238,20 +260,22 @@ class TimelineUpdate(Change):
             for n, (item, source) in enumerate(zip(edit.data.items, edit.sources, strict=True), 1)
             if not item.generation_id and source
         ]
-        sources = _sources(db, ctx, edit)
+        recipe = _sources(db, ctx, edit)
         if lock:
             self._prepared = edit
         after = edit.data.model_dump(mode="json")
         after["subtitles"] = edit.cues
+        changes = _diff(before, after, target)
         return {
             "parent": ref("timeline", current.timeline),
             "original": fingerprint(before),
             "modified": fingerprint(after),
-            "sources": sources,
+            "sources": fingerprint(recipe),
+            "media": _media(recipe, changes, auto_pinned),
             "auto_pinned": auto_pinned,
             "duration_before_ms": old_duration,
             "duration_after_ms": duration(after["items"]),
-            "changes": _diff(before, after, target),
+            "changes": changes,
             **_linked(db, ctx, self.timeline_id),
         }
 
