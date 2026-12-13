@@ -268,6 +268,10 @@ def prepare(db, ticket, *, reserve_text=False):
     saved_count = task.state.get("total_saved", len(task.state.get("saved_resources", [])))
     if saved_count > len(packet["saved_resources"]):
         packet.update(total_saved=saved_count, saved_more="production.read_result")
+    if task.state.get("outline"):
+        from app.modules.harness import outline
+
+        packet["outline"] = outline.visible(task.state)
     if task.state.get("repair_finish"):
         packet["repair_finish"] = True
     if run.conversation_id and (run.context.get("history_truncated") or bundle.get("omitted")):
@@ -556,7 +560,7 @@ def apply_action(db, ticket, action):
     if run.context.get("quote_only") and not impact:
         from app.modules.harness import media_quote
 
-        if isinstance(action, (schemas.PlanAction, schemas.WaitAction)) or (
+        if isinstance(action, (schemas.OutlineAction, schemas.PlanAction, schemas.WaitAction)) or (
             isinstance(action, schemas.ToolAction)
             and action.tool != "capabilities.discover"
             and action.tool not in media_quote.READ_TOOLS
@@ -595,7 +599,17 @@ def apply_action(db, ticket, action):
         if brief:
             state["generation_brief"] = brief
             task.state = copy.deepcopy(state)
-    if isinstance(action, schemas.ToolAction):
+    if state.get("outline") and not receipt_only:
+        from app.modules.harness import outline
+
+        outline.guard(state, action)
+    if isinstance(action, schemas.OutlineAction):
+        from app.modules.harness import outline
+
+        outline.begin(ctx, tool_context(run, ticket, task), run, task, state, action.tools)
+        attempt.operation = {**attempt.operation, "phase": "outline", "tools": action.tools}
+        service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
+    elif isinstance(action, schemas.ToolAction):
         context = tool_context(run, ticket, task)
         allowed_tools = task.specification.get("allowed_tools")
         if discovery := _schema_preflight(
@@ -827,6 +841,10 @@ def apply_action(db, ticket, action):
                 from app.modules.harness.file_pins import track_read
 
                 track_read(state, context.scope, action.tool, receipt["data"])
+                if state.get("outline") and action.tool == "project.read":
+                    from app.modules.harness import outline
+
+                    outline.track_read(state, receipt["data"])
             if action.tool == "engineering.read" and receipt["status"] == "succeeded":
                 from app.modules.harness.read_tracking import track
 
@@ -871,6 +889,10 @@ def apply_action(db, ticket, action):
                 raise DecisionCorrection(
                     msg("harness.theNumberOfProductionTasksHasReachedTheLimit")
                 )
+            if state.get("outline"):
+                from app.modules.harness import outline
+
+                outline.check_quote(db, ctx, state)
             state["pending_media_plan"] = signature
             _request_plan(db, ticket, locked, ctx, state, standalone)
             return

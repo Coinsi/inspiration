@@ -184,6 +184,13 @@ class ToolAction(Strict):
     message: str = Field(default="", max_length=2000)
 
 
+class OutlineAction(Strict):
+    kind: Literal["outline"]
+    tools: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(
+        min_length=2, max_length=16
+    )
+
+
 class PlanAction(Strict):
     kind: Literal["plan", "delegate"]
     plan: Plan
@@ -209,6 +216,7 @@ class WaitAction(Strict):
 
 
 Action = Annotated[
-    ToolAction | PlanAction | QuestionAction | FinishAction | WaitAction | GuidanceDecision,
+    ToolAction | OutlineAction | PlanAction | QuestionAction
+    | FinishAction | WaitAction | GuidanceDecision,
     Field(discriminator="kind"),
 ]

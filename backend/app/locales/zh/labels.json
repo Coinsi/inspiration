@@ -545,5 +545,6 @@
   "conversation.planRequoted": "制作条件有变化。原确认没有提交生成或增加预算，请核对后重新确认。",
   "tools.project.update_timeline": "提议修改已有剪辑。先用 media.read_timeline 读取 revision 和轨内 id。edits 每项指定 track 和 action，add 省略 id，update 和 remove 必须带 id。主轨 position 从 1 排序。确认后保存。",
   "tools.story.update_shots": "提议批量修改 1 至 24 个现有镜头。先用 project.browse 或 project.read 取得各镜头 id 和 updated_at，填入 shot_id 和 expected_updated_at。storyboard 里只传要改的字段，空字符串清除。references 只传改动，link 关联资产，pin 固定版本，unpin 跟随最新版本，remove 解除引用。",
-  "conversation.reviewStoryboard": "这次提案涉及 {{shots}} 个镜头，共 {{changes}} 处改动，尚未保存。"
+  "conversation.reviewStoryboard": "这次提案涉及 {{shots}} 个镜头，共 {{changes}} 处改动，尚未保存。",
+  "conversation.outlineDeclined": "这一步没有保存，后续步骤已暂停。请说明要怎样修改，也可以停止任务。"
 }

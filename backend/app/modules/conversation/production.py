@@ -832,6 +832,21 @@ def _project_many(db, pairs, *, watches=None):
             observe(watches, message, run, grouped[run.id], task_jobs, jobs)
 
 
+def _outline(rows):
+    # A submitted generation plan has passed review. Mark it complete
+    # only once the parent has verified the actual delivered files.
+    for task in rows:
+        if task.parent_id or task.status == "superseded":
+            continue
+        if outline := task.state.get("outline"):
+            tools = outline["tools"]
+            done = outline["index"]
+            if tools[-1] == "media.plan" and task.status != "succeeded":
+                done = min(done, len(tools) - 1)
+            return {"tools": tools, "completed": done}
+    return None
+
+
 def _activity(rows):
     """User-visible actions only. No prompts, tool arguments, or reasoning traces."""
     from app.modules.harness.checkpoint import snapshot
@@ -1050,6 +1065,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "skills": _frozen_skills(run),
             "profile": run.context.get("profile", "standard"),
             "activity": _activity(rows),
+            "outline": _outline(rows),
             "pause_code": run.error.get("code") if run.status == "paused" else None,
             "engine": run.engine,
             "event_sequence": run.event_sequence,

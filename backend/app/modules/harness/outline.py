@@ -1,0 +1,221 @@
+"""Ordered, individually reviewed project changes inside a chat coordinator.
+
+An outline is a cursor, not an execution grant. It contains no tool arguments
+or permission to write. Only an actual user approval can advance the cursor.
+"""
+
+import copy
+import uuid
+
+from app.core.errors import Conflict
+from app.core.localization import msg
+from app.modules.harness import schemas
+from app.modules.tools import capabilities
+
+MEDIA = "media.plan"
+DRAFTS = frozenset({
+    "story.create_novel", "story.append_chapter", "story.create_script", "story.append_shots",
+    "project.create_asset", "project.create_setting", "project.save_prompt",
+})
+READS = frozenset({
+    "capabilities.discover", "project.browse", "project.read", "project.overview",
+    "memory.search", "production.read_history", "production.read_result",
+})
+SOURCES = {
+    ("story.create_novel", "story.append_chapter"): ("novel", "novel_id"),
+    ("story.create_novel", "story.create_script"): ("chapter", "source_chapter_id"),
+    ("story.append_chapter", "story.create_script"): ("chapter", "source_chapter_id"),
+    ("story.create_script", "story.append_shots"): ("scene", "scene_id"),
+    ("story.append_shots", MEDIA): ("shot", None),
+}
+
+
+def current(outline):
+    index = outline["index"]
+    return outline["tools"][index] if index < len(outline["tools"]) else None
+
+
+def names(outline):
+    target = current(outline)
+    if target == MEDIA:
+        return ["media.models", MEDIA]
+    if outline.get("sources"):
+        return ["project.read", target]
+    return [target] if target else []
+
+
+def _invalid():
+    from app.modules.harness.runtime import DecisionCorrection
+
+    return DecisionCorrection(msg("harness.invalidOutline"))
+
+
+def begin(ctx, context, run, task, state, tools):
+    from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
+
+    if (
+        not run.conversation_id or task.parent_id or task.kind != "agent"
+        or task.key != "coordinator" or task.role != "coordinator" or task.revision != 1
+        or run.context.get("quote_only") or "candidate" not in run.policy["effects"]
+        or state.get("outline") or state.get("replaces") or state.get("review_decision")
+        or state.get("children") or state.get("approved_media_plans")
+        or any(
+            s.get("receipt", {}).get("tool") != "capabilities.discover"
+            for s in state.get("steps", [])
+        )
+        or set(tools[:-1]) - DRAFTS or tools[-1] not in DRAFTS | {MEDIA}
+        or (
+            task.specification.get("expected_output") == "artifact" and tools[-1] != MEDIA
+        )
+    ):
+        raise _invalid()
+    requested = set(tools)
+    if MEDIA in requested:
+        requested.add("media.models")
+    if any(SOURCES.get(pair, (None, None))[1] for pair in zip(tools, tools[1:], strict=False)):
+        requested.add("project.read")
+    offered = {
+        cap.name for cap, reason in capabilities.tool_index(
+            ctx=ctx, context=context, allowed=task.specification.get("allowed_tools"),
+            names=requested,
+        ) if reason is None
+    }
+    if requested != offered:
+        raise _invalid()
+    # Lock even the later schemas. Future turns still recheck availability,
+    # permissions, review fingerprints and prices against the live project.
+    frozen = copy.deepcopy(state.get("contract") or task.specification.get("contract", {}))
+    frozen["contract_version"] = CONTRACT_VERSION
+    contracts = frozen.setdefault("tool_contracts", {})
+    for name in sorted(requested):
+        contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
+    outline = {"tools": tools, "index": 0}
+    state.update(outline=outline, contract=frozen, loaded_tools=names(outline))
+
+
+def _files(db, ctx, kind, ids, *, lock=False):
+    from app.modules.harness import project_tools
+
+    resource = project_tools.RESOURCES[kind]
+    model = resource.model
+    query = (
+        project_tools._visible(ctx.project.id, resource)
+        .with_only_columns(model.id, model.updated_at)
+        .where(model.id.in_([uuid.UUID(key) for key in ids]))
+        .order_by(model.id)
+    )
+    if lock:
+        query = query.with_for_update(read=True, of=model)
+    versions = {str(row.id): row.updated_at.isoformat() for row in db.execute(query)}
+    if set(ids) != versions.keys():
+        raise Conflict(msg("projectTools.changed"))
+    return [{"kind": kind, "id": key, "expected_updated_at": versions[key]} for key in ids]
+
+
+def confirm(db, ctx, state, review):
+    """Executed in the same transaction as the checked project mutation."""
+    previous = state["outline"]
+    if current(previous) != review["tool"]:
+        raise Conflict(msg("harness.invalidOutline"))
+    saved = state["review_decision"]["applied"]
+    if saved.get("status") != "saved" or not saved.get("resources"):
+        raise Conflict(msg("harness.invalidOutline"))
+    outline = {"tools": previous["tools"], "index": previous["index"] + 1}
+    source = SOURCES.get((review["tool"], current(outline)))
+    if source:
+        kind, argument = source
+        ids = [r["id"] for r in saved["resources"] if r["kind"] == kind]
+        if not ids:
+            raise Conflict(msg("harness.invalidOutline"))
+        db.flush()
+        files = _files(db, ctx, kind, ids)
+        if argument:
+            outline.update(sources=files, argument=argument)
+        else:
+            # Keep the approved wording separate from the immutable file pins.
+            # Check the latter again before quoting and before accepting the price.
+            outline["shots"] = files
+            outline["descriptions"] = [
+                {k: str(row.get(k) or "")[:100] for k in ("title", "description")}
+                for row in review["arguments"]["shots"]
+            ]
+    next_state = {**state, "outline": outline, "loaded_tools": names(outline)}
+    if len(outline.get("sources", [])) == 1:
+        # No model inference should be needed to copy a single server-issued
+        # UUID. This still claims a normal, independently checked read attempt.
+        next_state["pending_action"] = {
+            "kind": "tool", "tool": "project.read", "arguments": dict(outline["sources"][0]),
+        }
+    return next_state
+
+
+def check_quote(db, ctx, state):
+    if shots := state.get("outline", {}).get("shots"):
+        actual = _files(db, ctx, "shot", [f["id"] for f in shots], lock=True)
+        if actual != shots:
+            raise Conflict(msg("projectTools.changed"))
+
+
+def visible(state):
+    outline = state["outline"]
+    target = current(outline)
+    result = {
+        "tools": outline["tools"], "index": outline["index"], "current": target,
+    }
+    if sources := outline.get("sources"):
+        result.update(
+            sources=sources, argument=outline["argument"], read_ids=outline.get("read_ids", []),
+        )
+    if target == MEDIA and outline.get("descriptions"):
+        result["approved_shots"] = outline["descriptions"]
+    return result
+
+
+def track_read(state, data):
+    outline = state.get("outline")
+    if not outline or not outline.get("sources"):
+        return
+    item = data["item"]
+    if item.get("offset", 0) != 0:
+        return
+    for source in outline["sources"]:
+        if source["kind"] == data["kind"] and source["id"] == item["id"]:
+            ids = outline.setdefault("read_ids", [])
+            if item["id"] not in ids:
+                ids.append(item["id"])
+            return
+
+
+def guard(state, action):
+    """Deny skipping, repeating, delegating or paying ahead of an approval."""
+    from app.modules.harness.runtime import DecisionCorrection
+
+    outline = state["outline"]
+    target = current(outline)
+    if isinstance(action, schemas.QuestionAction):
+        return
+    if isinstance(action, schemas.FinishAction) and not target:
+        return
+    if isinstance(action, schemas.ToolAction):
+        if action.tool in READS or (target == MEDIA and action.tool == "media.models"):
+            return
+        if action.tool == target:
+            if key := outline.get("argument"):
+                source = action.arguments.get(key)
+                if not isinstance(source, str) or source not in outline.get("read_ids", []):
+                    raise DecisionCorrection(msg("harness.outlineSource"))
+            return
+    raise DecisionCorrection(msg("harness.outlineNext"))
+
+
+def approved_batch(state):
+    outline = state.get("outline")
+    if not outline:
+        return state
+    if current(outline) != MEDIA:
+        raise Conflict(msg("harness.invalidOutline"))
+    # No next step is runnable until the existing child join succeeds.
+    return {
+        **state, "loaded_tools": [],
+        "outline": {"tools": outline["tools"], "index": len(outline["tools"])},
+    }

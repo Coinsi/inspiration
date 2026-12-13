@@ -102,7 +102,7 @@ def task_query(run_ids):
     )
     visible = scoped.c
     state = jsonb_record(
-        visible.state, *_STATE, "steps", "review", "question", "job_receipt"
+        visible.state, *_STATE, "steps", "review", "question", "job_receipt", "outline"
     )
     result = jsonb_record(
         visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
@@ -131,6 +131,7 @@ def task_query(run_ids):
             visible.specification["tool"].astext.label("tool"),
             visible.specification[("arguments", "request_type")].astext.label("request_type"),
             *(s[k] for k in _STATE),
+            case((s.outline.is_not(None), _pick(s.outline, "tools", "index"))).label("outline"),
             case((visible.status == "waiting_review", s.review)).label("review"),
             case((visible.status == "waiting_input", s.question)).label("question"),
             case((visible.status == "running", visible.model_preview)).label("model_preview"),
@@ -163,6 +164,7 @@ def tasks(db, run_ids):
             k: row[k]
             for k in (
                 *_STATE,
+                "outline",
                 "review",
                 "question",
                 "model_preview",

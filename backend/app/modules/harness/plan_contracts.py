@@ -130,13 +130,16 @@ def tool_context(run, grants=None, *, task=None):
     root_scope = run.context.get("scope") or []
     selected = (grants or {}).get("scope")
     effective = root_scope if selected is None else selected
+    files = file_pins.effective(run, task)
+    if sources := (getattr(task, "state", None) or {}).get("outline", {}).get("sources"):
+        files = [*files, *sources]
     return ToolContext(
         scope=effective,
         skill_snapshot=run.context.get("skills", []),
         work_id=run.work_id,
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
-            "project_files": file_pins.effective(run, task),
+            "project_files": files,
             file_pins.READS: (getattr(task, "state", None) or {}).get(file_pins.READS, {}),
             "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),

@@ -431,6 +431,7 @@ def control(db, ctx, run_id, data, *, view="full"):
     if run.revision != revision and (
         before in TERMINAL or run.status in TERMINAL
         or data.action in {"update_limits", "pause", "resume"}
+        or (data.action == "reject_tool" and run.status == "needs_attention")
     ):
         publish_transition(db, run)
     return response(db, ctx, run, view)
@@ -610,6 +611,10 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             plan_contracts.assert_frozen_tool(
                 media_plan.TOOL, spec, ctx=ctx, context=plan_contracts.task_context(run, pending)
             )
+            if pending.state.get("outline"):
+                from app.modules.harness import outline
+
+                outline.check_quote(db, ctx, pending.state)
             if media_plan.signature(plan) != pending.state["pending_media_plan"]:
                 raise Conflict(msg("harness.invalidProposal"))
         quotes = None
@@ -661,6 +666,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         authorize_generation(run, pending, accepted, grant)
         if pending:
             if signature := pending.state.get("pending_media_plan"):
+                from app.modules.harness import outline
+
+                pending.state = outline.approved_batch(pending.state)
                 pending.state = {
                     **{k: v for k, v in pending.state.items() if k != "plan_grant"},
                     "approved_media_plans": [
@@ -861,6 +869,19 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             if data.action == "approve_tool"
             else "failed"
         )
+        if task.state.get("outline"):
+            from app.core.localization import label_ref
+            from app.modules.harness import outline
+
+            if data.action == "approve_tool":
+                task.state = outline.confirm(db, ctx, task.state, review)
+            else:
+                # A refusal cannot trigger the next step, a fresh proposal,
+                # or a paid action. Wait for new user input on this stage.
+                task.status = "waiting_input"
+                task.state = {
+                    **task.state, "question": label_ref("conversation.outlineDeclined"),
+                }
         task.result = result
         run.status = "queued"
     elif data.action == "steer":
