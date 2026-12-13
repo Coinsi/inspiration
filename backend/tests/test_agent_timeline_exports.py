@@ -471,6 +471,8 @@ def test_measured_sources_bridge_the_rendition_queue_without_decoding(
         for ref in (shot, music):
             check = technical_validation.validate_output(db, ctx, ref)
             assert check["technical_ready"]
+            if ref is shot:
+                check_video = check["metadata"]
             assert db.get(Blob, ref["expected_blob_hash"]).duration_ms is None
 
     def no_probe(*_):
@@ -487,6 +489,11 @@ def test_measured_sources_bridge_the_rendition_queue_without_decoding(
             with measured(db) as metrics:
                 review = proposal.preview(db, ctx, scope, lock=False)
             assert review["duration_ms"] == count * 600
+            (preview,) = review["clip_media"]
+            assert preview == {
+                "id": shot["id"], "blob_hash": shot["expected_blob_hash"],
+                "media_type": "video", "duration_ms": check_video["duration_ms"],
+            }
             counts.append(metrics["SELECT"])
         assert counts[0] == counts[1] <= 5, counts
         assert not db.dirty
@@ -560,3 +567,38 @@ def test_legacy_overlay_probe_reuses_authorized_records(studio, monkeypatch):
         assert [item["blob_hash"] for item in result] == calls
         assert len(calls) == len(refs)
         assert queries["SELECT"] <= 5, queries
+
+
+def test_manual_clip_previews_reuse_project_pins_and_keep_old_reviews_safe(studio):
+    from app.modules.harness import authoring, review_history
+    from app.modules.harness.studio_changes import Sequence
+
+    _, sessions, ids = studio
+    image = source(sessions, ids, png("teal"))
+    args = Sequence(name="归港", summary="试剪", clips=[
+        {"generation_id": image["id"], "duration_ms": ms} for ms in (1600, 500)
+    ])
+    scope = ToolContext(input_context={
+        "conversation_id": str(uuid.uuid4()), "approval_key": str(uuid.uuid4()),
+    })
+    with sessions() as db:
+        ctx = context(db, ids)
+        expected = authoring.propose(db, ctx, scope, args)
+        assert expected["clip_media"] == [{
+            "id": image["id"], "media_type": "image",
+            "duration_ms": None, "blob_hash": image["expected_blob_hash"],
+        }]
+        legacy = {k: v for k, v in expected.items() if k != "clip_media"}
+        operation = {"tool": "project.create_timeline", "arguments": args.model_dump(mode="json")}
+        before = review_history.fingerprint({**operation, "result": legacy})
+        assert before == review_history.fingerprint({**operation, "result": expected})
+        for field in ("fingerprint", "sources"):
+            invalid = {**legacy, field: "0" * 64}
+            assert before != review_history.fingerprint({**operation, "result": invalid})
+            with pytest.raises(Conflict):
+                authoring.approve(db, ctx, scope, args, invalid)
+        with pytest.raises(Conflict):
+            authoring.approve(db, ctx, scope, args, {**expected, "clip_media": []})
+        assert db.scalar(select(func.count()).select_from(Timeline)) == 0
+        assert authoring.approve(db, ctx, scope, args, legacy)["status"] == "saved"
+        assert db.scalar(select(func.count()).select_from(Timeline)) == 1

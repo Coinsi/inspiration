@@ -106,7 +106,7 @@ class Sequence(Change):
             db, ctx.project.id,
             ((row.id, row.output_type, blob) for row, _, blob in sources.values()),
         )
-        pins = {}
+        pins, media = {}, {}
         for clip, reference in zip(self.clips, refs, strict=True):
             _, blob, info, _ = media_context._resolve(db, ctx, reference, sources=sources)
             end = clip.in_point_ms + clip.duration_ms
@@ -121,7 +121,14 @@ class Sequence(Change):
                 raise CapabilityUnsupported(
                     msg("harness.theRecipeLacksValidSourceDurationOrExceedsTheFixed")
                 )
-            pins[str(clip.generation_id)] = blob.hash
+            key = str(clip.generation_id)
+            pins[key] = blob.hash
+            if not binding:
+                media[key] = {
+                    "id": key, "media_type": info["media_type"], "blob_hash": blob.hash,
+                    "duration_ms": durations.get(reference.id)
+                    if info["media_type"] == "video" else None,
+                }
         try:
             total = duration([clip.model_dump() for clip in self.clips])
         except ValueError as exc:
@@ -135,11 +142,22 @@ class Sequence(Change):
             # The hash-bound decoder receipt is available before thumbnails
             # and blob metadata. It pins both the order and the usable spans.
             snapshot["assembly"] = assembly.review(binding, self.clips, pins, total)
+        else:
+            # Reuse the authorized source rows already checked above. A clip may
+            # use the same input twice with different in-points and durations.
+            snapshot["clip_media"] = list(media.values())
         if context.work_id:
             snapshot["work"] = source(
                 db, ctx, "work", uuid.UUID(str(context.work_id)), context=context
             )
         return snapshot
+
+    def matches_review(self, current, reviewed):
+        # A pre-upgrade manual proposal still pins all bytes via "sources"
+        # and the exact trims and order via "fingerprint". Keep all checks.
+        if "clip_media" not in reviewed and "clip_media" in current:
+            current = {k: v for k, v in current.items() if k != "clip_media"}
+        return current == reviewed
 
     def apply(self, db, ctx, context, snapshot):
         result = timeline.create_timeline(db, ctx, timeline_schemas.TimelineIn(name=self.name))

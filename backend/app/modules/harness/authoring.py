@@ -95,6 +95,9 @@ class Change(Model):
     def preview(self, db, ctx, context, *, lock):
         return {}
 
+    def matches_review(self, current, reviewed):
+        return current == reviewed
+
     def apply(self, db, ctx, context, snapshot):
         raise NotImplementedError
 
@@ -420,7 +423,7 @@ def approve(db, ctx, context, args, snapshot):
     # the run lock and records the decision and its domain changes atomically.
     if not context.input_context.get("approval_key"):
         raise Forbidden(msg("authoring.chatOnly"))
-    if _snapshot(db, ctx, context, args, lock=True) != snapshot:
+    if not args.matches_review(_snapshot(db, ctx, context, args, lock=True), snapshot):
         raise Conflict(msg("projectTools.changed"))
     created = args.apply(db, ctx, context, snapshot)
     db.flush()

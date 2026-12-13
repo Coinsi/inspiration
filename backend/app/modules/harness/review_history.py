@@ -14,6 +14,10 @@ def fingerprint(review):
         # digests, sources, etc.) so changed inputs can be reviewed again.
         if snapshot.get("fingerprint") == registry.fingerprint(arguments):
             snapshot = {k: v for k, v in snapshot.items() if k != "fingerprint"}
+        if name == "project.create_timeline" and "sources" in snapshot:
+            # The source digest and ordered clips already identify previews.
+            # Regenerating an older card must not bypass a user's rejection.
+            snapshot = {k: v for k, v in snapshot.items() if k != "clip_media"}
         snapshot = {k: v for k, v in snapshot.items() if k != "summary"}
         arguments = {k: v for k, v in arguments.items() if k != "summary"}
     return registry.fingerprint((name, review.get("version"), arguments, snapshot))
