@@ -1,7 +1,8 @@
-import { lazy, Suspense, useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigationType } from "react-router-dom";
 const AppShell = lazy(() => import("@/components/AppShell"));
 import { useAuth } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { StandaloneAppearance } from "@/components/AppearanceControls";
@@ -76,9 +77,22 @@ function AuthLayout() {
 }
 
 function Protected() {
-  const { me, loading } = useAuth();
+  const { me, loading, restoreFailed, refresh } = useAuth();
+  const { t } = useI18n();
+  const [retrying, setRetrying] = useState(false);
   const location = useLocation();
   if (loading) return <LoadingPage />;
+  if (!me && restoreFailed) {
+    return <main className="grid min-h-dvh place-items-center p-6">
+      <section className="max-w-sm space-y-4 text-center">
+        <p role="alert">{t("core:restoreSessionFailed")}</p>
+        <Button disabled={retrying} onClick={() => {
+          setRetrying(true);
+          void refresh().finally(() => setRetrying(false));
+        }}>{t("common:retry")}</Button>
+      </section>
+    </main>;
+  }
   if (!me)
     return (
       <Navigate

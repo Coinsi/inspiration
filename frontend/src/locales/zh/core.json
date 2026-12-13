@@ -456,5 +456,6 @@
   "wb.timeline": "分镜时间轴",
   "wb.title": "工作台",
   "wb.usage.month": "本月用量",
-  "wb.usage.upgrade": "升级套餐"
+  "wb.usage.upgrade": "升级套餐",
+  "restoreSessionFailed": "暂时无法确认登录状态。请检查网络后重试。"
 }

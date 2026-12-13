@@ -456,5 +456,6 @@
   "wb.timeline": "Storyboard Timeline",
   "wb.title": "Studio",
   "wb.usage.month": "Usage this month",
-  "wb.usage.upgrade": "Upgrade plan"
+  "wb.usage.upgrade": "Upgrade plan",
+  "restoreSessionFailed": "Couldn't check your sign-in status. Check your connection and try again."
 }

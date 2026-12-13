@@ -13,7 +13,7 @@ await mkdir(cache, { recursive: true });
 const output = new URL('auth.mjs', cache);
 await build({
   stdin: {
-    contents: 'export { AuthProvider, useAuth } from "./lib/auth"; export { I18nProvider } from "./lib/i18n"; export { ThemeProvider } from "./lib/theme"; export { default as Login } from "./pages/Login";',
+    contents: 'export { api, fetchApi } from "./lib/api"; export { AuthProvider, useAuth } from "./lib/auth"; export { I18nProvider } from "./lib/i18n"; export { ThemeProvider } from "./lib/theme"; export { default as Login } from "./pages/Login";',
     resolveDir: fileURLToPath(new URL('../src/', import.meta.url)),
     loader: 'tsx',
   },
@@ -35,7 +35,7 @@ await build({
     },
   }],
 });
-const { AuthProvider, useAuth, I18nProvider, ThemeProvider, Login } = await import(output.href);
+const { api, fetchApi, AuthProvider, useAuth, I18nProvider, ThemeProvider, Login } = await import(output.href);
 const originalGlobals = Object.fromEntries(['fetch', 'localStorage', 'sessionStorage', 'window', 'document'].map(key => [key, globalThis[key]]));
 const cleanups = [];
 
@@ -73,8 +73,8 @@ async function renderLogin(path, handleRequest, options = {}) {
   client.setQueryData(['auth-providers'], providers);
   let destination;
   let navigate;
-  let visibleAccount;
-  function PathProbe() { visibleAccount = useAuth().me?.user.email; destination = useLocation(); navigate = useNavigate(); return null; }
+  let visibleAccount, auth;
+  function PathProbe() { auth = useAuth(); visibleAccount = auth.me?.user.email; destination = useLocation(); navigate = useNavigate(); return null; }
   let view;
   await act(async () => {
     view = create(React.createElement(QueryClientProvider, { client }, React.createElement(I18nProvider, null,
@@ -91,7 +91,7 @@ async function renderLogin(path, handleRequest, options = {}) {
     )));
   });
   cleanups.push(async () => { await act(async () => view.unmount()); client.clear(); });
-  return { view, requests, redirects, navigate: path => navigate(path), get accountEmail() { return visibleAccount; }, get destination() { return destination.pathname + destination.search; } };
+  return { view, requests, redirects, client, get auth() { return auth; }, navigate: path => navigate(path), get accountEmail() { return visibleAccount; }, get destination() { return destination.pathname + destination.search; } };
 }
 
 async function fillCredentials(view, email = 'creator@example.com', password = 'a-good-password') {
@@ -435,4 +435,61 @@ test('leaving the login route cancels desktop authorization and ignores the even
   assert.equal(localStorage.getItem('inspiration_token'), null);
   assert.equal(page.destination, '/register');
   assert.equal(page.requests.filter(request => request.url.endsWith('/me')).length, 0);
+});
+
+
+test('a temporary outage keeps the chat profile, a 401 ends it and clears cached records', async () => {
+  let available = false;
+  const page = await renderLogin('/login', req => {
+    if (req.url.endsWith('/auth/login')) return response({ access_token: 'chat-token', me: signedIn });
+    if (req.url.endsWith('/messages')) return response({ error: { code: 'FORBIDDEN' } }, 403);
+    throw new Error('Unexpected request ' + req.url);
+  }, { me: () => available ? response(signedIn) : response({}, 503) });
+  await fillCredentials(page.view);
+  await submit(page.view);
+  const key = ['conversation', 'project', 'chat', 'zh'];
+  page.client.setQueryData(key, { id: 'chat' });
+  await act(async () => { await page.auth.refresh(); });
+  await assert.rejects(api.get('/projects/project/conversations/chat/messages'));
+  assert.equal(page.auth.me.user.id, signedIn.user.id);
+  assert.equal(localStorage.getItem('inspiration_token'), 'chat-token');
+  assert.deepEqual(page.client.getQueryData(key), { id: 'chat' });
+  available = true;
+  await act(async () => { await page.auth.refresh(); });
+  assert.equal(page.auth.restoreFailed, false);
+
+  const late = deferred();
+  globalThis.fetch = () => late.promise;
+  const old = fetchApi('/api/v1/projects/project/conversations/chat/events', {
+    headers: { Authorization: 'Bearer old-token' },
+  });
+  late.resolve(response({}, 401));
+  await act(async () => { await old; });
+  assert.equal(page.auth.me.user.id, signedIn.user.id);
+  assert.deepEqual(page.client.getQueryData(key), { id: 'chat' });
+
+  globalThis.fetch = async () => response({}, 401);
+  await act(async () => {
+    await fetchApi('/api/v1/projects/project/conversations/chat/events', {
+      headers: { Authorization: 'Bearer chat-token' },
+    });
+  });
+  assert.equal(localStorage.getItem('inspiration_token'), null);
+  assert.equal(page.auth.me, null);
+  assert.equal(page.client.getQueryData(key), undefined);
+});
+
+test('a late sign out response cannot discard a different token', async () => {
+  const done = deferred();
+  const page = await renderLogin('/login', req => {
+    if (req.url.endsWith('/auth/logout')) return done.promise;
+    return response({ access_token: 'outgoing', me: signedIn });
+  });
+  await fillCredentials(page.view);
+  await submit(page.view);
+  const pending = page.auth.logout();
+  localStorage.setItem('inspiration_token', 'new-session');
+  done.resolve(response({}));
+  await act(async () => { await pending; });
+  assert.equal(localStorage.getItem('inspiration_token'), 'new-session');
 });

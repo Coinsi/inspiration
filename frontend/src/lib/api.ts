@@ -12,6 +12,29 @@ export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
+// A 401 can also arrive on an upload or a long-lived event stream. Removing
+// localStorage alone leaves the current React tree and its pollers signed in.
+const sessionListeners = new Set<() => void>();
+
+export function watchSessionChange(notify: () => void) {
+  sessionListeners.add(notify);
+  const changed = (event: StorageEvent) => {
+    if (event.storageArea === localStorage && (event.key === TOKEN_KEY || event.key === null)) notify();
+  };
+  window.addEventListener?.("storage", changed);
+  return () => {
+    sessionListeners.delete(notify);
+    window.removeEventListener?.("storage", changed);
+  };
+}
+
+function rejectSession(token: string | null) {
+  // An old connection must not invalidate a new sign-in.
+  if (!token || token !== getToken()) return;
+  clearToken();
+  for (const notify of sessionListeners) notify();
+}
+
 export class ApiError extends Error {
   code: string;
   constructor(code: string, message: string, readonly detail?: unknown, readonly cause?: unknown) {
@@ -23,7 +46,14 @@ export class ApiError extends Error {
 export async function fetchApi(input: RequestInfo | URL, options: Omit<RequestInit, "headers"> & { headers?: Record<string, string> }): Promise<Response> {
   const headers = { ...options.headers, "Accept-Language": formatLocale() };
   try {
-    return await fetch(input, { ...options, headers });
+    const response = await fetch(input, { ...options, headers });
+    const auth = options.headers?.Authorization;
+    if (response.status === 401 && auth?.startsWith("Bearer ") &&
+        typeof input === "string" && input.startsWith("/api/v1/") &&
+        !["/api/v1/auth/login", "/api/v1/auth/register"].includes(input)) {
+      rejectSession(auth.slice(7));
+    }
+    return response;
   } catch (error) {
     if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
     throw new ApiError("NETWORK_ERROR", uiText("core:networkUnavailable"), undefined, error);
@@ -65,8 +95,6 @@ async function request<T>(
     } catch {
       /* ignore */
     }
-    // An older request must not erase a session that just replaced its token.
-    if (res.status === 401 && getToken() === token) clearToken();
     throw new ApiError(code, message, detail);
   }
   if (res.status === 204) return undefined as T;
@@ -99,10 +127,10 @@ function progressUpload<T>(path: string, form: FormData, options: UploadOptions)
     xhr.upload.onload = watch;
     xhr.onload = () => {
       cleanup();
+      if (xhr.status === 401) rejectSession(token);
       let data;
       try { data = JSON.parse(xhr.responseText); } catch { reject(new ApiError("INVALID_RESPONSE", uiText("interface:theUploadedResponseIsIncompletePleaseContinueUploadingToSynchronize"))); return; }
       if (xhr.status < 200 || xhr.status >= 300) {
-        if (xhr.status === 401 && getToken() === token) clearToken();
         reject(new ApiError(data?.error?.code || "ERROR", data?.error?.message || uiText("interface:uploadFailedHttpStatusPleaseTryAgain", { status: xhr.status })));
       } else resolve(data as T);
     };

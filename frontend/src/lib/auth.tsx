@@ -9,13 +9,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, clearToken, getToken, setToken, type Me } from "./api";
+import { api, clearToken, getToken, setToken, watchSessionChange, type Me } from "./api";
 import { useQueryClient } from "@tanstack/react-query";
 import { exchangeGoogleSession, startDesktopGoogleAuth, type GoogleAuthResult } from "./google-auth";
 
 interface AuthState {
   me: Me | null;
   loading: boolean;
+  restoreFailed: boolean;
   login: (email: string, password: string, signal?: AbortSignal) => Promise<void>;
   completeGoogleLogin: () => Promise<Pick<GoogleAuthResult, "next" | "linked">>;
   loginWithDesktopGoogle: (next: string, language: string, signal: AbortSignal) => Promise<string>;
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const googleCompletion = useRef<Promise<Pick<GoogleAuthResult, "next" | "linked">> | null>(null);
 
@@ -38,25 +40,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const requestedToken = getToken();
     if (!requestedToken) {
       setMe(null);
+      setRestoreFailed(false);
       setLoading(false);
       return;
     }
     try {
       const result = await api.get<Me>("/me");
-      if (getToken() === requestedToken) setMe(result);
-    } catch {
-      if (!getToken() || getToken() === requestedToken) {
-        clearToken();
-        setMe(null);
+      if (getToken() === requestedToken) {
+        setMe(result);
+        setRestoreFailed(false);
       }
+    } catch {
+      // 401 is handled at the transport boundary. A transient network or
+      // server outage must not erase an existing credential or local draft.
+      if (getToken() === requestedToken) setRestoreFailed(true);
     } finally {
-      setLoading(false);
+      if (getToken() === requestedToken) setLoading(false);
     }
   }, []);
+
+  const resetSession = useCallback(() => {
+    setMe(null);
+    setRestoreFailed(false);
+    setLogoutError("");
+    setLoading(!!getToken());
+    queryClient.clear();
+    if (getToken()) void refresh();
+  }, [queryClient, refresh]);
 
   const acceptSession = useCallback(async (accessToken: string, session?: Me, signal?: AbortSignal) => {
     signal?.throwIfAborted();
     setToken(accessToken);
+    setRestoreFailed(false);
     setMe(null);
     // Keep the sign-in controls available while a sign-in attempt can still be cancelled.
     if (!signal) queryClient.clear();
@@ -120,14 +135,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function logout() {
     setLogoutError("");
+    const requestedToken = getToken();
     try {
       await api.post("/auth/logout");
+      if (getToken() !== requestedToken) return;
       clearToken();
-      setMe(null);
-      queryClient.clear();
+      resetSession();
     } catch {
       if (!getToken()) setMe(null);
-      else
+      else if (getToken() === requestedToken)
         setLogoutError(
           uiText("account:exitIsIncompletePleaseCheckTheNetworkAndTry"),
         );
@@ -135,12 +151,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
+    const unsubscribe = watchSessionChange(resetSession);
     void refresh();
-  }, [refresh]);
+    return unsubscribe;
+  }, [refresh, resetSession]);
 
   return (
     <AuthContext.Provider
-      value={{ me, loading, login, completeGoogleLogin, loginWithDesktopGoogle, logout, logoutError, refresh }}
+      value={{ me, loading, restoreFailed, login, completeGoogleLogin, loginWithDesktopGoogle, logout, logoutError, refresh }}
     >
       {children}
     </AuthContext.Provider>
