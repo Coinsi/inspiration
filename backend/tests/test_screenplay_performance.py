@@ -6,7 +6,9 @@ import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import event, select
 
 from app.models.identity import CodeSequence, Project
@@ -168,3 +170,53 @@ def test_code_ranges_follow_template_rollback_and_refresh_cached_counter(studio)
         assert seq.next_seq == 6
         assert coding.next_code(db, project, "novel") == "NV-01"
         assert coding.next_code(db, db.get(Project, ids["other"]), "scene") == "SC-0001"
+
+
+@pytest.mark.parametrize("edit", ["blocks", "append"])
+def test_locked_script_lookup_rejects_deletion_after_the_first_read(studio, edit):
+    from app.core.errors import NotFound
+    from app.models.narrative import Script
+    from app.modules.narrative import schemas
+
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        key = service.create_script(db, context(db, ids), "夜航").id
+    with sessions() as db:
+        ctx = context(db, ids)
+        retained = service.get_script(db, ctx.project.id, key)
+        assert retained.deleted_at is None
+        with sessions.begin() as other:
+            other.get(Script, key).deleted_at = datetime.now(UTC)
+        with pytest.raises(NotFound):
+            if edit == "blocks":
+                service.update_script_blocks(db, ctx, key, script_blocks()[:4])
+            else:
+                service.apply_scenes(
+                    db, ctx, key, schemas.ApplyScenesIn(scenes=[{"title": "不应写入"}])
+                )
+        assert not db.scalar(select(Scene.id).where(Scene.script_id == key))
+
+
+def test_read_and_write_together_use_one_copy_of_the_live_scenes(studio):
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        key = service.create_script(db, ctx, "大潮").id
+        service.update_script_blocks(db, ctx, key, script_blocks())
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        statements = []
+
+        def record(conn, cursor, query, *args):
+            if query.lstrip().startswith("SELECT") and "scene.script_blocks" in query:
+                statements.append(query)
+
+        connection = db.connection()
+        event.listen(connection, "before_cursor_execute", record)
+        try:
+            saved = service.update_script_blocks(db, ctx, key, script_blocks("风"))
+            assert saved.content_blocks == script_blocks("风")
+            assert len(saved.screenplay) == 20
+            assert len(statements) == 1 and "FOR UPDATE" in statements[0]
+        finally:
+            event.remove(connection, "before_cursor_execute", record)

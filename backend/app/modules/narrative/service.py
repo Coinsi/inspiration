@@ -423,8 +423,22 @@ def list_all_scenes(
     return out
 
 
-def _get_script(db: Session, project_id: uuid.UUID, script_id: uuid.UUID) -> Script:
-    s = db.get(Script, script_id)
+def _get_script(
+    db: Session, project_id: uuid.UUID, script_id: uuid.UUID, *, lock: bool = False
+) -> Script:
+    # A previously loaded ORM instance can outlive a concurrent deletion.
+    # Resolve ownership and availability in the query acquiring the lock.
+    if lock:
+        s = db.scalar(
+            select(Script)
+            .where(
+                Script.id == script_id, Script.project_id == project_id, Script.deleted_at.is_(None)
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    else:
+        s = db.get(Script, script_id)
     if s is None or s.project_id != project_id or s.deleted_at is not None:
         raise NotFound(msg('narrative.theScriptDoesNotExist'))
     return s
@@ -574,19 +588,14 @@ def update_script_blocks(
     db: Session, ctx: ProjectContext, script_id: uuid.UUID, blocks, expected_revision=None
 ) -> Script:
     """Accept a whole-document edit and persist its changed scenes in one transaction."""
-    script = _get_script(db, ctx.project.id, script_id)
-    script = db.scalar(
-        select(Script)
-        .where(Script.id == script.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    script = _get_script(db, ctx.project.id, script_id, lock=True)
     if script.status == "locked":
         raise Locked(msg('narrative.theScriptIsLockedPleaseUnlockItFirst'))
+    scenes = screenplay.locked_scenes(db, script)
     if expected_revision is not None and script.content_revision != expected_revision:
         raise Conflict(msg('narrative.theScriptHasBeenModifiedOnOtherPagesOr'))
     normalized = _normalize_blocks(blocks, script.content_blocks)
-    screenplay.write(db, script, normalized)
+    screenplay.write(db, script, normalized, locked=scenes)
     audit.record(
         db,
         action="script.update_blocks",
@@ -863,9 +872,7 @@ def _scene_save_plan(
 ):
     from app.modules.narrative.tool_tasks import fingerprint
 
-    script = _get_script(db, ctx.project.id, script_id)
-    if lock:
-        db.refresh(script, with_for_update=True)
+    script = _get_script(db, ctx.project.id, script_id, lock=lock)
     chapter_id = data.chapter_id or script.source_chapter_id
     if chapter_id:
         _get_chapter(db, ctx.project.id, chapter_id, allow_archived=data.chapter_id is None)

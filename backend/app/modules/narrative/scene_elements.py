@@ -70,33 +70,39 @@ def visible_lines(scene):
 
 
 def sync(db, scene, suggestions=None, names=None, *, partial=False):
-    if names is None:
-        names = AssetNames(
-            db, scene.project_id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
-        )
     sync_many(db, [(scene, suggestions)], names, partial=partial)
 
 
-def sync_many(db, updates, names, *, partial=False):
-    """Caller holds the scene locks. Match and flush all affected rosters together."""
-    updates = list(updates)
-    if not updates:
+def sync_many(db, updates, names=None, *, partial=False, script=None):
+    """Caller holds one script's scene locks. Match and flush its rosters together."""
+    staged = [
+        (s, items, [*seed_elements(s.script_blocks or []), *(items or ())])
+        for s, items in updates
+    ]
+    if not staged:
         return
-    ids = {scene.id for scene, _ in updates}
+    if names is None:
+        first = staged[0][0]
+        scope = (
+            scope_for(db, script.id, script.source_chapter_id) if script is not None
+            else scope_for(db, first.script_id, first.adapted_from_chapter_id)
+        )
+        kinds = {draft.type for _, _, candidates in staged for draft in candidates}
+        names = AssetNames(db, first.project_id, scope, kinds=kinds)
+    ids = {scene.id for scene, _, _ in staged}
     members = defaultdict(dict)
     for row in db.scalars(select(SceneElement).where(SceneElement.scene_id.in_(ids))):
         members[row.scene_id][row.kind, row.name_key] = row
-    for scene, suggestions in updates:
-        _merge(db, scene, suggestions, names, members[scene.id], partial)
+    for scene, suggestions, candidates in staged:
+        _merge(db, scene, suggestions, candidates, names, members[scene.id], partial)
     db.flush()
 
 
-def _merge(db, scene, suggestions, names, rows, partial):
+def _merge(db, scene, suggestions, candidates, names, rows, partial):
     from app.modules.narrative.tool_tasks import fingerprint
 
     lines = visible_lines(scene)
     seen = set()
-    candidates = [*seed_elements(scene.script_blocks or []), *(suggestions or [])]
     for index, draft in enumerate(candidates):
         name, evidence = draft.name.strip(), draft.evidence.strip()
         if (
@@ -148,7 +154,6 @@ def extract_for_script(db, script, strategy, text):
         drafts = strategy.extract_entities(text)
         db.refresh(script, with_for_update=True)
         locked_scenes(db, script)
-        db.expire(script, ["screenplay"])
         if script.content_revision != revision:
             raise Conflict(msg('narrative.theScriptHasBeenRevisedPleaseExtractItAgain'))
         scenes = list(script.screenplay)
@@ -166,12 +171,9 @@ def extract_for_script(db, script, strategy, text):
             else:
                 unresolved.append(EntityDraftOut(**draft.model_dump()))
         if matched:
-            names = AssetNames(
-                db, script.project_id, scope_for(db, script.id, script.source_chapter_id)
-            )
             # locked_scenes refreshed and locked all these rows after extraction.
             updates = [(s, matched[s.id]) for s in scenes if s.id in matched]
-            sync_many(db, updates, names, partial=True)
+            sync_many(db, updates, script=script, partial=True)
     result = []
     rows = db.execute(
         select(SceneElement, Scene)

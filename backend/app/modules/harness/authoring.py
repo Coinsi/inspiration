@@ -206,12 +206,7 @@ class Screenplay(Change):
         if self.link_to_current_work:
             work = db.get(CreativeWork, uuid.UUID(str(context.work_id)), populate_existing=True)
             work.script_id = script.id
-        scenes = db.scalars(
-            select(Scene)
-            .where(Scene.script_id == script.id, Scene.deleted_at.is_(None))
-            .order_by(Scene.script_position)
-        )
-        return [ref("script", script), *(ref("scene", scene) for scene in scenes)]
+        return [ref("script", script), *(ref("scene", scene) for scene in script.screenplay)]
 
 
 class DraftShot(StoryboardShotSuggestion):

@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from sqlalchemy import func, select
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.errors import Conflict, Locked
 from app.core.localization import msg
@@ -32,7 +33,7 @@ def title(group, position):
 
 
 def locked_scenes(db, script):
-    return list(
+    rows = list(
         db.scalars(
             select(Scene)
             .where(Scene.script_id == script.id, Scene.deleted_at.is_(None))
@@ -41,20 +42,22 @@ def locked_scenes(db, script):
             .execution_options(populate_existing=True)
         )
     )
+    ordered = sorted(
+        (row for row in rows if row.script_position is not None),
+        key=lambda row: row.script_position,
+    )
+    # This view-only relationship drives the document revision. Do not
+    # fetch every script block again or use a stale pre-lock identity map.
+    set_committed_value(script, "screenplay", ordered)
+    return rows
 
 
-def write(db, script, blocks, elements_by_anchor=None):
+def write(db, script, blocks, elements_by_anchor=None, *, locked=None):
     """Caller holds the script lock. Existing shots, art and revisions keep their IDs."""
-    from app.modules.asset.story_sources import AssetNames, scope_for
     from app.modules.narrative import scene_elements, script_sources
 
-    rows = locked_scenes(db, script)
-    old_order = [
-        r.id
-        for r in sorted(
-            (r for r in rows if r.script_position is not None), key=lambda r: r.script_position
-        )
-    ]
+    rows = locked_scenes(db, script) if locked is None else locked
+    old_order = [r.id for r in script.screenplay]
     by_anchor = {row.script_anchor: row for row in rows if row.script_anchor}
     historical = defaultdict(list)
     for row in rows:
@@ -117,14 +120,11 @@ def write(db, script, blocks, elements_by_anchor=None):
         for row, _, after in changes if after
     ]
     if updates:
-        names = AssetNames(
-            db, script.project_id, scope_for(db, script.id, script.source_chapter_id)
-        )
-        scene_elements.sync_many(db, updates, names)
+        scene_elements.sync_many(db, updates, script=script)
     if changes or reordered:
         script.updated_at = func.now()
     db.flush()
-    db.expire(script, ["screenplay"])
+    set_committed_value(script, "screenplay", ordered)
 
 
 def assert_unique_ids(blocks):

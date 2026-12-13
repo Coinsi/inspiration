@@ -303,6 +303,7 @@ def _write_drafts(db, ctx, stages, *, empty):
     sets = []
     all_shots = []
     subject_scenes = set()
+    kinds_by_scope = defaultdict(set)
     for scene, drafts, previous in stages:
         ordinal, code_number = starts.get(scene.id, (1, 1))
         shots = [
@@ -319,6 +320,9 @@ def _write_drafts(db, ctx, stages, *, empty):
         ]
         if any(d.subjects for d in drafts):
             subject_scenes.add(scene.id)
+            kinds_by_scope[scene.script_id, scene.adapted_from_chapter_id].update(
+                subject.type for draft in drafts for subject in draft.subjects
+            )
         sets.append((scene, shots, drafts, previous))
         all_shots.extend(shots)
     db.add_all(all_shots)
@@ -338,7 +342,9 @@ def _write_drafts(db, ctx, stages, *, empty):
         if scene.id in subject_scenes:
             scope = scene.script_id, scene.adapted_from_chapter_id
             if scope not in catalogs:
-                catalogs[scope] = AssetNames(db, ctx.project.id, scope_for(db, *scope))
+                catalogs[scope] = AssetNames(
+                    db, ctx.project.id, scope_for(db, *scope), kinds=kinds_by_scope[scope]
+                )
             names = catalogs[scope]
             bindings = SubjectBindings(db, scene, [], members=members[scene.id], empty=empty)
         for shot, draft in zip(shots, drafts, strict=True):

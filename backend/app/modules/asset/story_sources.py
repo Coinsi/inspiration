@@ -7,6 +7,7 @@ import uuid
 from collections import defaultdict
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import load_only
 
 from app.core.errors import Conflict
 from app.core.localization import msg
@@ -39,44 +40,75 @@ def ambiguous_character(kind, name):
 
 def scope_for(db, script_id=None, chapter_id=None):
     if not chapter_id and script_id:
-        chapter_id = db.get(Script, script_id).source_chapter_id
-    return db.get(Chapter, chapter_id).novel_id if chapter_id else script_id
+        script = db.get(Script, script_id, options=[load_only(Script.source_chapter_id)])
+        chapter_id = script.source_chapter_id
+    if not chapter_id:
+        return script_id
+    return db.get(Chapter, chapter_id, options=[load_only(Chapter.novel_id)]).novel_id
+
+
+def _catalog(project_id, scope, kinds):
+    # Aggregate each one-to-many relation before joining. Otherwise a single
+    # character with N aliases and M references would return N * M copies.
+    source = AssetStorySource
+    same = source.scope_id == scope
+    sources = (
+        select(
+            source.asset_id,
+            func.bool_or(source.scope_id.is_not(None)).label("scoped"),
+            func.bool_or(same).label("same_scope"),
+            func.array_agg(source.source_name.distinct()).filter(same).label("names"),
+        )
+        .where(source.project_id == project_id)
+        .group_by(source.asset_id)
+        .subquery()
+    )
+    identity = StoryIdentity
+    identities = (
+        select(
+            identity.asset_id,
+            func.jsonb_agg(func.jsonb_build_array(identity.name, identity.aliases)).label("names"),
+        )
+        .where(identity.project_id == project_id, identity.asset_id.is_not(None))
+        .group_by(identity.asset_id)
+        .subquery()
+    )
+    query = (
+        select(
+            Asset, sources.c.scoped, sources.c.same_scope, sources.c.names, identities.c.names,
+        )
+        .outerjoin(sources, sources.c.asset_id == Asset.id)
+        .outerjoin(identities, identities.c.asset_id == Asset.id)
+        .where(Asset.project_id == project_id, Asset.deleted_at.is_(None))
+    )
+    if kinds is not None:
+        # Casting only needs identity and names. Keep the full entity for
+        # callers that resolve an asset and return it to a user.
+        query = query.add_columns(Asset.meta["aliases"]).where(Asset.type.in_(kinds)).options(
+            load_only(Asset.id, Asset.name, Asset.type, Asset.project_id, Asset.deleted_at)
+        )
+    return query
 
 
 class AssetNames:
-    def __init__(self, db, project_id, scope):
+    def __init__(self, db, project_id, scope, *, kinds=None):
         self.by_id = {}
         self.by_name = defaultdict(list)
         self.other_names = defaultdict(list)
         self.spellings = {}
-        scopes = defaultdict(set)
-        aliases = defaultdict(set)
-        for aid, sid, name in db.execute(
-            select(
-                AssetStorySource.asset_id, AssetStorySource.scope_id, AssetStorySource.source_name
-            ).where(AssetStorySource.project_id == project_id)
-        ):
-            if sid:
-                scopes[aid].add(sid)
-            if sid == scope and name and not ambiguous_character("character", name):
-                aliases[aid].add(name)
-        for identity in db.scalars(
-            select(StoryIdentity).where(
-                StoryIdentity.project_id == project_id, StoryIdentity.asset_id.is_not(None)
-            )
-        ):
-            aliases[identity.asset_id].update([identity.name, *(identity.aliases or [])])
-        for asset in db.scalars(
-            select(Asset).where(Asset.project_id == project_id, Asset.deleted_at.is_(None))
-        ):
+        if kinds is not None and not kinds:
+            return
+        rows = db.execute(_catalog(project_id, scope, kinds))
+        for asset, scoped, matches, sources, identities, *projection in rows:
             self.by_id[asset.id] = asset
-            catalog = (
-                self.other_names
-                if scope and scopes[asset.id] and scope not in scopes[asset.id]
-                else self.by_name
+            catalog = self.other_names if scope and scoped and not matches else self.by_name
+            names = {asset.name}
+            names.update(
+                n for n in sources or () if n and not ambiguous_character("character", n)
             )
-            names = {asset.name, *aliases[asset.id]}
-            declared = (asset.meta or {}).get("aliases")
+            for name, aliases in identities or ():
+                names.update([name, *(aliases or [])])
+            declared = projection[0] if projection else (asset.meta or {}).get("aliases")
             if isinstance(declared, list):
                 names.update(a for a in declared if isinstance(a, str))
             self.spellings[asset.id] = {spelling_key(n) for n in names if n}
