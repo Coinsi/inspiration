@@ -253,7 +253,14 @@ class Storyboard(Change):
 
         scene = db.get(Scene, self.scene_id, populate_existing=True)
         shots = create_drafts(db, ctx, scene, self.shots)
-        return [ref("shot", shot) for shot in shots]
+        # The final storyboard update can expire updated_at on every object.
+        # Capture committed versions in one read while still holding the save lock.
+        from app.modules.harness.outline import _files
+
+        files = _files(db, ctx, "shot", [str(shot.id) for shot in shots])
+        return [
+            {**ref("shot", shot), **pin} for shot, pin in zip(shots, files, strict=True)
+        ]
 
 
 class NewAsset(Change):

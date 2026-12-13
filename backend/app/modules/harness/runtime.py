@@ -295,6 +295,16 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["quote_only"] = True
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
+    if (
+        run.conversation_id and task.key == "coordinator" and not packet.get("outline")
+        and not names and not packet["steps"] and not packet.get("quote_only")
+        and task.specification.get("output_requirements", {}).get("media_type") == "video"
+    ):
+        from app.modules.harness import storyboard_source
+
+        source = storyboard_source.selection(files, bundle.get("history"), goal=task.goal)
+        if source:
+            packet["storyboard_source"] = source[0]
     if context.input_context["allow_sandbox"]:
         from app.adapters.e2b_runner import configured
 
@@ -515,6 +525,10 @@ def _request_plan(
             state["pending_quote_pins"] = signatures(quotes)
             if shot_seconds:
                 state["pending_plan_estimate"]["shot_seconds"] = shot_seconds
+            if state.get("outline", {}).get("storyboard"):
+                state["pending_plan_estimate"]["shot_names"] = [
+                    row["title"] for row in state["outline"]["descriptions"]
+                ]
             if edit := state.get("outline", {}).get("edit"):
                 state["pending_plan_estimate"]["assembly"] = edit
         elif state.get("pending_media_plan"):
@@ -647,7 +661,8 @@ def apply_action(db, ticket, action):
         from app.modules.harness import outline
 
         outline.begin(
-            ctx, tool_context(run, ticket, task), run, task, state, action.tools, action.edit
+            ctx, tool_context(run, ticket, task), run, task, state, action.tools, action.edit,
+            db=db, storyboard=action.storyboard,
         )
         attempt.operation = {**attempt.operation, "phase": "outline", "tools": action.tools}
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)

@@ -1836,5 +1836,6 @@
   "harness.assemblyEvidence": "The complete set of videos, versions or durations could not be verified. Existing footage was retained. No further editing or generation started.",
   "harness.assemblyBound": "Use only this batch of verified videos and the approved timeline revision. Check the sources, order, durations and export settings.",
   "harness.outlineNeedsCandidate": "Human adoption requires an engineering candidate and its matching preview. Generating or exporting a file cannot record adoption.",
-  "harness.outlineCheckFilm": "Use the film reference from outline.delivery for inspection and include only that reference in the report."
+  "harness.outlineCheckFilm": "Use the film reference from outline.delivery for inspection and include only that reference in the report.",
+  "harness.noStoryboardSource": "A complete storyboard was not found. Attach the shots in order and request a new quote."
 }

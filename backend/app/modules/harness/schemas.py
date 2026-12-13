@@ -198,10 +198,22 @@ class AssemblyOptions(Strict):
 class OutlineAction(Strict):
     kind: Literal["outline"]
     tools: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(
-        min_length=2, max_length=16
+        min_length=1, max_length=16
+    )
+    storyboard: Literal["selected", "recent"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
     )
     # Leave persisted pre-assembly actions byte-compatible on replay.
     edit: AssemblyOptions | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def storyboard_entry(self):
+        if self.storyboard:
+            if self.tools[0] != "media.plan":
+                raise ValueError("A storyboard source requires media.plan first")
+        elif len(self.tools) < 2:
+            raise ValueError("Only an existing storyboard can start a one-step outline")
+        return self
 
 
 class PlanAction(Strict):

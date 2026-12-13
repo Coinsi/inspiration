@@ -623,6 +623,11 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             if pending.state.get("outline"):
                 from app.modules.harness import assembly, outline
 
+                if pending.state["outline"].get("storyboard"):
+                    plan_contracts.assert_frozen_tool(
+                        "project.read", spec, ctx=ctx,
+                        context=plan_contracts.task_context(run, pending),
+                    )
                 if pending.state["outline"].get("edit"):
                     assembly.check_stages(ctx, run, pending)
                 outline.check_quote(db, ctx, pending.state, plan)

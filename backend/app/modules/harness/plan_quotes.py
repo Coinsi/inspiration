@@ -67,7 +67,7 @@ def recheck(db, ctx, run, task, plan):
         return current
     # A re-quote keeps the same checked storyboard and unmodified plan.
     previous = task.state.get("pending_plan_estimate") or {}
-    for key in ("shot_seconds", "assembly"):
+    for key in ("shot_seconds", "shot_names", "assembly"):
         if previous.get(key):
             estimate[key] = previous[key]
     changes = [key for key, value in fresh.items() if value != before.get(key)]

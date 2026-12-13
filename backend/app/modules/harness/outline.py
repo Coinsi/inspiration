@@ -57,7 +57,7 @@ def _invalid():
     return DecisionCorrection(msg("harness.invalidOutline"))
 
 
-def begin(ctx, context, run, task, state, tools, edit=None):
+def begin(ctx, context, run, task, state, tools, edit=None, *, db=None, storyboard=None):
     from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
 
     before = tools[:tools.index(MEDIA)] if MEDIA in tools else tools
@@ -87,7 +87,7 @@ def begin(ctx, context, run, task, state, tools, edit=None):
         )
         or (task.specification.get("expected_output") == "artifact" and not suffix)
         or (
-            assembling
+            (assembling or storyboard)
             and task.specification.get("output_requirements", {}).get("media_type", "video")
             != "video"
         )
@@ -106,7 +106,9 @@ def begin(ctx, context, run, task, state, tools, edit=None):
     requested.update(review_tools(task.specification))
     if MEDIA in requested:
         requested.add("media.models")
-    if any(SOURCES.get(pair, (None, None))[1] for pair in zip(tools, tools[1:], strict=False)):
+    if storyboard or any(
+        SOURCES.get(pair, (None, None))[1] for pair in zip(tools, tools[1:], strict=False)
+    ):
         requested.add("project.read")
     offered = {
         cap.name for cap, reason in capabilities.tool_index(
@@ -124,6 +126,13 @@ def begin(ctx, context, run, task, state, tools, edit=None):
     for name in sorted(requested):
         contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
     outline = {"tools": tools, "index": 0}
+    if storyboard:
+        from app.modules.harness import plan_contracts, storyboard_source
+
+        if not db or before or not suffix:
+            raise _invalid()
+        plan_contracts.assert_frozen_tool("project.read", frozen, ctx=ctx, context=context)
+        storyboard_source.bind(db, ctx, context, run, outline, storyboard)
     if assembling:
         from app.modules.harness import assembly_settings
 
@@ -172,7 +181,13 @@ def confirm(db, ctx, state, review):
         if not ids:
             raise Conflict(msg("harness.invalidOutline"))
         db.flush()
-        files = _files(db, ctx, kind, ids)
+        saved_files = [r for r in saved["resources"] if r["kind"] == kind]
+        if kind == "shot" and all(r.get("expected_updated_at") for r in saved_files):
+            files = [
+                {k: row[k] for k in ("kind", "id", "expected_updated_at")} for row in saved_files
+            ]
+        else:
+            files = _files(db, ctx, kind, ids)
         if argument:
             outline.update(sources=files, argument=argument)
         else:
@@ -204,7 +219,7 @@ def confirm(db, ctx, state, review):
 
 def check_quote(db, ctx, state, plan=None):
     outline = state.get("outline", {})
-    if outline.get("edit"):
+    if outline.get("edit") or outline.get("storyboard"):
         assembly.check_batch(plan, outline)
     if shots := state.get("outline", {}).get("shots"):
         actual = _files(db, ctx, "shot", [f["id"] for f in shots], lock=True)

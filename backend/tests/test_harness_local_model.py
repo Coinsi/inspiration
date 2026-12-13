@@ -363,20 +363,21 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
     from tests.test_harness_technical_validation import video
 
     client, sessions, ids, path, _, send = writer
-    provider = video_model(studio, monkeypatch, timed=chain)
-    budget, points, units = (8, "7.50", 750) if chain else (3, "2.50", 250)
+    timed = journey or chain
+    provider = video_model(studio, monkeypatch, timed=timed)
+    budget, points, units = (8, "7.50", 750) if timed else (3, "2.50", 250)
     submitted, polled, ready = [], [], set()
     wire, sample = [], {}
     contents = {
-        2: video(tmp_path / "first.mp4", seconds=2 if chain else 1),
-        4: video(tmp_path / "second.mp4", audio=False, seconds=4 if chain else 1),
+        2: video(tmp_path / "first.mp4", seconds=2 if timed else 1),
+        4: video(tmp_path / "second.mp4", audio=False, seconds=4 if timed else 1),
     }
 
     def upstream(_adapter, method, url, **kwargs):
         if method == "POST":
             handle = f"clip-{len(submitted) + 1}"
             submitted.append(handle)
-            if chain:
+            if timed:
                 seconds = dict(kwargs["files"])["seconds"][1]
                 wire.append(seconds)
                 content = contents[int(seconds)]
@@ -443,10 +444,14 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
             first, second = [item["arguments"] for item in run["plan"]["tasks"]]
             assert "灯塔" in first["prompt"] and "渡轮" in second["prompt"]
             assert first["provider"] == second["provider"] == provider
-            if journey or chain:
+            if timed:
                 assert colour[0] in first["prompt"]
+            if journey:
+                assert run["outline"] == {"completed": 0, "tools": ["media.plan"]}
+                assert quote["shot_names"] == ["灯塔亮起", "渡轮入港"]
             if chain:
                 assert run["outline"]["completed"] == 3 and len(run["saved_resources"]) == 6
+            if timed:
                 assert quote["shot_seconds"] == [2, 4]
                 assert [row["provider_params"]["duration"] for row in (first, second)] == [2, 4]
                 assert [Decimal(row["points"]) for row in quote["items"]] == [
@@ -564,7 +569,7 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
         with sessions() as db:
             assert len(list(db.scalars(select(GenerationJob.id)))) == 2
             assert len(list(db.scalars(select(Generation.id)))) == 2
-            if chain:
+            if timed:
                 assert sorted(wire) == ["2", "4"]
                 durations = sorted(
                     item["actual"]

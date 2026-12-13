@@ -55,6 +55,8 @@ def check_batch(plan, outline):
         )
     ):
         raise CapabilityUnsupported(msg("harness.assemblyVideos"))
+    if not outline.get("edit"):
+        return  # Independent clips do not share a timeline length or export limit.
     # A channel can determine the duration at generation time. Check the
     # lower bound here, and use actual decoded lengths at the join.
     total = sum(s.output_requirements.get("duration_ms", 100) for s in plan.tasks)

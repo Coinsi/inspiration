@@ -331,7 +331,10 @@ def history_snapshot(messages):
             item["media_outputs"] = m.context["outputs"]
             item["media_note"] = "这些是生成素材引用，未附画面或音轨内容，不能声称已看过。"
         if m.role == "assistant" and (m.context or {}).get("production", {}).get("saved_resources"):
-            item["saved_resources"] = m.context["production"]["saved_resources"][-12:]
+            saved = m.context["production"]["saved_resources"]
+            item["saved_resources"] = saved[-12:]
+            if len(saved) > 12:
+                item["partial"] = True
         # Approval bubbles retain immutable receipts. Include overlapping
         # results once in the prompt, keeping their newest visible occurrence.
         run = ((m.context or {}).get("production") or {}) if m.role == "assistant" else {}
