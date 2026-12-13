@@ -549,6 +549,22 @@ async function verifyReturn() {
   assert.equal(sends.length, 22);
   assert.equal(new Set(sends.map(s => s.request_key)).size, 22);
   assert.equal(await publish.count(), 0);
+
+  await send("只询价，独立生成两段日出视频和一段夜航视频需要多少积分？不要提交。");
+  await done("三段合计约 3.75 积分，未提交制作。");
+  const estimate = page.getByRole("region", { name: "制作估价" });
+  await estimate.getByText("合计约 3.75 积分").waitFor();
+  await page.reload();
+  await estimate.getByText("仅询价，未提交任务或预扣生成积分。", { exact: false })
+    .waitFor({ timeout: 45000 });
+  assert.equal(await estimate.locator("li").count(), 2);
+  assert.equal(await estimate.getByRole("button").count(), 0);
+  assert.equal(await button("确认制作计划").count(), 0);
+  assert.equal(sends.length, 23);
+  assert.equal(new Set(sends.map(s => s.request_key)).size, 23);
+  await estimate.scrollIntoViewIfNeeded();
+  await screenshot("33-read-only-price");
+  console.log("PASS three read-only estimates after reload without any production grant.");
   const captions = [];
   page.on("request", req => {
     const path = new URL(req.url()).pathname;

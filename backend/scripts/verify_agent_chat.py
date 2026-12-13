@@ -204,6 +204,25 @@ def scripted_decision(packet):
     log("Decision", goal[:28], len(steps))
     if steps and steps[-1].get("receipt", {}).get("status") == "failed":
         raise AssertionError(steps[-1]["receipt"].get("error"))
+    if "只询价" in goal:
+        assert packet["quote_only"]
+        receipts = {s["receipt"]["tool"]: s["receipt"] for s in steps}
+        offered = {item.get("name") for item in packet["tools"]}
+        assert not offered.intersection({"media.generate", "media.plan"})
+        if "media.quote" in receipts:
+            value = receipts["media.quote"]["data"]
+            assert not value["submitted"] and value["requests"] == 3
+            assert float(value["points"]) == 3.75
+            return finish("三段合计约 3.75 积分，未提交制作。")
+        if "media.models" in receipts:
+            provider = receipts["media.models"]["data"]["suggested"]["video"]
+            return tool("media.quote", items=[
+                {"request_type": "video", "provider": provider, "prompt": "日出", "copies": 2},
+                {"request_type": "video", "provider": provider, "prompt": "夜航"},
+            ])
+        if "media.models" in offered and "media.quote" in offered:
+            return tool("media.models", modality="video")
+        return discover("media.models", "media.quote")
     if "记住" in goal:
         if packet.get("review_decision"):
             assert packet["review_decision"]["decision"] == "approve_tool"
@@ -847,7 +866,7 @@ def audit(logbook, requests):
     assert not logbook["errors"], logbook["errors"]
     assert len(logbook["videos"]) == 5 and min(logbook["polls"].values()) >= 2
     assert logbook["asr"] == ["health", "pcm"]
-    assert Counter(logbook["decisions"])["finish"] == 14
+    assert Counter(logbook["decisions"])["finish"] == 15
     assert Counter(logbook["decisions"])["wait"] == 2
     assert Counter(logbook["images"]) == {"mask": 1, "image": 1, "sheet": 1}
     assert [method for method, *_ in requests] == ["POST", "POST", "POST", "GET", "DELETE"]
@@ -878,7 +897,7 @@ def audit(logbook, requests):
         assert caption.source["reviewed"] and caption.text == "远处有两声汽笛。"
         assert caption.source["revision"] == 1
         assert audio.status == "ready" and audio.completed == audio.total == len(audio.cues) == 1
-        assert len(runs) == 14 and all(
+        assert len(runs) == 15 and all(
             r.status == "succeeded" and r.orchestrator == "temporal"
             and r.context.get("profile") == "extended" for r in runs
         )
@@ -956,6 +975,13 @@ def audit(logbook, requests):
         # An approval snapshot records the exact media the user reviewed.
         # Count deliveries by the single live projection, not those immutable copies.
         current = [m for m in turns if m.context.get("production", {}).get("is_current")]
+        price_run, = [r for r in runs if r.context.get("quote_only")]
+        assert not price_run.context.get("plan_grants") and not price_run.plan
+        response, = [m for m in current if m.execution_id == price_run.id]
+        quote = response.context["production"]["media_quote"]
+        assert not quote["submitted"] and quote["requests"] == quote["count"] == 3
+        assert float(quote["points"]) == 3.75 and len(quote["items"]) == 2
+        assert not response.context.get("outputs")
         assert len(current) == len(runs)
         assert {m.execution_id for m in current} == {r.id for r in runs}
         assert all(
@@ -1001,7 +1027,7 @@ def audit(logbook, requests):
         assert all(r.status == "settled" and r.settled_units == PRICE for r in reservations)
         account = db.scalar(select(CreditAccount))
         assert (account.available, account.reserved) == (FUNDING - PRICE * 8, 0)
-        log("PASS 14 Temporal workflows,", len(logbook["decisions"]),
+        log("PASS 15 Temporal workflows,", len(logbook["decisions"]),
             "local SDK completions, one E2B test, 5 videos, 3 images,",
             "8 settlements, 2 previews, 1 commit, 1 approved shot, 1 re-edit,",
             "1 export, 1 locked cut,",
