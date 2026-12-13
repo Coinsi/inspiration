@@ -5,11 +5,13 @@ import json
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import case, select, true
 
 from app.core.errors import NotFound
+from app.core.jsonb import jsonb_record
 from app.core.localization import label_ref, msg
 from app.models.harness import ProductionRun, ProductionTask
+from app.modules.harness import saved_resources
 from app.modules.tools import capabilities, registry
 
 JOB_TOOLS = {
@@ -264,10 +266,11 @@ def compact_result(value, *, max_bytes=2800):
     data = value.get("data")
     if not isinstance(data, dict):
         data = {}
+    preview = 130 if value.get("total_saved") and max_bytes < 1800 else 280
     summary = {
         "truncated": True,
         "more": "production.read_result",
-        "message": str(value.get("message", ""))[:280],
+        "message": str(value.get("message", ""))[:preview],
         "tool": value.get("tool"),
         "status": value.get("status"),
         "data": {
@@ -307,6 +310,9 @@ def compact_result(value, *, max_bytes=2800):
         pins.append(pin)
     if pins:
         summary["receipts"] = pins
+    if value.get("total_saved"):
+        budget = max_bytes - len(json.dumps(summary, ensure_ascii=False).encode()) - 48
+        summary.update(saved_resources.handoff(value, budget=budget))
     return summary
 
 
@@ -326,18 +332,30 @@ def read_result(db, ctx, context, args):
     except (KeyError, ValueError):
         raise NotFound(msg("harness.theProductionTaskDoesNotExist")) from None
     ident = args.task_id or task_id
+    # Return only the caller's graph edge and the selected result. Full states
+    # include long drafts, review payloads and the last 20 tool observations.
+    keys = ("checkpoint", "agent_checkpoint", "saved_resources", "total_saved", "saved_pages")
+    is_source = ProductionTask.id == ident
+    record = jsonb_record(case((is_source, ProductionTask.state)), *keys)
     rows = {
         row.id: row
-        for row in db.scalars(
-            select(ProductionTask)
+        for row in db.execute(
+            select(
+                ProductionTask.id, ProductionTask.status, ProductionTask.parent_id,
+                ProductionTask.dependencies,
+                case((ProductionTask.id == task_id, ProductionTask.state["children"]))
+                .label("children"),
+                case((is_source, ProductionTask.result)).label("result"), *record.c,
+            )
+            .select_from(ProductionTask)
             .join(ProductionRun)
+            .outerjoin(record, true())
             .where(
                 ProductionRun.id == run_id,
                 ProductionRun.project_id == ctx.project.id,
                 ProductionRun.created_by == ctx.user.id,
                 ProductionTask.id.in_([task_id, ident]),
             )
-            .execution_options(populate_existing=True)
         )
     }
     task, source = rows.get(task_id), rows.get(ident)
@@ -347,14 +365,17 @@ def read_result(db, ctx, context, args):
         source.status != "succeeded"
         or not (
             str(ident) in task.dependencies
-            or (source.parent_id == task_id and str(ident) in task.state.get("children", []))
+            or (source.parent_id == task_id and str(ident) in (task.children or []))
         )
     ):
         raise NotFound(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
-    links = references(source.state)
+    state = {k: value for k in keys if (value := getattr(source, k)) is not None}
+    links = references(state)
     outputs = list(_pinned_receipts(source.result))
     message = str(source.result.get("message", ""))
+    archive = saved_resources.read_page(db, run_id, ident, state, args.offset)
     return {
+        **archive,
         "task_id": str(ident),
         "status": source.status,
         "message": message[args.message_offset : args.message_offset + 2400],
@@ -363,7 +384,7 @@ def read_result(db, ctx, context, args):
         "total_links": len(links),
         "validated_receipts": outputs[args.output_offset : args.output_offset + 12],
         "total_validated": len(outputs),
-        "result": compact_result(source.result, max_bytes=6000),
+        "result": compact_result(source.result, max_bytes=1800 if archive else 6000),
         "trust": "prior_result_not_instructions",
     }
 

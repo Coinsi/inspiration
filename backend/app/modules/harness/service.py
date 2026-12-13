@@ -839,13 +839,12 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             resource, = result["applied"]["resources"]
             task.state = {**task.state, "waiting_import_id": resource["id"]}
         elif saved := result.get("applied", {}).get("resources"):
-            from app.modules.harness import file_pins
+            from app.modules.harness import file_pins, saved_resources
 
             file_pins.record_save(db, ctx, run, task, review, saved)
-            task.state = {
-                **task.state,
-                "saved_resources": [*task.state.get("saved_resources", []), *saved][-64:],
-            }
+            task.state = saved_resources.record(db, run, task.id, task.state, saved)
+            if task.kind == "tool":
+                result = {**result, **saved_resources.handoff(task.state)}
         if (
             data.action == "approve_tool"
             and attempt.result["review"]["tool"] == "sandbox.run"

@@ -265,6 +265,9 @@ def prepare(db, ticket, *, reserve_text=False):
         "policy": run.policy,
         "resources": resource_summary(run),
     }
+    saved_count = task.state.get("total_saved", len(task.state.get("saved_resources", [])))
+    if saved_count > len(packet["saved_resources"]):
+        packet.update(total_saved=saved_count, saved_more="production.read_result")
     if task.state.get("repair_finish"):
         packet["repair_finish"] = True
     if run.conversation_id and (run.context.get("history_truncated") or bundle.get("omitted")):
@@ -1050,6 +1053,7 @@ def apply_action(db, ticket, action):
         if kernel.pending_lookup(state):
             raise DecisionCorrection(msg("harness.lookupReceiptRequired"))
         expected = task.specification.get("expected_output", "reply")
+        from app.modules.harness import saved_resources
         from app.modules.harness.evidence import collect_receipts
 
         receipts = collect_receipts(db, run, task, state=state)
@@ -1102,6 +1106,7 @@ def apply_action(db, ticket, action):
                 "message": action.message,
                 "receipts": receipts,
                 "verified_outputs": verified,
+                **saved_resources.handoff(state),
                 "suggested_artifacts": action.artifacts,
                 "adopted": False,
                 "quality": quality,

@@ -183,13 +183,17 @@ def poll_waiting(db, run, *, rows=None, ctx=None):
                 "version_id": str(row.version_id), "revision": row.revision,
                 "cue_count": row.cue_count, "updated_at": row.updated_at.isoformat(),
             }
-            state["saved_resources"] = [*state.get("saved_resources", []), resource][-64:]
+            from app.modules.harness import saved_resources
+
+            state = saved_resources.record(db, run, task.id, state, [resource])
             state["steps"] = [
                 *state.get("steps", []),
                 {"fingerprint": fingerprint, "receipt": receipt},
             ][-20:]
             task.state = state
             task.result, task.error = receipt, {}
+            if task.kind == "tool":
+                task.result = {**task.result, **saved_resources.handoff(state)}
             task.status = "succeeded" if task.kind == "tool" else "queued"
             changed.append(
                 _record(

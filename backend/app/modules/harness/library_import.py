@@ -164,13 +164,17 @@ def reconcile(db, ctx, run, rows):
         state = {k: v for k, v in task.state.items() if k != "waiting_import_id"}
         if valid and version.status == "ready":
             ready = {**ref, "status": "ready", "name": version.name}
-            state["saved_resources"] = [*state.get("saved_resources", []), ready][-64:]
+            from app.modules.harness import saved_resources
+
+            state = saved_resources.record(db, run, task.id, state, [ready])
             result = {**decision, "applied": {**applied, "resources": [ready]}}
             state["review_decision"] = result
             receipt = {"tool": IMPORT, "status": "succeeded", "data": ready}
             state["steps"] = [*state.get("steps", []), {"receipt": receipt}][-20:]
             task.status = "succeeded" if task.kind == "tool" else "queued"
             task.result, task.error = result, {}
+            if task.kind == "tool":
+                task.result = {**task.result, **saved_resources.handoff(state)}
             event(
                 db, run, "task.import_ready", {"task_id": str(task.id), "version_id": ready["id"]}
             )
