@@ -3,12 +3,17 @@ import assert from "node:assert/strict";
 
 export async function createProject({ page, url, button, send, confirm, screenshot, errors, sends, streams, reads }) {
   const phase = process.env.AGENT_TEST_PHASE;
-  const { book, colour, sentence, goal } = JSON.parse(process.env.AGENT_TEST_STORY);
+  const { book, colour, sentence, goal, assemble } = JSON.parse(process.env.AGENT_TEST_STORY);
   const last = page.locator(".conversation-message-assistant").last();
   const progress = last.locator(".conversation-outline-title");
   const draft = page.locator(".conversation-decision .story-draft");
   const verify = async (completed, stage) => {
-    const all = page.locator(".conversation-outline-title").filter({ hasText: `${completed}/4` });
+    const total = assemble ? 6 : 4;
+    if (completed === 0) {
+      await progress.waitFor({ timeout: 120000 });
+      assert.ok((await progress.innerText()).includes("/" + total), await progress.innerText());
+    }
+    const all = page.locator(".conversation-outline-title").filter({ hasText: completed + "/" + total });
     await all.waitFor({ timeout: 720000 });
     assert.equal(await progress.count(), 1);
     if (stage) assert.ok((await progress.innerText()).includes(stage));
@@ -16,7 +21,7 @@ export async function createProject({ page, url, button, send, confirm, screensh
     const summary = last.locator("summary:has(.conversation-outline-title)");
     await summary.click();
     assert.equal(await last.locator('.conversation-outline li[data-done="true"]').count(), completed);
-    assert.equal(await last.locator('.conversation-outline li[aria-current="step"]').count(), completed === 4 ? 0 : 1);
+    assert.equal(await last.locator('.conversation-outline li[aria-current="step"]').count(), completed === total ? 0 : 1);
     await summary.click();
   };
   const inspectScript = async () => {
@@ -29,7 +34,23 @@ export async function createProject({ page, url, button, send, confirm, screensh
     await draft.scrollIntoViewIfNeeded();
   };
 
-  if (phase === "creation-plan") await page.setViewportSize({ width: 390, height: 844 });
+  const inspectCut = async () => {
+    const edit = page.locator(".assembly-decision");
+    await edit.waitFor({ timeout: 240000 });
+    await verify(4, "创建剪辑");
+    await edit.scrollIntoViewIfNeeded();
+    assert.ok(await button("保存并导出 MP4").isEnabled());
+    assert.match(await edit.innerText(), /归港初剪/);
+    assert.match(await edit.innerText(), /MP4 · 9:16 · 720p[\s\S]*静音/);
+    assert.match(await edit.innerText(), /0:06[.]000/);
+    const rows = edit.locator("li");
+    assert.equal(await rows.count(), 2);
+    assert.match(await rows.first().innerText(), /原片 1[\s\S]*0:02[.]000/);
+    assert.match(await rows.last().innerText(), /原片 2[\s\S]*0:04[.]000/);
+    assert.ok(await edit.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  };
+
+  if (phase === "creation-plan" || phase === "creation-cut") await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url.href);
   if (phase === "creation-story") {
     await button("助手设置").click();
@@ -85,6 +106,40 @@ export async function createProject({ page, url, button, send, confirm, screensh
     assert.deepEqual(sends.map(k => k.production?.action), ["approve_tool", "approve_tool", "approve_plan"]);
     assert.equal(sends.at(-1).production.budget_points, 8);
     assert.equal(new Set(sends.map(item => item.production.run_id)).size, 1);
+  } else if (assemble && phase === "creation-cut") {
+    await inspectCut();
+    await screenshot("07-cut-mobile");
+    await button("原片 2 · 查看源素材").click();
+    const source = page.getByRole("dialog", { name: "查看源素材" });
+    await source.waitFor();
+    await page.waitForFunction(() => !!document.querySelector(".tl-media-view video")?.videoWidth);
+    assert.equal(await source.locator("video").evaluate(v => v.duration), 4);
+    await screenshot("08-source-mobile");
+    await page.keyboard.press("Escape");
+    await source.waitFor({ state: "hidden" });
+    assert.equal(sends.length, 0);
+  } else if (assemble && phase === "creation-result") {
+    await inspectCut();
+    await screenshot("09-restored-cut");
+    await confirm("保存并导出 MP4");
+    await verify(6);
+    const movie = last.locator(".media-player");
+    await movie.first().waitFor({ timeout: 75000 });
+    assert.equal(await movie.count(), 1);
+    await movie.scrollIntoViewIfNeeded();
+    await screenshot("10-film");
+    await movie.locator(".media-play-surface").click();
+    const video = movie.locator("video");
+    await video.waitFor();
+    await page.waitForFunction(el => el.readyState >= 2 && el.currentTime > .5 && !el.paused, await video.elementHandle());
+    const playback = await video.evaluate(el => {
+      el.pause();
+      return [el.videoWidth, el.videoHeight, el.duration];
+    });
+    assert.deepEqual(playback.slice(0, 2), [720, 1280]);
+    assert.ok(Math.abs(playback[2] - 6) <= .125, String(playback));
+    await screenshot("11-film-playback");
+    assert.deepEqual(sends.map(k => k.production?.action), ["approve_tool"]);
   } else {
     assert.equal(phase, "creation-result");
     await verify(4);

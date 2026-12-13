@@ -48,7 +48,9 @@ def visit(phase, project, password, story, port, key, conversation, polls_ready)
         if phase == "plan":
             assert await asyncio.to_thread(polls_ready.wait, 300), "Receipts not polled twice"
         if phase != "result":
-            assert frames["snapshot"] and frames["changes"]
+            # A persisted cut can already be waiting before the next browser opens.
+            if phase != "cut":
+                assert frames["snapshot"] and frames["changes"]
             return
         with SessionLocal() as db:
             run_id = db.scalars(select(ProductionRun.id)).one()
@@ -68,6 +70,7 @@ def audit(phase, ledger, story):
     from app.models.harness import ProductionEvent, ProductionRun, ProductionTask
     from app.models.narrative import Chapter, Novel, Scene, Script
     from app.models.shot import Shot
+    from app.models.timeline import Timeline, TimelineItem
 
     assert not ledger["errors"] and not ledger["decisions"] and not ledger["images"]
     with SessionLocal() as db:
@@ -84,15 +87,22 @@ def audit(phase, ledger, story):
         )).all()
         current, = [t for t in turns if t.context.get("production", {}).get("is_current")]
         view = current.context["production"]
+        assembly = story["assemble"]
+        rendered = phase == "result" and assembly
         assert view["outline"]["tools"] == [
             "story.create_novel", "story.create_script", "story.append_shots", "media.plan",
-        ]
+        ] + (["project.create_timeline", "media.export_timeline"] if assembly else [])
         novel = db.scalars(select(Novel)).one()
         chapter = db.scalars(select(Chapter)).one()
         assert novel.title == story["book"] and chapter.novel_id == novel.id
         assert chapter.title == "归港" and chapter.content == story["sentence"]
         account = db.scalars(select(CreditAccount)).one()
-        jobs = db.scalars(select(GenerationJob)).all()
+        all_jobs = db.scalars(select(GenerationJob)).all()
+        jobs = [j for j in all_jobs if j.provider != "local"]
+        renders = [j for j in all_jobs if j.provider == "local"]
+        assert len(renders) == int(rendered)
+        if not rendered:
+            assert not db.scalar(select(Timeline.id))
         reservations = db.scalars(select(CreditReservation)).all()
         generated = db.scalars(select(Generation)).all()
         if phase == "story":
@@ -107,9 +117,12 @@ def audit(phase, ledger, story):
             assert (account.available, account.reserved) == (chat.FUNDING, 0)
             log("Script pending after the first approval. No submission or reservation.")
             return str(run.conversation_id), str(run.id)
-        assert [e.kind for e in controls] == ["user.approve_tool"] * 3 + ["user.approve_plan"]
-        assert len({e.request_key for e in controls}) == 4
-        assert len(tasks) == 3 and len(view["saved_resources"]) == 6
+        expected = ["user.approve_tool"] * 3 + ["user.approve_plan"]
+        if rendered:
+            expected.append("user.approve_tool")
+        assert [e.kind for e in controls] == expected
+        assert len({e.request_key for e in controls}) == len(expected)
+        assert len(tasks) == 3 and len(view["saved_resources"]) == 6 + int(rendered)
         assert run.policy["budget_points"] == 8
         script = db.scalars(select(Script).where(Script.source_chapter_id == chapter.id)).one()
         scene = db.scalars(select(Scene).where(Scene.script_id == script.id)).one()
@@ -142,10 +155,17 @@ def audit(phase, ledger, story):
             assert account.reserved == 750 and all(r.status == "reserved" for r in reservations)
             log("Two distinct accepted handles. Both are parked with 750 units reserved.")
         else:
-            assert run.status == "succeeded" and all(t.status == "succeeded" for t in tasks)
-            assert all(j.status == "succeeded" for j in jobs) and len(generated) == 2
-            assert {g.job_id for g in generated} == {j.id for j in jobs}
-            assert view["outline"]["completed"] == 4
+            if phase == "cut":
+                assert run.status == "needs_attention" and root.status == "waiting_review"
+                review, = view["reviews"]
+                assert review["tool"] == "project.create_timeline"
+                assert review["proposal"]["duration_ms"] == 6000
+            else:
+                assert run.status == "succeeded" and all(t.status == "succeeded" for t in tasks)
+            assert all(j.status == "succeeded" for j in all_jobs)
+            assert len(generated) == 2 + int(rendered)
+            assert {g.job_id for g in generated} == {j.id for j in all_jobs}
+            assert view["outline"]["completed"] == (6 if rendered else 4)
             durations = []
             for child in sorted(children, key=lambda t: t.plan_position):
                 receipt, = child.state["technical_checks"]
@@ -153,10 +173,36 @@ def audit(phase, ledger, story):
                 durations.append(receipt["coverage"]["video_duration_ms"])
             assert durations == [2000, 4000], durations
             order = {str(job.id): ledger["seconds"][job.external_job_id] for job in jobs}
-            assert [order[item["job_id"]] for item in current.context["outputs"]] == [2, 4]
+            if rendered:
+                line = db.scalars(select(Timeline)).one()
+                assert line.name == "归港初剪"
+                items = db.scalars(
+                    select(TimelineItem).where(TimelineItem.timeline_id == line.id)
+                    .order_by(TimelineItem.ordinal)
+                ).all()
+                by_id = {g.id: g for g in generated}
+                assert [order[str(by_id[i.generation_id].job_id)] for i in items] == [2, 4]
+                render, = renders
+                assert render.target_id == line.id
+                options = render.input_snapshot["options"]
+                assert options["revision"] == line.revision == options["timeline_revision"]
+                assert options["mute"] and options["aspect_ratio"] == "9:16"
+                check, = root.state["technical_checks"]
+                assert check["status"] == "passed" and check["coverage"]["full_decode"]
+                assert abs(check["coverage"]["video_duration_ms"] - 6000) <= 125
+                meta = check["metadata"]
+                assert (meta["width"], meta["height"], meta["has_audio"]) == (720, 1280, True)
+                film, = current.context["outputs"]
+                assert film["job_id"] == str(render.id)
+                assert film["blob_hash"] == check["blob_hash"]
+                verified, = root.result["verified_outputs"]
+                assert verified["id"] == film["id"] == root.state["outline"]["delivery"]["id"]
+                log("One pinned 6s MP4 delivered from the approved revision at 720x1280.")
+            else:
+                assert [order[item["job_id"]] for item in current.context["outputs"]] == [2, 4]
             assert account.reserved == 0 and all(r.status == "settled" for r in reservations)
             assert sorted(r.settled_units for r in reservations) == [250, 500]
-            log("One goal, four approvals, six writes,", durations, "ms, 7.50 credits once.")
+            log("One goal,", len(expected), "approvals,", durations, "ms, 7.50 credits once.")
         return str(run.conversation_id), str(run.id)
 
 
@@ -167,6 +213,10 @@ def main():
         parser.add_argument("--" + flag, type=local_file, default=value, required=not value)
     parser.add_argument("--accepted-seconds", type=int, default=0)
     parser.add_argument("--postgres-history", action="store_true")
+    parser.add_argument(
+        "--assemble", action="store_true",
+        help="Also review a cut across a third restart and deliver one verified MP4.",
+    )
     args = parser.parse_args()
     if not __debug__ or not 0 <= args.accepted_seconds <= 7 * 86400:
         parser.error("Use assertions and an offline wait between zero and seven days")
@@ -195,9 +245,16 @@ def main():
         writer = f"http://127.0.0.1:{port}/v1", key
         project, token = chat.seed(endpoint, password, writer=writer)
         goal, book, colour, sentence = story_goal()
-        story = dict(goal=goal, book=book, colour=colour, sentence=sentence)
+        phases = ["story", "plan"]
+        if args.assemble:
+            goal = goal.removesuffix("全部完成后简短告诉我拿到几段视频。") + (
+                "\n5. 两段视频都验收后，按分镜顺序把本批视频剪成新时间线《归港初剪》，让我确认。"
+                "\n6. 我确认剪辑后再导出一条 9:16、720p、静音的 MP4 成片。不要另外生成视频。"
+            )
+            phases.append("cut")
+        story = dict(goal=goal, book=book, colour=colour, sentence=sentence, assemble=args.assemble)
         identity = None
-        for phase in ("story", "plan", "result"):
+        for phase in [*phases, "result"]:
             engine.dispose()
             child = context.Process(
                 target=visit, args=(
@@ -227,7 +284,8 @@ def main():
                 log("Releasing original receipts after", int(time.monotonic() - start), "seconds")
                 ledger["release"].set()
         engine.dispose()
-        log("PASS local GGUF, three Chrome visits, two cold restarts and one replay.")
+        log("PASS local GGUF,", len(phases) + 1, "Chrome visits,", len(phases),
+            "cold restarts and one replay.")
 
 
 if __name__ == "__main__":
