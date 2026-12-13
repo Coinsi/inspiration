@@ -342,7 +342,9 @@ def start(db, ctx, conversation, message, data, history):
         # files first; adding them after receive would leave that task blind.
         merge_run_inputs(db, ctx, run, history)
         db.flush()
-        received_guidance = inbox.receive(db, ctx, run.id, key, data.content)["guidance_id"]
+        received_guidance = inbox.receive_locked(db, ctx, run, key, data.content)[
+            "guidance_id"
+        ]
         run.context = {
             **run.context,
             "history": copy.deepcopy(history.get("messages", [])),
@@ -361,9 +363,11 @@ def start(db, ctx, conversation, message, data, history):
             merge_run_inputs(db, ctx, run, history)
         db.flush()
         if guidance.action == "respond":
-            from app.modules.conversation.production_reply import respond
+            from app.modules.conversation.production_reply import respond_locked
 
-            received_guidance = respond(db, ctx, run, key, data.content, guidance.expected_revision)
+            received_guidance = respond_locked(
+                db, ctx, run, key, data.content, guidance.expected_revision
+            )
         elif guidance.action in {"guidance", "confirm_guidance"}:
             from app.modules.harness import guidance as inbox
 
@@ -372,10 +376,10 @@ def start(db, ctx, conversation, message, data, history):
                     raise Conflict(
                         msg("conversation.productionStatusHasChangedPleaseRefreshThePageAnd")
                     )
-                received_guidance = inbox.receive(
+                received_guidance = inbox.receive_locked(
                     db,
                     ctx,
-                    run.id,
+                    run,
                     key,
                     data.content,
                     {"task_ids": [str(v) for v in guidance.task_ids]},
@@ -383,15 +387,15 @@ def start(db, ctx, conversation, message, data, history):
             else:
                 if not guidance.guidance_id:
                     raise Conflict(msg('conversation.selectTheGuidanceNeedsToBeConfirmed'))
-                inbox.confirm(
-                    db, ctx, run.id, guidance.guidance_id, key, guidance.expected_revision
+                inbox.confirm_locked(
+                    db, ctx, run, guidance.guidance_id, key, guidance.expected_revision
                 )
                 received_guidance = str(guidance.guidance_id)
         else:
-            service.control(
+            service.control_locked(
                 db,
                 ctx,
-                run.id,
+                run,
                 schemas.Control(
                     request_key=key,
                     expected_revision=guidance.expected_revision,
@@ -479,7 +483,7 @@ def start(db, ctx, conversation, message, data, history):
                         else []
                     ),
                 ]
-            value = service.create(
+            run = service.create_run(
                 db,
                 ctx,
                 schemas.Create(
@@ -497,7 +501,6 @@ def start(db, ctx, conversation, message, data, history):
                     plan=plan,
                 ),
             )
-            run = db.get(ProductionRun, value["id"])
             run.context = {
                 **run.context,
                 "conversation_request": request,
@@ -513,15 +516,15 @@ def start(db, ctx, conversation, message, data, history):
             }
             if data.media:
                 run.context = {**run.context, "estimate": quote}
-                # control refreshes the locked row; persist the newly created
-                # run's event sequence and exact request before that refresh.
+                # This transaction inserted the run and already owns it. Flush
+                # the pinned request and quote before evaluating the plan.
                 db.flush()
                 # The explicit generate submission is the user's authorization
                 # for this exact one-step plan, not for later autonomous charges.
-                service.control(
+                service.control_locked(
                     db,
                     ctx,
-                    run.id,
+                    run,
                     schemas.Control(
                         request_key=uuid.uuid5(key, "explicit-generation"),
                         expected_revision=run.revision,
@@ -566,7 +569,7 @@ def start(db, ctx, conversation, message, data, history):
         "production": {"run_id": str(run.id), "is_current": True},
     }
     _project(db, message, run)
-    return service.out(db, run)
+    return service.out(db, run, detail=False)
 
 
 def _job_ids(task):

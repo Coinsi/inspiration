@@ -273,6 +273,11 @@ def _insert_plan(db, run, plan, parent, contracts, start):
 
 
 def create(db, ctx, data):
+    return out(db, create_run(db, ctx, data))
+
+
+def create_run(db, ctx, data):
+    """Persist an intent without reading a detail view a chat would discard."""
     require(ctx.role, "agent.run")
     # Serialize retransmissions of this intent only. Project quota and asset
     # number locks belong to the services doing those writes, not to chat.
@@ -292,7 +297,7 @@ def create(db, ctx, data):
             raise Conflict(
                 msg("harness.theSameRequestIdentifierCannotBeUsedForDifferentProduction")
             )
-        return out(db, prior)
+        return prior
     from app.modules.harness.kernel import get_kernel
 
     get_kernel(data.engine)
@@ -383,7 +388,7 @@ def create(db, ctx, data):
             current=[],
             ctx=ctx,
         )
-    return out(db, run)
+    return run
 
 
 def affected_tasks(rows, selected):
@@ -453,7 +458,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         # requests must go through the pending inbox so it cannot remain orphaned.
         if data.request_key != uuid.uuid5(uuid.UUID(run.context["guidance_pending"]), "apply"):
             raise Conflict(msg('harness.pleaseReplyToTheCurrentGuidingQuestionFirstNew'))
-    rows = tasks(db, run, refresh=True)
+    rows = _graph_rows(db, run, control=data)
     was_paused = run.status == "paused"
     row_ids = {t.id for t in rows}
     if not set(data.task_ids) <= row_ids:
@@ -530,8 +535,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         run.policy = schemas.Policy.model_validate({**run.policy, **data.limits}).model_dump(
             mode="json"
         )
-        generation_failures = generation_quota_attempts(db, rows)
-        for task in rows:
+        failures = [t for t in rows if t.status == "failed"]
+        generation_failures = generation_quota_attempts(db, failures)
+        for task in failures:
             # Resource settings do not authorize replaying an original paid
             # action. Keep its failure until the user explicitly retries it.
             if (
@@ -543,7 +549,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 task.error.get("code") == "ACTION_LIMIT"
                 and task.attempts < run.policy["max_actions"]
             )
-            if task.status == "failed" and recoverable_limit:
+            if recoverable_limit:
                 task.status, task.error = "queued", {}
         run.error = {}
     elif data.action == "approve_plan":
@@ -858,6 +864,21 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             raise Conflict(msg('harness.thereIsNoCurrentStepToAdjust'))
         if len(rows) + len(boundaries) > run.policy["max_tasks"]:
             raise Conflict(msg('harness.theNumberOfProductionTasksHasReachedTheLimit'))
+        # Only the replacement boundaries, their descendants and affected
+        # parents need prior state. Unrelated payloads stay in PostgreSQL.
+        if run.context.get("graph_size", 256) > 4:
+            db.scalars(
+                select(ProductionTask)
+                .where(
+                    ProductionTask.run_id == run.id,
+                    ProductionTask.id.in_(affected | aggregators),
+                )
+                .options(load_only(
+                    ProductionTask.state, ProductionTask.specification,
+                    ProductionTask.plan_position, ProductionTask.goal,
+                ))
+                .execution_options(populate_existing=True)
+            ).all()
         owners = {}
         for task_id in affected:
             owner = by_id[task_id]
@@ -1021,13 +1042,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         request_key=data.request_key,
     )
     db.flush()
-    reconcile(db, run)
+    # A new plan or steer introduces tasks outside the original snapshot.
+    reconcile(db, run, None if data.action in {"approve_plan", "steer"} else rows)
 
 
-def _graph_rows(db, run, *, maintenance=False):
+def _graph_rows(db, run, *, maintenance=False, control=None):
     """Read compact scheduling metadata, then fetch only the states needed in this pass."""
+    refresh = maintenance or control is not None
     if run.context.get("graph_size", 256) <= 4:
-        return tasks(db, run, refresh=maintenance)
+        return tasks(db, run, refresh=refresh)
     slim = (
         ProductionTask.id, ProductionTask.run_id, ProductionTask.parent_id,
         ProductionTask.key, ProductionTask.role, ProductionTask.kind, ProductionTask.revision,
@@ -1039,9 +1062,18 @@ def _graph_rows(db, run, *, maintenance=False):
         .where(ProductionTask.run_id == run.id)
         .order_by(*task_order())
         .options(load_only(*slim))
-        .execution_options(populate_existing=maintenance)
+        .execution_options(populate_existing=refresh)
     ))
+    action = control.action if control else None
+    if action == "steer":
+        return rows  # Hydrate after computing the affected dependency closure.
     states = {"waiting_children", "blocked", "waiting_plan"}
+    targeted = {
+        "approve_tool": "waiting_review", "reject_tool": "waiting_review",
+        "resume_receipt": "failed", "retry": "failed", "reply": "waiting_input",
+        "update_limits": "failed",
+    }.get(action)
+    selected = set(control.task_ids) if control and action != "update_limits" else set()
     if maintenance:
         states.update({
             "waiting_job", "validating_job", "queued", "waiting_candidate",
@@ -1049,17 +1081,21 @@ def _graph_rows(db, run, *, maintenance=False):
         })
     pending = run.context.get("guidance_pending")
     active = [
-        t.id for t in rows if t.status in states or (pending and t.role == "impact")
+        t.id for t in rows
+        if t.status in states or (pending and t.role == "impact")
+        or (t.status == targeted and (not selected or t.id in selected))
     ]
     if active:
         fields = [ProductionTask.state, ProductionTask.error]
-        if any(t.status == "waiting_transcription" for t in rows):
+        if action in {"approve_tool", "reject_tool", "resume_receipt", "approve_plan"} or (
+            maintenance and any(t.status == "waiting_transcription" for t in rows)
+        ):
             fields.append(ProductionTask.specification)
         db.scalars(
             select(ProductionTask)
             .where(ProductionTask.run_id == run.id, ProductionTask.id.in_(active))
             .options(load_only(*fields))
-            .execution_options(populate_existing=maintenance)
+            .execution_options(populate_existing=refresh)
         ).all()
     return rows
 

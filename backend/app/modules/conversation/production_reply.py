@@ -2,29 +2,32 @@
 
 import uuid
 
+from sqlalchemy import select
+
 from app.core.errors import Conflict
 from app.core.localization import command_intent, msg
+from app.models.harness import ProductionTask
 from app.modules.harness import guidance, schemas, service
 
 
 def respond(db, ctx, run, key, content, expected_revision):
+    db.flush()
+    locked = service.get_run(db, ctx, run.id, True)
+    return respond_locked(db, ctx, locked, key, content, expected_revision)
+
+
+def respond_locked(db, ctx, run, key, content, expected_revision):
     if run.revision != expected_revision:
         raise Conflict(msg('conversation.productionProgressHasBeenUpdatedPleaseCheckTheLatest'))
     intent = command_intent(content)
     yes = intent == "confirm"
     no = intent == "reject"
-    rows = [t for t in service.tasks(db, run) if t.status != "superseded"]
-    pending = [
-        t
-        for t in rows
-        if t.status in {"waiting_input", "waiting_review", "waiting_candidate", "waiting_plan"}
-    ]
 
     def control(action, targets=(), **extra):
-        service.control(
+        service.control_locked(
             db,
             ctx,
-            run.id,
+            run,
             schemas.Control(
                 request_key=key,
                 expected_revision=run.revision,
@@ -45,6 +48,23 @@ def respond(db, ctx, run, key, content, expected_revision):
     if intent == "resume" and run.status == "paused":
         control("resume")
         return None
+    # Only distinguish zero, one or ambiguous. A natural-language reply
+    # cannot choose among multiple reviews, even if one has a familiar tool.
+    pending = db.execute(
+        select(
+            ProductionTask.id, ProductionTask.status, ProductionTask.role,
+            ProductionTask.state["guidance_confirmation"].label("confirmation"),
+            ProductionTask.state["review_id"].astext.label("review_id"),
+            ProductionTask.state["review"]["review"]["tool"].astext.label("review_tool"),
+        )
+        .where(
+            ProductionTask.run_id == run.id,
+            ProductionTask.status.in_(
+                ("waiting_input", "waiting_review", "waiting_candidate", "waiting_plan")
+            ),
+        )
+        .limit(2)
+    ).all()
     if (
         yes
         and len(pending) <= 1
@@ -56,10 +76,10 @@ def respond(db, ctx, run, key, content, expected_revision):
         return None
     if len(pending) == 1:
         task = pending[0]
-        confirmation = task.state.get("guidance_confirmation")
+        confirmation = task.confirmation
         if yes and confirmation and guidance.pending(run) == confirmation["guidance_id"]:
-            guidance.confirm(
-                db, ctx, run.id, uuid.UUID(confirmation["guidance_id"]), key, expected_revision
+            guidance.confirm_locked(
+                db, ctx, run, uuid.UUID(confirmation["guidance_id"]), key, expected_revision
             )
             return confirmation["guidance_id"]
         if not guidance.pending(run) and task.role != "impact":
@@ -67,16 +87,12 @@ def respond(db, ctx, run, key, content, expected_revision):
                 control("reply", [task])
                 return None
             if task.status == "waiting_review" and (yes or no):
-                review = task.state.get("review", {}).get("review", {})
-                if (
-                    review.get("tool") in {"object.propose_edit", "memory.propose"}
-                    and task.state.get("review_id")
-                ):
+                if task.review_tool in {"object.propose_edit", "memory.propose"} and task.review_id:
                     control(
                         "approve_tool" if yes else "reject_tool",
                         [task],
-                        review_id=uuid.UUID(task.state["review_id"]),
+                        review_id=uuid.UUID(task.review_id),
                     )
                     return None
     # Ambiguous decisions and new instructions stay in the read-only impact flow.
-    return guidance.receive(db, ctx, run.id, key, content)["guidance_id"]
+    return guidance.receive_locked(db, ctx, run, key, content)["guidance_id"]

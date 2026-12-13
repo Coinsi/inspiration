@@ -13,7 +13,7 @@ import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import case, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
 from app.core.localization import display, msg
@@ -128,13 +128,20 @@ def _impact_references(run, anchor_references):
 
 def receive(db, ctx, run_id, request_key, text, anchor=None):
     """Record input before assessing it; no old business task is invalidated here."""
-    from app.modules.harness import schemas, service
-    from app.modules.harness.context import resolve_references
+    from app.modules.harness import service
 
     db.flush()
     run = service.get_run(db, ctx, run_id, True)
+    return receive_locked(db, ctx, run, request_key, text, anchor)
+
+
+def receive_locked(db, ctx, run, request_key, text, anchor=None):
+    """Record guidance under the run lock held by the caller."""
+    from app.modules.harness import schemas, service
+    from app.modules.harness.context import resolve_references
+
     service.execution_context(db, run)
-    if run.created_by != ctx.user.id:
+    if run.created_by != ctx.user.id or run.project_id != ctx.project.id:
         raise Forbidden(msg('harness.iCanOnlyGuideMyselfToInitiateTheProduction'))
     location = Anchor.model_validate(anchor or {})
     text = text.strip()
@@ -156,8 +163,18 @@ def receive(db, ctx, run_id, request_key, text, anchor=None):
         }
     if run.status == "canceled":
         raise Conflict(msg('harness.theTaskHasBeenCanceledAndNoGuidanceIs'))
-    rows = service.tasks(db, run)
-    business = [t for t in rows if not is_impact(t) and t.status != "superseded"]
+    rows = db.execute(
+        select(
+            ProductionTask.id, ProductionTask.goal, ProductionTask.status,
+            ProductionTask.revision, ProductionTask.dependencies, ProductionTask.parent_id,
+            case((
+                ProductionTask.role == "impact", ProductionTask.state["guidance_id"].astext
+            )).label("guidance_id"),
+        )
+        .where(ProductionTask.run_id == run.id)
+        .order_by(*service.task_order())
+    ).all()
+    business = [t for t in rows if not t.guidance_id and t.status != "superseded"]
     previous = _entry(run, pending(run)) if pending(run) else None
     if previous and anchor is None:
         location = Anchor(
@@ -281,7 +298,6 @@ def prepare(db, run, task):
 
 
 def _validate(db, run, entry, decision):
-    from app.modules.harness import service
     from app.modules.harness.context import effective_facts
 
     ids = [str(v) for v in decision.task_ids]
@@ -318,8 +334,18 @@ def _validate(db, run, entry, decision):
     )
     if intervening or _work_revision(db, run) != entry["anchor"]["work_revision"]:
         raise Conflict(msg('harness.afterGuidanceTheProjectOrUserHasDecidedTo'))
-    current = {str(t.id): t for t in service.tasks(db, run) if not is_impact(t)}
-    if any(current[t].status == "superseded" for t in ids):
+    current = {
+        str(t.id): t for t in db.execute(
+            select(
+                ProductionTask.id, ProductionTask.status,
+                ProductionTask.state["replaces"].label("replaces"),
+                case((
+                    ProductionTask.role == "impact", ProductionTask.state["guidance_id"].astext
+                )).label("guidance_id"),
+            ).where(ProductionTask.run_id == run.id)
+        ) if not t.guidance_id
+    }
+    if any(t not in current or current[t].status == "superseded" for t in ids):
         raise Conflict(msg('harness.theTargetStepHasBeenReplacedPleaseReEvaluate'))
     facts = {
         f.id: f.model_dump(mode="json")
@@ -363,7 +389,7 @@ def _validate(db, run, entry, decision):
         while changed:
             changed = False
             for task in current.values():
-                if set(task.state.get("replaces", [])) & affected and str(task.id) not in affected:
+                if set(task.replaces or []) & affected and str(task.id) not in affected:
                     affected.add(str(task.id))
                     changed = True
         ids = [t for t in anchored if t in affected]
@@ -382,7 +408,7 @@ def _validate(db, run, entry, decision):
         before = len(lineage)
         for target in list(lineage):
             if target in current:
-                lineage.update(current[target].state.get("replaces", []))
+                lineage.update(current[target].replaces or [])
         changed = len(lineage) != before
     if decision.action == "local" and any(
         f["scope"] != expected_scope
@@ -416,10 +442,11 @@ def _apply(db, ctx, run, entry, decision, ids, replacing):
     if len(user_text) > 8000:
         raise Conflict(msg('harness.thePendingGuidanceIsTooLongShortenItAnd'))
     key = uuid.uuid5(uuid.UUID(entry["id"]), "apply")
-    service.control(
+    db.flush()
+    service.control_locked(
         db,
         ctx,
-        run.id,
+        run,
         schemas.Control(
             request_key=key,
             expected_revision=run.revision,
@@ -526,8 +553,16 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision, *, vie
 
     db.flush()
     run = service.get_run(db, ctx, run_id, True)
+    confirm_locked(db, ctx, run, guidance_id, request_key, expected_revision)
+    return service.response(db, ctx, run, view)
+
+
+def confirm_locked(db, ctx, run, guidance_id, request_key, expected_revision):
+    """Confirm a specific proposal when this transaction owns the run lock."""
+    from app.modules.harness import service
+
     service.execution_context(db, run)
-    if run.created_by != ctx.user.id:
+    if run.created_by != ctx.user.id or run.project_id != ctx.project.id:
         raise Forbidden(msg('harness.onlyTheProductionTasksInitiatedByMeCanBe'))
     request = {"guidance_id": str(guidance_id), "expected_revision": expected_revision}
     prior = db.scalar(
@@ -539,7 +574,7 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision, *, vie
     if prior:
         if prior.kind != "user.guidance_confirmed" or prior.payload.get("request") != request:
             raise Conflict(msg('harness.theSameConfirmationMarkCannotBeUsedForDifferent'))
-        return service.response(db, ctx, run, view)
+        return
     entry = _entry(run, guidance_id)
     if (
         run.revision != expected_revision
@@ -563,4 +598,3 @@ def confirm(db, ctx, run_id, guidance_id, request_key, expected_revision, *, vie
     )
     db.flush()
     service.reconcile(db, run)
-    return service.response(db, ctx, run, view)
