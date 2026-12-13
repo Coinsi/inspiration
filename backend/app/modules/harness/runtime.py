@@ -714,6 +714,8 @@ def apply_action(db, ticket, action):
                 # A recovered decision is consumed in the same transaction as the
                 # tool intent. A later crash can only enter tool-specific recovery.
                 task.state = copy.deepcopy(state)
+            if action.tool == "media.models":
+                context.input_context["model_goal"] = task.goal
             # Record intent before I/O and release the run lock. Long media reads
             # must not block pause/steering or unrelated workers in this run.
             db.commit()

@@ -4,6 +4,7 @@ Only public capability fields cross the tool boundary. This does not probe a
 provider, submit media, or grant permission to spend its credentials.
 """
 
+import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,6 +22,55 @@ class Models(BaseModel):
     modality: Literal["text", "image", "video", "audio"] | None = None
     offset: int = Field(default=0, ge=0, le=10000)
     limit: int = Field(default=30, ge=1, le=100)
+
+
+def _prioritize(items, text):
+    # Only rank already-authorized rows. A name in a goal cannot make an
+    # unavailable or hidden profile selectable or change the composer default.
+    if not text:
+        return
+    goal = text.casefold()
+
+    def match(item):
+        return max((
+            len(value) for value in (item["provider"], item["name"])
+            if value and value.casefold() in goal
+        ), default=0)
+
+    items.sort(key=match, reverse=True)
+
+
+def _size(item):
+    return len(json.dumps(item, ensure_ascii=False, default=str)) + 2
+
+
+def _page(rows, args, budget):
+    # Keep the tool transcript structured within runtime's 24k receipt limit.
+    # A long parameter schema must not hide the pagination cursor.
+    values = rows[args.offset:args.offset + args.limit]
+    sizes = [_size(item) for item in values]
+    if sum(sizes) <= budget:
+        return values
+    result = []
+    remaining = budget
+    for index, (item, size) in enumerate(zip(values, sizes, strict=True)):
+        if size > remaining or (index > 0 and "capabilities" in item):
+            summary = {
+                key: value for key, value in item.items()
+                if key not in {"input_capabilities", "capabilities", "param_schema"}
+            }
+            summary["name"] = summary["name"][:160]
+            if "reason" not in item:
+                if size <= budget:
+                    summary["detail_offset"] = args.offset + index
+                else:
+                    summary["parameters_omitted"] = True
+            item, size = summary, _size(summary)
+        if size > remaining:
+            break
+        result.append(item)
+        remaining -= size
+    return result
 
 
 def list_models(db, ctx, context, args):
@@ -72,14 +122,25 @@ def list_models(db, ctx, context, args):
         default = next((item for item in selected if item["is_default"]), None)
         defaults[modality] = default["provider"] if default else None
         suggested[modality] = (default or selected[0])["provider"] if selected else None
-    end = args.offset + args.limit
+    goal = context.input_context.get("model_goal")
+    _prioritize(models, goal)
+    _prioritize(unavailable, goal)
+    page = _page(models, args, 14_000)
+    missing = _page(unavailable, args, 4_000)
+    # Page both lists together so a long list of disabled configurations
+    # cannot drop later selectable models or leave an unreachable tail.
+    width = args.limit
+    for rows, chunk in ((models, page), (unavailable, missing)):
+        if args.offset + len(chunk) < len(rows):
+            width = min(width, len(chunk))
+    end = args.offset + width
     return {
-        "models": models[args.offset : end],
+        "models": page[:width],
         "total": len(models),
-        "next_offset": end if end < len(models) else None,
+        "next_offset": end if end < max(len(models), len(unavailable)) else None,
         "defaults": defaults,
         "suggested": suggested,
-        "unavailable": unavailable[args.offset : end],
+        "unavailable": missing[:width],
         "unavailable_total": len(unavailable),
         "note": display("models.discoveryNote"),
     }

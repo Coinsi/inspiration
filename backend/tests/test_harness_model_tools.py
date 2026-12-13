@@ -18,7 +18,7 @@ from app.models.generation import GenerationJob, ProviderConfig
 from app.models.harness import ProductionRun
 from app.models.identity import Membership, User
 from app.models.personal_model import PersonalModelService
-from app.modules.harness import runtime, schemas, service
+from app.modules.harness import kernel, runtime, schemas, service
 from app.modules.tools import capabilities
 from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
@@ -289,3 +289,109 @@ def test_cloud_kernel_discovers_models_and_estimates_real_protocol_without_gener
             )
         }
         assert "media.models" in names
+
+
+def test_large_catalog_preserves_named_model_parameters_and_pagination(studio):
+    from tests.test_production_scaling import queries
+
+    client, sessions, ids = studio
+    root, cid = setup(client, ids["project"])
+    image = add(
+        client, root, cid, name="海报模型 0", protocol="gpt_image",
+        model="image-real-protocol", parameters={"size": ["1024x1024"], "quality": ["low"]},
+        max_reference_images=2,
+    )
+    with sessions.begin() as db:
+        profile = db.scalar(select(ProviderConfig).filter_by(provider_name=image["provider_name"]))
+        for index in range(1, 90):
+            db.add(ProviderConfig(
+                project_id=profile.project_id, kind=profile.kind, provider_name=f"large-{index}",
+                capabilities=profile.capabilities,
+                config={**profile.config, "display_name": f"海报模型 {index}",
+                        "model": f"image-{index}"},
+            ))
+    with sessions() as db:
+        user = context(db, ids)
+        tool = ToolContext(input_context={"model_goal": "请用海报模型 87 生成一张海报"})
+        with queries(db) as statements:
+            result = invoke(db, user, tool, "media.models", {"modality": "image"})
+        assert result.status == "succeeded"
+        raw = result.model_dump(mode="json")
+        receipt = runtime._trim_receipt(raw)
+        print("90 media profiles", len(statements), "SELECTs", len(json.dumps(
+            raw, ensure_ascii=False
+        )), "characters", "truncated", receipt.get("truncated", False))
+        assert not receipt.get("truncated") and len(statements) <= 13
+        data = receipt["data"]
+        assert data["total"] == 90
+        assert data["suggested"]["image"] == image["provider_name"]
+        assert data["next_offset"] == len(data["models"])
+        named = data["models"][0]
+        assert named["provider"] == "large-87"
+        assert named["param_schema"]["size"]["enum"] == ["1024x1024"]
+        compact = next(item for item in data["models"] if "detail_offset" in item)
+        detail = invoke(db, user, tool, "media.models", {
+            "modality": "image", "offset": compact["detail_offset"], "limit": 1,
+        })
+        row, = detail.data["models"]
+        assert row["provider"] == compact["provider"] and "detail_offset" not in row
+        assert row["param_schema"]["size"]["enum"] == ["1024x1024"]
+        for system in (kernel.QUOTE_SYSTEM, kernel.BATCH_SYSTEM):
+            packet = {
+                "steps": [{"receipt": receipt}], "task": {},
+                "tools": [{"name": "media.models"}, {"name": "media.generate"}],
+            }
+            view = kernel.decision_packet(packet, system)
+            assert [tool["name"] for tool in view["tools"]] == ["media.models"]
+        seen = set()
+        while True:
+            for model in data["models"]:
+                assert model["provider"] not in seen
+                seen.add(model["provider"])
+            if data["next_offset"] is None:
+                break
+            extra = invoke(db, user, tool, "media.models", {
+                "modality": "image", "offset": data["next_offset"],
+            })
+            data = runtime._trim_receipt(extra.model_dump(mode="json"))["data"]
+        assert len(seen) == 90
+        assert not db.scalar(select(GenerationJob.id))
+
+
+def test_large_schema_or_unavailable_tail_cannot_exhaust_catalog_cursor(studio, monkeypatch):
+    from app.modules.generation import service as providers
+
+    _, sessions, ids = studio
+    rows = [
+        {
+            "id": uuid.uuid4(), "provider_name": f"profile-{i}", "kind": "generation",
+            "enabled": True, "display_name": "A" * 150, "endpoint": None, "capabilities": {},
+            "config": {"modality": "image"},
+            "catalog_capabilities": None if i else {
+                "modalities": ["image"], "param_schema": {"large": "x" * 30000},
+            },
+        }
+        for i in range(100)
+    ]
+    monkeypatch.setattr(providers, "list_providers", lambda *args, **kwargs: rows)
+    unavailable = []
+    with sessions() as db:
+        ctx = context(db, ids)
+        cursor = 0
+        while True:
+            response = invoke(db, ctx, ToolContext(), "media.models", {
+                "offset": cursor, "limit": 100,
+            })
+            receipt = runtime._trim_receipt(response.model_dump(mode="json"))
+            assert receipt["status"] == "succeeded", receipt
+            data = receipt["data"]
+            if not cursor:
+                assert data["models"][0]["parameters_omitted"]
+            else:
+                assert data["models"] == []
+            unavailable.extend(row["provider"] for row in data["unavailable"])
+            if data["next_offset"] is None:
+                break
+            assert cursor < data["next_offset"] < 100
+            cursor = data["next_offset"]
+        assert unavailable == [f"profile-{i}" for i in range(1, 100)]

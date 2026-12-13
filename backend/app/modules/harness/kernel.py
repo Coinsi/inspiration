@@ -163,6 +163,7 @@ QUOTE_ENTRY_SYSTEM = """当前 task.goal 只要求估算生成费用。仅返回
 QUOTE_SYSTEM = """当前 task.goal 只询价。仅返回一个 JSON 动作。
 从 media.models 的回执选符合要求的模型。指定名称用 name 匹配，未指定用 suggested 的相应类型。
 provider 必须原样复制，价格由系统计算。
+仍有下页时可按 next_offset 翻页，参数不全可在同一分类用 detail_offset 作 offset、limit 填 1。
 每个不同配置一项，相同配置的独立请求填 copies。单次请求内多份填 count。
 格式 {"kind":"tool","tool":"media.quote","arguments":{"items":[
 {"provider":"复制实际值","request_type":"video","prompt":"用户描述","count":1}]}}
@@ -196,7 +197,8 @@ MODEL_MENU_SYSTEM = """你是 Inspiration 创作助手。当前需求在 task.go
 BATCH_SYSTEM = """你是 Inspiration 创作助手。当前需求在 task.goal，输出一个 JSON 动作。
 先看 steps 里 media.models 的回执。只能用其中支持目标媒体类型且允许生成的 provider 原文。
 用户指定的模型按 name 匹配，再复制 provider。没指定时用 suggested 中相应类型的值。
-看不到所需模型时用 question 询问，不能猜测、改写标识或私自换模型。
+仍有下页时可按 next_offset 翻页，参数不全可在同一分类用 detail_offset 作 offset、limit 填 1。
+查不到所需模型时用 question 询问，不能猜测、改写标识或私自换模型。
 独立制作、合计报价和提交确认使用同一个工具 media.plan，它会自动计算每项和总价。
 仅需一次 media.plan，每个不同镜头对应 items 一项，使用用户的画面描述。
 各项必填 provider、prompt 和 request_type。图片 image、视频 video、音频 audio。
@@ -434,6 +436,15 @@ def decision_packet(packet, system):
         BATCH_SYSTEM: {"media.plan", "media.estimate"},
         BATCH_RESULT_SYSTEM: set(),
     }.get(system)
+    if system in {QUOTE_SYSTEM, BATCH_SYSTEM}:
+        catalog = next((
+            (step["receipt"].get("data") or {}) for step in reversed(packet.get("steps", []))
+            if step.get("receipt", {}).get("tool") == "media.models"
+        ), {})
+        if catalog.get("next_offset") is not None or any(
+            "detail_offset" in item for item in catalog.get("models", [])
+        ):
+            only.add("media.models")
     view["tools"] = [
         {
             key: tool[key] for key in ("name", "input_schema", "description", "available")
