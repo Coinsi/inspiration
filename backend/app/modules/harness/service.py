@@ -47,14 +47,14 @@ def event(db, run, kind, payload=None, *, actor_id=None, request_key=None):
     return item
 
 
-def task_order():
+def task_order(task=ProductionTask):
     # Old rows keep their former order. New siblings follow the approved plan,
     # including a replacement that inherits its original node's position.
     return (
-        ProductionTask.plan_position.asc().nulls_first(),
-        ProductionTask.created_at,
-        ProductionTask.key,
-        ProductionTask.id,
+        task.plan_position.asc().nulls_first(),
+        task.created_at,
+        task.key,
+        task.id,
     )
 
 

@@ -1084,7 +1084,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 item for t in rows for item in t.state.get("saved_resources", [])
             ][-64:],
             "limits": {
-                "actions": sum(t.attempts for t in rows),
+                "actions": (
+                    rows[0].total_actions if rows and hasattr(rows[0], "total_actions")
+                    else sum(t.attempts for t in rows)
+                ),
                 "max_total_actions": run.policy.get("max_total_actions", 240),
                 "max_active_seconds": run.policy.get("max_active_seconds", 7200),
                 "max_tasks": run.policy.get("max_tasks", 64),

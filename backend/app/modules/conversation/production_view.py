@@ -88,11 +88,24 @@ _CONTEXT = (
 
 
 def task_query(run_ids):
+    # Count attempts before filtering obsolete work or guidance. This single
+    # indexed scan does not unpack any superseded checkpoint or result.
+    scoped = (
+        select(
+            Task.id, Task.run_id, Task.parent_id, Task.role, Task.key, Task.kind, Task.goal,
+            Task.status, Task.attempts, Task.created_at, Task.updated_at, Task.plan_position,
+            Task.error, Task.specification, Task.state, Task.result, Task.model_preview,
+            func.sum(Task.attempts).over(partition_by=Task.run_id).label("total_actions"),
+        )
+        .where(Task.run_id.in_(run_ids))
+        .subquery("scoped_steps")
+    )
+    visible = scoped.c
     state = jsonb_record(
-        Task.state, *_STATE, "steps", "review", "question", "job_receipt"
+        visible.state, *_STATE, "steps", "review", "question", "job_receipt"
     )
     result = jsonb_record(
-        Task.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
+        visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
     )
     s, r = state.c, result.c
     steps = _array(
@@ -103,30 +116,30 @@ def task_query(run_ids):
     receipts = _array(r.receipts, _job, condition=_has_job)
     return (
         select(
-            Task.id,
-            Task.run_id,
-            Task.parent_id,
-            Task.role,
-            Task.key,
-            Task.kind,
-            Task.goal,
-            Task.status,
-            Task.attempts,
-            Task.created_at,
-            Task.updated_at,
-            Task.error,
-            Task.specification["tool"].astext.label("tool"),
-            Task.specification[("arguments", "request_type")].astext.label("request_type"),
+            visible.id,
+            visible.run_id,
+            visible.parent_id,
+            visible.role,
+            visible.key,
+            visible.kind,
+            visible.goal,
+            visible.status,
+            visible.attempts, visible.total_actions,
+            visible.created_at,
+            visible.updated_at,
+            visible.error,
+            visible.specification["tool"].astext.label("tool"),
+            visible.specification[("arguments", "request_type")].astext.label("request_type"),
             *(s[k] for k in _STATE),
-            case((Task.status == "waiting_review", s.review)).label("review"),
-            case((Task.status == "waiting_input", s.question)).label("question"),
-            case((Task.status == "running", Task.model_preview)).label("model_preview"),
+            case((visible.status == "waiting_review", s.review)).label("review"),
+            case((visible.status == "waiting_input", s.question)).label("question"),
+            case((visible.status == "running", visible.model_preview)).label("model_preview"),
             case((_has_job(s.job_receipt), _job(s.job_receipt))).label("job_receipt"),
             steps.label("steps"),
-            case((Task.parent_id.is_(None), r.message)).label("message"),
+            case((visible.parent_id.is_(None), r.message)).label("message"),
             case(
                 (
-                    Task.parent_id.is_(None),
+                    visible.parent_id.is_(None),
                     _array(r.verified_outputs, lambda item: _pick(item, "reference")),
                 )
             ).label("verified_outputs"),
@@ -135,11 +148,11 @@ def task_query(run_ids):
             _pick(r.data, "job_id", "preview_job_id").label("result_data"),
             receipts.label("receipts"),
         )
-        .select_from(Task)
+        .select_from(scoped)
         .join(state, true())
         .join(result, true())
-        .where(Task.run_id.in_(run_ids), Task.status != "superseded")
-        .order_by(*task_order())
+        .where(visible.status != "superseded")
+        .order_by(*task_order(visible))
     )
 
 

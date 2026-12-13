@@ -270,3 +270,45 @@ def test_large_chat_refresh_reads_locators_without_returning_payloads(studio):
         narrow += payload(production_view.run_query(chat, [rid]))
         print("Projected result bytes (as JSON), full vs narrow", full, narrow)
         assert narrow * 20 < full
+
+
+def test_visible_progress_includes_the_cost_of_replaced_and_guidance_work(studio, monkeypatch):
+    from app.core.config import settings
+    from app.models.harness import ProductionTask
+    from app.modules.conversation import production_view
+    from tests.test_harness_conversation import conversation, start
+    from tests.test_production_scaling import queries
+
+    monkeypatch.setattr(settings, "production_harness_enabled", True)
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        history = "replaced private content" * 1500
+        turns = []
+        for ordinal in (1, 2):
+            message, run, _ = start(
+                db, ids, conversation(db, ids), agent_options={"profile": "extended"},
+            )
+            active, = service.tasks(db, run)
+            active.attempts = ordinal
+            db.add_all(ProductionTask(
+                run_id=run.id, key=f"old-{i}", goal=history, kind="agent",
+                role="worker", status="superseded", attempts=2, specification={},
+                state={"steps": [history]}, result={"message": history}, error={},
+            ) for i in range(96))
+            db.add(ProductionTask(
+                run_id=run.id, key="guide", goal="a past conversation", kind="agent",
+                role="impact", status="succeeded", attempts=3, specification={},
+                state={"guidance_id": str(uuid.uuid4())}, result={}, error={},
+            ))
+            turns.append((message, run))
+        db.flush()
+        with queries(db) as statements:
+            tasks = list(production_view.tasks(db, [run.id for _, run in turns]))
+        assert len(statements) == 1 and len(tasks) == 4
+        assert history not in repr(tasks)
+        totals = {run.id: i + 96 * 2 + 3 for i, (_, run) in enumerate(turns, 1)}
+        assert all(task.total_actions == totals[task.run_id] for task in tasks)
+        for message, run in turns:
+            production.publish(db, run)
+            assert len(message.progress) == 1
+            assert message.context["production"]["limits"]["actions"] == totals[run.id]
