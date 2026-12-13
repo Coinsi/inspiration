@@ -135,9 +135,11 @@ def read(db, ctx, run_id, known=None):
         ))
 
     value["execution"] = resources.execution_summary(run, tasks)
-    blocked = retry.blocked_generation_actions(db, run, tasks)
+    blocked = retry.retryable_generation_ids(db, run, tasks)
     for task in tasks:
-        if task.error.get("code") == "QUOTA_EXCEEDED":
+        if task.error.get("code") == "QUOTA_EXCEEDED" and not resources.needs_limit_update(
+            task.error, run.policy
+        ):
             # Retry eligibility also depends on the generation/creation ledgers.
             value.pop("cursor", None)
         task.output["error"] = retry.error_view(db, run, task, blocked_actions=blocked)

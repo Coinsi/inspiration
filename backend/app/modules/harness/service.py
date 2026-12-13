@@ -70,9 +70,7 @@ def tasks(db, run, *, refresh=False):
     )
 
 
-def latest_attempts(db, task_ids):
-    if not task_ids:
-        return {}
+def latest_attempt_query(task_ids, *columns):
     latest_id = (
         select(ProductionAttempt.id)
         .where(ProductionAttempt.task_id == ProductionTask.id)
@@ -81,12 +79,18 @@ def latest_attempts(db, task_ids):
         .correlate(ProductionTask)
         .scalar_subquery()
     )
-    query = (
-        select(ProductionAttempt)
+    return (
+        select(*columns)
         .select_from(ProductionTask)
         .join(ProductionAttempt, ProductionAttempt.id == latest_id)
         .where(ProductionTask.id.in_(task_ids))
     )
+
+
+def latest_attempts(db, task_ids):
+    if not task_ids:
+        return {}
+    query = latest_attempt_query(task_ids, ProductionAttempt)
     return {attempt.task_id: attempt for attempt in db.scalars(query)}
 
 
@@ -120,7 +124,7 @@ def _view_state(task):
 
 
 def out(db, run, detail=True):
-    from app.modules.harness.retry import blocked_generation_actions, error_view
+    from app.modules.harness.retry import error_view, retryable_generation_ids
 
     value = {
         key: getattr(run, key)
@@ -148,7 +152,7 @@ def out(db, run, detail=True):
     if detail:
         rows = tasks(db, run)
         value["execution"] = resources.execution_summary(run, rows)
-        blocked = blocked_generation_actions(db, run, rows)
+        blocked = retryable_generation_ids(db, run, rows)
         if run.status == "needs_plan_approval":
             value["plan_estimate"] = next((
                 t.state.get("pending_plan_estimate") for t in rows
@@ -551,7 +555,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 task.model_preview = None
                 task.status, task.lease_token, task.lease_expires_at = "canceled", None, None
     elif data.action == "update_limits":
-        from app.modules.harness.retry import generation_quota_attempts
+        from app.modules.harness.retry import generation_quota_tasks
 
         if run.status not in {"paused", "failed", "needs_attention", "needs_plan_approval"}:
             raise Conflict(msg('harness.pauseProductionFirstThenAdjustResourceLimits'))
@@ -569,7 +573,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 )
             )
         ]
-        generation_failures = generation_quota_attempts(db, eligible)
+        generation_failures = generation_quota_tasks(db, eligible)
         for task in eligible:
             # A policy change does not authorize a paid submission, even when
             # storage or transfer would now permit it. Require explicit retry.

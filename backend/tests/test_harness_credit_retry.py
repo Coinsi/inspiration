@@ -234,3 +234,70 @@ def test_existing_provider_job_never_becomes_a_credit_retry(studio):
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
         assert db.get(GenerationJob, jid).status == "pending"
+
+
+def test_no_paid_retry_or_retry_charge_until_all_resource_limits_fit(studio, monkeypatch):
+    client, sessions, ids = studio
+    model = configure(studio, credits=500)
+    arguments = {
+        "provider": model["provider_name"],
+        "prompt": "一个有窗的房间",
+        "request_type": "image",
+        "params": {}, "provider_params": {}, "references": [],
+    }
+    _, _, rid = seeded(
+        studio,
+        plan(("single", {
+            "kind": "tool", "tool": "media.generate", "arguments": arguments,
+            "expected_output": "artifact",
+        })),
+        budget_points=50, effects=["read", "generate"],
+        max_output_storage_bytes=0, max_media_transfer_bytes=0,
+    )
+    submitted = []
+    original = MockProvider.submit
+
+    def record(self, request):
+        submitted.append(request)
+        return original(self, request)
+
+    monkeypatch.setattr(MockProvider, "submit", record)
+    first = claim(sessions, rid)
+    runtime.execute(first, sessions)
+    tid = uuid.UUID(first["task_id"])
+    required = {"max_output_storage_bytes": 256 * 2**20, "max_media_transfer_bytes": 256 * 2**20}
+    url = endpoint(ids, rid)
+    before = client.get(url + "?view=inspector").json()
+    assert before["tasks"][0]["error"]["detail"] == {"run_limits": required}
+    assert "cursor" in before and not before["tasks"][0]["error"]["retryable"]
+    assert account(studio) == (500, 0)
+    assert not submitted
+
+    for key, amount in required.items():
+        assert retry_request(client, ids, rid, tid)[0].status_code == 409
+        with sessions() as db:
+            task = db.get(ProductionTask, tid)
+            assert task.status == "failed" and not task.state.get("retries")
+            assert not db.scalar(select(GenerationJob)) and not db.scalar(select(Creation))
+        reply = client.post(url + "/control?view=inspector", json={
+            "action": "update_limits", "limits": {key: amount},
+            "expected_revision": before["revision"], "request_key": str(uuid.uuid4()),
+        })
+        assert reply.status_code == 200, reply.text
+        before = reply.json()
+        assert before["status"] == before["tasks"][0]["status"] == "failed"
+        assert claim(sessions, rid) is None and not submitted
+        assert account(studio) == (500, 0)
+    assert before["tasks"][0]["error"]["retryable"] is True and "cursor" not in before
+    response, request = retry_request(client, ids, rid, tid)
+    assert response.status_code == 200, response.text
+    assert client.post(url + "/control", json=request).status_code == 200
+    replay = claim(sessions, rid)
+    runtime.execute(replay, sessions)
+    runtime.execute(replay, sessions)
+    assert len(submitted) == 1
+    assert account(studio) == (375, 0)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
+        assert db.scalar(select(func.count()).select_from(Creation)) == 1
+        assert db.get(ProductionTask, tid).state["retries"] == 1

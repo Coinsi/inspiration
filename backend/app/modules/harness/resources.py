@@ -12,6 +12,7 @@ LIMITS = {
     "output_storage_bytes": ("max_output_storage_bytes", 2147483648),
     "media_transfer_bytes": ("max_media_transfer_bytes", 4294967296),
 }
+_DEFAULTS = {field: default for field, default in LIMITS.values()} | {"max_preview_jobs": 12}
 
 
 def reserve_units(run, key, amounts, *, job_id=None, pending_jobs=()):
@@ -91,6 +92,16 @@ def ensure_limits(run):
         )
 
 
+def needs_limit_update(error, policy):
+    detail = error.get("detail", {})
+    if not isinstance(detail, dict) or "run_limits" not in detail:
+        return False
+    required = detail["run_limits"]
+    return not RunLimitExceeded.valid(required) or any(
+        policy.get(field, _DEFAULTS[field]) < minimum for field, minimum in required.items()
+    )
+
+
 def limit_relieved(error, before, after):
     """A policy patch can clear only the resource shortage it actually resolves."""
     if error.get("code") != "QUOTA_EXCEEDED":
@@ -98,17 +109,8 @@ def limit_relieved(error, before, after):
     detail = error.get("detail", {})
     if not isinstance(detail, dict) or detail.keys() - {"run_limits"}:
         return False
-    defaults = {field: default for field, default in LIMITS.values()}
-    defaults["max_preview_jobs"] = 12
     if "run_limits" in detail:
-        required = detail["run_limits"]
-        return (
-            RunLimitExceeded.valid(required)
-            and all(after[field] >= minimum for field, minimum in required.items())
-            and any(
-                before.get(field, defaults[field]) < minimum for field, minimum in required.items()
-            )
-        )
+        return needs_limit_update(error, before) and not needs_limit_update(error, after)
 
     # Older worker receipts carried a template and unit but no numeric threshold.
     # Never infer a resumable shortage from localized prose or an untyped quota.
@@ -126,7 +128,7 @@ def limit_relieved(error, before, after):
         field = LIMITS[unit][0]
     else:
         return False
-    return after[field] > before.get(field, defaults[field])
+    return after[field] > before.get(field, _DEFAULTS[field])
 
 
 def settle_units(run, key, actual):

@@ -198,7 +198,9 @@ def test_batch_quota_controls_require_live_receipt_lookup(studio):
         user = ctx(db, ids)
         with queries(db) as statements:
             light = inspector.read(db, user, rid)
-        assert len(statements) <= 4
+        assert len(statements) == 2
+        assert "production_attempt.result" not in statements[1]
+        assert "workbench_creation" in statements[1] and "generation_job" in statements[1]
         assert "cursor" not in light and "never expose" not in str(light)
         assert [t["error"]["retryable"] for t in light["tasks"]] == [False] * 3 + [True] * 29
 
@@ -256,3 +258,70 @@ def test_stacked_limits_require_explicit_recovery_and_preserve_same_attempts(stu
     final = client.get(_inspect(url)).json()
     assert final["status"] == "succeeded"
     assert final["execution"]["actions"] == final["execution"]["peak_attempts"] == 2
+
+
+def test_inspector_can_cache_resource_blocks_without_loading_attempt_payloads(studio):
+    _, sessions, ids = studio
+    rid, _ = setup_run(sessions, ids, task_count=64)
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        run.status = "failed"
+        run.policy = {**run.policy, "max_model_tokens": 1}
+        for task in service.tasks(db, run):
+            task.status = "failed"
+            task.error = {"code": "QUOTA_EXCEEDED", "detail": {
+                "run_limits": {"max_model_tokens": 24000}
+            }}
+        db.commit()
+    with sessions() as db:
+        user = ctx(db, ids)
+        with queries(db) as statements:
+            view = inspector.read(db, user, rid)
+            assert all(not task["error"]["retryable"] for task in view["tasks"])
+            assert inspector.read(db, user, rid, view["cursor"]) is None
+        assert len(statements) == 2
+        assert all("production_attempt" not in sql for sql in statements)
+
+
+def test_only_the_latest_valid_request_can_offer_a_retry(studio):
+    # A single inspect checks all rows without parsing inputs or copying stored prompts.
+    from app.models.creation import Creation
+
+    _, sessions, ids = studio
+    rid, _ = setup_run(sessions, ids, task_count=10)
+    existing = uuid.uuid4()
+    with sessions() as db:
+        run = db.get(ProductionRun, rid)
+        run.status = "failed"
+        db.add(Creation(
+            project_id=run.project_id, created_by=run.created_by,
+            request_key=existing, title="已经受理", request={},
+        ))
+        tasks = service.tasks(db, run)
+        for i, task in enumerate(tasks):
+            task.status = "failed"
+            task.error = {"code": "QUOTA_EXCEEDED"}
+            original = {"tool": "media.generate", "arguments": {"prompt": "x" * 16000}}
+            db.add(ProductionAttempt(
+                task_id=task.id, number=1, status="failed", lease_token=task.lease_token,
+                operation=original, result={"evidence": "y" * 50000},
+            ))
+            override = [
+                {"request_key": None}, {"request_key": "bad"}, {"request_key": str(existing)},
+                {"request_key": 123}, {"request_key": [str(existing)]}, {"arguments": None},
+                {"tool": "media.process"}, {}, {"request_key": str(uuid.uuid4())},
+                {"request_key": uuid.uuid4().hex},
+            ][i]
+            db.add(ProductionAttempt(
+                task_id=task.id, number=2, status="failed", lease_token=uuid.uuid4(),
+                operation={**original, **override},
+            ))
+        db.commit()
+
+    with sessions() as db:
+        user = ctx(db, ids)
+        with queries(db) as statements:
+            view = inspector.read(db, user, rid)
+        assert len(statements) == 2 and "production_attempt.result" not in statements[1]
+        assert [t["error"]["retryable"] for t in view["tasks"]] == [False] * 7 + [True] * 3
+        assert len(json.dumps(view, default=str)) < 15000
