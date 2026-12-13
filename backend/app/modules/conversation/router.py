@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, _bearer, get_project_context, require_action
-from app.modules.conversation import schemas, service
+from app.modules.conversation import objects, schemas, service
 
 router = APIRouter(prefix="/projects/{project_id}/conversations", tags=["conversations"])
 DB = Depends(get_db, scope="function")
@@ -52,6 +52,30 @@ def listing(
 @router.post("")
 def create(data: schemas.Create, ctx: ProjectContext = WRITE, db: Session = DB):
     return service.create(db, ctx, data)
+
+
+@router.get("/objects")
+def creative_objects(
+    kind: objects.BrowseKind,
+    q: str = Query("", max_length=120),
+    source_id: uuid.UUID | None = None,
+    after: uuid.UUID | None = None,
+    totals: bool = False,
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+):
+    return objects.browse(
+        db, ctx.project.id, kind, q=q, source_id=source_id, after=after, totals=totals,
+    )
+
+
+@router.get("/objects/labels")
+def object_labels(
+    ids: Annotated[list[uuid.UUID], Query(min_length=1, max_length=12)],
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+):
+    return objects.labels(db, ctx.project.id, ids)
 
 
 @router.get("/activity")
