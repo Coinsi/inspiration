@@ -292,3 +292,54 @@ def test_invalid_edit_feedback_supplies_only_declared_keys_and_does_not_grant_ex
     })
     assert corrected.edit.mute and corrected.edit.aspect_ratio == "9:16"
     assert all(name in kernel.RECENT_VIDEOS_SYSTEM for name in schemas.AssemblyOptions.model_fields)
+
+
+def test_mixed_directory_reader_can_find_the_shot_editor_without_loading_it_for_lookups():
+    import copy
+
+    discover = {
+        "name": "capabilities.discover",
+        "input_schema": {"properties": {"names": {"items": {"enum": [
+            "project.browse", "story.update_shots", "media.read_timeline", "project.create_asset",
+        ]}}}},
+    }
+    browse = {"name": "project.browse"}
+    timeline = {"name": "media.read_timeline"}
+    steps = [{"receipt": {"tool": discover["name"], "loaded": [browse["name"], timeline["name"]]}}]
+    packet = {
+        "tools": [discover, browse, timeline],
+        "steps": steps, "task": {"goal": "Find shots", "expected_output": "reply"},
+    }
+    copy_before = copy.deepcopy(packet)
+    assert kernel.pending_lookup(packet)
+    assert kernel.system_for(packet) == kernel.BROWSE_CHOICE_SYSTEM
+    view = kernel.decision_packet(packet, kernel.system_for(packet))
+    assert [tool["name"] for tool in view["tools"]] == [t["name"] for t in packet["tools"]]
+    assert view["steps"] == [] and packet == copy_before
+    choices = view["tools"][0]["input_schema"]["properties"]["names"]["items"]["enum"]
+    assert choices == ["project.browse", "story.update_shots", "media.read_timeline"]
+    index = {"receipt": {"tool": discover["name"], "loaded": [], "data": ["project.create_asset"]}}
+    for active in ([discover, browse], packet["tools"]):
+        extended = {**packet, "tools": active, "steps": [*steps, index]}
+        if timeline not in active:
+            extended["steps"].insert(1, {"receipt": {
+                "tool": browse["name"], "status": "succeeded", "data": {"kind": "shot"},
+            }})
+        assert kernel.system_for(extended) == kernel.SYSTEM
+        assert kernel.decision_packet(extended, kernel.SYSTEM) is extended
+    assert kernel.system_for({**packet, "tools": [discover, browse]}) == kernel.FETCH_SYSTEM
+    other = {"receipt": {"tool": "media.read_timeline", "status": "succeeded", "data": {}}}
+    assert kernel.system_for({**packet, "steps": [*steps, other]}) == kernel.SYSTEM
+
+    shot = {"receipt": {"tool": "project.browse", "status": "succeeded", "data": {
+        "kind": "shot", "items": [{"name": "One", "id": "actual"}],
+    }}}
+    packet["steps"] = [*steps, shot]
+    assert not kernel.pending_lookup(packet)
+    assert kernel.system_for({**packet, "tools": [discover, browse]}) == kernel.BROWSE_CHOICE_SYSTEM
+    assert kernel.decision_packet(packet, kernel.system_for(packet))["steps"] == [shot]
+    assert kernel.system_for({
+        **packet, "tools": [*packet["tools"], {"name": "story.update_shots"}],
+    }) == kernel.SHOT_EDIT_SYSTEM
+    discover["input_schema"]["properties"]["names"]["items"]["enum"].remove("story.update_shots")
+    assert kernel.system_for(packet) == kernel.SYSTEM
