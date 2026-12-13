@@ -11,11 +11,16 @@ import copy
 import logging
 import threading
 import uuid
+from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from functools import cache
+from time import monotonic
 
 from kombu.exceptions import OperationalError as BrokerUnavailable
-from sqlalchemy import and_, bindparam, func, or_, select, true, update
-from sqlalchemy.orm import aliased
+from sqlalchemy import and_, bindparam, case, func, or_, select, true, update
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Bundle, aliased
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -26,6 +31,9 @@ from app.models.harness import ProductionRun
 from app.modules.generation.error_copy import set_job_error
 
 log = logging.getLogger(__name__)
+BATCH_SIZE = 32
+SWEEP_SECONDS = 5
+DRAIN_SECONDS = 0.25
 LEASE_SECONDS = 60
 LEASE_CONTEXT = "generation_delivery_leases"
 
@@ -35,8 +43,15 @@ class LeaseLost(RuntimeError):
 
 
 def policy(job):
-    snapshot = job.input_snapshot or {}
+    snapshot = job.input_snapshot if job.input_snapshot is not None else {}
+    if not isinstance(snapshot, dict):
+        return None
+    operation = snapshot.get("operation")
+    if operation is not None and not isinstance(operation, str):
+        return None
     origin = snapshot.get("harness_origin")
+    if origin is not None and not isinstance(origin, dict):
+        return None
     if (
         job.provider != "local"
         and isinstance(origin, dict)
@@ -129,23 +144,47 @@ def enqueue(db, job):
     return row
 
 
+_batch_connection = ContextVar("generation_batch_connection", default=None)
+
+
+def _new_connection():
+    from app.tasks.celery_app import celery_app
+
+    return celery_app.connection_for_write(
+        connect_timeout=2,
+        transport_options={
+            "max_retries": 0,
+            "socket_timeout": 2,
+            "socket_connect_timeout": 2,
+        },
+    )
+
+
+@contextmanager
+def _batch_publisher():
+    """Share a lazy writer only within this synchronous post-commit batch."""
+    with ExitStack() as scope:
+        @cache
+        def connection():
+            return scope.enter_context(_new_connection())
+
+        token = _batch_connection.set(connection)
+        try:
+            yield
+        finally:
+            _batch_connection.reset(token)
+
+
 def publish(job, *, receipt_only=False):
     if settings.generation_executor == "local":
         from app.modules.generation import jobs
 
         jobs.pool.submit(jobs._local, job.id, receipt_only=receipt_only)
     else:
-        from app.tasks.celery_app import celery_app
         from app.tasks.generation_tasks import run_generation_job
 
-        with celery_app.connection_for_write(
-            connect_timeout=2,
-            transport_options={
-                "max_retries": 0,
-                "socket_timeout": 2,
-                "socket_connect_timeout": 2,
-            },
-        ) as connection:
+        writer = _batch_connection.get()
+        with nullcontext(writer()) if writer else _new_connection() as connection:
             run_generation_job.apply_async(
                 args=[str(job.id)],
                 kwargs={"receipt_only": True} if receipt_only else {},
@@ -614,8 +653,25 @@ def _ready_batch(db, now, limit):
     # Sort narrow keys once. A correlated primary-key lookup locks only the jobs
     # we take and walks past locked entries without joining the backlog to itself.
     ordered = select(ranked).order_by(*fair_order(ranked)).offset(0).subquery()
+    # Policy needs only these control fields. Never hydrate prompts, routing
+    # credentials, receipt handles or model parameters to publish an ID.
+    job = GenerationJob
+    snapshot = job.input_snapshot
+    contract = case((func.jsonb_typeof(snapshot) == "object", func.jsonb_build_object(
+        "operation", func.coalesce(snapshot["operation"], func.to_jsonb("generate")),
+        "harness_origin", snapshot["harness_origin"],
+        "engineering_change_id", case((job.provider == "local", snapshot["engineering_change_id"])),
+        type_=JSONB,
+    )))
     locked = (
-        select(EngineeringDelivery, GenerationJob)
+        select(
+            EngineeringDelivery.job_id, EngineeringDelivery.state, EngineeringDelivery.attempts,
+            EngineeringDelivery.dispatch_run_id, EngineeringDelivery.next_attempt_at,
+            EngineeringDelivery.last_error,
+            job.id, job.created_by, job.provider, job.status, job.request_type,
+            func.nullif(job.external_job_id, "").is_not(None).label("has_receipt"),
+            contract.label("input_snapshot"),
+        )
         .join(GenerationJob, GenerationJob.id == EngineeringDelivery.job_id)
         .where(
             EngineeringDelivery.job_id == ordered.c.job_id,
@@ -627,8 +683,13 @@ def _ready_batch(db, now, limit):
         .limit(1)
         .lateral()
     )
+    columns = locked.c
+    metadata = Bundle(
+        "job", columns.id, columns.created_by, columns.provider, columns.status,
+        columns.request_type, columns.has_receipt, columns.input_snapshot,
+    )
     query = (
-        select(aliased(EngineeringDelivery, locked), aliased(GenerationJob, locked))
+        select(aliased(EngineeringDelivery, locked), metadata)
         .select_from(ordered)
         .join(locked, true())
         .order_by(*fair_order(ordered))
@@ -638,10 +699,13 @@ def _ready_batch(db, now, limit):
 
 
 def pump(limit=20):
+    """Return the number of due deliveries inspected, regardless of broker health."""
+    return _pump_batch(limit)[0] if limit > 0 else 0
+
+
+def _pump_batch(limit):
     from sqlalchemy.dialects.postgresql import insert
 
-    if limit <= 0:
-        return 0
     now = datetime.now(UTC)
     turns, messages = {}, []
     redeliver = now + timedelta(seconds=30)
@@ -650,17 +714,16 @@ def pump(limit=20):
         for position, (row, job) in enumerate(batch):
             receipt = row.state == "awaiting_poll"
             expected = {"running", "canceled"} if receipt else {"pending"}
-            if job.status not in expected or (receipt and not job.external_job_id):
+            if job.status not in expected or (receipt and not job.has_receipt):
                 row.state, row.last_error = "acknowledged", None
                 continue
-            if not eligible(job):
+            if job.input_snapshot is None or not eligible(job):
                 row.state, row.last_error = "rejected", "Job no longer satisfies delivery contract"
                 continue
             if job.created_by:
                 turns[job.created_by] = now + timedelta(microseconds=position)
             row.attempts += 1
             row.next_attempt_at, row.last_error = redeliver, None
-            db.expunge(job)  # Publication needs no session or lazy reload after commit.
             messages.append((job, row.state, row.attempts))
         if turns:
             stmt = insert(GenerationDispatchTurn).values(
@@ -681,31 +744,32 @@ def pump(limit=20):
     # A crash at any point leaves the committed redelivery deadline intact.
     errors = []
     broker_error = None
-    for job, state, attempt in messages:
-        # Each sweep uses one broker. Bound a connection outage to one failed
-        # connection per batch. Other failures are specific to the message.
-        error_type = broker_error
-        if not error_type:
-            try:
-                if state == "awaiting_poll":
-                    publish(job, receipt_only=True)
-                else:
-                    publish(job)
-            except BrokerUnavailable as exc:
-                broker_error = error_type = type(exc).__name__
-            except Exception as exc:
-                error_type = type(exc).__name__
-        if error_type:
-            errors.append(
-                {
-                    "jid": job.id,
-                    "prior_state": state,
-                    "attempt_no": attempt,
-                    "error_type": error_type,
-                    "retry_at": datetime.now(UTC)
-                    + timedelta(seconds=min(300, 5 * 2 ** min(attempt, 6))),
-                }
-            )
+    with _batch_publisher():
+        for job, state, attempt in messages:
+            # Each sweep uses one broker. Bound a connection outage to one failed
+            # connection per batch. Other failures are specific to the message.
+            error_type = broker_error
+            if not error_type:
+                try:
+                    if state == "awaiting_poll":
+                        publish(job, receipt_only=True)
+                    else:
+                        publish(job)
+                except BrokerUnavailable as exc:
+                    broker_error = error_type = type(exc).__name__
+                except Exception as exc:
+                    error_type = type(exc).__name__
+            if error_type:
+                errors.append(
+                    {
+                        "jid": job.id,
+                        "prior_state": state,
+                        "attempt_no": attempt,
+                        "error_type": error_type,
+                        "retry_at": datetime.now(UTC)
+                        + timedelta(seconds=min(300, 5 * 2 ** min(attempt, 6))),
+                    }
+                )
     if errors:
         table = EngineeringDelivery.__table__
         with SessionLocal() as db:
@@ -721,22 +785,30 @@ def pump(limit=20):
                 errors,
             )
             db.commit()
-    return len(batch)
+    return len(batch), broker_error is not None
 
 
 def start():
     stop = threading.Event()
 
     def run():
+        next_recovery = 0.0
         while not stop.is_set():
+            delay = SWEEP_SECONDS
             try:
-                recover_expired(limit=10)
-                pump(limit=10)
+                if monotonic() >= next_recovery:
+                    recover_expired(limit=BATCH_SIZE)
+                    next_recovery = monotonic() + SWEEP_SECONDS
+                taken, offline = _pump_batch(BATCH_SIZE)
+                # Drain a burst promptly while retaining the idle cadence and
+                # the broker-outage backoff. Recheck fairness for every page.
+                if taken == BATCH_SIZE and not offline:
+                    delay = DRAIN_SECONDS
             except Exception:
                 log.exception(
                     "Engineering delivery sweep failed; committed jobs remain recoverable"
                 )
-            stop.wait(5)
+            stop.wait(delay)
 
     thread = threading.Thread(target=run, name="engineering-delivery", daemon=True)
     thread.start()
