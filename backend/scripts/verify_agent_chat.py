@@ -775,7 +775,7 @@ def verify_expiry(token, seconds):
     try:
         old = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
         assert old.status_code == 401, old.status_code
-        log("Expired credentials rejected. The detached workflow finished independently.")
+        log("Expired credentials rejected by the project API.")
     finally:
         client.close()
 

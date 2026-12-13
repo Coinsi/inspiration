@@ -247,19 +247,54 @@ def audit(phase, ledger, story):
         return str(run.conversation_id), str(run.id)
 
 
+def pending_cut():
+    """Freeze the active review and the exact validated originals across a login gap."""
+    from app.core.database import SessionLocal
+    from app.models.conversation import ConversationMessage
+    from app.models.generation import Generation
+    from app.models.harness import ProductionRun
+    from app.models.timeline import Timeline
+
+    with SessionLocal() as db:
+        run = db.scalars(select(ProductionRun)).one()
+        pending = [
+            row for row in db.scalars(select(ConversationMessage).where(
+                ConversationMessage.execution_id == run.id, ConversationMessage.role == "assistant",
+            )) if row.context.get("production", {}).get("is_current")
+        ]
+        turn, = pending
+        review, = turn.context["production"]["reviews"]
+        assert review["tool"] == "project.create_timeline" and review["review_id"]
+        assert db.scalar(select(Timeline.id)) is None
+        outputs = list(db.execute(
+            select(Generation.id, Generation.job_id, Generation.output_blob_hash)
+            .order_by(Generation.id)
+        ))
+        assert len(outputs) == 2
+        return run.id, run.revision, turn.id, review, outputs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for flag, key in [("llama-server", "HARNESS_LLAMA_SERVER"), ("gguf", "HARNESS_GGUF")]:
         value = os.getenv(key)
         parser.add_argument("--" + flag, type=local_file, default=value, required=not value)
     parser.add_argument("--accepted-seconds", type=int, default=0)
+    parser.add_argument(
+        "--cut-seconds", type=int, default=0,
+        help="Stay offline after both clips are verified, before accepting the cut.",
+    )
     parser.add_argument("--postgres-history", action="store_true")
     parser.add_argument(
         "--assemble", action="store_true",
         help="Also review a cut across a third restart and deliver one verified MP4.",
     )
     args = parser.parse_args()
-    if not __debug__ or not 0 <= args.accepted_seconds <= 7 * 86400:
+    if args.cut_seconds and not args.assemble:
+        parser.error("--cut-seconds requires --assemble")
+    if not __debug__ or not all(
+        0 <= value <= 7 * 86400 for value in (args.accepted_seconds, args.cut_seconds)
+    ):
         parser.error("Use assertions and an offline wait between zero and seven days")
     if not args.gguf.lower().endswith(".gguf"):
         parser.error("--gguf must be a local GGUF model")
@@ -312,6 +347,7 @@ def main():
             identity = current
             if phase == "result":
                 break
+            saved_cut = pending_cut() if phase == "cut" else None
             log("All client, model and application processes exited. Replacing services.")
             engine.dispose()
             crash(require_queued=False)
@@ -324,6 +360,14 @@ def main():
                 chat.verify_expiry(token, args.accepted_seconds)
                 log("Releasing original receipts after", int(time.monotonic() - start), "seconds")
                 ledger["release"].set()
+            elif phase == "cut":
+                start = time.monotonic()
+                log("Cut waiting for user review for", args.cut_seconds, "seconds")
+                time.sleep(args.cut_seconds)
+                assert audit(phase, ledger, story) == identity
+                assert pending_cut() == saved_cut
+                chat.verify_expiry(token, args.cut_seconds)
+                log("Same unapproved cut and two originals after", int(time.monotonic() - start))
         engine.dispose()
         log("PASS local GGUF,", len(phases) + 1, "Chrome visits,", len(phases),
             "cold restarts and one replay.")

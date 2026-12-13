@@ -356,10 +356,10 @@ python backend/scripts/verify_agent_model.py \
 
 ### 用浏览器跨重启复验
 
-在仓库根目录先构建 `frontend/dist`。准备本地 Chrome、Playwright、本机语言模型、PostgreSQL、Redis 和上述 Temporal 服务镜像。可用 `PLAYWRIGHT_MODULE` 指向本地安装的 Playwright 模块，`ARTIFACT_DIR` 指向单独的临时截图目录。只在隔离的本地环境运行。示例在受理后实际等待 45 秒。
+在仓库根目录先构建 `frontend/dist`。准备本地 Chrome、Playwright、本机语言模型、PostgreSQL、Redis 和上述 Temporal 服务镜像。可用 `PLAYWRIGHT_MODULE` 指向本地安装的 Playwright 模块，`ARTIFACT_DIR` 指向单独的临时截图目录。只在隔离的本地环境运行。示例在受理后实际等待 45 秒，再在成片剪辑待确认时等待 30 秒。
 
 ```sh
-python backend/scripts/verify_agent_creation.py --postgres-history --accepted-seconds 45 --assemble
+python backend/scripts/verify_agent_creation.py --postgres-history --accepted-seconds 45 --assemble --cut-seconds 30
 ```
 
-从一次用户消息开始，依次在浏览器核对小说首章、剧本和来源、两条分镜、报价、剪辑和导出。关闭浏览器及工作进程后重启业务库、Redis、Temporal 历史库和服务端。带 `--assemble` 时分四次打开浏览器，最后两次不启动语言模型。视频上游使用本机 HTTP 替身。检查两个请求、两笔结算、两段原片以及唯一导出文件。解码导出文件的实际画面和音频，验证两段测试片的次序和静音。去掉 `--assemble` 可以只验收原片，去掉 `--postgres-history` 可以改用本机 CLI。每次运行使用新的隔离空间，结束后自动清理服务。
+从一次用户消息开始，依次在浏览器核对小说首章、剧本和来源、两条分镜、报价、剪辑和导出。关闭浏览器及工作进程后重启业务库、Redis、Temporal 历史库和服务端。带 `--assemble` 时分四次打开浏览器，最后两次不启动语言模型。用 `--cut-seconds` 单独延长原片验收后的离线时间。重登时核对同一个对话、审批内容、两段素材的任务编号和哈希，并确认审批前没有创建时间线。视频上游使用本机 HTTP 替身。检查两个请求、两笔结算、两段原片以及唯一导出文件。解码导出文件的实际画面和音频，验证两段测试片的次序和静音。去掉 `--assemble` 可以只验收原片，去掉 `--postgres-history` 可以改用本机 CLI。每次运行使用新的隔离空间，结束后自动清理服务。
