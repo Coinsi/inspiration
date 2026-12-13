@@ -458,8 +458,9 @@ def test_clients_cannot_add_export_to_a_save_only_plan(studio, monkeypatch):
 
 
 @pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("replaced", [False, True], ids=["intact", "changed-grant"])
 def test_approved_export_recovers_on_either_side_of_enqueue(
-    studio, monkeypatch, tmp_path, when
+    studio, monkeypatch, tmp_path, when, replaced
 ):
     from datetime import timedelta
 
@@ -473,10 +474,6 @@ def test_approved_export_recovers_on_either_side_of_enqueue(
     ticket = claim(sessions, rid)
     if when == "before":
         request = crash_before_enqueue(monkeypatch, sessions, ticket)
-        retry = claim(sessions, rid)
-        assert retry and retry["attempt_id"] != ticket["attempt_id"]
-        runtime.execute(ticket, sessions)
-        runtime.execute(retry, sessions)
     else:
         original = runtime.invoke
 
@@ -494,6 +491,39 @@ def test_approved_export_recovers_on_either_side_of_enqueue(
             request = op["request_key"]
             db.get(ProductionTask, key).lease_expires_at = service.now() - timedelta(seconds=2)
         assert claim(sessions, rid) is None
+
+    if replaced:
+        from sqlalchemy.orm.attributes import flag_modified
+
+        with sessions.begin() as db:
+            task = db.get(ProductionTask, key)
+            assert task.status == "uncertain"
+            action = task.state["pending_action"]
+            # 1 compares equal to True in Python but is a different wire value.
+            changed = {**action, "arguments": {**action["arguments"], "mute": 1}}
+            task.state = {**task.state, "pending_action": changed}
+            flag_modified(task, "state")  # SQLAlchemy also compares True == 1.
+        with sessions() as db:
+            state = db.get(ProductionTask, key).state
+            assert type(state["pending_action"]["arguments"]["mute"]) is int
+            assert state["outline"]["export"]["arguments"]["mute"] is True
+        assert claim(sessions, rid) is None
+        runtime.execute(ticket, sessions)
+        with sessions() as db:
+            task = db.get(ProductionTask, key)
+            assert task.status == "uncertain"
+            assert type(task.state["pending_action"]["arguments"]["mute"]) is int
+            assert not task.state.get("waiting_job_id")
+            renders = db.scalars(select(GenerationJob).where(GenerationJob.provider == "local"))
+            assert len(list(renders)) == int(when == "after")
+        return
+
+    if when == "before":
+        retry = claim(sessions, rid)
+        assert retry and retry["attempt_id"] != ticket["attempt_id"]
+        runtime.execute(ticket, sessions)
+        runtime.execute(retry, sessions)
+    else:
         assert claim(sessions, rid) is None
     with sessions() as db:
         task = db.get(ProductionTask, key)
