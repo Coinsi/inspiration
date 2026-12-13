@@ -1187,5 +1187,6 @@
   "modelBeforeRetry": "重试前更换文字模型",
   "modelRetryHint": "只更改后续步骤使用的文字模型。确认后，选中失败的步骤并重试。",
   "modelUpdatedBeforeRetry": "已更新文字模型。请在需要继续的步骤上点“重试”。",
-  "originWaitHint": "更换到另一台服务后可以继续。使用原服务的其他模型仍需等到重试时间。"
+  "originWaitHint": "更换到另一台服务后可以继续。使用原服务的其他模型仍需等到重试时间。",
+  "assemblyExportFormat": "MP4 · {{aspect}} · {{height}}p"
 }

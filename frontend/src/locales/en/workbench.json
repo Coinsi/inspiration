@@ -1189,5 +1189,6 @@
   "modelBeforeRetry": "Change text model before retrying",
   "modelRetryHint": "This changes the text model for future steps. After confirming, retry the failed step.",
   "modelUpdatedBeforeRetry": "Text model updated. Select Retry on the step you want to run.",
-  "originWaitHint": "Switch to a different service to continue sooner. Models on the same service share the original retry time."
+  "originWaitHint": "Switch to a different service to continue sooner. Models on the same service share the original retry time.",
+  "assemblyExportFormat": "MP4 · {{aspect}} · {{height}}p"
 }

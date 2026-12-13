@@ -222,7 +222,9 @@ export function NewTimelineDecision({
         })}
       </ol>
       {render ? <div className="assembly-format">
-        <bdi dir="ltr">MP4 · {render.aspect_ratio} · {render.height}p</bdi>
+        <bdi dir="ltr">{t("workbench:assemblyExportFormat", {
+          aspect: render.aspect_ratio, height: render.height,
+        })}</bdi>
         <span>{t(render.mute ? "workbench:assemblyMuted" : "workbench:assemblyOriginal")}</span>
         <small>{t("workbench:assemblyResult")}</small>
       </div> : <small>{t("workbench:assemblyNoExport")}</small>}
