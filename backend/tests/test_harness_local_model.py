@@ -68,6 +68,17 @@ def writer(studio, local_writer, monkeypatch):
         keys = {"kind", "tool", "arguments", "name", "function", "type", "message", "artifacts"}
         print("Action", type(action).__name__,
               sorted(keys.intersection(action)) if isinstance(action, dict) else [], flush=True)
+        if isinstance(action, dict) and action.get("kind") == "outline":
+            from app.modules.harness import assembly, outline
+
+            known = outline.DRAFTS | {
+                outline.MEDIA, "media.models", assembly.CREATE, assembly.EXPORT,
+            }
+            if isinstance(action.get("tools"), list):
+                print("Outline", [
+                    name if isinstance(name, str) and name in known else "unknown"
+                    for name in action["tools"][:16]
+                ], flush=True)
         if isinstance(action, dict) and action.get("tool") in {
             "story.update_shots", "project.browse",
         }:

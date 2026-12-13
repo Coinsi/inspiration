@@ -168,6 +168,60 @@ def test_file_delivery_coordinator_can_quote_without_weakening_advanced_contract
         assert kernel.system_for({**selection, "task": {**task, **change}}) == kernel.SYSTEM
 
 
+def test_batch_shorthand_can_only_discover_the_offered_catalog(monkeypatch):
+    import copy
+    import json
+
+    from app.adapters.assist import cloud_llm
+
+    pair = ["media.models", "media.plan"]
+    allowed = [*pair, "story.append_shots"]
+    menu = {
+        "name": "capabilities.discover",
+        "input_schema": {"properties": {"names": {"items": {"enum": allowed}}}},
+    }
+    task = schemas.TaskSpec(
+        key="coordinator", goal="two clips", role="coordinator", expected_output="artifact",
+        output_requirements={"media_type": "video", "has_video": True},
+    ).model_dump()
+    packet = {
+        "task": task, "policy": {}, "tools": [menu],
+        "context": {"history": [{"content": "the last two shots", "trust": "quoted_history"}]},
+    }
+    initial = copy.deepcopy(packet)
+    prepared = kernel.prepare_cloud_prompt(packet)
+    assert prepared.system == kernel.MEDIA_ENTRY_SYSTEM
+    assert prepared.view["context"] == packet["context"] and prepared.view["tools"] == [menu]
+    assert "contract" not in prepared.view["task"] and packet == initial
+    usage = {"input_tokens": 120}
+    config = {"model": "test", "base_url": "unused", "api_key": "unused"}
+    for names in (pair, ["media.plan"]):
+        action = {"kind": "outline", "tools": names}
+        monkeypatch.setattr(
+            cloud_llm, "_chat", lambda *a, data=action, **kw: (json.dumps(data), usage)
+        )
+        result, tokens = kernel.decide_with_usage("cloud_llm", config, packet, prompt=prepared)
+        assert isinstance(result, schemas.ToolAction) and tokens == usage
+        assert result.tool == "capabilities.discover" and result.arguments == {"names": pair}
+        general = kernel.CloudPrompt(kernel.SYSTEM, prepared.view)
+        assert kernel._entry_action(general, action) == action
+        for tool in ({**menu, "available": False}, {"name": menu["name"]}):
+            other = kernel.prepare_cloud_prompt({**packet, "tools": [tool]})
+            assert kernel._entry_action(other, action) == action
+
+    for other in (
+        {"edit": {"name": "cut"}}, {"arguments": {}}, {"tools": [*pair, "media.export_timeline"]},
+        {"tools": ["story.append_shots", "media.plan"]}, {"tools": ["media.generate"]},
+        {"tools": ["media.plan", "project.create_timeline"]}, {"kind": "tool"},
+    ):
+        action = {"kind": "outline", "tools": pair, **other}
+        assert kernel._entry_action(prepared, action) == action
+    allowed.remove("media.plan")
+    incomplete = kernel.prepare_cloud_prompt(packet)
+    action = {"kind": "outline", "tools": pair}
+    assert kernel._entry_action(incomplete, action) == action
+
+
 def test_shot_tool_uses_the_real_directory_then_restores_the_full_edit_contract():
     import copy
 
