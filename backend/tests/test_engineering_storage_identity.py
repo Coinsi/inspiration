@@ -93,3 +93,62 @@ def test_remote_repair_uses_a_distinct_object_key(studio, tmp_path, monkeypatch)
         db.commit()
         del store.objects[tuple(old_uri.split("/", 1))]
         assert cas.read_bytes(db.get(Blob, digest)) == source.read_bytes()
+
+
+def test_overlapping_replacements_have_ordered_locks_and_keep_original_metadata(studio, tmp_path):
+    import hashlib
+    from contextlib import nullcontext
+    from threading import Barrier
+
+    import pytest
+
+    from tests.test_engineering_graph_batch import queries
+
+    _, sessions, _ = studio
+    entries = {}
+    for i in range(129):
+        data = f"archived bytes {i}".encode()
+        key = hashlib.sha256(data).hexdigest()
+        (tmp_path / key).write_bytes(data)
+        entries[key] = {
+            "size": len(data), "mime": "application/octet-stream",
+            "width": 32, "height": 32, "duration_ms": None,
+        }
+    first = next(iter(entries))
+    with sessions.begin() as db:
+        existing = cas.put_bytes(
+            db, (tmp_path / first).read_bytes(), "application/octet-stream", width=16
+        )
+        initial = existing.storage_uri
+
+    def stage(digest):
+        return nullcontext(tmp_path / digest)
+
+    start = Barrier(2)
+
+    def publish(reverse):
+        totals = {}
+        order = dict(sorted(entries.items(), reverse=reverse))
+        with sessions.begin() as db:
+            start.wait(timeout=60)
+            with queries(db, totals, "replace") as sql:
+                cas.replace_files(db, order, stage)
+            assert sum("pg_advisory_xact_lock" in q for q in sql) == 2
+            assert totals["replace"] <= 8
+            return db.get(Blob, first).storage_uri
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replacements = set(pool.map(publish, [True, False]))
+    assert len(replacements) == 2 and initial not in replacements
+    Path(initial).unlink()
+    with sessions() as db:
+        final = db.get(Blob, first)
+        assert final.storage_uri in replacements
+        assert (final.width, final.height) == (16, 32)
+        assert cas.read_bytes(final) == (tmp_path / first).read_bytes()
+        current = final.storage_uri
+    (tmp_path / first).write_bytes(b"changed")
+    with pytest.raises(cas.HashMismatch), sessions.begin() as db:
+        cas.replace_files(db, {first: entries[first]}, stage)
+    with sessions() as db:
+        assert db.get(Blob, first).storage_uri == current

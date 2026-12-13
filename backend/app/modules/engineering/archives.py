@@ -6,7 +6,10 @@ import json
 import tempfile
 import uuid
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
+
+from sqlalchemy import select
 
 from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import msg
@@ -43,9 +46,19 @@ def _build(
 ):
     """Caller authorizes the fixed snapshot. Returned temporary file is caller-owned."""
     package = packages.export(db, work_id, snapshot)
+    hashes = package["external_media"]
+    blobs = {
+        row.hash: row
+        for row in db.execute(
+            select(
+                Blob.hash, Blob.storage_uri, Blob.mime, Blob.size_bytes,
+                Blob.width, Blob.height, Blob.duration_ms,
+            ).where(Blob.hash.in_(hashes))
+        )
+    } if hashes else {}
     media = []
-    for digest in package["external_media"]:
-        blob = db.get(Blob, digest)
+    for digest in hashes:
+        blob = blobs.get(digest)
         if not blob:
             raise Conflict(msg('engineering.theEngineeringMediaIsNoLongerAvailable'))
         media.append(
@@ -84,7 +97,7 @@ def _build(
             )
             for entry in media:
                 archive_transfer.check(canceled)
-                blob = db.get(Blob, entry["hash"])
+                blob = blobs[entry["hash"]]
                 local = None
                 if staging is not None:
                     local = archive_transfer.stage(
@@ -214,8 +227,6 @@ def restore(
     temp_dir=None,
 ):
     """Rebind imported bytes to destination-owned records; original IDs are provenance only."""
-    from sqlalchemy import select
-
     from app.core.permissions import require
     from app.models.engineering import EngineeringChange, EngineeringDocument
     from app.models.generation import Generation, GenerationJob
@@ -268,32 +279,29 @@ def restore(
             raise CapabilityUnsupported(
                 msg("engineering.theMediaFormatDoesNotMatchTheProjectStatement")
             )
-    # Validate the whole archive before writing any source records. Files are CAS
-    # objects; a later DB rollback may leave unreferenced bytes. Physical GC is
-    # intentionally not enabled yet; never infer deletability from this import alone.
+    # The archive has already been validated. Stage one file at a time and
+    # check the digest again before rotating its physical storage identity.
     with (
         zipfile.ZipFile(path) as archive,
         tempfile.TemporaryDirectory(prefix="inspiration-import-", dir=temp_dir) as temp,
     ):
-        for digest, entry in media.items():
+        @contextmanager
+        def staged_file(digest):
             check(canceled)
-            local = Path(temp) / digest
+            local = Path(temp) / "payload"
             with archive.open("media/" + digest) as source, local.open("wb") as target:
                 while chunk := source.read(CHUNK):
                     check(canceled)
                     target.write(chunk)
-            blob = cas.put_file(
-                db,
-                local,
-                entry["mime"],
-                force_store=True,
-                **{k: entry[k] for k in ("width", "height", "duration_ms")},
-            )
-            if blob.hash != digest:
-                raise Conflict(msg('engineering.mediaRestorationFailed'))
+            yield local
             local.unlink()
             progress({"phase": "restoring", "blob_hash": digest})
-    rebound = {}
+
+        try:
+            cas.replace_files(db, media, staged_file)
+        except cas.HashMismatch as exc:
+            raise Conflict(msg("engineering.mediaRestorationFailed")) from exc
+    rebound, jobs, outputs = {}, [], []
     for node in resources:
         check(canceled)
         original = node.payload
@@ -301,6 +309,7 @@ def restore(
         if key in rebound:
             continue
         job = GenerationJob(
+            id=uuid.uuid4(),
             project_id=ctx.project.id,
             target_type="work",
             target_id=work_id,
@@ -308,9 +317,9 @@ def restore(
             status="succeeded",
             input_snapshot={"archive_hash": archive_hash, "operation": "archive_import"},
         )
-        db.add(job)
-        db.flush()
+        jobs.append(job)
         result = Generation(
+            id=uuid.uuid4(),
             project_id=ctx.project.id,
             job_id=job.id,
             target_type="work",
@@ -320,9 +329,15 @@ def restore(
             output_blob_hash=original["blob_hash"],
             input_refs={"archive_hash": archive_hash, "original_source": original},
         )
-        db.add(result)
-        db.flush()
+        outputs.append(result)
         rebound[key] = str(result.id)
+    if jobs:
+        # Allocate identifiers before insertion. Keep the foreign key boundary
+        # between the batches instead of flushing twice for each reference.
+        db.add_all(jobs)
+        db.flush()
+        db.add_all(outputs)
+        db.flush()
     for node in package["documents"]:
         if node["kind"] == "resource":
             old = node["payload"]

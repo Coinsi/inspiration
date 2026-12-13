@@ -143,7 +143,13 @@ def test_graph_and_preview_reject_changed_or_revoked_nested_sources(studio):
 
 
 def test_shared_native_layers_keep_exact_read_contract_with_bounded_queries(studio):
+    from app.modules.engineering import packages
+    from tests.test_media_workflow import post_ok
+
     sessions, ids, wid, _, draft, _ = seed(studio, 8)
+    destination = uuid.UUID(post_ok(
+        studio[0], f"/api/v1/projects/{ids['project']}/works", {"title": "多图层恢复"}
+    )["id"])
     totals = {}
     with sessions.begin() as db:
         ctx = context(db, ids)
@@ -198,7 +204,21 @@ def test_shared_native_layers_keep_exact_read_contract_with_bounded_queries(stud
             assert read["value"][0]["revision"] == 1
         with queries(db, totals, "accept"):
             assert accept(saved)["committed_revision"] == 3
+        package = packages.export(db, wid, saved["snapshot"])
+        with queries(db, totals, "import"):
+            imported = service.propose(db, ctx, destination, schemas.Propose(
+                request_key=uuid.uuid4(), base_revision=0, commands=[schemas.ImportPackage(
+                    operation="package.import", package=package,
+                )],
+            ))
+        assert len(imported["snapshot"]["native_roots"]) == 64
+        roundtrip = packages.export(db, destination, imported["snapshot"])
+        images = [doc for doc in roundtrip["documents"] if doc["kind"] == "image.document"]
+        assert len(images) == 64
+        assert all(row["payload"]["canvas"]["width"] == 1080 for row in images)
+        assert len({row["inputs"]["hero"]["target"]["id"] for row in images}) == 1
         print("64 documents sharing a resource", totals)
+        assert totals["import"] <= 45
         assert totals["create"] <= 34
         assert totals["update"] <= 38
         assert totals["accept"] <= 19
@@ -274,3 +294,63 @@ def test_latest_previews_exclude_failed_retries_and_other_works(studio):
         assert set(snapshot["native_artifacts"]) == set(roots) - {"0", "1"}
         assert snapshot["native_artifacts"]["2"]["executor"] == "preview_v1"
         assert totals == {"read": 1, "pin": 1}
+
+
+def test_pack_and_import_media_and_fixed_leaves_in_batches(studio):
+    from app.modules.engineering import archives
+    from app.modules.generation import media_engine
+    from app.storage import cas
+    from tests.test_media_workflow import post_ok
+
+    client, _, _ = studio
+    sessions, ids, wid, _, draft, _ = seed(studio, 24)
+
+    def new_work(title):
+        return uuid.UUID(post_ok(
+            client, f"/api/v1/projects/{ids['project']}/works", {"title": title}
+        )["id"])
+
+    copy_id, restored_id = new_work("从引用导入"), new_work("从归档恢复")
+    expected = set()
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        for number, command in enumerate(draft.commands[::2]):
+            blob = cas.put_bytes(db, media_engine.mock_image(number), "image/png")
+            expected.add(blob.hash)
+            if command.source_kind == "library":
+                db.get(MediaVersion, command.source_id).original_hash = blob.hash
+            else:
+                db.get(Generation, command.source_id).output_blob_hash = blob.hash
+        db.flush()
+        snapshot = service.propose(db, ctx, wid, draft)["snapshot"]
+    assert len(expected) == 24
+    totals = {}
+    with sessions() as db, queries(db, totals, "export"):
+        path = archives.build(db, wid, snapshot)
+    try:
+        envelope = archives.inspect(path)
+        assert {m["hash"] for m in envelope["media"]} == expected
+        with sessions.begin() as db:
+            ctx = context(db, ids)
+            request = schemas.Propose(
+                request_key=uuid.uuid4(), base_revision=0, commands=[schemas.ImportPackage(
+                    operation="package.import", package=envelope["package"],
+                )],
+            )
+            with queries(db, totals, "import"):
+                result = service.propose(db, ctx, copy_id, request)
+            assert {r["blob_hash"] for r in result["snapshot"]["resources"]} == expected
+            key = uuid.uuid4()
+            with queries(db, totals, "restore"):
+                restored = archives.restore(db, ctx, restored_id, path, key)
+            assert {r["blob_hash"] for r in restored["snapshot"]["resources"]} == expected
+            assert restored["id"] == archives.restore(db, ctx, restored_id, path, key)["id"]
+            assert db.scalar(select(func.count()).select_from(GenerationJob).where(
+                GenerationJob.target_id == restored_id, GenerationJob.provider == "archive",
+            )) == 24
+        print("24 media archive and import statements", totals)
+        assert totals["export"] <= 3
+        assert totals["import"] <= 35
+        assert totals["restore"] <= 45
+    finally:
+        path.unlink(missing_ok=True)

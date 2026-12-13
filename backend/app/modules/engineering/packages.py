@@ -105,11 +105,74 @@ def inspect(raw):
         ) from exc
 
 
+def _append_group(db, ctx, work_id, nodes, identities, mapping, *, resources=None):
+    """Partition an already verified topological order. A revision of the same
+    identity must also follow its predecessor, even if it has no input edges.
+    """
+    levels, depths, latest = [], {}, {}
+    for node in nodes:
+        key = str(node.id), node.revision
+        level = latest.get(key[0], -1) + 1
+        for link in node.inputs.values():
+            target = link["target"]
+            parent = target["id"], target["revision"]
+            level = max(level, depths.get(parent, -1) + 1)
+        if level == len(levels):
+            levels.append({})
+        levels[level][key] = node
+        latest[key[0]] = depths[key] = level
+
+    for group in levels:
+        drafts = []
+        for key, node in group.items():
+            identity = identities[key[0]]
+            if resources is not None:
+                drafts.append(documents.Draft(identity, node.kind, node.title, {}, resources[key]))
+                continue
+            links = copy.deepcopy(node.inputs)
+            for link in links.values():
+                ref = link["target"]
+                link["target"] = mapping[(ref["id"], ref["revision"])]
+            drafts.append(documents.Draft(
+                identity, node.kind, node.title, links, node.payload,
+                schema_version=node.schema_version, preserve_unknown=True,
+            ))
+        refs = documents.append_batch(db, ctx, work_id, drafts)
+        mapping.update({key: refs[identities[key[0]]] for key in group})
+
+
+def _import_resources(db, ctx, work_id, snapshot, order, identities, mapping):
+    from app.modules.engineering import service
+
+    nodes = [node for node in order if node.kind == "resource"]
+    items = [
+        {
+            "usage_id": str(uuid.uuid4()), "source_kind": node.payload["source_kind"],
+            "source_id": node.payload["source_id"], "name": node.title,
+        }
+        for node in nodes
+    ]
+    # All roots are authorized and pinned under the destination work lock before
+    # writing any document. Repeated revisions of an identity remain sequential.
+    pins = service.pin_items(db, ctx, work_id, items)
+    resources = {}
+    for item, node, pinned in zip(items, nodes, pins, strict=True):
+        p = node.payload
+        if pinned.blob_hash != p["blob_hash"] or pinned.media_type != p["media_type"]:
+            raise Conflict(msg("engineering.theLocalMaterialsDoNotMatchTheRequirementsOf"))
+        item.update(
+            resource_id=str(pinned.id), blob_hash=pinned.blob_hash, media_type=pinned.media_type
+        )
+        resources[str(node.id), node.revision] = {**p, "resource_id": str(pinned.id)}
+    _append_group(db, ctx, work_id, nodes, identities, mapping, resources=resources)
+    snapshot["resources"] = items
+
+
 def import_snapshot(db, ctx, work_id, raw):
     from app.core.permissions import require
     from app.models.timeline import Timeline
     from app.models.work import WorkTimeline
-    from app.modules.engineering import schemas, service, timeline
+    from app.modules.engineering import service, timeline
     from app.modules.generation.jobs import document_render_snapshot
     from app.modules.timeline import editing
     from app.modules.timeline.schemas import TimelineDocumentIn
@@ -118,41 +181,24 @@ def import_snapshot(db, ctx, work_id, raw):
     snapshot = {"schema": "studio.resource_manifest@1", "resources": [], "native_roots": {}}
     mapping = {}
     identities = {str(n.id): uuid.uuid4() for n in order}
-    # Each exact resource is authorized and pinned before writing any editing projection.
-    for node in order:
-        if node.kind != "resource":
-            continue
-        p = node.payload
-        command = schemas.Add(
-            operation="resource.add",
-            usage_id=uuid.uuid4(),
-            source_kind=p["source_kind"],
-            source_id=p["source_id"],
-            name=node.title,
-        )
-        pinned = service.pin(db, ctx, work_id, command)
-        if pinned.blob_hash != p["blob_hash"] or pinned.media_type != p["media_type"]:
-            raise Conflict(msg('engineering.theLocalMaterialsDoNotMatchTheRequirementsOf'))
-        payload = {**p, "resource_id": str(pinned.id)}
-        mapping[(str(node.id), node.revision)] = documents.append(
-            db, ctx, work_id, identities[str(node.id)], node.kind, node.title, {}, payload
-        )
-        snapshot["resources"].append(
-            {
-                "usage_id": str(command.usage_id),
-                "source_kind": p["source_kind"],
-                "source_id": p["source_id"],
-                "name": node.title,
-                "resource_id": str(pinned.id),
-                "blob_hash": pinned.blob_hash,
-                "media_type": pinned.media_type,
-            }
-        )
+    _import_resources(db, ctx, work_id, snapshot, order, identities, mapping)
+    pending = []
+
+    def write_native():
+        # A timeline materializes the current snapshot. Finish earlier document
+        # levels before crossing that boundary, in the original manifest order.
+        _append_group(db, ctx, work_id, pending, identities, mapping)
+        for native in pending:
+            source = str(native.id)
+            snapshot["native_roots"][str(identities[source])] = mapping[source, native.revision]
+        pending.clear()
+
     for node in order:
         key = (str(node.id), node.revision)
         if node.kind in {"resource", "work.manifest"}:
             continue
         if node.kind == "sequence.timeline":
+            write_native()
             require(ctx.role, "timeline.edit")
             t = Timeline(
                 project_id=ctx.project.id, name=node.title, kind="main", created_by=ctx.user.id
@@ -176,20 +222,10 @@ def import_snapshot(db, ctx, work_id, raw):
                         msg("engineering.theTrackForTheEmptyScreenEditIsNot")
                     )
             timeline.store(snapshot, t.id, normalized, frozen)
-            for item in snapshot["resources"]:
-                if "resource_id" not in item:
-                    pinned = service.pin(
-                        db,
-                        ctx,
-                        work_id,
-                        schemas.Add(
-                            operation="resource.add",
-                            **{
-                                k: item[k] for k in ("usage_id", "source_kind", "source_id", "name")
-                            },
-                        ),
-                    )
-                    item.update(resource_id=str(pinned.id), media_type=pinned.media_type)
+            extra = [item for item in snapshot["resources"] if "resource_id" not in item]
+            pins = service.pin_items(db, ctx, work_id, extra)
+            for item, pinned in zip(extra, pins, strict=True):
+                item.update(resource_id=str(pinned.id), media_type=pinned.media_type)
             refs = documents.store_snapshot(
                 db, ctx, work_id, snapshot, {str(t.id): node.payload["aspect_ratio"]}
             )
@@ -200,23 +236,8 @@ def import_snapshot(db, ctx, work_id, raw):
                 )
             )
             continue
-        links = copy.deepcopy(node.inputs)
-        for link in links.values():
-            ref = link["target"]
-            link["target"] = mapping[(ref["id"], ref["revision"])]
-        mapping[key] = documents.append(
-            db,
-            ctx,
-            work_id,
-            identities[str(node.id)],
-            node.kind,
-            node.title,
-            links,
-            node.payload,
-            schema_version=node.schema_version,
-            preserve_unknown=True,
-        )
-        snapshot["native_roots"][str(identities[str(node.id)])] = mapping[key]
+        pending.append(node)
+    write_native()
     # Only exported roots become outputs; nested documents remain dependencies.
     manifest = order[-1]
     roots = {
