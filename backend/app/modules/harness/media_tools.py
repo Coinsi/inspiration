@@ -96,12 +96,21 @@ def estimate(db, ctx, context, args):
     return estimate_batch(db, ctx, [(context, args)])[0]
 
 
-def estimate_batch(db, ctx, items):
+def estimate_batch(db, ctx, items, *, pin=False):
     ctx = revalidate_context(db, ctx)
     require(ctx.role, "generation.trigger")
     requests = [_create_request(context, args, uuid.UUID(int=0)) for context, args in items]
-    costs = workbench.estimate_many(db, ctx, requests)
-    return [_estimate_result(args, cost) for (_, args), cost in zip(items, costs, strict=True)]
+    from app.modules.harness import plan_quotes
+
+    captured = []
+    costs = workbench.estimate_many(
+        db, ctx, requests, on_prepared=plan_quotes.collect(captured) if pin else None
+    )
+    estimates = [_estimate_result(args, cost) for (_, args), cost in zip(items, costs, strict=True)]
+    if pin:
+        for estimate, binding in zip(estimates, captured, strict=True):
+            estimate["approval"] = binding
+    return estimates
 
 
 def _estimate_result(args, cost):
@@ -268,9 +277,10 @@ def generate(db, ctx, context, args):
             raise Conflict(msg('harness.theSystemRequestIdentifierBelongsToAnotherExecutionStep'))
         # The receipt may have been lost after dispatch. Observe the saved job only.
         return observe_job(db, ctx, previous)
+    preflight = task.specification.get("contract", {}).get("preflight", {})
     quoted = (
-        _points(task.specification["contract"]["preflight"]["estimated_points"])
-        if kind
+        _points(preflight["estimated_points"])
+        if kind or preflight.get("approval")
         else _points(workbench.estimate(data, ctx, db).points)
     )
     # Creation and reservation roll back together if quotas/config changed.
@@ -278,7 +288,10 @@ def generate(db, ctx, context, args):
         if kind:
             job = compiled_plans.submit(db, ctx, run, task, args, data, kind, binding)
         else:
+            from app.modules.harness import plan_quotes
+
             job = workbench.create_job(db, ctx, data)
+            plan_quotes.validate_job(task, job, job.input_snapshot)
         reserve_run_budget(
             db,
             run,

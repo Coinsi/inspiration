@@ -441,10 +441,14 @@ def _request_plan(db, ticket, run, task, ctx, state, plan, *, compiled_quotes=No
     state["pending_plan"] = plan.model_dump(mode="json")
     if run.conversation_id:
         from app.modules.harness.plan_contracts import proposal_estimate
+        from app.modules.harness.plan_quotes import signatures
 
+        quotes = {}
         state["pending_plan_estimate"] = proposal_estimate(
-            db, ctx, run, plan, task, compiled_quotes=compiled_quotes
+            db, ctx, run, plan, task, compiled_quotes=compiled_quotes, collect=quotes
         )
+        if quotes:
+            state["pending_quote_pins"] = signatures(quotes)
     if run.status != "needs_plan_approval":
         run.plan = state["pending_plan"]
         run.context = {**run.context, "pending_plan_task_id": str(task.id)}

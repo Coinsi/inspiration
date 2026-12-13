@@ -549,15 +549,6 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     elif data.action == "approve_plan":
         if run.status != "needs_plan_approval" or not run.plan:
             raise Conflict(msg('harness.noProposalsWaitingForConfirmation'))
-        if data.budget_points is not None:
-            policy = {**run.policy, "budget_points": data.budget_points}
-            effects = set(policy["effects"])
-            if data.budget_points > 0:
-                effects.add("generate")
-            else:
-                effects.discard("generate")
-            policy["effects"] = sorted(effects)
-            run.policy = policy
         pending_id = run.context.get("pending_plan_task_id")
         pending = next(
             (
@@ -569,15 +560,44 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         )
         if pending_id and not pending:
             raise Conflict(msg('harness.theApprovedPlanHasBecomeInvalidPleaseRefreshThe'))
-        grant = str(data.request_key)
-        run.context = {**run.context, "plan_grants": [*run.context.get("plan_grants", []), grant]}
-        if pending:
-            pending.state = {**pending.state, "plan_grant": grant}
         plan = schemas.Plan.model_validate(
             pending.state.get("pending_plan", run.plan) if pending else run.plan
         )
         from app.modules.harness import compiled_plans
 
+        quotes = None
+        if (
+            run.conversation_id and pending and not data.review_id
+            and not any(pending.state.get(key) for key in compiled_plans.PENDING.values())
+            and any(step.tool == "media.generate" for step in plan.tasks)
+        ):
+            from app.modules.harness import plan_quotes
+
+            quotes = plan_quotes.recheck(db, ctx, run, pending, plan)
+            if quotes is None:
+                # Consume this request key without granting money or work. A
+                # replay gets the same review and cannot approve the new price.
+                run.revision += 1
+                event(
+                    db, run, "user.approve_plan",
+                    {"request": data.model_dump(mode="json"), "result": "quote_changed"},
+                    actor_id=ctx.user.id, request_key=data.request_key,
+                )
+                db.flush()
+                return
+        if data.budget_points is not None:
+            policy = {**run.policy, "budget_points": data.budget_points}
+            effects = set(policy["effects"])
+            if data.budget_points > 0:
+                effects.add("generate")
+            else:
+                effects.discard("generate")
+            policy["effects"] = sorted(effects)
+            run.policy = policy
+        grant = str(data.request_key)
+        run.context = {**run.context, "plan_grants": [*run.context.get("plan_grants", []), grant]}
+        if pending:
+            pending.state = {**pending.state, "plan_grant": grant}
         compiler, proposal = compiled_plans.review(db, ctx, run, pending, plan, data)
         if compiler:
             accepted = _accept_plans(
@@ -586,12 +606,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             )
             compiler.bind(db, ctx, run, accepted, proposal)
         else:
-            accepted = add_plan(db, run, plan, pending, current=rows, ctx=ctx)
+            accepted = _accept_plans(
+                db, run, [(plan, pending)], current=rows, ctx=ctx, compiled_quotes=quotes
+            )
         if pending:
             pending.state = {
                 k: v for k, v in pending.state.items()
                 if k not in {
-                    "pending_plan", "pending_plan_estimate", *compiled_plans.PENDING.values()
+                    "pending_plan", "pending_plan_estimate", "pending_quote_pins",
+                    *compiled_plans.PENDING.values()
                 }
             }
         if not pending:

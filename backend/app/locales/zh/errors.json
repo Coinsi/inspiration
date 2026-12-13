@@ -1812,5 +1812,7 @@
   "transcription.emptyPublication": "空白转写不能从对话发布。",
   "harness.lookupReceiptRequired": "只加载了查询工具的说明，尚未取得项目数据。请先查询再回答。",
   "harness.proposalAlreadyApproved": "用户已批准本次操作。请使用之前的回执，不要重复提案。",
-  "harness.proposalAlreadyDeclined": "用户已拒绝本次操作。请尊重此决定，不要重复提案。"
+  "harness.proposalAlreadyDeclined": "用户已拒绝本次操作。请尊重此决定，不要重复提案。",
+  "harness.quoteChanged": "本次媒体制作的模型、价格或输入已变化。尚未按新条件提交，请重新核对计划。",
+  "harness.quoteUnavailable": "无法核实当前报价。请检查模型和参考素材后重新确认计划。"
 }

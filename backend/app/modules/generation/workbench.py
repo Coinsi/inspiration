@@ -101,7 +101,7 @@ def _prepare_input(data, caps, items):
     return service._validated_input(gen, caps, refs), refs
 
 
-def estimate_many(db, ctx, requests):
+def estimate_many(db, ctx, requests, *, on_prepared=None):
     """Resolve shared inputs once, validating each prompt and price independently."""
     from app.modules.conversation.works import get as get_work
     from app.modules.generation.model_routing import quote_providers
@@ -111,8 +111,10 @@ def estimate_many(db, ctx, requests):
     requests = list(requests)
     for ident in dict.fromkeys(item.work_id for item in requests if item.work_id):
         get_work(db, ctx.project.id, ident)
+    direct = {} if on_prepared is not None else None
     providers = quote_providers(
-        db, ctx.project.id, ctx.user.id, (item.provider for item in requests)
+        db, ctx.project.id, ctx.user.id, (item.provider for item in requests),
+        direct_snapshots=direct,
     )
     limits = {key: provider.capabilities() for key, provider in providers.items()}
     skills = version_batches(
@@ -129,13 +131,17 @@ def estimate_many(db, ctx, requests):
         gen, refs = _prepare_input(item, limits[item.provider], media[offset:end])
         offset = end
         prompt = gen.prompt_override
+        provenance = []
         if gen.request_type != "audio":
             prompt = guide(db, ctx.project.id, prompt, "generation")
-            prompt, _ = compose_documents(documents, prompt)
+            prompt, provenance = compose_documents(documents, prompt)
         provider = providers[item.provider]
         request = service._build_request(prompt, gen, refs)
         provider.validate_request(request)
         costs.append(provider.estimate_cost(request))
+        if on_prepared is not None:
+            model = provider.snapshot() if hasattr(provider, "snapshot") else direct[item.provider]
+            on_prepared(item, request, model, provenance)
     return costs
 
 

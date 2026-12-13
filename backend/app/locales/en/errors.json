@@ -1812,5 +1812,7 @@
   "transcription.emptyPublication": "An empty transcript cannot be published from chat.",
   "harness.lookupReceiptRequired": "Only the tool contract was loaded. Query the project before answering.",
   "harness.proposalAlreadyApproved": "The user already approved this action. Use the existing receipt and do not submit it again.",
-  "harness.proposalAlreadyDeclined": "The user already declined this action. Respect the decision and do not submit it again."
+  "harness.proposalAlreadyDeclined": "The user already declined this action. Respect the decision and do not submit it again.",
+  "harness.quoteChanged": "The model, price, or generation inputs changed. No new request was submitted. Review the plan again.",
+  "harness.quoteUnavailable": "The quote could not be verified. Check the model and references before confirming the plan again."
 }

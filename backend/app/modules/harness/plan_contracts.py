@@ -363,7 +363,9 @@ def _reserved(db, run):
     return total
 
 
-def proposal_estimate(db, ctx, run, plan, parent=None, *, compiled_quotes=None):
+def proposal_estimate(
+    db, ctx, run, plan, parent=None, *, compiled_quotes=None, collect=None
+):
     """Read-only estimate of explicit generation steps, without granting any effects.
 
     The proposal can be waiting for days. Approval always runs fresh full preflight,
@@ -387,13 +389,15 @@ def proposal_estimate(db, ctx, run, plan, parent=None, *, compiled_quotes=None):
             requests.append((context, args))
         quotes = (
             [compiled_quotes[t.key] for t in steps] if compiled_quotes
-            else estimate_batch(db, ctx, requests)
+            else estimate_batch(db, ctx, requests, pin=collect is not None)
         )
         reserved = _reserved(db, run)
     except (AppError, ValidationError):
         # A missing model or stale reference must not imply a zero-cost plan.
         # Keep the proposal editable, without exposing provider error details.
         return {"status": "unavailable", "count": len(steps)}
+    if collect is not None and not compiled_quotes:
+        collect.update((step.key, quote) for step, quote in zip(steps, quotes, strict=True))
     costs = [Decimal(str(q["estimated_points"])) for q in quotes]
     total = sum(costs, Decimal(0))
     return {
@@ -467,7 +471,7 @@ def validate_tasks(db, ctx, run, requests, *, compiled_quotes=None):
             if scope == "work":
                 work_ids.add(parsed.work_id)
             if task.tool in {"media.generate", "media.estimate"}:
-                if not compiled_quotes and task.tool not in _PREFLIGHTS:
+                if task.key not in (compiled_quotes or {}) and task.tool not in _PREFLIGHTS:
                     quotes[task.key] = context, parsed
                 refs.extend(
                     {
@@ -488,7 +492,7 @@ def validate_tasks(db, ctx, run, requests, *, compiled_quotes=None):
     current = resolve_references(db, ctx, list(sources.values())) if sources else []
     pinned = dict(zip(sources, current, strict=True))
     costs = estimate_batch(db, ctx, list(quotes.values())) if quotes else []
-    estimates = compiled_quotes or dict(zip(quotes, costs, strict=True))
+    estimates = {**(compiled_quotes or {}), **dict(zip(quotes, costs, strict=True))}
     contracts, estimated_total = {}, Decimal(0)
     for task, _ in requests:
         grants, context, available, parsed = prepared[task.key]

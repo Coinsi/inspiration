@@ -902,6 +902,8 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         if steps:
             parts.append("\n\n" + "\n".join(f"{i + 1}. {goal}" for i, goal in enumerate(steps)))
         if estimate:
+            if estimate.get("changes"):
+                parts.extend(("\n\n", label_ref("conversation.planRequoted")))
             parts.extend((
                 "\n\n",
                 label_ref(

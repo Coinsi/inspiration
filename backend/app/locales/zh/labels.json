@@ -541,5 +541,6 @@
   "tools.project.import_attachment": "经单独确认后把本轮所选完整原件共享到项目素材库，等待固定版本就绪。",
   "transcription.invalidEdit": "修改和删除须指定字幕编号，新增须含起止时间和文字。",
   "tools.project.update_transcription": "提议修改转写草稿。按 revision 和字幕 id 更新或移除，插入须有文字和起止毫秒。单次最多 20 处，确认后保存，不发布。",
-  "tools.project.publish_transcription": "只有用户明确要求时，提议将指定 revision 的字幕发布到项目检索。需单独核对确认，会替换这个原件版本的既有转写发布。"
+  "tools.project.publish_transcription": "只有用户明确要求时，提议将指定 revision 的字幕发布到项目检索。需单独核对确认，会替换这个原件版本的既有转写发布。",
+  "conversation.planRequoted": "制作条件有变化。原确认没有提交生成或增加预算，请核对后重新确认。"
 }
