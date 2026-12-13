@@ -397,21 +397,17 @@ def _final_prompt(
 ) -> str:
     from app.modules.generation.jobs import validate_target
 
-    validate_target(db, project_id, target_type, target_id)
+    target = validate_target(db, project_id, target_type, target_id)
     if override:
         return override
     if target_type == "shot":
-        return shot_service.compose_prompt(db, project_id, target_id, media_type, inputs=inputs).final_prompt
+        return shot_service.compose_for_shot(db, target, media_type, inputs=inputs).final_prompt
     if target_type == "asset":
         # 资产概念图:名字 + 视觉身份提示词片段
-        from app.models.asset import Asset
         from app.models.consistency import VisualIdentity
         from app.models.prompt import PromptFragment
 
-        asset = db.get(Asset, target_id)
-        if asset is None:
-            return ""
-        parts = [asset.name, asset.summary or ""]
+        parts = [target.name, target.summary or ""]
         vi = db.scalar(select(VisualIdentity).where(VisualIdentity.asset_id == target_id))
         if vi is not None and vi.prompt_fragment_id:
             frag = db.get(PromptFragment, vi.prompt_fragment_id)
@@ -535,10 +531,34 @@ def _validated_input(
     return data
 
 
-def _explicit_references(db, project_id, data, caps):
-    from app.modules.generation.jobs import source
+def _explicit_references(db, project_id, data, caps, shot, extra):
+    """Resolve fixed image roles and their provenance from the same database snapshot."""
+    from app.modules.generation.jobs import checked_source
 
-    refs = []
+    implicit = (
+        shot.selected_generation_id
+        if shot and data.request_type == "video" and data.use_references
+        and "first_frame" in caps.features and not data.first_frame_id
+        and not data.source_generation_id and not (caps.exclusive_frame_references and extra)
+        and not any(ref.kind == "image" for ref in extra)
+        else None
+    )
+    ids = {data.source_generation_id, data.first_frame_id, data.last_frame_id, implicit} - {None}
+    if not ids:
+        return data, [], []
+    images = {
+        row.id: row for row in db.execute(
+            select(
+                Generation.id, Generation.project_id, Generation.output_type,
+                Generation.output_blob_hash,
+                Generation.input_refs["library_origin"].label("origin"),
+            ).where(Generation.project_id == project_id, Generation.id.in_(ids))
+        )
+    }
+    if implicit and (frame := images.get(implicit)):
+        if frame.output_type == "image" and frame.output_blob_hash:
+            data = data.model_copy(update={"first_frame_id": frame.id})
+    refs, sources = [], []
     for gen_id, role, feature in (
         (data.source_generation_id, "ref", "img2img"),
         (data.first_frame_id, "first_frame", "first_frame"),
@@ -553,53 +573,23 @@ def _explicit_references(db, project_id, data, caps):
             )
         if role != "ref" and data.request_type.value != "video":
             raise CapabilityUnsupported(msg('generation.theFirstAndLastFramesAreOnlyUsedForVideo'))
-        g = source(db, project_id, gen_id, True)
+        g = checked_source(images.get(gen_id), project_id, image_only=True)
         refs.append(ReferenceImage(blob_hash=g.output_blob_hash, role=role))
-    return refs
-
-
-def _shot_inputs(db, project_id, target_type, target_id):
-    if target_type != "shot":
-        return []
-    from app.modules.shot.inputs import resolved
-
-    return resolved(db, shot_service.get(db, project_id, target_id))
-
-
-def _adopted_first_frame(db, project_id, target_type, target_id, data, caps, extra=()):
-    if (
-        target_type != "shot"
-        or data.request_type != "video"
-        or not data.use_references
-        or "first_frame" not in caps.features
-        or data.first_frame_id
-        or data.source_generation_id
-        or (caps.exclusive_frame_references and extra)
-        or any(ref.kind == "image" for ref in extra)
-    ):
-        return data
-    shot = shot_service.get(db, project_id, target_id)
-    if not shot.selected_generation_id:
-        return data
-    frame = db.get(Generation, shot.selected_generation_id)
-    if (
-        frame
-        and frame.project_id == project_id
-        and frame.output_type == "image"
-        and frame.output_blob_hash
-    ):
-        return data.model_copy(update={"first_frame_id": frame.id})
-    return data
+        sources.append({"generation_id": str(gen_id), "role": role, "library_origin": g.origin})
+    return data, refs, sources
 
 
 def _production_inputs(db, project_id, target_type, target_id, data):
-    """Resolve once per estimate/submission so the prompt and photos describe the same look."""
-    inputs = _shot_inputs(db, project_id, target_type, target_id)
+    """Keep the authorized shot for prompt, frame choice and input lineage."""
+    from app.modules.shot.inputs import resolved
+
+    shot = shot_service.get(db, project_id, target_id) if target_type == "shot" else None
+    inputs = resolved(db, shot) if shot else []
     prompt = _final_prompt(
         db, project_id, target_type, target_id, data.prompt_override, data.request_type, inputs
     )
     if not data.has_source_scope:
-        return inputs, prompt, None
+        return shot, inputs, prompt, None
     if target_type != "asset":
         raise CapabilityUnsupported(
             msg("generation.specifyingTheSourceRangeIsRequiredWhenGeneratingMaterials")
@@ -610,11 +600,15 @@ def _production_inputs(db, project_id, target_type, target_id, data):
     source = scoped_asset(db, project_id, db.get(Asset, target_id), data)
     if not data.prompt_override:
         prompt = "\n".join(p for p in [prompt, *source.prompt_parts()] if p)
-    return inputs, prompt, source.reference_hashes
+    return shot, inputs, prompt, source.reference_hashes
 
 
-def _references(db, project_id, target_type, target_id, data, caps, inputs, extra=(), *, scoped_hashes=None):
-    explicit = [*extra, *_explicit_references(db, project_id, data, caps)]
+def _references(
+    db, project_id, target_type, target_id, data, caps, shot, inputs, extra=(), *,
+    scoped_hashes=None,
+):
+    data, fixed, sources = _explicit_references(db, project_id, data, caps, shot, extra)
+    explicit = [*extra, *fixed]
     automatic = []
     frame_mode = caps.exclusive_frame_references and any(
         ref.role in ("first_frame", "last_frame") for ref in explicit
@@ -643,7 +637,7 @@ def _references(db, project_id, target_type, target_id, data, caps, inputs, extr
 
     if problem := reference_error(refs, caps):
         raise CapabilityUnsupported(problem)
-    return refs
+    return data, refs, sources
 
 
 def estimate(
@@ -658,7 +652,9 @@ def estimate(
     # Serialize connection removal with new generation submissions.
     db.scalar(select(Project).where(Project.id == ctx.project.id).with_for_update())
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
-    inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)
+    shot, inputs, prompt, scoped_hashes = _production_inputs(
+        db, ctx.project.id, target_type, target_id, gen_in
+    )
     from app.modules.identity.preferences import guide
 
     if gen_in.request_type != "audio":
@@ -668,8 +664,10 @@ def estimate(
     if gen_in.request_type != "audio":
         prompt, _ = compose_skills(db, ctx.project.id, gen_in.skills, prompt)
     caps = provider.capabilities()
-    gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps)
-    refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs, scoped_hashes=scoped_hashes)
+    gen_in, refs, _ = _references(
+        db, ctx.project.id, target_type, target_id, gen_in, caps, shot, inputs,
+        scoped_hashes=scoped_hashes,
+    )
     prompt, gen_in, sheet = asset_sheets.prepare(db, target_type, target_id, gen_in, caps, prompt, character_preset)
     gen_in = _validated_input(gen_in, caps, refs)
     est = asset_sheets.estimate_cost(provider, _build_request(prompt, gen_in, refs), sheet)
@@ -795,7 +793,9 @@ def submit(
             ),
             {"modalities": list(caps.modalities)},
         )
-    inputs, prompt, scoped_hashes = _production_inputs(db, ctx.project.id, target_type, target_id, gen_in)
+    shot, inputs, prompt, scoped_hashes = _production_inputs(
+        db, ctx.project.id, target_type, target_id, gen_in
+    )
     original_prompt = prompt
     from app.modules.identity.preferences import guide
 
@@ -814,9 +814,10 @@ def submit(
 
         prompt, used_skills = compose_documents(skill_snapshot, prompt)
 
-    gen_in = _adopted_first_frame(db, ctx.project.id, target_type, target_id, gen_in, caps, extra_references or [])
-    refs = _references(db, ctx.project.id, target_type, target_id, gen_in, caps, inputs,
-                       extra_references or [], scoped_hashes=scoped_hashes)
+    gen_in, refs, sources = _references(
+        db, ctx.project.id, target_type, target_id, gen_in, caps, shot, inputs,
+        extra_references or [], scoped_hashes=scoped_hashes,
+    )
     if mask and (
         len(refs) != 1 or refs[0].kind != "image" or refs[0].role not in {"reference", "ref"}
         or not (gen_in.source_generation_id or extra_references)
@@ -865,21 +866,7 @@ def submit(
             else None,
             "first_frame_id": str(gen_in.first_frame_id) if gen_in.first_frame_id else None,
             "last_frame_id": str(gen_in.last_frame_id) if gen_in.last_frame_id else None,
-            "reference_sources": [
-                {
-                    "generation_id": str(gid),
-                    "role": role,
-                    "library_origin": (db.get(Generation, gid).input_refs or {}).get(
-                        "library_origin"
-                    ),
-                }
-                for gid, role in (
-                    (gen_in.source_generation_id, "ref"),
-                    (gen_in.first_frame_id, "first_frame"),
-                    (gen_in.last_frame_id, "last_frame"),
-                )
-                if gid
-            ],
+            "reference_sources": sources,
             **(
                 {
                     "operation": "character",
@@ -905,7 +892,6 @@ def submit(
     if target_type == "shot":
         from app.modules.shot.inputs import dependencies
 
-        shot = shot_service.get(db, ctx.project.id, target_id)
         job.input_snapshot["shot_dependencies"] = dependencies(
             inputs, refs, not (gen_in.prompt_override or shot.prompt_override)
         )

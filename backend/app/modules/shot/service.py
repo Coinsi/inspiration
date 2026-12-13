@@ -530,7 +530,13 @@ def _storyboard_prompt_parts(sb: dict) -> list[str]:
 
 # ── 提示词 BOM 组合 ──
 def compose_prompt(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID, media_type="image", *, inputs=None) -> schemas.ComposeOut:
-    s = _get(db, project_id, shot_id)
+    return compose_for_shot(db, _get(db, project_id, shot_id), media_type, inputs=inputs)
+
+
+def compose_for_shot(
+    db: Session, s: Shot, media_type="image", *, inputs=None
+) -> schemas.ComposeOut:
+    """Render a prompt for the already authorized shot used to resolve its inputs."""
     if s.prompt_override:
         return schemas.ComposeOut(final_prompt=s.prompt_override, parts=[s.prompt_override], overridden=True)
 

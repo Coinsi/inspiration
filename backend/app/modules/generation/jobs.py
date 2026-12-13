@@ -209,7 +209,10 @@ def validate_target(db, project_id, target_type, target_id):
 
 
 def source(db, project_id, gen_id, image_only=False):
-    g = db.get(Generation, gen_id)
+    return checked_source(db.get(Generation, gen_id), project_id, image_only)
+
+
+def checked_source(g, project_id, image_only=False):
     if g is None or g.project_id != project_id or not g.output_blob_hash:
         raise NotFound(msg('generation.theMaterialIsNotFound'))
     if image_only and g.output_type != "image":

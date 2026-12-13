@@ -593,3 +593,54 @@ def test_candidate_created_in_same_request_survives_confirmation(studio):
     data["entities"][1]["asset_id"] = candidate
     assert len(post_ok(client, root + "/apply-entities", data)) == 2
     assert len(client.get(root + "/assets", params={"q": "旧街"}).json()) == 1
+
+
+def test_estimate_and_submission_load_shot_and_all_frame_sources_once(studio, monkeypatch):
+    from app.modules.generation import schemas, service
+    from tests.test_engineering_graph_batch import queries
+    from tests.test_harness_context import context
+
+    client, sessions, ids = studio
+    root = f"/api/v1/projects/{ids['project']}"
+    endpoint = root + f"/shots/{ids['shot']}/generate"
+    source = post_ok(client, endpoint, {"count": 3})
+    with sessions.begin() as db:
+        frames = list(db.scalars(
+            select(Generation).where(Generation.job_id == uuid.UUID(source["id"]))
+        ))
+        assert len(frames) == 3
+        for i, frame in enumerate(frames):
+            frame.input_refs = {"library_origin": {"slot": i}, "private": "x" * 32768}
+        keys = [frame.id for frame in frames]
+    caps = MockProvider().capabilities().model_copy(update={
+        "features": {"reference", "first_frame", "last_frame"}, "max_reference_images": 3,
+        "exclusive_frame_references": False,
+    })
+    monkeypatch.setattr(MockProvider, "capabilities", lambda self: caps)
+    data = schemas.GenerateIn(
+        request_type="video", source_generation_id=keys[0],
+        first_frame_id=keys[1], last_frame_id=keys[2],
+    )
+    totals, reads = {}, {}
+    for name in ("estimate", "submit"):
+        with sessions() as db:
+            ctx = context(db, ids)
+            with queries(db, totals, name) as sql:
+                call = db, ctx, "shot", uuid.UUID(ids["shot"]), data
+                if name == "estimate":
+                    service.estimate(*call)
+                else:
+                    job = service.submit(*call, defer_dispatch=True)
+                    assert job.input_snapshot["reference_sources"] == [
+                        {"generation_id": str(key), "role": role, "library_origin": {"slot": i}}
+                        for i, (key, role) in enumerate(zip(
+                            keys, ["ref", "first_frame", "last_frame"], strict=True
+                        ))
+                    ]
+            reads[name] = tuple(
+                sum(f".{table}.id" in stmt and stmt.startswith("SELECT")
+                    and f".{table} " in stmt for stmt in sql)
+                for table in ("shot", "generation")
+            )
+    print("Shot and source queries", reads, "all statements", totals)
+    assert reads == {"estimate": (1, 1), "submit": (1, 1)}
