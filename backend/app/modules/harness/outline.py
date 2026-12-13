@@ -135,9 +135,14 @@ def confirm(db, ctx, state, review):
             # Keep the approved wording separate from the immutable file pins.
             # Check the latter again before quoting and before accepting the price.
             outline["shots"] = files
+            requested = review["arguments"]["shots"]
+            if len(files) != len(requested):
+                raise Conflict(msg("harness.invalidOutline"))
+            if any(row.get("duration_sec") for row in requested):
+                outline["shot_seconds"] = [row.get("duration_sec") for row in requested]
             outline["descriptions"] = [
                 {k: str(row.get(k) or "")[:100] for k in ("title", "description")}
-                for row in review["arguments"]["shots"]
+                for row in requested
             ]
     next_state = {**state, "outline": outline, "loaded_tools": names(outline)}
     if len(outline.get("sources", [])) == 1:
@@ -168,6 +173,11 @@ def visible(state):
         )
     if target == MEDIA and outline.get("descriptions"):
         result["approved_shots"] = outline["descriptions"]
+        if timings := outline.get("shot_seconds"):
+            result["approved_shots"] = [
+                {**row, "duration_sec": value}
+                for row, value in zip(outline["descriptions"], timings, strict=True)
+            ]
     return result
 
 

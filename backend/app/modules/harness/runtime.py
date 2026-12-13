@@ -478,7 +478,9 @@ def save_decision(db, ticket, action, usage):
         }
 
 
-def _request_plan(db, ticket, locked, ctx, state, plan, *, compiled_quotes=None):
+def _request_plan(
+    db, ticket, locked, ctx, state, plan, *, compiled_quotes=None, shot_seconds=None
+):
     run, task, _ = locked
     state["pending_plan"] = plan.model_dump(mode="json")
     if run.conversation_id:
@@ -491,6 +493,8 @@ def _request_plan(db, ticket, locked, ctx, state, plan, *, compiled_quotes=None)
         )
         if quotes:
             state["pending_quote_pins"] = signatures(quotes)
+            if shot_seconds:
+                state["pending_plan_estimate"]["shot_seconds"] = shot_seconds
         elif state.get("pending_media_plan"):
             raise DecisionCorrection(msg("harness.quoteUnavailable"))
     if run.status != "needs_plan_approval":
@@ -599,6 +603,16 @@ def apply_action(db, ticket, action):
         if brief:
             state["generation_brief"] = brief
             task.state = copy.deepcopy(state)
+    # An estimate for several requests cannot be fixed by auto-discovering
+    # the single-request schema. Point to the already loaded batch tool
+    # without silently converting a quote into a proposal.
+    if (
+        isinstance(action, schemas.ToolAction) and task.kind == "agent"
+        and action.tool == "media.estimate" and "items" in action.arguments
+        and media_plan.TOOL in state.get("loaded_tools", task.specification.get("tools", []))
+        and not receipt_only
+    ):
+        raise DecisionCorrection(msg("harness.batchEstimateRequiresPlan"))
     if state.get("outline") and not receipt_only:
         from app.modules.harness import outline
 
@@ -773,11 +787,6 @@ def apply_action(db, ticket, action):
         else:
             loaded = state.get("loaded_tools", task.specification.get("tools", []))
             if (
-                task.kind == "agent" and action.tool == "media.estimate"
-                and "items" in action.arguments and media_plan.TOOL in loaded
-            ):
-                raise DecisionCorrection(msg("harness.batchEstimateRequiresPlan"))
-            if (
                 action.tool not in loaded
                 and task.kind != "tool"
                 and not receipt_control
@@ -804,6 +813,10 @@ def apply_action(db, ticket, action):
                 task.state = copy.deepcopy(state)
             if action.tool == "media.models":
                 context.input_context["model_goal"] = task.goal
+            elif action.tool == media_plan.TOOL and state.get("outline"):
+                from app.modules.harness import video_timing
+
+                context.input_context["story_timings"] = video_timing.from_outline(state)
             # Record intent before I/O and release the run lock. Long media reads
             # must not block pause/steering or unrelated workers in this run.
             db.commit()
@@ -894,7 +907,10 @@ def apply_action(db, ticket, action):
 
                 outline.check_quote(db, ctx, state)
             state["pending_media_plan"] = signature
-            _request_plan(db, ticket, locked, ctx, state, standalone)
+            _request_plan(
+                db, ticket, locked, ctx, state, standalone,
+                shot_seconds=receipt["data"].get("shot_seconds"),
+            )
             return
         if approval:
             plan = schemas.Plan.model_validate(approval.pop("plan"))

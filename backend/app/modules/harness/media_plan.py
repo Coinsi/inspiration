@@ -6,7 +6,7 @@ from pydantic import Field, model_validator
 
 from app.core.errors import CapabilityUnsupported, Forbidden
 from app.core.localization import msg
-from app.modules.harness import schemas
+from app.modules.harness import schemas, video_timing
 from app.modules.harness.media_tools import GenerateArgs
 from app.modules.tools.registry import fingerprint
 
@@ -26,6 +26,7 @@ class Item(GenerateArgs):
 
     @model_validator(mode="after")
     def usable(self):
+        video_timing.normalize(self)
         self.prompt = self.prompt.strip()
         if not self.prompt:
             raise ValueError("empty prompt")
@@ -58,8 +59,13 @@ def propose(db, ctx, context, args):
         raise Forbidden(msg("harness.planInChatOnly"))
     tasks = []
     seen = set()
-    for item in args.items:
+    timings, original = video_timing.match(context.input_context.get("story_timings"), args.items)
+    for index, item in enumerate(args.items):
         arguments = item.generation().model_dump(mode="json")
+        options = arguments["provider_params"]
+        if index in timings:
+            options["duration"] = timings[index]
+        required = video_timing.acceptance(item.request_type, options, {})
         key = fingerprint({k: v for k, v in arguments.items() if k != "count"})
         if key in seen:
             raise CapabilityUnsupported(msg("harness.combineIdentical"))
@@ -72,10 +78,12 @@ def propose(db, ctx, context, args):
                 tool="media.generate",
                 arguments=arguments,
                 expected_output="artifact",
+                output_requirements=required,
             ))
     plan = schemas.Plan(summary=args.summary, tasks=tasks)
     return {
-        "plan": plan.model_dump(mode="json"), "submitted": False, "proposed_tasks": len(tasks)
+        "plan": plan.model_dump(mode="json"), "submitted": False, "proposed_tasks": len(tasks),
+        **({"shot_seconds": original} if original else {}),
     }
 
 

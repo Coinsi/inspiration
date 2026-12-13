@@ -81,6 +81,15 @@ def _points(value):
 
 
 def _create_request(context, args, request_key):
+    from app.modules.harness import video_timing
+
+    if args.request_type == "video" and (
+        "duration" in args.params
+        or ("duration" in args.provider_params and not video_timing.seconds(
+            args.provider_params["duration"]
+        ))
+    ):
+        raise CapabilityUnsupported(msg("harness.videoDuration"))
     work_id = args.work_id or context.work_id
     if args.work_id and str(args.work_id) != str(context.work_id):
         raise Forbidden(msg('harness.generateTargetThatDoesNotBelongToTheCurrent'))
@@ -263,7 +272,7 @@ def generate(db, ctx, context, args):
     require(ctx.role, "generation.trigger")
     run, task, request_key, grant = _execution(db, ctx, context)
     data = _create_request(context, args, request_key)
-    from app.modules.harness import compiled_plans
+    from app.modules.harness import compiled_plans, video_timing
 
     kind, binding = compiled_plans.binding(task)
     if kind:
@@ -276,6 +285,9 @@ def generate(db, ctx, context, args):
             raise Conflict(msg('harness.theSystemRequestIdentifierBelongsToAnotherExecutionStep'))
         # The receipt may have been lost after dispatch. Observe the saved job only.
         return observe_job(db, ctx, previous)
+    video_timing.acceptance(
+        args.request_type, args.provider_params, task.specification.get("output_requirements", {})
+    )
     preflight = task.specification.get("contract", {}).get("preflight", {})
     quoted = (
         _points(preflight["estimated_points"])
@@ -513,7 +525,8 @@ def register_tools():
         (
             media_quote.TOOL,
             "仅询价或比较多项制作成本。先查 media.models。每项指定 provider、"
-            "request_type、prompt 和可选 params。多次独立请求用 copies，单请求内多份用 count。"
+            "request_type、prompt 和可选 provider_params。视频秒数填 provider_params.duration。"
+            "多次独立请求用 copies，单请求内多份用 count。"
             "不会提请审批、预扣积分或生成。",
             media_quote.Request,
             media_quote.quote,
@@ -530,6 +543,7 @@ def register_tools():
             media_plan.TOOL,
             "为独立创作提交一批生成提案，自动估价，等待用户确认后才执行。"
             "先查 media.models。每项填写实际 provider、request_type 和 prompt。"
+            "视频秒数按模型声明的枚举填写 provider_params.duration。"
             "多次独立请求用 copies，单请求内多份用 count，不重复列出。"
             "镜头或资产候选改用 media.target_plan。",
             media_plan.Request,

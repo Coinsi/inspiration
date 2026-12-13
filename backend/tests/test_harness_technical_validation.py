@@ -29,10 +29,13 @@ def cache(monkeypatch):
     monkeypatch.setattr(validation, "_CACHE", OrderedDict())
 
 
-def video(path, *, audio=True):
-    args = ["-f", "lavfi", "-i", "testsrc=size=160x90:rate=24:duration=1"]
+def video(path, *, audio=True, seconds=1):
+    args = ["-f", "lavfi", "-i", f"testsrc=size=160x90:rate=24:duration={seconds}"]
     if audio:
-        args += ["-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac", "-shortest"]
+        args += [
+            "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+            "-c:a", "aac", "-shortest",
+        ]
     media_engine.run(
         [*args, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
     )

@@ -400,47 +400,35 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
     from decimal import Decimal
 
     from app.adapters.generation.provider_media import JsonMedia
-    from app.models.billing import BillingSettings
     from app.models.generation import Generation, GenerationJob
     from app.models.harness import ProductionTask
-    from app.modules.billing import wallet
     from app.modules.generation import jobs
-    from tests.test_creative_models import group
     from tests.test_generation_billing import account
-    from tests.test_generation_receipt_recovery import make_poll_due, non_eager
+    from tests.test_generation_receipt_recovery import make_poll_due
+    from tests.test_harness_story_timing import video_model
     from tests.test_harness_technical_validation import video
-    from tests.test_platform_models import ROOT, admin
 
     client, sessions, ids, path, _, send = writer
-    non_eager(studio, monkeypatch)
-    admin(sessions, ids)
-    response = client.post(
-        ROOT + "/model-channels",
-        json={
-            "name": "Offline video", "endpoint": "http://127.0.0.1:1/v1",
-            "token": "offline", "provider_template_id": "muse",
-        },
-    )
-    assert response.status_code == 200, response.text
-    model = add(
-        client, ROOT, response.json()["id"], name="内部视频", modality="video",
-        protocol="muse_video", model="muse-video", price={"mode": "per_request", "amount": "1.25"},
-    )
-    provider = group(client, ROOT, [model], name="潮声视频", modality="video")["provider_name"]
-    with sessions.begin() as db:
-        db.add(BillingSettings(id=1, payment_required=True))
-        wallet.change(db, ids["user"], "test_funding", uuid.uuid4(), available=1000)
-
+    provider = video_model(studio, monkeypatch, timed=chain)
+    budget, points, units = (8, "7.50", 750) if chain else (3, "2.50", 250)
     submitted, polled, ready = [], [], set()
-    sample = {
-        "https://media.invalid/clip-1.mp4": video(tmp_path / "first.mp4"),
-        "https://media.invalid/clip-2.mp4": video(tmp_path / "second.mp4", audio=False),
+    wire, sample = [], {}
+    contents = {
+        2: video(tmp_path / "first.mp4", seconds=2 if chain else 1),
+        4: video(tmp_path / "second.mp4", audio=False, seconds=4 if chain else 1),
     }
 
     def upstream(_adapter, method, url, **kwargs):
         if method == "POST":
             handle = f"clip-{len(submitted) + 1}"
             submitted.append(handle)
+            if chain:
+                seconds = dict(kwargs["files"])["seconds"][1]
+                wire.append(seconds)
+                content = contents[int(seconds)]
+            else:
+                content = contents[len(submitted) * 2]
+            sample[f"https://media.invalid/{handle}.mp4"] = content
             return {"id": handle}
         assert method == "GET"
         handle = url.split("/")[-1]
@@ -497,7 +485,7 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
             run = reply["context"]["production"]
             assert run["status"] == "needs_plan_approval"
             quote = run["plan_estimate"]
-            assert quote["minimum_budget"] == 3 and Decimal(quote["points"]) == Decimal("2.50")
+            assert quote["minimum_budget"] == budget and Decimal(quote["points"]) == Decimal(points)
             first, second = [item["arguments"] for item in run["plan"]["tasks"]]
             assert "灯塔" in first["prompt"] and "渡轮" in second["prompt"]
             assert first["provider"] == second["provider"] == provider
@@ -505,6 +493,11 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
                 assert colour[0] in first["prompt"]
             if chain:
                 assert run["outline"]["completed"] == 3 and len(run["saved_resources"]) == 6
+                assert quote["shot_seconds"] == [2, 4]
+                assert [row["provider_params"]["duration"] for row in (first, second)] == [2, 4]
+                assert [Decimal(row["points"]) for row in quote["items"]] == [
+                    Decimal("2.50"), Decimal("5.00"),
+                ]
             with sessions() as db:
                 assert not db.scalar(select(GenerationJob.id))
                 tools = db.scalars(select(ProductionAttempt.operation["tool"].astext))
@@ -557,13 +550,13 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
             assert rid == send(
                 path, "确认原方案。", production={
                     "run_id": rid, "action": "approve_plan", "expected_revision": before,
-                    "budget_points": 3,
+                    "budget_points": budget,
                 },
             )
             run = client.get(path).json()["messages"][-1]["context"]["production"]
             assert run["status"] == "needs_plan_approval" and run["revision"] == before + 1
             assert "inputs" in run["plan_estimate"]["changes"]
-            assert Decimal(run["plan_estimate"]["points"]) == Decimal("2.50")
+            assert Decimal(run["plan_estimate"]["points"]) == Decimal(points)
             with sessions() as db:
                 current = db.get(ProductionRun, uuid.UUID(rid))
                 assert not current.context.get("plan_grants")
@@ -575,7 +568,7 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
         assert rid == send(
             path, "确认制作两段视频。", production={
                 "run_id": rid, "action": "approve_plan", "expected_revision": run["revision"],
-                "budget_points": 3,
+                "budget_points": budget,
             },
         )
         assert await pump(env.client, sessions) == 1
@@ -587,14 +580,14 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
                 jobs.execute(db, jid)
                 assert db.get(GenerationJob, jid).external_job_id == submitted[-1]
             poll(jid)
-        assert account(studio) == (750, 250)
+        assert account(studio) == (1000 - units, units)
         assert submitted == polled == ["clip-1", "clip-2"]
         print("Both accepted without an active agent worker", submitted, flush=True)
         hold = int(os.getenv("HARNESS_ACCEPTED_SECONDS", "0")) if wait else 0
         if hold:
             await offline(hold, "two accepted jobs")
             assert set(pending()) == set(job_ids)
-            assert account(studio) == (750, 250)
+            assert account(studio) == (1000 - units, units)
             assert polled == submitted == ["clip-1", "clip-2"]
         ready.update(submitted)
         for jid in reversed(job_ids):
@@ -617,9 +610,24 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
         with sessions() as db:
             assert len(list(db.scalars(select(GenerationJob.id)))) == 2
             assert len(list(db.scalars(select(Generation.id)))) == 2
+            if chain:
+                assert sorted(wire) == ["2", "4"]
+                durations = sorted(
+                    item["actual"]
+                    for child in db.scalars(select(ProductionTask))
+                    for receipt in child.state.get("technical_checks", [])
+                    for item in receipt["checks"] if item["name"] == "expected_duration_ms"
+                    and item["status"] == "passed"
+                )
+                assert len(durations) == 2
+                assert all(
+                    abs(actual - expected) <= 250
+                    for actual, expected in zip(durations, (2000, 4000), strict=True)
+                )
+                print("Video seconds", sorted(wire), "decoded ms", durations, "points", points)
             assert all(t.status == "succeeded" for t in db.scalars(select(ProductionTask)))
         assert submitted == ["clip-1", "clip-2"] and polled == submitted + submitted[::-1]
-        assert account(studio) == (750, 0)
+        assert account(studio) == (1000 - units, 0)
 
 
 @pytest.mark.asyncio

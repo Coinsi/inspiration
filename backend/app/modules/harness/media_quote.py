@@ -94,6 +94,8 @@ def report(items, costs):
             "points": format(amount, "f"),
             "reference_count": len(item.references),
         })
+        if item.request_type == "video" and "duration" in item.provider_params:
+            lines[-1]["duration_sec"] = item.provider_params["duration"]
     return {
         "items": lines, "points": format(total, "f"), "submitted": False,
         "count": sum(row["count"] for row in lines),

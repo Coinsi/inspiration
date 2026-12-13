@@ -1829,5 +1829,7 @@
   "harness.finishSelectionOnly": "The final selection could not be verified. Correct only the final response. Omit artifacts to include all outputs. Do not generate again.",
   "harness.invalidOutline": "Invalid sequence. Check available project changes and keep independent media generation last.",
   "harness.outlineSource": "Read the saved source with project.read first. Use its exact ID in outline.argument.",
-  "harness.outlineNext": "Complete and confirm the current step before continuing."
+  "harness.outlineNext": "Complete and confirm the current step before continuing.",
+  "harness.durationMismatch": "The expected duration, video stream or media type conflicts with this generation request. Check the duration before submitting.",
+  "harness.videoDuration": "Set provider_params.duration to a positive whole number of seconds supported by this model."
 }

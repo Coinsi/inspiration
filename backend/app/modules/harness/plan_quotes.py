@@ -65,13 +65,17 @@ def recheck(db, ctx, run, task, plan):
     fresh = signatures(current)
     if before == fresh:
         return current
+    # A re-quote keeps the same checked storyboard and unmodified plan.
+    previous = task.state.get("pending_plan_estimate") or {}
+    if previous.get("shot_seconds"):
+        estimate["shot_seconds"] = previous["shot_seconds"]
     changes = [key for key, value in fresh.items() if value != before.get(key)]
     task.state = {
         **task.state,
         "pending_plan_estimate": {
             **estimate,
             "changes": changes if before else ["refresh"],
-            "previous_points": (task.state.get("pending_plan_estimate") or {}).get("points"),
+            "previous_points": previous.get("points"),
         },
         "pending_quote_pins": fresh,
     }

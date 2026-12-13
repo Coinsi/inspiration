@@ -481,6 +481,12 @@ def _prepare_task(ctx, run, task, parent):
             ):
                 raise CapabilityUnsupported(msg("harness.reviewIsNotAnArtifact"))
         _scoped_arguments(ctx, context, available[task.tool], parsed)
+        if task.tool == "media.generate":
+            from app.modules.harness import video_timing
+
+            video_timing.acceptance(
+                parsed.request_type, parsed.provider_params, task.output_requirements
+            )
     return grants, context, available, parsed
 
 

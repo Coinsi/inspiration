@@ -148,9 +148,16 @@ def test_coordinator_cannot_spend_unused_authority_or_reopen_completed_batch(
         assert not db.scalar(select(GenerationJob.id))
 
 
-def test_batch_estimate_sent_to_single_tool_is_corrected_without_spending(studio, monkeypatch):
+@pytest.mark.parametrize("loaded", [False, True])
+def test_batch_estimate_sent_to_single_tool_is_corrected_without_spending(
+    studio, monkeypatch, loaded
+):
     author = Author(studio, monkeypatch)
     load(author)
+    if loaded:
+        author.action(
+            kind="tool", tool="capabilities.discover", arguments={"names": ["media.estimate"]},
+        )
     args = batch("灯塔", "渡轮")
     parent = author.action(kind="tool", tool="media.estimate", arguments=args)
     with author.sessions() as db:

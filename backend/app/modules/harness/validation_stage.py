@@ -133,6 +133,12 @@ def execute_validation(ticket, sessions):
             from app.modules.harness.timeline_tools import output_requirements
 
             required = output_requirements(job.input_snapshot, required)
+        elif job.request_type == "video":
+            from app.modules.harness import video_timing
+
+            required = video_timing.acceptance(
+                job.request_type, job.input_snapshot.get("provider_params") or {}, required
+            )
         prepared = prepare_validations(db, ctx, data["outputs"], expected=required)
         job_id = str(job.id)
 
