@@ -15,7 +15,7 @@ import { ShotDecision } from "./ShotDecision";
 import type { CutRange } from "./timeline-decision";
 import { NewTimelineDecision, TimelineDecision } from "./TimelineDecision";
 import { TranscriptDecision } from "./TranscriptDecision";
-import type { ProductionRun } from "./ProductionTask";
+import type { ModelRetry, ProductionRun } from "./ProductionTask";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
 
@@ -104,7 +104,7 @@ export type ChatRun = Partial<AgentOptions> & {
 export type ChatStep = {
   validation?: { done: number; total: number };
   id: string; tool: string; role?: string; message: string; status: string; parent_id?: string; job_id?: string | null;
-  error?: { code?: string; retryable?: boolean; recovery?: string };
+  error?: { code?: string; retryable?: boolean; recovery?: string; model_retry?: ModelRetry };
 };
 
 export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): ProductionRun | undefined {

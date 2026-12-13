@@ -818,7 +818,7 @@
   "settingsTitle": "Assistant settings",
   "settingsStd": "Standard",
   "settingsExtended": "Extended",
-  "settingsDesc": "Up to 1,500 steps for multi-stage work. Credit and request limits still apply.",
+  "settingsDesc": "Up to 1,500 steps. Temporary language model outages allow up to 6 automatic retries. Credit and request limits still apply.",
   "settingsStandardHelp": "Up to 240 steps for everyday work.",
   "settingsMemoryHint": "Use relevant personal preferences from this project and work.",
   "settingsSandbox": "Allow E2B proposals",
@@ -1177,5 +1177,7 @@
   "adjustSubmit": "Update proposal",
   "adjustSent": "Update the cut with my clip order and ranges for review.",
   "fileChecks": "Checked {{done}} of {{total}} files",
-  "checkingBatch": "Checking {{done}}/{{total}}"
+  "checkingBatch": "Checking {{done}}/{{total}}",
+  "waitingModelRetry": "Waiting to retry the model",
+  "automaticModelRetry": "Automatic retry {{number}} of {{limit}} after {{at}}."
 }

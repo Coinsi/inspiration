@@ -115,7 +115,32 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   scenario('needs_attention', 'uncertain', { message: '未知提交结果', retryable: false }); await load();
   assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0);
+  const nextTry = new Date(Date.now()+317000).toISOString();
+  scenario('running', 'queued', {
+    code: 'PROVIDER_ERROR', retryable: true, model_retry: {at: nextTry, number: 2, limit: 6},
+  });
+  const reply = conversation.messages[1];
+  reply.context.production.event_sequence = 1;
+  reply.content = '';
+  reply.progress = [{...run.tasks[0], message: run.tasks[0].goal, tool:'writer'}];
+  await page.setViewportSize({ width: 320, height: 660 });
+  await load();
+  await page.locator('.production-brief-toggle').getByText('等待模型重试').waitFor();
+  const notice = page.locator('.production-brief-note time');
+  assert.equal(await notice.getAttribute('datetime'), nextTry);
+  assert.match(await notice.innerText(), /自动重试（2\/6）/);
+  assert.equal(await page.getByRole('button', {name:'重试',exact:true}).count(), 0);
+  assert.ok(await notice.evaluate(node => node.getBoundingClientRect().right <= window.innerWidth));
+  await page.screenshot({path: resolve(out, 'model-retry-320.png')});
+  await page.locator('.production-brief-toggle').click();
+  const detail = page.getByRole('dialog');
+  await detail.getByText('查看步骤', {exact:true}).click();
+  await detail.getByText('等待模型重试', {exact:true}).first().waitFor();
+  assert.equal(await detail.locator('time').last().getAttribute('datetime'), nextTry);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   scenario('running', 'running'); await load();
+  assert.equal(await page.locator('.production-brief-note time').count(),0);
   await page.getByRole('button', { name: '停止后续步骤', exact: true }).click();
   assert.equal(controls.at(-1).action, 'cancel');
   await page.evaluate(() => document.documentElement.className = 'dark');

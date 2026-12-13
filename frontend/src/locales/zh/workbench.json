@@ -816,7 +816,7 @@
   "settingsTitle": "助手设置",
   "settingsStd": "标准流程",
   "settingsExtended": "长流程",
-  "settingsDesc": "适合多轮生成与检查，可用 1,500 步。费用和调用额度另行确认。",
+  "settingsDesc": "适合多轮生成与检查，可用 1,500 步。语言模型暂时不可用时，最多自动重试 6 次。费用和调用额度另行确认。",
   "settingsStandardHelp": "适合日常创作，最多执行 240 步。",
   "settingsMemoryHint": "使用当前项目和作品中与你的要求相关的个人偏好。",
   "settingsSandbox": "允许提议 E2B 沙箱",
@@ -1175,5 +1175,7 @@
   "adjustSubmit": "更新提案",
   "adjustSent": "按我调整的顺序和取段更新剪辑提案，先让我确认。",
   "fileChecks": "已校验 {{done}} / {{total}} 个文件",
-  "checkingBatch": "校验 {{done}}/{{total}}"
+  "checkingBatch": "校验 {{done}}/{{total}}",
+  "waitingModelRetry": "等待模型重试",
+  "automaticModelRetry": "{{at}} 后自动重试（{{number}}/{{limit}}）"
 }

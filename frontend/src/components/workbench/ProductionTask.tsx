@@ -47,6 +47,8 @@ type Review = {
     fingerprint?: string;
   };
 };
+export type ModelRetry = { at: string; number: number; limit: number };
+
 type Task = {
   id: string;
   validation?: { done: number; total: number };
@@ -59,6 +61,7 @@ type Task = {
     code?: string;
     message?: string;
     retryable?: boolean;
+    model_retry?: ModelRetry;
     recovery?: string;
     detail?: {
       reason?: string; required_units?: number; available_units?: number; shortfall_units?: number;
@@ -255,6 +258,19 @@ const labels: Record<string, string> = {
   get superseded() { return uiText("workbench:adjusted"); },
 };
 
+function scheduledRetry(task: Task) {
+  const retry = task.status === "queued" && task.error?.model_retry;
+  if (retry && Number.isFinite(Date.parse(retry.at))) return retry;
+}
+
+function ModelRetryNotice({ retry }: { retry: ModelRetry }) {
+  const { lang, t } = useI18n();
+  const at = new Intl.DateTimeFormat(lang, {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).format(Date.parse(retry.at));
+  return <time dateTime={retry.at}>{t("workbench:automaticModelRetry", { ...retry, at })}</time>;
+}
+
 export function productionBriefStatus(run: ProductionRun): { status: string; label: string } {
   const tasks = run.tasks.filter(task => task.status !== "superseded");
   if (blockedByLimit(run)) return { status: "paused", label: uiText("workbench:usageLimitPaused") };
@@ -268,6 +284,8 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
   }
   if (!["running", "queued"].includes(run.status))
     return { status: run.status, label: labels[run.status] || uiText("workbench:progressOfExecution") };
+  if (tasks.some(scheduledRetry) && !tasks.some(task => task.status === "running"))
+    return { status: "queued", label: uiText("workbench:waitingModelRetry") };
   if (tasks.some(task => task.role === "impact" && ["running", "queued"].includes(task.status)))
     return { status: "running", label: uiText("workbench:processingYourSubmission") };
   const checks = tasks.filter(task => task.validation);
@@ -594,6 +612,13 @@ export function ProductionTask({
   }
 
   const brief = productionBriefStatus(run);
+  const nextRetry = ["queued", "running"].includes(run.status)
+    ? tasks.reduce<ModelRetry | undefined>((earliest, task) => {
+        const retry = scheduledRetry(task);
+        return retry && (!earliest || Date.parse(retry.at) < Date.parse(earliest.at))
+          ? retry : earliest;
+      }, undefined)
+    : undefined;
   const statusCovered = hasMediaProgress && ["running", "queued"].includes(run.status);
   const retryable = actionable.filter(task => task.status === "failed" && task.error?.retryable && task.error.recovery !== "resume_receipt");
   const body = <div className="production-detail-content">
@@ -780,8 +805,13 @@ export function ProductionTask({
               {expanded ? uiText("workbench:hideSteps") : uiText("workbench:viewSteps")}
             </button>
           </div>
+          {!expanded && nextRetry && (
+            <p className="production-brief-note" role="status"><ModelRetryNotice retry={nextRetry} /></p>
+          )}
           <ul className="production-steps">
-            {displayed.map((task) => (
+            {displayed.map((task) => {
+              const retry = nextRetry && scheduledRetry(task);
+              return (
               <li key={task.id} data-status={task.status}>
                 <span className="production-step-icon">
                   <StatusIcon status={task.status} />
@@ -791,7 +821,8 @@ export function ProductionTask({
                     {task.role === "impact" ? uiText("workbench:processingSupplementaryComments") : task.goal}
                   </span>
                   <span className="production-step-status">
-                    {task.validation ? uiText("workbench:fileChecks", task.validation) : labels[task.status] || task.status}
+                    {retry ? uiText("workbench:waitingModelRetry")
+                      : task.validation ? uiText("workbench:fileChecks", task.validation) : labels[task.status] || task.status}
                   </span>
                   {task.state?.question && task.status === "waiting_input" && (
                     <p className="production-question">{task.state.question}</p>
@@ -816,7 +847,9 @@ export function ProductionTask({
                         >{uiText("workbench:confirmTheOverallAdjustment")}</button>
                       </div>
                     )}
-                  {task.error?.message && (
+                  {retry ? (
+                    <p><ModelRetryNotice retry={retry} /></p>
+                  ) : task.error?.message && (
                     <p className="production-error">{task.error.detail?.run_limits
                       ? uiText(task.error.retryable ? "workbench:usageReadyToRetry" : "workbench:usageStepBlocked")
                       : task.error.message}</p>
@@ -901,7 +934,8 @@ export function ProductionTask({
                   )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
           {(expanded ? ordered.length : actionable.length) > displayed.length && (
             <button
@@ -1048,6 +1082,9 @@ export function ProductionTask({
         {retryable.length > 1 && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send("retry", retryable.map(task => task.id))}>{uiText("workbench:retryFailedForLengthItems", { length: retryable.length })}</button>}
         {actionable.length === 1 && actionable[0].status === "failed" && (actionable[0].error?.retryable || actionable[0].error?.recovery === "resume_receipt") && !ended && <button type="button" className="production-brief-action" disabled={update.isPending} onClick={() => send(actionable[0].error?.recovery === "resume_receipt" ? "resume_receipt" : "retry", [actionable[0].id])}>{actionable[0].error?.recovery === "resume_receipt" ? uiText("workbench:reReceiveResults") : uiText("common:retry")}</button>}
       </div>}
+      {compact && !detailsOpen && nextRetry && (
+        <p className="production-brief-note" role="status"><ModelRetryNotice retry={nextRetry} /></p>
+      )}
       {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
       {compact && !detailsOpen && !useSnapshot && query.isError && <p className="production-brief-note" role="status">{uiText("workbench:progressUpdateInterrupted")}</p>}
       {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || uiText("workbench:actionFailed")}</p>}
