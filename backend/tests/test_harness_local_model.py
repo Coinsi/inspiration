@@ -125,6 +125,14 @@ def writer(studio, local_writer, monkeypatch):
         keys = {"kind", "tool", "arguments", "name", "function", "type", "message", "artifacts"}
         print("Action", type(action).__name__,
               sorted(keys.intersection(action)) if isinstance(action, dict) else [], flush=True)
+        if isinstance(action, dict) and action.get("tool") in {
+            "story.update_shots", "project.browse",
+        }:
+            args = action.get("arguments")
+            if isinstance(args, dict):
+                edits = args.get("edits")
+                print("Selection", action["tool"], sorted(args),
+                      len(edits) if isinstance(edits, list) else None, flush=True)
         return decision
 
     monkeypatch.setitem(kernel._KERNELS, "cloud_llm", observed)
@@ -628,3 +636,75 @@ async def test_real_read_only_quote_requires_prices_but_no_plan(writer, tmp_path
             handle = env.client.get_workflow_handle(workflow_id(key))
             assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"
             print("Replayed price enquiry", (await replay_run(key, client=env.client))["events"])
+
+
+@pytest.mark.asyncio
+async def test_real_storyboard_batch_from_live_directory(writer, tmp_path):
+    from app.models.shot import Shot
+
+    client, sessions, ids, path, _, send = writer
+    with sessions.begin() as db:
+        one = db.get(Shot, uuid.UUID(ids["shot"]))
+        one.title = "栈桥远景"
+        one.storyboard = {"duration_sec": 7, "dialogue": "海风还在。"}
+        two, three = [
+            Shot(
+                project_id=one.project_id, scene_id=one.scene_id, code=f"SH-{i}", ordinal=i,
+                title=title, storyboard={"duration_sec": 6, "camera_move": "static"},
+            )
+            for i, title in [(2, "归航特写"), (3, "归航远景")]
+        ]
+        db.add_all([two, three])
+        db.flush()
+        expected = {str(one.id): 2, str(two.id): 4}
+        keys = one.id, two.id, three.id
+
+    def verify(approved):
+        with sessions() as db:
+            a, b, c = [db.get(Shot, ident) for ident in keys]
+            assert [a.title, b.title, c.title] == ["栈桥远景", "归航特写", "归航远景"]
+            assert a.storyboard == {"duration_sec": 2 if approved else 7, "dialogue": "海风还在。"}
+            assert b.storyboard == {"duration_sec": 4 if approved else 6, "camera_move": "static"}
+            assert c.storyboard == {"duration_sec": 6, "camera_move": "static"}
+
+    async with await WorkflowEnvironment.start_local(
+        dev_server_startup_timeout=timedelta(seconds=60),
+        dev_server_existing_path=os.environ["TEMPORAL_TEST_CLI"],
+        dev_server_database_filename=str(tmp_path / "temporal.db"),
+    ) as env:
+        rid = send(
+            path,
+            "请查看项目已有分镜，把「栈桥远景」的时长改成 2 秒，把「归航特写」的时长改成 4 秒。"
+            "只改这两个镜头的时长，放在同一份修改提案里等我确认。",
+        )
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            reply = await settled(client, path, rid)
+            verify(False)
+            run = reply["context"]["production"]
+            assert run["status"] == "needs_attention"
+            (review,) = run["reviews"]
+            assert review["tool"] == "story.update_shots"
+            edits = review["arguments"]["edits"]
+            assert len(edits) == 2
+            assert {e["shot_id"]: e["storyboard"]["duration_sec"] for e in edits} == expected
+            assert all(len(row["fields"]) == 1 and not row["references"]
+                       for row in review["proposal"]["changes"])
+
+        assert rid == send(
+            path, "确认保存。如果已经保存就告诉我结果。", production={
+                "run_id": rid, "action": "approve_tool", "expected_revision": run["revision"],
+                "review_id": review["review_id"], "task_ids": [review["task_id"]],
+            },
+        )
+        verify(True)
+        assert await pump(env.client, sessions) == 1
+        async with workers(env.client, sessions, enable_relay=False):
+            result = await settled(client, path, rid)
+            assert result["context"]["production"]["status"] == "succeeded"
+            assert result["content"].strip()
+            verify(True)
+            key = uuid.UUID(rid)
+            handle = env.client.get_workflow_handle(workflow_id(key))
+            assert await asyncio.wait_for(handle.result(), timeout=90) == "succeeded"
+            print("Replayed storyboard", (await replay_run(key, client=env.client))["events"])

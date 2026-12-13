@@ -544,5 +544,6 @@
   "tools.project.publish_transcription": "Only on explicit request, propose publishing a specific caption revision to project search. Separate confirmation is required to replace any existing publication for this recording.",
   "conversation.planRequoted": "The plan changed. The previous confirmation did not submit jobs or increase the budget. Review the new quote before approving.",
   "tools.project.update_timeline": "Propose edits to an existing timeline. Get revision and usage IDs from media.read_timeline. Specify track and action for each edit. Omit id for add, supply it for update or remove. Picture positions start at 1. Saves on approval.",
-  "tools.story.update_shots": "Propose edits to 1–24 existing shots. Copy each id and updated_at from project.browse or project.read to shot_id and expected_updated_at. Include changed storyboard fields only. Empty strings clear fields. Only specify changed references with link, pin, unpin or remove."
+  "tools.story.update_shots": "Propose edits to 1–24 existing shots. Copy each id and updated_at from project.browse or project.read to shot_id and expected_updated_at. Include changed storyboard fields only. Empty strings clear fields. Only specify changed references with link, pin, unpin or remove.",
+  "conversation.reviewStoryboard": "Proposed shots {{shots}} · Changes {{changes}}. Nothing has been saved yet."
 }

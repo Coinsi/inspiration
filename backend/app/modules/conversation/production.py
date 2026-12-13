@@ -962,8 +962,18 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         for task in reviews:
             if parts:
                 parts.append("\n\n")
+            review = task.state.get("review", {}).get("review", {})
+            if review.get("tool") == "story.update_shots":
+                # A model summary can describe more shots than the actual proposal.
+                # The confirmation surface only describes the checked, atomic batch.
+                changes = review.get("result", {}).get("changes", [])
+                total = sum(len(c["fields"]) + len(c["references"]) for c in changes)
+                parts.append(label_ref(
+                    "conversation.reviewStoryboard", shots=len(changes), changes=total,
+                ))
+                continue
             parts.append(
-                task.state.get("review", {}).get("review", {}).get("arguments", {}).get("summary")
+                review.get("arguments", {}).get("summary")
                 or (
                     label_ref("conversation.reviewSandbox")
                     if task.state.get("review", {}).get("tool") == "sandbox.run"

@@ -162,8 +162,12 @@ def test_approval_advances_file_pins_together_and_replays_once(studio, monkeypat
         },
         scope=[{"target_type": "shot", "target_id": e["shot_id"]} for e in edits],
     )
-    review = author.propose(TOOL, edits=edits)
+    from app.models.conversation import ConversationMessage
+
+    review = author.propose(TOOL, edits=edits, summary="I changed 99 shots")
     with sessions() as db:
+        message = db.get(ConversationMessage, author.message_id)
+        assert "99 shots" not in message.content and "2" in message.content
         task = db.get(ProductionTask, review["task_ids"][0])
         assert not db.scalar(select(ShotAssetRef))
         assert len(task.state["review"]["review"]["result"]["changes"]) == 2

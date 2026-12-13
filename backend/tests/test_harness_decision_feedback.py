@@ -163,3 +163,41 @@ def test_file_delivery_coordinator_can_quote_without_weakening_advanced_contract
         {"output_requirements": {"media_type": "video", "duration_ms": 12000}},
     ):
         assert kernel.system_for({**selection, "task": {**task, **change}}) == kernel.SYSTEM
+
+
+def test_shot_tool_uses_the_real_directory_then_restores_the_full_edit_contract():
+    import copy
+
+    browse = {"name": "project.browse", "input_schema": {"properties": {"parent_id": {}}}}
+    update = {"name": "story.update_shots", "input_schema": {"required": ["edits"]}}
+    loaded = ["project.browse", "story.update_shots"]
+    discover = {"receipt": {"tool": "capabilities.discover", "loaded": loaded}}
+    packet = {
+        "tools": [{"name": "capabilities.discover"}, update, browse],
+        "steps": [discover], "task": {"goal": "read", "expected_output": "reply"},
+    }
+    initial = copy.deepcopy(packet)
+    assert kernel.pending_lookup(packet)
+    assert kernel.system_for(packet) == kernel.SHOT_DIRECTORY_SYSTEM
+    view = kernel.decision_packet(packet, kernel.system_for(packet))
+    tool, = view["tools"]
+    assert tool["name"] == "project.browse"
+    assert set(tool["input_schema"]["properties"]) == {"kind", "limit"}
+    assert tool["input_schema"]["properties"]["kind"]["const"] == "shot"
+    assert packet == initial
+    fetched = {"receipt": {"tool": "project.browse", "status": "succeeded", "data": {
+        "kind": "shot", "items": [{"id": "actual", "updated_at": "preserved"}],
+    }}}
+    packet["steps"].append(fetched)
+    assert not kernel.pending_lookup(packet)
+    assert kernel.system_for(packet) == kernel.SHOT_EDIT_SYSTEM
+    edit = kernel.decision_packet(packet, kernel.system_for(packet))
+    assert edit["steps"] == [fetched] and browse in edit["tools"] and update in edit["tools"]
+    packet["review_decision"] = {"tool": "story.update_shots", "decision": "reject_tool"}
+    assert kernel.system_for(packet) == kernel.SHOT_RESULT_SYSTEM
+    assert not kernel.decision_packet(packet, kernel.system_for(packet))["tools"]
+    assert kernel.system_for({**packet, "skills": [{"id": "a"}]}) == kernel.SYSTEM
+    assert kernel.system_for({**packet, "checkpoint": {"total_links": 2}}) == kernel.SYSTEM
+    assert kernel.system_for(packet, [{"type": "video"}]) == kernel.SYSTEM
+    packet["tools"].append({"name": "media.generate"})
+    assert kernel.system_for(packet) == kernel.SYSTEM

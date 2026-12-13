@@ -14,6 +14,7 @@ from scripts.verify_workflow_recovery import infrastructure, log  # noqa: E402
 CASES = {
     "lookup": "project_lookup",
     "edit": "selected_shot_review",
+    "storyboard": "storyboard_batch_from",
     "memory": "memory_proposal",
     "authoring": "authoring_respects",
     "price": "read_only_quote",
