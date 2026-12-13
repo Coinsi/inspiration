@@ -15,6 +15,7 @@ from app.core.jsonb import jsonb_pick, jsonb_project, jsonb_record
 from app.models.generation import GenerationJob as Job
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
+from app.modules.harness.evidence_view import leaf_receipts
 from app.modules.harness.service import task_order
 
 
@@ -74,7 +75,8 @@ def task_query(run_ids):
         select(
             Task.id, Task.run_id, Task.parent_id, Task.role, Task.key, Task.kind, Task.goal,
             Task.status, Task.attempts, Task.created_at, Task.updated_at, Task.plan_position,
-            Task.error, Task.specification, Task.state, Task.result, Task.model_preview,
+            Task.error, Task.specification, Task.dependencies, Task.state, Task.result,
+            Task.model_preview,
             func.sum(Task.attempts).over(partition_by=Task.run_id).label("total_actions"),
         )
         .where(Task.run_id.in_(run_ids))
@@ -82,7 +84,7 @@ def task_query(run_ids):
     )
     visible = scoped.c
     state = jsonb_record(
-        visible.state, *_STATE, "steps", "review", "question", "job_receipt", "outline"
+        visible.state, *_STATE, "children", "steps", "review", "question", "job_receipt", "outline"
     )
     result = jsonb_record(
         visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs"
@@ -93,7 +95,9 @@ def task_query(run_ids):
         lambda item: func.jsonb_build_object("receipt", _job(item["receipt"])),
         condition=lambda item: _has_job(item["receipt"]),
     )
-    receipts = jsonb_project(r.receipts, _job, condition=_has_job)
+    receipts = leaf_receipts(
+        visible.dependencies, s.children, jsonb_project(r.receipts, _job, condition=_has_job)
+    )
     return (
         select(
             visible.id,

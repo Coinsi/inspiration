@@ -86,21 +86,20 @@ def _select_artifacts(available, requested):
 def artifact_outputs(db, ctx, receipts, artifact_refs=None):
     """Resolve selected immutable output identities using real successful jobs."""
     from app.modules.generation.jobs import available_targets
+    from app.modules.harness.checkpoint import link_key
     from app.modules.harness.media_tools import output_records
 
     available, ids = {}, {}
     for receipt in receipts:
-        data = receipt.get("data")
-        if receipt.get("status") != "succeeded" or not isinstance(data, dict):
-            continue
-        value = data.get("job_id") or data.get("preview_job_id")
-        if value:
-            ids[uuid.UUID(str(value))] = None
+        link = link_key(receipt)
+        if link and link[0] == "job":
+            ids[uuid.UUID(link[1])] = None
     if ids:
         rows = db.execute(
             select(
                 GenerationJob.id,
                 GenerationJob.status,
+                GenerationJob.created_by,
                 GenerationJob.target_type,
                 GenerationJob.target_id,
             ).where(
@@ -110,6 +109,9 @@ def artifact_outputs(db, ctx, receipts, artifact_refs=None):
         ).all()
         if len(rows) != len(ids):
             raise Conflict(msg("harness.theGenerationTaskDoesNotBelongToTheCurrentProject"))
+        # Project members may inspect one another's job history. Match the
+        # owner rule used by the scheduler and chat when claiming a delivery.
+        rows = [row for row in rows if row.created_by == ctx.user.id]
         targets = available_targets(db, ctx.project.id, rows)
         successful = []
         for row in rows:

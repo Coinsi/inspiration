@@ -48,6 +48,12 @@ def _receipt(value, jobs_only):
     return case((valid, func.jsonb_strip_nulls(projected, type_=JSONB)))
 
 
+def leaf_receipts(dependencies, children, projected):
+    """A composite's copy of a previous dependency is not a delivery grant."""
+    leaf = (dependencies == []) & (children.is_(None) | (children == []))
+    return case((leaf, projected))
+
+
 def sources(db, run_id, ids, *, jobs_only):
     """Keep direct receipts. Never grant a link through a stale parent aggregate."""
     state = jsonb_record(
@@ -59,14 +65,10 @@ def sources(db, run_id, ids, *, jobs_only):
     direct = _object(
         "tool", r.tool, "status", r.status, "data", r.data, "locator_only", r.locator_only,
     )
-    # Old leaf steps can predate the checkpoint index and have only receipts.
-    # For a composite the same field is a copy of *previous* dependencies.
-    # Current children and dependencies are already read via the live graph.
-    leaf = (
-        (func.jsonb_array_length(Task.dependencies) == 0)
-        & (func.coalesce(func.jsonb_array_length(s.children), 0) == 0)
+    legacy = leaf_receipts(
+        Task.dependencies, s.children,
+        jsonb_project(r.receipts, lambda item: _receipt(item, jobs_only)),
     )
-    legacy = case((leaf, jsonb_project(r.receipts, lambda item: _receipt(item, jobs_only))))
     query = (
         select(
             Task.id, Task.status, s.agent_checkpoint, s.checkpoint, steps.label("steps"),

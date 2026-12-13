@@ -5,7 +5,6 @@ not make it an output dependency. Only current database edges authorize evidence
 """
 
 import json
-import uuid
 
 from sqlalchemy import select
 
@@ -74,7 +73,7 @@ def collect_receipts(db, run, task, *, state=None, jobs_only=False):
     for source in evidence_tasks(db, run, task, jobs_only=jobs_only):
         current = state if source.id == task.id and state is not None else source.state
         # Reads by an earlier coordinator cannot preempt the actual producer.
-        material = source.result if source.status == "succeeded" else {}
+        material = checkpoint.direct_result(source) if source.status == "succeeded" else {}
         for job_id, tool in checkpoint.job_sources(current, material).items():
             if tool in checkpoint.JOB_PRODUCERS:
                 produced.setdefault("job:" + str(job_id), None)
@@ -83,25 +82,21 @@ def collect_receipts(db, run, task, *, state=None, jobs_only=False):
             *(step.get("receipt") for step in current.get("steps", [])),
         ]
         values.append(current.get("job_receipt"))
-        if source.status == "succeeded":
-            values.append(source.result)
-            values.extend(source.result.get("receipts", []))
+        if material:
+            values.append(material)
+            values.extend(material.get("receipts", []))
         for receipt in values:
             if not isinstance(receipt, dict) or receipt.get("status") != "succeeded":
                 continue
             data = receipt.get("data")
             if not isinstance(data, dict):
                 continue
-            job = data.get("job_id") or data.get("preview_job_id")
-            if job:
-                try:
-                    key = "job:" + str(uuid.UUID(str(job)))
-                except (ValueError, TypeError):
-                    continue
+            link = checkpoint.link_key(receipt)
+            if link and link[0] == "job":
+                key = "job:" + link[1]
             elif jobs_only:
                 continue
             else:
-                link = checkpoint.link_key(receipt)
                 key = link or json.dumps(receipt, sort_keys=True, ensure_ascii=False, default=str)
             if not receipt.get("locator_only") or key not in result:
                 result[key] = receipt

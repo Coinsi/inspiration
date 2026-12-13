@@ -577,7 +577,7 @@ def start(db, ctx, conversation, message, data, history):
 def _job_ids(task):
     from app.modules.harness import checkpoint
 
-    return checkpoint.job_sources(task.state, task.result)
+    return checkpoint.job_sources(task.state, checkpoint.direct_result(task))
 
 
 def _projection_jobs(db, run, rows):

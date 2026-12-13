@@ -85,6 +85,16 @@ def link_key(receipt):
     if receipt.get("status") != "succeeded" or not isinstance(data, dict):
         return None
     tool = receipt.get("tool")
+    # Older server-side batch locators contained just a job ID. The SQL
+    # projection can also include an empty preview field. Treat these as
+    # observations, never as submissions, and still check ownership on use.
+    if (
+        tool is None and data.get("job_id") and not data.get("preview_job_id")
+        and data.keys() <= {"job_id", "preview_job_id"}
+    ):
+        tool = "media.job_observe"
+    if not isinstance(tool, str):
+        return None
     if tool in JOB_TOOLS:
         kind, ident = "job", data.get("job_id") or data.get("preview_job_id")
     elif tool in CANDIDATES:
@@ -155,6 +165,18 @@ def references(state):
     return sorted(snapshot(state).get("links", {}).values(), key=lambda x: x["number"])
 
 
+def direct_result(task):
+    """Match evidence_view.leaf_receipts for a live task or complete ORM row."""
+    result = task.result
+    if result.get("receipts") and (
+        getattr(task, "dependencies", None) or task.state.get("children")
+    ):
+        # Reconstruct the composite's sources from current edges. A legacy
+        # leaf may have no other record of its own job than this list.
+        return {k: v for k, v in result.items() if k != "receipts"}
+    return result
+
+
 def job_sources(state, result):
     """First submission order survives observations and out-of-order callbacks."""
     links = sorted(
@@ -170,7 +192,7 @@ def job_sources(state, result):
     for receipt in [*direct, state.get("job_receipt"), result]:
         link = link_key(receipt) if isinstance(receipt, dict) else None
         if link and link[0] == "job":
-            ids.setdefault(uuid.UUID(link[1]), receipt["tool"])
+            ids.setdefault(uuid.UUID(link[1]), receipt.get("tool") or "media.job_observe")
     for receipt in result.get("receipts", []):
         link = link_key(receipt) if isinstance(receipt, dict) else None
         if link and link[0] == "job":

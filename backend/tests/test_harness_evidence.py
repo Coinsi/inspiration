@@ -422,7 +422,10 @@ def test_aggregate_only_retrieves_proof_fields_for_reachable_tasks(studio):
         assert len(serialized) < 24_000 and "unneeded-body-" not in serialized
 
 
-def test_old_parent_aggregate_cannot_restore_a_replaced_dependency(studio):
+@pytest.mark.parametrize("reader", ["delivery", "bridge", "detail", "conversation"])
+def test_old_parent_aggregate_cannot_restore_a_replaced_dependency(studio, reader):
+    from app.modules.conversation import production, production_view
+
     sessions, ids, rid = seeded(
         studio, plan(("original", {}), ("current", {}), ("bridge", {"dependencies": ["current"]}),
                      ("delivery", {"dependencies": ["bridge"]})),
@@ -439,7 +442,60 @@ def test_old_parent_aggregate_cannot_restore_a_replaced_dependency(studio):
         rows["bridge"].status = "succeeded"
         rows["bridge"].result = {"message": "old handoff", "receipts": [old]}
         db.flush()
-        available = collect_receipts(db, run, rows["delivery"])
+        # A leaf from an older release can still rely on its own receipt list.
+        rows["current"].state = {}
+        rows["current"].result = {
+            "receipts": [{"status": "succeeded", "data": {"job_id": new["data"]["job_id"]}}]
+        }
+        db.flush()
+        if reader in {"conversation", "detail"}:
+            active = list(production_view.tasks(db, [rid])) if reader == "conversation" else [
+                t for t in rows.values() if t.status != "superseded"
+            ]
+            jobs, tasks, owned = production._projection_jobs(db, run, active)
+            assert not tasks[rows["bridge"].id]
+            assert list(jobs[rid]) == [uuid.UUID(new["data"]["job_id"])]
+            outputs = production._outputs(db, run, jobs[rid], owned)
+            assert [o["id"] for o in outputs] == [current["id"]]
+            return
+
+        available = collect_receipts(db, run, rows[reader])
         with pytest.raises(Conflict):
             verify_output(db, ctx, "artifact", available, artifact_refs=[previous])
         assert verify_output(db, ctx, "artifact", available)[0]["id"] == current["id"]
+
+
+@pytest.mark.parametrize("authority", ["other_member", "unrecognized_tool", "malformed_id"])
+def test_a_read_cannot_substitute_a_different_members_file_for_delivery(studio, authority):
+    from app.models.identity import Membership, User
+    from app.modules.harness.verification import artifact_outputs
+
+    _, sessions, ids = studio
+    with sessions.begin() as db:
+        ctx = context(db, ids)
+        mine, accepted = produced(db, ctx, ids)
+        theirs, received = produced(db, ctx, ids)
+        # Matching bytes do not establish ownership, even inside one project.
+        assert mine["expected_blob_hash"] == theirs["expected_blob_hash"]
+        if authority == "other_member":
+            colleague = User(
+                username="another", email="another@example.com",
+                display_name="Another", password_hash="unused",
+            )
+            db.add(colleague)
+            db.flush()
+            db.add(Membership(project_id=ctx.project.id, user_id=colleague.id, role="admin"))
+            job = db.get(GenerationJob, uuid.UUID(received["data"]["job_id"]))
+            job.created_by = colleague.id
+            db.flush()
+            assert observe_job(db, ctx, job)["outputs"][0]["id"] == theirs["id"]
+        elif authority == "unrecognized_tool":
+            received["tool"] = "project.read"
+        else:
+            received["data"]["job_id"] = "unusable"
+        with pytest.raises(Conflict):
+            artifact_outputs(db, ctx, [received], [theirs])
+        with pytest.raises(Conflict):
+            artifact_outputs(db, ctx, [received, accepted], [theirs])
+        visible = artifact_outputs(db, ctx, [received, accepted])
+        assert [item["id"] for item in visible] == [mine["id"]]
