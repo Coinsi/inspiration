@@ -1127,5 +1127,12 @@
   "draftSource": "Adapted from chapter “{{name}}”",
   "draftWork": "Saving will link this script to “{{name}}”",
   "draftShots": "Append {{n}} shot(s) to the scene and keep existing shots.",
-  "draftPreview": "Shot preview"
+  "draftPreview": "Shot preview",
+  "run.media.plan": "Quote and generate media",
+  "outlineDone": "{{done}}/{{total}} complete",
+  "outlineSteps": "Creation steps",
+  "outlineStopped": "Stopped",
+  "outlineReview": "Review",
+  "outlineInput": "Input needed",
+  "outlineNow": "In progress"
 }

@@ -355,3 +355,49 @@
   .story-draft-line { display: block; }
   .story-draft-line p { margin-top: 0; }
 }
+
+.conversation-run-log summary:has(.conversation-outline-title) {
+  max-width: 100%;
+}
+.conversation-run-log summary:has(.conversation-outline-title) > svg { flex-shrink: 0; }
+.conversation-outline-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 9px;
+  row-gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-outline-title strong {
+  font-weight: 500;
+  color: hsl(var(--fg));
+}
+.conversation-run-log .conversation-outline {
+  margin: 0 0 10px -20px;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+.conversation-run-log .conversation-outline li {
+  min-height: 30px;
+  font-size: 13px;
+  align-items: baseline;
+}
+.conversation-run-log .conversation-outline li::before { display: none; }
+.conversation-outline li[aria-current] { color: hsl(var(--fg)); font-weight: 550; }
+.conversation-outline li[aria-current] small { flex-shrink: 0; color: hsl(var(--accent)); }
+.conversation-outline-order {
+  display: inline-grid;
+  flex: 0 0 18px;
+  height: 18px;
+  place-items: center;
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 50%;
+  background: hsl(var(--muted) / 0.1);
+}
+.conversation-outline li[aria-current] .conversation-outline-order,
+.conversation-outline li[data-done="true"] .conversation-outline-order {
+  background: hsl(var(--accent) / 0.13);
+  color: hsl(var(--accent));
+}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookMarked, ChevronRight, ClipboardCheck, CodeXml, FileText, ListChecks } from "lucide-react";
+import { BookMarked, Check, ChevronRight, ClipboardCheck, CodeXml, FileText, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ProviderConfig } from "@/lib/api";
@@ -78,6 +78,7 @@ export type ChatRun = Partial<AgentOptions> & {
     task_id: string; work_id: string; change_id: string; fingerprint: string; message?: string;
   }[];
   saved_resources?: SavedResource[];
+  outline?: { tools: string[]; completed: number } | null;
   activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
   limits?: { budget_points: number; actions: number; max_total_actions: number };
   plan?: ProductionRun["plan"];
@@ -115,20 +116,53 @@ export function actionLabel(tool: string) {
 
 export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () => void }) {
   const activity = run.activity;
-  if (!activity?.count || !activity.recent?.length) return null;
+  const outline = run.is_current && run.outline?.tools?.length ? run.outline : null;
+  const hasHistory = !!activity?.count && !!activity.recent?.length;
+  if (!outline && !hasHistory) return null;
+  const progress = outline && t("workbench:outlineDone", { done: outline.completed, total: outline.tools.length });
+  const active = outline?.tools[outline.completed];
+  const stage = run.status === "paused" ? t("workbench:paused")
+    : run.status === "canceled" ? t("workbench:outlineStopped")
+    : run.status === "failed" ? t("workbench:runProblem")
+    : run.status === "needs_plan_approval" || run.reviews?.length ? t("workbench:outlineReview")
+    : run.status === "needs_attention" ? t("workbench:outlineInput")
+    : t("workbench:outlineNow");
   return <details className="conversation-run-log">
-    <summary><ListChecks size={16} />{t("workbench:runActivity", { n: activity.count })}<ChevronRight size={14} /></summary>
+    <summary>
+      <ListChecks size={16} aria-hidden />
+      {outline ? <span className="conversation-outline-title">
+        <span>{progress}</span>
+        {active && <strong>{actionLabel(active)}</strong>}
+      </span> : t("workbench:runActivity", { n: activity?.count })}
+      <ChevronRight size={14} aria-hidden />
+    </summary>
     <div>
-      {activity.count > activity.recent.length && <small>{t("workbench:runLatest", { n: activity.recent.length })}</small>}
-      <ol>
-        {activity.recent.map(step => <li key={step.id} data-outcome={step.outcome}>
-          <span>{actionLabel(step.tool)}{step.target && <> · {step.target}</>}</span>
-          {step.outcome === "approved" && <small>{t("workbench:runApproved")}</small>}
-          {step.outcome === "declined" && <small>{t("workbench:runDeclined")}</small>}
-          {step.outcome === "review_required" && <small>{t("workbench:runProposal")}</small>}
-          {step.outcome === "failed" && <small>{t("workbench:runProblem")}</small>}
-        </li>)}
-      </ol>
+      {outline && <ol className="conversation-outline" aria-label={t("workbench:outlineSteps")}>
+        {outline.tools.map((tool, index) => {
+          const done = index < outline.completed;
+          const current = index === outline.completed;
+          return <li key={index} aria-current={current ? "step" : undefined} data-done={done}>
+            <span className="conversation-outline-order" aria-hidden>
+              {done ? <Check size={12} /> : index + 1}
+            </span>
+            <span>{actionLabel(tool)}</span>
+            {current && <small>{stage}</small>}
+          </li>;
+        })}
+      </ol>}
+      {hasHistory && <>
+        {outline && <small>{t("workbench:runActivity", { n: activity.count })}</small>}
+        {activity.count > activity.recent.length && <small>{t("workbench:runLatest", { n: activity.recent.length })}</small>}
+        <ol>
+          {activity.recent.map(step => <li key={step.id} data-outcome={step.outcome}>
+            <span>{actionLabel(step.tool)}{step.target && <> · {step.target}</>}</span>
+            {step.outcome === "approved" && <small>{t("workbench:runApproved")}</small>}
+            {step.outcome === "declined" && <small>{t("workbench:runDeclined")}</small>}
+            {step.outcome === "review_required" && <small>{t("workbench:runProposal")}</small>}
+            {step.outcome === "failed" && <small>{t("workbench:runProblem")}</small>}
+          </li>)}
+        </ol>
+      </>}
       {onInspect && <button type="button" onClick={onInspect}>{t("workbench:runOverview")}<ChevronRight size={14} /></button>}
     </div>
   </details>;

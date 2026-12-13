@@ -1125,5 +1125,12 @@
   "draftSource": "改编自章节《{{name}}》",
   "draftWork": "保存后将关联作品《{{name}}》",
   "draftShots": "在场次末尾追加 {{n}} 个分镜，保留原有分镜。",
-  "draftPreview": "分镜预览"
+  "draftPreview": "分镜预览",
+  "run.media.plan": "报价与生成媒体",
+  "outlineDone": "已完成 {{done}}/{{total}}",
+  "outlineSteps": "创作步骤",
+  "outlineStopped": "已停止",
+  "outlineReview": "待确认",
+  "outlineInput": "待补充",
+  "outlineNow": "进行中"
 }

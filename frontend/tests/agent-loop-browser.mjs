@@ -238,10 +238,11 @@ try {
   const request = { task_id: "tool", review_id: "approval-2", tool: "object.propose_edit",
     arguments: { summary: "修改场次名", target_type: "scene", target_id: "scene" },
     edit: { before: { fields: { title: "港口" } }, after: { fields: { title: "归港" } }, expected: "a1" } };
-  const proposal = async review => {
+  const proposal = async (review, outline = null) => {
     current.content = review.arguments.summary;
-    current.context.production = { ...pending, reviews: [review], revision: 8 };
+    current.context.production = { ...pending, reviews: [review], revision: 8, outline };
     current.progress[0].tool = review.tool;
+    current.progress[0].message = review.arguments.summary;
     await load();
     await page.locator(".conversation-decision").waitFor();
   };
@@ -500,13 +501,28 @@ try {
   await proposal(missing);
   assert.ok(await action("确认保存").isDisabled());
   assert.ok(await action("拒绝").isEnabled());
-  await proposal(drafts.screenplay);
+  const tools = ["story.create_novel", "story.create_script", "story.append_shots", "media.plan"];
+  await proposal(drafts.screenplay, { tools, completed: 1 });
+  const sequence = page.locator(".conversation-outline");
+  const sequenceToggle = page.locator("summary:has(.conversation-outline-title)");
+  await sequenceToggle.click();
+  await sequence.locator('[aria-current="step"]').getByText("新建分场剧本", { exact: true }).waitFor();
+  assert.equal(await sequence.locator('[data-done="true"]').count(), 1);
+  assert.match(await sequence.innerText(), /生成媒体/);
+  await sequenceToggle.click();
   await manuscript.getByText("听，船回来了。", { exact: true }).waitFor();
   assert.match(await manuscript.innerText(), /两声汽笛/);
   assert.ok(await action("确认保存").isEnabled());
   await save("draft-script");
   await page.setViewportSize({ width: 320, height: 820 });
-  await proposal(drafts.storyboard);
+  await proposal(drafts.storyboard, { tools, completed: 2 });
+  await sequenceToggle.click();
+  await sequence.locator('[aria-current="step"]').getByText("添加分镜", { exact: true }).waitFor();
+  assert.equal(await sequence.locator('[data-done="true"]').count(), 2);
+  assert.ok(await sequence.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await sequence.scrollIntoViewIfNeeded();
+  await save("outline-shots-320");
+  await sequenceToggle.click();
   assert.equal(await manuscript.locator("li").count(), 2);
   assert.match(await manuscript.innerText(), /海蓝色雨衣/);
   await manuscript.getByText("2 秒", { exact: true }).waitFor();
