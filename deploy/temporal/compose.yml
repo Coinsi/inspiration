@@ -1,0 +1,92 @@
+# Local, private integration environment. The client network must already
+# exist. No port publishing, ingress, TLS, public routing or production HA.
+services:
+  temporal-postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${TEMPORAL_HISTORY_PASSWORD:?Set a unique history database password}
+    volumes:
+      - histories:/var/lib/postgresql/data
+    networks: [persistence]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  temporal-schema:
+    image: temporalio/admin-tools:1.32.3
+    depends_on:
+      temporal-postgres: {condition: service_healthy}
+    networks: [persistence]
+    environment:
+      SQL_PASSWORD: ${TEMPORAL_HISTORY_PASSWORD:?Set a unique history database password}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        sql() {
+          temporal-sql-tool --ep temporal-postgres -p 5432 -u postgres --plugin postgres12 --db "$$db" "$$@"
+        }
+        for schema in temporal visibility
+        do
+          db=temporal
+          if [ "$$schema" = visibility ]; then db=temporal_visibility; fi
+          sql create
+          sql setup-schema -v 0.0
+          sql update-schema -d "/etc/temporal/schema/postgresql/v12/$$schema/versioned"
+        done
+  temporal:
+    image: temporalio/server:1.32.3
+    depends_on:
+      temporal-schema: {condition: service_completed_successfully}
+    networks: [persistence, clients]
+    configs:
+      - source: temporal-dynamic
+        target: /etc/temporal/config/dynamicconfig/docker.yaml
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PWD: ${TEMPORAL_HISTORY_PASSWORD:?Set a unique history database password}
+      POSTGRES_SEEDS: temporal-postgres
+      NUM_HISTORY_SHARDS: "4"
+      BIND_ON_IP: "0.0.0.0"
+      GOMAXPROCS: "2"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7233"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  temporal-namespace:
+    image: temporalio/admin-tools:1.32.3
+    depends_on:
+      temporal: {condition: service_healthy}
+    networks: [clients]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        i=0
+        until temporal operator cluster health >/dev/null 2>&1; do
+          i=$$((i+1))
+          if [ "$$i" -ge 60 ]; then exit 1; fi
+          sleep 2
+        done
+        temporal operator namespace describe --namespace inspiration-local >/dev/null 2>&1 ||
+          temporal operator namespace create --namespace inspiration-local --retention 168h
+
+# Keep server defaults, with an explicit dynamic config for the server image.
+configs:
+  temporal-dynamic:
+    content: "{}"
+
+volumes:
+  histories:
+
+networks:
+  clients:
+    external: true
+    name: ${TEMPORAL_CLIENT_NETWORK:?Provide a private internal Docker network}
+  persistence:
+    internal: true

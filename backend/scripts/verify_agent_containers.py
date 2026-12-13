@@ -13,6 +13,7 @@ import subprocess
 import time
 import uuid
 from contextlib import ExitStack
+from pathlib import Path
 
 START = time.monotonic()
 
@@ -68,6 +69,7 @@ from app.core.security import create_access_token
 from app.models.identity import Membership, Project, User
 from app.models.harness import ProductionRun, ProductionAttempt, ProductionWake
 from app.models.generation import GenerationJob
+from app.models.billing import CreditEntry, CreditReservation
 assert __debug__ and os.environ["E2B_ENABLED"] == "false"
 assert os.environ["PRODUCTION_ORCHESTRATOR"] == "temporal"
 with SessionLocal() as db:
@@ -100,6 +102,7 @@ assert out["id"]==post("runs",data)["id"]
 assert out["orchestrator"]=="temporal"
 assert not api.get("runtime").json()["sandbox"]["available"]
 with SessionLocal() as db:
+    assert db.scalar(select(func.count()).select_from(ProductionRun))==1
     assert db.scalar(select(func.count()).select_from(ProductionWake))==1
     assert db.scalar(select(func.count()).select_from(ProductionAttempt))==0
 print(out["id"])
@@ -120,16 +123,97 @@ assert data["tasks"][0]["attempts"]==3
 with SessionLocal() as db:
     assert db.scalar(select(func.count()).select_from(ProductionRun))==1
     assert db.scalar(select(func.count()).select_from(ProductionAttempt))==3
-    assert db.scalar(select(func.count()).select_from(GenerationJob))==0
+    for model in GenerationJob, CreditReservation, CreditEntry:
+        assert db.scalar(select(func.count()).select_from(model))==0, model.__tablename__
 """
 
 
-def drill(image):
+CONTROL = """
+import sys
+row_id,action=sys.argv[1:3]
+path="runs/"+row_id
+initial=api.get(path).json()
+cmd={"request_key":str(uuid.uuid4()),"action":action,"expected_revision":initial["revision"]}
+now=post(path+"/control",cmd)
+repeat=post(path+"/control",cmd)
+assert now["revision"]==repeat["revision"]==initial["revision"]+1
+assert (now["status"]=="paused")==(action=="pause")
+with SessionLocal() as db:
+    assert db.scalar(select(func.count()).select_from(ProductionAttempt))==0
+"""
+
+HISTORY = """
+import asyncio,hashlib,json,os,sys
+from temporalio.api.enums.v1 import EventType
+from temporalio.client import Client
+
+async def probe():
+    client=await Client.connect(os.environ["TEMPORAL_ADDRESS"],
+                                namespace=os.environ["TEMPORAL_NAMESPACE"])
+    handle=client.get_workflow_handle("inspiration-production-"+sys.argv[1])
+    row=await handle.describe()
+    events=(await handle.fetch_history()).events
+    if row.status.name=="RUNNING":
+        assert any(e.event_type==EventType.EVENT_TYPE_TIMER_STARTED for e in events)
+    n=int(sys.argv[2]) or len(events)
+    assert len(events)>=n
+    digest=hashlib.sha256()
+    for event in events[:n]:
+        digest.update(event.SerializeToString(deterministic=True))
+    print(json.dumps([row.run_id,row.status.name,len(events),digest.hexdigest()]))
+
+asyncio.run(asyncio.wait_for(probe(),timeout=30))
+"""
+
+
+def postgres_history(stack, network):
+    """Start a fresh, internal-only cluster for this drill and return a replacement probe."""
+    config = Path(__file__).resolve().parents[2] / "deploy/temporal/compose.yml"
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.upper().startswith("COMPOSE_")},
+        "TEMPORAL_CLIENT_NETWORK": network,
+        "TEMPORAL_HISTORY_PASSWORD": secrets.token_hex(24), "COMPOSE_DISABLE_ENV_FILE": "1",
+    }
+
+    def compose(*args):
+        return docker("compose", "-p", network, "-f", str(config), *args, env=env)
+
+    def namespace_ready():
+        states = compose("ps", "--all", "--format", "{{.Service}} {{.State}} {{.ExitCode}}")
+        for row in states.splitlines():
+            if " exited " in row and not row.endswith(" 0"):
+                raise RuntimeError("Local Temporal service failed: " + row[:96])
+        return "temporal-namespace exited 0" in states
+
+    def server_ids():
+        return tuple(compose("ps", "-q", key) for key in ("temporal", "temporal-postgres"))
+
+    def recreate():
+        before = server_ids()
+        assert all(before)
+        # No process memory, existing container or local SQLite file survives.
+        # Only PostgreSQL's named volume can supply the old workflow history.
+        for ident in before:
+            docker("kill", ident)
+        compose("up", "-d", "--pull", "never", "--force-recreate")
+        wait_for("History database, server and namespace restored", namespace_ready)
+        after = server_ids()
+        assert all(after) and not set(before).intersection(after)
+
+    compose("config", "--quiet")
+    stack.callback(compose, "down", "-v", "--timeout", "3")
+    compose("up", "-d", "--pull", "never")
+    wait_for("PostgreSQL-backed Temporal namespace ready", namespace_ready)
+    return recreate
+
+
+def drill(image, *, postgres=False):
     nonce = "agent-drill-" + uuid.uuid4().hex[:12]
     pg = "pgvector/pgvector:pg16"
     broker = "redis:7.4.2-alpine"
     temporal = "temporalio/temporal:1.10.2"
-    for name in (image, pg, broker, temporal):
+    images = [image, pg, broker] if postgres else [image, pg, broker, temporal]
+    for name in images:
         docker("image", "inspect", "--format", "{{.Id}}", name)
     db_key = secrets.token_hex(20)
     config = dict(
@@ -146,6 +230,7 @@ def drill(image):
         CELERY_EAGER="false",
         PRODUCTION_ORCHESTRATOR="temporal",
         TEMPORAL_ADDRESS="temporal:7233",
+        TEMPORAL_NAMESPACE="inspiration-local" if postgres else "default",
         TEMPORAL_TASK_QUEUE=nonce,
         TEMPORAL_WORKER_CONCURRENCY="4",
         LITELLM_LOCAL_MODEL_COST_MAP="True",
@@ -179,27 +264,30 @@ def drill(image):
 
         pg_id = launch("postgres", pg)
         launch("redis", broker)
-        temporal_id = launch(
-            "temporal",
-            temporal,
-            "server",
-            "start-dev",
-            "--headless",
-            "--ip",
-            "0.0.0.0",
-            "--db-filename",
-            "/home/temporal/drill.db",
-        )
+        if postgres:
+            replace_history = postgres_history(stack, nonce)
+        else:
+            temporal_id = launch(
+                "temporal",
+                temporal,
+                "server",
+                "start-dev",
+                "--headless",
+                "--ip",
+                "0.0.0.0",
+                "--db-filename",
+                "/home/temporal/drill.db",
+            )
+            wait_for(
+                "Temporal ready",
+                lambda: docker(
+                    "exec", temporal_id, "temporal", "operator", "cluster", "health", optional=True
+                ),
+            )
         wait_for(
             "PostgreSQL ready",
             lambda: docker(
                 "exec", pg_id, "pg_isready", "-U", "postgres", "-h", "127.0.0.1", optional=True
-            ),
-        )
-        wait_for(
-            "Temporal ready",
-            lambda: docker(
-                "exec", temporal_id, "temporal", "operator", "cluster", "health", optional=True
             ),
         )
         launch("migrate", image, "alembic", "upgrade", "head", daemon=False)
@@ -249,44 +337,56 @@ def drill(image):
         wait_for("Missing Temporal worker correctly fails readiness", lambda: ready(False))
         rid = str(uuid.UUID(python(CLIENT + CREATE).splitlines()[-1]))
         log("Duplicate HTTP submission coalesced with all Temporal workers offline")
+        if postgres:
+            python(CLIENT + CONTROL, rid, "pause")
         worker = launch(
             "actions", image, "python", "-m", "app.modules.harness.temporal_worker", memory="768m"
         )
         wait_for("API and both worker types ready", lambda: ready(True))
+
+        def history(expected, prefix=0):
+            raw = python(HISTORY, rid, str(prefix), optional=True)
+            if raw:
+                values = json.loads(raw.splitlines()[-1])
+                if values[1] == expected:
+                    return values
+            return None
+
+        if postgres:
+            old = wait_for("Pause reached a durable timer", lambda: history("RUNNING"))
+            docker("kill", worker)
+            replace_history()
+            same = wait_for(
+                "Recovered pause without a worker", lambda: history("RUNNING", old[2])
+            )
+            assert old[0] == same[0] and old[3] == same[3]
+            log("Same execution and identical prefix", old[2], "events")
+            python(CLIENT + CONTROL, rid, "resume")
+            docker("start", worker)
+            wait_for("Worker resumes the old workflow", lambda: ready(True))
         python(CLIENT + VERIFY, rid)
-        wait_for(
-            "Workflow closed",
-            lambda: (
-                "COMPLETED"
-                in (
-                    docker(
-                        "exec",
-                        temporal_id,
-                        "temporal",
-                        "workflow",
-                        "describe",
-                        "--workflow-id",
-                        "inspiration-production-" + rid,
-                        "-o",
-                        "json",
-                        optional=True,
-                    )
-                    or ""
-                ).upper()
-            ),
-        )
+        closed = wait_for("Workflow closed", lambda: history("COMPLETED"))
+        if postgres:
+            assert closed[0] == old[0] and closed[2] > old[2]
+            log("Original workflow completed with", closed[2], "events")
         docker("kill", worker)
         wait_for("Stale heartbeat makes readiness fail", lambda: ready(False))
         docker("start", worker)
         wait_for("Readiness restored after worker restart", lambda: ready(True))
         python(CLIENT + VERIFY, rid)
-        log("PASS single run, three offline actions, zero generation jobs after restart")
+        confirmed = wait_for("History readable after worker restart", lambda: history("COMPLETED"))
+        assert confirmed == closed
+        log("PASS one run, three offline actions, no generation, reservations or ledger entries")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, help="Existing local backend image tag")
+    parser.add_argument(
+        "--postgres-history", action="store_true",
+        help="Use Temporal Server with separate PostgreSQL storage. Replace both during a pause.",
+    )
     args = parser.parse_args()
     if not __debug__ or args.image.startswith("-"):
         parser.error("Provide a local image tag and enable Python assertions")
-    drill(args.image)
+    drill(args.image, postgres=args.postgres_history)
