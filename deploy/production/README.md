@@ -87,6 +87,8 @@ Google Auth Platform 的 Web 客户端中，JavaScript 来源填写 `https://coi
 
 ## 长流程任务
 
+单机生产环境使用[独立的 Temporal 服务和历史库](temporal/README.md)。应用发版从服务器私有配置读取调度器，随版本更新应用 Worker。服务端与历史库单独管理。
+
 启用 Temporal 前准备独立的集群、命名空间与任务队列。核对 API、Worker 和生成执行器的目标配置、数据库连接预算、服务端密钥和就绪探针。切换调度器只影响新运行，回退期间需要保留旧目标的 Worker。沙箱按需启用，使用独立的授权和额度。
 
 具体配置、历史回放、队列恢复、演练和回退顺序见[长流程 Agent 运行手册](../../docs/architecture/agent-harness/DURABLE_RUNBOOK.md)。

@@ -1,0 +1,135 @@
+# Independent single-host cluster. Never couple this volume to the app release directory.
+name: inspiration-temporal
+
+x-logs: &logs
+  driver: local
+  options: {max-size: 8m, max-file: '3'}
+
+x-admin-tools: &tools
+  image: temporalio/admin-tools:1.32.3@sha256:3543f8b37ea077e2a220e56644ddb87024ad1b4311d217de57faed0b49ef40d5
+  profiles: [bootstrap]
+  logging: *logs
+  mem_limit: 256m
+  cpus: 1
+
+services:
+  history:
+    image: ${HISTORY_IMAGE:?Pin the host PostgreSQL 16 image by digest}
+    environment:
+      POSTGRES_PASSWORD: ${HISTORY_ADMIN_PASSWORD:?Missing database secret}
+    command: [postgres, -c, shared_buffers=48MB, -c, work_mem=2MB, -c, maintenance_work_mem=32MB,
+              -c, max_connections=96, -c, max_wal_size=384MB, -c, min_wal_size=80MB]
+    networks: [storage]
+    volumes: [histories:/var/lib/postgresql/data]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 384m
+    cpus: 1
+    logging: *logs
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  databases:
+    profiles: [bootstrap]
+    image: ${HISTORY_IMAGE:?Pin the host PostgreSQL 16 image by digest}
+    environment:
+      PGPASSWORD: ${HISTORY_ADMIN_PASSWORD:?Missing database secret}
+      HISTORY_PASSWORD: ${HISTORY_PASSWORD:?Missing Temporal secret}
+    networks: [storage]
+    logging: *logs
+    mem_limit: 128m
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -v ON_ERROR_STOP=1 -h history -U postgres -d postgres <<'SQL'
+        \getenv password HISTORY_PASSWORD
+        SELECT format('CREATE ROLE temporal LOGIN PASSWORD %L', :'password')
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='temporal') \gexec
+        SELECT format('CREATE DATABASE %I OWNER temporal', name)
+        FROM (VALUES ('temporal'), ('temporal_visibility')) AS d(name)
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname=d.name) \gexec
+        SQL
+        for db in temporal temporal_visibility; do
+          PGPASSWORD="$$HISTORY_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h history -U temporal -d "$$db" -Atc 'SELECT current_database()'
+        done
+
+  schema:
+    <<: *tools
+    networks: [storage]
+    environment:
+      SQL_PASSWORD: ${HISTORY_PASSWORD:?Missing Temporal secret}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        sql() {
+          temporal-sql-tool --ep history -p 5432 -u temporal --plugin postgres12 --db "$$db" "$$@"
+        }
+        for schema in temporal visibility; do
+          db=temporal
+          if [ "$$schema" = visibility ]; then db=temporal_visibility; fi
+          if [ "$$schema" = temporal ]; then init=$$INIT_MAIN; else init=$$INIT_VIS; fi
+          if [ "$$init" = 1 ]; then
+            sql setup-schema -v 0.0
+          fi
+          sql update-schema -d "/etc/temporal/schema/postgresql/v12/$$schema/versioned"
+        done
+
+  agent-temporal:
+    image: temporalio/server:1.32.3@sha256:58396de462cc6bba5fc9590412ca1a1e7a112f2a1ae048b1db93b0ca5d8aa3a3
+    restart: unless-stopped
+    stop_grace_period: 75s
+    mem_limit: 640m
+    cpus: 1.5
+    logging: *logs
+    depends_on:
+      history: {condition: service_healthy}
+    networks: [clients, storage]
+    configs:
+      - source: dynamic
+        target: /etc/temporal/config/dynamicconfig/docker.yaml
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${HISTORY_PASSWORD:?Missing Temporal secret}
+      POSTGRES_SEEDS: history
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+      SQL_MAX_CONNS: "8"
+      SQL_MAX_IDLE_CONNS: "2"
+      SQL_VIS_MAX_CONNS: "4"
+      SQL_VIS_MAX_IDLE_CONNS: "2"
+      NUM_HISTORY_SHARDS: "16"
+      BIND_ON_IP: "0.0.0.0"
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 440MiB
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "7233"]
+      interval: 10s
+      timeout: 4s
+      start_period: 40s
+      retries: 8
+
+  operator:
+    <<: *tools
+    networks: [clients]
+    environment:
+      TEMPORAL_ADDRESS: agent-temporal:7233
+    entrypoint: [temporal]
+
+configs:
+  dynamic:
+    content: "{}"
+
+volumes:
+  histories:
+
+networks:
+  clients:
+    external: true
+    name: ${TEMPORAL_CLIENT_NETWORK:?Set the application Docker network}
+  storage:
+    internal: true
