@@ -120,9 +120,19 @@ def run_export(author, key, line_id, revision):
 def test_save_then_export_publishes_only_the_approved_verified_film(studio, monkeypatch, tmp_path):
     author, key, expected, decision = present(studio, monkeypatch, tmp_path)
     ident, revision = approve_cut(author, decision)
+    from app.modules.harness import kernel_modalities
+
+    def outage(*_, **__):
+        pytest.fail("the approved render and delivery must not require the language model")
+
+    monkeypatch.setattr(kernel_modalities, "resolve_cloud_input", outage)
+    with author.sessions.begin() as db:
+        db.get(ProductionRun, author.run_id).engine = "cloud_llm"
+    before = len(author.packets)
     render_id = run_export(author, key, ident, revision)
-    # A stale model response can neither add a raw take nor replace the requested film.
-    author.action(kind="finish", message="已导出初剪。", artifacts=[expected[1]])
+    # A paid generation and a separate creative decision are both unnecessary.
+    author.action(kind="finish", message="不能替换成品", artifacts=[expected[1]])
+    assert len(author.packets) == before
     with author.sessions() as db:
         needs_check = db.get(ProductionTask, key).status == "validating_job"
     if needs_check:
@@ -132,8 +142,11 @@ def test_save_then_export_publishes_only_the_approved_verified_film(studio, monk
         task = db.get(ProductionTask, key)
         assert task.status == "succeeded", (task.status, task.error)
         assert db.get(ProductionRun, author.run_id).status == "succeeded"
-        ctx = db.get(ConversationMessage, author.message_id).context
+        message = db.get(ConversationMessage, author.message_id)
+        ctx = message.context
         assert ctx["production"]["outline"]["completed"] == 5
+        assert "720 × 1280" in message.content and "6 秒" in message.content
+        assert ctx["system_copy"][0]["key"] == "harness.assemblyMutedFile"
         film, = ctx["outputs"]
         assert film["job_id"] == str(render_id)
         verified, = task.result["verified_outputs"]
@@ -442,3 +455,51 @@ def test_clients_cannot_add_export_to_a_save_only_plan(studio, monkeypatch):
             schema(**base, action="reply", assembly=edit)
         with pytest.raises(ValidationError):
             schema(**base, action="approve_plan", assembly={**edit, "render": {"mute": True}})
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_approved_export_recovers_on_either_side_of_enqueue(
+    studio, monkeypatch, tmp_path, when
+):
+    from datetime import timedelta
+
+    from app.models.harness import ProductionAttempt
+    from app.modules.harness import service
+    from tests.test_agent_timeline_exports import WorkerGone, crash_before_enqueue
+
+    author, key, _, decision = present(studio, monkeypatch, tmp_path)
+    approve_cut(author, decision)
+    sessions, rid = author.sessions, author.run_id
+    ticket = claim(sessions, rid)
+    if when == "before":
+        request = crash_before_enqueue(monkeypatch, sessions, ticket)
+        retry = claim(sessions, rid)
+        assert retry and retry["attempt_id"] != ticket["attempt_id"]
+        runtime.execute(ticket, sessions)
+        runtime.execute(retry, sessions)
+    else:
+        original = runtime.invoke
+
+        def crash_after(db, *args, **kwargs):
+            assert original(db, *args, **kwargs).status == "succeeded"
+            db.commit()
+            raise WorkerGone()
+
+        with monkeypatch.context() as mp:
+            mp.setattr(runtime, "invoke", crash_after)
+            with pytest.raises(WorkerGone):
+                runtime.execute(ticket, sessions)
+        with sessions.begin() as db:
+            op = db.get(ProductionAttempt, uuid.UUID(ticket["attempt_id"])).operation
+            request = op["request_key"]
+            db.get(ProductionTask, key).lease_expires_at = service.now() - timedelta(seconds=2)
+        assert claim(sessions, rid) is None
+        assert claim(sessions, rid) is None
+    with sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_job"
+        assert not task.state.get("pending_action")
+        (render,) = db.scalars(select(GenerationJob).where(GenerationJob.provider == "local"))
+        assert render.input_snapshot["harness_origin"]["request_key"] == request
+        assert task.state["waiting_job_id"] == str(render.id)
+        assert sorted(db.scalars(select(CreditReservation.settled_units))) == [250, 500]

@@ -550,5 +550,7 @@
   "harness.assemblyName": "分镜初剪",
   "harness.assemblySave": "按确认的制作顺序保存一条新的剪辑时间线。",
   "harness.assemblyRender": "按确认的制作顺序保存新时间线，再导出 MP4。",
-  "harness.assemblyPlanOnly": "请在确认视频制作计划时设置剪辑参数。"
+  "harness.assemblyPlanOnly": "请在确认视频制作计划时设置剪辑参数。",
+  "harness.assemblyMutedFile": "已保存时间线，导出 {{seconds}} 秒的静音 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。",
+  "harness.assemblyFile": "已保存时间线，导出 {{seconds}} 秒的 MP4（{{width}} × {{height}}）。原片已保留，尚未定剪。"
 }

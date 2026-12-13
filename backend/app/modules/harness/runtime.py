@@ -217,6 +217,19 @@ def prepare(db, ticket, *, reserve_text=False):
         facts=scoped_facts,
         history=run.context.get("history", []),
     )
+    if task.state.get("pending_action") and task.state.get("outline") and not compile_generation:
+        from app.modules.harness import assembly
+
+        if assembly.pending_step(task.state):
+            # Lease, caller, scope and references have been reloaded. These
+            # steps use server-generated arguments. apply_action still checks
+            # the tool contract, approval binding, budget and output evidence.
+            attempt.operation = {
+                "phase": "decision", "origin": "assembly", "engine": run.engine,
+                "context_hash": bundle["content_hash"],
+                "task_revision": task.revision, "run_revision": run.revision,
+            }
+            return {"pending_action": task.state["pending_action"]}
     dependencies = []
     if task.dependencies:
         ids = [uuid.UUID(value) for value in task.dependencies]

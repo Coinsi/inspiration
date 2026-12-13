@@ -1002,6 +1002,20 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 else label_ref("conversation.reviewActions"),
             )
         )
+    elif (
+        run.status == "succeeded" and len(outputs) == 1 and len(replies) == 1
+        and (film := next((
+            t.state["outline"]["film"] for t in rows if not t.parent_id
+            and t.status == "succeeded" and (t.state.get("outline") or {}).get("film")
+            and any(
+                v.get("reference", {}).get("id") == outputs[0]["id"]
+                for v in t.result.get("verified_outputs", [])
+            )
+        ), None))
+    ):
+        from app.modules.harness.assembly import delivery_message
+
+        parts = [delivery_message(film)]
     elif run.context.get("direct_request") and run.status == "succeeded" and outputs:
         system_media_reply = True
         kind = outputs[0]["type"]

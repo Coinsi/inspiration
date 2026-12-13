@@ -186,6 +186,33 @@ def check_render(binding, snapshot):
         raise Conflict(msg("harness.assemblyBound"))
 
 
+def delivery_message(film):
+    from app.core.localization import label_ref
+
+    return label_ref(
+        "harness.assemblyMutedFile" if film["mute"] else "harness.assemblyFile",
+        seconds=f'{film["duration_ms"] / 1000:.3f}'.rstrip("0").rstrip("."),
+        width=film["width"], height=film["height"],
+    )
+
+
+def pending_step(state):
+    """Only the server's prepared proposal, the signed export or a pinned finish."""
+    action = state.get("pending_action") or {}
+    outline = state.get("outline") or {}
+    if state.get("pending_model_context") or state.get("pending_memory_versions"):
+        return False
+    if action.get("kind") == "tool":
+        if action.get("tool") == CREATE:
+            return bool(outline.get("assembly"))
+        if action.get("tool") == EXPORT and (binding := outline.get("export")):
+            return matches(binding["arguments"], action.get("arguments"))
+    return bool(
+        action.get("kind") == "finish" and outline.get("film") and outline.get("delivery")
+        and action.get("artifacts") == [outline["delivery"]]
+    )
+
+
 def deliver(state, task, job, receipt):
     outline = state["outline"]
     binding = outline["export"]
@@ -205,3 +232,17 @@ def deliver(state, task, job, receipt):
             "delivery": {k: output[k] for k in ("kind", "id", "expected_blob_hash")},
         },
     )
+    # There is no creative decision left for this approved render. A paid
+    # language call or outage must not strand a verified, deliverable file.
+    # Run the regular Finish gate on a new lease, including fresh byte identity.
+    if not task.specification.get("quality_requirements"):
+        meta = receipt["data"]["outputs"][0]["technical_validation"]["metadata"]
+        film = {
+            "duration_ms": meta["duration_ms"], "width": meta["width"], "height": meta["height"],
+            "mute": binding["arguments"]["mute"],
+        }
+        state["outline"]["film"] = film
+        state["pending_action"] = {
+            "kind": "finish", "message": str(delivery_message(film)),
+            "artifacts": [state["outline"]["delivery"]],
+        }

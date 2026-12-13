@@ -399,13 +399,22 @@ def _retry_local_intent(run, task, attempt):
         "local_dispatch_retries": {**retries, key: retries.get(key, 0) + 1},
     }
     if task.kind == "agent":
-        if not op.get("input_hash"):
-            return False
-        state.update(
-            pending_action={"kind": "tool", "tool": name, "arguments": args},
-            pending_memory_versions=op.get("memory_versions", {}),
-            pending_model_context=decision_proof(op),
+        from app.modules.harness import assembly
+
+        # A server-prepared export remains bound on the task until dispatch.
+        approved = (
+            name == assembly.EXPORT and assembly.pending_step(state)
+            and state["pending_action"].get("tool") == name
+            and assembly.matches(state["pending_action"]["arguments"], args)
         )
+        if not approved:
+            if not op.get("input_hash"):
+                return False
+            state.update(
+                pending_action={"kind": "tool", "tool": name, "arguments": args},
+                pending_memory_versions=op.get("memory_versions", {}),
+                pending_model_context=decision_proof(op),
+            )
     elif (
         task.kind != "tool"
         or task.specification.get("tool") != name
@@ -626,6 +635,21 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
         if len(matches) != 1:
             continue
         job = matches[0]
+        # Losing the response must consume the same pending action as
+        # successful dispatch. Otherwise validation can queue it again.
+        state = dict(task.state)
+        if pending := state.get("pending_action"):
+            from app.modules.tools.registry import fingerprint
+
+            if (
+                pending.get("kind") != "tool" or pending.get("tool") != name
+                or fingerprint(pending.get("arguments")) != fingerprint(
+                    attempt.operation.get("arguments")
+                )
+            ):
+                continue
+            for field in ("pending_action", "pending_memory_versions", "pending_model_context"):
+                state.pop(field, None)
         if name == "engineering.preview":
             # The preview can commit before runtime.apply binds its reservation
             # to the returned job. Restore that exact binding after a lost
@@ -652,7 +676,7 @@ def recover_uncertain(db, run, *, rows=None, ctx=None):
             {},
         )
         task.state = {
-            **task.state,
+            **state,
             "waiting_job_id": str(job.id),
             "waiting_tool": name,
             "recovered_attempt_id": str(attempt.id),

@@ -550,5 +550,7 @@
   "harness.assemblyName": "Storyboard rough cut",
   "harness.assemblySave": "Save a new timeline in the approved production order.",
   "harness.assemblyRender": "Save a new timeline in the approved production order and export an MP4.",
-  "harness.assemblyPlanOnly": "Set edit options when approving a video production plan."
+  "harness.assemblyPlanOnly": "Set edit options when approving a video production plan.",
+  "harness.assemblyMutedFile": "I saved the timeline and exported a muted {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable.",
+  "harness.assemblyFile": "I saved the timeline and exported a {{seconds}}-second MP4 ({{width}} × {{height}}). The source clips are intact and the cut is still editable."
 }
