@@ -493,6 +493,26 @@ def _request_plan(db, ticket, locked, ctx, state, plan, *, compiled_quotes=None)
     service.finish_attempt(db, ticket, locked=locked, status="waiting_plan", state=state)
 
 
+def _read_preflight(action, *, task, state, ctx, context, allowed):
+    """Resolve a premature read to discovery only. No arguments survive to the next turn."""
+    if (
+        task.kind != "agent"
+        or action.tool in {"capabilities.discover", "media.resume_receipt"}
+        or action.tool in state.get("loaded_tools", task.specification.get("tools", []))
+    ):
+        return None
+    # The catalog applies live project grants, task scope and the read-only
+    # filter. In particular a plan awaiting authorization is not a plain read.
+    entries = capabilities.tool_index(
+        ctx=ctx, context=context, names=[action.tool], allowed=allowed, read_only=True,
+    )
+    if not any(reason is None for _, reason in entries):
+        return None
+    return schemas.ToolAction(
+        kind="tool", tool="capabilities.discover", arguments={"names": [action.tool]},
+    )
+
+
 def apply_action(db, ticket, action):
     locked = _get_locked(db, ticket)
     if not locked:
@@ -567,6 +587,13 @@ def apply_action(db, ticket, action):
             state["generation_brief"] = brief
             task.state = copy.deepcopy(state)
     if isinstance(action, schemas.ToolAction):
+        context = tool_context(run, ticket, task)
+        allowed_tools = task.specification.get("allowed_tools")
+        if discovery := _read_preflight(
+            action, task=task, state=state, ctx=ctx, context=context, allowed=allowed_tools,
+        ):
+            attempt.operation = {**attempt.operation, "requested_read": action.tool}
+            action = discovery
         fingerprint = hashlib.sha256(
             json.dumps(action.model_dump(mode="json", exclude={"message"}), sort_keys=True).encode()
         ).hexdigest()
@@ -583,8 +610,6 @@ def apply_action(db, ticket, action):
                 },
             )
             return
-        context = tool_context(run, ticket, task)
-        allowed_tools = task.specification.get("allowed_tools")
         # A user's receipt-only control grants this one fixed job operation,
         # never general tool access or a new generation request.
         receipt_control = (

@@ -301,3 +301,63 @@ def test_replaced_worker_returning_days_later_counts_only_its_recorded_activity(
     )
     record_elapsed(attempt)
     assert attempt.operation["elapsed_ms"] == 4000
+
+
+def test_preflight_discovery_drops_unloaded_read_arguments_and_asks_again(studio, monkeypatch):
+    """A missing schema is a request to learn the contract, never a read with guessed args."""
+    from app.models.harness import ProductionAttempt, ProductionTask
+
+    packets = []
+
+    def model(_, packet, media):
+        packets.append(packet)
+        if len(packets) == 1:
+            return {
+                "kind": "tool", "tool": "project.overview",
+                "arguments": {"unexpected": "private-guess"},
+            }
+        if len(packets) == 2:
+            return {"kind": "tool", "tool": "project.overview", "arguments": {}}
+        return {"kind": "finish", "message": "ok"}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", model)
+    sessions, _, rid = seeded(studio)
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == rid))
+        attempt = db.scalars(select(ProductionAttempt).filter_by(task_id=task.id)).one()
+        assert task.status == "queued" and task.state.get("loaded_tools") == ["project.overview"]
+        assert attempt.operation["tool"] == "capabilities.discover"
+        assert attempt.operation["arguments"] == {"names": ["project.overview"]}
+        assert attempt.operation["requested_read"] == "project.overview"
+        assert attempt.result["loaded"] == ["project.overview"]
+        assert not task.state.get("decision_retries") and not task.state.get("pending_action")
+        assert "private-guess" not in str((task.state, attempt.result, attempt.operation))
+        assert not db.scalar(select(GenerationJob.id))
+    for _ in range(2):
+        runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        assert db.get(ProductionRun, rid).status == "succeeded"
+        assert len(packets) == 3
+        assert "private-guess" not in str(packets)
+        assert "project.overview" in {t["name"] for t in packets[1]["tools"]}
+        receipt = packets[2]["steps"][-1]["receipt"]
+        assert receipt["status"] == "succeeded" and receipt["tool"] == "project.overview"
+
+
+def test_preflight_discovery_never_relaxes_a_task_tool_allowlist(studio, monkeypatch):
+    from app.models.harness import ProductionAttempt, ProductionTask
+
+    def model(*args):
+        return {"kind": "tool", "tool": "project.read", "arguments": {}}
+
+    monkeypatch.setitem(kernel._KERNELS, "fixture", model)
+    specs = plan(("first", {"allowed_tools": ["project.overview"]}))
+    sessions, _, rid = seeded(studio, specs)
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        task = db.scalar(select(ProductionTask).where(ProductionTask.run_id == rid))
+        attempt = db.scalars(select(ProductionAttempt).filter_by(task_id=task.id)).one()
+        assert task.status == "failed"
+        assert not task.state.get("loaded_tools") and not attempt.operation.get("requested_read")
+        assert attempt.operation.get("tool") != "capabilities.discover"
