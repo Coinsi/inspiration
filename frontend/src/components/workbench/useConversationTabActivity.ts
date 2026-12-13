@@ -1,5 +1,5 @@
 import { queryOptions, useQueries } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, isAccessError } from "@/lib/api";
 
 export type TabActivity = "busy" | "needs_review" | "paused" | "error";
 type ActiveTab = { id: string; status: Exclude<TabActivity, "error"> };
@@ -31,9 +31,9 @@ export function useConversationTabActivity(
       initialDataUpdatedAt: readAt,
       gcTime: 0,
       staleTime: 5_000,
-      retry: 1,
+      retry: (count, error) => count < 1 && !isAccessError(error),
       refetchInterval: query => {
-        if (query.state.error) return 15_000;
+        if (query.state.error) return isAccessError(query.state.error) ? false : 15_000;
         const rows = query.state.data;
         if (!Array.isArray(rows) || !rows.length) return false;
         return rows.some(item => item.status === "busy") ? 5_000 : 30_000;
@@ -43,7 +43,8 @@ export function useConversationTabActivity(
 
   const results = useQueries({ queries: pages });
   const activity = new Map<string, TabActivity>();
-  for (const { data } of results) {
+  for (const { data, error } of results) {
+    if (isAccessError(error)) continue;
     if (Array.isArray(data)) for (const row of data) activity.set(row.id, row.status);
   }
   return activity;

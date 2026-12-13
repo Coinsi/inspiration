@@ -37,10 +37,19 @@ function rejectSession(token: string | null) {
 
 export class ApiError extends Error {
   code: string;
-  constructor(code: string, message: string, readonly detail?: unknown, readonly cause?: unknown) {
+  constructor(code: string, message: string, readonly detail?: unknown, readonly cause?: unknown, readonly status?: number) {
     super(message);
     this.code = code;
   }
+}
+
+/** A deleted resource or a permission change requires a fresh read before
+ * cached conversation data can be used again. Proxies may omit the JSON body. */
+export function isAccessError(error: unknown): boolean {
+  return error instanceof ApiError && (
+    [401, 403, 404].includes(error.status ?? 0) ||
+    ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
+  );
 }
 
 export async function fetchApi(input: RequestInfo | URL, options: Omit<RequestInit, "headers"> & { headers?: Record<string, string> }): Promise<Response> {
@@ -95,7 +104,7 @@ async function request<T>(
     } catch {
       /* ignore */
     }
-    throw new ApiError(code, message, detail);
+    throw new ApiError(code, message, detail, undefined, res.status);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -167,7 +176,7 @@ export async function apiUpload<T>(path: string, form: FormData, options?: Uploa
     } catch {
       /* ignore */
     }
-    throw new ApiError(code, message, detail);
+    throw new ApiError(code, message, detail, undefined, res.status);
   }
   return (await res.json()) as T;
 }

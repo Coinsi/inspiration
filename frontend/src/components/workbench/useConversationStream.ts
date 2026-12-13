@@ -103,7 +103,15 @@ export function watchConversation(
         `/api/v1/projects/${projectId}/conversations/${conversationId}/events?updates=1`,
         { headers: { Authorization: `Bearer ${token}` }, signal: request.signal },
       );
-      if ([401, 403, 404].includes(response.status)) return;
+      if (closed || getToken() !== token || response.status === 401) return;
+      if (response.status === 403 || response.status === 404) {
+        // A proxy can block just SSE. Ask the detail endpoint once before
+        // retiring the cached messages or falling back to ordinary polling.
+        clearTimeout(warning);
+        setState("idle");
+        void client.invalidateQueries({ queryKey: key, exact: true });
+        return;
+      }
       if (!response.ok || !response.body) throw new Error("Stream unavailable");
       const reader = response.body.getReader();
       const decoder = new TextDecoder();

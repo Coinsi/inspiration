@@ -137,3 +137,25 @@ test("late GET and POST responses cannot hide a review, drop a new reply or revi
   assert.deepEqual(client.getQueryData(key), page(answer.messages[0], latest));
   client.clear();
 });
+
+test("a denied stream requests only the matching detail, never one closed by its user", async t => {
+  const client = new QueryClient();
+  const key = ["conversation", "project", "chat", "zh"];
+  const reads = t.mock.method(client, "invalidateQueries");
+  const states = [];
+  let respond;
+  t.mock.method(globalThis, "fetch", () => new Promise(resolve => { respond = resolve; }));
+  const open = () => watchConversation(client, "project", "chat", "zh", value => states.push(value));
+  const previous = open();
+  previous();
+  respond(new Response(null, { status: 404 }));
+  await tick();
+  assert.equal(reads.mock.callCount(), 0);
+  const close = open();
+  t.after(() => { close(); client.clear(); });
+  respond(new Response(null, { status: 403 }));
+  await tick();
+  assert.deepEqual(states, ["idle"]);
+  assert.equal(reads.mock.callCount(), 1);
+  assert.deepEqual(reads.mock.calls[0].arguments, [{ queryKey: key, exact: true }]);
+});

@@ -1158,5 +1158,6 @@
   "assemblyPrevious": "查看上一段",
   "assemblyNext": "查看下一段",
   "assemblyClip": "第 {{current}} 段，共 {{total}} 段",
-  "assemblyInspectAudio": "这里播放原片，导出时会静音。"
+  "assemblyInspectAudio": "这里播放原片，导出时会静音。",
+  "conversationUnavailable": "暂时无法打开这段对话"
 }

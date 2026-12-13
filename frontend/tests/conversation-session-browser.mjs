@@ -30,6 +30,9 @@ const chat = {
   ],
 };
 let expire, connected, reads = 0, streams = 0, logins = 0, offline = false;
+let revoke, pendingStream, denied = 0;
+const interrupted = new Promise(r => { pendingStream = r; });
+const changed = new Promise(r => { revoke = r; });
 const resume = new Promise(r => { expire = r; });
 const started = new Promise(r => { connected = r; });
 await context.route("**/api/v1/**", async route => {
@@ -52,12 +55,19 @@ await context.route("**/api/v1/**", async route => {
   if (req.method() === "GET" && endpoint.endsWith("/conversations/chat-fixture/events")) {
     streams++;
     assert.equal(req.headers()["authorization"], "Bearer " + original);
+    if (streams > 1) {
+      pendingStream();
+      await changed;
+      return json({}, 403);
+    }
     connected();
     await resume;
     return json({ error: { code: "UNAUTHORIZED" } }, 401);
   }
   if (req.method() === "GET" && endpoint.endsWith("/conversations/chat-fixture")) {
     reads++;
+    if (denied === 404) return route.fulfill({ body: "", status: 404 });
+    if (denied) return json({ error: { code: "FORBIDDEN", message: "对话权限已变更" } }, 403);
     return json(chat);
   }
   return route.fallback();
@@ -108,6 +118,40 @@ try {
   assert.equal(await input.inputValue(), draft);
   assert.equal(logins, 1);
 
+  // A background stream loses access while a previous result is on screen.
+  // No cached turn or send/approval control may remain actionable after denial.
+  chat.messages[1].status = "running";
+  await page.reload();
+  await input.waitFor();
+  await Promise.race([interrupted, new Promise((_, reject) => {
+    setTimeout(() => reject(new Error("No stream for the running turn")), 12_000).unref();
+  })]);
+  await page.getByText(chat.messages[0].content, { exact: true }).last().waitFor();
+  denied = 403;
+  const initial = reads;
+  revoke();
+  const retry = page.getByRole("button", { name: "重新加载", exact: true });
+  await retry.waitFor();
+  await page.getByText("对话权限已变更").first().waitFor();
+  assert.equal(reads, initial + 1);
+  assert.equal(await page.getByText(chat.messages[0].content).count(), 0);
+  assert.equal(await input.count(), 0);
+  assert.equal(await page.locator(".conversation-connection").count(), 0);
+  await page.screenshot({ path: resolve(out, "unavailable.png") });
+  denied = 404;
+  await retry.click();
+  await page.locator('[role="alert"]').filter({ hasText: "404" }).first().waitFor();
+  await new Promise(resolve => setTimeout(resolve, 4_300));
+  assert.equal(reads, initial + 2, "A lost conversation must stop polling and retrying");
+  assert.equal(streams, 2);
+  assert.equal(await input.count(), 0);
+  assert.equal(await page.evaluate(k => localStorage.getItem(k), key), original);
+  denied = 0;
+  chat.messages[1].status = "completed";
+  await retry.click();
+  await page.getByText("时间线已保存。", { exact: true }).last().waitFor();
+  assert.equal(await input.inputValue(), draft);
+
   // Another tab signs in as a different member of the same project. Fixtures
   // expose the same chat ID to both users, but their local drafts must be private.
   const peer = await context.newPage();
@@ -125,12 +169,13 @@ try {
   assert.equal(await input.count(), 0);
   assert.deepEqual(fixture.blockedWrites, []);
   assert.deepEqual(errors, []);
-  console.log("PASS SSE 401, same conversation, draft retained, no duplicate action, temporary 503, tab switch");
+  console.log("PASS SSE 401, same conversation, draft retained, no duplicate action, temporary 503, lost access and recovery, tab switch");
 } catch (error) {
   await page.screenshot({ path: resolve(out, "failure.png") });
   console.error({ streams, reads, logins, errors });
   throw error;
 } finally {
   expire();
+  revoke();
   await browser.close();
 }

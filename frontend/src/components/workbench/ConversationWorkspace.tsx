@@ -87,7 +87,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { ConversationText } from "./ConversationText";
-import { api, ApiError, type ProviderConfig } from "@/lib/api";
+import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { refreshProjectChange } from "./project-decision";
@@ -447,17 +447,20 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       ),
   });
   const [stream, setStream] = useState<StreamState>("idle");
-  const detail = useQuery({
+  const detailQuery = useQuery({
     queryKey: ["conversation", projectId, selected, lang],
     queryFn: ({ signal }) => api.get<Detail>(`${base}/${selected}`, { signal }),
     enabled: visible && !!selected,
     structuralSharing: shareConversation,
+    retry: (count, error) => count < 3 && !isAccessError(error),
     refetchOnMount: "always",
     refetchInterval: (q) =>
-      visible && stream !== "connected" && q.state.data?.messages.some((m) => active.has(m.status))
+      visible && stream !== "connected" && !isAccessError(q.state.error) && q.state.data?.messages.some((m) => active.has(m.status))
         ? 2000
         : false,
   });
+  const unavailable = isAccessError(detailQuery.error);
+  const detail = unavailable ? { ...detailQuery, data: undefined } : detailQuery;
   useConversationStream(
     projectId,
     visible && detail.data?.messages.some((m) => active.has(m.status)) ? selected : null,
@@ -530,13 +533,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       !(detail.data?.messages || []).some((m) => m.id === returnPosition.id),
   });
   const messages = useMemo(() => {
+    if (unavailable) return [];
     // Keep the position of older pages, but only the live page may supply current controls.
     const unique = new Map<string, Message>();
     for (const page of [older, returnPage.data?.messages, detail.data?.messages]) {
       for (const message of page ?? []) unique.set(message.id, message);
     }
     return visibleDeliveries(Array.from(unique.values()));
-  }, [older, returnPage.data?.messages, detail.data?.messages]);
+  }, [unavailable, older, returnPage.data?.messages, detail.data?.messages]);
   const latest = messages[messages.length - 1];
   const latestAssistant = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index--) {
@@ -1216,7 +1220,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       key={scopeKey}
       messages={messages}
       draft={draft}
-      disabled={busy || !!detail.data?.archived}
+      disabled={unavailable || busy || !!detail.data?.archived}
       sendDisabled={!ready}
       running={busy || blocked}
       loading={!!selected && detail.isPending}
@@ -1354,7 +1358,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </button>
             <ConversationTabStrip tabs={tabs} activity={activity} locale={locale} />
           </div>
-          <div className="conversation-header-tools">
+          {!unavailable && <div className="conversation-header-tools">
             {detail.data?.archived && <span className="conversation-archive-label">{uiText("workbench:archived")}</span>}
             <button
               className="conversation-work-trigger"
@@ -1377,10 +1381,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               aria-expanded={!!library} onClick={() => setLibrary(library ? null : { mode: "files" })}>
               <Files size={16} /><span>{uiText("workbench:libraryOpen")}</span>
             </button>
-          </div>
+          </div>}
         </header>
         <Modal
-          open={workOpen}
+          open={workOpen && !unavailable}
           onClose={() => setWorkOpen(false)}
           title={uiText("workbench:whichWorkDoesThisDialogueBelongTo")}
           width={560}
@@ -1426,13 +1430,18 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             if (opening) followLatest.current = false;
           }}>
           {selected && detail.isPending && <p role="status">{uiText("workbench:openingTheConversation")}</p>}
-          {detail.isError && (
-            <p role="alert">
-              {detail.error.message}{" "}
-              <button onClick={() => detail.refetch()}>{uiText("common:retryClipdetails")}</button>
-            </p>
+          {detail.isError && (unavailable || !detail.isRefetchError) && (
+            <div role="alert" className="mx-auto grid max-w-sm justify-items-center gap-3 px-4 py-10 text-center">
+              <h3 className="text-lg font-medium">{uiText("workbench:conversationUnavailable")}</h3>
+              <p className="text-sm text-muted-foreground">{detail.error.message}</p>
+              <Button type="button" variant="outline" disabled={detail.isFetching}
+                onClick={() => void detail.refetch({ cancelRefetch: false })}>
+                {detail.isFetching ? <Loader2 size={15} className="conversation-spinner" /> : <RotateCcw size={15} />}
+                {uiText("common:retryClipdetails")}
+              </Button>
+            </div>
           )}
-          {(older.length
+          {!unavailable && (older.length
             ? hasOlder
             : (returnPage.data?.has_older ?? detail.data?.has_older)) && (
             <button
@@ -1621,7 +1630,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               )}
             </article></MessagePrimitive.Root>;
           }}</ThreadPrimitive.Messages>
-          {submission && <>
+          {!unavailable && submission && <>
             <article className="conversation-message conversation-message-user" aria-label={uiText("workbench:submittingMessageLabel")}>
               <MessageAttachments projectId={projectId} items={submission.items} />
               {submission.content && (
@@ -1636,13 +1645,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           </TabsPrimitive.Content>
         </div>
         {(completionNotice || !atBottom) && messages.length > 0 && <button type="button" className="conversation-jump" onClick={scrollToLatest}><ArrowDown size={14} />{completionNotice || uiText("workbench:backToLatestNews")}</button>}
-        {(detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">{uiText("workbench:reconnectingInProgressExistingContentWillBeRetained")}<button type="button" onClick={() => void refresh()}>{uiText("workbench:reconnect")}</button></p>}
+        {!unavailable && (detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">{uiText("workbench:reconnectingInProgressExistingContentWillBeRetained")}<button type="button" onClick={() => void refresh()}>{uiText("workbench:reconnect")}</button></p>}
         {error && (
           <p className="conversation-error px-5" role="alert">
             {error.message}
           </p>
         )}
-        <ComposerPrimitive.Root asChild><div className={`conversation-compose${fileDrag ? " is-file-drag" : ""}${composerCollapsed ? " is-collapsed" : ""}`}
+        {!unavailable && <ComposerPrimitive.Root asChild><div className={`conversation-compose${fileDrag ? " is-file-drag" : ""}${composerCollapsed ? " is-collapsed" : ""}`}
           onDragOver={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); if (!busy && !detail.data?.archived) setFileDrag(true); } }}
           onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setFileDrag(false); }}
           onDrop={event => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); setFileDrag(false); if (!busy && !detail.data?.archived) addLocalFiles(event.dataTransfer.files); }}
@@ -1944,7 +1953,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </p>
           )}
           </div>
-        </div></ComposerPrimitive.Root>
+        </div></ComposerPrimitive.Root>}
         {beginnings[mode].starters.length > 0 && !messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
           <div className="conversation-starters" role="group" aria-label={uiText("workbench:valueIdeas", { value: modeLabels[mode] })}>
             <p className="conversation-starters-instruction">{uiText("workbench:chooseAStartingPointToFillThePrompt")}</p>
@@ -1962,6 +1971,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         )}
       </div>
       </TabsPrimitive.Root>
+      {!unavailable && <>
       {library && <ConversationLibrary projectId={projectId} workId={workId} workName={workName}
         view={library} open={setLibrary} onClose={() => setLibrary(null)} onChoose={chooseFile}
         files={files} skills={skills} references={media.refs} disabled={busy || !!detail.data?.archived}
@@ -2014,6 +2024,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       {modelsOpen && (
         <PersonalModelsDialog projectId={projectId} purpose={mode} onClose={() => setModelsOpen(false)} />
       )}
+      </>}
     </section>
     </ThreadPrimitive.Root>
     </AssistantConversation>

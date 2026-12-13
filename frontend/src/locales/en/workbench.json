@@ -1160,5 +1160,6 @@
   "assemblyPrevious": "Previous clip",
   "assemblyNext": "Next clip",
   "assemblyClip": "Clip {{current}} of {{total}}",
-  "assemblyInspectAudio": "You’re viewing the original clip. The export will be muted."
+  "assemblyInspectAudio": "You’re viewing the original clip. The export will be muted.",
+  "conversationUnavailable": "This conversation is unavailable"
 }
