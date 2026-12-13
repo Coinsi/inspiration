@@ -34,7 +34,10 @@ from app.modules.harness import media_context
 from app.modules.harness.context import ContextReference, revalidate_context
 from app.storage import cas
 
-VALIDATOR_VERSION = "studio.media.technical@1"
+VALIDATOR_VERSION = "studio.media.technical@2"
+# Bound the timestamp sidecar even for malformed, tiny, high-framerate inputs.
+# 30 minutes at 240 fps is 432,000 frames.
+MAX_TIMED_FRAMES = 500_000
 MAX_SOURCE_BYTES = 512 * 1024 * 1024
 MAX_DURATION_MS = 30 * 60 * 1000
 MAX_PIXELS = 40_000_000
@@ -348,6 +351,33 @@ def _image(path, prepared, result):
     return result
 
 
+def _video_span(path, fps):
+    # Reading only the two ends keeps memory independent of the decoded
+    # frame count. Timestamps come from the decoder before any output sync.
+    if not path.is_file():
+        return None
+    with path.open("rb") as stream:
+        first = stream.readline(200)
+        stream.seek(max(0, path.stat().st_size - 512))
+        last = stream.read(512)
+    stamp = rb"^frame:(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)"
+    start = re.match(stamp, first)
+    end = re.findall(stamp, last, re.MULTILINE)
+    if not (start and end):
+        return None
+    index, final = end[-1]
+    frames = int(index) + 1
+    elapsed = float(final) - float(start[2])
+    if frames > MAX_TIMED_FRAMES or elapsed < 0:
+        return None
+    # PTS describes the start of the last frame. Include its nominal
+    # display interval, using observed spacing if the rate is unavailable.
+    if not fps and frames == 1:
+        return None
+    final_frame = 1 / fps if fps else elapsed / (frames - 1)
+    return round(1000 * (elapsed + final_frame))
+
+
 def _av(path, prepared, result, canceled, started):
     def remaining():
         return max(0.1, MAX_SECONDS - (time.monotonic() - started))
@@ -379,6 +409,14 @@ def _av(path, prepared, result, canceled, started):
     maps = (
         ["-map", "0:v:0", "-map", "0:a?"] if prepared.media_type == "video" else ["-map", "0:a:0"]
     )
+    # A longer audio track can make both the container and ffmpeg's progress
+    # clock appear complete while most of the requested pictures are missing.
+    # Measure actual video PTS in this same decode, not another media read.
+    timed = prepared.media_type == "video" and prepared.expected.get("duration_ms")
+    timings = [
+        "-vf", "metadata=mode=add:key=studio:value=1,metadata=mode=print:key=studio:file=pts",
+        "-frames:v", str(MAX_TIMED_FRAMES + 1),
+    ] if timed else []
     log = media_engine.run(
         [
             "-xerror",
@@ -391,6 +429,7 @@ def _av(path, prepared, result, canceled, started):
             "-i",
             str(path),
             *maps,
+            *timings,
             "-sn",
             "-dn",
             "-t",
@@ -404,6 +443,7 @@ def _av(path, prepared, result, canceled, started):
         ],
         canceled,
         timeout=remaining(),
+        cwd=path.parent,
     )
     times = re.findall(r"^out_time_us=(\d+)\r?$", log, flags=re.MULTILINE)
     frames = re.findall(r"^frame=\s*(\d+)\r?$", log, flags=re.MULTILINE)
@@ -419,6 +459,17 @@ def _av(path, prepared, result, canceled, started):
             if metadata.get("has_" + s) and (prepared.media_type == "video" or s == "audio")
         ],
     )
+    if timed:
+        actual = _video_span(path.parent / "pts", metadata.get("frame_rate"))
+        if actual is None:
+            return _stop(result, "not_checked", "VIDEO_TIMING_UNKNOWN", "无法核实画面轨时长")
+        result["coverage"]["video_duration_ms"] = actual
+        if not _check(
+            result, "decoded_video_duration",
+            abs(actual - timed) <= prepared.expected["duration_tolerance_ms"],
+            actual=actual, expected=timed,
+        ):
+            return _stop(result, "failed", "INCOMPLETE_VIDEO", "画面轨时长与约定的时长不一致")
     tolerance = max(100, round(2000 / metadata.get("frame_rate", 24)))
     if not _check(
         result,

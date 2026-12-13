@@ -232,3 +232,27 @@ def test_oversized_object_is_not_downloaded_and_validator_never_adopts(studio, m
         assert receipt["status"] == "not_checked"
         assert receipt["error"]["code"] == "SOURCE_SIZE_LIMIT"
         assert db.get(Generation, uuid.UUID(ref["id"])).is_selected is False
+
+@pytest.mark.parametrize(("frames", "delay"), [(1, 0), (1, 3), (4, 0)])
+def test_longer_audio_or_late_start_cannot_hide_missing_video(studio, tmp_path, frames, delay):
+    _, sessions, ids = studio
+    path = tmp_path / "asymmetric.mp4"
+    media_engine.run([
+        "-f", "lavfi", "-i", f"testsrc=size=160x90:rate=24:duration={frames}",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+        "-vf", f"setpts=PTS+{delay}/TB", "-fps_mode", "passthrough",
+        "-c:a", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path),
+    ])
+    ref = source(sessions, ids, path.read_bytes(), "video", duration_ms=4000)
+    with sessions() as db:
+        receipt = validation.validate_output(
+            db, ctx(db, ids), ref, expected={"duration_ms": 4000},
+        )
+    assert abs(receipt["metadata"]["duration_ms"] - 4000) < 50
+    if frames == 1:
+        assert receipt["status"] == "failed", receipt
+        assert receipt["error"]["code"] == "INCOMPLETE_VIDEO"
+        assert not receipt["technical_ready"] and not receipt["coverage"]["full_decode"]
+    else:
+        assert receipt["status"] == "passed", receipt
+    assert abs(receipt["coverage"]["video_duration_ms"] - frames * 1000) < 50
