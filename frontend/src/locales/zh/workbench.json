@@ -1113,5 +1113,17 @@
   "usageAfterChange": "满足所需上限后，普通步骤会重新排队。付费生成仍需点击「重试」。",
   "usageExactBytes": "当前 {{value}} B",
   "usageExactSeconds": "当前 {{value}} 秒",
-  "replyTimes": "创建于 {{created}} · 最近更新 {{updated}}"
+  "replyTimes": "创建于 {{created}} · 最近更新 {{updated}}",
+  "draftChapter": "章节正文",
+  "draftChapterHeading": "第 {{n}} 章",
+  "draftSubjects": "出镜主体",
+  "draftSourceQuotes": "剧本原文",
+  "draftContinuity": "衔接依据",
+  "draftScenes": "场次正文",
+  "draftSceneIndex": "第 {{n}} 场",
+  "draftShotIndex": "镜头 {{n}}",
+  "draftSource": "改编自章节《{{name}}》",
+  "draftWork": "保存后将关联作品《{{name}}》",
+  "draftShots": "在场次末尾追加 {{n}} 个分镜，保留原有分镜。",
+  "draftPreview": "分镜预览"
 }

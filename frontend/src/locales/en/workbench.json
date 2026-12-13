@@ -1115,5 +1115,17 @@
   "usageAfterChange": "Once the limits allow it, ordinary steps rejoin the queue. Paid generation still requires Retry.",
   "usageExactBytes": "Current {{value}} B",
   "usageExactSeconds": "Current {{value}} s",
-  "replyTimes": "Created {{created}} · Updated {{updated}}"
+  "replyTimes": "Created {{created}} · Updated {{updated}}",
+  "draftChapter": "Chapter text",
+  "draftChapterHeading": "Chapter {{n}}",
+  "draftSubjects": "Subjects",
+  "draftSourceQuotes": "Script excerpts",
+  "draftContinuity": "Continuity notes",
+  "draftScenes": "Script scenes",
+  "draftSceneIndex": "Scene {{n}}",
+  "draftShotIndex": "Shot {{n}}",
+  "draftSource": "Adapted from chapter “{{name}}”",
+  "draftWork": "Saving will link this script to “{{name}}”",
+  "draftShots": "Append {{n}} shot(s) to the scene and keep existing shots.",
+  "draftPreview": "Shot preview"
 }

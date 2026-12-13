@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { storyDrafts } from "./story-draft-fixture.mjs";
 import { shotReview } from "./shot-decision-fixture.mjs";
 import { timelineReview } from "./timeline-decision-fixture.mjs";
 import { startChatFixture } from "./chat-fixture.mjs";
@@ -485,6 +486,39 @@ try {
   assert.equal(sends.length, 9);
   assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"], review_id: editShots.review_id,
     run_id: "review", expected_revision: 8 });
+
+  const drafts = storyDrafts();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const manuscript = page.locator(".story-draft");
+  await proposal(drafts.novel);
+  assert.equal(await manuscript.locator("p").textContent(), drafts.novel.arguments.opening_text);
+  assert.match(await manuscript.innerText(), /归港/);
+  await proposal(drafts.chapter);
+  assert.match(await manuscript.innerText(), /离岸/);
+  const missing = structuredClone(drafts.screenplay);
+  missing.arguments.scenes[0].blocks = [];
+  await proposal(missing);
+  assert.ok(await action("确认保存").isDisabled());
+  assert.ok(await action("拒绝").isEnabled());
+  await proposal(drafts.screenplay);
+  await manuscript.getByText("听，船回来了。", { exact: true }).waitFor();
+  assert.match(await manuscript.innerText(), /两声汽笛/);
+  assert.ok(await action("确认保存").isEnabled());
+  await save("draft-script");
+  await page.setViewportSize({ width: 320, height: 820 });
+  await proposal(drafts.storyboard);
+  assert.equal(await manuscript.locator("li").count(), 2);
+  assert.match(await manuscript.innerText(), /海蓝色雨衣/);
+  await manuscript.getByText("2 秒", { exact: true }).waitFor();
+  await manuscript.getByText("4 秒", { exact: true }).waitFor();
+  assert.match(await manuscript.locator("h5").first().innerText(), /镜头 5/);
+  assert.ok(await manuscript.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await save("draft-shots-320");
+  await action("确认保存").evaluate(el => { el.click(); el.click(); });
+  await page.waitForFunction(() => !!document.querySelector(".conversation-decision footer button:enabled"));
+  assert.equal(sends.length, 10);
+  assert.deepEqual(sends.at(-1).production, { action: "approve_tool", task_ids: ["tool"],
+    review_id: drafts.storyboard.review_id, run_id: "review", expected_revision: 8 });
 
   const quote = {
     points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,

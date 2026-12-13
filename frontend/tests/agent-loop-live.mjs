@@ -85,7 +85,10 @@ async function runFirstVisit() {
   await done("已经记下声音偏好");
   await send("把这个声音写进小说《潮声》的第一章，保存到项目里。");
   await done("新建小说与首章");
-  await page.locator(".conversation-decision summary").click();
+  const manuscript = page.locator(".conversation-decision .story-draft");
+  await manuscript.getByText("海面起雾，阿宁听见远处的两声汽笛。", { exact: true }).waitFor();
+  assert.match(await manuscript.innerText(), /归港/);
+  assert.equal(await page.locator(".conversation-decision details[open]").count(), 0);
   await screenshot("02-novel");
   await confirm("确认保存");
   await done("第一章已保存");
@@ -575,6 +578,11 @@ async function verifyReturn() {
   await send("请在海上这一场新增两个片尾补镜。初稿各三秒，确认后再改为两秒全景和四秒推镜。"
     + "第二镜关联阿宁，加一句对白“船到了。”改完请回读。");
   await done("片尾新增两个海港镜头");
+  const appended = page.locator(".conversation-decision .story-draft");
+  await appended.getByText("岸边的人抬头", { exact: true }).waitFor();
+  assert.match(await appended.innerText(), /港口全景/);
+  assert.equal(await appended.getByText("3 秒", { exact: true }).count(), 2);
+  await screenshot("34-story-draft");
   await confirm("确认保存");
   const batch = page.getByRole("region", { name: "修改现有分镜" });
   await batch.waitFor({ timeout: 120000 });

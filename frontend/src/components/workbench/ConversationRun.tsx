@@ -6,6 +6,8 @@ import type { ProviderConfig } from "@/lib/api";
 import { modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
 import { useMaskReview, type InpaintQuote } from "./InpaintReview";
+import { isStoryDraft, readStoryDraft } from "./story-draft";
+import { StoryDraftPreview } from "./StoryDraftPreview";
 import { isProjectDecision } from "./project-decision";
 import { ProjectDecision } from "./ProjectDecision";
 import { ShotDecision } from "./ShotDecision";
@@ -162,6 +164,8 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
   const memory = tool === "memory.propose";
   const editing = tool === "object.propose_edit";
   const { edit } = review;
+  const story = isStoryDraft(tool);
+  const draft = useMemo(() => story ? readStoryDraft(review) : null, [story, review]);
   const changes = useMemo(() => editing
     ? differences(edit?.before, edit?.after)
     : previewChanges(proposal), [editing, edit, proposal]);
@@ -186,6 +190,7 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
     ? !!sandbox && !!code && sandbox.internet_access === false && !!sandbox.code_sha256
     : editing ? !!edit?.expected && !!edit.before && !!edit.after && !!changes.length
     : memory ? !!args.content && !!args.title
+    : story ? !!draft
     : !!proposal?.fingerprint && (!needsPreview || !!changes.length);
   const scope = args.scope === "work" ? t("workbench:runHere") : t("workbench:runProject");
   const title = String(args.title || args.name || "");
@@ -200,9 +205,10 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
     {!present ? <p role="alert">{t("workbench:runCodeMissing")}</p> : isSandbox && sandbox
       ? <SandboxPreview code={code} data={sandbox} onRead={() => setInspected(true)} />
       : <>
-        {!changes.length && title && <strong>{title}</strong>}
-        {!changes.length && text && <p className="run-excerpt" tabIndex={0}>{text}</p>}
-        {!!affects.length && <p>{t("workbench:runReviewDetails")} · {affects.map(r => r.name).join(" · ")}</p>}
+        {draft && <StoryDraftPreview draft={draft} />}
+        {!draft && !changes.length && title && <strong>{title}</strong>}
+        {!draft && !changes.length && text && <p className="run-excerpt" tabIndex={0}>{text}</p>}
+        {!draft && !!affects.length && <p>{t("workbench:runReviewDetails")} · {affects.map(r => r.name).join(" · ")}</p>}
         {!!changes.length && <ReviewChanges changes={changes}
           total={typeof proposal?.change_count === "number" ? proposal.change_count : changes.length} />}
         {proposal?.current_run_unchanged === true && <small>{t("workbench:reviewSkillVersion")}</small>}
