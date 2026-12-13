@@ -389,7 +389,12 @@ async def test_real_connected_project_journey(studio, writer, tmp_path, monkeypa
     await _video_delivery(studio, writer, tmp_path, monkeypatch, journey=True)
 
 
-async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=False):
+@pytest.mark.asyncio
+async def test_real_single_goal_creation(studio, writer, tmp_path, monkeypatch):
+    await _video_delivery(studio, writer, tmp_path, monkeypatch, chain=True)
+
+
+async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=False, chain=False):
     import io
     import urllib.request
     from decimal import Decimal
@@ -477,10 +482,15 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
                 "按刚才保存的两条分镜，按顺序每镜独立生成一段，不用参考图。"
                 "第一段写明灯塔的颜色，第二段写明船的类型。"
             )
-        rid = send(
-            path, "请用项目里的「潮声视频」模型，独立生成两段视频。"
-            + scenes + "请先提交一份合计报价给我确认，制作完成后告诉我拿到了几段。",
-        )
+        if chain:
+            from tests.harness_project_chain import approve_story
+
+            rid, colour = await approve_story(env, writer, settled)
+        else:
+            rid = send(
+                path, "请用项目里的「潮声视频」模型，独立生成两段视频。"
+                + scenes + "请先提交一份合计报价给我确认，制作完成后告诉我拿到了几段。",
+            )
         assert await pump(env.client, sessions) == 1
         async with workers(env.client, sessions, enable_relay=False):
             reply = await settled(client, path, rid)
@@ -491,8 +501,10 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
             first, second = [item["arguments"] for item in run["plan"]["tasks"]]
             assert "灯塔" in first["prompt"] and "渡轮" in second["prompt"]
             assert first["provider"] == second["provider"] == provider
-            if journey:
+            if journey or chain:
                 assert colour[0] in first["prompt"]
+            if chain:
+                assert run["outline"]["completed"] == 3 and len(run["saved_resources"]) == 6
             with sessions() as db:
                 assert not db.scalar(select(GenerationJob.id))
                 tools = db.scalars(select(ProductionAttempt.operation["tool"].astext))
@@ -515,12 +527,17 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
             if previous.status_code == 401:
                 token = create_access_token(str(ids["user"]))
                 client.headers["Authorization"] = f"Bearer {token}"
-            assert client.get(path).status_code == 200
+            refreshed = client.get(path)
+            assert refreshed.status_code == 200
+            if chain:
+                status = refreshed.json()["messages"][-1]["context"]["production"]
+                assert status["run_id"] == rid and status["outline"]["completed"] == 3
+                assert len(status["saved_resources"]) == 6
             print("Resumed", phase, "after", int(time.monotonic() - started),
                   "seconds, previous chat session", previous.status_code, flush=True)
 
         wait_case = os.getenv("HARNESS_WAIT_CASE", "video")
-        wait = wait_case == ("journey" if journey else "video")
+        wait = wait_case == ("chain" if chain else "journey" if journey else "video")
         review = int(os.getenv("HARNESS_APPROVAL_SECONDS", "0")) if wait else 0
         if review:
             from app.models.billing import CreditReservation
@@ -589,6 +606,10 @@ async def _video_delivery(studio, writer, tmp_path, monkeypatch, *, journey=Fals
             answer = await settled(client, path, rid)
             assert answer["context"]["production"]["status"] == "succeeded"
             assert any(n in answer["content"] for n in ("两", "二", "2"))
+            if chain:
+                result = answer["context"]["production"]
+                assert result["outline"]["completed"] == 4
+                assert len(result["saved_resources"]) == 6
             key = uuid.UUID(rid)
             handle = env.client.get_workflow_handle(workflow_id(key))
             assert await asyncio.wait_for(handle.result(), timeout=60) == "succeeded"

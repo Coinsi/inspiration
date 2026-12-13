@@ -20,6 +20,7 @@ CASES = {
     "price": "read_only_quote",
     "video": "video_batch",
     "journey": "connected_project_journey",
+    "chain": "single_goal_creation",
 }
 
 
@@ -63,10 +64,10 @@ def main():
         parser.error("This drill requires Python assertions")
     if not args.gguf.lower().endswith(".gguf"):
         parser.error("--gguf must be a local GGUF model")
-    if args.case not in {"video", "journey", "all"} and (
+    if args.case not in {"video", "journey", "chain", "all"} and (
         args.approval_seconds or args.accepted_seconds
     ):
-        parser.error("Offline waits require --case video, --case journey or --case all")
+        parser.error("Offline waits require --case video, journey, chain or all")
     if any(not 0 <= seconds <= 7 * 86400 for seconds in (
         args.approval_seconds, args.accepted_seconds,
     )):
@@ -86,7 +87,7 @@ def main():
         os.environ.update(
             HARNESS_LLAMA_SERVER=args.llama_server, HARNESS_GGUF=args.gguf,
             TEMPORAL_TEST_CLI=args.temporal_cli,
-            HARNESS_WAIT_CASE="video" if args.case == "video" else "journey",
+            HARNESS_WAIT_CASE="journey" if args.case == "all" else args.case,
             HARNESS_APPROVAL_SECONDS=str(args.approval_seconds),
             HARNESS_ACCEPTED_SECONDS=str(args.accepted_seconds),
             ACCESS_TOKEN_EXPIRE_MINUTES="720", PRODUCTION_HARNESS_ENABLED="true",
