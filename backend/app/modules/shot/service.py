@@ -190,21 +190,27 @@ def get(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID, *, lock=False) -
 
 def update(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, data: schemas.ShotUpdate) -> Shot:
     s = _get(db, ctx.project.id, shot_id, lock=True)
-    for f in ("title", "description", "prompt_override"):
-        v = getattr(data, f)
-        if v is not None:
-            setattr(s, f, v)
-    if data.storyboard is not None:
-        # 按 key 合并;值为 None / "" 视为清除该字段
-        merged = dict(s.storyboard or {})
-        for k, v in data.storyboard.items():
-            if v in (None, ""):
-                merged.pop(k, None)
-            else:
-                merged[k] = v
-        s.storyboard = merged
+    for field, value in changed_fields(s, data).items():
+        setattr(s, field, value)
     db.flush()
     return s
+
+
+def changed_fields(shot: Shot, data: schemas.ShotUpdate) -> dict:
+    changes = {
+        field: getattr(data, field) for field in ("title", "description", "prompt_override")
+        if getattr(data, field) is not None and getattr(data, field) != getattr(shot, field)
+    }
+    if data.storyboard is not None:
+        merged = dict(shot.storyboard or {})
+        for key, value in data.storyboard.items():
+            if value in (None, ""):
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+        if merged != shot.storyboard:
+            changes["storyboard"] = merged
+    return changes
 
 
 def create_shot(db: Session, ctx: ProjectContext, scene_id: uuid.UUID, data: schemas.ShotCreate) -> Shot:
@@ -393,21 +399,15 @@ def reorder_shots(db: Session, ctx: ProjectContext, scene_id: uuid.UUID, shot_id
 
 # ── 引用(浮动/钉死) ──
 def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -> list[schemas.AssetRefOut]:
-    from app.modules.asset.story_sources import match_scene_use
     from app.modules.narrative.scene_elements import roster
-    from app.modules.shot.inputs import checked_version, pinned_versions
+    from app.modules.shot.inputs import pinned_versions
+    from app.modules.shot.reference_changes import prepare
+
     s = _get(db, ctx.project.id, shot_id, lock=True)
     previous = {
         (r.asset_id, r.role): r
         for r in db.scalars(select(ShotAssetRef).where(ShotAssetRef.shot_id == s.id))
     }
-    requested = {(r.asset_id, r.role) for r in refs}
-    if len(requested) != len(refs):
-        raise Conflict(msg('shot.theSameAssetIsUsedInMultipleShots'))
-    board = s.storyboard or {}
-    pending = list(board.get("unresolved_subjects") or [])
-    resolved_usage = {}
-    retained = set()
     assets = {
         a.id: a for a in db.execute(
             select(Asset.id, Asset.name, Asset.type, Asset.deleted_at)
@@ -416,77 +416,7 @@ def set_asset_refs(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, refs) -
     } if refs else {}
     versions = pinned_versions(db, ctx.project.id, refs, include_content=False)
     members = roster(db, s.scene_id) if any(r.resolves_subject for r in refs) else []
-    for r in refs:
-        key = (r.asset_id, r.role)
-        asset = assets.get(r.asset_id)
-        if not asset:
-            raise NotFound(msg('shot.theReferencedAssetDoesNotExist'))
-        if asset.deleted_at:
-            prior = previous.get(key)
-            if prior is None:
-                raise NotFound(msg('shot.referenceAssetsHaveBeenMovedToTheRecycleBin'))
-            original = schemas.AssetUsage.model_validate(prior.usage or {})
-            if (
-                r.resolves_subject or r.ref_mode != prior.ref_mode
-                or r.pinned_version_id != prior.pinned_version_id
-                or (r.usage is not None and r.usage != original)
-            ):
-                raise Conflict(msg('shot.restoreTheAssetBeforeEditingThisReference'))
-            retained.add(key)
-            continue
-        if r.resolves_subject:
-            subject = next(
-                (
-                    x
-                    for x in pending
-                    if x.get("name") == r.resolves_subject and x.get("type") == asset.type
-                ),
-                None,
-            )
-            if subject is None:
-                raise Conflict(msg('shot.theMainSubjectOfTheShotHasChangedPleaseRefresh'))
-            pending.remove(subject)
-            resolved_usage[(r.asset_id, r.role)] = {
-                k: subject.get(k) for k in ("look", "evidence", "aspects") if subject.get(k)
-            }
-            member = match_scene_use(members, asset.type, subject["name"], asset.id)
-            if member and member.asset_id == asset.id:
-                resolved_usage[key]["scene_element_id"] = str(member.id)
-            resolved_usage[key]["subject_names"] = [subject["name"]]
-        if r.ref_mode == "pinned":
-            checked_version(versions.get(r.pinned_version_id), ctx.project.id, asset.id)
-    for key in previous.keys() - requested:
-        db.delete(previous[key])
-    added_ids = {str(r.asset_id) for r in refs}
-    suppressed = (
-        set(board.get("suppressed_asset_ids", [])) | {str(aid) for aid, _ in previous}
-    ) - added_ids
-    if pending != board.get("unresolved_subjects", []) or suppressed != set(
-        board.get("suppressed_asset_ids", [])
-    ):
-        s.storyboard = {**board, "unresolved_subjects": pending, "suppressed_asset_ids": sorted(suppressed)}
-    saved = []
-    for i, r in enumerate(refs):
-        key = (r.asset_id, r.role)
-        ref = previous.get(key)
-        if ref is None:
-            ref = ShotAssetRef(shot_id=s.id, asset_id=r.asset_id, role=r.role)
-            db.add(ref)
-        ref.ordinal = i
-        if key not in retained:
-            ref.ref_mode = r.ref_mode
-            ref.pinned_version_id = r.pinned_version_id if r.ref_mode == "pinned" else None
-            # The editor only sends public fields. Scene provenance belongs to the stored reference.
-            usage = dict(ref.usage or {})
-            if r.usage is not None:
-                usage.update(r.usage.model_dump(exclude_unset=True))
-            for field, value in resolved_usage.get(key, {}).items():
-                if field == "subject_names":
-                    usage[field] = list(dict.fromkeys([*usage.get(field, []), *value]))
-                elif not usage.get(field):
-                    usage[field] = value
-            ref.usage = usage
-        saved.append(ref)
+    saved = prepare(ctx.project.id, s, refs, previous, assets, versions, members).save(db)
     db.flush()
     return [_asset_ref_out(ref, assets[ref.asset_id]) for ref in saved]
 
