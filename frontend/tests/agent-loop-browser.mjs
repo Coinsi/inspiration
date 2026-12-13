@@ -400,7 +400,7 @@ try {
   const quote = {
     points: "3.75", count: 3, requests: 3, submitted: false, requires_execution_authorization: true,
     items: [
-      { index: 1, provider: "潮声视频", request_type: "video", points: "2.50", count: 2, requests: 2, reference_count: 1 },
+      { index: 1, label: "灯塔亮起，海面渐亮", provider: "潮声视频", request_type: "video", points: "2.50", count: 2, requests: 2, reference_count: 1 },
       { index: 2, provider: "灯塔图片", request_type: "image", points: "1.25", count: 1, requests: 1, reference_count: 0 },
     ],
   };
@@ -416,6 +416,7 @@ try {
   await load();
   await page.getByText("合计约 3.75 积分", { exact: true }).waitFor();
   assert.equal(await page.locator(".media-quote li").count(), 2);
+  await page.locator(".media-quote-label").filter({ hasText: "灯塔亮起，海面渐亮" }).waitFor();
   assert.equal(await page.locator(".media-quote button, .conversation-plan-decision").count(), 0);
   await save("quote-mobile");
   quote.points = "0";

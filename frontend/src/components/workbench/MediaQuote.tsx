@@ -12,7 +12,7 @@ const quote = z.object({
   items: z.array(z.object({
     index: positive, provider: z.string().min(1), points: money, count: positive.max(512),
     request_type: z.enum(["image", "audio", "video"]), requests: positive.max(64),
-    reference_count: z.int().nonnegative(),
+    reference_count: z.int().nonnegative(), label: z.string().max(96).optional(),
   })).min(1).max(64),
 }).refine(data => {
   // Check the exact decimal total. Do not round credits for display.
@@ -21,7 +21,8 @@ const quote = z.object({
     const [whole, decimal = ""] = value.split(".");
     return BigInt(whole + decimal.padEnd(precision, "0"));
   };
-  return data.items.every((item, i) => item.index === i + 1 && item.count % item.requests === 0) &&
+  return data.items.every((item, i) => item.index === i + 1 &&
+    item.count % item.requests === 0 && item.count / item.requests <= 8) &&
     data.items.reduce((n, item) => n + item.count, 0) === data.count &&
     data.items.reduce((n, item) => n + item.requests, 0) === data.requests &&
     data.items.reduce((n, item) => n + units(item.points), 0n) === units(data.points);
@@ -39,8 +40,10 @@ export function MediaQuote({ value, providers }: { value: unknown; providers?: P
     <ol tabIndex={data.items.length > 4 ? 0 : undefined}>
       {data.items.map(item => <li key={item.index}>
         <span>
+          {item.label && <bdi className="media-quote-label">{item.label}</bdi>}
           <bdi>{models.get(item.provider) || item.provider}</bdi>
           {" · "}{t("workbench:quoteType." + item.request_type)} × {item.count}
+          {item.count > 1 && <small>{t("workbench:quoteRequests", { n: item.requests })}</small>}
           {!!item.reference_count && <small>{t("workbench:quoteSources", { n: item.reference_count })}</small>}
         </span>
         <span>{t("workbench:estimatedPointsPoints", { points: item.points })}</span>

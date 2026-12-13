@@ -95,6 +95,7 @@ def test_price_receipt_uses_real_batch_contract_and_has_no_submission(studio, mo
         assert data["count"] == data["requests"] == 2
         assert Decimal(data["points"]) == 100
         assert data["items"][0]["count"] == 2 and not data["submitted"]
+        assert data["items"][0]["label"] == "夜航"
     author.action(kind="finish", message="两个独立请求合计约 100 积分，尚未提交。")
     assert [kernel.system_for(packet) for packet in author.packets] == [
         kernel.QUOTE_ENTRY_SYSTEM,
@@ -239,6 +240,16 @@ def test_explicit_duplicate_requests_are_distinct_but_each_claim_replays_once(st
         rows = list(db.scalars(select(GenerationJob)))
         assert len(rows) == len(set(delivered)) == len(delivered) == 2
         assert all(r.input_snapshot["original_prompt"] == "海面远景" for r in rows)
+
+
+def test_price_card_describes_the_request_without_exposing_raw_parameters():
+    label = "日出 海上灯塔" + "长" * 400
+    quote = media_quote.single({
+        "provider": "mock", "prompt": label.replace(" ", "  \n  "),
+        "provider_params": {"style": "does-not-belong-on-card"},
+    }, {"estimated_points": 1.25})
+    assert quote["items"][0]["label"] == label[:43] + "…"
+    assert "does-not-belong" not in str(quote)
 
 
 def test_independent_copy_and_payload_limits():

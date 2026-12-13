@@ -83,7 +83,9 @@ def report(items, costs):
         copies = item.copies if isinstance(item, media_plan.Item) else 1
         amount = Decimal(str(cost["estimated_points"])) * copies
         total += amount
+        prompt = " ".join(item.prompt.split())
         lines.append({
+            "label": prompt if len(prompt) <= 44 else prompt[:43] + "…",
             "index": index,
             "request_type": item.request_type,
             "provider": item.provider,

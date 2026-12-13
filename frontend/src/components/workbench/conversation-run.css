@@ -260,3 +260,4 @@
 .media-quote li > span:last-child { margin-inline-start: auto; }
 .media-quote small { color: hsl(var(--muted)); }
 .media-quote li small { display: block; }
+.media-quote-label { display: block; font-weight: 600; overflow-wrap: anywhere; }
