@@ -14,13 +14,15 @@
 | 请求 | 操作与结果 | 使用条件 |
 | --- | --- | --- |
 | 找到并检查项目文件 | `project.browse`、`project.read`、`media.search`、`media.inspect` | 分页，按项目与来源权限读取。媒体按预算抽样 |
+| 编辑选中的对象 | `object.read`、`object.propose_edit` | 仅能批准授权范围内的可编辑字段。审批前重新核对权限、版本和上级状态 |
+| 调整多条分镜 | `story.update_shots` | 一次最多 24 镜，可同时检查运镜、时长、台词与素材绑定。按实际变化审阅后一起保存 |
 | 维护故事、分镜和资料 | `story.create_novel`、`story.append_chapter`、`story.edit_chapter`、`story.create_script`、`story.append_shots`、`project.create_setting`、`project.create_asset` | 变更先出候选。已修改的引用需重新确认 |
 | 管理画布、场景、提示词与技能 | `project.create_canvas`、`project.update_canvas`、`project.create_director_scene`、`project.update_director_scene`、`project.save_prompt`、`project.update_prompt`、`project.create_skill`、`project.update_skill` | 按已实现的数据结构和授权操作，不能运行任意插件 |
 | 查模型和价格 | `media.models`、`media.estimate`、`media.quote` | 纯询价只读。检查各项数量、请求数与预估积分，不预留制作费用 |
 | 生成图片、视频和音频 | `media.plan`、`media.generate`、`media.target_plan`、`media.inpaint_plan`、`canvas.plan` | 以当前账号的真实路由能力和审批额度为准。局部重绘要核对原图、蒙版与目标 |
 | 追踪生成和恢复收件 | `media.job_observe`、`media.resume_receipt` | 使用已核实的原始句柄。是否受理不明时停下核单 |
 | 原件入库、视频加工和转写 | `project.import_attachment`、`media.process`、`media.transcribe`、`media.transcription_status`、`project.update_transcription`、`project.publish_transcription` | 私有附件转为项目素材要确认。转写需要自托管服务。详见[媒体工具](../../HARNESS_MEDIA_TOOLS.md) |
-| 编辑、预览及选择性修改 | `engineering.compose`、`engineering.propose`、`engineering.read`、`engineering.preview`、`engineering.feedback`、`engineering.selective_edit` | 依据固定的文档修订和预览定位。选择性替换限于受支持的引用 |
+| 编辑、预览及选择性修改 | `work.prepare`、`engineering.compose`、`engineering.propose`、`engineering.read`、`engineering.preview`、`engineering.feedback`、`engineering.selective_edit` | 依据固定的文档修订和预览定位。选择性替换限于受支持的引用 |
 | 送审和交付 | `project.adopt_media`、`project.request_review`、`project.decide_review`、`project.add_comment`、`project.create_timeline`、`media.read_timeline`、`project.update_timeline`、`media.export_timeline`、`project.create_cut`、`project.finalize_cut` | 校验操作者、目标状态与修订。导出前检查素材一致性和预算 |
 | 保持上下文、执行短时计算 | `memory.search`、`memory.propose`、`sandbox.run` | 私人记忆可控。沙箱默认关闭，执行有时限和配额 |
 
@@ -34,4 +36,4 @@
 
 业务状态保存在 PostgreSQL。可选的 Temporal 持久化计时、信号和协调历史，生成执行器单独跟踪异步媒体。活动执行前后检查当前租约和权限。成本、模型选择、上游提交和回执有独立记录。过期租约不能授权迟到执行器覆盖结果。确认未受理的失败才能按适用协议选择备用通道。前端断线重新取快照，重复的业务指令以请求键和参数校验。
 
-[故障演练](../../WORKFLOW_RECOVERY.md)记录实测边界。技术校验检查可读性、时长等可测条件。内容质量、角色跨场景一致性、复杂动画、通用视频延长、逐字对齐与外部模型可用性仍需分别评估。回放通过不能代替真实供应商的费用对账或生产多机容灾验收。
+[长流程复验](VALIDATION_2026_12.md)记录了真实计时、加速时间与故障恢复各自的证据。[本地调度演练](../../WORKFLOW_RECOVERY.md)保留了历史基线。技术校验检查可读性、时长等可测条件。内容质量、角色跨场景一致性、复杂动画、通用视频延长、逐字对齐与外部模型可用性仍需分别评估。回放通过不能代替真实供应商的费用对账或生产多机容灾验收。
