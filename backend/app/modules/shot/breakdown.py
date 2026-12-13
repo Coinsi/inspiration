@@ -3,11 +3,11 @@
 import re
 from collections import Counter, defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import Numeric, case, cast, func, select
 
 from app.core.errors import ProviderError
 from app.core.localization import msg
-from app.models.narrative import Chapter
+from app.models.narrative import Chapter, Scene, SceneElement
 from app.models.shot import Shot, ShotAssetRef
 from app.modules.asset.story_sources import AssetNames, scope_for
 from app.modules.narrative import script_sources
@@ -93,8 +93,6 @@ def suggest(db, strategy, project_id, text, chapter_id=None, *, scene=None):
 
 
 def save_draft(db, shot, suggestion, names):
-    from app.models.narrative import Scene
-
     scene = db.get(Scene, shot.scene_id)
     script_sources.attach(db, shot, scene, suggestion)
     bindings = SubjectBindings(db, scene, [shot.id]) if suggestion.subjects else None
@@ -118,13 +116,13 @@ def apply_draft(db, scene, shot, suggestion, names, bindings):
 class SubjectBindings:
     """Shared reads for one scene, including aliases established by earlier shots."""
 
-    def __init__(self, db, scene, shot_ids):
+    def __init__(self, db, scene, shot_ids, *, members=None, empty=False):
         from app.modules.narrative.scene_elements import roster, visible_lines
 
         self.members = []
         self.stage = []
         if scene.script_position is not None:
-            self.members = roster(db, scene.id)
+            self.members = roster(db, scene.id) if members is None else members
             self.stage = ["".join(line.split()) for line in visible_lines(scene)]
         self.linked = defaultdict(dict)
         if shot_ids:
@@ -134,7 +132,7 @@ class SubjectBindings:
             ):
                 self.linked[ref.shot_id][ref.asset_id] = ref
         self.aliases = defaultdict(set)
-        self.aliases_loaded = False
+        self.aliases_loaded = empty
 
     def remember(self, usage, asset_id):
         from app.modules.asset.story_sources import spelling_key
@@ -251,45 +249,100 @@ def next_shot_numbers(rows, scene_code):
     return last_ordinal + 1, max(last_code, last_ordinal) + 1
 
 
-def next_scene_shot_numbers(db, scene):
+def _next_numbers(db, project_id, scene_ids):
+    """Return one row per scene. Deleted shots still reserve both ordinal and code."""
+    if not scene_ids:
+        return {}
+    prefix = Scene.code + "-SH"
+    suffix = func.substr(Shot.code, func.length(prefix) + 1)
+    exact = func.starts_with(Shot.code, prefix) & suffix.regexp_match("^[0-9]+$")
+    # Legacy codes may have arbitrarily long numeric suffixes. Do not
+    # narrow them to a signed integer or interpret a prefix as a pattern.
+    largest = func.max(case((exact, cast(suffix, Numeric))))
     rows = db.execute(
-        select(Shot.ordinal, Shot.code).where(
-            Shot.project_id == scene.project_id, Shot.scene_id == scene.id
-        )
+        select(Shot.scene_id, func.max(Shot.ordinal), largest)
+        .join(Scene, Scene.id == Shot.scene_id)
+        .where(Shot.project_id == project_id, Shot.scene_id.in_(scene_ids))
+        .group_by(Shot.scene_id)
     )
-    return next_shot_numbers(rows, scene.code)
+    return {
+        sid: (max(ordinal, 0) + 1, max(ordinal, int(number or 0)) + 1)
+        for sid, ordinal, number in rows
+    }
+
+
+def next_scene_shot_numbers(db, scene):
+    return _next_numbers(db, scene.project_id, [scene.id]).get(scene.id, (1, 1))
 
 
 def create_drafts(db, ctx, scene, suggestions):
+    """Append to a possibly populated scene, retaining previously known aliases."""
     from app.models.identity import Project
 
     db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
-    names = AssetNames(
-        db, ctx.project.id, scope_for(db, scene.script_id, scene.adapted_from_chapter_id)
-    )
-    ordinal, code_number = next_scene_shot_numbers(db, scene)
-    suggestions = list(suggestions)
-    shots = [
-        Shot(
-            project_id=ctx.project.id,
-            scene_id=scene.id,
-            ordinal=ordinal + i,
-            code=f"{scene.code}-SH{code_number + i:03d}",
-            title=draft.title or f"镜头 {ordinal + i}",
-            description=draft.description,
-            created_by=ctx.user.id,
-        )
-        for i, draft in enumerate(suggestions)
-    ]
-    db.add_all(shots)
-    db.flush()
+    drafts = list(suggestions)
     previous = (
         script_sources.previous_scene(db, scene)
-        if any(d.continuity_quotes for d in suggestions) else None
+        if any(d.continuity_quotes for d in drafts) else None
     )
-    bindings = SubjectBindings(db, scene, []) if any(d.subjects for d in suggestions) else None
-    for shot, draft in zip(shots, suggestions, strict=True):
-        script_sources.attach_new(db, shot, scene, draft, previous)
-        apply_draft(db, scene, shot, draft, names, bindings)
+    return _write_drafts(db, ctx, [(scene, drafts, previous)], empty=False)
+
+
+def fill_empty_scenes(db, ctx, groups, previous):
+    """Fill a locked script plan whose target scenes have no active shots."""
+    by_position = {s.script_position: s for s in previous if s.script_position}
+    stages = [
+        (s, drafts, by_position.get(s.script_position - 1) if s.script_position else None)
+        for s, drafts in groups
+    ]
+    _write_drafts(db, ctx, stages, empty=True)
+
+
+def _write_drafts(db, ctx, stages, *, empty):
+    starts = _next_numbers(db, ctx.project.id, [s.id for s, _, _ in stages])
+    sets = []
+    all_shots = []
+    subject_scenes = set()
+    for scene, drafts, previous in stages:
+        ordinal, code_number = starts.get(scene.id, (1, 1))
+        shots = [
+            Shot(
+                project_id=ctx.project.id,
+                scene_id=scene.id,
+                ordinal=ordinal + i,
+                code=f"{scene.code}-SH{code_number + i:03d}",
+                title=draft.title or f"镜头 {ordinal + i}",
+                description=draft.description,
+                created_by=ctx.user.id,
+            )
+            for i, draft in enumerate(drafts)
+        ]
+        if any(d.subjects for d in drafts):
+            subject_scenes.add(scene.id)
+        sets.append((scene, shots, drafts, previous))
+        all_shots.extend(shots)
+    db.add_all(all_shots)
     db.flush()
-    return shots
+    members = defaultdict(list)
+    scripted = {s.id for s, _, _ in stages if s.script_position and s.id in subject_scenes}
+    if scripted:
+        for row in db.scalars(
+            select(SceneElement)
+            .where(SceneElement.scene_id.in_(scripted), SceneElement.active.is_(True))
+            .order_by(SceneElement.scene_id, SceneElement.kind, SceneElement.name)
+        ):
+            members[row.scene_id].append(row)
+    catalogs = {}
+    for scene, shots, drafts, previous in sets:
+        names = bindings = None
+        if scene.id in subject_scenes:
+            scope = scene.script_id, scene.adapted_from_chapter_id
+            if scope not in catalogs:
+                catalogs[scope] = AssetNames(db, ctx.project.id, scope_for(db, *scope))
+            names = catalogs[scope]
+            bindings = SubjectBindings(db, scene, [], members=members[scene.id], empty=empty)
+        for shot, draft in zip(shots, drafts, strict=True):
+            script_sources.attach_new(db, shot, scene, draft, previous)
+            apply_draft(db, scene, shot, draft, names, bindings)
+    db.flush()
+    return all_shots

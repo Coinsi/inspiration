@@ -1000,7 +1000,11 @@ def apply_scenes(
             base_ord = min(base_ord, target.scene.ordinal - index)
     occupied = {scene.ordinal for scene in previous}
 
-    applied = []
+    codes = iter(coding.reserve_codes(
+        db, ctx.project, "scene", sum(target.effect == "create" for target in plan)
+    ))
+    pending = []
+    drafts = []
     for i, target in enumerate(plan, 1):
         effect = target.effect
         if effect == "unfinished":
@@ -1016,7 +1020,7 @@ def apply_scenes(
             scene = Scene(
                 project_id=ctx.project.id,
                 script_id=script_id,
-                code=coding.next_code(db, ctx.project, "scene"),
+                code=next(codes),
                 ordinal=ordinal,
                 title=sc.title,
                 summary=sc.summary,
@@ -1025,21 +1029,22 @@ def apply_scenes(
                 created_by=ctx.user.id,
             )
             db.add(scene)
-            db.flush()
         scene.source_key = target.source_key
-        kept = target.existing_shots
         added = 0
         if effect in {"create", "fill"} and sc.shots:
-            breakdown.create_drafts(db, ctx, scene, sc.shots)
+            drafts.append((scene, sc.shots))
             added = len(sc.shots)
-        applied.append(
-            schemas.AppliedSceneOut(
-                **schemas.SceneOut.model_validate(scene).model_dump(),
-                scene_created=is_new,
-                shots_added=added,
-                shots_kept=kept,
-            )
+        pending.append((scene, is_new, added, target.existing_shots))
+    db.flush()
+    if drafts:
+        breakdown.fill_empty_scenes(db, ctx, drafts, previous)
+    applied = [
+        schemas.AppliedSceneOut(
+            **schemas.SceneOut.model_validate(scene).model_dump(),
+            scene_created=is_new, shots_added=added, shots_kept=kept,
         )
+        for scene, is_new, added, kept in pending
+    ]
     audit.record(
         db,
         action="narrative.apply_scenes",
