@@ -1173,5 +1173,7 @@
   "adjustNotice": "只更新剪辑提案，原片保持不变。确认新提案后才会保存。",
   "adjustCancel": "取消",
   "adjustSubmit": "更新提案",
-  "adjustSent": "按我调整的顺序和取段更新剪辑提案，先让我确认。"
+  "adjustSent": "按我调整的顺序和取段更新剪辑提案，先让我确认。",
+  "fileChecks": "已校验 {{done}} / {{total}} 个文件",
+  "checkingBatch": "校验 {{done}}/{{total}}"
 }

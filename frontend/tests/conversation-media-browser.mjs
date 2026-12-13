@@ -28,7 +28,7 @@ function Fixture(){
  const title=phase==='queued'?'等待生成雨夜镜头':phase==='materializing'?'正在接收雨夜镜头':'正在生成雨夜镜头';
  return <main><p className="fixture-assistant">创作助理</p>
  <ConversationGenerationProgress onDetails={()=>window.details=true}
- steps={(batch?.items||[]).map((item,i)=>({id:item.task_id,message:['雾中的港口','系缆绳的手','远处的航道','汽笛','船尾灯','堤岸的灯光和潮水一同消失在远方的雾里，镜头缓缓拉远'][i]}))}
+ steps={(batch?.items||[]).map((item,i)=>({id:item.task_id,validation:item.validation,message:['雾中的港口','系缆绳的手','远处的航道','汽笛','船尾灯','堤岸的灯光和潮水一同消失在远方的雾里，镜头缓缓拉远'][i]}))}
  progress={{kind,phase,title,batch,message:phase==='queued'?'生成请求已提交，正在等待开始。':phase==='materializing'?'生成服务已返回，正在保存并检查媒体文件。':'正在按参考图生成，完成后会显示在这里。',started_at:null,updated_at:null,...time,completed_outputs:0}}/>
  {phase==='completed'&&<ConversationMediaResults projectId="fixture" outputs={outputs} disabled={false}
  reuse={(output,mode)=>window.calls.push({action:'reuse',id:output.id,mode})}
@@ -91,11 +91,15 @@ try {
       ['completed', 'completed', '结果已就绪'], ['generating', 'generating', '正在生成视频'],
       ['materializing', 'validating', '正在校验'], ['failed', 'uncertain', '待核对'],
       ['queued', 'provider_queued', '服务商排队中'], ['queued', 'pending_dispatch', '等待提交'],
-    ].map(([phase,stage,title],i) => ({position: i+28, task_id: 's'+i, phase, stage, title, kind:'video'})),
+    ].map(([phase,stage,title],i) => ({position: i+28, task_id: 's'+i, validation: stage === 'validating' ? {done:3,total:8} : undefined, phase, stage, title, kind:'video'})),
   }));
   const batch = page.locator('.conversation-batch');
   await batch.getByText('已完成 29 / 36 项').waitFor();
   await batch.getByText('1 项需处理').waitFor();
+  await batch.getByText('校验 3/8', {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => window.summary({
+    status: 'running', tasks:[{status:'running',role:'coordinator',validation:{done:24,total:48}}],
+  }).label), '已校验 24 / 48 个文件');
   await batch.getByText(/有 2 项暂时无法读取结果/).waitFor();
   await batch.getByText(/本轮已过 1\s*天 3\s*小时/).waitFor();
   assert.equal(await batch.locator('li[data-stage=uncertain]').innerText().then(t=>t.includes('待核对')),true);

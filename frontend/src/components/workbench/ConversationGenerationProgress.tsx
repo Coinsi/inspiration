@@ -84,7 +84,7 @@ function BatchProgress({ progress, steps, onDetails }: {
 }) {
   const { t: uiText } = useI18n();
   const batch = progress.batch!;
-  const titles = new Map(steps.map(step => [step.id, step.message]));
+  const byId = new Map(steps.map(step => [step.id, step]));
   const kinds = { image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("common:audio") };
   const issues = batch.counts.failed || 0;
   return <figure className="conversation-generation conversation-batch" data-phase={progress.phase}
@@ -103,14 +103,16 @@ function BatchProgress({ progress, steps, onDetails }: {
         const spinning = item.phase === "generating" || item.phase === "materializing";
         const Icon = spinning ? Loader2 : item.phase === "completed" ? Check :
           item.phase === "failed" ? CircleAlert : item.phase === "stopped" ? CirclePause : Clock3;
-        const label = (item.task_id && titles.get(item.task_id)) ||
+        const step = item.task_id ? byId.get(item.task_id) : undefined;
+        const label = step?.message ||
           uiText("workbench:batchUntitled", { kind: kinds[item.kind], position: item.position });
         return <li key={item.position} data-stage={item.stage} data-phase={item.phase}>
           <span className="conversation-batch-index">{item.position}</span>
           <span className="conversation-batch-goal" title={label}>{label}</span>
           <span className="conversation-batch-stage">
             <Icon size={14} aria-hidden="true" className={spinning ? "conversation-generation-spin" : undefined} />
-            {item.title}
+            {step?.validation && item.stage === "validating"
+              ? uiText("workbench:checkingBatch", step.validation) : item.title}
           </span>
         </li>;
       })}
@@ -133,6 +135,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
   }
   const kind = { image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("common:audio") }[progress.kind];
   const Icon = progress.kind === "image" ? Image : progress.kind === "video" ? Film : AudioLines;
+  const checks = progress.stage === "validating" && steps.find(step => step.id === progress.task_id)?.validation;
   const stage = progress.stage && ["pending_dispatch", "provider_queued", "validating", "queued_alternate", "retrying_read"].includes(progress.stage)
     ? progress.title : progress.phase === "queued" ? uiText("workbench:submittedWaitingToStart")
     : progress.phase === "materializing" ? uiText("workbench:readingTheGeneratedResults") : uiText("workbench:generatingKind", { kind });
@@ -143,7 +146,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
     <figcaption role="status" aria-live="polite" aria-atomic="true">
       <div className="conversation-generation-heading">
         {progress.phase === "queued" ? <Clock3 size={15} /> : <Loader2 size={15} className="conversation-generation-spin" />}
-        <strong>{progress.stage === "preparing_brief" ? uiText("core:preparingBrief") : stage}</strong>
+        <strong>{progress.stage === "preparing_brief" ? uiText("core:preparingBrief") : checks ? uiText("workbench:fileChecks", checks) : stage}</strong>
       </div>
       {progress.stage === "retrying_read" && <small>{progress.message}</small>}
       {progress.completed_outputs > 0 && <small>{uiText("workbench:thereAreCompletedOutputsResultsAvailableForViewing", { completed_outputs: progress.completed_outputs })}</small>}

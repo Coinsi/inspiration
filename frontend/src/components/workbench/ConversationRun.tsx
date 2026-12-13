@@ -102,6 +102,7 @@ export type ChatRun = Partial<AgentOptions> & {
 };
 
 export type ChatStep = {
+  validation?: { done: number; total: number };
   id: string; tool: string; role?: string; message: string; status: string; parent_id?: string; job_id?: string | null;
   error?: { code?: string; retryable?: boolean; recovery?: string };
 };
@@ -115,7 +116,7 @@ export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): Produ
     event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan, plan_estimate: run.plan_estimate,
     tasks: steps.map(step => ({
       id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,
-      status: step.status, error: step.error ? { ...step.error, message: error } : undefined,
+      status: step.status, validation: step.validation, error: step.error ? { ...step.error, message: error } : undefined,
     })),
   };
 }

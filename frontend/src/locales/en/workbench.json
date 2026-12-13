@@ -1175,5 +1175,7 @@
   "adjustNotice": "Your original clips stay intact. Review the updated proposal before saving.",
   "adjustCancel": "Cancel",
   "adjustSubmit": "Update proposal",
-  "adjustSent": "Update the cut with my clip order and ranges for review."
+  "adjustSent": "Update the cut with my clip order and ranges for review.",
+  "fileChecks": "Checked {{done}} of {{total}} files",
+  "checkingBatch": "Checking {{done}}/{{total}}"
 }

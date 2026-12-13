@@ -49,6 +49,7 @@ type Review = {
 };
 type Task = {
   id: string;
+  validation?: { done: number; total: number };
   parent_id?: string | null;
   key: string;
   role: string;
@@ -269,6 +270,10 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
     return { status: run.status, label: labels[run.status] || uiText("workbench:progressOfExecution") };
   if (tasks.some(task => task.role === "impact" && ["running", "queued"].includes(task.status)))
     return { status: "running", label: uiText("workbench:processingYourSubmission") };
+  const checks = tasks.filter(task => task.validation);
+  if (checks.length === 1) {
+    return { status: "validating_job", label: uiText("workbench:fileChecks", checks[0].validation!) };
+  }
   for (const [status, label] of [
     ["validating_job", uiText("workbench:checkingTheGeneratedResults")],
     ["waiting_job", uiText("workbench:waitingForResultGeneration")],
@@ -786,7 +791,7 @@ export function ProductionTask({
                     {task.role === "impact" ? uiText("workbench:processingSupplementaryComments") : task.goal}
                   </span>
                   <span className="production-step-status">
-                    {labels[task.status] || task.status}
+                    {task.validation ? uiText("workbench:fileChecks", task.validation) : labels[task.status] || task.status}
                   </span>
                   {task.state?.question && task.status === "waiting_input" && (
                     <p className="production-question">{task.state.question}</p>
