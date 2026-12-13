@@ -39,3 +39,22 @@ export function timelineReview() {
     },
   };
 }
+
+export function assemblyReview() {
+  const summary = "按确认的制作顺序保存新时间线，再导出 MP4。";
+  const sources = [2000, 4000].map(duration_ms => ({
+    id: randomUUID(), blob_hash: "c".repeat(64), duration_ms,
+  }));
+  return {
+    task_id: "tool", review_id: randomUUID(), tool: "project.create_timeline",
+    arguments: {
+      summary, name: "海面上的灯光", clips: sources.map(s => ({
+        generation_id: s.id, duration_ms: s.duration_ms, in_point_ms: 0, note: null, transition: null,
+      })),
+    },
+    proposal: {
+      summary, duration_ms: 6000, clip_count: 2, sources: "a".repeat(64), fingerprint: "d".repeat(64),
+      assembly: { sources, render: { height: 720, aspect_ratio: "9:16", mute: true } },
+    },
+  };
+}

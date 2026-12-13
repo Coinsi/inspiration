@@ -1139,5 +1139,13 @@
   "planTimingDiff": "{{n}} video durations differ from the storyboard or are unspecified",
   "planTimingCheck": "Review the video settings or ask for a change in chat.",
   "planShotTiming": "(Storyboard {{value}}s)",
-  "planTimingConfirm": "I’ve checked the durations and approve these settings"
+  "planTimingConfirm": "I’ve checked the durations and approve these settings",
+  "assemblyOrder": "Clip order",
+  "assemblySource": "Source {{n}}",
+  "assemblyWatch": "View clip",
+  "assemblyMuted": "Muted",
+  "assemblyOriginal": "Keep source audio",
+  "assemblyResult": "Export a new timeline. Source clips stay intact and the cut remains editable.",
+  "assemblyNoExport": "Save a new timeline without exporting a file.",
+  "assemblyExport": "Save and export MP4"
 }

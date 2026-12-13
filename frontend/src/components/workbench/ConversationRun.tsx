@@ -11,7 +11,7 @@ import { StoryDraftPreview } from "./StoryDraftPreview";
 import { isProjectDecision } from "./project-decision";
 import { ProjectDecision } from "./ProjectDecision";
 import { ShotDecision } from "./ShotDecision";
-import { TimelineDecision } from "./TimelineDecision";
+import { NewTimelineDecision, TimelineDecision } from "./TimelineDecision";
 import { TranscriptDecision } from "./TranscriptDecision";
 import type { ProductionRun } from "./ProductionTask";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
@@ -207,6 +207,10 @@ export function RunReview({ projectId, review, disabled, onDecide, showSummary =
   if (tool === "story.update_shots") {
     return <ShotDecision key={review.review_id} projectId={projectId} review={review}
       disabled={disabled} onDecide={onDecide} />;
+  }
+  if (tool === "project.create_timeline") {
+    return <NewTimelineDecision key={review.review_id} projectId={projectId} review={review}
+      disabled={disabled} onDecide={onDecide} showSummary={showSummary} />;
   }
   if (tool === "project.update_timeline") {
     return <TimelineDecision key={review.review_id} projectId={projectId} review={review}

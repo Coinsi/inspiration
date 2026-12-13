@@ -9,7 +9,7 @@ import { blobUrl } from "@/lib/api";
 import { message as t } from "@/lib/localization";
 import type { Review } from "./ConversationRun";
 import { ReviewChanges, type Difference } from "./ReviewChanges";
-import { readTimelineDecision, type TimelineReview, type TimelineChange } from "./timeline-decision";
+import { readNewTimeline, readTimelineDecision, type TimelineReview, type TimelineChange } from "./timeline-decision";
 
 type Row = NonNullable<TimelineChange["after"]>;
 type Source = TimelineReview["media"][number];
@@ -75,7 +75,7 @@ function difference({ before, after, action, track }: TimelineChange): Differenc
 }
 
 function Footage({ projectId, source, label, row }: {
-  projectId: string; source: Source; label: string; row?: Row;
+  projectId: string; source: Source; label: string; row?: Row | { in_point_ms: number; duration_ms: number };
 }) {
   const start = row && "in_point_ms" in row ? row.in_point_ms : 0;
   const end = row && "out_point_ms" in row && row.out_point_ms ||
@@ -92,13 +92,15 @@ function Footage({ projectId, source, label, row }: {
   </figure>;
 }
 
-export function TimelineDecision({ projectId, review, disabled, onDecide, showSummary }: {
+type DecisionProps = {
   projectId: string;
   review: Review;
   disabled: boolean;
   onDecide: (decision: "approve_tool" | "reject_tool") => void;
   showSummary: boolean;
-}) {
+};
+
+export function TimelineDecision({ projectId, review, disabled, onDecide, showSummary }: DecisionProps) {
   const data = useMemo(() => readTimelineDecision(review), [review]);
   const [active, setActive] = useState<{ gid: string; label: string; row?: Row }>();
   const heading = t("workbench:run.project.update_timeline");
@@ -156,6 +158,60 @@ export function TimelineDecision({ projectId, review, disabled, onDecide, showSu
       title={t("workbench:tlInspect")} bodyClassName="tl-media-view min-h-0 overflow-y-auto p-4">
       {active && sources.has(active.gid) && <Footage projectId={projectId} source={sources.get(active.gid)!}
         label={active.label} row={active.row} />}
+    </Modal>
+  </section>;
+}
+
+export function NewTimelineDecision({ projectId, review, disabled, onDecide, showSummary }: DecisionProps) {
+  const data = useMemo(() => readNewTimeline(review), [review]);
+  const [active, setActive] = useState<number>();
+  const heading = t("workbench:run.project.create_timeline");
+  const clip = active !== undefined && data?.clips[active];
+  const source = clip && data?.sources.get(clip.generation_id);
+  const render = data?.render;
+  return <section className="conversation-decision project-decision assembly-decision" aria-label={heading}>
+    <h4><Clapperboard size={17} />{heading}{data &&
+      <small>{t("workbench:tlDuration")} · <bdi dir="ltr">{stamp(data.duration)}</bdi></small>}</h4>
+    {!data ? <p role="alert">{t("workbench:runCodeMissing")}</p> : <>
+      {showSummary && <p>{data.summary}</p>}
+      <strong>{data.name}</strong>
+      <ol aria-label={t("workbench:assemblyOrder")} tabIndex={0}>
+        {data.clips.map((item, index) => {
+          const input = data.sources.get(item.generation_id);
+          const label = input ? t("workbench:assemblySource", { n: input.number }) : item.generation_id.slice(0, 10);
+          return <li key={index}>
+            <span className="assembly-order" aria-hidden>{index + 1}</span>
+            <div>
+              <span>{label}</span>
+              <small><bdi dir="ltr">{stamp(item.in_point_ms)} – {stamp(item.in_point_ms + item.duration_ms)}</bdi></small>
+              {item.note && <small>{item.note}</small>}
+              {item.transition && <small>{t("workbench:tl." + item.transition.type)} · {stamp(item.transition.duration_ms)}</small>}
+            </div>
+            {input && <Button type="button" size="sm" variant="ghost" aria-haspopup="dialog"
+              aria-label={label + " · " + t("workbench:tlInspect")} onClick={() => setActive(index)}>
+              <Eye size={15} />{t("workbench:assemblyWatch")}
+            </Button>}
+          </li>;
+        })}
+      </ol>
+      {render ? <div className="assembly-format">
+        <bdi dir="ltr">MP4 · {render.aspect_ratio} · {render.height}p</bdi>
+        <span>{t(render.mute ? "workbench:assemblyMuted" : "workbench:assemblyOriginal")}</span>
+        <small>{t("workbench:assemblyResult")}</small>
+      </div> : <small>{t("workbench:assemblyNoExport")}</small>}
+    </>}
+    <footer>
+      {data && <Button type="button" size="sm" disabled={disabled} onClick={() => onDecide("approve_tool")}>
+        {t(render ? "workbench:assemblyExport" : "workbench:tlSave")}
+      </Button>}
+      <Button type="button" size="sm" variant="outline" disabled={disabled}
+        onClick={() => onDecide("reject_tool")}>{t("workbench:decisionSkip")}</Button>
+    </footer>
+    <Modal open={!!source} onClose={() => setActive(undefined)}
+      title={t("workbench:tlInspect")} bodyClassName="tl-media-view min-h-0 overflow-y-auto p-4">
+      {clip && source && <Footage projectId={projectId}
+        source={{ generation_id: source.id, media_type: "video", blob_hash: source.blob_hash }}
+        label={t("workbench:assemblySource", { n: source.number })} row={clip} />}
     </Modal>
   </section>;
 }

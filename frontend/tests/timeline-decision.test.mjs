@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
-import { timelineReview } from "./timeline-decision-fixture.mjs";
+import { assemblyReview, timelineReview } from "./timeline-decision-fixture.mjs";
 
 const output = new URL("../node_modules/.cache/timeline-decision/index.mjs", import.meta.url);
 await build({
   entryPoints: [fileURLToPath(new URL("../src/components/workbench/timeline-decision.ts", import.meta.url))],
   outfile: fileURLToPath(output), platform: "node", format: "esm", bundle: true,
 });
-const { readTimelineDecision: preview } = await import(output.href);
+const { readNewTimeline, readTimelineDecision: preview } = await import(output.href);
 
 test("all track types can be reviewed with a complete source list", () => {
   const review = timelineReview();
@@ -52,5 +52,39 @@ test("reject a partial or inconsistent timeline preview before approval", () => 
     const review = timelineReview();
     corrupt(review);
     assert.equal(preview(review), undefined, String(corrupt));
+  }
+});
+
+test("review shows the source number even when a returned cut changed order", () => {
+  const value = assemblyReview();
+  value.arguments.clips.reverse();
+  value.arguments.clips[0].transition = { type: "dissolve", duration_ms: 500 };
+  value.proposal.duration_ms -= 500;
+  const data = readNewTimeline(value);
+  assert.equal(data.duration, 5500);
+  assert.equal(data.sources.get(data.clips[0].generation_id).number, 2);
+  assert.equal(data.render.mute, true);
+  value.proposal.assembly.render = null;
+  assert.equal(readNewTimeline(value).render, null);
+  delete value.proposal.assembly;
+  assert.equal(readNewTimeline(value).render, undefined);
+});
+
+test("reject incomplete, ambiguous or overlong shot lists and malformed export details", () => {
+  for (const change of [
+    v => { v.proposal.duration_ms -= 1; },
+    v => { v.arguments.clips[0].in_point_ms = 1; },
+    v => { v.arguments.clips[0].generation_id = v.arguments.clips[1].generation_id; },
+    v => { v.proposal.assembly.sources[0].id = randomUUID(); },
+    v => { v.proposal.assembly.sources[1].blob_hash = "x"; },
+    v => { v.proposal.assembly.render.mute = "true"; },
+    v => { delete v.proposal.assembly.render; },
+    v => { v.arguments.clips.pop(); },
+    v => { v.arguments.clips[1].transition = { type: "fadeblack", duration_ms: 500 };
+      v.proposal.duration_ms -= 500; },
+  ]) {
+    const value = assemblyReview();
+    change(value);
+    assert.equal(readNewTimeline(value), undefined);
   }
 });

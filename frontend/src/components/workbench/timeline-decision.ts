@@ -133,3 +133,45 @@ export function readTimelineDecision(value: unknown): TimelineReview | undefined
   if (used.size !== media.size) return;
   return data;
 }
+
+const assembly = z.strictObject({
+  sources: z.array(z.strictObject({ id, blob_hash: digest, duration_ms: ms.min(100) })).min(1).max(64),
+  render: z.strictObject({
+    height: z.union([z.literal(720), z.literal(1080)]),
+    aspect_ratio: z.enum(["16:9", "9:16", "1:1"]), mute: z.boolean(),
+  }).nullable(),
+});
+const newTimeline = z.object({
+  tool: z.literal("project.create_timeline"),
+  arguments: z.object({
+    name: z.string().trim().min(1).max(255), summary: z.string().trim().min(1),
+    clips: z.array(z.strictObject({
+      generation_id: id, in_point_ms: ms.default(0), duration_ms: ms.min(100),
+      transition: transition.nullish(), note: z.string().max(240).nullish(),
+    })).min(1).max(100),
+  }),
+  proposal: z.object({
+    fingerprint: digest, summary: z.string(), clip_count: pos, duration_ms: ms.positive(),
+    sources: digest, assembly: assembly.optional(),
+  }),
+});
+
+export function readNewTimeline(value: unknown) {
+  const parsed = newTimeline.safeParse(value);
+  if (!parsed.success) return;
+  const { arguments: args, proposal } = parsed.data;
+  const { clips } = args, plan = proposal.assembly;
+  if (args.summary !== proposal.summary || clips.length !== proposal.clip_count) return;
+  const sources = new Map(plan?.sources.map((s, i) => [s.id, { ...s, number: i + 1 }]));
+  if (plan && (sources.size !== clips.length || new Set(clips.map(c => c.generation_id)).size !== clips.length)) return;
+  let total = 0;
+  for (const [i, c] of clips.entries()) {
+    const source = sources.get(c.generation_id);
+    if (plan && (!source || c.in_point_ms + c.duration_ms > source.duration_ms)) return;
+    const overlap = c.transition?.duration_ms || 0;
+    if (2 * overlap > Math.min(c.duration_ms, clips[i + 1]?.duration_ms || 0)) return;
+    total += c.duration_ms - overlap;
+  }
+  if (total !== proposal.duration_ms) return;
+  return { ...args, duration: total, render: plan?.render, sources };
+}

@@ -1137,5 +1137,13 @@
   "planTimingDiff": "有 {{n}} 项时长与分镜不同或未指定",
   "planTimingCheck": "请核对生成明细。也可以在对话里告诉我需要调整的时长。",
   "planShotTiming": "（分镜 {{value}} 秒）",
-  "planTimingConfirm": "我已核对时长，同意按本次提案生成"
+  "planTimingConfirm": "我已核对时长，同意按本次提案生成",
+  "assemblyOrder": "剪辑顺序",
+  "assemblySource": "原片 {{n}}",
+  "assemblyWatch": "查看片段",
+  "assemblyMuted": "静音",
+  "assemblyOriginal": "保留原声",
+  "assemblyResult": "保存新时间线后导出文件。保留原片，不会自动定剪。",
+  "assemblyNoExport": "仅保存新时间线，不导出文件。",
+  "assemblyExport": "保存并导出 MP4"
 }

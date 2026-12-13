@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { storyDrafts } from "./story-draft-fixture.mjs";
 import { shotReview } from "./shot-decision-fixture.mjs";
-import { timelineReview } from "./timeline-decision-fixture.mjs";
+import { assemblyReview, timelineReview } from "./timeline-decision-fixture.mjs";
 import { startChatFixture } from "./chat-fixture.mjs";
 
 const { browser, out, url, close } = await startChatFixture("../test-results/agent-chat/browser");
@@ -397,6 +397,44 @@ try {
   await page.locator(".project-decision input").check();
   assert.ok(await action("锁定成片并定剪").isEnabled());
   await save("decision-cut-mobile");
+
+  const newLine = assemblyReview();
+  const stages = { completed: 1, tools: ["media.plan", "project.create_timeline", "media.export_timeline"] };
+  const assembly = page.locator(".assembly-decision");
+  await proposal({ ...newLine, proposal: { ...newLine.proposal, duration_ms: 1000 } }, stages);
+  await assembly.getByRole("alert").waitFor();
+  assert.equal(await action("保存并导出 MP4").count(), 0);
+  assert.ok(await action("放弃这次提议").isEnabled());
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
+    await proposal(newLine, stages);
+    assert.ok(await action("保存并导出 MP4").isEnabled());
+    assert.match(await assembly.innerText(), /0:06[.]000/);
+    assert.match(await assembly.innerText(), /MP4 · 9:16 · 720p/);
+    assert.equal(await assembly.locator("video").count(), 0);
+    assert.equal(await assembly.locator("li").count(), 2);
+    // The fixture reloads the same conversation, which retains the prior
+    // reading position. Bring the new review into view as a reader would.
+    await assembly.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.waitForFunction(() => {
+      const log = document.querySelector(".conversation-message-assistant")?.closest('[role="log"]');
+      const footer = document.querySelector(".assembly-decision footer")?.getBoundingClientRect();
+      return footer && (!log || footer.bottom <= log.getBoundingClientRect().bottom + 2);
+    });
+    await save("assembly-" + width);
+  }
+  await action("原片 2 · 查看源素材").click();
+  await page.waitForFunction(() => !!document.querySelector(".tl-media-view video")?.videoWidth);
+  const clipView = page.getByRole("dialog", { name: "查看源素材" });
+  assert.equal(await clipView.locator("video").count(), 1);
+  await page.keyboard.press("Escape");
+  await clipView.waitFor({ state: "hidden" });
+  newLine.proposal.assembly.render = null;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await proposal(newLine);
+  assert.ok(await action("确认并保存剪辑").isEnabled());
+  assert.equal(await action("保存并导出 MP4").count(), 0);
+  assert.equal(sends.length, 7);
 
   const editTimeline = timelineReview();
   await proposal({ ...editTimeline, proposal: { ...editTimeline.proposal, changes: [] } });

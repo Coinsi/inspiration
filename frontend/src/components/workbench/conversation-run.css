@@ -406,3 +406,25 @@
   background: hsl(var(--accent) / 0.13);
   color: hsl(var(--accent));
 }
+
+.assembly-decision ol {
+  list-style: none;
+  overflow: auto;
+  max-height: clamp(150px, 30dvh, 340px);
+  padding: 0;
+  margin: 0;
+  border-block: 1px solid hsl(var(--border));
+}
+.assembly-decision li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-block: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.assembly-decision li + li { border-top: 1px solid hsl(var(--border)); }
+.assembly-order { color: hsl(var(--muted)); font-size: 12px; min-width: 1.3em; text-align: center; }
+.assembly-decision li button { gap: 5px; padding-inline: 8px; }
+.assembly-format { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; }
+.assembly-format small { flex-basis: 100%; }
