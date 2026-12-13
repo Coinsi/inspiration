@@ -34,6 +34,26 @@ export async function createProject({ page, url, button, send, confirm, screensh
     await draft.scrollIntoViewIfNeeded();
   };
 
+  const checkFrame = async (video, second, color) => {
+    await video.evaluate((el, target) => {
+      el.pause();
+      el.currentTime = target;
+    }, second);
+    await page.waitForFunction(({ el, target }) =>
+      !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - target) < .1,
+      { el: await video.elementHandle(), target: second });
+    const center = await video.evaluate(el => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(el, el.videoWidth / 2, el.videoHeight / 2, 1, 1, 0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    });
+    const [red, , blue] = center;
+    assert.ok(color === "red" ? red > 200 && blue < 40 : blue > 200 && red < 40, String(center));
+    console.log("Decoded in Chrome", second, "s", center);
+  };
+
   const inspectCut = async () => {
     const edit = page.locator(".assembly-decision");
     await edit.waitFor({ timeout: 240000 });
@@ -123,6 +143,7 @@ export async function createProject({ page, url, button, send, confirm, screensh
     await source.waitFor();
     await page.waitForFunction(() => !!document.querySelector(".tl-media-view video")?.videoWidth);
     assert.equal(await source.locator("video").evaluate(v => v.duration), 4);
+    await checkFrame(source.locator("video"), 1, "blue");
     await screenshot("08-source-mobile");
     await page.keyboard.press("Escape");
     await source.waitFor({ state: "hidden" });
@@ -135,7 +156,17 @@ export async function createProject({ page, url, button, send, confirm, screensh
     const movie = last.locator(".media-player");
     await movie.first().waitFor({ timeout: 75000 });
     assert.equal(await movie.count(), 1);
-    await movie.scrollIntoViewIfNeeded();
+    await page.waitForFunction(el => {
+      const poster = el.querySelector(".media-player-poster img");
+      return poster?.complete && poster.naturalWidth > 0;
+    }, await movie.elementHandle(), { timeout: 65000 });
+    await movie.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    const box = await movie.evaluate(el => {
+      const list = el.closest(".conversation-messages").getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return [rect.top - list.top, list.bottom - rect.bottom];
+    });
+    assert.ok(box.every(gap => gap >= -1), String(box));
     await screenshot("10-film");
     await movie.locator(".media-play-surface").click();
     const video = movie.locator("video");
@@ -147,6 +178,8 @@ export async function createProject({ page, url, button, send, confirm, screensh
     });
     assert.deepEqual(playback.slice(0, 2), [720, 1280]);
     assert.ok(Math.abs(playback[2] - 6) <= .125, String(playback));
+    await checkFrame(video, 1, "red");
+    await checkFrame(video, 4, "blue");
     await screenshot("11-film-playback");
     assert.deepEqual(sends.map(k => k.production?.action), ["approve_tool"]);
   } else {

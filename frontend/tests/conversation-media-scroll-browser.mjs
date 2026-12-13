@@ -24,14 +24,20 @@ const browser=await chromium.launch({headless:true,channel:'chrome'});
 const timestamp='2026-10-30T03:00:00Z';
 const history=Array.from({length:10},(_,index)=>({id:`history-${index}`,ordinal:index+1,role:index%2?'assistant':'user',content:index%2?'人物走入雨幕，先看见地上的倒影，再听到巷口的脚步。这个镜头保留安静的节奏，等人物停下时再切近景。':'这个场景先保留人物的背影，再讨论雨声和远处的灯光。',status:'completed',created_at:timestamp,context:{},progress:[]}));
 const conversation={id:'chat',title:'已有对话的延迟图片',work_id:null,archived:false,updated_at:timestamp,has_older:false,messages:[...history,{id:'media-answer',ordinal:11,role:'assistant',content:'这是刚完成的竖幅画面。',status:'completed',execution_kind:'generation',task_id:'job',created_at:timestamp,context:{media:{request_type:'image'},outputs:[{id:'portrait',type:'image',blob_hash:'portrait'}]},progress:[]}]};
+const movieConversation = structuredClone(conversation);
+const answer = movieConversation.messages.at(-1);
+answer.context.media.request_type = 'video';
+answer.context.outputs[0].type = 'video';
+answer.context.outputs[0].duration_ms = 6000;
 const planRun={id:'plan-run',goal:'安排雨夜镜头制作',engine:'mock',status:'needs_plan_approval',revision:1,event_sequence:1,policy:{budget_points:0},tasks:[],plan:{summary:'请确认人物、镜头和声音的安排后开始制作。',tasks:Array.from({length:6},(_,index)=>({key:`step-${index}`,goal:`第 ${index+1} 步：依据角色参考安排雨夜镜头，先确定人物的位置与动作，再整理镜头中的灯光、雨声和远处的脚步。`}))}};
 const planConversation={...conversation,messages:[...history,{id:'plan-answer',ordinal:11,role:'assistant',content:'制作方案已整理好，可以展开查看。',status:'needs_review',execution_kind:'production',task_id:'plan-run',created_at:timestamp,context:{production:{run_id:'plan-run',status:'needs_plan_approval',revision:1,is_current:true}},progress:[]}]};
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="800"><rect width="300" height="800" fill="#293b44"/><rect x="100" y="180" width="100" height="380" rx="50" fill="#192229"/></svg>';
 const reports=[],errors=[],unexpected=[];
 try{
- for(const scenario of ['following-latest','manually-reading','restored-reader','expand-details']){
+ for(const scenario of ['following-latest','manually-reading','restored-reader','expand-details','portrait-film']){
   const manuallyReading=scenario==='manually-reading',restoredReader=scenario==='restored-reader',expandDetails=scenario==='expand-details';
-  const currentConversation=expandDetails?planConversation:conversation;
+  const portrait = scenario === 'portrait-film';
+  const currentConversation = portrait ? movieConversation : expandDetails ? planConversation : conversation;
   const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
   let releaseImage;const delayedImage=new Promise(resolve=>releaseImage=resolve);
@@ -70,6 +76,32 @@ try{
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const after=await measure();
   await page.screenshot({path:resolve(out,`${scenario}-after.png`),fullPage:true});
+  if (portrait) {
+   // The whole player, including the seek bar and full-screen action, must
+   // fit in the actual message pane even with the composer on screen.
+   const player = page.locator('.conversation-media-result .media-player');
+   await player.waitFor();
+   const sizes = [];
+   for (const [width, height] of [[390,844],[320,640],[1366,768],[1536,960],[1440,1250]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await player.evaluate(el => el.scrollIntoView({block: 'center', behavior: 'instant'}));
+    const result = await player.evaluate(el => {
+     const pane = el.closest('.conversation-messages').getBoundingClientRect();
+     const movie = el.getBoundingClientRect();
+     const controls = el.querySelector('.media-player-controls');
+     return {
+      pane: pane.height, player: movie.height, top: movie.top - pane.top,
+      bottom: pane.bottom - movie.bottom, overflow: controls.scrollWidth - controls.clientWidth,
+     };
+    });
+    sizes.push({width,height,...result});
+    await page.screenshot({ path: resolve(out, 'portrait-film-' + width + '.png') });
+   }
+   console.log('portrait video visibility', JSON.stringify(sizes));
+   assert.ok(sizes.every(s => s.top >= -1 && s.bottom >= -1 && s.overflow <= 1));
+   assert.ok(sizes.at(-1).player > sizes[1].player);
+  }
   reports.push({scenario,before,after});
   await context.close();
  }

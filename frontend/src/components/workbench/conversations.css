@@ -65,7 +65,8 @@
 }
 .conversation-media-result .media-player-screen {
   aspect-ratio: var(--result-ratio, 16 / 9);
-  max-height: 520px;
+  /* Preserve the full frame, seek bar and space for the jump control. */
+  max-height: clamp(144px, calc(var(--message-pane-height, 624px) - 104px), 520px);
   background: #111;
 }
 .conversation-media-result .media-player:fullscreen .media-player-screen {

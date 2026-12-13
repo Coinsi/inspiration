@@ -695,7 +695,16 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     const articles = new MutationObserver(() => { if (followLatest.current) sync(); });
     articles.observe(content, { childList: true, subtree: true });
     // Media metadata can resize an existing article without changing the DOM.
-    const sizes = new ResizeObserver(sync);
+    const sizes = new ResizeObserver(entries => {
+      // The space the composer leaves can be much smaller than the window.
+      // Share this observer across all clips, including ones added later.
+      for (const entry of entries) {
+        if (entry.target === list) {
+          list.style.setProperty("--message-pane-height", `${entry.contentRect.height}px`);
+        }
+      }
+      sync();
+    });
     sizes.observe(content);
     sizes.observe(list);
     return () => { articles.disconnect(); sizes.disconnect(); };
