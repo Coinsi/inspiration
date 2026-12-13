@@ -152,6 +152,39 @@ class StartupTests(unittest.TestCase):
         self.assertIn("database_ready", command.call_args.args[0][-1])
         spawn.assert_not_called()
 
+    def test_temporal_reuse_requires_an_advancing_heartbeat(self):
+        with (
+            patch.object(self.launcher, "command", return_value=Mock(stdout="[123, true]")) as cmd,
+            patch.object(self.launcher, "spawn") as spawn,
+        ):
+            self.launcher.temporal_worker()
+        self.assertEqual(cmd.call_args.args[0][-1], "reuse")
+        spawn.assert_not_called()
+
+    def test_stale_heartbeat_does_not_hide_a_stopped_temporal_worker(self):
+        for managed, baseline in ((True, 125), (False, 125), (False, 0)):
+            self.launcher.stopped_temporal = managed
+            proc = Mock()
+            proc.poll.return_value = None
+            responses = [Mock(stdout=json.dumps([value, False]))
+                         for value in (baseline, baseline, baseline + 1)]
+            with (
+                self.subTest(managed=managed, baseline=baseline),
+                patch.object(self.launcher, "command", side_effect=responses) as command,
+                patch.object(self.launcher, "spawn", return_value=proc) as spawn,
+                patch.object(start.time, "sleep") as delay,
+            ):
+                self.launcher.temporal_worker()
+                spawn.assert_called_once_with(
+                    [str(self.launcher.python), "-m", "app.modules.harness.temporal_worker"],
+                    self.launcher.backend, "temporal-worker",
+                )
+                self.assertEqual(
+                    [call.args[0][-1] for call in command.call_args_list],
+                    ["read" if managed else "reuse", "read", "read"],
+                )
+                delay.assert_called_once()
+
     def test_failed_child_is_reported_without_waiting_timeout(self):
         process = Mock()
         process.poll.return_value = 1
@@ -166,9 +199,9 @@ class StartupTests(unittest.TestCase):
             patch.object(self.launcher, "optional_services"),
             patch.object(self.launcher, "command", return_value=Mock(returncode=1)) as command,
             patch.object(self.launcher, "spawn") as spawn,
+            self.assertRaisesRegex(start.StartupError, "数据库版本"),
         ):
-            with self.assertRaisesRegex(start.StartupError, "数据库版本"):
-                self.launcher.start()
+            self.launcher.start()
         self.assertEqual(command.call_count, 1)
         spawn.assert_not_called()
 
@@ -347,9 +380,9 @@ class StartupTests(unittest.TestCase):
                 "command",
                 side_effect=start.StartupError("install failed"),
             ),
+            self.assertRaisesRegex(start.StartupError, "install failed"),
         ):
-            with self.assertRaisesRegex(start.StartupError, "install failed"):
-                self.launcher.prepare_frontend()
+            self.launcher.prepare_frontend()
         self.assertFalse((folder / "node_modules/.inspiration-dependencies").exists())
 
     def test_optional_services_do_not_download_or_install(self):
@@ -657,9 +690,9 @@ class ProcessingStartupTests(unittest.TestCase):
             patch.object(start, "processing_ready", return_value=False),
             patch.object(start, "port_open", return_value=True),
             patch.object(self.launcher, "command") as command,
+            self.assertRaisesRegex(start.StartupError, "未重启或替换"),
         ):
-            with self.assertRaisesRegex(start.StartupError, "未重启或替换"):
-                self.launcher.ensure_processing_service("wise", "http://127.0.0.1:9671", self.token)
+            self.launcher.ensure_processing_service("wise", "http://127.0.0.1:9671", self.token)
         command.assert_not_called()
 
     def test_healthy_wise_reused_without_docker_or_private_env(self):

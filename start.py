@@ -74,6 +74,27 @@ def wise_runtime(private_env: Path, environ: dict) -> str:
 PROCESSING_HTTP = build_opener(ProxyHandler({}), NoRedirect())
 WISE_COMMIT = "fcfa443fbb46eb361bb19151339338616838a5b5"
 PROCESSING_README = "deploy/media-services/README.md"
+# Check that the configured target is actually progressing before reusing
+# another process. A recent heartbeat can outlive the process for 45 seconds.
+TEMPORAL_PROBE = """
+import json, sys, time
+from app.core.health import temporal_heartbeat
+initial = temporal_heartbeat()
+advanced = False
+if initial is not None and sys.argv[1] == "reuse":
+    # Idle sweeps run every 15s and successful queue checks every 10s.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        current = temporal_heartbeat()
+        if current is None:
+            break
+        if current > initial:
+            advanced = True
+            break
+print(json.dumps([initial.timestamp() if initial else 0, advanced]))
+"""
+
 CONFIG_QUERY = """
 import json
 from urllib.parse import urlsplit
@@ -277,6 +298,7 @@ class Launcher:
         self.docker: str | None = None
         self.service_results: dict[str, str] = {}
         self.reused_backend = False
+        self.stopped_temporal = False
 
     def command(self, args, *, cwd=None, timeout=120, capture=False, check=True):
         options = {
@@ -589,27 +611,28 @@ import jwt, bcrypt, multipart, email_validator, app
         say(f"[复用] {label}已经运行。")
         return True
 
-    def temporal_worker(self):
-        def ready():
-            result = self.command(
-                [
-                    str(self.python), "-c",
-                    "from app.core.health import temporal_ready; "
-                    "raise SystemExit(0 if temporal_ready() else 1)",
-                ],
-                check=False, capture=True, timeout=15,
-            )
-            return result.returncode == 0
+    def temporal_heartbeat(self, *, confirm=False):
+        result = self.command(
+            [str(self.python), "-c", TEMPORAL_PROBE, "reuse" if confirm else "read"],
+            capture=True, timeout=60 if confirm else 25,
+        )
+        return json.loads(result.stdout)
 
-        if ready():
-            say("[复用] Temporal 工作流服务已就绪。")
+    def temporal_worker(self):
+        previous, advanced = self.temporal_heartbeat(confirm=not self.stopped_temporal)
+        if advanced:
+            say("[复用] Temporal Worker 心跳已更新。")
             return
-        say("[启动] Temporal 工作流服务……")
+        say("[启动] Temporal Worker……")
         process = self.spawn(
             [str(self.python), "-m", "app.modules.harness.temporal_worker"],
             self.backend, "temporal-worker",
         )
-        wait_for("Temporal Worker", ready, process=process, timeout=90)
+        # A successful process spawn cannot make the same old heartbeat valid.
+        wait_for(
+            "Temporal Worker", lambda: self.temporal_heartbeat()[0] > previous,
+            process=process, timeout=90,
+        )
 
     def worker(self):
         suffix = hashlib.sha256(str(self.root).encode()).hexdigest()[:12]
@@ -1117,8 +1140,10 @@ import jwt, bcrypt, multipart, email_validator, app
                 [
                     str(self.python),
                     "-c",
-                    "from app.core.health import database_ready; "
-                    "import sys; sys.exit(0 if database_ready() else 1)",
+                    (
+                        "from app.core.health import database_ready; "
+                        "import sys; sys.exit(0 if database_ready() else 1)"
+                    ),
                 ],
                 check=False,
                 capture=True,
@@ -1247,7 +1272,9 @@ def main(argv=None) -> int:
         with startup_lock(launcher.runtime / "start.lock"):
             if args.action in ("restart", "stop", "status"):
                 from launcher_services import manage
-                manage(launcher.root, "status" if args.action == "status" else "stop", say)
+                launcher.stopped_temporal = manage(
+                    launcher.root, "status" if args.action == "status" else "stop", say
+                )
             if args.action in ("start", "restart"):
                 WEB_URL = f"http://127.0.0.1:{select_web_port()}"
                 launcher.start()

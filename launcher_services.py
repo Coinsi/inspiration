@@ -19,6 +19,7 @@ def powershell(script):
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
         capture_output=True,
+        check=False,
         encoding="utf-8",
         errors="replace",
         timeout=30,
@@ -46,6 +47,15 @@ $listeners = @(Get-NetTCPConnection -State Listen | Select-Object LocalPort,Owni
     return json.loads(raw)
 
 
+def _temporal_command(command):
+    # Match the launcher's entire argument list. A test, a python -c snippet
+    # or a similarly named module in the same environment is not our worker.
+    return bool(re.fullmatch(
+        r'(?:"[^"]+"|[^"\s]+)\s+-m\s+app\.modules\.harness\.temporal_worker',
+        (command or "").strip().lower(),
+    ))
+
+
 def owned_processes(root: Path, processes):
     root = str(root.resolve()).replace("/", "\\").lower()
     python = root + "\\backend\\.venv\\scripts\\python.exe"
@@ -62,7 +72,8 @@ def owned_processes(root: Path, processes):
             r"\s-m\s+(?:uvicorn\s+app\.main:app|celery\s+-a\s+app\.tasks\.celery_app\.celery_app\s+worker)(?:\s|$)",
             command,
         )
-        if frontend or backend:
+        temporal = exe == python and _temporal_command(command)
+        if frontend or backend or temporal:
             selected[p["ProcessId"]] = p
     # venv launchers can start a child using the system Python executable.
     changed = True
@@ -73,6 +84,9 @@ def owned_processes(root: Path, processes):
             if (
                 parent
                 and p["ProcessId"] not in selected
+                # Windows creates a console host even for hidden venv
+                # launchers. The OS releases it when the Python processes exit.
+                and PureWindowsPath(p.get("ExecutablePath") or "").name.lower() != "conhost.exe"
                 and p.get("CommandLine")
                 and p.get("Started", "") >= parent.get("Started", "")
             ):
@@ -148,4 +162,5 @@ if ($current) {{
                 "服务仍在运行或被外部守护程序重新启动，请先停止其守护程序，再重启项目。"
             )
         time.sleep(0.5)
-    emit("[停止] 前后端及项目 Worker 已停止；数据库、Redis、存储和数据均保留。")
+    emit("[停止] 前后端及项目 Worker 已停止，数据库、队列、存储和工作流历史均保留。")
+    return any(_temporal_command(p.get("CommandLine")) for p in owned.values())

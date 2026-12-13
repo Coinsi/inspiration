@@ -34,6 +34,31 @@ class LifecycleTests(unittest.TestCase):
         )
         self.assertEqual(set(owned), {10})
 
+    def test_temporal_worker_exact_module_and_root_only(self):
+        module = "app.modules.harness.temporal_worker"
+        other = str(self.root / "different/backend/.venv/Scripts/python.exe")
+        mine = self.process()
+        mine["CommandLine"] = f'"{mine["ExecutablePath"]}" -m {module}'
+        workers = [
+            mine, self.process(pid=11, parent=10, exe="C:/Python/python.exe"),
+            self.process(pid=12, command=f'python -m {module}.test'),
+            self.process(pid=13, exe=other, command=f'"{other}" -m {module}'),
+            self.process(pid=14, command=f'python -c "print(1)" -m {module}'),
+            self.process(pid=15, command=f'python -m {module} --test'),
+            self.process(pid=16, parent=10, command="conhost.exe 0x4",
+                         exe="C:/Windows/System32/conhost.exe"),
+        ]
+        self.assertEqual(set(lifecycle.owned_processes(self.root, workers)), {10, 11})
+        present = {"processes": workers, "listeners": []}
+        clean = {"processes": workers[2:], "listeners": []}
+        with (
+            patch.object(lifecycle, "snapshot", side_effect=[present, clean]),
+            patch.object(lifecycle, "check_termination_access"),
+            patch.object(lifecycle, "powershell") as stop,
+        ):
+            self.assertTrue(lifecycle.manage(self.root, "stop", lambda _: None))
+            self.assertEqual(stop.call_count, 2)
+
     def test_vite_argument_boundary_and_descendants(self):
         vite = str(self.root / "frontend/node_modules/vite/bin/vite.js")
         mine = self.process(

@@ -91,13 +91,19 @@ def service_ready(url, token=None):
         return response.status == 200
 
 
-def temporal_ready():
+def temporal_heartbeat():
     from app.core.database import SessionLocal
     from app.models.harness import ProductionWorker
 
     with SessionLocal() as db:
         worker = db.get(ProductionWorker, settings.temporal_target)
-        return bool(worker and worker.seen_at > datetime.now(UTC) - TEMPORAL_HEARTBEAT_TTL)
+        if worker and worker.seen_at > datetime.now(UTC) - TEMPORAL_HEARTBEAT_TTL:
+            return worker.seen_at
+    return None
+
+
+def temporal_ready():
+    return temporal_heartbeat() is not None
 
 
 def readiness():
