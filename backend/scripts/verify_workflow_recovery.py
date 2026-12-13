@@ -38,11 +38,22 @@ def log(*args):
 
 
 def docker(*args):
+    # Keep disposable credentials out of Windows process arguments, timeout
+    # exceptions and failed command traces. Only the child CLI receives them.
+    command = list(args)
+    env = os.environ.copy()
+    if command[0] == "run":
+        for i, option in enumerate(command[:-1]):
+            if option in {"-e", "--env"} and "=" in command[i + 1]:
+                key, _, value = command[i + 1].partition("=")
+                command[i + 1] = key
+                env[key] = value
     return subprocess.check_output(
-        ["docker", *args],
+        ["docker", *command],
         text=True,
-        # Container teardown can outlast CLI startup on a busy Docker Desktop VM.
-        timeout=240 if args[0] == "rm" else 60,
+        env=env,
+        # Container startup and teardown can both stall on a busy Docker Desktop VM.
+        timeout=240 if args[0] in {"run", "rm"} else 60,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).strip()
 
@@ -53,21 +64,49 @@ def local_port():
         return probe.getsockname()[1]
 
 
+def _container_id(value):
+    return len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _cancel_launch(token):
+    # Docker Desktop can create a container without returning its ID to the CLI.
+    # Never remove a container on a guessed name, port, image or shared label.
+    try:
+        found = docker(
+            "ps", "--all", "--no-trunc", "--quiet",
+            "--filter", "label=inspiration.test=workflow-recovery",
+            "--filter", f"label=inspiration.launch={token}",
+        )
+        if _container_id(found):
+            docker("rm", "-fv", found)
+        elif found:
+            log("Ambiguous test container launch. Inspect label inspiration.launch=" + token)
+    except (OSError, subprocess.SubprocessError):
+        log("Could not check test container launch. Inspect label inspiration.launch=" + token)
+
+
 def container(stack, port, *args):
     # Fixed local binding so clients can reconnect across docker kill/start.
     host_port = local_port()
-    cid = docker(
-        "run",
-        "--pull=never",
-        "-d",
-        "-p",
-        f"127.0.0.1:{host_port}:{port}",
-        "--label",
-        "inspiration.test=workflow-recovery",
-        *args,
-    )
-    if len(cid) != 64 or any(c not in "0123456789abcdef" for c in cid):
-        raise RuntimeError("Unexpected docker run output")
+    token = uuid.uuid4().hex
+    try:
+        cid = docker(
+            "run",
+            "--pull=never",
+            "-d",
+            "-p",
+            f"127.0.0.1:{host_port}:{port}",
+            "--label",
+            "inspiration.test=workflow-recovery",
+            "--label",
+            f"inspiration.launch={token}",
+            *args,
+        )
+        if not _container_id(cid):
+            raise RuntimeError("Unexpected docker run output")
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        _cancel_launch(token)
+        raise
     stack.callback(docker, "rm", "-fv", cid)
     return cid, host_port
 
