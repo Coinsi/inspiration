@@ -146,7 +146,14 @@ def invoke(
                 # the only tool which can associate a newly prepared work.
                 lock_conversation(db, live_ctx, context)
             authorize(db, live_ctx, context)
-        tool, parsed = registry.parse(name, arguments)
+        try:
+            tool, parsed = registry.parse(name, arguments)
+        except CapabilityUnsupported as exc:
+            # A provider timeout or an execution error must never be treated
+            # as permission to regenerate arguments. No handler has run here.
+            result.error = _failure(exc)
+            result.error.detail = {"reason": "invalid_tool_arguments"}
+            return result
         policy = capability.policy
         if policy.charges_on_invoke and not allow_charges:
             raise Forbidden(msg('tools.theBillingToolRequiresTaskExecutionAuthorizationAndBudget'))

@@ -536,3 +536,59 @@ def test_unloaded_authoring_can_only_discover_the_reviewed_tool(studio, monkeypa
         review, = message.context["production"]["reviews"]
         assert review["arguments"]["title"] == "新提案"
         assert not db.scalar(select(Novel.id))
+
+
+@pytest.mark.parametrize("retries", [0, 1, 2])
+def test_changing_malformed_scene_arguments_is_one_bounded_correction(studio, monkeypatch, retries):
+    author = Author(studio, monkeypatch)
+    with author.sessions() as db:
+        run = db.get(ProductionRun, author.run_id)
+        run.policy = {**run.policy, "max_retries": retries}
+        before = db.scalar(select(func.count()).select_from(Script))
+        db.commit()
+    author.action(
+        kind="tool", tool="capabilities.discover", arguments={"names": ["story.create_script"]},
+    )
+    for number in range(retries + 1):
+        key = author.action(
+            kind="tool", tool="story.create_script",
+            arguments={
+                "title": "Wrong shape", "summary": "private-test-value " + str(number),
+                "scenes": [{"block_type": "action", "text": "An untrusted text"}],
+            },
+        )
+        if number:
+            correction = author.packets[-1]["decision_feedback"]
+            assert "scenes.0" in correction and "private-test-value" not in correction
+        with author.sessions() as db:
+            task = db.get(ProductionTask, key)
+            assert task.status == ("queued" if number < retries else "failed")
+            assert not task.state.get("review") and not task.state.get("pending_action")
+            assert db.scalar(select(func.count()).select_from(Script)) == before
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.error["detail"]["reason"] == "invalid_tool_arguments"
+        assert "private-test-value" not in str(task.error)
+        assert task.attempts == retries + 2
+        assert service.claim(db, author.run_id) is None
+
+
+def test_corrected_tool_draft_still_requires_user_approval(studio, monkeypatch):
+    author = Author(studio, monkeypatch)
+    name = "story.create_novel"
+    author.action(kind="tool", tool="capabilities.discover", arguments={"names": [name]})
+    key = author.action(kind="tool", tool=name, arguments={"title": "归港", "summary": "草稿"})
+    with author.sessions() as db:
+        assert db.get(ProductionTask, key).state["decision_retries"] == 1
+    author.action(
+        kind="tool", tool=name, arguments={
+            "title": "归港", "summary": "新草稿", "opening_title": "第一章",
+            "opening_text": "灯塔亮起。",
+        },
+    )
+    assert "opening_text" in author.packets[-1]["decision_feedback"]
+    with author.sessions() as db:
+        task = db.get(ProductionTask, key)
+        assert task.status == "waiting_review"
+        assert not task.state.get("decision_feedback") and not task.state.get("decision_retries")
+        assert not db.scalar(select(Novel.id))

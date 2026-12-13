@@ -572,6 +572,7 @@ def apply_action(db, ticket, action):
             state["pending_model_context"] = decision_proof(attempt.operation)
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
         return
+    corrections = state.get("decision_retries", 0)
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
         "decision_feedback", "decision_retries", "repair_finish",
@@ -937,6 +938,18 @@ def apply_action(db, ticket, action):
                 return
             budget_blocked = failure.get("code") == "QUOTA_EXCEEDED"
             status = "failed" if task.kind == "tool" or budget_blocked else "queued"
+            if (
+                task.kind == "agent"
+                and (failure.get("detail") or {}).get("reason") == "invalid_tool_arguments"
+            ):
+                # Changing a malformed argument on every turn defeats exact
+                # repetition detection. Share the decision repair budget,
+                # preserving the field paths but never quoting input values.
+                state["decision_feedback"] = failure["message"]
+                if corrections < run.policy.get("max_retries", 2):
+                    state["decision_retries"] = corrections + 1
+                else:
+                    status = "failed"
         else:
             status = "succeeded" if task.kind == "tool" else "queued"
             data = receipt.get("data")
