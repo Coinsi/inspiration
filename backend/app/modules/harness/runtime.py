@@ -207,8 +207,13 @@ def prepare(db, ticket, *, reserve_text=False):
         memory.recall(db, ctx, run, task.goal, task.state.get("memory_selection", []))
         if deciding or recovered else []
     )
+    generation_books = {}
+    if compile_generation and reading:
+        book_reading.attach(db, locked, generation_books, reading["books"])
     generation_packet = (
-        generation_context.packet(db, ctx, run, task, memories=notes)
+        generation_context.packet(
+            db, ctx, run, task, memories=notes, books=generation_books.get("book_reading", ())
+        )
         if compile_generation else None
     )
     refs = task.specification.get("references") or run.context.get("references", [])
@@ -350,7 +355,15 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["quote_only"] = True
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
-    if reading:
+        if generation_context.planning_with_files(run, task):
+            excerpts = {
+                (item["kind"], item["id"]): item
+                for item in generation_context.sources(db, ctx, run, planning=True)
+            }
+            packet["project_files"] = [
+                {**item, **excerpts.get((item["kind"], item["id"]), {})} for item in files
+            ]
+    if reading and not generation_packet:
         book_reading.attach(
             db, locked, packet, reading["books"], focused=research.focused(run, task)
         )
@@ -721,6 +734,13 @@ def apply_action(db, ticket, action):
     from app.modules.harness import generation_context
 
     receipt_only = origin == "receipt_control"
+    if (
+        not receipt_only and isinstance(action, schemas.ToolAction)
+        and action.tool in {media_plan.TOOL, "media.generate"}
+        and generation_context.planning_with_files(run, task)
+    ):
+        generation_context.sources(db, ctx, run, validate=True)
+        book_reading.verify(db, run, task)
     if generation_context.enabled(run, task) and not receipt_only:
         brief = generation_context.freeze(db, ctx, run, task, action)
         if brief:

@@ -3,19 +3,49 @@
   margin: 18px 0 12px;
   color: hsl(var(--muted));
 }
+.craft-generation {
+  --tone: var(--accent);
+  display: grid;
+  align-items: center;
+  grid-template-columns: clamp(72px, 21%, 94px) minmax(0, 1fr);
+  column-gap: 16px;
+}
+.craft-generation[data-kind="video"] { --tone: var(--info); }
+.craft-generation[data-kind="audio"] { --tone: var(--warning); }
 .conversation-generation-viewport {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  grid-row: span 2;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  aspect-ratio: 16 / 8;
-  border: 1px solid hsl(var(--border) / .65);
-  border-radius: 14px;
-  background: hsl(var(--surface) / .5);
-  font-size: 12px;
+  aspect-ratio: 5 / 4;
+  color: hsl(var(--tone));
+  border: 1px solid hsl(var(--tone) / .18);
+  border-radius: 12px;
+  background: linear-gradient(125deg, hsl(var(--tone) / .16), hsl(var(--tone) / .045)), hsl(var(--card));
 }
-.conversation-generation figcaption { padding: 12px 2px 0; }
+.craft-generation[data-kind="video"] .conversation-generation-viewport {
+  aspect-ratio: 1.5;
+  border-block-width: 4px;
+}
+.craft-generation figcaption { overflow-wrap: anywhere; }
+.craft-generation:has(time) figcaption { align-self: end; }
+.craft-generation .conversation-request-time { align-self: start; }
+@media (prefers-reduced-motion: no-preference) {
+  .craft-generation[data-phase="generating"] .conversation-generation-viewport::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(120deg, transparent 10%, hsl(var(--tone) / .15), transparent 90%);
+    animation: conversation-sweep 3s ease-in-out infinite;
+  }
+}
+@keyframes conversation-sweep {
+  0% { transform: translateX(-100%); }
+  72%, 100% { transform: translateX(100%); }
+}
 .conversation-generation-heading { display: flex; align-items: center; gap: 8px; }
 .conversation-generation-heading svg { flex-shrink: 0; }
 .conversation-generation-heading strong { color: hsl(var(--fg)); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }

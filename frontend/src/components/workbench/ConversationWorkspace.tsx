@@ -99,24 +99,27 @@ import { Modal } from "@/components/ui/modal";
 import { WorkPicker, type Work } from "@/components/WorkPicker";
 import {
   ConversationObjectDialog,
-  ConversationSkillDialog,
   useConversationObjects,
 } from "./ConversationContext";
+import { useComposerCommands } from "./ComposerCommands";
+import { canTrigger, insertAt } from "./composerShortcuts";
 import type { SkillUse } from "@/lib/skills";
 import { ComposerModelPicker } from "./ComposerModelPicker";
 import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ConversationTaskState } from "./ConversationTaskState";
 import { ProductionTask } from "./ProductionTask";
-import { BookReading, ConversationLibrary, FileChips, ResearchSources, type LibraryView } from "./ConversationLibrary";
-import { AssistantSettings } from "./ConversationMemory";
+import { ConversationLibrary, FileChips, projectDragType, type LibraryView } from "./ConversationLibrary";
+import { AssistantSettings, MemoryHint, type MemoryCapture } from "./ConversationMemory";
+import { ConversationProgress, coversProgress, textComposerHint } from "./ConversationProgress";
 import {
-  actionLabel, defaultAgentOptions, PlanDecision, RunActivity, RunReview, snapshot,
+  actionLabel, defaultAgentOptions, PlanDecision, RunReview, snapshot,
   type AgentOptions, type ChatRun, type ChatStep, type Decision, type EditSettings, type FileSelection, type Review,
 } from "./ConversationRun";
 import { ConversationListItem } from "./ConversationListItem";
 import "./composer.css";
 import "./conversations.css";
 import "./conversation-layout.css";
+import "./conversation-craft.css";
 
 const DocumentChangeReview = lazy(() =>
   import("@/components/DocumentChangeReview").then(m => ({ default: m.DocumentChangeReview })),
@@ -148,6 +151,8 @@ type Message = {
     mode?: string;
     scope?: Target[];
     skills?: SkillUse[];
+    applied_skills?: SkillUse[];
+    memory_hint?: MemoryCapture;
     outputs?: MediaOutput[];
     attachments?: ConversationAttachment[];
     references?: ComposerReference[];
@@ -167,6 +172,7 @@ type Conversation = {
 };
 type RetryInput = {
   content: string;
+  file_selections?: FileSelection[];
   model_provider: string | null;
   scope: Target[];
   skills: SkillUse[];
@@ -181,6 +187,7 @@ type RetryInput = {
 };
 type ComposerSnapshot = {
   draft: string; mode: CreationMode; provider: string; targets: Target[]; skills: SkillUse[];
+  files: FileSelection[];
   references: ComposerReference[]; attachments: AttachmentDraft[]; mediaProvider: string; mediaChoice: string;
   mediaOrder: string[];
   mediaParameters: Record<string, string | number>;
@@ -230,6 +237,14 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
     .map(item => tabs.open.find(tab => tab.id === item.tab.id) ?? item.tab);
   if (visible) sessions.push(tabs.current);
   const recent = useRecentConversations(projectId, scope, visible);
+  const [autoMemory, setAutoMemory] = usePersistentState(scope + ".autoMemory", false);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === scope + ".autoMemory" || event.key === null) setAutoMemory(event.newValue === "true");
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [scope, setAutoMemory]);
   const local = new Set(working.map(item => item.tab.id));
   const background = visible ? tabs.open
     .filter(tab => !tab.draft && tab.id !== tabs.current.id && !local.has(tab.id))
@@ -243,10 +258,12 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
   );
   for (const { tab, status } of working) activity.set(tab.id, status);
   return <>{sessions.map(tab => <ConversationSession key={tab.id} projectId={projectId} scope={scope}
+    autoMemory={autoMemory === true} setAutoMemory={setAutoMemory}
     tab={tab} tabs={tabs} recent={recent} visible={visible && tab.id === tabs.current.id} activity={activity} keepWorking={keepWorking} />)}</>;
 }
 
-function ConversationSession({ projectId, scope, tab, tabs, recent, visible, activity, keepWorking }: {
+function ConversationSession({ projectId, scope, tab, tabs, recent, visible, activity, keepWorking, autoMemory, setAutoMemory }: {
+  autoMemory: boolean; setAutoMemory: (enabled: boolean) => void;
   recent: ReturnType<typeof useRecentConversations>;
   projectId: string; scope: string; tab: ConversationTab; tabs: ConversationTabsState; visible: boolean;
   activity: ReadonlyMap<string, TabActivity>;
@@ -297,7 +314,15 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     `${scopeKey}.skills`,
     [],
   );
-  const [agent, setAgent] = usePersistentState<AgentOptions>(scopeKey + ".agent", defaultAgentOptions);
+  const [agentSettings, setAgentSettings] = usePersistentState<AgentOptions>(scopeKey + ".agent", defaultAgentOptions);
+  const agent: AgentOptions = {
+    ...agentSettings, auto_memory: (agentSettings.use_memory && autoMemory) || undefined,
+  };
+  function setAgent(value: AgentOptions) {
+    const { auto_memory, ...settings } = value;
+    setAgentSettings(settings);
+    if (agentSettings.use_memory && value.use_memory && !!auto_memory !== autoMemory) setAutoMemory(!!auto_memory);
+  }
   const [files, setFiles] = usePersistentState<FileSelection[]>(scopeKey + ".files", []);
   const [library, setLibrary] = useState<LibraryView | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -306,11 +331,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [attachmentPickerOpen, setAttachmentPickerOpen] = useState(false);
   const [fileDrag, setFileDrag] = useState(false);
+  const dragged = useRef<{ file: FileSelection; media?: ComposerReference } | null>(null);
   const [composerCollapsed, setComposerCollapsed] = useState(false);
   const composerBodyId = useId();
   const itemLimit = referenceItemLimit(mode);
   const attachments = useConversationAttachments(projectId, scopeKey, itemLimit);
-  const [skillOpen, setSkillOpen] = useState(false);
   const [workOpen, setWorkOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pending, setPending] = usePersistentState<{
@@ -353,6 +378,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     };
   }, []);
   function focusComposer() {
+    // Keep a visible editor inside the original click or tap. Deferring focus
+    // to another frame can lose the first keystroke or the mobile keyboard.
+    if (!composerCollapsed && input.current) {
+      input.current.focus();
+      if (document.activeElement === input.current) return;
+    }
     setComposerCollapsed(false);
     requestAnimationFrame(() => {
       // The autosizing textarea stays mounted while hidden; measure it again
@@ -363,6 +394,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   }
   const messageList = useRef<HTMLDivElement>(null);
   const messageContent = useRef<HTMLDivElement>(null);
+  const measuredPane = useRef<{ width: number; height: number; tail?: number } | null>(null);
   const followLatest = useRef(true);
   const restoringScroll = useRef(false);
   const restoredPosition = useRef<string | null>(null);
@@ -433,7 +465,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const [composerNotice, setComposerNotice] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [completionNotice, setCompletionNotice] = useState("");
-  const [submission, setSubmission] = useState<{ content: string; mode: CreationMode; items: MessageAttachmentItem[] } | null>(null);
+  const [submission, setSubmission] = useState<{
+    content: string; mode: CreationMode; items: MessageAttachmentItem[]; files: FileSelection[]; skills: SkillUse[];
+  } | null>(null);
   const [search, setSearch] = useState("");
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query.trim()), 250);
@@ -547,6 +581,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     return visibleDeliveries(Array.from(unique.values()));
   }, [unavailable, older, returnPage.data?.messages, detail.data?.messages]);
   const latest = messages[messages.length - 1];
+  const lastUser = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i];
+  }, [messages]);
   const latestAssistant = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index--) {
       if (messages[index].role === "assistant") return messages[index];
@@ -560,7 +597,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const visibleSkills = activeText?.skills ?? skills;
   const objects = useConversationObjects(projectId, visibleTargets, visible && mode === "text");
   const ongoing = !!latestAssistant?.context.production && ["queued", "running"].includes(latestAssistant.context.production.status);
-  const awaitingReply = latestAssistant?.status === "needs_review";
   const scrollToLatest = () => {
     followLatest.current = true;
     setAtBottom(true);
@@ -582,7 +618,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     try {
       const previous: string[] = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
       if (latest?.status !== "completed") setCompletionNotice("");
-      else if (previous.includes(latest.id) && latest.context.production?.is_current !== false &&
+      else if (!followLatest.current && previous.includes(latest.id) && latest.context.production?.is_current !== false &&
         (!!latest.context.outputs?.length || latest.context.production?.status === "succeeded")) {
         setCompletionNotice(uiText("workbench:theResultsAreReady"));
       }
@@ -684,8 +720,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     if (!list || !content || !detail.isSuccess) return;
     const sync = () => {
       if (restoredPosition.current !== selected) return;
-      if (followLatest.current) list.scrollTop = list.scrollHeight;
-      else {
+      if (followLatest.current) {
+        list.scrollTop = list.scrollHeight;
+        if (measuredPane.current) measuredPane.current.tail = list.scrollTop;
+      } else {
         // Styles, embeds or a late media size may move a message even after
         // restoration. Preserve its offset unless a scroll is already under way.
         const anchor = readingAnchor.current;
@@ -709,6 +747,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       // Share this observer across all clips, including ones added later.
       for (const entry of entries) {
         if (entry.target === list) {
+          measuredPane.current = { width: list.clientWidth, height: list.clientHeight };
           list.style.setProperty("--message-pane-height", `${entry.contentRect.height}px`);
         }
       }
@@ -716,7 +755,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     });
     sizes.observe(content);
     sizes.observe(list);
-    return () => { articles.disconnect(); sizes.disconnect(); };
+    return () => { articles.disconnect(); sizes.disconnect(); measuredPane.current = null; };
   }, [selected, detail.isSuccess, visible]);
   const refresh = async (id = selected) => {
     await Promise.all([
@@ -742,7 +781,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     },
   });
   const send = useMutation({
-    onMutate: (text: string) => { setSubmission({ content: text.trim(), mode, items: selectedMessageMedia(inputMedia) }); followLatest.current = true; setAtBottom(true); setComposerNotice(""); setCompletionNotice(""); setMoreOpen(false); },
+    onMutate: (text: string) => {
+      setSubmission({
+        content: text.trim(), mode, items: selectedMessageMedia(inputMedia),
+        files: mode === "audio" ? [] : files, skills: mode === "audio" || activeText ? [] : skills,
+      });
+      followLatest.current = true; setAtBottom(true); setComposerNotice(""); setCompletionNotice(""); setMoreOpen(false);
+    },
     onSettled: () => setSubmission(null),
     onError: async error => {
       // A confirmed revision conflict did not commit. Network/unknown failures
@@ -772,14 +817,15 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         attachments: inputs.attachments,
         references: mode === "text" ? inputs.references : [],
         media: mode === "text" ? null : { ...media.request, references: inputs.references },
-        ...(mode === "text" && files.length ? {
+        ...(mode !== "audio" && files.length ? {
           project_files: files.map(({ kind, id, expected_updated_at }) => ({ kind, id, expected_updated_at })),
         } : {}),
         ...(!continuing && mode === "text" &&
-          (agent.profile === "extended" || !agent.use_memory || agent.allow_sandbox) ? { agent_options: agent } : {}),
+          (agent.profile === "extended" || !agent.use_memory || agent.auto_memory || agent.allow_sandbox) ? { agent_options: agent } : {}),
         ...(mode !== "text" && !agent.use_memory ? { agent_options: { ...defaultAgentOptions, use_memory: false } } : {}),
         ...(follow ? { agent_options: {
           profile: follow.profile || "standard", use_memory: !!follow.use_memory,
+          ...(follow.auto_memory ? { auto_memory: true } : {}),
           allow_sandbox: !!follow.allow_sandbox,
         } } : {}),
         production: mode === "text" && continuing
@@ -815,14 +861,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         for (const [key, value] of Object.entries({
           provider,
           mode: "text",
-          agent,
-          files: mode === "text" ? [] : files,
+          agent: agentSettings,
+          files: mode === "audio" ? files : [],
           mediaModels: media.choices,
           mediaParameters: media.parameters,
           references: mode === "audio" ? media.refs : [],
           mediaOrder: mode === "audio" ? mediaOrder : [],
           targets,
-          skills,
+          skills: mode === "audio" || activeText ? skills : [],
         })) {
           try {
             localStorage.setItem(`${prefix}.${key}`, JSON.stringify(value));
@@ -840,7 +886,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         /* local draft persistence is best effort */
       }
       setCutSelection(null);
-      if (mode === "text") setFiles([]);
+      if (mode !== "audio") {
+        setFiles([]);
+        if (!activeText) setSkills([]);
+      }
       setDraft("");
       setMode("text");
       setComposerUndo(null);
@@ -921,6 +970,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       setDraft(original.content);
       setTargets(original.scope);
       setSkills(original.skills);
+      setFiles(original.file_selections ?? []);
       setPending(null);
       attachments.restore(restored);
       media.setRefs(refs);
@@ -1024,7 +1074,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     setDetailsId(null);
     setComposerCollapsed(false);
     setContextOpen(false);
-    setSkillOpen(false);
+    setFileDrag(false);
+    dragged.current = null;
     setWorkOpen(false);
   }, [selected]);
   useEffect(() => {
@@ -1080,8 +1131,15 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const overLimit = draftLength > draftLimit;
   const showLength = draftLength >= draftLimit - 100;
   const lengthHintId = `${composerBodyId}-length`;
+  const commands = useComposerCommands({
+    projectId, scope: scopeKey + ":" + mode, input, draft, setDraft, maxLength: draftLimit,
+    allowed: visible && !busy && !composerCollapsed && !unavailable && !detail.data?.archived,
+    lockSkills: !!activeText || mode === "audio", skills: visibleSkills,
+    addSkill: skill => setSkills(current => current.some(s => s.id === skill.id) || current.length >= 3
+      ? current : [...current, skill]),
+  });
   const ready =
-    !overLimit && !busy &&
+    !overLimit && !busy && !commands.open &&
     list.isSuccess &&
     !blocked &&
     (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0))) &&
@@ -1146,7 +1204,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   }, [importId, imported.data]);
   function rememberComposer(notice: string) {
     setComposerUndo({
-      draft, mode, provider, targets, skills,
+      draft, mode, provider, targets, skills, files,
       references: media.refs,
       attachments: attachments.items,
       mediaOrder: selectedMedia.map(item => item.key),
@@ -1160,26 +1218,38 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     if (!composerUndo) return;
     const previous = composerUndo;
     setDraft(previous.draft); setMode(previous.mode); setProvider(previous.provider); setTargets(previous.targets); setSkills(previous.skills);
+    setFiles(previous.files);
     media.setRefs(previous.references); attachments.restoreDrafts(previous.attachments); setMediaOrder(previous.mediaOrder);
     if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters, previous.mediaChoice);
     setComposerUndo(null); setComposerNotice(uiText("workbench:theOriginalInputHasBeenRestored")); focusComposer();
   };
   const chooseFile = (file: FileSelection, ref?: ComposerReference) => {
-    if (file.kind === "skill" && file.revision) {
+    const duplicate = () => setComposerNotice(uiText("workbench:thisContentIsAlreadyInTheInputField"));
+    if (busy || detail.data?.archived) return;
+    if (file.kind === "skill") {
+      if (!file.revision) return setComposerNotice(uiText("workbench:skillReadingFailed"));
       if (activeText) {
         setComposerNotice(uiText("workbench:runFixedSettings"));
         return;
       }
+      if (skills.some(s => s.id === file.id)) return duplicate();
+      if (skills.length >= 3) return setComposerNotice(uiText("workbench:libraryLimitSkill"));
       setSkills(current => current.some(s => s.id === file.id) || current.length >= 3 ? current
         : [...current, { id: file.id, revision: file.revision!, name: file.name }]);
     } else if (ref) {
-      setMode("text");
-      media.setRefs(current => current.length + attachments.items.length >= referenceItemLimit("text")
+      if (media.refs.some(r => r.id === ref.id && r.source_type === ref.source_type)) return duplicate();
+      if (media.refs.length + attachments.items.length >= itemLimit) return setComposerNotice(uiText("workbench:libraryLimitMedia"));
+      media.setRefs(current => current.length + attachments.items.length >= itemLimit
         || current.some(r => r.id === ref.id && r.source_type === ref.source_type) ? current : [...current, ref]);
     } else {
-      setMode("text");
+      const currentFile = files.find(item => item.kind === file.kind && item.id === file.id);
+      if (currentFile?.expected_updated_at === file.expected_updated_at) return duplicate();
+      if (!currentFile && files.length >= 12) return setComposerNotice(uiText("workbench:libraryTooMany"));
       setFiles(current => [...current.filter(item => item.kind !== file.kind || item.id !== file.id), file].slice(0, 12));
     }
+    if (mode === "audio") setMode("text");
+    setComposerNotice("");
+    commands.close();
     if (!window.matchMedia("(min-width: 1180px)").matches) setLibrary(null);
     focusComposer();
   };
@@ -1218,7 +1288,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
 
   const messageById = new Map(messages.map(message => [message.id, message]));
   const composerContentCount = attachments.items.length + media.refs.length + visibleSkills.length
-    + (mode === "text" ? visibleTargets.length + files.length + (cutSelection ? 1 : 0) : 0);
+    + (mode !== "audio" ? files.length : 0) + (mode === "text" ? visibleTargets.length + (cutSelection ? 1 : 0) : 0);
   const composerSummary = draft.trim().replace(/\s+/g, " ") || (uiText("workbench:continueWritingYourMessageOrPrompt"));
 
   if (!visible) return null;
@@ -1226,7 +1296,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     <AssistantConversation
       key={scopeKey}
       messages={messages}
-      draft={draft}
+      draft={submission ? "" : draft}
       disabled={unavailable || busy || !!detail.data?.archived}
       sendDisabled={!ready}
       running={busy || blocked}
@@ -1420,8 +1490,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           aria-live="polite"
           onScroll={(e) => {
             const el = e.currentTarget;
+            // A breakpoint change can clamp scrollTop before the observer has
+            // sized the player. This event is not a request to leave the tail.
+            const measured = measuredPane.current;
+            if (measured && (measured.width !== el.clientWidth || measured.height !== el.clientHeight)) return;
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            if (!nearBottom && followLatest.current && measured?.tail === el.scrollTop) return;
             if (!restoringScroll.current) followLatest.current = nearBottom;
+            if (nearBottom && completionNotice) setCompletionNotice("");
             setAtBottom(nearBottom);
             saveReadingPosition(el);
           }}
@@ -1433,8 +1509,33 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             const opening = trigger.tagName === "SUMMARY"
               ? !(trigger.parentElement as HTMLDetailsElement | null)?.open
               : trigger.getAttribute("aria-expanded") === "false";
-            // Opening details expresses a reading intent; keep its heading in place.
-            if (opening) followLatest.current = false;
+            if (opening) {
+              followLatest.current = false;
+              const panel = trigger.parentElement;
+              const list = messageList.current;
+              // Reveal the first steps when a log opens against the bottom edge.
+              // Keep long logs and all other disclosures anchored at their title.
+              if (trigger.tagName === "SUMMARY" && panel instanceof HTMLDetailsElement && panel.classList.contains("conversation-run-log")) {
+                requestAnimationFrame(() => {
+                  if (!list || list !== messageList.current || !panel.open || !list.contains(panel)) return;
+                  const pane = list.getBoundingClientRect();
+                  const box = panel.getBoundingClientRect();
+                  const reveal = Math.min(box.height, pane.height * 0.68);
+                  const delta = Math.min(box.top - pane.top - 10, box.top + reveal - pane.bottom + 48);
+                  if (delta > 0) list.scrollTop += delta;
+                });
+              }
+            } else if (trigger.tagName === "SUMMARY") {
+              // Closing a disclosure can restore the bottom without firing scroll.
+              const list = messageList.current;
+              requestAnimationFrame(() => {
+                if (list && list === messageList.current && list.scrollHeight - list.clientHeight - list.scrollTop < 80) {
+                  followLatest.current = true;
+                  setAtBottom(true);
+                  setCompletionNotice("");
+                }
+              });
+            }
           }}>
           {selected && detail.isPending && <p role="status">{uiText("workbench:openingTheConversation")}</p>}
           {detail.isError && (unavailable || !detail.isRefetchError) && (
@@ -1533,11 +1634,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 </ActionMenu>}
                 {m.context.mode === "test" && <span>{uiText("workbench:offlineMechanismTest")}</span>}
               </div>
-              {run?.book_reading?.map(book => <BookReading key={book.id} book={book}
-                open={item => setLibrary({ mode: "files", item })} />)}
-              {run?.reading && <ResearchSources trace={run.reading}
-                open={item => setLibrary({ mode: "files", item })} />}
-              {run && <RunActivity run={run} onInspect={currentRun ? () => setDetailsId(m.id) : undefined} />}
+              {run && <ConversationProgress run={run} started={m.created_at}
+                mediaWaiting={mediaWaiting} steps={m.progress}
+                open={item => setLibrary({ mode: "files", item })}
+                onInspect={currentRun ? () => setDetailsId(m.id) : undefined} />}
               {m.role === "user" ? (
                 <>
                   <MessageAttachments
@@ -1550,9 +1650,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     <div className="conversation-user-content">
                       {m.context.cut_selection && <small>{m.context.cut_selection.timeline} · {(m.context.cut_selection.start_ms / 1000).toFixed(2)}–{(m.context.cut_selection.end_ms / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: m.context.cut_selection.revision })}</small>}
                       <ConversationText content={m.content || ""} user prefix={
-                        <FileChips files={m.context.project_files} open={item => setLibrary({ mode: "files", item })} />
+                        <FileChips files={m.context.project_files} skills={m.context.applied_skills} open={item => setLibrary({ mode: "files", item })} />
                       } />
                     </div>
+                  )}
+                  {m.context.memory_hint && m === lastUser && !detail.data?.archived && (
+                    <MemoryHint key={m.id} hint={m.context.memory_hint} sourceId={m.id}
+                      projectId={projectId} workId={workId} onOpen={() => setLibrary({ mode: "memory" })} />
                   )}
                 </>
               ) : (
@@ -1619,7 +1723,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     <p className="production-brief-note" role="alert">{decision.error.message}</p>}
                   {currentRun && (run?.status !== "succeeded" || detailsOpen) ? (
                     <ProductionTask projection={run && snapshot(run, m.progress, m.error)} compact projectId={projectId} runId={m.task_id!} onUpdated={() => void refresh()}
-                      hasMediaProgress={mediaWaiting} detailsOpen={detailsOpen}
+                      hasMediaProgress={mediaWaiting || !!(run && coversProgress(run, m.progress, m.content))}
+                      startedAt={m.created_at} detailsOpen={detailsOpen}
                       onDetailsChange={open => setDetailsId(open ? m.id : null)}
                       detailTitle={detailsLabel} detailIntro={detailsContent}
                       onReply={() => { setMode("text"); focusComposer(); }} />
@@ -1652,9 +1757,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           {!unavailable && submission && <>
             <article className="conversation-message conversation-message-user" aria-label={uiText("workbench:submittingMessageLabel")}>
               <MessageAttachments projectId={projectId} items={submission.items} />
-              {submission.content && (
+              {(submission.content || submission.files.length > 0) && (
                 <div className="conversation-user-content">
-                  <ConversationText content={submission.content} user />
+                  <ConversationText content={submission.content} user prefix={
+                    <FileChips files={submission.files} skills={submission.skills} open={item => setLibrary({ mode: "files", item })} />
+                  } />
                 </div>
               )}
             </article>
@@ -1663,7 +1770,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           </div>
           </TabsPrimitive.Content>
         </div>
-        {(completionNotice || !atBottom) && messages.length > 0 && <button type="button" className="conversation-jump" onClick={scrollToLatest}><ArrowDown size={14} />{completionNotice || uiText("workbench:backToLatestNews")}</button>}
+        {!atBottom && messages.length > 0 && (
+          <div className="conversation-jump-anchor">
+            <button type="button" className="conversation-jump" onClick={scrollToLatest}>
+              <ArrowDown size={14} />{completionNotice || uiText("workbench:backToLatestNews")}
+            </button>
+          </div>
+        )}
         {!unavailable && (detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">{uiText("workbench:reconnectingInProgressExistingContentWillBeRetained")}<button type="button" onClick={() => void refresh()}>{uiText("workbench:reconnect")}</button></p>}
         {error && (
           <p className="conversation-error px-5" role="alert">
@@ -1671,10 +1784,23 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           </p>
         )}
         {!unavailable && <ComposerPrimitive.Root asChild><div className={`conversation-compose${fileDrag ? " is-file-drag" : ""}${composerCollapsed ? " is-collapsed" : ""}`}
-          onDragOver={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); if (!busy && !detail.data?.archived) setFileDrag(true); } }}
+          onDragOver={event => {
+            if (!event.dataTransfer.types.includes("Files") && !(dragged.current && event.dataTransfer.types.includes(projectDragType))) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = busy || detail.data?.archived ? "none" : "copy";
+            if (!busy && !detail.data?.archived) setFileDrag(true);
+          }}
           onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setFileDrag(false); }}
-          onDrop={event => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); setFileDrag(false); if (!busy && !detail.data?.archived) addLocalFiles(event.dataTransfer.files); }}
+          onDrop={event => {
+            const item = event.dataTransfer.types.includes(projectDragType) && dragged.current;
+            if (!item && !event.dataTransfer.files.length) return;
+            event.preventDefault(); event.stopPropagation(); setFileDrag(false); dragged.current = null;
+            if (busy || detail.data?.archived) return;
+            if (item) chooseFile(item.file, item.media);
+            else addLocalFiles(event.dataTransfer.files);
+          }}
           onPaste={event => { if (!event.clipboardData.files.length || busy || detail.data?.archived) return; event.preventDefault(); addLocalFiles(event.clipboardData.files); const text = event.clipboardData.getData("text/plain"); if (text) setDraft(`${draft}${text}`); }}>
+          {fileDrag && <div className="craft-drop" role="status"><Paperclip size={18} />{uiText("workbench:libraryDrop")}</div>}
           {composerCollapsed && (
             <button
               ref={expandComposerButton}
@@ -1695,10 +1821,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </button>
           )}
           <div id={composerBodyId} className="conversation-compose-body" hidden={composerCollapsed}>
-          {mode === "text" && <FileChips files={files} open={item => setLibrary({ mode: "files", item })}
+          {mode !== "audio" && !submission && <FileChips files={files} open={item => setLibrary({ mode: "files", item })}
             remove={item => setFiles(current => current.filter(file => file.kind !== item.kind || file.id !== item.id))}
             disabled={busy || !!detail.data?.archived} />}
-          {mode !== "audio" && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
+          {mode !== "audio" && !submission && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
           {((mode === "text" && visibleTargets.length > 0) || (mode !== "audio" && visibleSkills.length > 0)) && (
             <div className="conversation-attachments" aria-label={uiText("workbench:theContentSelectedForThisRoundIsAsFollows")}>
               {(mode === "text" ? visibleTargets : []).map((t) => {
@@ -1776,22 +1902,28 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     : mode === "audio" ? audioPlaceholder
                     : mode === "video"
                       ? (uiText("workbench:describeTheShotMovementAndMoodOfYourVideo"))
-                      : awaitingReply ? (uiText("workbench:replyToTheQuestionOrDescribeWhatYouWantTo")) : ongoing ? (uiText("workbench:addMoreDetailsOrDiscussTheNextStep")) : (uiText("workbench:libraryShortcuts"))
+                      : textComposerHint(activeText, latest?.progress ?? [])
             }
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={event => {
-              if (mode === "text" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 &&
-                  !event.ctrlKey && !event.altKey && !event.metaKey && ["@", "/"].includes(event.key)) {
-                const { selectionStart, selectionEnd } = event.currentTarget;
-                if (selectionStart === selectionEnd && (!selectionStart || /\s/.test(draft[selectionStart - 1]))) {
-                  event.preventDefault();
-                  if (event.key === "@") setLibrary({ mode: "files" });
-                  else if (activeText) setComposerNotice(uiText("workbench:runFixedSettings"));
-                  else setSkillOpen(true);
-                  return;
-                }
+            {...commands.attrs}
+            value={submission ? "" : draft}
+            onChange={e => {
+              const { value, selectionStart } = e.currentTarget;
+              const mention = selectionStart - 1;
+              if (value.length === draft.length + 1 && ["@", "＠"].includes(value[mention]) &&
+                  canTrigger(value, mention) && !(e.nativeEvent as InputEvent).isComposing) {
+                commands.close();
+                setDraft(insertAt(value, mention, selectionStart, "").text);
+                setLibrary({ mode: "files" });
+                requestAnimationFrame(() => input.current?.setSelectionRange(mention, mention));
+                return;
               }
+              setDraft(value);
+              if (!(e.nativeEvent as InputEvent).isComposing) commands.edit(value, selectionStart);
+            }}
+            onCompositionEnd={e => commands.edit(e.currentTarget.value, e.currentTarget.selectionStart)}
+            onClick={() => { if (commands.open) commands.close(); }}
+            onKeyDown={event => {
+              if (commands.onKey(event)) return;
               // This composer is a div, so the primitive's form.requestSubmit
               // fallback cannot send. Keep text and attachment Enter consistent.
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && ready) {
@@ -1865,24 +1997,22 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               {mode !== "audio" && <button
                 className="conversation-tool conversation-tool-plain"
                 type="button"
-                disabled={busy || !!activeText}
+                data-command-trigger="" aria-expanded={commands.open} aria-haspopup="listbox"
+                aria-label={uiText("workbench:commandSearch")}
+                disabled={busy || !!detail.data?.archived}
                 onClick={() => {
-                  if (moreOpen) moreButton.current?.focus({ preventScroll: true });
-                  setSkillOpen(true);
+                  commands.toggle();
                   setMoreOpen(false);
                 }}
-                title={uiText(activeText ? "workbench:runFixedSettings" : "workbench:chooseAnExistingCreativeApproach")}
+                title={uiText("workbench:commandSearch")}
               >
                 <Sparkles size={17} />
-                <span>{uiText("workbench:skills")}</span>
+                <span>{uiText("workbench:commandLabel")}</span>
               </button>}
             </div>
             <div className="conversation-compose-actions">
               {mode !== "audio" && <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={activeText ? undefined : () => setContextOpen(true)} />}
               <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label={uiText("workbench:creationSettings")} aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
-              {latest?.execution_kind === "production" && ["queued", "running"].includes(latest.context.production?.status || "") &&
-                <button type="button" className="conversation-tool" aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
-                  onClick={() => control.mutate({message: latest, action: "cancel"})}><Square size={17} /></button>}
               <div className="conversation-submit-controls">
                 <button
                   type="button"
@@ -1899,7 +2029,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 >
                   <PanelBottomClose size={18} aria-hidden="true" />
                 </button>
-                {!draft.trim() && mode === "text" && (attachments.items.length > 0 || media.refs.length > 0) ? (
+                {latest?.execution_kind === "production" && ongoing &&
+                  <button type="button" className="conversation-tool craft-stop" aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
+                    onClick={() => control.mutate({message: latest, action: "cancel"})}><Square size={14} fill="currentColor" /></button>}
+                {!draft.trim() && mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0) ? (
                   <button
                     type="button"
                     className="conversation-send"
@@ -1929,7 +2062,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 : uiText("workbench:draftlengthDraftlimitCharacters", { draftLength, draftLimit })}
             </p>
           )}
-          {ongoing && !send.isPending && <p className="conversation-compose-context">{uiText("workbench:youCanContinueTheConversationDuringGeneration")}</p>}
           {mode !== "audio" && attachments.error && <p className="conversation-attachment-notice" role="alert">{attachments.error}</p>}
           {attachmentProblem && <p className="conversation-attachment-notice" role="alert">{attachmentProblem}</p>}
           {mode !== "audio" && attachments.items.length > 0 && !attachmentProblem && !attachments.ready && <p className="conversation-attachment-notice">{uiText("workbench:theAttachmentIsReadyForSending")}</p>}
@@ -1993,8 +2125,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       {!unavailable && <>
       {library && <ConversationLibrary projectId={projectId} workId={workId} workName={workName}
         view={library} open={setLibrary} onClose={() => setLibrary(null)} onChoose={chooseFile}
+        onFileDrag={(file, media) => {
+          dragged.current = file ? { file, media } : null;
+          if (!file) setFileDrag(false);
+        }}
         files={files} skills={skills} references={media.refs} disabled={busy || !!detail.data?.archived}
-        mediaFull={media.refs.length + attachments.items.length >= referenceItemLimit("text")} />}
+        mediaFull={media.refs.length + attachments.items.length >= itemLimit} />}
       {settingsOpen && <AssistantSettings projectId={projectId} value={agent} onChange={setAgent} active={continuing}
         onClose={() => setSettingsOpen(false)}
         onMemory={() => { setSettingsOpen(false); setLibrary({ mode: "memory" }); }} />}
@@ -2011,14 +2147,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           onClose={() => setContextOpen(false)}
         />
       )}
-      {skillOpen && (
-        <ConversationSkillDialog
-          projectId={projectId}
-          value={skills}
-          onChange={setSkills}
-          onClose={() => setSkillOpen(false)}
-        />
-      )}
+      {commands.panel}
       <Modal
         open={!!inspect}
         onClose={() => {

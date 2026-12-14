@@ -1,4 +1,5 @@
 import { useI18n } from "@/lib/i18n";
+import { RequestTime } from "./ConversationGenerationProgress";
 import { message as uiText } from "@/lib/localization";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
@@ -309,7 +310,9 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
     ["waiting_job", uiText("workbench:waitingForResultGeneration")],
     ["waiting_import", uiText("workbench:shareFileProgress")],
     ["waiting_transcription", uiText("workbench:transcribingTheAudioTrack")],
-    ["running", uiText("workbench:iMCreatingAnAnimation")],
+    ["running", tasks.some(task => task.status === "running" && task.role === "coordinator")
+      ? uiText("workbench:workingOnRequest")
+      : uiText("workbench:iMCreatingAnAnimation")],
   ]) {
     if (tasks.some(task => task.role !== "impact" && task.status === status))
       return { status, label };
@@ -323,6 +326,8 @@ function StatusIcon({ status }: { status: string }) {
   if (status === "running" || status === "validating_job")
     return <Loader2 size={16} className="production-spin" />;
   if (status === "paused") return <Pause size={16} />;
+  if (status === "waiting_input") return <MessageSquare size={16} />;
+  if (status === "waiting_review" || status === "needs_plan_approval") return <Pencil size={16} />;
   if (["failed", "uncertain", "needs_attention"].includes(status))
     return <AlertCircle size={16} />;
   if (status.startsWith("waiting") || status === "queued")
@@ -342,6 +347,7 @@ export function ProductionTask({
   compact = false,
   onReply,
   hasMediaProgress = false,
+  startedAt,
   detailsOpen = false,
   onDetailsChange,
   detailTitle = uiText("workbench:taskDetails"),
@@ -360,8 +366,9 @@ export function ProductionTask({
   detailIntro?: ReactNode;
   projection?: ProductionRun;
   onReply?: () => void;
-  /** The adjacent media placeholder already explains the current waiting stage. */
+  /** An adjacent media, reading or streamed answer already conveys the current stage. */
   hasMediaProgress?: boolean;
+  startedAt?: string;
 }) {
   const { t: uiText, lang } = useI18n();
   const qc = useQueryClient();
@@ -636,7 +643,7 @@ export function ProductionTask({
           ? retry : earliest;
       }, undefined)
     : undefined;
-  const statusCovered = hasMediaProgress && ["running", "queued"].includes(run.status);
+  const statusCovered = hasMediaProgress && !nextRetry && ["running", "queued"].includes(run.status);
   const retryable = actionable.filter(task => task.status === "failed" && task.error?.retryable && task.error.recovery !== "resume_receipt");
   const body = <div className="production-detail-content">
       <header className="production-heading">
@@ -1091,12 +1098,14 @@ export function ProductionTask({
       data-status={run.status}
       aria-busy={update.isPending}
     >
-      {compact && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief">
+      {compact && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status}>
         <button type="button" className="production-brief-toggle" aria-expanded={detailsOpen}
           onClick={() => onDetailsChange?.(true)}>
-          <StatusIcon status={brief.status} />
+          {brief.status === "running" ? <span className="craft-pulse" aria-hidden /> : <StatusIcon status={brief.status} />}
           <span>{brief.label}</span>
           {business.length > 1 && ["running", "queued"].includes(run.status) && <small>{completed}/{business.length}</small>}
+          {startedAt && !nextRetry && ["running", "queued"].includes(run.status) &&
+            <RequestTime progress={{ started_at: startedAt, updated_at: null }} />}
           <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
         </button>
         {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending}

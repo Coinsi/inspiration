@@ -22,6 +22,7 @@ import "./conversation-run.css";
 export type AgentOptions = {
   profile: "standard" | "extended";
   use_memory: boolean;
+  auto_memory?: boolean;
   allow_sandbox: boolean;
 };
 
@@ -150,6 +151,13 @@ export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () =
   const outline = run.is_current && run.outline?.tools?.length ? run.outline : null;
   const hasHistory = !!activity?.count && !!activity.recent?.length;
   if (!outline && !hasHistory) return null;
+  const rows: (NonNullable<ChatRun["activity"]>["recent"][number] & { count: number })[] = [];
+  for (const step of activity?.recent || []) {
+    const last = rows[rows.length - 1];
+    if (last && last.tool === step.tool && last.target === step.target && last.outcome === step.outcome) {
+      last.count++;
+    } else rows.push({ ...step, count: 1 });
+  }
   const progress = outline && t("workbench:outlineDone", { done: outline.completed, total: outline.tools.length });
   const active = outline?.tools[outline.completed];
   const stage = run.status === "paused" ? t("workbench:paused")
@@ -185,12 +193,13 @@ export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () =
         {outline && <small>{t("workbench:runActivity", { n: activity.count })}</small>}
         {activity.count > activity.recent.length && <small>{t("workbench:runLatest", { n: activity.recent.length })}</small>}
         <ol>
-          {activity.recent.map(step => <li key={step.id} data-outcome={step.outcome}>
+          {rows.map(step => <li key={step.id} data-outcome={step.outcome}>
             <span>{actionLabel(step.tool)}{step.target && <> · {step.target}</>}</span>
+            {step.count > 1 && <small>× {step.count}</small>}
             {step.outcome === "approved" && <small>{t("workbench:runApproved")}</small>}
             {step.outcome === "declined" && <small>{t("workbench:runDeclined")}</small>}
             {step.outcome === "review_required" && <small>{t("workbench:runProposal")}</small>}
-            {step.outcome === "failed" && <small>{t("workbench:runProblem")}</small>}
+            {step.outcome === "failed" && <small>{t("workbench:singleStepFailed")}</small>}
           </li>)}
         </ol>
       </>}

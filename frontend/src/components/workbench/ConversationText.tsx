@@ -24,7 +24,7 @@ export function ConversationText({
       <div
         className={`conversation-markdown ${collapsible && !expanded ? "is-collapsed" : ""}`}
       >
-        {user ? <p>{prefix}{content}</p> : <ResponseMarkdown sources={sources}>{content}</ResponseMarkdown>}
+        {user ? <p>{prefix}{content && <span>{content}</span>}</p> : <ResponseMarkdown sources={sources}>{content}</ResponseMarkdown>}
       </div>
       {collapsible && (
         <button

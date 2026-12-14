@@ -2,9 +2,8 @@ import { useI18n } from "@/lib/i18n";
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, FileText, Image, ListFilter, Sparkles } from "lucide-react";
+import { Check, FileText, Image, ListFilter } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
-import type { SkillCard, SkillUse } from "@/lib/skills";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
@@ -228,124 +227,4 @@ export function ConversationObjectDialog({
       </div>
     </footer>
   </Modal>;
-}
-
-export function ConversationSkillDialog({
-  projectId,
-  value,
-  onChange,
-  onClose,
-}: {
-  projectId: string;
-  value: SkillUse[];
-  onChange: (value: SkillUse[]) => void;
-  onClose: () => void;
-}) {
-  const { t: uiText } = useI18n();
-  const [selection, setSelection] = useState(value);
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
-  const list = useQuery({
-    queryKey: ["skills", projectId, "conversation-picker", query, offset],
-    queryFn: () =>
-      api.get<{ items: SkillCard[]; total: number }>(
-        `/projects/${projectId}/skills/catalog?q=${encodeURIComponent(query)}&offset=${offset}`,
-      ),
-  });
-  return (
-    <Modal
-      open
-      title={uiText("workbench:addSkillsForThisCreation")}
-      width={720}
-      onClose={onClose}
-      bodyClassName="conversation-picker"
-    >
-      <p className="conversation-picker-intro">{uiText("workbench:usingExistingCreativeMethodsToAssistTheAssistantIn")}</p>
-      <div className="conversation-picker-search">
-        <SearchField
-          label={uiText("workbench:searchSkills")}
-          placeholder={uiText("workbench:searchBySkillNameOrPurpose")}
-          value={query}
-          onValueChange={(v) => {
-            setQuery(v);
-            setOffset(0);
-          }}
-        />
-      </div>
-      <div className="conversation-picker-results">
-        {list.isPending && <p role="status">{uiText("workbench:readingSkills")}</p>}
-        {list.isError && (
-          <p role="alert">{uiText("workbench:skillReadingFailed")}<button onClick={() => list.refetch()}>{uiText("common:retryClipdetails")}</button>
-          </p>
-        )}
-        {list.data?.items.map((s) => {
-          const checked = selection.some((v) => v.id === s.id);
-          return (
-            <button
-              key={s.id}
-              className="conversation-object-row"
-              aria-pressed={checked}
-              disabled={
-                !s.id || !s.revision || (!checked && selection.length >= 3)
-              }
-              onClick={() =>
-                setSelection(
-                  checked
-                    ? selection.filter((v) => v.id !== s.id)
-                    : [
-                        ...selection,
-                        { id: s.id!, revision: s.revision!, name: s.name },
-                      ],
-                )
-              }
-            >
-              <span className="conversation-object-cover skill">
-                <Sparkles size={23} />
-              </span>
-              <span className="conversation-object-copy">
-                <strong>{s.name}</strong>
-                <span>{s.description || uiText("workbench:noInstructionsYet")}</span>
-              </span>
-              <span className="conversation-choice-check">
-                {checked && <Check size={14} />}
-              </span>
-            </button>
-          );
-        })}
-        {list.data?.total === 0 && (
-          <p className="conversation-picker-empty">
-            {query
-              ? uiText("workbench:noMatchingSkillsFound")
-              : uiText("workbench:noCreativeSkillsYetInstallOrCreateASkill")}
-          </p>
-        )}
-        {!!list.data && list.data.total > 24 && (
-          <div className="conversation-picker-pagination">
-            <Button
-              variant="ghost"
-              disabled={!offset}
-              onClick={() => setOffset(offset - 24)}
-            >{uiText("common:previous")}</Button>
-            <Button
-              variant="ghost"
-              disabled={offset + 24 >= list.data.total}
-              onClick={() => setOffset(offset + 24)}
-            >{uiText("common:next")}</Button>
-          </div>
-        )}
-      </div>
-      <footer className="conversation-picker-footer">
-        <span>{uiText("workbench:selectedLength3Items", { length: selection.length })}</span>
-        <div>
-          <Button variant="ghost" onClick={onClose}>{uiText("common.cancel")}</Button>
-          <Button
-            onClick={() => {
-              onChange(selection);
-              onClose();
-            }}
-          >{uiText("workbench:confirmTheSelection")}</Button>
-        </div>
-      </footer>
-    </Modal>
-  );
 }

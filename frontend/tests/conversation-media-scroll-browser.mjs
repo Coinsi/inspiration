@@ -84,9 +84,19 @@ try{
    const sizes = [];
    for (const [width, height] of [[390,844],[320,640],[1366,768],[1536,960],[1440,1250]]) {
     await page.setViewportSize({ width, height });
-    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    // Chrome can deliver the new width, then the new height, then the pane
+    // observer. Only scroll once both the viewport and the player use that size.
+    await page.waitForFunction(([width, height]) => {
+      const list = document.querySelector('.conversation-messages');
+      const frame = document.querySelector('.conversation-workspace').getBoundingClientRect();
+      const style = getComputedStyle(list);
+      const measured = parseFloat(style.getPropertyValue('--message-pane-height'));
+      const content = list.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      return Math.abs(frame.width - width) < 1 && Math.abs(frame.height - height) < 1
+        && Math.abs(content - measured) < 1;
+    }, [width, height], { timeout: 5000 });
     await player.evaluate(el => el.scrollIntoView({block: 'center', behavior: 'instant'}));
-    const result = await player.evaluate(el => {
+    const measurePlayer = () => player.evaluate(el => {
      const pane = el.closest('.conversation-messages').getBoundingClientRect();
      const movie = el.getBoundingClientRect();
      const controls = el.querySelector('.media-player-controls');
@@ -95,12 +105,14 @@ try{
       bottom: pane.bottom - movie.bottom, overflow: controls.scrollWidth - controls.clientWidth,
      };
     });
-    sizes.push({width,height,...result});
+    sizes.push({width,height,...await measurePlayer()});
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    sizes.push({width,height,settled:true,...await measurePlayer()});
     await page.screenshot({ path: resolve(out, 'portrait-film-' + width + '.png') });
    }
    console.log('portrait video visibility', JSON.stringify(sizes));
    assert.ok(sizes.every(s => s.top >= -1 && s.bottom >= -1 && s.overflow <= 1));
-   assert.ok(sizes.at(-1).player > sizes[1].player);
+   assert.ok(sizes.at(-1).player > sizes.find(s => s.width === 320 && s.settled).player);
   }
   reports.push({scenario,before,after});
   await context.close();

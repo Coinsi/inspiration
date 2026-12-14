@@ -192,6 +192,7 @@ def _check_continuation(run, data, *, exact=False):
         original = AgentOptions(
             profile=run.context.get("profile", "standard"),
             use_memory=bool(run.context.get("use_memory")),
+            auto_memory=bool(run.context.get("auto_memory")),
             allow_sandbox=bool(run.context.get("allow_sandbox")),
         )
         if original != data.agent_options:
@@ -511,6 +512,7 @@ def start(db, ctx, conversation, message, data, history):
                 "conversation_request": request,
                 "task_generation_grants": True,
                 "use_memory": options.use_memory,
+                "auto_memory": options.auto_memory and options.use_memory,
                 "profile": options.profile if not data.media else "standard",
                 "allow_sandbox": bool(options.allow_sandbox and not data.media),
                 "history": copy.deepcopy(history.get("messages", [])),
@@ -568,6 +570,7 @@ def start(db, ctx, conversation, message, data, history):
         "model_provider": data.model_provider,
         "scope": [s.model_dump(mode="json") for s in data.scope],
         "skills": [s.model_dump(mode="json") for s in data.skills],
+        **({"applied_skills": _frozen_skills(run)} if data.skills else {}),
         "media": data.media.model_dump(mode="json") if data.media else None,
         # Keep the submitted command separate from live production metadata for
         # message idempotency and safe retry behavior.
@@ -1104,6 +1107,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "engine": run.engine,
             "event_sequence": run.event_sequence,
             "use_memory": bool(run.context.get("use_memory")),
+            "auto_memory": bool(run.context.get("auto_memory")),
             "allow_sandbox": bool(run.context.get("allow_sandbox")),
             "revision": run.revision,
             "status": run.status,

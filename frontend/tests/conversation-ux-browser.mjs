@@ -174,15 +174,15 @@ try{
  await page.waitForFunction(()=>document.querySelector('textarea')?.value==='');
  assert.equal(sends.length,2);assert.equal(sends[1].media,null);
  await page.setViewportSize({width:390,height:844});
- assert.equal(await page.getByRole('button',{name:'技能',exact:true}).isVisible(),false);
+ assert.equal(await page.getByRole('button',{name:'搜索技能、提示词或片段',exact:true}).isVisible(),false);
  await page.getByRole('button',{name:'创作设置',exact:true}).click();
- await page.getByRole('button',{name:'技能',exact:true}).waitFor();
+ await page.getByRole('button',{name:'搜索技能、提示词或片段',exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  const settings=await page.locator('.conversation-extra-controls').boundingBox();
  assert.ok(settings.x>=0&&settings.x+settings.width<=390);
  await page.screenshot({path:resolve(out,'mobile-settings-light.png'),fullPage:true});
  await page.keyboard.press('Escape');
- assert.equal(await page.getByRole('button',{name:'技能',exact:true}).isVisible(),false);
+ assert.equal(await page.getByRole('button',{name:'搜索技能、提示词或片段',exact:true}).isVisible(),false);
  await page.evaluate(()=>document.documentElement.className='dark');
  const discussion=answer.getByRole('button',{name:'讨论这张',exact:true});
  const initialDiscussionStyle=await discussion.evaluate(button=>({color:getComputedStyle(button).color,foreground:getComputedStyle(button).getPropertyValue('--fg'),disabled:button.disabled,opacity:getComputedStyle(button).opacity}));
@@ -218,9 +218,9 @@ try{
  conversation={...conversation,messages:[conversation.messages[0],{...conversation.messages[1],status:'completed',context:{production:{run_id:'run',status:'succeeded',revision:2,is_current:true},outputs:[{id:'done-image',type:'image',blob_hash:'image'}]}}]};
  run={...run,status:'succeeded',revision:2,tasks:run.tasks.map(task=>({...task,status:'succeeded'}))};
  await page.reload();
- await page.getByText('结果已准备好',{exact:true}).waitFor();
- assert.equal(await page.locator('.conversation-generation').count(),0);
  await page.getByRole('button',{name:'讨论这张',exact:true}).waitFor();
+ assert.equal(await page.locator('.conversation-generation').count(),0);
+ assert.equal(await page.locator('.conversation-jump').count(),0, 'a visible result does not need a second completion banner');
   // Old production records must not revive a media placeholder or a completion hint.
   conversation={...conversation,messages:[conversation.messages[0],{...conversation.messages[1],status:'running',context:{production:{run_id:'run',status:'running',revision:3,is_current:true},media_progress:{kind:'video',phase:'generating',title:'正在生成视频',message:'正在生成。',started_at:timestamp,updated_at:timestamp,completed_outputs:0}}}]};
   run={...run,status:'running',revision:3,tasks:run.tasks.map(task=>({...task,status:'waiting_job'}))};

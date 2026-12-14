@@ -348,38 +348,66 @@ def _compose(db, ctx, args):
 
 
 def initial_output(goal):
-    """Recognize an explicit file delivery in a free-text coordinator request."""
+    """Require evidence of delivery for explicit requests, never grant execution."""
     import re
 
     from app.modules.harness.media_quote import enquiry, instruction
 
     if enquiry(goal):
         return {}
-    goal = instruction(goal)
-    for clause in re.split(r"[，,。！？\n;；]|(?<=[.!?])\s+", goal.lower()):
+    goal = instruction(goal).lower()
+    if re.search(
+        r"(?:不要|不需要|不用|先别|暂不|禁止|别)(?:真的|实际|直接|帮我|给我|去|再|先)*"
+        r"(?:生[成图]|出图|画|渲染|制作|提交|执行|做(?:成|图|视频))|"
+        r"\b(?:do not|don't|never)\s+(?:actually\s+)?(?:generate|draw|make|create|render|submit)\b",
+        goal,
+    ):
+        return {}
+    for clause in re.split(r"[，,。！？\n;；]|(?<=[.!?])\s+", goal):
         if re.search(
-            r"如何|怎么|怎样|不要|不用|不需要|先别|how (?:do|to|can)|do not|don't", clause
+            r"如何|怎么|怎样|为什么|为何|多久|多长时间|多长的时间|多慢|"
+            r"不要|不用|不需要|先别|能否|能不能|能[做画生].{0,50}吗|是否|"
+            r"支持.{0,12}(?:吗|么)|可以.{0,30}吗|假如|如果|能做什么|"
+            r"(?:生成|画|制作|导出)(?:了|过|失败)|(?:生图|出图|视频)(?:好慢|太慢|失败|报错)|"
+            r"\b(?:how (?:do|to|can|would|long)|why|can (?:i|you)|is it possible|if i|"
+            r"do not|don't|already|failed to)\b",
+            clause,
         ):
             continue
         action = (
-            r"(?:交付|制作|做出|做一|生成|导出|渲染|输出|合成|"
-            r"create|make|generate|deliver|produce|render|export)"
+            r"(?:交付|制作|做出|做成|做(?=[一两二三四五六七八九十\d个张段条])|生成|"
+            r"(?:给我|来|生|出)(?=[一两二三四五六七八九十\d]?[张幅段条])|"
+            r"导出|渲染|输出|合成|转成|变成|改成|画成|绘制|画(?=[一两二三四五六七八九十\d张幅个])|"
+            r"\b(?:create|make|generate|draw|deliver|produce|render|export|turn\b.{0,40}?\binto)\b)"
         )
         medium = (
             r"(?:mp4|视频|短片|成片|影片|video|movie|png|jpe?g|图片|图像|海报|"
-            r"image|poster|音频|配乐|mp3|wav|audio)"
+            r"插画|立绘|肖像|封面图|壁纸|幅画|张图(?!表|纸|标|谱|解|例|层|片集)|"
+            r"张.{1,40}?的图(?=吧|呀|啊|试试|看看|[.!?]|$)|"
+            r"\b(?:image|poster|picture|portrait|illustration)s?\b|音频|配乐|mp3|wav|audio)"
         )
         match = re.search(action + r"[^，,。！？;；]{0,60}?" + "(" + medium + ")", clause)
         if not match:
-            continue
+            # A conversational follow-up can omit the noun entirely. Avoid
+            # turning mentions of a tool, a workflow, or a tutorial into orders.
+            match = re.search(
+                r"(?:^|帮我|给我|直接|就|再|请|那你|给[她他它]|按.{1,24})(?:来|生|出|画|做)"
+                r"(?:一|两|[二三四五六七八九十\d])?(张图(?!表|纸|标|谱|解)|图(?!生|表|标|纸|谱|解)|"
+                r"张(?:吧|就好|试试|看看|$)|段视频|个视频|条视频|视频)"
+                r"(?!功能|工具|模型|流程|接口|能力|的(?:方法|步骤|技巧))",
+                clause,
+            )
+            if not match:
+                continue
         if re.search(
-            r"脚本|提示词|方案|教程|思路|分镜表|prompt|tutorial|\b(?:scripts?|storyboards?|plans?)\b",
+            r"脚本|提示词|方案|教程|思路|分镜表|文案|关键词|示例|说明|prompt|tutorial|"
+            r"\b(?:scripts?|storyboards?|plans?)\b",
             clause,
         ):
             continue
         kind = match.group(1)
         medium = "image"
-        if kind in {"mp4", "视频", "短片", "成片", "影片", "video", "movie"}:
+        if kind.endswith("视频") or kind in {"mp4", "短片", "成片", "影片", "video", "movie"}:
             medium = "video"
         elif kind in {"音频", "配乐", "mp3", "wav", "audio"}:
             medium = "audio"

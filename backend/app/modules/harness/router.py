@@ -54,6 +54,18 @@ def runtime_status(ctx: ProjectContext = RUN, db: Session = DB):
     }
 
 
+@router.get("/commands")
+def composer_commands(
+    search: str = Query("", max_length=120),
+    kind: Literal["skill", "prompt", "fragment"] | None = None,
+    offset: int = Query(0, ge=0, le=10000),
+    limit: int = Query(18, ge=1, le=40),
+    ctx: ProjectContext = RUN,
+    db: Session = DB,
+):
+    return project_tools.composer_commands(db, ctx, search.strip(), kind, offset, limit)
+
+
 @router.get("/resources")
 def list_resources(
     filters: Annotated[project_tools.Browse, Query()], ctx: ProjectContext = RUN, db: Session = DB
@@ -67,6 +79,7 @@ def read_resource(
     resource_id: uuid.UUID,
     expected_updated_at: datetime | None = None,
     offset: int = Query(0, ge=0, le=100_000_000),
+    limit: int = Query(6000, ge=100, le=12000),
     plain_text: bool = False,
     ctx: ProjectContext = RUN,
     db: Session = DB,
@@ -74,10 +87,16 @@ def read_resource(
     return project_tools.read(
         db, ctx, None,
         project_tools.Read(
-            kind=kind, id=resource_id, offset=offset, expected_updated_at=expected_updated_at
+            kind=kind, id=resource_id, offset=offset, limit=limit,
+            expected_updated_at=expected_updated_at
         ),
         plain_text=plain_text,
     )
+
+
+@router.get("/memories/capture/{source_id}")
+def memory_capture_status(source_id: uuid.UUID, ctx: ProjectContext = RUN, db: Session = DB):
+    return memory.capture_status(db, ctx, source_id)
 
 
 @router.get("/memories")

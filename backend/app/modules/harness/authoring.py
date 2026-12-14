@@ -140,7 +140,10 @@ class NovelDraft(Change):
                 expected_revision=first.content_revision,
             ),
         )
-        return [{**ref("novel", novel), "entries": 1}, {**ref("chapter", chapter), "parent_name": novel.title}]
+        return [
+            {**ref("novel", novel), "entries": 1},
+            {**ref("chapter", chapter), "parent_name": novel.title},
+        ]
 
 
 class NewChapter(Change):
@@ -214,7 +217,14 @@ class Screenplay(Change):
         if self.link_to_current_work:
             work = db.get(CreativeWork, uuid.UUID(str(context.work_id)), populate_existing=True)
             work.script_id = script.id
-        return [ref("script", script), *(ref("scene", scene) for scene in script.screenplay)]
+        return [
+            ref("script", script),
+            *(
+                {**ref("scene", scene), "parent_name": script.title, "parent_id": str(script.id),
+                 "ordinal": scene.ordinal}
+                for scene in script.screenplay
+            ),
+        ]
 
 
 class DraftShot(StoryboardShotSuggestion):
@@ -267,7 +277,9 @@ class Storyboard(Change):
 
         files = _files(db, ctx, "shot", [str(shot.id) for shot in shots])
         return [
-            {**ref("shot", shot), **pin} for shot, pin in zip(shots, files, strict=True)
+            {**ref("shot", shot), **pin, "parent_name": scene.title, "parent_id": str(scene.id),
+             "ordinal": shot.ordinal}
+            for shot, pin in zip(shots, files, strict=True)
         ]
 
 

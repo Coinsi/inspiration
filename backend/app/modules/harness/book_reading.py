@@ -272,6 +272,12 @@ def _store(db, batch):
 
 
 def pins_for(run, task, files):
+    if run.conversation_id and files:
+        from app.modules.harness.generation_context import enabled, planning_with_files
+
+        direct = run.context.get("direct_request") and enabled(run, task)
+        if direct or planning_with_files(run, task):
+            return [f for f in files if f["kind"] == "novel"]
     if (
         not run.conversation_id
         or task.kind != "agent"

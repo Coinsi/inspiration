@@ -114,6 +114,7 @@ class AgentOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     profile: Literal["standard", "extended"] = "standard"
     use_memory: bool = True
+    auto_memory: bool = Field(default=False, exclude_if=lambda value: not value)
     allow_sandbox: bool = False
 
 
@@ -139,7 +140,10 @@ class Send(BaseModel):
     @model_validator(mode="after")
     def media_controls(self):
         if self.project_files and (
-            self.media
+            (self.media and (
+                self.media.request_type not in {"image", "video"}
+                or any(f.kind in {"skill", "media_version"} for f in self.project_files)
+            ))
             or (self.production and self.production.action not in {"respond", "guidance", "reply"})
         ):
             raise ValueError(render_labels(msg("projectTools.chatOnly")))

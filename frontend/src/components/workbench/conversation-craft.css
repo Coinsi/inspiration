@@ -1,0 +1,174 @@
+/* The command list stays attached to the composer even in a narrow chat panel. */
+.composer-commands {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--menu-radius);
+  background: hsl(var(--card));
+  color: hsl(var(--fg));
+  box-shadow: var(--menu-shadow);
+  font-size: 13px;
+  overflow: hidden;
+}
+.composer-commands :is(button, input):focus-visible, .craft-memory button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.commands-search, .commands-filters, .commands-foot, .commands-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: hsl(var(--muted));
+}
+.commands-search { gap: 10px; margin: 0 6px 6px; border-bottom: 1px solid hsl(var(--border)); }
+.commands-search input { flex: 1; width: 0; padding: 8px 4px; background: transparent; color: hsl(var(--fg)); }
+.commands-filters { padding: 2px 2px 6px; overflow-x: auto; scrollbar-width: none; }
+.commands-filters button {
+  flex-shrink: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  line-height: 1.4;
+}
+.commands-filters button:last-child { padding: 7px; margin-left: auto; }
+.commands-filters button:hover, .commands-filters button[aria-pressed="true"] {
+  background: hsl(var(--fg) / .07);
+  color: hsl(var(--fg));
+}
+.commands-list { overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.commands-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 11px;
+  text-align: start;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+.commands-list button[aria-selected="true"] { background: var(--menu-highlight); }
+.commands-list button[aria-disabled="true"] { opacity: .6; }
+.commands-list button > span { display: grid; min-width: 0; gap: 2px; }
+.commands-list bdi, .commands-list span small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commands-list bdi { font-size: 14px; font-weight: 500; }
+.commands-list button > :last-child { flex-shrink: 0; margin-left: auto; }
+.commands-list button > svg { flex-shrink: 0; color: hsl(var(--success)); }
+.commands-list small, .commands-foot { font-size: 12px; color: hsl(var(--muted)); }
+.commands-foot { margin: 4px 6px 0; padding: 8px 4px 2px; border-top: 1px solid hsl(var(--border)); }
+.commands-foot svg:last-child { margin-left: 12px; }
+.commands-note { justify-content: center; font-size: 13px; padding: 9px 10px; overflow-wrap: anywhere; }
+button.commands-note:hover { color: hsl(var(--fg)); }
+.conversation-compose.is-file-drag { position: relative; }
+.craft-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: hsl(var(--accent));
+  background: hsl(var(--card) / .96);
+  border-radius: inherit;
+  font-size: 14px;
+  pointer-events: none;
+}
+.craft-memory {
+  margin: 8px -5px -4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  color: hsl(var(--muted));
+  font-size: 12px;
+}
+.craft-memory button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  min-height: 28px;
+  border-radius: 7px;
+  max-width: calc(100% - 28px);
+}
+.craft-memory svg { flex: none; }
+.craft-memory button:first-child svg { color: hsl(var(--accent)); }
+.craft-memory button:hover { background: hsl(var(--fg) / .06); color: hsl(var(--fg)); }
+.craft-memory button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.craft-memory small { width: 100%; color: hsl(var(--danger)); }
+.conversation-run-log.craft-reading summary { gap: 8px; }
+.craft-reading > summary, .production-brief .production-brief-toggle {
+  max-width: 100%;
+  text-align: start;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.craft-reading > summary > svg, .production-brief-toggle > svg { flex: none; }
+.craft-reading > summary > span[role="status"], .production-brief-toggle > span { color: hsl(var(--fg) / .86); }
+.craft-reading > summary .conversation-request-time, .production-brief-toggle .conversation-request-time {
+  display: inline-flex;
+  gap: 6px;
+  margin: 0;
+  line-height: 1.4;
+  color: hsl(var(--muted));
+}
+.production-brief:is([data-stage="waiting_input"], [data-stage="waiting_review"], [data-stage="needs_plan_approval"])
+  .production-brief-toggle > svg:first-child { color: hsl(var(--warning)); }
+.production-brief[data-stage="needs_attention"] .production-brief-toggle > svg:first-child { color: hsl(var(--danger)); }
+.production-task .production-brief .production-brief-action {
+  padding-inline: 10px;
+  background: hsl(var(--fg) / .065);
+  color: hsl(var(--fg));
+  border-radius: 8px;
+}
+.production-brief-note[role="alert"] { line-height: 1.65; overflow-wrap: anywhere; }
+.production-brief-toggle .conversation-request-time time,
+.craft-reading > summary .conversation-request-time time { white-space: nowrap; }
+.craft-pulse {
+  display: inline-block;
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-inline: 7px;
+  background: hsl(var(--accent));
+  border-radius: 50%;
+  box-shadow: -7px 0 0 hsl(var(--accent) / .6), 7px 0 0 hsl(var(--accent) / .45);
+}
+@keyframes craft-pulse {
+  0%, 100% { opacity: .66; box-shadow: -7px 0 0 1px hsl(var(--accent)), 7px 0 0 -1px hsl(var(--accent) / .48); }
+  35% { opacity: 1; }
+  70% { opacity: .8; box-shadow: -7px 0 0 -1px hsl(var(--accent) / .45), 7px 0 0 1px hsl(var(--accent)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .craft-pulse { animation: craft-pulse 1.75s ease-in-out infinite; }
+}
+.conversation-submit-controls .conversation-tool.craft-stop { color: hsl(var(--fg)); }
+.conversation-submit-controls .conversation-tool.craft-stop:hover { color: hsl(var(--danger)); }
+@container chat-composer (max-width: 520px) {
+  .integrated-history .conversation-compose-tools .conversation-model-controls { flex: 1 1 146px; gap: 2px; }
+  .integrated-history .conversation-compose-tools .conversation-compose-actions { flex: 1 0 auto; gap: 0; }
+  .integrated-history .conversation-model-controls .composer-model-picker { flex: 1 1 auto; }
+  .integrated-history .conversation-model-controls .composer-model-trigger { padding-inline: 4px; gap: 4px; }
+  .integrated-history .conversation-model-controls .composer-model-trigger > svg { flex-shrink: 0; }
+}
+@container chat-composer (max-width: 375px) {
+  .integrated-history .conversation-compose-actions :is(.conversation-tool, .conversation-add-menu > button) {
+    min-width: 36px;
+    width: 36px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 767px), (max-height: 570px), (pointer: coarse) {
+  .commands-foot { display: none; }
+  .commands-filters { gap: 2px; }
+  .commands-filters button { min-height: 36px; padding-inline: 8px; }
+  .commands-search input { font-size: 16px; }
+  .commands-list button { min-height: 44px; gap: 9px; }
+  .craft-memory button { min-height: 36px; }
+  .craft-reading > summary .conversation-request-time, .production-brief-toggle .conversation-request-time { flex-shrink: 0; }
+  .production-task .production-brief .production-brief-action { min-height: 38px; padding-inline: 13px; }
+}

@@ -1,6 +1,6 @@
 """User-owned, project-isolated creative memory.
 
-Only an explicit user command or approval can write. Dynamic recall is read from
+Only an explicit user command, opt-in capture or approval can write. Recall is read from
 the current database, never from a frozen model chat, and never expands grants.
 """
 
@@ -79,6 +79,30 @@ def _visible(ctx, work_id):
     if work_id:
         scope = or_(scope, Memory.work_id == work_id)
     return (*_owned(ctx), scope)
+
+
+def capture_status(db, ctx, source_id):
+    """Check one suggestion without loading all the user's memory contents into chat."""
+    require(ctx.role, "agent.run")
+    hint = ConversationMessage.context["memory_hint"]
+    same = Memory.source_message_id == source_id
+    count, saved = db.execute(
+        select(func.count(), func.count().filter(same))
+        .select_from(ConversationMessage)
+        .join(Conversation)
+        .join(Memory, Memory.work_id.is_not_distinct_from(Conversation.work_id))
+        .where(
+            ConversationMessage.id == source_id,
+            ConversationMessage.role == "user",
+            Conversation.project_id == ctx.project.id,
+            Conversation.created_by == ctx.user.id,
+            Conversation.archived_at.is_(None),
+            *_owned(ctx),
+            or_(same, func.lower(Memory.title) == func.lower(hint["title"].astext),
+                Memory.content == hint["content"].astext),
+        )
+    ).one()
+    return {"saved": bool(saved), "duplicate": bool(count and not saved)}
 
 
 def listing(db, ctx, work_id=None):

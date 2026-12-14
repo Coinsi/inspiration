@@ -200,6 +200,8 @@ def _visible(project_id, resource):
             Script.deleted_at.is_(None),
             or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)),
         )
+        parent = Scene if model is Shot else Script
+        query = query.add_columns(parent.title.label("parent_name"))
     elif model in (MediaVersion, TranscriptionRun):
         if model is TranscriptionRun:
             query = query.join(MediaVersion, MediaVersion.id == TranscriptionRun.version_id)
@@ -223,7 +225,7 @@ def _visible(project_id, resource):
     return query
 
 
-def bind_files(db, ctx, files, *, destinations=False, validate_only=False):
+def bind_files(db, ctx, files, *, destinations=False, validate_only=False, excerpt_limit=0):
     """One scoped query for a mixed batch. Labels always come from the database."""
     if not files:
         return []
@@ -242,6 +244,13 @@ def bind_files(db, ctx, files, *, destinations=False, validate_only=False):
             visible = visible.add_columns(binding().label("book"))
         elif kind == "chapter" and not validate_only:
             visible = visible.add_columns(func.length(Chapter.content).label("characters"))
+        if excerpt_limit:
+            from app.modules.harness.text_tools import content
+
+            # Slice in PostgreSQL. No per-item reads, even for mixed project references.
+            visible = visible.add_columns(
+                func.left(content(resource), excerpt_limit + 1).label("excerpt")
+            )
         query = visible.subquery()
         extra = []
         if destinations:
@@ -257,7 +266,14 @@ def bind_files(db, ctx, files, *, destinations=False, validate_only=False):
                     "ordinal", query.c.ordinal, "characters", query.c.characters,
                     type_=JSONB,
                 )
+            elif kind in {"scene", "shot"} and not validate_only:
+                info = func.jsonb_build_object(
+                    "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
+                    "ordinal", query.c.ordinal, type_=JSONB,
+                )
             extra = [info.label("metadata")]
+        if excerpt_limit:
+            extra.append(query.c.excerpt)
         queries.append(
             select(
                 literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at, *extra
@@ -276,8 +292,45 @@ def bind_files(db, ctx, files, *, destinations=False, validate_only=False):
             data.update(code=row.code, asset_kind=row.asset_kind)
         elif row.metadata:
             data.update(row.metadata)
+        if excerpt_limit:
+            excerpt = row.excerpt or ""
+            data.update(excerpt=excerpt[:excerpt_limit], truncated=len(excerpt) > excerpt_limit)
         result.append(data)
     return result
+
+
+def composer_commands(db, ctx, search, kind, offset, limit):
+    """One bounded project-scoped lookup. Fetch full text only on selection."""
+    queries = []
+    for key, summary in (
+        ("skill", CreativeSkill.document["description"].astext),
+        ("prompt", Prompt.positive),
+        ("fragment", PromptFragment.text),
+    ):
+        if kind and kind != key:
+            continue
+        row = RESOURCES[key]
+        model = row.model
+        title = _title(row)
+        query = _visible(ctx.project.id, row)
+        if search:
+            query = query.where(or_(
+                title.icontains(search, autoescape=True),
+                func.left(summary, 240).icontains(search, autoescape=True),
+            ))
+        queries.append(query.with_only_columns(
+            literal(key).label("kind"), model.id, title.label("name"), model.updated_at,
+            (model.revision if key == "skill" else literal(None)).label("revision"),
+            func.left(summary, 100).label("description"),
+        ).order_by(model.updated_at.desc(), model.id).limit(offset + limit + 1))
+    rows = union_all(*queries).subquery()
+    result = db.execute(select(rows).order_by(
+        rows.c.updated_at.desc(), rows.c.id, rows.c.kind
+    ).offset(offset).limit(limit + 1)).mappings().all()
+    return {
+        "items": [dict(item) for item in result[:limit]],
+        "more": len(result) > limit,
+    }
 
 
 def browse(db, ctx, context, args):

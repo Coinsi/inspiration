@@ -26,7 +26,7 @@ export type MediaProgress = {
   task_id?: string;
 };
 
-function RequestTime({ progress }: { progress: MediaProgress }) {
+export function RequestTime({ progress }: { progress: Pick<MediaProgress, "started_at" | "updated_at"> }) {
   const { t, lang } = useI18n();
   const started = Date.parse(progress.started_at || "");
   const updated = Date.parse(progress.updated_at || "");
@@ -67,14 +67,14 @@ function RequestTime({ progress }: { progress: MediaProgress }) {
   const format = new Intl.DateTimeFormat(lang, {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   });
-  return <div className="conversation-request-time">
+  return <span className="conversation-request-time">
     <time dateTime={progress.started_at!} title={format.format(started)}>
       {t("workbench:productionElapsed", { duration })}
     </time>
     {updated >= started && updated <= Date.now() && <time dateTime={progress.updated_at!}>
       {t("workbench:productionUpdated", { time: format.format(updated) })}
     </time>}
-  </div>;
+  </span>;
 }
 
 function BatchProgress({ progress, steps, onDetails }: {
@@ -139,7 +139,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
   const stage = progress.stage && ["pending_dispatch", "provider_queued", "validating", "queued_alternate", "retrying_read"].includes(progress.stage)
     ? progress.title : progress.phase === "queued" ? uiText("workbench:submittedWaitingToStart")
     : progress.phase === "materializing" ? uiText("workbench:readingTheGeneratedResults") : uiText("workbench:generatingKind", { kind });
-  return <figure className="conversation-generation" data-phase={progress.phase} aria-label={uiText("workbench:kindGenerationProgress", { kind })}>
+  return <figure className="conversation-generation craft-generation" data-kind={progress.kind} data-phase={progress.phase} aria-label={uiText("workbench:kindGenerationProgress", { kind })}>
     <div className="conversation-generation-viewport" aria-hidden="true">
       <Icon size={30} strokeWidth={1.3} />
     </div>
@@ -148,7 +148,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
         {progress.phase === "queued" ? <Clock3 size={15} /> : <Loader2 size={15} className="conversation-generation-spin" />}
         <strong>{progress.stage === "preparing_brief" ? uiText("core:preparingBrief") : checks ? uiText("workbench:fileChecks", checks) : stage}</strong>
       </div>
-      {progress.stage === "retrying_read" && <small>{progress.message}</small>}
+      {progress.message && progress.message !== stage && <small>{progress.message}</small>}
       {progress.completed_outputs > 0 && <small>{uiText("workbench:thereAreCompletedOutputsResultsAvailableForViewing", { completed_outputs: progress.completed_outputs })}</small>}
     </figcaption>
     <RequestTime progress={progress} />

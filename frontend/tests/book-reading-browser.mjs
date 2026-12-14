@@ -97,18 +97,24 @@ try {
     await page.locator(".conversation-file-outputs").waitFor({ timeout: 30000 });
     const outputs = page.locator(".conversation-file-outputs button");
     assert.equal(await outputs.count(), 3);
-    assert.equal((await outputs.first().boundingBox()).width, 66);
+    assert.equal(await page.locator(".conversation-file-outputs .library-series").count(), 1);
+    assert.equal(await page.locator(".conversation-user-content .library-series").count(), 1);
+    assert.ok((await outputs.first().boundingBox()).width >= 160, "Chapter results need room for a readable title");
+    assert.equal(await outputs.nth(1).locator("bdi").innerText(), chapters[1].name);
+    assert.match(await outputs.nth(1).locator("small").innerText(), /章节/);
     assert.equal(await page.locator(".conversation-user-content p .conversation-file-chips").count(), 2);
     const coverage = page.locator(".library-reading:not(.library-investigation)");
-    assert.match(await coverage.locator("summary").innerText(), /4,223/);
+    assert.equal(await coverage.isVisible(), false, "Hide the reading log until sources are expanded");
     const citations = page.locator(".conversation-citation");
     await citations.first().waitFor();
     assert.equal(await citations.count(), 1);
     assert.match(await citations.first().getAttribute("aria-label"), /4 · 第二章/);
     const evidence = page.locator(".library-investigation");
-    assert.match(await evidence.locator("summary").innerText(), /6.*1/);
-    await evidence.locator("summary").click();
-    assert.equal(await evidence.locator("li").getAttribute("value"), "4");
+    const disclosure = evidence.locator(":scope > summary");
+    assert.match(await disclosure.innerText(), /6.*1/);
+    await disclosure.click();
+    assert.match(await coverage.locator("summary").innerText(), /4,223/);
+    assert.equal(await evidence.locator(":scope > ol > li").getAttribute("value"), "4");
     await citations.first().click();
     const mark = page.locator(".library-manuscript mark");
     assert.match(await mark.innerText(), /^旧码头的灯火/);
@@ -117,8 +123,9 @@ try {
     await mark.waitFor({ state: "detached" });
     assert.match(await page.locator(".library-manuscript").innerText(), /^两声汽笛/);
     if (width <= 980) await page.keyboard.press("Escape");
-    await evidence.locator("summary").click();
+    await disclosure.click();
     await save("chat");
+    await disclosure.click();
     await coverage.locator("summary").click();
     await coverage.locator("ol button").last().click();
     await page.locator(".library-manuscript").waitFor();
@@ -148,10 +155,10 @@ try {
     assert.deepEqual(await page.locator(".conversation-citation-run").allTextContents(), ["1。", "2。"]);
     assert.equal(await citations.evaluateAll(nodes => nodes.every(node =>
       node.parentElement.getClientRects().length === 1)), true, "do not wrap punctuation separately");
-    await evidence.locator("summary").click();
+    await disclosure.click();
     assert.deepEqual(await evidence.locator(".library-source-number").allTextContents(), ["1", "2"]);
     await save("answer");
-    await evidence.locator("ol button").last().click();
+    await evidence.locator(":scope > ol button").last().click();
     assert.match(await mark.innerText(), /^旧码头的灯火/);
     assert.equal(await mark.evaluate(node => {
       const container = node.parentElement.getBoundingClientRect();

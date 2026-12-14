@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   ArrowLeft, BookMarked, BookOpen, Boxes, Captions, ChevronRight, Clapperboard,
-  ClipboardCheck, Film, FileText, Files, GalleryHorizontalEnd, Image, Images, Layers,
+  ClipboardCheck, Film, FileText, Files, GalleryHorizontalEnd, GripVertical, Image, Images, Layers,
   LibraryBig, ListVideo, MessageSquareText, NotebookPen, Package, Paperclip,
   Scissors, ScrollText, Sparkles, Palette, Video, WandSparkles, X, type LucideIcon,
 } from "lucide-react";
@@ -38,6 +38,7 @@ type LibraryProps = {
   open: (value: LibraryView) => void;
   onClose: () => void;
   onChoose: (item: FileSelection, media?: ComposerReference) => void;
+  onFileDrag: (item?: FileSelection, media?: ComposerReference) => void;
   files: FileSelection[];
   skills: { id: string }[];
   references: ComposerReference[];
@@ -63,7 +64,7 @@ const fileIcons: Record<string, [LucideIcon, string]> = {
   cut: [Scissors, "warning"], review: [ClipboardCheck, "success"], annotation: [MessageSquareText, "info"],
   prompt: [WandSparkles, "warning"], fragment: [Layers, "accent"], skill: [Sparkles, "warning"],
 };
-function FileIcon({ kind, size = 17 }: { kind: string; size?: number }) {
+export function FileIcon({ kind, size = 17 }: { kind: string; size?: number }) {
   const [Icon, tone] = fileIcons[kind] || [FileText, "accent"];
   return <Icon size={size} aria-hidden className="library-type-icon" style={{ color: "hsl(var(--" + tone + "))" }} />;
 }
@@ -95,32 +96,101 @@ function asMedia(item: FileItem): ComposerReference | undefined {
   };
 }
 
-export function FileChips({ files, open, remove, disabled, output }: {
-  files?: SavedResource[]; open: (item: SavedResource) => void;
-  remove?: (file: SavedResource) => void; disabled?: boolean; output?: boolean;
+export const projectDragType = "application/x-inspiration-project-item";
+
+function selection(file: FileItem): FileSelection {
+  return {
+    id: file.id, kind: file.kind, name: name(file), expected_updated_at: file.updated_at,
+    revision: file.revision, parent_id: file.parent_id, parent_name: file.parent_name,
+    ordinal: file.ordinal, entries: file.entries, characters: file.characters,
+  };
+}
+
+function dragProps(item: FileItem, start: LibraryProps["onFileDrag"], disabled: boolean) {
+  return {
+    draggable: !disabled,
+    onDragStart(event: DragEvent) {
+      if (disabled) { event.preventDefault(); return; }
+      // Only a marker goes on the OS dragboard. The source and receiver
+      // must be in the same mounted project composer.
+      event.dataTransfer.setData(projectDragType, "attach");
+      event.dataTransfer.effectAllowed = "copy";
+      start(selection(item), asMedia(item));
+    },
+    onDragEnd: () => start(),
+  };
+}
+
+const sequenceParents: Record<string, string> = { chapter: "novel", scene: "script", shot: "scene" };
+
+function series(files: SavedResource[], enabled: boolean) {
+  const groups: SavedResource[][] = [];
+  for (const file of files) {
+    const previous = groups[groups.length - 1];
+    if (enabled && file.parent_id && file.parent_name && sequenceParents[file.kind] &&
+        previous?.[0].kind === file.kind && previous[0].parent_id === file.parent_id) {
+      previous.push(file);
+    } else groups.push([file]);
+  }
+  return groups;
+}
+
+type ReferenceActions = {
+  open: (item: SavedResource) => void;
+  remove?: (file: SavedResource) => void;
+  disabled?: boolean;
+  output?: boolean;
+};
+
+function FileReference({ file, sequence, open, remove, disabled, output }: ReferenceActions & {
+  file: SavedResource; sequence: boolean;
+}) {
+  const title = name(file);
+  const description = [label(file.kind), title, ...metadata(file)].join(" · ");
+  const type = file.kind === "novel" ? t("workbench:libraryWhole") : label(file.kind);
+  const length = file.characters != null ? t("workbench:libraryCharacters", { n: amount(file.characters) }) : "";
+  const extra = file.kind === "novel" && file.entries != null
+    ? t("workbench:libraryEntries", { n: amount(file.entries) })
+    : (!sequence && file.parent_name) || length || file.code;
+  return <span className="library-reference" data-kind={file.kind}>
+    <button type="button" onClick={() => open(file)}
+      aria-label={t("workbench:libraryRead", { name: title })} aria-description={description} title={description}>
+      {!sequence && <span className="library-reference-art"><FileIcon kind={file.kind} size={output ? 22 : 17} /></span>}
+      <span className="library-reference-label"><bdi>{title}</bdi>
+        <small>{[type, extra].filter(Boolean).join(" · ")}</small>
+      </span>
+      {output && <ChevronRight size={14} aria-hidden />}
+    </button>
+    {remove && <button type="button" disabled={disabled} aria-label={t("workbench:libraryRemove", { name: title })}
+      onClick={() => remove(file)}><X size={14} /></button>}
+  </span>;
+}
+
+export function FileChips({ files = [], skills = [], ...actions }: ReferenceActions & {
+  files?: SavedResource[]; skills?: { id: string; name?: string; revision: number }[];
 }) {
   const [all, setAll] = useState(false);
-  if (!files?.length) return null;
+  if (!files.length && !skills.length) return null;
   // A single run can create, revise and lock the same file. Keep its latest label.
-  const unique = Array.from(new Map(files.map(file => [file.kind + file.id, file])).values());
-  const display = all || remove || output ? unique : unique.slice(0, 6);
-  return <span className={output ? "conversation-file-outputs" : "conversation-file-chips"} role="group"
-    aria-label={t(output ? "workbench:librarySaved" : "workbench:libraryOpen")}>
-    {display.map(file => {
-      const description = [label(file.kind), name(file), ...metadata(file)].join(" · ");
-      return <span key={file.kind + file.id}>
-        <button type="button" onClick={() => open(file)}
-          aria-label={t("workbench:libraryRead", { name: name(file) })} aria-description={description} title={description}>
-          <FileIcon kind={file.kind} size={output ? 25 : 15} />
-          {!output && file.kind === "chapter" && file.parent_name && <small>{file.parent_name}</small>}
-          <span>{name(file)}</span>
-          {!output && file.kind === "novel" && <small>{t("workbench:libraryWhole")}</small>}
-        </button>
-        {remove && <button type="button" disabled={disabled} aria-label={t("workbench:libraryRemove", { name: name(file) })}
-          onClick={() => remove(file)}><X size={14} /></button>}
+  const unique = Array.from(new Map(files.map(file => [file.kind + ":" + file.id, file])).values());
+  const display = all || actions.remove ? unique : unique.slice(0, 6);
+  return <span className={actions.output ? "conversation-file-outputs" : "conversation-file-chips"} role="group"
+    aria-label={t(actions.output ? "workbench:librarySaved" : "workbench:libraryOpen")}>
+    {series(display, !actions.remove).map(group => {
+      const first = group[0];
+      const key = first.kind + ":" + first.id;
+      if (group.length === 1) return <FileReference key={key} file={first} sequence={false} {...actions} />;
+      return <span className="library-series" role="group" data-kind={first.kind} key={key} aria-label={first.parent_name}>
+        <span className="library-series-title"><FileIcon kind={sequenceParents[first.kind]} size={16} />
+          <bdi>{first.parent_name}</bdi><small>{t("workbench:libraryGroupSize", { n: group.length })}</small>
+        </span>
+        {group.map(file => <FileReference key={file.id} file={file} sequence {...actions} />)}
       </span>;
     })}
     {display.length < unique.length && <Button type="button" variant="ghost" size="sm" onClick={() => setAll(true)}>+{unique.length - display.length}</Button>}
+    {skills.map(skill => <span className="library-skill-used" key={"skill:" + skill.id}>
+      <FileIcon kind="skill" size={14} /><bdi>{skill.name || label("skill")}</bdi><small>v{skill.revision}</small>
+    </span>)}
   </span>;
 }
 
@@ -146,8 +216,8 @@ export function BookReading({ book, open }: { book: ReadingCoverage; open: (item
   </details>;
 }
 
-export function ResearchSources({ trace, open }: {
-  trace: ReadingTrace; open: (item: SavedResource) => void;
+export function ResearchSources({ trace, open, children }: {
+  trace: ReadingTrace; open: (item: SavedResource) => void; children?: React.ReactNode;
 }) {
   if (trace.status === "closed" || (trace.status === "complete" && !trace.sources.length)) return null;
   const label = t("workbench:investigation." + trace.status, {
@@ -165,6 +235,7 @@ export function ResearchSources({ trace, open }: {
         </button>
       </li>)}
     </ol>
+    {children}
   </details>;
 }
 
@@ -187,9 +258,9 @@ function ErrorNotice({ error, retry }: { error: Error; retry: () => void }) {
   </div>;
 }
 
-function PageList({ projectId, folder, onChoose }: {
+function PageList({ projectId, folder, onChoose, onFileDrag, disabled }: {
   projectId: string; folder: Folder; onChoose: (item: FileItem) => void;
-}) {
+} & Pick<LibraryProps, "onFileDrag" | "disabled">) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   useEffect(() => {
@@ -221,9 +292,11 @@ function PageList({ projectId, folder, onChoose }: {
     {query.isSuccess && !rows.length && <p className="library-hint">{filter ? t("workbench:libraryNothing") : t("workbench:libraryNoItems", { kind: label(kind) })}</p>}
     <ul className="library-file-list">
       {rows.map(file => <li key={file.id}>
-        <button type="button" onClick={() => onChoose({ ...file, kind })}>
+        <button type="button" {...dragProps({ ...file, kind }, onFileDrag, disabled)}
+          title={t("workbench:libraryDrag")} onClick={() => onChoose({ ...file, kind })}>
           <FileIcon kind={kind} /><span>{name({ ...file, kind })}<small>{[...metadata(file), file.code,
             kind !== "chapter" && file.ordinal && "#" + file.ordinal, stamp(file)].filter(Boolean).join(" · ")}</small></span>
+          <GripVertical className="library-grip" size={16} aria-hidden />
           <ChevronRight size={15} />
         </button>
       </li>)}
@@ -300,7 +373,8 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
   const mark = anchor != null ? anchor - start : 0;
   const cited = anchor != null && mark < chars.length;
   return <div className="library-preview">
-    <h4><FileIcon kind={kind} />{name({ ...data, kind })}</h4>
+    <h4 {...dragProps({ ...data, kind }, props.onFileDrag, disabled)} title={t("workbench:libraryDrag")}>
+      <FileIcon kind={kind} />{name({ ...data, kind })}</h4>
     <p className="library-hint">{[label(kind), ...metadata(data), data.code, t("workbench:libraryUpdated", { date: stamp(data) })].filter(Boolean).join(" · ")}</p>
     {kind === "transcription" && data.parent_id && <>
       <p className="library-hint">{t(data.revision === data.published_revision
@@ -344,11 +418,7 @@ function Preview({ item, chooseFolder, ...props }: LibraryProps & {
       {t("workbench:libraryBrowse", { kind: label(child) })}<ChevronRight size={15} />
     </Button>)}
     {limit && <p className="library-hint">{limit}</p>}
-    <Button type="button" disabled={disabled || selected || !!limit} onClick={() => onChoose({
-      id, kind, name: name(data), expected_updated_at: data.updated_at, revision: data.revision,
-      parent_id: data.parent_id, parent_name: data.parent_name, ordinal: data.ordinal,
-      entries: data.entries, characters: data.characters,
-    }, media)}>
+    <Button type="button" disabled={disabled || selected || !!limit} onClick={() => onChoose(selection({ ...data, kind }), media)}>
       {isSkill ? <Sparkles size={15} /> : <Paperclip size={15} />}
       {selected ? t("workbench:libraryAttached") : isSkill ? t("workbench:libraryChooseSkill")
         : media ? t("workbench:libraryUseMedia") : kind === "novel" ? t("workbench:libraryChooseBook")
@@ -387,7 +457,8 @@ export function ConversationLibrary(props: LibraryProps) {
         </button>}
         {item ? <Preview key={[item.id, item.offset, item.expected_updated_at].join(":")} {...props} item={item}
           chooseFolder={next => { setPath([...path, next]); open({ mode: "files" }); }} />
-          : folder ? <PageList projectId={projectId} folder={folder} onChoose={item => open({ mode: "files", item })} />
+          : folder ? <PageList projectId={projectId} folder={folder} onChoose={item => open({ mode: "files", item })}
+            onFileDrag={props.onFileDrag} disabled={props.disabled} />
           : <FolderIndex onSelect={kind => setPath([{ kind }])} />}
       </>}
     </div>

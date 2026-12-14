@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookMarked, Check, Loader2, Pin, Plus } from "lucide-react";
+import { BookMarked, Check, Loader2, Pin, Plus, X } from "lucide-react";
+import { usePersistentState } from "@/lib/usePersistentState";
 import { api, ApiError } from "@/lib/api";
 import { message as t } from "@/lib/localization";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,47 @@ type Note = {
   work_id?: string | null; source_message_id?: string | null;
 };
 type Draft = Omit<Note, "id" | "revision"> & { id?: string; revision?: number };
+
+export type MemoryCapture = Pick<Note, "title" | "content" | "work_id"> & { saved?: boolean };
+
+export function MemoryHint({ projectId, hint, sourceId, workId, onOpen }: {
+  projectId: string; hint: MemoryCapture; sourceId: string; workId: string; onOpen: () => void;
+}) {
+  const qc = useQueryClient();
+  const [dismissed, dismiss] = usePersistentState("memory-dismissed." + projectId + "." + sourceId, false);
+  const endpoint = "/projects/" + projectId + "/production/memories";
+  const request = useRef<string | null>(null);
+  const active = !dismissed && (!hint.work_id || hint.work_id === workId);
+  const list = useQuery({
+    queryKey: ["agent-memory", projectId, "capture", sourceId],
+    queryFn: ({ signal }) => api.get<{ saved: boolean; duplicate: boolean }>(
+      endpoint + "/capture/" + sourceId, { signal }),
+    enabled: active,
+    staleTime: 0, retry: 1,
+  });
+  const save = useMutation({
+    mutationFn: () => {
+      request.current ??= crypto.randomUUID();
+      return api.post(endpoint, {
+        action: "save", title: hint.title, content: hint.content, work_id: hint.work_id || null,
+        source_message_id: sourceId, pinned: false, request_key: request.current,
+      });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["agent-memory", projectId] }),
+  });
+  if (!active || !list.data) return null;
+  const { saved, duplicate } = list.data;
+  if (!saved && (hint.saved || duplicate || save.isSuccess)) return null;
+  return <div className="craft-memory">
+    <button type="button" onClick={saved ? onOpen : () => save.mutate()} disabled={save.isPending}
+      title={hint.content}>
+      {save.isPending ? <Loader2 size={14} className="conversation-spinner" /> : saved ? <Check size={14} /> : <BookMarked size={14} />}
+      <span>{t(saved ? "workbench:memoryRecorded" : "workbench:memoryOffer")} · {hint.title}</span>
+    </button>
+    {!saved && <button type="button" aria-label={t("workbench:memoryDismiss")} onClick={() => dismiss(true)}><X size={14} /></button>}
+    {save.isError && <small role="alert">{save.error.message}</small>}
+  </div>;
+}
 
 function createDraft(source?: MemorySource): Draft {
   const content = source?.content.trim() || "";
@@ -150,6 +192,7 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
   });
   const current: AgentOptions = active ? {
     profile: active.profile || "standard", allow_sandbox: !!active.allow_sandbox, use_memory: !!active.use_memory,
+    auto_memory: !!active.auto_memory,
   } : value;
   const status = runtime.data;
   const sandbox = status?.sandbox;
@@ -173,6 +216,14 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
         {t("workbench:memoryOn")}
       </label>
       <p>{t("workbench:settingsMemoryHint")}</p>
+      {current.use_memory && <>
+        <label className="library-toggle">
+          <input type="checkbox" checked={!!current.auto_memory} disabled={!!active}
+            onChange={e => onChange({ ...value, auto_memory: e.target.checked })} />
+          {t("workbench:memoryAutomatic")}
+        </label>
+        <p>{t("workbench:memoryAutomaticHint")}</p>
+      </>}
       {(sandbox?.available || current.allow_sandbox) && <>
         <label className="library-toggle">
           <input type="checkbox" checked={current.allow_sandbox}

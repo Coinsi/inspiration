@@ -509,6 +509,11 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         user.context["agent_options"] = data.agent_options.model_dump()
     if retry_message_id:
         user.context["retry_message_id"] = str(retry_message_id)
+    elif reply.execution_kind == production.KIND:
+        from app.modules.harness.memory_capture import capture
+
+        if suggestion := capture(db, ctx, c, user, data):
+            user.context = {**user.context, "memory_hint": suggestion}
     if not rows and c.title == "新的对话":
         c.title = data.content.replace("\n", " ")[:48]
     c.updated_at = datetime.now(UTC)
@@ -607,6 +612,10 @@ def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
         "mode": context.get("mode", "standard"),
         "agent_options": context.get("agent_options"),
         "project_files": context.get("file_requests", []),
+        # Editing restores the original labels and versions without another
+        # lookup per file. A programmatic retry only takes Send fields.
+        **({"file_selections": context["project_files"]}
+           if allow_completed and context.get("project_files") else {}),
         "model_provider": context.get("model_provider"),
         "scope": context.get("scope", []),
         "skills": context.get("skills", []),

@@ -13,8 +13,8 @@ READ_TOOLS = (
     "project.browse", "project.read", "project.overview", "production.read_history",
 )
 _MEDIA = re.compile(
-    r"视频|短片|成片|影片|图片|图像|海报|音频|配乐|生图|图生|文生|"
-    r"\b(?:mp4|videos?|movies?|png|jpe?g|images?|posters?|mp3|wav|audio)\b", re.I
+    r"视频|短片|成片|影片|图片|图像|海报|音频|配乐|生图|出图|图生|文生|张图|幅画|插画|立绘|"
+    r"\b(?:mp4|videos?|movies?|png|jpe?g|images?|posters?|illustrations?|mp3|wav|audio)\b", re.I
 )
 _LITERAL = re.compile(
     r'“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|《[^》\n]*》|"[^"\n]*"|‘[^’\n]*’'
