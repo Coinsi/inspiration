@@ -99,10 +99,14 @@ try{
     const measurePlayer = () => player.evaluate(el => {
      const pane = el.closest('.conversation-messages').getBoundingClientRect();
      const movie = el.getBoundingClientRect();
+     const screen = el.querySelector('.media-player-screen').getBoundingClientRect();
+     const poster = el.querySelector('img');
      const controls = el.querySelector('.media-player-controls');
      return {
       pane: pane.height, player: movie.height, top: movie.top - pane.top,
       bottom: pane.bottom - movie.bottom, overflow: controls.scrollWidth - controls.clientWidth,
+      widthError: Math.abs(screen.width - screen.height * poster.naturalWidth / poster.naturalHeight),
+      sideGaps: movie.width - screen.width,
      };
     });
     sizes.push({width,height,...await measurePlayer()});
@@ -112,6 +116,8 @@ try{
    }
    console.log('portrait video visibility', JSON.stringify(sizes));
    assert.ok(sizes.every(s => s.top >= -1 && s.bottom >= -1 && s.overflow <= 1));
+   assert.ok(sizes.every(s => s.widthError < 1 && Math.abs(s.sideGaps) < 1),
+    'resizing the pane should scale both axes of a portrait video together');
    assert.ok(sizes.at(-1).player > sizes.find(s => s.width === 320 && s.settled).player);
   }
   reports.push({scenario,before,after});

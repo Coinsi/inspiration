@@ -24,7 +24,8 @@ function Fixture(){
  const [time,setTime]=useState({});
  window.changeTime=setTime;
  window.changePhase=setPhase; window.changeKind=setKind; window.changeBatch=setBatch;
- const outputs=[1,2].map(i=>({id:kind+i,type:kind,blob_hash:kind+i}));
+ const outputs=[1,2].map(i=>({id:kind+i,type:kind,blob_hash:kind+i,
+   ...(kind==='video' && i===1 ? {width:1280,height:720} : {})}));
  const title=phase==='queued'?'等待生成雨夜镜头':phase==='materializing'?'正在接收雨夜镜头':'正在生成雨夜镜头';
  return <main><p className="fixture-assistant">创作助理</p>
  <ConversationGenerationProgress onDetails={()=>window.details=true}
@@ -43,7 +44,11 @@ const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="800" height
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://fixture.local');
   if (url.searchParams.get('view') === 'thumbnail' || url.pathname.includes('/blobs/image')) {
-    res.setHeader('Content-Type', 'image/svg+xml'); res.end(svg(url.pathname.at(-1))); return;
+    const poster = svg(url.pathname.at(-1));
+    // A thumbnail can have a different ratio than the underlying film.
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.end(url.pathname.includes('/blobs/video') ? poster.replace('height="450"', 'height="600"') : poster);
+    return;
   }
   if (url.pathname.includes('/blobs/video')) { res.setHeader('Content-Type', 'video/mp4'); res.end(film); return; }
   if (url.pathname.startsWith('/api/')) { res.statusCode = 500; res.end('Unexpected API request'); return; }
@@ -145,8 +150,27 @@ try {
   assert.equal(await page.getByRole('dialog').count(),0);
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'target-composer');
   await page.evaluate(() => window.changeKind('video'));
-  await page.waitForFunction(() => document.querySelectorAll('video').length === 2 &&
-    [...document.querySelectorAll('.media-player-poster img')].some(img => img.complete && img.naturalWidth));
+  await page.waitForFunction(() => document.querySelectorAll('.media-player-poster img').length === 2 &&
+    [...document.querySelectorAll('.media-player-poster img')].every(img => img.complete && img.naturalWidth));
+  const players = page.locator('.conversation-media-result .media-player');
+  const settleLayout = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  async function assertFitted(index, ratio) {
+    await settleLayout();
+    const box = await players.nth(index).evaluate(el => {
+      const screen = el.querySelector('.media-player-screen').getBoundingClientRect();
+      return { width: screen.width, height: screen.height, player: el.getBoundingClientRect().width };
+    });
+    assert.ok(box.height > 0 && Math.abs(box.width - box.height * ratio) < 1, JSON.stringify(box));
+    assert.ok(Math.abs(box.width - box.player) < 1, 'the player must not add empty side panels');
+    return box;
+  }
+  // Simulate a short message pane even on a wide desktop. Recorded dimensions
+  // win over a cropped thumbnail. Without dimensions, use the poster until play.
+  await page.evaluate(() => document.querySelector('main').style.setProperty('--message-pane-height', '234px'));
+  const compact = await assertFitted(0, 16 / 9);
+  await assertFitted(1, 4 / 3);
+  await page.evaluate(() => document.querySelector('main').style.removeProperty('--message-pane-height'));
+  assert.ok((await assertFitted(0, 16 / 9)).width > compact.width);
   assert.deepEqual(videoRequests, [], 'Opening the conversation should only fetch posters.');
   await page.locator('.conversation-result-more > summary').first().click();
   await page.getByRole('button',{name:'选择片段讨论',exact:true}).first().click();
@@ -163,7 +187,21 @@ try {
   await page.getByRole('button',{name:'取消',exact:true}).click();
   await page.getByRole('button',{name:'播放视频',exact:true}).nth(1).click();
   await page.waitForFunction(() => document.querySelectorAll('video')[1].currentTime > 0);
+  await assertFitted(1, 16 / 9);
   await page.getByRole('button',{name:'暂停视频',exact:true}).click();
+  await players.nth(1).locator('button[aria-pressed]').click();
+  assert.ok(await players.nth(1).locator('video').evaluate(video => video.muted));
+  await players.nth(1).locator('.media-player-controls button').last().click();
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  await settleLayout();
+  assert.ok(await players.nth(1).locator('video').evaluate(video => {
+    const ratio = video.videoWidth / video.videoHeight;
+    return Math.abs(video.clientWidth - Math.min(innerWidth, innerHeight * ratio)) < 1 &&
+      Math.abs(video.clientHeight - Math.min(innerHeight, innerWidth / ratio)) < 1 &&
+      getComputedStyle(video).objectFit === 'contain';
+  }));
+  await page.evaluate(() => document.exitFullscreen());
+  await assertFitted(1, 16 / 9);
   await page.getByRole('button',{name:'对比这两个结果',exact:true}).click();
   await page.getByRole('dialog').waitFor();
   assert.equal(await page.getByRole('dialog').locator('video').count(),2);

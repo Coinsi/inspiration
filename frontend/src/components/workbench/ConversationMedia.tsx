@@ -289,7 +289,7 @@ export function ConversationMediaResults({
     <div className="conversation-media-results" data-multiple={outputs.length > 1 || undefined}>
       {outputs.map((output, index) => (
         <ConversationMediaCard
-          key={output.id}
+          key={`${output.id}:${output.blob_hash}`}
           projectId={projectId}
           output={output}
           title={output.job_id ? titles.get(output.job_id) : undefined}
@@ -310,7 +310,7 @@ export function ConversationMediaResults({
     </div>
     {canCompare && <Modal open={comparing} onClose={() => setComparing(false)} title={uiText("workbench:compareThisRoundSResults")} width={1180}>
       <div className="conversation-result-comparison">
-        {outputs.map((output, index) => <ConversationMediaCard key={output.id}
+        {outputs.map((output, index) => <ConversationMediaCard key={`${output.id}:${output.blob_hash}`}
           projectId={projectId} output={output} index={index} multiple outputCount={outputs.length}
           title={output.job_id ? titles.get(output.job_id) : undefined}
           disabled={disabled} reuse={(item, mode) => leaveComparison(() => reuse(item, mode))}
@@ -357,9 +357,11 @@ export function ConversationMediaCard({
   poster?: string;
 } & ResultActions) {
   const { t: uiText } = useI18n();
-  const [ratio, setRatio] = useState(() =>
-    output.width && output.height ? output.width / output.height : 16 / 9
-  );
+  const [decodedRatio, setDecodedRatio] = useState<number>();
+  const [posterRatio, setPosterRatio] = useState<number>();
+  const recordedRatio = output.width && output.height && output.width > 0 && output.height > 0
+    ? output.width / output.height : undefined;
+  const ratio = decodedRatio ?? recordedRatio ?? posterRatio ?? 16 / 9;
   const [preview, setPreview] = useState(false);
   const figure = useRef<HTMLElement>(null);
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -380,8 +382,10 @@ export function ConversationMediaCard({
     setRangeStart("0");
     setRangeEnd(knownSeconds > 0 ? String(Math.floor(knownSeconds * 100) / 100) : "");
   }, [src, knownSeconds]);
-  const dimensions = (width: number, height: number) => {
-    if (width > 0 && height > 0) setRatio(width / height);
+  const dimensions = (width: number, height: number, source?: "poster" | "video") => {
+    if (width <= 0 || height <= 0) return;
+    if (source === "poster") setPosterRatio(width / height);
+    else setDecodedRatio(width / height);
   };
   if (output.type === "audio") return (
     <figure className="conversation-media-result" data-output-id={output.id}>
@@ -397,6 +401,7 @@ export function ConversationMediaCard({
     <figure
       ref={figure}
       data-output-id={output.id}
+      data-video={!isImage || undefined}
       className="conversation-media-result"
       onLoadedMetadataCapture={event => {
         const video = event.target;
@@ -412,7 +417,7 @@ export function ConversationMediaCard({
       style={
         {
           "--result-ratio": ratio,
-          "--result-width": `${Math.min(800, Math.max(280, 460 * ratio))}px`,
+          "--result-width": isImage ? `${Math.min(800, Math.max(280, 460 * ratio))}px` : undefined,
         } as CSSProperties
       }
     >
@@ -435,7 +440,7 @@ export function ConversationMediaCard({
           src={src}
           poster={poster}
           label={uiText("workbench:theResultlabelGeneratedInThisRound", { resultLabel })}
-          presentation="studio"
+          presentation="conversation"
           durationMs={output.duration_ms}
           onDimensions={dimensions}
         />

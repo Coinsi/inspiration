@@ -9,7 +9,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/lib/i18n";
 import { MediaImage } from "./MediaImage";
 import "./media-preview.css";
@@ -31,16 +31,17 @@ export function MediaVideo({
 }: {
   src: string;
   label: string;
-  presentation?: "native" | "studio";
+  presentation?: "native" | "studio" | "conversation";
   poster?: string;
   durationMs?: number;
-  onDimensions?: (width: number, height: number) => void;
+  onDimensions?: (width: number, height: number, source: "poster" | "video") => void;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
   useI18n();
-  return presentation === "studio" ? (
+  return presentation !== "native" ? (
     <VideoContent
       key={src}
+      overlay={presentation === "conversation"}
       src={src}
       label={label}
       poster={poster}
@@ -85,6 +86,7 @@ function NativeVideo({ src, label, poster, onMetadata }: {
 function VideoContent({
   src,
   label,
+  overlay,
   poster,
   durationMs,
   onDimensions,
@@ -92,9 +94,10 @@ function VideoContent({
 }: {
   src: string;
   label: string;
+  overlay: boolean;
   poster?: string;
   durationMs?: number;
-  onDimensions?: (width: number, height: number) => void;
+  onDimensions?: (width: number, height: number, source: "poster" | "video") => void;
   onMetadata?: (media: MediaMetadata) => void;
 }) {
   const { t: uiText } = useI18n();
@@ -108,6 +111,27 @@ function VideoContent({
     [waiting, setWaiting] = useState(false);
   const [message, setMessage] = useState("");
   const [hasFrame, setHasFrame] = useState(false);
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    const node = root.current;
+    if (!overlay || !playing || !node) return;
+    let timer = 0;
+    const show = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 2200);
+    };
+    show();
+    node.addEventListener("pointermove", show);
+    node.addEventListener("pointerdown", show);
+    node.addEventListener("keydown", show);
+    return () => {
+      window.clearTimeout(timer);
+      node.removeEventListener("pointermove", show);
+      node.removeEventListener("pointerdown", show);
+      node.removeEventListener("keydown", show);
+    };
+  }, [overlay, playing]);
   // Keep video preload off while showing the server-probed time on the poster.
   // Seeking is enabled only once the player has read its own metadata.
   const total = duration > 0 ? duration : (durationMs || 0) / 1000;
@@ -147,7 +171,12 @@ function VideoContent({
     }
   }
   return (
-    <div className="media-player" ref={root}>
+    <div
+      className="media-player"
+      ref={root}
+      data-idle={overlay && playing && idle && !waiting || undefined}
+      data-preview={overlay && !hasFrame && !playing && !duration || undefined}
+    >
       <div className="media-player-screen">
         {failed ? (
           <div className="media-preview-empty" role="status">
@@ -181,10 +210,11 @@ function VideoContent({
                 const v = e.currentTarget;
                 setDuration(v.duration);
                 onMetadata?.({ width: v.videoWidth, height: v.videoHeight, duration: v.duration });
-                onDimensions?.(
-                  e.currentTarget.videoWidth,
-                  e.currentTarget.videoHeight,
-                );
+                onDimensions?.(v.videoWidth, v.videoHeight, "video");
+              }}
+              onResize={e => {
+                const v = e.currentTarget;
+                onDimensions?.(v.videoWidth, v.videoHeight, "video");
               }}
               onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
               onLoadedData={() => setHasFrame(true)}
@@ -200,7 +230,15 @@ function VideoContent({
                 setWaiting(false);
               }}
             />
-            {poster && !hasFrame && <MediaImage src={poster} alt="" className="media-player-poster" onDimensions={onDimensions} />}
+            {poster && !hasFrame && <MediaImage
+              src={poster}
+              alt=""
+              className="media-player-poster"
+              onDimensions={(width, height) => {
+                // A slow thumbnail must never replace the decoded video's aspect ratio.
+                if (!video.current?.videoWidth) onDimensions?.(width, height, "poster");
+              }}
+            />}
             <button
               type="button"
               className={`media-play-surface ${playing ? "is-playing" : ""}`}
@@ -221,7 +259,7 @@ function VideoContent({
                 )}
               </span>
             </button>
-            {total > 0 && !playing && (
+            {total > 0 && !playing && (!overlay || (!hasFrame && !duration)) && (
               <span className="media-duration">{time(total)}</span>
             )}
           </>
@@ -251,6 +289,9 @@ function VideoContent({
             step={0.05}
             value={Number.isFinite(duration) ? Math.min(position, duration) : 0}
             disabled={!Number.isFinite(duration) || duration <= 0}
+            style={overlay ? {
+              "--played": `${duration > 0 ? Math.min(100, 100 * position / duration) : 0}%`,
+            } as CSSProperties : undefined}
             onChange={(e) => {
               if (video.current) {
                 const next = Number(e.target.value);
