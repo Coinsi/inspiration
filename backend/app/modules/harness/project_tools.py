@@ -225,6 +225,50 @@ def _visible(project_id, resource):
     return query
 
 
+def file_projection(
+    project_id, kind, ids, *, destinations=False, validate_only=False, excerpt_limit=0,
+):
+    """Read the same visible file shape at selection and after an approved edit."""
+    resource = RESOURCES[kind]
+    visible = _visible(project_id, resource).where(resource.model.id.in_(ids))
+    if kind == "novel":
+        from app.modules.harness.book_reading import binding
+        visible = visible.add_columns(binding().label("book"))
+    elif kind == "chapter" and not validate_only:
+        visible = visible.add_columns(func.length(Chapter.content).label("characters"))
+    if excerpt_limit:
+        from app.modules.harness.text_tools import content
+
+        # Slice in PostgreSQL. No per-item reads, even for mixed project references.
+        visible = visible.add_columns(
+            func.left(content(resource), excerpt_limit + 1).label("excerpt")
+        )
+    query = visible.subquery()
+    extra = []
+    if destinations:
+        category = query.c.type if kind == "asset" else literal(None)
+        extra = [query.c.code, category.label("asset_kind")]
+    else:
+        info = literal(None, JSONB)
+        if kind == "novel":
+            info = cast(query.c.book, JSONB)
+        elif kind == "chapter" and not validate_only:
+            info = func.jsonb_build_object(
+                "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
+                "ordinal", query.c.ordinal, "characters", query.c.characters,
+                type_=JSONB,
+            )
+        elif kind in {"scene", "shot"} and not validate_only:
+            info = func.jsonb_build_object(
+                "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
+                "ordinal", query.c.ordinal, type_=JSONB,
+            )
+        extra = [info.label("metadata")]
+    if excerpt_limit:
+        extra.append(query.c.excerpt)
+    return select(literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at, *extra)
+
+
 def bind_files(db, ctx, files, *, destinations=False, validate_only=False, excerpt_limit=0):
     """One scoped query for a mixed batch. Labels always come from the database."""
     if not files:
@@ -235,50 +279,13 @@ def bind_files(db, ctx, files, *, destinations=False, validate_only=False, excer
         if ref.id in group:
             raise Conflict(msg("projectTools.duplicate"))
         group.add(ref.id)
-    queries = []
-    for kind, ids in batches.items():
-        resource = RESOURCES[kind]
-        visible = _visible(ctx.project.id, resource).where(resource.model.id.in_(ids))
-        if kind == "novel":
-            from app.modules.harness.book_reading import binding
-            visible = visible.add_columns(binding().label("book"))
-        elif kind == "chapter" and not validate_only:
-            visible = visible.add_columns(func.length(Chapter.content).label("characters"))
-        if excerpt_limit:
-            from app.modules.harness.text_tools import content
-
-            # Slice in PostgreSQL. No per-item reads, even for mixed project references.
-            visible = visible.add_columns(
-                func.left(content(resource), excerpt_limit + 1).label("excerpt")
-            )
-        query = visible.subquery()
-        extra = []
-        if destinations:
-            category = query.c.type if kind == "asset" else literal(None)
-            extra = [query.c.code, category.label("asset_kind")]
-        else:
-            info = literal(None, JSONB)
-            if kind == "novel":
-                info = cast(query.c.book, JSONB)
-            elif kind == "chapter" and not validate_only:
-                info = func.jsonb_build_object(
-                    "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
-                    "ordinal", query.c.ordinal, "characters", query.c.characters,
-                    type_=JSONB,
-                )
-            elif kind in {"scene", "shot"} and not validate_only:
-                info = func.jsonb_build_object(
-                    "parent_name", query.c.parent_name, "parent_id", query.c.parent_id,
-                    "ordinal", query.c.ordinal, type_=JSONB,
-                )
-            extra = [info.label("metadata")]
-        if excerpt_limit:
-            extra.append(query.c.excerpt)
-        queries.append(
-            select(
-                literal(kind).label("kind"), query.c.id, query.c.name, query.c.updated_at, *extra
-            )
+    queries = [
+        file_projection(
+            ctx.project.id, kind, ids, destinations=destinations, validate_only=validate_only,
+            excerpt_limit=excerpt_limit,
         )
+        for kind, ids in batches.items()
+    ]
     found = {(row.kind, row.id): row for row in db.execute(union_all(*queries))}
     result = []
     for ref in files:

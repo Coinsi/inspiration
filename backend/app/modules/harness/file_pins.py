@@ -92,10 +92,10 @@ def _record_targets(db, ctx, run, task, resources):
     # Only callers which checked these same rows under lock can advance pins.
     # All targets in one operation have one type. No per-shot reloads.
     kind = resources[0]["kind"]
-    resource = project_tools.RESOURCES[kind]
-    model = resource.model
-    visible = project_tools._visible(ctx.project.id, resource).where(model.id.in_(targets))
-    rows = db.execute(visible).all()
+    rows = db.execute(project_tools.file_projection(
+        ctx.project.id, kind, targets,
+        validate_only=not any(f"{kind}:{ident}" in pins for ident in targets),
+    )).all()
     if {str(row.id) for row in rows} != targets:
         raise Conflict(msg("projectTools.changed"))
     old = task.state.get(KEY, {})
@@ -110,7 +110,7 @@ def _record_targets(db, ctx, run, task, resources):
             saved = project_tools.FileReference(kind=kind, id=ident, expected_updated_at=updated)
             approved[key] = {
                 "base": pin["expected_updated_at"],
-                "file": {**saved.model_dump(mode="json"), "name": name},
+                "file": {**saved.model_dump(mode="json"), "name": name, **(row.metadata or {})},
             }
     task.state = {
         **task.state, **({READS: reads} if reads else {}), **({KEY: approved} if approved else {}),

@@ -5,10 +5,11 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.core.errors import Conflict
 from app.models.harness import ProductionRun, ProductionTask
+from app.models.narrative import Chapter
 from app.models.shot import Shot
 from app.models.timeline import Timeline
 from app.modules.harness import file_pins, plan_contracts, project_tools, service, timeline_tools
@@ -17,6 +18,7 @@ from app.modules.timeline import editing, schemas
 from tests.test_agent_authoring import Author
 from tests.test_agent_timeline_changes import document, operation
 from tests.test_agent_timeline_exports import export_jobs, line
+from tests.test_book_reading import book
 from tests.test_harness_context import context
 from tests.test_harness_editing_tools import work
 from tests.test_harness_runtime import plan
@@ -31,6 +33,32 @@ def pin(db, ctx, kind, row):
             project_tools.FileReference(kind=kind, id=row.id, expected_updated_at=row.updated_at),
         ],
     )[0]
+
+
+def test_approved_chapter_pins_refresh_metadata_in_one_read(studio):
+    _, sessions, ids = studio
+    novel = book(studio, 3)
+    with sessions() as db:
+        ctx = context(db, ids)
+        chapters = list(db.scalars(select(Chapter).where(
+            Chapter.novel_id == uuid.UUID(novel["id"])
+        ).order_by(Chapter.ordinal).with_for_update()))
+        originals = [pin(db, ctx, "chapter", row) for row in chapters]
+        run = SimpleNamespace(context={"project_files": originals})
+        task = SimpleNamespace(state={})
+        for row in chapters[:2]:
+            row.content += "天光破晓。"
+        db.flush()
+        expected = [pin(db, ctx, "chapter", row) for row in chapters]
+        updates = [{"kind": "chapter", "id": str(row.id)} for row in chapters[:2]]
+        reads = []
+        event.listen(db.connection(), "before_cursor_execute", lambda *a: reads.append(a[2]))
+        file_pins._record_targets(db, ctx, run, task, updates)
+        assert len(reads) == 1
+        assert file_pins.effective(run, task) == expected
+        assert expected[0]["characters"] == originals[0]["characters"] + 5
+        assert expected[1]["parent_name"] == "归途"
+        assert expected[2] == originals[2]
 
 
 def selected(studio, monkeypatch):
