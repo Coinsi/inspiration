@@ -138,9 +138,9 @@ def resolve_many(db, project_id, references, *, user_id=None, allow_audio=False)
         {
             row.hash: row
             for row in db.execute(
-                select(Blob.hash, Blob.mime, Blob.size_bytes, Blob.duration_ms).where(
-                    Blob.hash.in_(hashes)
-                )
+                select(
+                    Blob.hash, Blob.mime, Blob.size_bytes, Blob.duration_ms, Blob.width, Blob.height
+                ).where(Blob.hash.in_(hashes))
             )
         }
         if hashes
@@ -199,6 +199,8 @@ def _resolved(ref, attachments, versions, generations, targets, blobs, allow_aud
         "thumbnail_hash": thumbnail,
         "mime": blob.mime,
         "duration_ms": blob.duration_ms,
+        "width": blob.width,
+        "height": blob.height,
         "size_bytes": blob.size_bytes,
         "title": title[:255],
     }
@@ -396,7 +398,13 @@ def validate_snapshot(db, project_id, snapshot, *, user_id=None):
         for source in snapshot.get("reference_sources", [])
         if source.get("media_version_id") or source.get("attachment_id")
     ]
-    items = resolve_many(db, project_id, sources, user_id=user_id)
+    items = resolve_many(
+        db,
+        project_id,
+        sources,
+        user_id=user_id,
+        allow_audio=snapshot.get("request_type") == "video",
+    )
     for source, item in zip(sources, items, strict=True):
         if not any(
             r.get("blob_hash") == item["blob_hash"]

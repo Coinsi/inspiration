@@ -102,6 +102,7 @@ def compile_plan(db, ctx, context, args):
         ctx.project.id,
         [ref for r in requests for ref in r.references],
         user_id=ctx.user.id,
+        allow_audio=any(r.request_type == "video" for r in requests),
     )
     skills = version_batches(
         db,

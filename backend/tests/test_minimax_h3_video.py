@@ -12,6 +12,7 @@ import pytest
 
 from app.adapters.contracts import GenerationRequest, JobHandle, ReferenceImage
 from app.adapters.generation.minimax_h3 import MiniMaxH3VideoProvider
+from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, ProviderError
 from app.models.billing import BillingSettings, CreditAccount
 from app.models.generation import GenerationJob, ProviderConfig
@@ -19,6 +20,7 @@ from app.modules.billing import wallet
 from app.modules.generation import media_engine, service
 from app.modules.generation.minimax_models import H3_PROTOCOL, video_profile
 from app.modules.generation.model_routing import SubmissionRejected
+from tests.test_attachment_model_context import seed
 from tests.test_creative_models import group
 from tests.test_media_workflow import studio  # noqa: F401
 from tests.test_model_channels import add, setup
@@ -147,7 +149,8 @@ def test_library_frame_on_routed_h3_uses_image_ratio(studio, monkeypatch, result
     routed = group(client, ROOT, [profile], modality="video")
     provider = routed["provider_name"]
     caps = client.get(f"{project}/providers/{provider}/capabilities").json()
-    assert caps["aspect_ratio_from_image"] and "first_frame" in caps["features"]
+    assert caps["aspect_ratio_from_first_frame"] and not caps["aspect_ratio_from_image"]
+    assert {"first_frame", "omni_reference"} <= set(caps["features"])
 
     submitted = []
 
@@ -218,9 +221,11 @@ def test_mixed_routes_keep_selectable_frame_ratio(studio):
     model = group(client, root, [h3, fixed], modality="video")
     caps = client.get(f"{root}/providers/{model['provider_name']}/capabilities").json()
     assert not caps["aspect_ratio_from_image"]
-    assert caps["max_reference_only_images"] == 0
+    assert caps["max_reference_only_images"] == 1  # H3 also accepts ordinary reference images.
     assert caps["standalone_last_frame"]
     assert not caps["supports_frame_pair"]
+    assert "omni_reference" not in caps["features"]
+    assert "generate_audio" not in caps["param_schema"]
     simulated = client.post(
         f"{root}/creative-models/{model['id']}/simulate",
         json={
@@ -378,3 +383,253 @@ def test_h3_explicit_rejection_and_custom_gateway(monkeypatch):
     transport(monkeypatch, lambda _: httpx.Response(402, text="private upstream details"))
     with pytest.raises(SubmissionRejected, match="余额不足"):
         provider.submit(req)
+
+
+@pytest.mark.parametrize(
+    "variant", ["minimax-h3", "minimax-h3-lite", "minimax-h3-highspeed", "minimax-h3-max"]
+)
+def test_ordinary_images_are_not_keyframes_and_mute_is_explicit(monkeypatch, variant):
+    provider = adapter(MiniMaxH3VideoProvider, "minimax", variant)
+    requests = []
+    monkeypatch.setattr(
+        provider, "_request", lambda *a, **kw: requests.append(kw["json"]) or {"task_id": "h3"}
+    )
+    image = ReferenceImage(blob_hash="a", role="reference", data_url="data:image/png;base64,YQ==")
+    req = GenerationRequest(
+        request_type="video", prompt="Use the same character", references=[image]
+    )
+    provider.submit(req)
+    assert requests[-1]["content"][1]["role"] == "reference_image"
+    assert requests[-1]["ratio"] == ("16:9" if variant.endswith("-lite") else "adaptive")
+    req.provider_params = {"aspect_ratio": "9:16", "generate_audio": False}
+    provider.submit(req)
+    assert requests[-1]["ratio"] == "9:16" and requests[-1]["generate_audio"] is False
+    req.references = []
+    for params in (
+        {"aspect_ratio": "adaptive"},
+        {"generate_audio": 1},
+        {"generate_audio": "false"},
+    ):
+        req.provider_params = params
+        with pytest.raises(CapabilityUnsupported):
+            provider.submit(req)
+    assert len(requests) == 2
+
+
+def test_h3_omni_limits_before_network(monkeypatch):
+    monkeypatch.setattr(
+        settings, "generation_reference_public_base_url", "https://studio.example.com"
+    )
+    monkeypatch.setattr(settings, "secret_key", "isolated-h3-unit-test-signing-key-32")
+    provider = adapter(MiniMaxH3VideoProvider, "minimax", "minimax-h3")
+    image = ReferenceImage(blob_hash="a" * 64, role="reference", mime="image/png")
+    video = ReferenceImage(blob_hash="b" * 64, kind="video", mime="video/mp4", duration_ms=5000)
+    audio = ReferenceImage(blob_hash="c" * 64, kind="audio", mime="audio/wav", duration_ms=5000)
+    frame = image.model_copy(update={"role": "first_frame"})
+    req = GenerationRequest(request_type="video", prompt="Make a film")
+    for refs in (
+        [image] * 9 + [audio] * 3,
+        [image] * 6 + [audio] * 3 + [video] * 3,
+        [audio],
+        [video],
+    ):
+        provider.validate_request(req.model_copy(update={"references": refs}))
+    for invalid in (
+        [image] * 10,
+        [video] * 4,
+        [audio] * 4,
+        [image] * 9 + [video] * 2 + [audio] * 2,
+        [image, frame],
+        [frame, video],
+        [frame, audio],
+        [frame, frame],
+        [audio.model_copy(update={"role": "last_frame"})],
+        [video.model_copy(update={"duration_ms": 15001})],
+        [audio.model_copy(update={"duration_ms": 1999})],
+        [audio, audio, audio.model_copy(update={"duration_ms": 5001})],
+        [video, video, video.model_copy(update={"duration_ms": 5001})],
+        [video.model_copy(update={"mime": "video/webm"})],
+        [audio.model_copy(update={"mime": "audio/ogg"})],
+        [image.model_copy(update={"width": 620, "height": 200})],
+        [image.model_copy(update={"size_bytes": 30 * 1024**2 + 1})],
+        [video.model_copy(update={"size_bytes": 50 * 1024**2 + 1})],
+        [audio.model_copy(update={"size_bytes": 15 * 1024**2 + 1})],
+    ):
+        with pytest.raises(CapabilityUnsupported):
+            provider.validate_request(req.model_copy(update={"references": invalid}))
+
+
+def test_h3_configuration_and_official_address_guard(studio):
+    client, sessions, ids = studio
+    root, cid = setup(client, ids["project"], endpoint="https://api.minimax.cn/v1")
+    path = f"{root}/model-channels/{cid}"
+    model = dict(name="H3", model="MiniMax-H3", protocol=H3_PROTOCOL, modality="video")
+    guide = client.get(path + "/model-capabilities", params=model).json()
+    assert guide["inputs"] == ["text", "image", "video", "audio"]
+    assert [
+        guide[k] for k in ("limit_images", "limit_videos", "limit_audios", "combined_limit")
+    ] == [9, 3, 3, 12]
+    assert guide["documentation_url"].endswith("video-generation-v2-create")
+    for invalid in (
+        {"protocol": "kling_video"},
+        {"protocol": "vidu_video"},
+        {"protocol": "zhipu_video"},
+        {"max_reference_images": 10},
+        {"max_reference_videos": 4},
+        {"max_reference_audios": 4},
+        {"parameters": {"resolution": ["480P"]}},
+        {"parameters": {"aspect_ratio": ["adaptive"]}},
+    ):
+        assert client.post(path + "/models", json={**model, **invalid}).status_code == 422
+    saved = add(client, root, cid, **model)
+    assert [
+        saved[k] for k in ("max_reference_images", "max_reference_videos", "max_reference_audios")
+    ] == [9, 3, 3]
+    with sessions() as db:
+        row = db.get(ProviderConfig, uuid.UUID(saved["id"]))
+        legacy = {**row.config, "max_reference_images": 1, "max_reference_videos": 0}
+        legacy.pop("max_reference_audios")
+        row.config = legacy
+        db.commit()
+    channel = client.get(root + "/model-channels").json()["channels"][0]
+    assert channel["official_video_route"]["models"]["MiniMax-H3"] == H3_PROTOCOL
+    previous = channel["models"][0]
+    assert [
+        previous[k]
+        for k in ("max_reference_images", "max_reference_videos", "max_reference_audios")
+    ] == [1, 3, 3]
+    edited = client.put(
+        path + "/models/" + saved["id"],
+        json={
+            **model,
+            "revision": saved["revision"],
+            "max_reference_images": 5,
+            "max_reference_videos": 0,
+            "max_reference_audios": 0,
+            "parameters": {"duration": [6, 7, 8]},
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    current = client.get(root + "/model-channels").json()["channels"][0]["models"][0]
+    assert [
+        current[k] for k in ("max_reference_images", "max_reference_videos", "max_reference_audios")
+    ] == [5, 0, 0]
+    assert current["parameters"]["duration"] == [6, 7, 8]
+    _, custom = setup(client, ids["project"], name="Gateway", endpoint="https://proxy.example/v1")
+    assert (
+        add(client, root, custom, **{**model, "protocol": "openai_video"})["protocol"]
+        == "openai_video"
+    )
+
+
+def test_h3_legacy_reference_role_is_preserved_only_for_frozen_jobs(monkeypatch):
+    from app.modules.generation.minimax_models import frozen_config
+
+    old = {
+        "protocol": H3_PROTOCOL,
+        "model": "MiniMax-H3",
+        "modality": "video",
+        "max_reference_images": 1,
+        "max_reference_videos": 0,
+    }
+    current = video_profile(old, "https://api.minimax.cn/v1")
+    assert current["max_reference_videos"] == current["max_reference_audios"] == 3
+    image = ReferenceImage(blob_hash="x", role="reference", data_url="data:image/png;base64,YQ==")
+    req = GenerationRequest(request_type="video", prompt="Pan", references=[image])
+    calls = []
+    for profile in (old, current):
+        provider = MiniMaxH3VideoProvider(config=frozen_config(profile))
+        monkeypatch.setattr(
+            provider, "_request", lambda *args, **kw: calls.append(kw["json"]) or {"task_id": "ok"}
+        )
+        provider.submit(req)
+    assert [call["content"][1]["role"] for call in calls] == ["first_frame", "reference_image"]
+    assert image.role == "reference"
+
+
+def test_h3_directory_restrictions_only_narrow_the_documented_limits():
+    from types import SimpleNamespace
+
+    from app.modules.generation.model_capabilities import directory_types, guide
+
+    facts = directory_types(
+        {"capabilities": {"max_reference_audios": 1, "max_reference_images": 25}}
+    )
+    channel = SimpleNamespace(
+        endpoint="https://api.minimax.cn/v1", directory_capabilities={"MiniMax-H3": facts}
+    )
+    info = guide(channel, "MiniMax-H3", "video", H3_PROTOCOL)
+    assert (info["limit_audios"], info["limit_images"]) == (1, 9)
+
+
+def test_mixed_uploaded_media_through_routing_worker_and_signed_ranges(
+    studio, monkeypatch, result_video, tmp_path
+):
+    from urllib.parse import urlsplit
+
+    from PIL import Image
+
+    client, sessions, ids = studio
+    root, cid = setup(client, ids["project"], endpoint="https://api.minimax.cn/v1")
+    h3 = add(client, root, cid, model="MiniMax-H3", protocol=H3_PROTOCOL, modality="video")
+    routed = group(client, root, [h3], modality="video")
+    picture = io.BytesIO()
+    Image.new("RGB", (384, 384), "green").save(picture, format="PNG")
+    wave = tmp_path / "reference.wav"
+    video = tmp_path / "reference.mp4"
+    media_engine.run(["-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(wave)])
+    media_engine.run(
+        ["-f", "lavfi", "-i", "color=c=red:s=512x288:r=25:d=2", "-c:v", "libx264", str(video)]
+    )
+    with sessions() as db:
+        sources = [
+            seed(db, ids, picture.getvalue(), width=384, height=384),
+            seed(db, ids, video.read_bytes(), "video", duration_ms=2000, width=512, height=288),
+            seed(db, ids, wave.read_bytes(), "audio", duration_ms=2000),
+        ]
+        db.commit()
+    request = body(
+        provider=routed["provider_name"],
+        request_type="video",
+        references=[{"attachment_id": s["id"]} for s in sources],
+        provider_params={"duration": 6, "aspect_ratio": "9:16", "generate_audio": False},
+    )
+    sent = []
+
+    def upstream(http):
+        if http.method == "POST":
+            sent.append(json.loads(http.content))
+            return httpx.Response(200, json={"task_id": "multimodal"})
+        return httpx.Response(
+            200,
+            json={
+                "task": {
+                    "id": "multimodal",
+                    "status": "succeeded",
+                    "content": {"url": "https://cdn.example.test/output.mp4"},
+                }
+            },
+        )
+
+    transport(monkeypatch, upstream)
+    base = "https://studio.example.com" + root + "/workbench/"
+    assert client.post(base + "estimate", json=request).status_code == 200
+    assert not sent
+    response = client.post(base + "generate", json=request)
+    assert response.status_code == 200, response.text
+    job = response.json()
+    assert job["status"] == "succeeded", job.get("error")
+    assert client.post(base + "generate", json=request).json()["id"] == job["id"]
+    assert len(sent) == 1 and sent[0]["generate_audio"] is False and sent[0]["ratio"] == "9:16"
+    assert "signature=" not in json.dumps(job["input_snapshot"])
+    refs = sent[0]["content"][1:]
+    assert [r["role"] for r in refs] == ["reference_image", "reference_video", "reference_audio"]
+    for r, source in zip(refs, sources, strict=True):
+        url = urlsplit(r[r["type"]]["url"])
+        assert url.hostname == "studio.example.com" and url.path.endswith(source["blob_hash"])
+        assert "signature=" in url.query
+    path = url.path + "?" + url.query
+    audio = client.get(path, headers={"Range": "bytes=0-31"})
+    assert audio.status_code == 206 and audio.content == wave.read_bytes()[:32]
+    assert client.get(path + "0").status_code in (403, 422)
+    assert client.head(path).status_code == 200

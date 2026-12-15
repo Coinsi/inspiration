@@ -7,15 +7,17 @@ import pytest
 from sqlalchemy import func, select
 
 from app.adapters.contracts import GenerationResult, Output
+from app.adapters.generation.minimax_h3 import MiniMaxH3VideoProvider
 from app.adapters.generation.video_v1 import VideoV1Provider
 from app.core.config import settings
 from app.models.attachment import Attachment
 from app.models.generation import Generation, GenerationJob
+from app.models.harness import ProductionRun
 from app.modules.generation import jobs
 from app.modules.harness import media_tools
 from app.modules.tools import capabilities, registry
 from app.modules.tools.invocation import invoke
-from tests.test_attachment_model_context import seed
+from tests.test_attachment_model_context import seed, sound
 from tests.test_harness_context import context as project_context
 from tests.test_harness_media_tools import args, context, setup_run
 from tests.test_media_workflow import changing_video, studio  # noqa: F401
@@ -77,6 +79,76 @@ def stage(studio, changing_video, monkeypatch, kind):
         )
         assert receipt.status == "succeeded", receipt.model_dump()
         return sessions, ids, item, uuid.UUID(receipt.data["job_id"])
+
+
+def test_h3_chat_audio_survives_background_handoff(studio, changing_video, monkeypatch):
+    from app.modules.harness import runtime, service
+    from app.modules.media.generation_reference import public_base, reference_origin
+    from tests.test_harness_conversation import conversation, start
+
+    client, sessions, ids = studio
+    monkeypatch.setattr(settings, "production_harness_enabled", True)
+    monkeypatch.setattr(settings, "generation_reference_public_base_url", "")
+    root, channel = setup(client, ids["project"], endpoint="https://api.minimax.cn/v1")
+    profile = add(
+        client,
+        root,
+        channel,
+        name="Omni",
+        model="MiniMax-H3",
+        protocol="minimax_h3_video",
+        modality="video",
+    )
+    sent = []
+
+    def request(provider, method, path, **kwargs):
+        assert method == "POST"
+        sent.append(kwargs["json"])
+        return {"task_id": "simulated-omni-job"}
+
+    monkeypatch.setattr(MiniMaxH3VideoProvider, "_request", request)
+    monkeypatch.setattr(
+        MiniMaxH3VideoProvider,
+        "poll",
+        lambda *args: GenerationResult(
+            status="succeeded", outputs=[Output(type="video", data=changing_video)]
+        ),
+    )
+    with sessions() as db, reference_origin("https://studio.example.com"):
+        audio = seed(db, ids, sound(3), "audio", duration_ms=3000)
+        _, run, _ = start(
+            db,
+            ids,
+            conversation(db, ids),
+            mode="standard",
+            content="让画面按这段音乐的节奏切换",
+            media={
+                "provider": profile["provider_name"],
+                "request_type": "video",
+                "provider_params": {"duration": 6, "generate_audio": False},
+                "references": [{"attachment_id": audio["id"]}],
+            },
+        )
+        rid = run.id
+        db.commit()
+    assert not sent and not public_base()
+    with sessions() as db:
+        ticket = service.claim(db, rid)
+        db.commit()
+    runtime.execute(ticket, sessions)
+    assert not public_base()
+    with sessions() as db:
+        job = db.scalar(select(GenerationJob))
+        assert job is not None, db.get(ProductionRun, rid).error
+        assert job.input_snapshot["reference_origin"] == "https://studio.example.com"
+        if not sent:
+            jobs.execute(db, job.id)
+    assert len(sent) == 1 and sent[0]["generate_audio"] is False
+    reference = sent[0]["content"][1]
+    assert reference["role"] == "reference_audio"
+    assert reference["audio_url"]["url"].startswith(
+        "https://studio.example.com/api/v1/generation-references/" + audio["blob_hash"] + "?"
+    )
 
 
 @pytest.mark.parametrize("kind", ["image", "video"])

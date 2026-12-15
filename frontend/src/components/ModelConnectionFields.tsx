@@ -74,6 +74,7 @@ export function ProtocolFields({
           <p className="model-readonly">{options[0].label}</p>
         ) : (
           <SelectField label={(prefix ?? "") + protocolLabel} value={protocol}
+            searchable={options.length > 7}
             placeholder={t("models:selectTheAccessMethod")} options={options} onChange={onProtocol} />
         )}
       </div>

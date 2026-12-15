@@ -318,7 +318,8 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
 
 def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
     """Apply the same protocol constraints for discovery and actual generation."""
-    from app.modules.generation.channels import missing_connection_settings
+    from app.modules.generation.channels import missing_connection_settings, validate_video_route
+    from app.modules.generation.minimax_models import H3_PROTOCOL, frozen_config
 
     kwargs = {}
     adapter_name = name
@@ -341,6 +342,12 @@ def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
                     msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
                 )
         adapter_name = config.get("protocol", name)
+        if (snapshot or {}).get("model_profile"):
+            config = frozen_config(config)
+        elif config.get("modality") == "video" and config.get("channel_id"):
+            validate_video_route(
+                r, config.get("model"), adapter_name, config.get("sdk_provider", "openai")
+            )
         kwargs = {
             "endpoint": r.endpoint,
             "token": None if inspect_only else decrypt(r.credentials_encrypted),
@@ -358,7 +365,10 @@ def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
             caps.max_reference_videos = min(
                 caps.max_reference_videos, config.get("max_reference_videos", 0)
             )
-            if config.get("param_schema") is not None:
+            caps.max_reference_audios = min(
+                caps.max_reference_audios, config.get("max_reference_audios", 0)
+            )
+            if config.get("param_schema") is not None and adapter_name != H3_PROTOCOL:
                 caps.param_schema = config["param_schema"]
             if caps.max_video_seconds is not None:
                 caps.max_video_seconds = min(
@@ -436,8 +446,10 @@ def _collect_references(
     return [ReferenceImage(blob_hash=r.blob_hash, role=r.role) for r in rows]
 
 
-def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[ReferenceImage]:
-    """物化图片、校验视频类型；视频正文只经签名地址流式读取，不加载到内存。"""
+def _materialize_references(
+    db: Session, refs: list[ReferenceImage], *, remote_images=False
+) -> list[ReferenceImage]:
+    """Batch-verify originals. Audio, video and URL-capable H3 images stay out of memory."""
     from app.models.storage import Blob
 
     if not refs:
@@ -452,11 +464,25 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
     for r in refs:
         blob = blobs.get(r.blob_hash)
         if blob is None:
-            raise NotFound(msg('generation.theReferenceAssetSSourceFileIsMissing'))
-        if r.kind == "video":
-            if blob.mime not in {"video/mp4", "video/webm", "video/quicktime"}:
-                raise CapabilityUnsupported(msg('generation.theReferenceVideoMustBeInMp4WebmOr'))
-            # Videos are streamed through scoped URLs, never loaded into base64/RAM.
+            raise NotFound(msg("generation.theReferenceAssetSSourceFileIsMissing"))
+        if r.kind in ("video", "audio") or (remote_images and r.role != "mask"):
+            if not blob.mime.startswith(r.kind + "/"):
+                raise CapabilityUnsupported(
+                    msg("generation.theMaterialTypeDoesNotMatchTheOriginalFileFormat")
+                )
+            if r.kind == "video" and blob.mime not in {
+                "video/mp4",
+                "video/webm",
+                "video/quicktime",
+            }:
+                raise CapabilityUnsupported(msg("generation.theReferenceVideoMustBeInMp4WebmOr"))
+            if r.kind == "audio" and blob.mime not in {
+                "audio/wav",
+                "audio/x-wav",
+                "audio/mpeg",
+                "audio/mp3",
+            }:
+                raise CapabilityUnsupported(msg("generation.h3Format"))
             out.append(
                 r.model_copy(
                     update={
@@ -464,6 +490,8 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
                         "data_url": None,
                         "duration_ms": blob.duration_ms,
                         "size_bytes": blob.size_bytes,
+                        "width": blob.width,
+                        "height": blob.height,
                     }
                 )
             )
@@ -485,6 +513,9 @@ def _materialize_references(db: Session, refs: list[ReferenceImage]) -> list[Ref
                 blob_hash=r.blob_hash,
                 role=r.role,
                 mime=blob.mime,
+                size_bytes=blob.size_bytes,
+                width=blob.width,
+                height=blob.height,
                 data_url=images[blob.hash],
             )
         )
@@ -629,7 +660,7 @@ def _references(
         0,
         min(
             caps.max_reference_images - sum(r.kind == "image" for r in explicit),
-            GENERATION_REFERENCE_LIMIT - len(explicit),
+            min(GENERATION_REFERENCE_LIMIT, caps.max_reference_files) - len(explicit),
         ),
     )
     refs = [r for r in automatic if r.blob_hash not in explicit_hashes][:slots] + explicit

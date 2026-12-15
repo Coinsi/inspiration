@@ -977,7 +977,11 @@ def execute(db, job_id, *, receipt_only=False):
                 refs = [ReferenceImage(**r) for r in snap.get("references", [])]
                 if snap.get("mask"):
                     refs.append(ReferenceImage(**snap["mask"]))
-                materialized = _materialize_references(db, refs)
+                from app.modules.generation.minimax_models import can_stream_images
+
+                materialized = _materialize_references(
+                    db, refs, remote_images=can_stream_images(snap)
+                )
                 if snap.get("mask"):
                     materialized_mask = materialized.pop()
             provider = _provider_instance(

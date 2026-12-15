@@ -23,6 +23,7 @@ import type { Model, Channel } from "./ModelChannels";
 import { type ModelGuide, useModelGuide } from "./ModelCapabilitySummary";
 import { useConversationAttachments } from "./workbench/useConversationAttachments";
 import { GENERATION_REFERENCE_LIMIT } from "./workbench/referenceInput";
+import { omniProblem } from "./workbench/referenceProblem";
 import { parameterValueLabel, ratioFollowsImage } from "./workbench/mediaParameters";
 
 type Props = {
@@ -128,6 +129,7 @@ const parameterLabels: Record<string, string> = {
   get quality() { return uiText("library:quality"); },
   get voice() { return uiText("models:voice"); },
   get instrumental() { return uiText("models:vocalOptions"); },
+  get generate_audio() { return uiText("models:videoSound"); },
 };
 
 function TestForm({
@@ -150,7 +152,7 @@ function TestForm({
   const qc = useQueryClient();
   const base = `/projects/${projectId}`;
   const [prompt, setPrompt] = useState("");
-  const [params, setParams] = useState<Record<string, string | number>>({});
+  const [params, setParams] = useState<Record<string, string | number | boolean>>({});
   const files = useConversationAttachments(
     projectId,
     `model-test.${me?.user.id}.${projectId}.${model?.id ?? purpose}`,
@@ -168,17 +170,28 @@ function TestForm({
   );
   const videoLimit = framePair || videoDeliveryIssue ? 0 :
     Math.min(model?.max_reference_videos ?? 0, guide?.limit_videos ?? 0);
-  const incompatible = files.items.filter(item => item.kind === "image").length > imageLimit ||
-    files.items.filter(item => item.kind === "video").length > videoLimit;
+  const audioLimit = framePair || videoDeliveryIssue ? 0 :
+    Math.min(model?.max_reference_audios ?? 0, guide?.limit_audios ?? 0);
+  const omni = model?.protocol === "minimax_h3_video";
+  const problem = omni ? omniProblem(files.items) : "";
+  const incompatible = !!problem ||
+    files.items.length > (guide?.combined_limit ?? GENERATION_REFERENCE_LIMIT) ||
+    files.items.filter(item => item.kind === "image").length > imageLimit ||
+    files.items.filter(item => item.kind === "video").length > videoLimit ||
+    files.items.filter(item => item.kind === "audio").length > audioLimit;
   const references = files.references.map((ref, index) => ({
     ...ref,
     role: framePair ? (index === 0 ? "first_frame" : "last_frame") :
       referenceUse === "first_frame" ? "first_frame" : ref.role,
   }));
-  const ratioFromFrame = ratioFollowsImage({
-    aspect_ratio_from_image: model?.protocol === "minimax_h3_video",
-    aspect_ratio_from_first_frame: guide?.aspect_ratio_from_first_frame,
-  }, references);
+  const ratioFromFrame = ratioFollowsImage(guide, references);
+  const parameters: Record<string, (string | number | boolean)[]> = { ...model?.parameters };
+  if (guide?.supports_generate_audio) parameters.generate_audio = [true, false];
+  if (ratioFromFrame) delete parameters.aspect_ratio;
+  else if (omni && !references.length && parameters.aspect_ratio)
+    parameters.aspect_ratio = parameters.aspect_ratio.filter(ratio => ratio !== "adaptive");
+  const activeParams = Object.fromEntries(Object.entries(params)
+    .filter(([key, value]) => parameters[key]?.includes(value)));
   const [expanded, setExpanded] = useState("");
   const [submitted, setSubmitted] = useState<GenJob>();
   const pending = useRef({ fingerprint: "", key: "" });
@@ -215,9 +228,7 @@ function TestForm({
         provider: model.provider_name,
         request_type: model.modality,
         prompt_override: prompt.trim(),
-        provider_params: ratioFromFrame
-          ? Object.fromEntries(Object.entries(params).filter(([key]) => key !== "aspect_ratio"))
-          : params,
+        provider_params: activeParams,
         count: 1,
         use_references: false,
         references,
@@ -275,14 +286,14 @@ function TestForm({
               </label>
             ),
           )}
-        {Object.entries(model?.parameters ?? {})
-          .filter(([key, values]) => values.length && !(ratioFromFrame && key === "aspect_ratio"))
+        {Object.entries(parameters)
+          .filter(([, values]) => values.length)
           .map(([key, values]) => (
             <label key={key}>
               {parameterLabels[key] ?? key}
               <SelectField
                 label={parameterLabels[key] ?? key}
-                value={String(params[key] ?? "")}
+                value={String(activeParams[key] ?? "")}
                 options={[
                   { value: "", label: uiText("library:modelByDefault") },
                   ...values.map((v) => ({
@@ -305,21 +316,24 @@ function TestForm({
       </div>
       {ratioFromFrame && <small>{uiText("library:theVideoAspectRatioFollowsTheReferenceImage")}</small>}
       {multimodal && !!model?.max_reference_images && <label>{uiText("library:referenceMethod")}<SelectField label={uiText("library:referenceMethod")} disabled={busy} value={referenceMode} onChange={setReferenceMode}
-          options={[{ value: "reference", label: uiText("library:normalMaterialReference") }, { value: "frames", label: uiText("library:startAndEndFrames") }]} />
+          options={[{ value: "reference", label: uiText(omni ? "models:omniReference" : "library:normalMaterialReference") }, { value: "frames", label: uiText("library:startAndEndFrames") }]} />
       </label>}
       {purpose !== "audio" && (!model ||
         model.max_reference_images > 0 ||
-        !!model.max_reference_videos) && (
+        !!model.max_reference_videos || !!model.max_reference_audios) && (
         <ProviderReferenceField
           files={files}
           framePair={framePair}
           projectId={projectId}
           images={imageLimit}
           videos={videoLimit}
+          audios={audioLimit}
+          combinedLimit={guide?.combined_limit}
+          omni={omni}
           disabled={disabled || busy || !referenceUse}
         />
       )}
-      {videoDeliveryIssue && !!model?.max_reference_videos && <small>{videoDeliveryIssue}</small>}
+      {videoDeliveryIssue && (!!model?.max_reference_videos || !!model?.max_reference_audios) && <small>{videoDeliveryIssue}</small>}
       <div className="provider-test-footer">
         {model && (
           <div className="provider-run-model">{uiText("library:thisModel")}<strong>{model.name}</strong>
@@ -342,7 +356,7 @@ function TestForm({
           <Sparkles size={15} />
           {busy ? uiText("library:generating") : uiText("library:testGeneration")}
         </Button>
-        {incompatible && <small role="alert">{uiText("library:removeAnyMaterialsThatExceedTheCurrentReferenceMethod")}</small>}
+        {incompatible && <small role="alert">{problem || uiText("library:removeAnyMaterialsThatExceedTheCurrentReferenceMethod")}</small>}
       </div>
       {job.data && (
         <small role="status">

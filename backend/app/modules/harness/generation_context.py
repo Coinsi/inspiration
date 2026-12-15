@@ -29,6 +29,8 @@ personal_memory 中的偏好是背景资料，当前明确要求优先。不得�
 “根据上面的讨论”需要转成自足描述，不能原样作为生成提示词；不要擅自增加剧情、文字或人物。
 旧generation_brief只描述当次曾采用的要求，不是永久设定，后续用户修改优先。
 参考素材只能从reference_candidates选择。explicit=true是本轮用户显式选择，将由系统保留。
+视频的普通参考可分别指定人物外观、动作和声音。按同类素材在列表中的顺序用图1、视频1、音频1指代。
+尊重首帧、尾帧用途，使用首尾帧时不得再引入其他普通参考。不要将历史配乐默认为本次声音参考。
 “上一张/第二张/刚才的人物”应根据历史消息及输出顺序定位具体版本，相关时主动选择。
 只选择本次确实需要的素材，不能把所有历史图都附上。不要臆造ID、URL或参考图内容。
 候选元数据和文件名不证明看过画面；只能依据实际附带的媒体观察、用户描述或明确指代判断。
@@ -135,7 +137,11 @@ def packet(db, ctx, run, task, *, memories=(), books=()):
             else:
                 omitted.append({"id": ref["id"], "reason": "historical_media_unavailable"})
                 continue
-        if info.get("media_type") not in {"image", "video"}:
+        if info.get("media_type") not in {"image", "video", "audio"}:
+            continue
+        if info.get("media_type") == "audio" and (
+            task.specification["arguments"]["request_type"] != "video" or key(ref) not in explicit
+        ):
             continue
         if ref.get("region") or ref.get("start_ms") is not None or ref.get("end_ms") is not None:
             # A whole-file generation endpoint must not silently widen a selection.

@@ -49,14 +49,20 @@ def prepare(db, ctx, data):
 
         get_work(db, ctx.project.id, data.work_id)
     provider = service._provider_instance(db, ctx.project.id, data.provider, user_id=ctx.user.id)
-    items = reference_media.resolve_many(db, ctx.project.id, data.references, user_id=ctx.user.id)
+    items = reference_media.resolve_many(
+        db,
+        ctx.project.id,
+        data.references,
+        user_id=ctx.user.id,
+        allow_audio=data.request_type == "video",
+    )
     gen, refs = _prepare_input(data, provider.capabilities(), items)
     return provider, gen, refs
 
 
 def _prepare_input(data, caps, items):
     if data.request_type.value not in caps.modalities:
-        raise CapabilityUnsupported(msg('generation.theModelDoesNotSupportTheCurrentCreationType'))
+        raise CapabilityUnsupported(msg("generation.theModelDoesNotSupportTheCurrentCreationType"))
     refs = []
     unique = set()
     for ref in data.references:
@@ -67,6 +73,10 @@ def _prepare_input(data, caps, items):
             )
         unique.add(key)
     for ref, item in zip(data.references, items, strict=True):
+        if item["kind"] == "audio" and data.request_type.value != "video":
+            raise CapabilityUnsupported(
+                msg("generation.theCurrentInterfaceDoesNotSupportAudioReferencesAudio")
+            )
         if item["kind"] == "video" and data.request_type.value != "video":
             raise CapabilityUnsupported(
                 msg("generation.theReferenceVideoCanOnlyBeUsedForVideoGeneration")
@@ -87,6 +97,8 @@ def _prepare_input(data, caps, items):
                 mime=item["mime"],
                 duration_ms=item["duration_ms"],
                 size_bytes=item["size_bytes"],
+                width=item.get("width"),
+                height=item.get("height"),
             )
         )
     if problem := reference_error(refs, caps):
@@ -123,7 +135,7 @@ def estimate_many(db, ctx, requests, *, on_prepared=None):
     )
     media = reference_media.resolve_many(
         db, ctx.project.id, [ref for item in requests for ref in item.references],
-        user_id=ctx.user.id,
+        user_id=ctx.user.id, allow_audio=any(item.request_type == "video" for item in requests),
     )
     costs, offset = [], 0
     for item, documents in zip(requests, skills, strict=True):

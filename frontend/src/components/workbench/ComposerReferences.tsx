@@ -17,6 +17,10 @@ export type ComposerReference = {
   title: string;
   role: "reference" | "first_frame" | "last_frame";
   kind?: "image" | "video" | "audio";
+  duration_ms?: number | null;
+  size_bytes?: number;
+  width?: number | null;
+  height?: number | null;
   thumbnail_hash?: string | null;
 };
 

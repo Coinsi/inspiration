@@ -1,6 +1,17 @@
 /** An empty override keeps following the provider. Do not persist suggested choices. */
 type ParameterIssue = "duration" | "count" | "length" | "unsupported" | "required" | "empty";
 
+/** The slider indexes the actual provider choices, including gaps such as 5, 8, 10. */
+export function durationWindow(options: readonly (string | number)[], saved: readonly (string | number)[], cap: number) {
+  const ticks = [...new Set(options.map(Number).filter(v => Number.isInteger(v) && v > 0))].sort((a, b) => a - b);
+  const selection = new Set(saved.map(Number));
+  const indices = ticks.flatMap((v, i) => (selection.size ? selection.has(v) : v <= cap) ? [i] : []);
+  const low = indices[0] ?? 0;
+  const high = indices[indices.length - 1] ?? Math.max(0, ticks.length - 1);
+  const sparse = !!saved.length && (indices.length !== high - low + 1 || indices.length !== selection.size);
+  return { ticks, low, high, sparse };
+}
+
 export function parseModelOptions(
   raw: string,
   key: string,

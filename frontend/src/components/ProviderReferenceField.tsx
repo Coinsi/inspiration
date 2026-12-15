@@ -1,11 +1,12 @@
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { useRef, useState } from "react";
-import { Film, ImagePlus, RefreshCw, Replace, X } from "lucide-react";
+import { AudioLines, Film, ImagePlus, RefreshCw, Replace, X } from "lucide-react";
 import { Modal } from "./ui/modal";
 import { blobUrl } from "@/lib/api";
 import { validateAttachmentFile } from "./workbench/attachmentUpload";
 import { GENERATION_REFERENCE_LIMIT } from "./workbench/referenceInput";
+import { omniProblem } from "./workbench/referenceProblem";
 import type { useConversationAttachments } from "./workbench/useConversationAttachments";
 
 type Attachments = ReturnType<typeof useConversationAttachments>;
@@ -14,6 +15,9 @@ type Props = {
   projectId?: string;
   images: number;
   videos?: number;
+  audios?: number;
+  combinedLimit?: number;
+  omni?: boolean;
   framePair?: boolean;
   disabled?: boolean;
 };
@@ -31,6 +35,9 @@ export function ProviderReferenceField({
   projectId,
   images,
   videos = 0,
+  audios = 0,
+  combinedLimit = GENERATION_REFERENCE_LIMIT,
+  omni = false,
   framePair = false,
   disabled = false,
 }: Props) {
@@ -47,10 +54,20 @@ export function ProviderReferenceField({
     (projectId && preview?.attachment?.blob_hash
       ? blobUrl(projectId, preview.attachment.blob_hash, preview.kind === "video" ? "playback" : undefined)
       : "");
-  const label = videos ? uiText("models:referenceMaterialsOptional") : uiText("models:referenceFigureOptional");
+  const mixed = videos + audios > 0;
+  const limit = Math.min(combinedLimit, GENERATION_REFERENCE_LIMIT, images + videos + audios);
+  const label = mixed ? uiText("models:referenceMaterialsOptional") : uiText("models:referenceFigureOptional");
   const disabledInput = disabled || !files || !projectId;
   function add(selected: File[]) {
     if (disabledInput || !files) return;
+    function checkFile(file: File) {
+      const kind = validateAttachmentFile(file);
+      if (omni) {
+        const problem = omniProblem([{ kind, role: "reference", filename: file.name, size_bytes: file.size }]);
+        if (problem) throw new Error(problem);
+      }
+      return kind;
+    }
     const retry = items.find((item) => item.client_id === retryId.current);
     retryId.current = "";
     if (retry && selected[0]) {
@@ -63,7 +80,7 @@ export function ProviderReferenceField({
     replaceId.current = "";
     if (replacing && selected.length) {
       try {
-        if (validateAttachmentFile(selected[0]) !== replacing.kind)
+        if (checkFile(selected[0]) !== replacing.kind)
           throw new Error(uiText("models:chooseAFileOfTheSameTypeToReplace"));
       } catch (error) {
         files.setError((error as Error).message);
@@ -77,13 +94,18 @@ export function ProviderReferenceField({
       images - items.filter((item) => item.kind === "image").length;
     let remainingVideos =
       videos - items.filter((item) => item.kind === "video").length;
+    let remainingAudios =
+      audios - items.filter((item) => item.kind === "audio").length;
     const valid: File[] = [];
     const errors: string[] = [];
     for (const file of selected) {
       try {
-        const kind = validateAttachmentFile(file);
+        const kind = checkFile(file);
+        if (items.length + valid.length >= limit)
+          throw new Error(uiText("workbench:thisTimeYouCanAddUpToLimitItems", { limit }));
         if (kind === "image" && remainingImages > 0) remainingImages--;
         else if (kind === "video" && remainingVideos > 0) remainingVideos--;
+        else if (kind === "audio" && remainingAudios > 0) remainingAudios--;
         else throw new Error(uiText("models:theFileTypeOrQuantityExceedsTheReferenceMaterialRange"));
         valid.push(file);
       } catch (error) {
@@ -103,10 +125,11 @@ export function ProviderReferenceField({
         tabIndex={-1}
         aria-label={label}
         disabled={disabledInput}
-        multiple={images + videos > 1}
+        multiple={limit > 1}
         accept={[
           images && ".png,.jpg,.jpeg,.webp",
-          videos && ".mp4,.mov,.webm,.mkv",
+          videos && (omni ? ".mp4,.mov" : ".mp4,.mov,.webm,.mkv"),
+          audios && ".mp3,.wav",
         ]
           .filter(Boolean)
           .join(",")}
@@ -140,7 +163,7 @@ export function ProviderReferenceField({
                   disabled={!src && !item.attachment?.blob_hash}
                   onClick={() => setPreviewId(item.client_id)}
                 >
-                  {item.kind === "video" && item.preview_url ? (
+                  {item.kind === "audio" ? <AudioLines size={18} /> : item.kind === "video" && item.preview_url ? (
                     <video
                       src={item.preview_url}
                       muted
@@ -211,7 +234,7 @@ export function ProviderReferenceField({
           })}
         </div>
       )}
-      {items.length < Math.min(GENERATION_REFERENCE_LIMIT, images + videos) && (
+      {items.length < limit && (
         <button
           type="button"
           className="provider-drop"
@@ -239,9 +262,9 @@ export function ProviderReferenceField({
             <ImagePlus size={20} strokeWidth={1.5} />
           </span>
           <span>
-            <strong>{videos ? uiText("models:addAReference") : uiText("models:addReferenceImage")}</strong>
+            <strong>{mixed ? uiText("models:addAReference") : uiText("models:addReferenceImage")}</strong>
             <small>
-              {videos ? uiText("models:clickToSelectOrDragTheFileIntoThe") : uiText("models:dragTheImageInOrClickToSelect")}
+              {audios ? uiText("workbench:addOmniReferences") : videos ? uiText("models:clickToSelectOrDragTheFileIntoThe") : uiText("models:dragTheImageInOrClickToSelect")}
             </small>
           </span>
         </button>
@@ -253,7 +276,9 @@ export function ProviderReferenceField({
         width={850}
         bodyClassName="provider-result-expanded"
       >
-        {preview?.kind === "video" ? (
+        {preview?.kind === "audio" ? (
+          <audio src={previewUrl || undefined} controls />
+        ) : preview?.kind === "video" ? (
           <video src={previewUrl || undefined} controls playsInline />
         ) : (
           <img src={previewUrl || undefined} alt={preview?.filename ?? ""} />

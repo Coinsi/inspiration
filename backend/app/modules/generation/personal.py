@@ -20,7 +20,7 @@ from app.core.localization import display, msg
 from app.models.generation import GenerationJob, ProviderConfig
 from app.models.identity import User
 from app.models.personal_model import PersonalModelService
-from app.modules.generation import channels, presets
+from app.modules.generation import channels, minimax_models, presets
 from app.modules.generation.personal_endpoints import validate_endpoint
 from app.modules.harness.kernel_modalities import InputCapabilities
 
@@ -442,6 +442,13 @@ class PersonalProvider:
         self.config = (snapshot or {}).get("model_profile") or profile(
             self.row.models[self.key], self.row.endpoint
         )
+        if (snapshot or {}).get("model_profile"):
+            self.config = minimax_models.frozen_config(self.config)
+        elif self.config.get("modality") == "video":
+            channels.validate_video_route(
+                self.row, self.config.get("model"), self.config["protocol"],
+                self.config.get("sdk_provider", "openai"),
+            )
         self.adapter = generation_registry.create(
             self.config["protocol"],
             endpoint=self.row.endpoint,
@@ -468,12 +475,16 @@ class PersonalProvider:
         caps = adapter.capabilities()
         caps.strict_parameters = True
         caps.modalities &= {config["modality"]}
-        caps.param_schema = config["param_schema"]
+        if config["protocol"] != minimax_models.H3_PROTOCOL:
+            caps.param_schema = config["param_schema"]
         caps.max_reference_images = min(
             caps.max_reference_images, config.get("max_reference_images", 0)
         )
         caps.max_reference_videos = min(
             caps.max_reference_videos, config.get("max_reference_videos", 0)
+        )
+        caps.max_reference_audios = min(
+            caps.max_reference_audios, config.get("max_reference_audios", 0)
         )
         if caps.max_video_seconds is not None:
             caps.max_video_seconds = min(

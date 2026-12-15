@@ -14,7 +14,14 @@ from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import display, label_ref, msg, render_labels
 from app.models.generation import ModelChannel
 from app.modules.generation import channels, model_catalog
-from app.modules.generation.minimax_models import H3_PROTOCOL, H3_RATIOS, H3_VIDEO_MODELS
+from app.modules.generation.minimax_models import (
+    H3_AUDIOS,
+    H3_IMAGES,
+    H3_PROTOCOL,
+    H3_VIDEO_MODELS,
+    H3_VIDEOS,
+    h3_ratios,
+)
 from app.modules.generation.model_scope import lock_model_scope
 
 PRESETS = {
@@ -76,12 +83,14 @@ for h3_model, (min_duration, resolutions) in H3_VIDEO_MODELS.items():
         "model": h3_model,
         "protocol": H3_PROTOCOL,
         "modality": "video",
-        "max_reference_images": 2,
+        "max_reference_images": H3_IMAGES,
+        "max_reference_videos": H3_VIDEOS,
+        "max_reference_audios": H3_AUDIOS,
         "max_video_seconds": 15,
         "parameters": {
             "duration": list(range(min_duration, 16)),
             "resolution": resolutions,
-            "aspect_ratio": H3_RATIOS,
+            "aspect_ratio": h3_ratios(h3_model),
         },
     }
 

@@ -54,7 +54,7 @@ def directory_types(entry, protocol=None):
             values = modality_list(block.get(field)) or modality_list(block.get(camel))
             if values:
                 facts.setdefault(key, values)
-        for field in ("max_reference_images", "max_reference_videos"):
+        for field in ("max_reference_images", "max_reference_videos", "max_reference_audios"):
             n = block.get(field)
             if type(n) is int and 0 <= n <= 10000:
                 facts.setdefault(field, n)
@@ -86,6 +86,8 @@ def route_limits(protocol, model, modality):
         return min(GENERATION_REFERENCE_LIMIT, limits.images), limits.videos, "multimodal"
     if protocol == "happywan_video":
         return GENERATION_REFERENCE_LIMIT, 10, "multimodal"
+    if protocol == minimax_models.H3_PROTOCOL:
+        return minimax_models.H3_IMAGES, minimax_models.H3_VIDEOS, "multimodal"
     if protocol == "muse_video":
         return 10, 0, "reference"
     if protocol == "video_v1":
@@ -96,7 +98,7 @@ def route_limits(protocol, model, modality):
         return ViduVideo.image_limit(model), 0, "multimodal"
     native_limits = {a.name: a.image_limit(model) for a in MEDIA_ADAPTERS}
     native_limits.update(
-        ark_image=14, ark_video=2, minimax_video=1, minimax_h3_video=2, openai_video=1, mock=0
+        ark_image=14, ark_video=2, minimax_video=1, openai_video=1, mock=0
     )
     images = native_limits.get(protocol, 1 if protocol == "litellm" and modality == "video" else 16)
     if protocol == "minimax_image":
@@ -197,8 +199,10 @@ def official_template(channel):
         if provider == "happywan" and template == "bailian-media":
             return template
         return provider
-    if endpoint in minimax_models.OFFICIAL_ENDPOINTS:
+    if minimax_models.official_video_base(endpoint):
         return "minimax"
+    if endpoint in video_specs.DASHSCOPE_REGIONS:
+        return "bailian-media"
     if endpoint == "https://api.vidu.com/ent/v2":
         return "vidu"
     if template in BUILTINS and endpoint == BUILTINS[template]["endpoint"].rstrip("/"):
@@ -208,10 +212,36 @@ def official_template(channel):
     )
 
 
+def official_video_route(channel):
+    """An exact official address determines the wire format. A custom gateway does not."""
+    from app.modules.generation.provider_templates import BUILTINS
+
+    template = official_template(channel)
+    routes = BUILTINS.get(template, {}).get("routes", [])
+    route = next((r for r in routes if r["modality"] == "video"), None)
+    if not route:
+        return None
+    overrides = {}
+    if template == "minimax":
+        overrides = dict.fromkeys(minimax_models.H3_VIDEO_MODELS, minimax_models.H3_PROTOCOL)
+    elif template == "bailian-media":
+        overrides = dict.fromkeys(video_specs.HAPPYWAN_IDS, "happywan_video")
+    return {**route, "models": overrides}
+
+
 def documented_facts(template, model):
     from app.adapters.generation.audio import AUDIO_ADAPTERS
     from app.modules.generation.presets import PRESETS
 
+    if template == "minimax" and model in minimax_models.H3_VIDEO_MODELS:
+        return {
+            "inputs": ["text", "image", "video", "audio"],
+            "outputs": ["video"],
+            "images": minimax_models.H3_IMAGES,
+            "videos": minimax_models.H3_VIDEOS,
+            "audios": minimax_models.H3_AUDIOS,
+            "url": minimax_models.H3_DOC,
+        }
     for adapter in AUDIO_ADAPTERS:
         if adapter.name.split("_")[0] == template and model in adapter.models:
             return {
@@ -352,6 +382,8 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
     from app.modules.generation.presets import PRESETS
 
     template = official_template(channel)
+    if protocol == minimax_models.H3_PROTOCOL and model in minimax_models.H3_VIDEO_MODELS:
+        template = "minimax"
     docs = documented_facts(template, model)
     reported = (getattr(channel, "directory_capabilities", None) or {}).get(model, {})
     sdk = (
@@ -383,7 +415,11 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
         except CapabilityUnsupported:
             images = 0
     known_inputs = result.get("inputs") if result.get("inputs_source") != "sdk" else None
-    for kind, unit, ceiling in (("image", "images", images), ("video", "videos", videos)):
+    h3 = protocol == minimax_models.H3_PROTOCOL
+    limits = [("image", "images", images), ("video", "videos", videos)]
+    if h3:
+        limits.append(("audio", "audios", minimax_models.H3_AUDIOS))
+    for kind, unit, ceiling in limits:
         field = "max_reference_" + unit
         documented = reported.get(field, docs.get(unit))
         source = "directory" if field in reported else "documentation"
@@ -399,17 +435,21 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
             limit if documented is not None else int(limit > 0 and kind in result.get("inputs", []))
         )
     result["image_use"] = image_use
-    result["combined_limit"] = GENERATION_REFERENCE_LIMIT
-    if result["limit_videos"] and protocol in ("ark_video", "video_v1", "happywan_video"):
+    result["combined_limit"] = minimax_models.H3_FILES if h3 else GENERATION_REFERENCE_LIMIT
+    if h3 or (result["limit_videos"] and protocol in ("ark_video", "video_v1", "happywan_video")):
         from app.modules.media.generation_reference import public_base
 
         if not public_base():
             result["video_delivery_issue"] = display(
-                "generation.theCurrentSiteMustHaveAPublicHttpsMaterial"
+                "generation.h3PublicMedia"
+                if h3
+                else "generation.theCurrentSiteMustHaveAPublicHttpsMaterial"
             )
     result["documentation_url"] = docs.get("url")
     if template == "minimax" and model in minimax_models.MEDIA_NOTES:
-        result["usage_note"] = minimax_models.MEDIA_NOTES[model]
+        result["usage_note"] = (
+            display("generation.h3Usage") if h3 else minimax_models.MEDIA_NOTES[model]
+        )
     preset = next(
         (
             p
@@ -459,5 +499,7 @@ def guide(channel, model, modality, protocol, sdk_provider="openai"):
                     parameters={k: v["enum"] for k, v in profile["param_schema"].items()},
                     max_output_seconds=profile["max_video_seconds"],
                     inherits_output_parameters=True,
+                    aspect_ratio_from_first_frame=True,
+                    supports_generate_audio=True,
                 )
     return result

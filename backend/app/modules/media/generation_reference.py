@@ -1,4 +1,4 @@
-"""Short-lived, single-file image/video grants for providers; never login tokens."""
+"""Short-lived, single-file media grants for providers; never login tokens."""
 
 import hashlib
 import hmac
@@ -118,26 +118,24 @@ def get_reference(
         "image/png",
         "image/jpeg",
         "image/webp",
+        "image/heic",
+        "image/heif",
         "video/mp4",
         "video/webm",
         "video/quicktime",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mpeg",
+        "audio/mp3",
     }:
         raise NotFound(msg('media.theReferenceMaterialDoesNotExistOrIsNot'))
-    if blob.mime.startswith("video/"):
-        return stream_reference(blob, range, request.method == "HEAD")
-    return Response(
-        cas.read_bytes(blob),
-        media_type=blob.mime,
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer",
-        },
-    )
+    # A provider can fetch up to nine large images at once. Keep their memory
+    # footprint bounded like video/audio and never read an object for HEAD.
+    return stream_reference(blob, range, request.method == "HEAD")
 
 
 def stream_reference(blob, range_header, head=False):
-    """Bounded reads, including byte ranges required by upstream video readers."""
+    """Bounded reads, including byte ranges required by upstream media readers."""
     size = blob.size_bytes
     headers = {
         "Accept-Ranges": "bytes",

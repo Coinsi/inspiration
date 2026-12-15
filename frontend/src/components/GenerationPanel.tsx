@@ -189,7 +189,7 @@ function GenerationPanelContent({
   useEffect(() => {
     if (singleVideo) setCount(1);
   }, [singleVideo]);
-  const [controls, setControls] = useState<Record<string, string | number>>({});
+  const [controls, setControls] = useState<Record<string, string | number | boolean>>({});
   const scopeKey = new URLSearchParams(scope).toString();
   const draftSuffix = useStoryboardPrompt ? ".storyboard." + type : type === "video" ? ".video" : "";
   const draftSource = useStoryboardPrompt && shot ? JSON.stringify([
@@ -259,6 +259,7 @@ function GenerationPanelContent({
     ...(firstFrame ? [{ role: "first_frame" }] : []),
     ...(lastFrame ? [{ role: "last_frame" }] : []),
   ]);
+  const fixedRatioOnly = !!caps?.adaptive_reference_only && !firstFrame && !lastFrame && !explicitSource;
   const payload = {
     ...scope,
     skills: skills.map(({ id, revision }) => ({ id, revision })),
@@ -267,7 +268,7 @@ function GenerationPanelContent({
     count,
     use_references: useRefs && !explicitSource,
     prompt_override: prompt.trim() || undefined,
-    provider_params: ratioFromFrame
+    provider_params: ratioFromFrame || (fixedRatioOnly && controls.aspect_ratio === "adaptive")
       ? Object.fromEntries(Object.entries(controls).filter(([name]) => name !== "aspect_ratio"))
       : controls,
     source_generation_id: explicitSource,
@@ -770,13 +771,14 @@ function GenerationPanelContent({
                   >
                     {(type === "image"
                       ? ["size", "quality"]
-                      : ["duration", "size", "aspect_ratio", "resolution"].filter(
+                      : ["duration", "size", "aspect_ratio", "resolution", "generate_audio"].filter(
                         name => caps?.param_schema[name]?.enum?.length,
                       )
                     ).map((name) => {
                       if (name === "aspect_ratio" && ratioFromFrame)
                         return <span className="text-xs" key={name}>{uiText("models:aspectRatioFollowsTheImage")}</span>;
-                      const values = caps?.param_schema[name]?.enum || [];
+                      const values = (caps?.param_schema[name]?.enum || [])
+                        .filter(v => !(name === "aspect_ratio" && fixedRatioOnly && v === "adaptive"));
                       return (
                         <label key={name} className="text-xs">
                           {{
@@ -785,6 +787,7 @@ function GenerationPanelContent({
                                 quality: uiText("models:imageQuality"),
                                 aspect_ratio: uiText("wb.info.ratio"),
                                 resolution: uiText("models:clarity"),
+                                generate_audio: uiText("models:videoSound"),
                               }[name]}
                           <SelectField
                             label={
@@ -794,17 +797,17 @@ function GenerationPanelContent({
                                     quality: uiText("models:imageQuality"),
                                     aspect_ratio: uiText("wb.info.ratio"),
                                     resolution: uiText("models:clarity"),
+                                    generate_audio: uiText("models:videoSound"),
                                   }[name] || name
                             }
                             disabled={!values.length}
-                            value={String(controls[name] ?? "")}
+                            value={values.includes(controls[name]) ? String(controls[name]) : ""}
                             onChange={(value) =>
                               setControls((c) => {
                                 const next = { ...c };
-                                if (!value) delete next[name];
-                                else
-                                  next[name] =
-                                    name === "duration" ? Number(value) : value;
+                                const selected = values.find(v => String(v) === value);
+                                if (selected === undefined) delete next[name];
+                                else next[name] = selected;
                                 return next;
                               })
                             }

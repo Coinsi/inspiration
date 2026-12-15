@@ -119,6 +119,7 @@ const seedanceParameters = {
   aspect_ratio: ["adaptive", "16:9", "9:16"],
 };
 let savedSeedanceParameters;
+let savedSeedanceLimit;
 let testMedia = "image";
 let personal = false;
 let personalChannels = [];
@@ -349,6 +350,7 @@ try {
     }
     if (path.endsWith("/ark-fixture/models/seedance") && method === "PUT") {
       savedSeedanceParameters = route.request().postDataJSON().parameters;
+      savedSeedanceLimit = route.request().postDataJSON().max_video_seconds;
       return ok({});
     }
     return route.fulfill({
@@ -466,22 +468,33 @@ try {
   const arkEditor = page.getByRole("dialog", { name: "编辑模型" });
   await arkEditor.getByText("使用首帧时，画面比例跟随首帧。").waitFor();
   await arkEditor.getByText("高级选项 · 参考图、生成参数与费用", { exact: true }).click();
-  assert.equal(await arkEditor.getByLabel("清晰度", { exact: true }).inputValue(), "720p");
-  const duration = arkEditor.getByLabel("时长（秒）", { exact: true });
-  await arkEditor.getByPlaceholder("沿用 4–12 秒", { exact: true }).waitFor();
-  await duration.fill("5秒，13秒");
+  await arkEditor.getByRole("button", { name: "720p", pressed: true }).waitFor();
+  const low = arkEditor.getByRole("slider", { name: "最短时长" });
+  const high = arkEditor.getByRole("slider", { name: "最长时长" });
+  assert.equal(await low.getAttribute("aria-valuetext"), "4 秒");
+  assert.equal(await high.getAttribute("aria-valuetext"), "12 秒");
+  const duration = arkEditor.getByRole("textbox", { name: "时长（秒）", exact: true });
+  assert.equal(await duration.count(), 0);
+  await low.press("ArrowRight");
+  await high.press("ArrowLeft");
+  await arkEditor.getByText("5–11 秒", { exact: true }).waitFor();
+  await arkEditor.getByRole("button", { name: "单独指定" }).click();
+  await duration.fill("5秒，31秒");
   assert.equal(await arkEditor.getByRole("button", { name: "保存模型" }).isEnabled(), false);
   await arkEditor.getByText("高级选项 · 参考图、生成参数与费用", { exact: true }).click();
   await arkEditor.getByRole("button", { name: /请检查「时长/ }).click();
   await duration.waitFor();
   await duration.fill("5秒，10秒");
   assert.equal(await arkEditor.getByRole("button", { name: "保存模型" }).isEnabled(), true);
+  await arkEditor.getByText("指定 5、10 秒", { exact: true }).waitFor();
   await arkEditor.getByRole("button", { name: "清空时长（秒）", exact: true }).click();
-  await arkEditor.getByLabel("本连接的生成时长上限（秒）").fill("8");
-  await arkEditor.getByPlaceholder("沿用 4–8 秒", { exact: true }).waitFor();
+  assert.equal(await high.getAttribute("aria-valuetext"), "30 秒");
+  for (let i = 0; i < 22; ++i) await high.press("ArrowLeft");
+  await arkEditor.getByText("4–8 秒", { exact: true }).waitFor();
   await arkEditor.getByRole("button", { name: "保存模型" }).click();
   await arkEditor.waitFor({ state: "hidden" });
   assert.deepEqual(savedSeedanceParameters, { resolution: ["720p"] });
+  assert.equal(savedSeedanceLimit, 8);
   await directory.getByRole("button", { name: "MiniMax", exact: true }).click();
   await page
     .getByRole("button", { name: "编辑 MiniMax-M3", exact: true })

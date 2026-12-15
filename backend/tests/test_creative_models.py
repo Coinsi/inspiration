@@ -83,9 +83,12 @@ def test_seedance_and_h3_routes_preserve_ratio_by_input_role(studio):
     assert caps["aspect_ratio_from_first_frame"] and not caps["aspect_ratio_from_image"]
     assert 30 in caps["param_schema"]["duration"]["enum"]
 
-    # A saved fixed ratio is valid for a general reference on Seedance. A first
+    # A saved fixed ratio is valid for a general reference on both routes. A first
     # frame sets its own ratio on both routes, including when an old client sends one.
-    eligible_routes = {"reference": {seedance["id"]}, "first_frame": {seedance["id"], h3["id"]}}
+    eligible_routes = {
+        "reference": {seedance["id"], h3["id"]},
+        "first_frame": {seedance["id"], h3["id"]},
+    }
     for role, expected in eligible_routes.items():
         response = client.post(
             f"{root}/creative-models/{routed['id']}/simulate",

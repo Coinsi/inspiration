@@ -23,6 +23,10 @@ class Capabilities(BaseModel):
     # General visual guidance, excluding images used as first or last frames.
     max_reference_only_images: int | None = None
     max_reference_videos: int = 0
+    max_reference_audios: int = 0
+    max_reference_files: int = GENERATION_REFERENCE_LIMIT
+    # Some models accept adaptive ratio only in reference generation.
+    adaptive_reference_only: bool = False
     supports_frame_pair: bool | None = None
     exclusive_frame_references: bool = False
     standalone_last_frame: bool = False
@@ -48,20 +52,30 @@ class Capabilities(BaseModel):
 
 class ReferenceImage(BaseModel):
     blob_hash: str
-    kind: Literal["image", "video"] = "image"
+    kind: Literal["image", "video", "audio"] = "image"
     mime: str | None = None
     role: str = "ref"
     duration_ms: int | None = None
     size_bytes: int | None = None
-    # 图片在提交前物化为 data URI；视频只校验 MIME，供应商使用签名链接流式读取。
+    width: int | None = None
+    height: int | None = None
+    # Audio/video are read via scoped URLs. Only images can be inlined.
     data_url: str | None = None
 
 
 def reference_error(refs: list[ReferenceImage], caps: Capabilities) -> str:
-    if len(refs) > GENERATION_REFERENCE_LIMIT:
-        return msg("generation.refLimit", limit=GENERATION_REFERENCE_LIMIT)
+    limit = min(caps.max_reference_files, GENERATION_REFERENCE_LIMIT)
+    if len(refs) > limit:
+        return msg("generation.refLimit", limit=limit)
     images = [r for r in refs if r.kind == "image"]
     videos = [r for r in refs if r.kind == "video"]
+    audios = [r for r in refs if r.kind == "audio"]
+    if audios and (
+        "audio_reference" not in caps.features or len(audios) > caps.max_reference_audios
+    ):
+        return caps.reference_unavailable_reason or msg(
+            "generation.audioRefCount", limit=caps.max_reference_audios
+        )
     if caps.exclusive_frame_references:
         frames = [r.role for r in refs if r.role in ("first_frame", "last_frame")]
         if frames and len(frames) != len(refs):
@@ -78,6 +92,8 @@ def reference_error(refs: list[ReferenceImage], caps: Capabilities) -> str:
     ):
         return caps.reference_unavailable_reason or msg("generation.videoRefCount")
     for ref in refs:
+        if ref.kind == "audio" and ref.role not in ("reference", "ref"):
+            return msg("generation.generalAudioRef")
         if ref.kind == "video" and ref.role not in ("reference", "ref"):
             return msg("generation.generalVideoRef")
         if ref.role in ("first_frame", "last_frame") and ref.role not in caps.features:

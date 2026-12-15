@@ -21,10 +21,15 @@ def grant_client(monkeypatch):
     app = FastAPI()
     app.include_router(media.router, prefix="/api/v1")
     app.add_exception_handler(AppError, app_error_handler)
-    blob = SimpleNamespace(mime="image/png")
+    blob = SimpleNamespace(mime="image/png", size_bytes=len(b"png-bytes"))
     db = SimpleNamespace(get=lambda cls, key: blob if key == "a" * 64 else None)
     app.dependency_overrides[get_db] = lambda: db
-    monkeypatch.setattr(media.cas, "read_bytes", lambda b: b"png-bytes")
+
+    @contextmanager
+    def open_range(item, start, length):
+        yield io.BytesIO(b"png-bytes"[start : start + length])
+
+    monkeypatch.setattr(media.cas, "open_range", open_range)
     with media.reference_origin("https://studio.example.com"), TestClient(app) as client:
         yield client, blob
 
@@ -73,9 +78,12 @@ def test_default_secret_cannot_publish_grants(monkeypatch):
         assert not media.public_base()
 
 
-def test_video_grant_streams_ranges_and_head_without_reading_entire_blob(grant_client, monkeypatch):
+@pytest.mark.parametrize("mime", ["video/mp4", "audio/wav", "audio/mpeg", "image/webp"])
+def test_media_grant_streams_ranges_and_head_without_reading_entire_blob(
+    grant_client, monkeypatch, mime
+):
     client, blob = grant_client
-    blob.mime = "video/mp4"
+    blob.mime = mime
     blob.size_bytes = 10
     reads = []
 
@@ -85,7 +93,7 @@ def test_video_grant_streams_ranges_and_head_without_reading_entire_blob(grant_c
         yield io.BytesIO(b"0123456789"[start : start + length])
 
     monkeypatch.setattr(media.cas, "open_range", open_range)
-    monkeypatch.setattr(media.cas, "read_bytes", lambda _: pytest.fail("Video must be streamed"))
+    monkeypatch.setattr(media.cas, "read_bytes", lambda _: pytest.fail("Media must be streamed"))
     url = media.reference_url("a" * 64)
     response = client.get(url, headers={"Range": "bytes=2-5"})
     assert response.status_code == 206 and response.content == b"2345"

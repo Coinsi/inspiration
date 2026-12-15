@@ -76,7 +76,7 @@ PROTOCOLS = {
         "name": label_ref("generation.minimaxH3Video"),
         "types": ["video"],
         "parameter_keys": ["duration", "resolution", "aspect_ratio"],
-        "max_refs": 2,
+        "max_refs": minimax_models.H3_IMAGES,
     },
     "cloud_llm": {
         "name": label_ref("generation.textModelLitellmCompatibleWithOpenai"),
@@ -165,6 +165,7 @@ class ModelIn(BaseModel):
     workspace_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
     max_reference_images: int = Field(default=0, ge=0, le=16)
     max_reference_videos: int = Field(default=0, ge=0, le=10)
+    max_reference_audios: int = Field(default=0, ge=0, le=minimax_models.H3_AUDIOS)
     mask_editing: bool = False
     max_video_seconds: float = Field(default=10, ge=1, le=120, allow_inf_nan=False)
     parameters: dict[str, list[str | int]] = Field(default_factory=dict)
@@ -200,6 +201,8 @@ class ModelIn(BaseModel):
         images, videos, _ = model_capabilities.route_limits(
             self.protocol, self.model, self.modality
         )
+        if self.max_reference_audios and self.protocol != minimax_models.H3_PROTOCOL:
+            raise ValueError(display("generation.noAudioReferences"))
         if self.max_reference_videos > videos:
             raise ValueError(
                 display("generation.thisInterfaceSupportsUpToVideosReferenceVideos", videos=videos)
@@ -324,6 +327,7 @@ def public_model(row, endpoint=None):
         "input_capabilities": c.get("input_capabilities", InputCapabilities().model_dump()),
         "max_reference_images": c.get("max_reference_images", 0),
         "max_reference_videos": c.get("max_reference_videos", 0),
+        "max_reference_audios": c.get("max_reference_audios", 0),
         "mask_editing": c.get("mask_editing", False),
         "max_video_seconds": c.get("max_video_seconds", 10),
         "parameters": {k: v.get("enum", []) for k, v in c.get("param_schema", {}).items()},
@@ -363,6 +367,7 @@ def catalog(db, project_id):
                 "endpoint": r.endpoint,
                 "provider_template_id": r.provider_template_id,
                 "default_endpoint": defaults.get(r.provider_template_id, ""),
+                "official_video_route": model_capabilities.official_video_route(r),
                 "known_outputs": minimax_models.MODEL_OUTPUTS
                 if r.provider_template_id == "minimax"
                 else {},
@@ -477,7 +482,22 @@ def validate_model_output(data, template_id):
         )
 
 
+def validate_video_route(channel, model, protocol, sdk_provider="openai"):
+    route = model_capabilities.official_video_route(channel)
+    if not route:
+        return
+    expected = route["models"].get(model, route["protocol"])
+    if protocol != expected or sdk_provider != route["sdk_provider"]:
+        raise CapabilityUnsupported(msg("generation.officialProtocolMismatch"))
+
+
 def apply_model_facts(channel, data, *, creating):
+    if data.modality == "video":
+        protocol = minimax_models.video_protocol(channel.endpoint, data.model, data.protocol)
+        if protocol != data.protocol:
+            data = data.model_copy(update={"protocol": protocol})
+        if data.enabled:
+            validate_video_route(channel, data.model, protocol, data.sdk_provider)
     if not data.enabled:
         return data
     if (
@@ -489,11 +509,17 @@ def apply_model_facts(channel, data, *, creating):
     facts = model_capabilities.guide(
         channel, data.model, data.modality, data.protocol, data.sdk_provider
     )
+    if (
+        data.protocol == minimax_models.H3_PROTOCOL
+        and "max_reference_audios" not in data.model_fields_set
+    ):
+        data = data.model_copy(update={"max_reference_audios": facts["suggested_audios"]})
     if creating:
         defaults = {}
         if data.modality != "text":
             if (
-                data.protocol in ("ark_video", "hunyuan_video", "happywan_video")
+                data.protocol
+                in ("ark_video", "hunyuan_video", "happywan_video", minimax_models.H3_PROTOCOL)
                 and facts.get("inherits_output_parameters")
                 and "max_video_seconds" not in data.model_fields_set
             ):
@@ -517,9 +543,12 @@ def apply_model_facts(channel, data, *, creating):
                 max_audio_seconds=15 if audio else 0,
             )
         data = data.model_copy(update=defaults)
-    if data.protocol in ("ark_video", "hunyuan_video", "happywan_video") and facts.get(
-        "inherits_output_parameters"
-    ):
+    if data.protocol in (
+        "ark_video",
+        "hunyuan_video",
+        "happywan_video",
+        minimax_models.H3_PROTOCOL,
+    ) and facts.get("inherits_output_parameters"):
         durations = facts["parameters"]["duration"]
         if not min(durations) <= data.max_video_seconds <= max(durations):
             raise CapabilityUnsupported(
@@ -534,6 +563,10 @@ def apply_model_facts(channel, data, *, creating):
                 raise CapabilityUnsupported(
                     msg("generation.thisModelDoesNotSupportTheSelectedValueOption", value=key)
                 )
+        if data.protocol == minimax_models.H3_PROTOCOL and set(
+            data.parameters.get("aspect_ratio", [])
+        ) == {"adaptive"}:
+            raise CapabilityUnsupported(msg("generation.h3TextRatio"))
     if (
         facts.get("outputs_source") in ("directory", "documentation")
         and data.modality not in facts["outputs"]
@@ -544,6 +577,7 @@ def apply_model_facts(channel, data, *, creating):
     if (
         data.max_reference_images > facts["limit_images"]
         or data.max_reference_videos > facts["limit_videos"]
+        or data.max_reference_audios > facts.get("limit_audios", 0)
     ):
         raise CapabilityUnsupported(
             msg("generation.theNumberOfSelectedReferenceMaterialsExceedsTheMaximum")
@@ -690,6 +724,11 @@ def _write_model(db, ctx, ch, row, data, *, editing):
         "revision": row.config.get("revision", 0) + 1,
         "max_reference_images": data.max_reference_images,
         "max_reference_videos": data.max_reference_videos,
+        **(
+            {"max_reference_audios": data.max_reference_audios}
+            if data.protocol == minimax_models.H3_PROTOCOL
+            else {}
+        ),
         "mask_editing": data.mask_editing,
         "max_video_seconds": data.max_video_seconds,
         "stream": row.config.get("stream", False),
@@ -981,7 +1020,10 @@ def read_directory(db, ch, protocol, purpose):
     entries = {
         item["id"]: {
             key: item[key]
-            for key in ("inputs", "outputs", "max_reference_images", "max_reference_videos")
+            for key in (
+                "inputs", "outputs", "max_reference_images", "max_reference_videos",
+                "max_reference_audios",
+            )
             if key in item and item.get(key + "_source") != "documentation"
         }
         for item in result.get("details", [])

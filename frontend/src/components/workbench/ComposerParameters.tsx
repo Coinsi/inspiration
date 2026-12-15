@@ -5,12 +5,15 @@ import { createPortal } from "react-dom";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { ChevronDown, Clock3, SlidersHorizontal } from "lucide-react";
 import { parameterValueLabel } from "./mediaParameters";
+import * as Slider from "@radix-ui/react-slider";
+import "../ui/duration-slider.css";
 
 const labels: Record<string, string> = {
   get size() { return uiText("workbench:screenSize"); },
   get aspect_ratio() { return uiText("wb.info.ratio"); },
   get resolution() { return uiText("workbench:clarity"); },
   get duration() { return uiText("sb.duration"); },
+  get generate_audio() { return uiText("models:videoSound"); },
   get quality() { return uiText("workbench:quality"); },
   get voice() { return uiText("models:voice"); },
   get instrumental() { return uiText("models:vocalOptions"); },
@@ -22,11 +25,11 @@ export function ComposerParameters({
   disabled,
   onChange,
 }: {
-  controls: Record<string, string | number>;
-  schema: Record<string, { enum?: (string | number)[] }>;
+  controls: Record<string, string | number | boolean>;
+  schema: Record<string, { enum?: (string | number | boolean)[] }>;
   ratioFromImage: boolean;
   disabled: boolean;
-  onChange: (key: string, value: string | number) => void;
+  onChange: (key: string, value: string | number | boolean) => void;
 }) {
   const { t: uiText } = useI18n();
   const [open, setOpen] = useState<"picture" | "duration" | null>(null);
@@ -50,7 +53,7 @@ export function ComposerParameters({
         if (!active) return;
         Object.assign(panel.style, { left: `${x}px`, top: `${y}px`, visibility: "visible" });
         if (document.activeElement === anchor) {
-          (panel.querySelector<HTMLElement>('[aria-pressed="true"]') ?? panel).focus({ preventScroll: true });
+          (panel.querySelector<HTMLElement>('[aria-pressed="true"], [role="slider"]') ?? panel).focus({ preventScroll: true });
         }
       });
     });
@@ -71,6 +74,13 @@ export function ComposerParameters({
   const pictureLabels = picture.map((key) => parameterValueLabel(key, controls[key]));
   if (ratioFromImage) pictureLabels.push(uiText("workbench:adoptTheImageAspectRatio"));
   const selected = open === "duration" ? ["duration"] : picture;
+  const durations = [...new Set(schema.duration?.enum ?? [])]
+    .filter(v => typeof v !== "boolean" && Number.isFinite(Number(v)) && Number(v) > 0)
+    .sort((a, b) => Number(a) - Number(b));
+  const durationIndex = durations.indexOf(controls.duration);
+  const slide = open === "duration" && durationIndex >= 0 && durations.length > 5 &&
+    durations.length === schema.duration?.enum?.length;
+  const seconds = (duration: string | number | boolean) => uiText("workbench:durationSeconds", { duration });
   return (
     <div
       className="composer-parameters"
@@ -131,7 +141,7 @@ export function ComposerParameters({
           aria-label={open === "picture" ? parameterGroup : uiText("workbench:videoDuration")}
           onKeyDown={event => {
             if (event.key !== "Tab") return;
-            const buttons = Array.from(event.currentTarget.querySelectorAll("button:not(:disabled)"));
+            const buttons = Array.from(event.currentTarget.querySelectorAll('button:not(:disabled), [role="slider"]'));
             const edge = event.shiftKey ? buttons[0] : buttons[buttons.length - 1];
             if (edge && document.activeElement !== edge) return;
             if (event.shiftKey) event.preventDefault();
@@ -142,7 +152,22 @@ export function ComposerParameters({
           {open === "picture" && ratioFromImage && (
             <small>{uiText("workbench:aspectRatioFollowsTheImage")}</small>
           )}
-          {selected
+          {slide ? <div className="composer-duration">
+            <div>
+              <span>{uiText("workbench:videoDuration")}</span>
+              <output aria-live="polite">{seconds(controls.duration)}</output>
+            </div>
+            <Slider.Root className="model-duration-slider" min={0} max={durations.length - 1}
+              step={1} value={[durationIndex]} disabled={disabled}
+              onValueChange={([index]) => onChange("duration", durations[index])}>
+              <Slider.Track className="model-duration-track"><Slider.Range className="model-duration-fill" /></Slider.Track>
+              <Slider.Thumb aria-label={uiText("workbench:videoDuration")} aria-valuetext={seconds(controls.duration)} />
+            </Slider.Root>
+            <div className="model-duration-scale" aria-hidden>
+              <span>{seconds(durations[0])}</span>
+              <span>{seconds(durations[durations.length - 1])}</span>
+            </div>
+          </div> : selected
             .filter((key) => schema[key]?.enum?.length)
             .map((key) => (
               <fieldset key={key}>

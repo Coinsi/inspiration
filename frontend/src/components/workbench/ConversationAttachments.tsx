@@ -14,9 +14,9 @@ import { SelectField } from "@/components/ui/select-field";
 import { ComposerReferences, type ComposerReference } from "./ComposerReferences";
 import { attachmentAccept, type AttachmentDraft, type ConversationAttachment } from "./attachmentUpload";
 import type { useConversationAttachments } from "./useConversationAttachments";
-import { referenceItemLimit, type ReferenceRole } from "./referenceInput";
+import type { ReferenceRole } from "./referenceInput";
 import { mediaLabels, type SelectedMedia } from "./conversationReferenceOrder";
-import { referencePickState, referenceSelectionHint, type ReferenceCapabilities, type ReferenceSelection } from "./referenceProblem";
+import { referencePickState, referenceSelectionHint, selectionLimit, type ReferenceCapabilities, type ReferenceSelection } from "./referenceProblem";
 import "./conversation-attachments.css";
 
 type PreviewItem = { title: string; kind?: string; blob_hash?: string | null; thumbnail_hash?: string | null; preview_url?: string };
@@ -206,7 +206,8 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }:
   );
 }
 
-export function ConversationAttachmentPicker({ projectId, open, onClose, references, pickReference, uploads, mode, capabilities, capabilitiesLoading, capabilitiesError, onRetryCapabilities }: {
+export function ConversationAttachmentPicker({ projectId, open, onClose, references, pickReference, uploads, mode, preferFrames, capabilities, capabilitiesLoading, capabilitiesError, onRetryCapabilities }: {
+  preferFrames?: boolean;
   mode: string; projectId: string; open: boolean; onClose: () => void; references: ComposerReference[];
   pickReference: (item: ComposerReference) => void; uploads: ReturnType<typeof useConversationAttachments>;
   capabilities?: ReferenceCapabilities; capabilitiesLoading?: boolean; capabilitiesError?: string | null; onRetryCapabilities?: () => void;
@@ -216,14 +217,15 @@ export function ConversationAttachmentPicker({ projectId, open, onClose, referen
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const saved = useQuery({ queryKey: ["saved-conversation-attachments", projectId, query, offset], enabled: open && tab === "attachments", queryFn: () => api.get<{ items: ConversationAttachment[]; has_more: boolean }>(`/projects/${projectId}/attachments?query=${encodeURIComponent(query)}&offset=${offset}&limit=24`) });
-  const selection: ReferenceSelection = { mode, capabilities, capabilitiesLoading, capabilitiesError, references: [...references, ...uploads.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })) };
+  const selection: ReferenceSelection = { mode, preferFrames, capabilities, capabilitiesLoading, capabilitiesError, references: [...references, ...uploads.items].map(item => ({ ...item, role: mode === "image" ? "reference" : item.role })) };
+  const limit = preferFrames ? Math.min(2, capabilities?.max_reference_images ?? 0) : selectionLimit(mode, capabilities);
   return <Modal open={open} onClose={onClose} title={uiText("workbench:addExistingContent")} width={800}>
     <div className="attachment-picker-tabs"><button type="button" aria-pressed={tab === "library"} onClick={() => setTab("library")}>{uiText("nav.materials")}</button><button type="button" aria-pressed={tab === "attachments"} onClick={() => setTab("attachments")}>{uiText("workbench:chatAttachment")}</button></div>
     <p className="attachment-picker-capabilities" role={mode !== "text" && capabilitiesError ? "alert" : "status"}>
       {referenceSelectionHint(selection)}
       {mode !== "text" && capabilitiesError && onRetryCapabilities && <button type="button" onClick={onRetryCapabilities}>{uiText("workbench:refresh")}</button>}
     </p>
-    {tab === "library" ? <ComposerReferences projectId={projectId} includeVideos includeAudio maxSelected={referenceItemLimit(mode) - uploads.items.length} selected={references} pick={pickReference} selection={selection} /> : <>
+    {tab === "library" ? <ComposerReferences projectId={projectId} includeVideos={!preferFrames} includeAudio={!preferFrames} maxSelected={limit - uploads.items.length} selected={references} pick={pickReference} selection={selection} /> : <>
       <p className="attachment-picker-hint">{uiText("workbench:theAttachmentsThatHaveBeenSentWillBeRetained")}</p>
       <SearchField label={uiText("workbench:searchForConversationAttachments")} placeholder={uiText("workbench:searchForAttachmentNames")} value={query} onValueChange={value => { setQuery(value); setOffset(0); }} />
       {saved.isPending ? <p role="status">{uiText("workbench:readingTheAttachment")}</p> : saved.error ? <p role="alert">{saved.error.message}<button type="button" onClick={() => void saved.refetch()}>{uiText("common:retry")}</button></p> : <div className="composer-reference-grid">{saved.data.items.map(item => {
@@ -243,6 +245,6 @@ export function ConversationAttachmentPicker({ projectId, open, onClose, referen
       {saved.data?.items.length === 0 && <p>{uiText("workbench:noDialogueAttachmentsHaveBeenMatchedYetOnceUploaded")}</p>}
       <div className="attachment-picker-pages"><button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 24))}>{uiText("common:previous")}</button><button type="button" disabled={!saved.data?.has_more} onClick={() => setOffset(offset + 24)}>{uiText("common:next")}</button></div>
     </>}
-    <div className="attachment-picker-done"><span>{uiText("workbench:addedValue", { value: uploads.items.length + references.length })}{referenceItemLimit(mode)}{uiText("workbench:item")}</span><button type="button" onClick={onClose}>{uiText("common:done")}</button></div>
+    <div className="attachment-picker-done"><span>{uiText("workbench:addedValue", { value: uploads.items.length + references.length })}{limit}{uiText("workbench:item")}</span><button type="button" onClick={onClose}>{uiText("common:done")}</button></div>
   </Modal>;
 }

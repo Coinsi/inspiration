@@ -14,7 +14,7 @@ from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderE
 from app.core.localization import msg
 from app.models.generation import CreativeModel, GenerationJob
 from app.modules.generation import model_catalog as catalog
-from app.modules.generation.minimax_models import H3_PROTOCOL
+from app.modules.generation.minimax_models import H3_PROTOCOL, frozen_config
 
 RESUMABLE_PROTOCOLS = {"openai_video", "video_v1", "ark_video", "minimax_video", H3_PROTOCOL} | {
     adapter.name for adapter in MEDIA_ADAPTERS if adapter.resumable
@@ -250,7 +250,7 @@ class RoutedProvider(GenerationProvider):
             raise CapabilityUnsupported(
                 msg("generation.channelAddressHasChangedPleaseCheckTheOriginalTask")
             )
-        config = route["model_profile"]
+        config = frozen_config(route["model_profile"])
         if not resume and (p.config.get("revision", 1) != config.get("revision", 1)):
             raise CapabilityUnsupported(
                 msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")

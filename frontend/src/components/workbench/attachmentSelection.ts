@@ -12,7 +12,7 @@ export function preflightAttachmentFiles(files: FileList | File[], selection: Re
   for (const file of Array.from(files)) {
     try {
       const kind = validateAttachmentFile(file);
-      const state = referencePickState({ ...selection, references }, { kind, role: "reference" });
+      const state = referencePickState({ ...selection, references }, { kind, role: "reference", filename: file.name, size_bytes: file.size });
       if (state.problem) {
         errors.push(`${file.name}：${state.problem}`);
         continue;

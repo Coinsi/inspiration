@@ -14,7 +14,7 @@ import { shareConversation, useConversationStream, type StreamState } from "./us
 import type { ComposerReference } from "./ComposerReferences";
 import { referenceDetailPath, referenceItemLimit, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
 import { conversationInputFields, orderedMedia, restoredMediaOrder, selectedMessageMedia } from "./conversationReferenceOrder";
-import { referenceProblem } from "./referenceProblem";
+import { referencePickState, referenceProblem, selectionLimit } from "./referenceProblem";
 import { useConversationAttachments } from "./useConversationAttachments";
 import { ComposerAttachmentTray, ConversationAddMenu, ConversationAttachmentPicker, MessageAttachments, type MessageAttachmentItem } from "./ConversationAttachments";
 import type { ConversationAttachment, AttachmentDraft } from "./attachmentUpload";
@@ -181,7 +181,7 @@ type RetryInput = {
   media: {
     provider: string;
     request_type: "image" | "video" | "audio";
-    provider_params: Record<string, string | number>;
+    provider_params: Record<string, string | number | boolean>;
     references: ReferenceInput[];
   } | null;
 };
@@ -190,7 +190,7 @@ type ComposerSnapshot = {
   files: FileSelection[];
   references: ComposerReference[]; attachments: AttachmentDraft[]; mediaProvider: string; mediaChoice: string;
   mediaOrder: string[];
-  mediaParameters: Record<string, string | number>;
+  mediaParameters: Record<string, string | number | boolean>;
 };
 type Detail = Conversation & { messages: Message[]; has_older: boolean };
 const active = new Set(["queued", "running", "needs_review", "paused"]);
@@ -334,8 +334,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const dragged = useRef<{ file: FileSelection; media?: ComposerReference } | null>(null);
   const [composerCollapsed, setComposerCollapsed] = useState(false);
   const composerBodyId = useId();
-  const itemLimit = referenceItemLimit(mode);
-  const attachments = useConversationAttachments(projectId, scopeKey, itemLimit);
+  const attachments = useConversationAttachments(projectId, scopeKey, referenceItemLimit(mode));
+  const [videoIntent, setVideoIntent] = useState<"text" | "frames" | "omni">("text");
   const [workOpen, setWorkOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pending, setPending] = usePersistentState<{
@@ -525,6 +525,17 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       : mediaOrder;
     return orderedMedia(attachments.items, media.refs, order);
   }, [attachments.items, media.refs, mediaOrder, pending]);
+  const itemLimit = selectionLimit(mode, media.capabilities);
+  const omni = mode === "video" && !!media.capabilities?.features.includes("omni_reference") &&
+    !!(media.capabilities.max_reference_images || media.capabilities.max_reference_videos || media.capabilities.max_reference_audios);
+  const omniLimit = Math.min(itemLimit, (media.capabilities?.max_reference_images ?? 0) +
+    (media.capabilities?.max_reference_videos ?? 0) + (media.capabilities?.max_reference_audios ?? 0));
+  const videoInputs = selectedMedia.map(({ upload, reference }) => upload ?? reference);
+  const hasFrames = videoInputs.some(item => item.role === "first_frame" || item.role === "last_frame");
+  const activeVideoMode = selectedMedia.length ? (hasFrames ? "frames" : "omni") : videoIntent;
+  const preferFrames = omni && activeVideoMode === "frames";
+  const awaitingMedia = omni && videoIntent !== "text" && !selectedMedia.length;
+  useEffect(() => { setVideoIntent("text"); }, [scopeKey, mode, media.provider, selectedMedia.length > 0]);
   const audioType = audioKind(media.selected);
   const audioPlaceholder = audioType === "speech" ? (uiText("workbench:enterTheWordsToNarrate"))
     : audioType === "music" ? (uiText("workbench:describeTheStyleInstrumentsAndTempo"))
@@ -1143,7 +1154,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     list.isSuccess &&
     !blocked &&
     (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0))) &&
-    (mode === "audio" || attachments.ready) && !attachmentProblem &&
+    (mode === "audio" || attachments.ready) && !attachmentProblem && !awaitingMedia &&
     !detail.data?.archived &&
     (!selected || detail.isSuccess) &&
     (!!activeText || (!providers.isFetching && !providers.error &&
@@ -1223,6 +1234,28 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters, previous.mediaChoice);
     setComposerUndo(null); setComposerNotice(uiText("workbench:theOriginalInputHasBeenRestored")); focusComposer();
   };
+  function changeVideoMode(value: typeof videoIntent) {
+    if (value === activeVideoMode && !attachmentProblem) return;
+    if (!selectedMedia.length) {
+      setVideoIntent(value);
+    } else if (value === "text") {
+      rememberComposer(uiText("workbench:videoTextRestorable"));
+      attachments.clear();
+      media.setRefs([]);
+      setMediaOrder([]);
+      setVideoIntent("text");
+    } else {
+      const next = new Map(selectedMedia.map(({ key }, i) =>
+        [key, value === "omni" ? "reference" : i === 0 ? "first_frame" : "last_frame"] as const));
+      for (const { key, upload } of selectedMedia) {
+        if (upload) attachments.role(upload.client_id, next.get(key)!);
+      }
+      media.setRefs(list => list.map(ref => ({
+        ...ref, role: next.get(`${ref.source_type || "generation"}:${ref.id}`) ?? ref.role,
+      })));
+    }
+    focusComposer();
+  }
   const chooseFile = (file: FileSelection, ref?: ComposerReference) => {
     const duplicate = () => setComposerNotice(uiText("workbench:thisContentIsAlreadyInTheInputField"));
     if (busy || detail.data?.archived) return;
@@ -1239,8 +1272,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     } else if (ref) {
       if (media.refs.some(r => r.id === ref.id && r.source_type === ref.source_type)) return duplicate();
       if (media.refs.length + attachments.items.length >= itemLimit) return setComposerNotice(uiText("workbench:libraryLimitMedia"));
+      const pick = omni ? referencePickState({
+        mode, preferFrames, capabilities: media.capabilities, references: videoInputs,
+      }, ref) : null;
+      if (pick?.problem) return setComposerNotice(pick.problem);
       media.setRefs(current => current.length + attachments.items.length >= itemLimit
-        || current.some(r => r.id === ref.id && r.source_type === ref.source_type) ? current : [...current, ref]);
+        || current.some(r => r.id === ref.id && r.source_type === ref.source_type) ? current : [...current, pick ? { ...ref, role: pick.role } : ref]);
     } else {
       const currentFile = files.find(item => item.kind === file.kind && item.id === file.id);
       if (currentFile?.expected_updated_at === file.expected_updated_at) return duplicate();
@@ -1276,7 +1313,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   };
   const addLocalFiles = (files: FileList | File[]) => {
     const { accepted, errors } = preflightAttachmentFiles(files, {
-      mode, capabilities: media.capabilities,
+      mode, preferFrames, capabilities: media.capabilities,
       capabilitiesLoading: providers.isPending || media.capabilitiesLoading,
       capabilitiesError: media.capabilitiesError,
       references: [...media.refs, ...attachments.items],
@@ -1821,10 +1858,33 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </button>
           )}
           <div id={composerBodyId} className="conversation-compose-body" hidden={composerCollapsed}>
+          {omni && !submission && (
+            <div className="conversation-video-mode">
+              <div role="group" aria-label={uiText("workbench:videoInputMode")}>
+                {(["text", "frames", "omni"] as const).map(value => {
+                  const blocked = value === "frames" && (videoInputs.some(item => item.kind && item.kind !== "image") ||
+                    selectedMedia.length > Math.min(2, media.capabilities?.max_reference_images || 0) ||
+                    !media.capabilities?.features.includes("first_frame"));
+                  return <button type="button" key={value}
+                    aria-pressed={activeVideoMode === value}
+                    title={blocked ? uiText("workbench:onlyImageFrames") : undefined}
+                    disabled={blocked || busy || !!detail.data?.archived || (value === "text" && !attachments.ready && !!attachments.items.length)}
+                    onClick={() => changeVideoMode(value)}>
+                    {uiText(value === "text" ? "workbench:textToVideo" : value === "frames" ? "workbench:frameVideo" : "models:omniReference")}
+                  </button>;
+                })}
+              </div>
+              {awaitingMedia && <button type="button" className="video-input-tip"
+                onClick={() => setAttachmentPickerOpen(true)} disabled={busy || !!detail.data?.archived}>
+                <Paperclip size={14} />{uiText(preferFrames ? "workbench:addVideoFrames" : "workbench:addOmniReferences")}
+              </button>}
+              {selectedMedia.length > 0 && <small>{selectedMedia.length} / {preferFrames ? Math.min(2, media.capabilities?.max_reference_images ?? 0) : omniLimit}</small>}
+            </div>
+          )}
           {mode !== "audio" && !submission && <FileChips files={files} open={item => setLibrary({ mode: "files", item })}
             remove={item => setFiles(current => current.filter(file => file.kind !== item.kind || file.id !== item.id))}
             disabled={busy || !!detail.data?.archived} />}
-          {mode !== "audio" && !submission && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
+          {mode !== "audio" && !submission && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" && (!omni || preferFrames) ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
           {((mode === "text" && visibleTargets.length > 0) || (mode !== "audio" && visibleSkills.length > 0)) && (
             <div className="conversation-attachments" aria-label={uiText("workbench:theContentSelectedForThisRoundIsAsFollows")}>
               {(mode === "text" ? visibleTargets : []).map((t) => {
@@ -2134,7 +2194,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       {settingsOpen && <AssistantSettings projectId={projectId} value={agent} onChange={setAgent} active={continuing}
         onClose={() => setSettingsOpen(false)}
         onMemory={() => { setSettingsOpen(false); setLibrary({ mode: "memory" }); }} />}
-      <ConversationAttachmentPicker mode={mode} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />
+      <ConversationAttachmentPicker mode={mode} preferFrames={preferFrames} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />
       {contextOpen && (
         <ConversationObjectDialog
           projectId={projectId}

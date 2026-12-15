@@ -48,7 +48,10 @@ def test_model_identity_is_scoped_to_connection_and_purpose(studio, scope):
         == 409
     )
     assert (
-        client.post(path, json={**body, "modality": "video", "protocol": "mock"}).status_code == 200
+        client.post(
+            path, json={**body, "modality": "video", "protocol": "openai_video"}
+        ).status_code
+        == 200
     )
     other_channel = client.post(base, json={**connection, "name": "连接二"}).json()["id"]
     assert client.post(f"{base}/{other_channel}/models", json=body).status_code == 200

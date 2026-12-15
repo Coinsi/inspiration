@@ -7,11 +7,27 @@ const { outputFiles } = await build({
   entryPoints: [fileURLToPath(new URL("../src/lib/model-parameters.ts", import.meta.url))],
   bundle: true, write: false, format: "esm", platform: "node",
 });
-const { parseModelOptions } = await import(
+const { parseModelOptions, durationWindow } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 const durations = (text, protocol = "openai_video", allowed) =>
   parseModelOptions(text, "duration", 12, protocol, allowed);
+
+test("duration sliders use the provider's actual steps, cap and saved gaps", () => {
+  const options = [12, 4, "6", 8, 6, "unknown", 0];
+  assert.deepEqual(durationWindow(options, [], 8), {
+    ticks: [4, 6, 8, 12], low: 0, high: 2, sparse: false,
+  });
+  assert.deepEqual(durationWindow(options, [6, 12], 12), {
+    ticks: [4, 6, 8, 12], low: 1, high: 3, sparse: true,
+  });
+  assert.deepEqual(durationWindow([4, 5, 6, 7], [6], 6), {
+    ticks: [4, 5, 6, 7], low: 2, high: 2, sparse: false,
+  });
+  assert.deepEqual(durationWindow([10], [], 10), {
+    ticks: [10], low: 0, high: 0, sparse: false,
+  });
+});
 
 test("duration units, pasted lists and stable numeric deduplication", () => {
   const result = durations("5秒，10 秒、5s\n12S, 05, ");

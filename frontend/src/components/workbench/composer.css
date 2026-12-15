@@ -529,6 +529,9 @@
   color: hsl(var(--fg));
   box-shadow: var(--menu-shadow, 0 14px 42px #0002);
 }
+.composer-duration { display: grid; gap: 10px; font-variant-numeric: tabular-nums; }
+.composer-duration > div:first-child { display: flex; justify-content: space-between; align-items: center; }
+.composer-duration output { color: hsl(var(--primary)); font-weight: 600; }
 .composer-parameter-menu fieldset + fieldset {
   margin-top: 18px;
 }

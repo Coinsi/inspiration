@@ -605,10 +605,18 @@ def aggregate(db, row, *, directory=None):
     image_ratio_policies: set[bool] = set()
     frame_ratio_policies: set[bool] = set()
     frame_policies = []
+    reference_limits = []
+    omni_only = True
+    adaptive_policies = []
     for item in candidates:
         if not item["capabilities"]:
             continue
         c = Capabilities(**item["capabilities"])
+        if c.max_reference_images or c.max_reference_videos or c.max_reference_audios:
+            reference_limits.append(c.max_reference_files)
+            omni_only &= "omni_reference" in c.features
+        if "adaptive" in c.param_schema.get("aspect_ratio", {}).get("enum", []):
+            adaptive_policies.append(c.adaptive_reference_only)
         if c.max_reference_images:
             image_ratio_policies.add(c.aspect_ratio_from_image)
             frame_policies.append(c.exclusive_frame_references)
@@ -630,12 +638,25 @@ def aggregate(db, row, *, directory=None):
             caps.max_reference_only_images, c.max_reference_only_images or 0
         )
         caps.max_reference_videos = max(caps.max_reference_videos, c.max_reference_videos)
+        caps.max_reference_audios = max(caps.max_reference_audios, c.max_reference_audios)
         caps.max_video_seconds = max(caps.max_video_seconds or 0, c.max_video_seconds or 0)
         for key, spec in c.param_schema.items():
             current = caps.param_schema.setdefault(key, {"enum": []})["enum"]
             current.extend(v for v in spec.get("enum", []) if v not in current)
-    if "reference" in caps.features or "video_reference" in caps.features:
+    if caps.max_reference_videos or caps.max_reference_audios:
         caps.reference_unavailable_reason = None
+    if reference_limits:
+        caps.max_reference_files = max(reference_limits)
+    # A mixed group can still use ordinary references. Don't impose H3's file rules
+    # or default sound parameter on another capable provider in that group.
+    if not omni_only:
+        caps.features.discard("omni_reference")
+    if any(
+        "generate_audio" not in (r.get("capabilities") or {}).get("param_schema", {})
+        for r in candidates
+    ):
+        caps.param_schema.pop("generate_audio", None)
+    caps.adaptive_reference_only = bool(adaptive_policies) and all(adaptive_policies)
     # A fixed ratio must still be routable when another image-capable channel accepts it.
     caps.aspect_ratio_from_image = image_ratio_policies == {True}
     caps.aspect_ratio_from_first_frame = frame_ratio_policies == {True}

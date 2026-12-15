@@ -21,6 +21,7 @@ from app.modules.agent.service import context as execution_context
 from app.modules.harness import resources, schemas
 from app.modules.harness.error_copy import error_fields, localized_error
 from app.modules.harness.scheduling_view import with_hints
+from app.modules.media.generation_reference import public_base
 
 ACTIVE = ("queued", "running", "paused", "needs_attention", "needs_plan_approval")
 TERMINAL = {"succeeded", "failed", "canceled", "superseded"}
@@ -361,6 +362,8 @@ def create_run(db, ctx, data):
         context={
             "format_version": 1,
             "kernel_protocol_version": 1,
+            # Keep only the trusted HTTPS origin. Workers mint per-file grants on dispatch.
+            "reference_origin": public_base(),
             "scope": [t.model_dump(mode="json") for t in data.scope],
             "references": pinned_references,
             "skills": skills,
@@ -1667,6 +1670,7 @@ def claim(
         "task_id": str(task.id),
         "attempt_id": str(attempt.id),
         "lease_token": str(token),
+        "reference_origin": run.context.get("reference_origin", ""),
     }
 
 

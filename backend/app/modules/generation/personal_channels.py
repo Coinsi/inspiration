@@ -69,6 +69,7 @@ def catalog(user=USER, db=DB):
                 "endpoint": row.endpoint,
                 "provider_template_id": template_id(row),
                 "default_endpoint": defaults.get(template_id(row), ""),
+                "official_video_route": model_capabilities.official_video_route(row),
                 "known_outputs": minimax_models.MODEL_OUTPUTS
                 if template_id(row) == "minimax"
                 else {},
@@ -230,6 +231,8 @@ def write_model(db, row, key, data, *, editing):
         mode="json", exclude={"request_id", "revision", "is_default", "price"}, exclude_none=True
     )
     spec["protocol"] = minimax_models.video_protocol(row.endpoint, data.model, data.protocol)
+    if spec["protocol"] != minimax_models.H3_PROTOCOL:
+        spec.pop("max_reference_audios", None)
     # Older presets omit defaults. Opening and saving them must not invalidate in-flight jobs.
     if previous is not None:
         current = public_model(row, key)

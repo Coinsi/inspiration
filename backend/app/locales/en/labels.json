@@ -1,4 +1,7 @@
 {
+  "generation.h3Usage": "Choose a fixed ratio for text-only video. Keyframes determine the ratio and cannot be mixed with general references.",
+  "generation.h3PublicMedia": "Video and audio references require a public HTTPS media endpoint.",
+  "generation.noAudioReferences": "This protocol does not support audio references.",
   "activity.approvedProposal": "Approved proposal",
   "activity.assetImport": "Asset import",
   "activity.backToCanvas": "Return to canvas",

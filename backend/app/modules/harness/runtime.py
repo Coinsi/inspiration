@@ -1355,6 +1355,14 @@ def apply_action(db, ticket, action):
 
 
 def execute(ticket, sessions=None):
+    from app.modules.media.generation_reference import reference_origin
+
+    # Both the local executor and Temporal run each attempt outside the HTTP request.
+    with reference_origin(ticket.get("reference_origin")):
+        _execute_attempt(ticket, sessions)
+
+
+def _execute_attempt(ticket, sessions=None):
     sessions = sessions or SessionLocal
     heartbeat_stop = threading.Event()
 

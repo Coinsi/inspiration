@@ -43,7 +43,8 @@ def bind_inputs(db, ctx, conversation, message, data):
     current, local_descriptors, existing_descriptors = [], [], []
     local_ids = {a.attachment_id for a in data.attachments}
     items = resolve_many(
-        db, ctx.project.id, references, user_id=ctx.user.id, allow_audio=not data.media
+        db, ctx.project.id, references, user_id=ctx.user.id,
+        allow_audio=not data.media or data.media.request_type == "video",
     )
     for ref, item in zip(references, items, strict=True):
         descriptor = {

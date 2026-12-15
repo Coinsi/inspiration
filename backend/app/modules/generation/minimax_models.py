@@ -23,15 +23,43 @@ H3_VIDEO_MODELS = {
     "MiniMax-H3-Max": (5, ["480P", "768P"]),
 }
 H3_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+H3_DOC = "https://platform.minimax.cn/docs/api-reference/video-generation-v2-create"
+H3_IMAGES, H3_VIDEOS, H3_AUDIOS, H3_FILES = 9, 3, 3, 12
+
+
+def official_video_base(endpoint):
+    return (endpoint or "").rstrip("/").lower() in _VIDEO_BASES
+
+
+def h3_ratios(model):
+    return [*H3_RATIOS, "adaptive"] if model != "MiniMax-H3-Lite" else list(H3_RATIOS)
 
 
 def video_protocol(endpoint, model, protocol):
     if model not in H3_VIDEO_MODELS:
         return protocol
-    base = (endpoint or "").rstrip("/")
-    if protocol == "minimax_video" or (protocol == "openai_video" and base in _VIDEO_BASES):
+    if protocol == "minimax_video" or (
+        protocol == "openai_video" and official_video_base(endpoint)
+    ):
         return H3_PROTOCOL
     return protocol
+
+
+def frozen_config(config):
+    if config.get("protocol") == H3_PROTOCOL and "max_reference_audios" not in config:
+        return {**config, "legacy_h3_frames": True}
+    return config
+
+
+def can_stream_images(snapshot):
+    # The same payload may be reused on fallback. Skip base64 only when every
+    # eligible route accepts signed images and a trusted public origin is set.
+    from app.modules.media.generation_reference import public_base
+
+    profiles = [r["model_profile"] for r in (snapshot.get("routing") or {}).get("candidates", [])]
+    if not profiles:
+        profiles = [snapshot.get("model_profile") or {}]
+    return all(p.get("protocol") == H3_PROTOCOL for p in profiles) and bool(public_base())
 
 
 def video_profile(config, endpoint):
@@ -47,14 +75,21 @@ def video_profile(config, endpoint):
     supported = {
         "duration": list(range(minimum, maximum + 1)),
         "resolution": resolutions,
-        "aspect_ratio": H3_RATIOS,
+        "aspect_ratio": h3_ratios(model),
     }
     configured = config.get("param_schema") or {}
     schema = {}
     for key, supported_values in supported.items():
         values = configured.get(key, {}).get("enum", supported_values)
         schema[key] = {"enum": [value for value in values if value in supported_values]}
-    return {**config, "protocol": protocol, "max_video_seconds": maximum, "param_schema": schema}
+    # The old editor always persisted videos=0 because H3 only accepted frames.
+    # New profiles carry the audio limit even when explicitly set to zero.
+    upgraded = dict(config)
+    if "max_reference_audios" not in config and not config.get("max_reference_videos"):
+        upgraded["max_reference_videos"] = H3_VIDEOS
+    upgraded.setdefault("max_reference_audios", H3_AUDIOS)
+    upgraded.setdefault("max_reference_images", H3_IMAGES)
+    return {**upgraded, "protocol": protocol, "max_video_seconds": maximum, "param_schema": schema}
 
 
 MODEL_OUTPUTS = {
@@ -79,7 +114,7 @@ MODEL_OUTPUTS = {
 
 _H3_IMAGE_NOTE = "H3 图片模型使用新版接口，当前内置 MiniMax 图片连接支持 image-01 系列。"
 MEDIA_NOTES = {
-    **dict.fromkeys(H3_VIDEO_MODELS, "使用 MiniMax 新版视频接口，支持文字和首尾帧图片。"),
+    **dict.fromkeys(H3_VIDEO_MODELS, "MiniMax 新版视频接口支持文生视频、首尾帧和全能参考。"),
     "MiniMax-H3-Image": _H3_IMAGE_NOTE,
     "MiniMax-H3-Image-Highspeed": _H3_IMAGE_NOTE,
     "MiniMax-Hailuo-2.3-Fast": "图生视频，需要一张首帧图片。",

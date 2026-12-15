@@ -130,6 +130,47 @@ test('multimodal generation accepts nine images and three videos while keeping f
   assert.match(referenceProblem(capabilities, [first, video]), /分开使用/);
 });
 
+test('H3 uses all three media types and a distinct frame mode without mutating the user settings', () => {
+  const capabilities = {
+    features: ['omni_reference', 'reference', 'audio_reference', 'video_reference', 'first_frame', 'last_frame'],
+    max_reference_images: 9, max_reference_videos: 3, max_reference_audios: 3, max_reference_files: 12,
+    exclusive_frame_references: true, aspect_ratio_from_first_frame: true, adaptive_reference_only: true,
+    param_schema: { aspect_ratio: { enum: ['16:9', 'adaptive', '9:16'] }, generate_audio: { enum: [true, false] } },
+  };
+  const state = { mode: 'video', capabilities, references: [] };
+  assert.equal(referencePickState(state, image).role, 'reference');
+  const inputs = [image, video, audio];
+  assert.equal(referenceProblem(capabilities, inputs), '');
+  const valid = [...Array(9).fill(image), video, audio, audio];
+  assert.equal(referenceProblem(capabilities, valid), '');
+  assert.match(referenceProblem(capabilities, [...valid, video]), /12/);
+  assert.match(referenceProblem(capabilities, Array(4).fill(audio)), /3/);
+  assert.match(referenceProblem(capabilities, [{ ...video, duration_ms: 1999 }]), /15/);
+  assert.match(referenceProblem(capabilities, Array(2).fill({ ...audio, duration_ms: 8000 })), /15/);
+  assert.equal(referenceProblem(capabilities, [{ ...video, duration_ms: 15000 }, { ...audio, duration_ms: 15000 }]), '');
+  assert.match(referencePickState(state, { ...audio, filename: 'song.flac' }).problem, /MP3/);
+  assert.match(referencePickState(state, { ...video, size_bytes: 51 * 1024 ** 2 }).problem, /50 MB/);
+  assert.match(referencePickState(state, { ...image, width: 960, height: 200 }).problem, /256/);
+  const preferences = { aspect_ratio: 'adaptive', generate_audio: false };
+  assert.deepEqual(composerParameters(capabilities, preferences, inputs).controls, preferences);
+  const noMedia = composerParameters(capabilities, preferences, []);
+  assert.deepEqual(noMedia.schema.aspect_ratio.enum, ['16:9', '9:16']);
+  assert.equal(noMedia.controls.aspect_ratio, '16:9');
+  assert.equal(preferences.aspect_ratio, 'adaptive');
+  const frames = { ...state, references: [], preferFrames: true };
+  assert.match(referencePickState(frames, audio).problem, /全能参考/);
+  assert.equal(referencePickState(frames, image).role, 'first_frame');
+  frames.references.push({ ...image, role: 'first_frame' });
+  assert.equal(referencePickState(frames, image).role, 'last_frame');
+  assert.deepEqual(composerParameters(capabilities, preferences, frames.references).controls, { generate_audio: false });
+  assert.match(referenceProblem(capabilities, [...frames.references, audio]), /分开使用/);
+  assert.deepEqual(preflightAttachmentFiles([
+    new File(['a'], 'voice.wav', { type: 'audio/wav' }),
+    new File(['b'], 'clip.mp4', { type: 'video/mp4' }),
+    new File(['c'], 'start.png', { type: 'image/png' }),
+  ], state).accepted.map(item => item.kind), ['audio', 'video', 'image']);
+});
+
 test('frame-only models choose supported available roles without treating frames as ordinary references', () => {
   const selection = { mode: 'video', capabilities: { features: ['first_frame', 'last_frame'], max_reference_images: 2 }, references: [] };
   assert.deepEqual(referencePickState(selection, image), { role: 'first_frame', problem: '' });

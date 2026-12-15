@@ -196,7 +196,9 @@ try {
   await page.getByRole('button', { name: '1080p', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^视频时长/ }).click();
-  await page.getByRole('button', { name: '30 秒', exact: true }).click();
+  const durationSlider = page.getByRole('slider', { name: '视频时长', exact: true });
+  await durationSlider.press('End');
+  assert.equal(await durationSlider.getAttribute('aria-valuetext'), '30 秒');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '添加内容', exact: true }).click();
   await page.getByRole('menuitem', { name: '选取 素材与对话附件', exact: true }).click();
@@ -275,6 +277,65 @@ try {
   assert.equal(sends.at(-1).media.provider, 'speech-model');
   assert.deepEqual(sends.at(-1).media.references, []);
   assert.deepEqual(sends.at(-1).attachments, []);
+
+  // H3 uses ordinary references by default. Frames are a separate, reversible intent.
+  const omni = 'omni-input';
+  conversations.set(omni, { ...fixtureConversation(omni), messages: [] });
+  await page.route('**/providers/video-model/capabilities', route => route.fulfill({ json: {
+    modalities: ['video'],
+    features: ['omni_reference', 'first_frame', 'last_frame', 'reference', 'audio_reference', 'video_reference'],
+    max_reference_images: 9, max_reference_videos: 3, max_reference_audios: 3, max_reference_files: 12,
+    exclusive_frame_references: true, aspect_ratio_from_first_frame: true, adaptive_reference_only: true,
+    param_schema: {
+      aspect_ratio: { enum: ['16:9', '9:16', 'adaptive'] }, resolution: { enum: ['768P', '2K'] },
+      duration: { enum: Array.from({ length: 12 }, (_, i) => 4 + i) }, generate_audio: { enum: [true, false] },
+    },
+  } }));
+  await page.goto(`http://127.0.0.1:${server.address().port}/projects/fixture/workbench?conversation=${omni}`);
+  await page.getByRole('button', { name: '本轮创作方式' }).click();
+  await page.getByRole('option', { name: '视频', exact: true }).click();
+  const mode = name => page.getByRole('group', { name: '视频生成方式' }).getByRole('button', { name, exact: true });
+  assert.equal(await mode('文生视频').getAttribute('aria-pressed'), 'true');
+  await picture.click();
+  assert.equal(await page.getByRole('button', { name: '自动比例', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '静音', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('textbox', { name: '对话消息' }).fill('按音乐节奏切换场景');
+  await mode('首尾帧').click();
+  await page.getByText('添加首帧或尾帧图片', { exact: true }).waitFor();
+  assert(await page.getByRole('button', { name: '发送消息' }).isDisabled());
+  await files.setInputFiles({ name: 'omni.webp', mimeType: 'image/webp', buffer: png });
+  await page.locator('.conversation-attachment-card.is-ready').waitFor();
+  assert.match(await picture.innerText(), /沿用图片比例/);
+  await mode('全能参考').click();
+  assert.doesNotMatch(await picture.innerText(), /沿用图片比例/);
+  await picture.click();
+  await page.getByRole('button', { name: '自动比例', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await files.setInputFiles([
+    { name: 'movement.mp4', mimeType: 'video/mp4', buffer: Buffer.from('movie') },
+    { name: 'beat.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('sound') },
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('.conversation-attachment-card.is-ready').length === 3);
+  assert(await mode('首尾帧').isDisabled());
+  await page.getByRole('button', { name: /^视频时长/ }).click();
+  await durationSlider.press('ArrowRight');
+  await durationSlider.press('ArrowRight');
+  assert.equal(await durationSlider.getAttribute('aria-valuetext'), '6 秒');
+  await page.screenshot({ path: resolve(out, 'h3-omni.png') });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({ path: resolve(out, 'h3-omni-mobile.png') });
+  const omniSent = page.waitForResponse(r => r.url().endsWith('/messages') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '发送消息' }).click();
+  await omniSent;
+  const request = sends.at(-1);
+  assert.deepEqual(request.media.provider_params, {
+    aspect_ratio: 'adaptive', duration: 6, resolution: '768P', generate_audio: false,
+  });
+  assert.deepEqual([...request.media.references, ...request.attachments], ['omni.webp', 'movement.mp4', 'beat.mp3']
+    .map(filename => ({ attachment_id: uploadId(filename), role: 'reference' })));
   assert.deepEqual(errors, []);
   console.log('Attachment upload, reuse, retries, mobile layout, frame roles, mixed reference ordering and audio playback passed.');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

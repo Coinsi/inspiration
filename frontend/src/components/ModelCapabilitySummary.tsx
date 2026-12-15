@@ -15,13 +15,17 @@ export type ModelGuide = {
   outputs_source?: Source;
   model_images: number | null;
   model_videos: number | null;
+  model_audios?: number | null;
   model_images_source?: Source;
   model_videos_source?: Source;
   limit_images: number;
   limit_videos: number;
+  limit_audios?: number;
   combined_limit: number;
   suggested_images: number;
   suggested_videos: number;
+  suggested_audios?: number;
+  supports_generate_audio?: boolean;
   image_use: "none" | "reference" | "first_frame" | "frames" | "multimodal" | "subject" | "understanding";
   documentation_url: string | null;
   parameters: Record<string, (string | number)[]>;
@@ -99,15 +103,21 @@ export function ModelCapabilitySummary({ query, modality, configured }: {
       {modality === "text" && (facts.limit_images > 0 || facts.inputs?.includes("video") || facts.inputs?.includes("audio")) &&
         <div><dt>{uiText("models:videoUnderstanding")}</dt><dd>{uiText("models:readKeyFramesOrAudioTracksBasedOnEnabledCapabilities")}<small>{uiText("models:keyFramesAreCountedAsImageCountsTheOriginal")}</small></dd></div>}
       {(modality === "image" || modality === "video") && <div><dt>{uiText("models:videoReference")}</dt><dd>{referenceText(facts.model_videos, facts.limit_videos, uiText("models:clips"))}{facts.video_delivery_issue && <small>{facts.video_delivery_issue}</small>}</dd></div>}
-      {modality !== "text" && facts.inputs?.includes("audio") && <div><dt>{uiText("models:audioReference")}</dt><dd>{uiText("models:currentlyThisAccessIsNotAvailable")}</dd></div>}
-      {modality !== "text" && facts.limit_images + facts.limit_videos > facts.combined_limit &&
-        <div><dt>{uiText("models:mixedReference")}</dt><dd>{uiText("models:theTotalNumberOfImagesAndVideosIsUp", { combined_limit: facts.combined_limit })}</dd></div>}
+      {modality !== "text" && (facts.inputs?.includes("audio") || !!facts.limit_audios) && <div>
+        <dt>{uiText("models:audioReference")}</dt>
+        <dd>{facts.limit_audios ? referenceText(facts.model_audios ?? null, facts.limit_audios, uiText("models:clips"))
+          : uiText("models:currentlyThisAccessIsNotAvailable")}</dd></div>}
+      {modality !== "text" && facts.limit_images + facts.limit_videos + (facts.limit_audios ?? 0) > facts.combined_limit &&
+        <div><dt>{uiText(facts.limit_audios ? "models:omniReference" : "models:mixedReference")}</dt>
+          <dd>{uiText(facts.limit_audios ? "models:omniFileLimit" : "models:theTotalNumberOfImagesAndVideosIsUp", { combined_limit: facts.combined_limit })}</dd></div>}
+      {facts.supports_generate_audio && <div><dt>{uiText("models:videoSound")}</dt>
+        <dd>{uiText("models:videoSoundOptions")}</dd></div>}
       {(modality === "image" || modality === "video") && <div><dt>{uiText("models:generationSpecifications")}</dt><dd>{[
         facts.max_output_seconds ? uiText("models:forTheLongestMaxOutputSecondsSeconds", { max_output_seconds: facts.max_output_seconds }) : "",
         (facts.parameters.resolution ?? facts.parameters.size)?.join(" / "),
         facts.parameters.aspect_ratio?.map(ratio => ratio === "adaptive" ? uiText("models:automatic") : ratio).join(" / "),
       ].filter(Boolean).join(" · ") || (modality === "image" ? uiText("models:sizeInformationIsPending") : uiText("models:durationAndSizeInformationArePending"))}
-        {facts.aspect_ratio_from_first_frame && <small>{uiText("models:whenUsingTheFirstFrameTheAspectRatioFollowsThe")}</small>}</dd></div>}
+        {facts.aspect_ratio_from_first_frame && !facts.supports_generate_audio && <small>{uiText("models:whenUsingTheFirstFrameTheAspectRatioFollowsThe")}</small>}</dd></div>}
       {configured && modality !== "audio" && <div><dt>{uiText("models:currentSettings")}</dt><dd>{[
         configured.images ? uiText("models:numberOfImagesImages", { images: configured.images }) : "",
         configured.videos ? uiText("models:segmentOfVideoVideos", { videos: configured.videos }) : "",
@@ -119,11 +129,12 @@ export function ModelCapabilitySummary({ query, modality, configured }: {
 }
 
 export function ReferenceLimitField({ kind, limit, value, onChange }: {
-  kind: "image" | "video"; limit: number; value: number; onChange: (value: number) => void;
+  kind: "image" | "video" | "audio"; limit: number; value: number; onChange: (value: number) => void;
 }) {
   const { t: uiText } = useI18n();
   if (!limit && !value) return null;
-  const label = kind === "image" ? uiText("models:maximumNumberOfImagesToBeReferenced") : uiText("models:maximumNumberOfVideosToReference");
+  const label = kind === "image" ? uiText("models:maximumNumberOfImagesToBeReferenced")
+    : kind === "audio" ? uiText("models:maximumAudioReferences") : uiText("models:maximumNumberOfVideosToReference");
   const unit = kind === "image" ? uiText("models:imagesGenerationpanel") : uiText("models:clips");
   const options = Array.from({ length: limit + 1 }, (_, n) => ({
     value: String(n), label: n === 0 ? uiText("shots.close") : `${n} ${unit}`,

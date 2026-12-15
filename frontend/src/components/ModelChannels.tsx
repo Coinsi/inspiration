@@ -67,6 +67,7 @@ export type Model = {
   revision: number;
   max_reference_images: number;
   max_reference_videos?: number;
+  max_reference_audios?: number;
   mask_editing: boolean;
   max_video_seconds: number;
   parameters: OutputParameters;
@@ -76,9 +77,10 @@ export type Model = {
   verification?: ModelVerification;
 };
 export type SuggestedModel = Pick<Model, "name" | "model" | "protocol" | "modality"> &
-  Partial<Pick<Model, "parameters" | "max_reference_images" | "max_reference_videos" | "max_video_seconds">> &
+  Partial<Pick<Model, "parameters" | "max_reference_images" | "max_reference_videos" | "max_reference_audios" | "max_video_seconds">> &
   { lifecycle_note?: string };
 export type Channel = {
+  official_video_route?: { protocol: string; sdk_provider: string; models: Record<string, string> } | null;
   default_endpoint?: string;
   provider_template_id?: string | null;
   known_outputs?: Record<string, string>;
@@ -297,6 +299,7 @@ export function ChannelsPane({
       const routes = findChannelTemplate(channel, catalog)?.routes ?? [];
       const models = items.map((item) => {
         const route = routes.find(r => r.modality === item.modality);
+        const official = item.modality === "video" ? channel.official_video_route : undefined;
         const key = `${channel.id}:${item.code}:${item.modality}`;
         if (!batchIds.current.has(key))
           batchIds.current.set(key, crypto.randomUUID());
@@ -304,8 +307,9 @@ export function ChannelsPane({
           name: item.code.slice(0, 100),
           model: item.code,
           modality: item.modality,
-          protocol: connectionProtocol(channel.endpoint, item.modality, item.code, route?.protocol),
-          sdk_provider: route?.sdk_provider ?? "openai",
+          protocol: official?.models[item.code] ?? official?.protocol ??
+            connectionProtocol(channel.endpoint, item.modality, item.code, route?.protocol),
+          sdk_provider: official?.sdk_provider ?? route?.sdk_provider ?? "openai",
           request_id: batchIds.current.get(key),
         };
       });
@@ -776,7 +780,7 @@ export function ModelEditor({
   const initialRoute = defaults ?? routes?.find(route => route.modality === suggestedModality);
   const [name, setName] = useState(configured?.name || initialCode.slice(0, 100)),
     [code, setCode] = useState(model?.model || initialCode),
-    [protocol, setProtocol] = useState(
+    [selectedProtocol, setProtocol] = useState(
       model?.protocol ||
         connectionProtocol(channel.endpoint, suggestedModality, initialCode, initialRoute?.protocol),
     ),
@@ -787,17 +791,20 @@ export function ModelEditor({
     [isDefault, setDefault] = useState(model?.is_default ?? false),
     [mask, setMask] = useState(model?.mask_editing ?? false),
     [dirty, setDirty] = useState(false);
-  const [sdkProvider, setSdkProvider] = useState(
+  const [selectedSdk, setSdkProvider] = useState(
     model?.sdk_provider || initialRoute?.sdk_provider || "openai",
   );
   const [workspace, setWorkspace] = useState(model?.workspace_id ?? "");
+  const official = modality === "video" ? channel.official_video_route : undefined;
+  const protocol = official?.models[code.trim()] ?? official?.protocol ?? selectedProtocol;
+  const sdkProvider = official?.sdk_provider ?? selectedSdk;
   const needsWorkspace = protocol === "happywan_video" && /^https:\/\/dashscope(?:-intl|-us)?\.aliyuncs\.com\/api\/v1\/?$/.test(channel.endpoint);
   const [protocolChosen, setProtocolChosen] = useState(!!model || !!defaults);
   const guideQuery = useModelGuide(base, channel, code, modality, protocol, sdkProvider);
   const guide = guideQuery.data;
   const selectionKey = JSON.stringify([code.trim(), modality, protocol, sdkProvider]);
   const [limits, setLimits] = useState<{
-    key: string; images?: number; videos?: number; inputs?: ModelInputCapabilities;
+    key: string; images?: number; videos?: number; audios?: number; inputs?: ModelInputCapabilities;
     seconds?: number; parameters?: Record<string, string>;
   } | null>(null);
   const override = limits?.key === selectionKey ? limits : undefined;
@@ -805,6 +812,7 @@ export function ModelEditor({
     model.protocol === protocol && (model.sdk_provider || "openai") === sdkProvider ? model : null;
   const refs = override?.images ?? savedModel?.max_reference_images ?? guide?.suggested_images ?? 0;
   const videoRefs = override?.videos ?? savedModel?.max_reference_videos ?? guide?.suggested_videos ?? 0;
+  const audioRefs = override?.audios ?? savedModel?.max_reference_audios ?? guide?.suggested_audios ?? 0;
   const preset = suggestion?.model === code.trim() && suggestion.protocol === protocol ? suggestion : undefined;
   const seconds = override?.seconds ?? savedModel?.max_video_seconds ?? preset?.max_video_seconds ?? guide?.max_output_seconds ?? 12;
   const inheritsParameters = guide?.inherits_output_parameters;
@@ -848,7 +856,7 @@ export function ModelEditor({
   const wrongPurpose = enabled && (knownOutputs ? !knownOutputs.includes(modality) :
     Boolean(expectedOutput && expectedOutput !== modality));
   const invalidLimits = modality !== "text" && !!guide &&
-    (refs > guide.limit_images || videoRefs > guide.limit_videos);
+    (refs > guide.limit_images || videoRefs > guide.limit_videos || audioRefs > (guide.limit_audios ?? 0));
   const protocolKeys =
     protocols[protocol]?.parameter_keys ??
     (modality === "text" || modality === "audio"
@@ -869,13 +877,13 @@ export function ModelEditor({
   const formId = useId();
   const [panels, setPanels] = useState<string[]>([]);
   const protocolOptions = Object.entries(protocols)
-    .filter(([, p]) => p.types.includes(modality))
+    .filter(([key, p]) => p.types.includes(modality) && (!official || key === protocol))
     .map(([value, item]) => ({
       value,
       label: value === "litellm" ? uiText("models:otherSupplierInterfaces") : item.name,
     }));
   const providers = protocol === "litellm" || protocol === "cloud_llm"
-    ? protocols[protocol]?.sdk_providers?.[modality] ?? ["openai"]
+    ? official ? [official.sdk_provider] : protocols[protocol]?.sdk_providers?.[modality] ?? ["openai"]
     : undefined;
   const currentProtocol = protocolOptions.find(p => p.value === protocol);
   const validProtocol = !!currentProtocol && (!providers || providers.includes(sdkProvider));
@@ -884,6 +892,8 @@ export function ModelEditor({
       inheritsParameters ? guide?.parameters[k] ?? [] : undefined),
   ]));
   const badOption = keys.find(key => parsed[key].error);
+  const adaptiveOnly = protocol === "minimax_h3_video" && parsed.aspect_ratio?.values.length === 1 &&
+    parsed.aspect_ratio.values[0] === "adaptive";
   const badSeconds = modality === "video" && (
     !Number.isFinite(seconds) || seconds < minimumSeconds || seconds > (guide?.max_output_seconds ?? 120)
   );
@@ -892,6 +902,7 @@ export function ModelEditor({
   const badInputs = modality === "text" && limitsForInput.invalid;
   const optionProblem = badSeconds ? uiText("models:editor.secondsRange", { min: minimumSeconds, max: guide?.max_output_seconds ?? 120 })
     : badOption ? uiText("models:editor.checkField", { field: paramNames[badOption] ?? badOption })
+    : adaptiveOnly ? uiText("models:chooseFixedRatio")
     : invalidLimits || badInputs ? uiText("models:editor.checkLimits") : "";
   const canSave = !!guide && !optionProblem && !duplicate && !wrongPurpose &&
     !!name.trim() && !!code.trim() && !!modality && validProtocol;
@@ -917,6 +928,7 @@ export function ModelEditor({
         max_reference_images: modality === "text" ? 0 : refs,
         max_reference_videos:
           modality === "video" ? videoRefs : 0,
+        ...(guide?.limit_audios ? { max_reference_audios: audioRefs } : {}),
         mask_editing:
           (protocol === "gpt_image" ||
             (protocol === "litellm" &&
@@ -1053,9 +1065,15 @@ export function ModelEditor({
           </div>
           {modality && protocol && code.trim() && <ModelCapabilitySummary query={guideQuery} modality={modality}
             configured={{ images: modality === "text" ? inputCapabilities.max_images : refs, videos: videoRefs,
-              audioClips: modality === "text" ? inputCapabilities.max_audio_clips : 0 }} />}
+              audioClips: modality === "text" ? inputCapabilities.max_audio_clips : audioRefs }} />}
           {modality && <Accordion.Root type="multiple" className="model-sections" value={panels} onValueChange={setPanels}>
-            <Accordion.Item value="connection" id={formId + "-connection"}>
+            {official && validProtocol && !needsWorkspace ? (
+              <div className="model-matched-protocol">
+                <Settings2 size={16} aria-hidden />
+                <span>{uiText("models:matchedProtocol")}</span>
+                <strong>{providers ? sdkName(sdkProvider) : currentProtocol?.label}</strong>
+              </div>
+            ) : <Accordion.Item value="connection" id={formId + "-connection"}>
               <Accordion.Header>
                 <Accordion.Trigger>
                   <Settings2 size={17} aria-hidden />
@@ -1090,7 +1108,7 @@ export function ModelEditor({
                 {protocol === "openai_video" && <p className="model-help">{uiText("models:useVideosToCreateQueryAndDownloadVideosOne")}</p>}
                 {protocol === "video_v1" && <p className="model-help">{uiText("models:pleaseSetTheUpperLimitsForImagesAndVideos")}</p>}
               </Accordion.Content>
-            </Accordion.Item>
+            </Accordion.Item>}
             {protocol && (
               <Accordion.Item value="options" id={formId + "-options"}>
                 <Accordion.Header>
@@ -1116,14 +1134,16 @@ export function ModelEditor({
                       video={modality === "video"}
                     />}
                     {guide && modality !== "audio" && (
-                      <div className="model-form-grid model-reference-fields">
+                      <div className="model-form-grid model-reference-fields" data-audio={!!guide.limit_audios}>
                         <ReferenceLimitField kind="image" limit={guide.limit_images} value={refs}
                           onChange={images => { updateLimits({ images }); if (!images) setMask(false); }} />
                         {modality === "video" && <ReferenceLimitField kind="video" limit={guide.limit_videos} value={videoRefs}
                           onChange={videos => updateLimits({ videos })} />}
-                        {(refs !== guide.suggested_images || videoRefs !== guide.suggested_videos) &&
+                        {!!guide.limit_audios && <ReferenceLimitField kind="audio" limit={guide.limit_audios} value={audioRefs}
+                          onChange={audios => updateLimits({ audios })} />}
+                        {(refs !== guide.suggested_images || videoRefs !== guide.suggested_videos || audioRefs !== (guide.suggested_audios ?? 0)) &&
                           <Button type="button" variant="ghost" size="sm" className="justify-self-start"
-                            onClick={() => { updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos }); if (!guide.suggested_images) setMask(false); }}>
+                            onClick={() => { updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos, audios: guide.suggested_audios }); if (!guide.suggested_images) setMask(false); }}>
                             {uiText("models:useRecommendedModelValues")}
                           </Button>}
                       </div>
@@ -1136,7 +1156,7 @@ export function ModelEditor({
                         </Switch.Root>
                       </label>
                     )}
-                    {modality === "video" && (
+                    {modality === "video" && (!documentedDurations?.length || badSeconds) && (
                       <label className="model-inline-limit">{uiText("models:maximumGenerationTimeForThisConnectionSeconds")}
                         <Input type="number" required min={minimumSeconds} step="any" max={guide?.max_output_seconds ?? 120}
                           value={String(seconds || "")} aria-invalid={badSeconds}
@@ -1154,7 +1174,10 @@ export function ModelEditor({
                           <ModelParameterField key={key} name={key} value={parameters[key] ?? ""}
                             parsed={parsed[key]} seconds={seconds} inherited={inheritsParameters}
                             options={guide?.parameters[key] ?? preset?.parameters?.[key]}
-                            onChange={text => updateLimits({ parameters: { ...override?.parameters, [key]: text } })} />
+                            onChange={(text, ceiling) => updateLimits({
+                              ...(ceiling !== undefined ? { seconds: ceiling } : {}),
+                              parameters: { ...override?.parameters, [key]: text },
+                            })} />
                         ))}
                       </div>
                     </>}

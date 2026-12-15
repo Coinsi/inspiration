@@ -91,7 +91,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
     Partial<Record<Mode, string>>
   >(`workbench.models.${me?.user.id}.${projectId}`, {});
   const [parameters, setParameters] = usePersistentState<
-    Record<string, Record<string, string | number>>
+    Record<string, Record<string, string | number | boolean>>
   >(`workbench.parameters.${me?.user.id}.${projectId}`, {});
   const [refs, setRefs] = usePersistentState<ComposerReference[]>(
     `workbench.references.${me?.user.id}.${projectId}`,
@@ -482,7 +482,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
                 >
                   <X size={12} />
                 </button>
-                {mode === "video" && r.kind !== "video" && (
+                {mode === "video" && r.kind !== "video" && r.kind !== "audio" && (
                   <SelectField
                     label={uiText("workbench:referenceCharacterTitle", { title: r.title })}
                     className="composer-reference-role"
@@ -867,6 +867,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
           selection={{ mode, capabilities: caps.data, references: activeRefs }}
           projectId={projectId}
           includeVideos={mode === "video" && !!caps.data?.features.includes("video_reference")}
+          includeAudio={mode === "video" && !!caps.data?.features.includes("audio_reference")}
           selected={refs}
           pick={(item) => {
             setRefs((list) =>

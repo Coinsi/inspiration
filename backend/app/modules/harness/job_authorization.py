@@ -289,7 +289,13 @@ def _generation_sources(db, ctx, snapshot, sources, refs):
         ).all())
         if any({pinned.get(ident)} != hashes for ident, hashes in assets.items()):
             raise Conflict(msg("canvas.inputsChanged"))
-    media = resolve_many(db, ctx.project.id, selected, user_id=ctx.user.id)
+    media = resolve_many(
+        db,
+        ctx.project.id,
+        selected,
+        user_id=ctx.user.id,
+        allow_audio=snapshot.get("request_type") == "video",
+    )
     if any(
         item["blob_hash"] != ref["blob_hash"] or item["kind"] != ref.get("kind", "image")
         for item, ref in zip(media, expected, strict=True)

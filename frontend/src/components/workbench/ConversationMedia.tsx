@@ -74,7 +74,7 @@ export function useConversationMedia(
     {},
   );
   const [parameters, setParameters] = usePersistentState<
-    Record<string, Record<string, string | number>>
+    Record<string, Record<string, string | number | boolean>>
   >(`${key}.mediaParameters`, {});
   const [refs, setRefs] = usePersistentState<ComposerReference[]>(
     `${key}.references`,
@@ -115,7 +115,7 @@ export function useConversationMedia(
     restore: (
       kind: CreationMode,
       name: string,
-      values: Record<string, string | number>,
+      values: Record<string, string | number | boolean>,
       choice = name,
     ) => {
       setChoices((v) => ({ ...v, [kind]: choice }));
@@ -132,7 +132,7 @@ export function useConversationMedia(
     controls,
     ratioFromImage,
     choose: (value: string) => setChoices((v) => ({ ...v, [mode]: value })),
-    parameter: (name: string, value: string | number) =>
+    parameter: (name: string, value: string | number | boolean) =>
       setParameters((v) => ({
         ...v,
         [paramKey]: { ...v[paramKey], [name]: value },
@@ -203,7 +203,7 @@ export function ConversationMediaControls({
                 >
                   <X size={14} />
                 </button>
-                {mode === "video" && r.kind !== "video" && (
+                {mode === "video" && r.kind !== "video" && r.kind !== "audio" && (
                   <SelectField
                     label={uiText("workbench:referencePurpose")}
                     value={r.role}
@@ -230,6 +230,8 @@ export function ConversationMediaControls({
         <ComposerReferences
           projectId={projectId}
           includeVideos={media.videoReferencesAvailable}
+          includeAudio={mode === "video" && !!media.capabilities?.features.includes("audio_reference")}
+          selection={{ mode, capabilities: media.capabilities, references: media.refs }}
           selected={media.refs}
           pick={(item) =>
             media.setRefs((v) =>

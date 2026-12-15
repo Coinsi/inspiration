@@ -1,4 +1,7 @@
 {
+  "generation.h3Usage": "文生视频可选固定画幅。首尾帧跟随图片比例，不能与全能参考混用。",
+  "generation.h3PublicMedia": "参考视频和音频需要可公开访问的 HTTPS 素材地址",
+  "generation.noAudioReferences": "此接口不支持参考音频",
   "activity.approvedProposal": "已批准提议",
   "activity.assetImport": "素材入库",
   "activity.backToCanvas": "回到画布",
