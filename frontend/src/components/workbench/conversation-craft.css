@@ -147,6 +147,24 @@ button.commands-note:hover { color: hsl(var(--fg)); }
   .craft-pulse { animation: craft-pulse 1.75s ease-in-out infinite; }
 }
 .conversation-submit-controls .conversation-tool.craft-stop { color: hsl(var(--fg)); }
+.conversation-answer { position: relative; }
+.conversation-answer-actions { display: flex; gap: 4px; margin-top: 8px; }
+.conversation-answer-actions > button {
+  width: 30px; height: 30px; display: grid; place-items: center;
+  color: hsl(var(--muted)); border-radius: 8px;
+}
+.conversation-answer-actions > button:hover { background: hsl(var(--surface)); color: hsl(var(--fg)); }
+.conversation-answer-actions textarea { min-width: 0; flex: 1; }
+.conversation-answer:has(.is-streaming) .conversation-answer-actions { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .conversation-answer-actions, .conversation-task-actions, .conversation-run-log li {
+    animation: answer-tools-appear 180ms ease-out;
+  }
+}
+@keyframes answer-tools-appear { from { opacity: 0; } }
+@media (pointer: coarse) {
+  .conversation-answer-actions > button { width: 42px; height: 42px; }
+}
 .conversation-submit-controls .conversation-tool.craft-stop:hover { color: hsl(var(--danger)); }
 @container chat-composer (max-width: 520px) {
   .integrated-history .conversation-compose-tools .conversation-model-controls { flex: 1 1 146px; gap: 2px; }

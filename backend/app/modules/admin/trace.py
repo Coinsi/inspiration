@@ -351,15 +351,28 @@ def _events(db, run, before, limit):
 
 
 def attempts(db, run_id, task_id, offset, limit):
+    # The worker may successfully hand a failing tool receipt back to the
+    # model. Show the tool outcome without changing the scheduler's status.
+    tool_failed = Attempt.result["status"].astext == "failed"
     rows = db.execute(
         select(
             Attempt.number,
-            Attempt.status,
+            case(
+                ((Attempt.status == "succeeded") & tool_failed, "failed"),
+                else_=Attempt.status,
+            ).label("status"),
             Attempt.created_at,
             Attempt.updated_at,
             Attempt.operation["phase"].astext.label("phase"),
             Attempt.operation["tool"].astext.label("tool"),
-            Attempt.error["code"].astext.label("code"),
+            func.coalesce(
+                Attempt.result[("error", "detail", "reason")].astext == "invalid_tool_arguments",
+                False,
+            ).label("invalid_arguments"),
+            func.coalesce(
+                Attempt.error["code"].astext,
+                case((tool_failed, Attempt.result["error"]["code"].astext)),
+            ).label("code"),
         )
         .join(Step, Step.id == Attempt.task_id)
         .where(Attempt.task_id == task_id, Step.run_id == run_id)

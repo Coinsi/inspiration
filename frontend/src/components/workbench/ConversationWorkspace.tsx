@@ -22,6 +22,7 @@ import { preflightAttachmentFiles } from "./attachmentSelection";
 import { createConversationControls, prepareConversationRequest } from "./conversationRequest";
 import type { UIBlock } from "./GenerativeMessage";
 import { ConversationAnswer } from "./ConversationAnswer";
+import { Thinking } from "../ui/thinking";
 import { SelectField } from "@/components/ui/select-field";
 import { digest } from "@/lib/library";
 import {
@@ -145,6 +146,7 @@ type Message = {
     cut_selection?: { timeline: string; revision: number; start_ms: number; end_ms: number };
     simulated?: boolean;
     system_media_reply?: boolean;
+    production_request?: { action: string } | null;
     media_progress?: MediaProgress | null;
     generation_brief?: { prompt: string; summary: string; references: { kind: string; id: string }[] } | null;
     ui_blocks?: UIBlock[];
@@ -608,6 +610,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const visibleSkills = activeText?.skills ?? skills;
   const objects = useConversationObjects(projectId, visibleTargets, visible && mode === "text");
   const ongoing = !!latestAssistant?.context.production && ["queued", "running"].includes(latestAssistant.context.production.status);
+  const stopping = latest?.role === "assistant" && ["queued", "running"].includes(latest.status)
+    && (latest.execution_kind !== "production" || ongoing && latestRun?.is_current !== false);
+  const hasFollowUp = !!draft.trim() || attachments.items.length > 0 || media.refs.length > 0 || files.length > 0;
   const scrollToLatest = () => {
     followLatest.current = true;
     setAtBottom(true);
@@ -750,7 +755,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     };
     // Approval can shrink a card and mount its successor in separate commits.
     // Catch both before the browser delivers a scroll event for the old height.
-    const articles = new MutationObserver(() => { if (followLatest.current) sync(); });
+    const articles = new MutationObserver(records => {
+      // A live text leaf can change every frame. ResizeObserver already
+      // reports line wraps, so avoid a forced layout for each new glyph.
+      if (followLatest.current && records.some(({ target }) =>
+        !(target instanceof Element && target.hasAttribute("data-stream-ink")))) sync();
+    });
     articles.observe(content, { childList: true, subtree: true });
     // Media metadata can resize an existing article without changing the DOM.
     const sizes = new ResizeObserver(entries => {
@@ -1627,6 +1637,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </>;
             const standardReply = m.context.system_media_reply === true;
             const run = m.role === "assistant" ? m.context.production : undefined;
+            const thinking = !!(visible && currentRun && run && ["running", "queued"].includes(run.status) && !m.content &&
+              !brief && !m.context.media && !mediaWaiting && !run.outline &&
+              m.progress.length === 1 && m.progress[0].role === "coordinator" &&
+              ["running", "queued"].includes(m.progress[0].status) && !m.progress[0].error &&
+              !m.progress[0].validation && !coversProgress(run, m.progress, ""));
             const stamp = m.role === "assistant" ? replyTime(
               m.created_at, m.status === "completed" ? m.updated_at : undefined,
             ) : null;
@@ -1643,6 +1658,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               data-ordinal={m.ordinal}
               data-run-status={run?.status}
               data-run-sequence={run?.event_sequence}
+              aria-busy={run?.streaming_reply || undefined}
               className={`conversation-message conversation-message-${m.role}`}
             >
               <div className="conversation-message-label">
@@ -1699,6 +1715,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               ) : (
                 <ConversationAnswer
                   content={standardReply ? undefined : m.content}
+                  waiting={thinking ? () => setDetailsId(m.id) : undefined}
+                  queued={m.progress[0]?.status === "queued" && !run?.activity?.count}
+                  restore={currentRun && !busy && !blocked && !ongoing && !detail.data?.archived &&
+                    !m.context.outputs?.length && !m.context.media && !m.context.production_request
+                    ? () => editRetry.mutate(m) : undefined}
+                  stream={m.status === "completed" ? "complete"
+                    : visible && run?.streaming_reply && currentRun && m.status === "running"
+                      ? run.draft_reply ? "draft" : "active" : undefined}
                   sources={run?.reading?.sources.map(item => ({
                     number: item.number, name: item.name,
                     open: () => setLibrary({ mode: "files", item }),
@@ -1760,7 +1784,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     <p className="production-brief-note" role="alert">{decision.error.message}</p>}
                   {currentRun && (run?.status !== "succeeded" || detailsOpen) ? (
                     <ProductionTask projection={run && snapshot(run, m.progress, m.error)} compact projectId={projectId} runId={m.task_id!} onUpdated={() => void refresh()}
-                      hasMediaProgress={mediaWaiting || !!(run && coversProgress(run, m.progress, m.content))}
+                      hasMediaProgress={thinking || mediaWaiting || !!(run && coversProgress(run, m.progress, m.content))}
                       startedAt={m.created_at} detailsOpen={detailsOpen}
                       onDetailsChange={open => setDetailsId(open ? m.id : null)}
                       detailTitle={detailsLabel} detailIntro={detailsContent}
@@ -1802,7 +1826,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 </div>
               )}
             </article>
-            <div className="conversation-submitting" role="status"><Loader2 size={15} className="conversation-spinner" />{submission.mode === "audio" ? uiText("workbench:sendingAudio") : submission.mode === "image" ? uiText("workbench:sendingImage") : submission.mode === "video" ? uiText("workbench:sendingVideo") : uiText("workbench:sendingMessage")}</div>
+            <div className="conversation-submitting"><Thinking active
+              label={submission.mode === "audio" ? uiText("workbench:sendingAudio") : submission.mode === "image" ? uiText("workbench:sendingImage") : submission.mode === "video" ? uiText("workbench:sendingVideo") : uiText("workbench:sendingMessage")} /></div>
           </>}
           </div>
           </TabsPrimitive.Content>
@@ -2089,10 +2114,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 >
                   <PanelBottomClose size={18} aria-hidden="true" />
                 </button>
-                {latest?.execution_kind === "production" && ongoing &&
-                  <button type="button" className="conversation-tool craft-stop" aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
+                {latest && stopping &&
+                  <button type="button" className={hasFollowUp ? "conversation-tool craft-stop" : "conversation-send craft-stop"} aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
                     onClick={() => control.mutate({message: latest, action: "cancel"})}><Square size={14} fill="currentColor" /></button>}
-                {!draft.trim() && mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0) ? (
+                {stopping && !hasFollowUp ? null : !draft.trim() && mode === "text" && hasFollowUp ? (
                   <button
                     type="button"
                     className="conversation-send"

@@ -71,6 +71,12 @@ def enquiry(goal: str) -> bool:
     )
 
 
+def explicitly_read_only(goal: str) -> bool:
+    """Pre-limit the tool catalogue only for an explicit 'price only' restriction."""
+    text = instruction(goal)
+    return bool(_MEDIA.search(goal) and _ONLY.search(text))
+
+
 Request = media_plan.Batch
 
 

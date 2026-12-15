@@ -195,7 +195,18 @@ class Control(Strict):
         return self
 
 
-class ToolAction(Strict):
+TurnIntent = Literal["answer", "draft", "project", "quote", "image", "video", "audio"]
+
+
+class TurnAction(Strict):
+    # The coordinator describes the deliverable of this turn alongside its
+    # ordinary next action. Old clients, saved actions and child jobs omit it.
+    intent: TurnIntent | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+class ToolAction(TurnAction):
     kind: Literal["tool"]
     tool: str = Field(min_length=1, max_length=120)
     arguments: dict = Field(default_factory=dict)
@@ -209,7 +220,7 @@ class AssemblyOptions(Strict):
     mute: bool = Field(default=False, strict=True)
 
 
-class OutlineAction(Strict):
+class OutlineAction(TurnAction):
     kind: Literal["outline"]
     tools: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(
         min_length=1, max_length=16
@@ -238,12 +249,12 @@ class OutlineAction(Strict):
         return self
 
 
-class PlanAction(Strict):
+class PlanAction(TurnAction):
     kind: Literal["plan", "delegate"]
     plan: Plan
 
 
-class QuestionAction(Strict):
+class QuestionAction(TurnAction):
     kind: Literal["question"]
     message: str = Field(min_length=1, max_length=4000)
 
@@ -251,7 +262,7 @@ class QuestionAction(Strict):
 MAX_FINISH_SELECTION = 32
 
 
-class FinishAction(Strict):
+class FinishAction(TurnAction):
     kind: Literal["finish"]
     message: str = Field(min_length=1, max_length=8000)
     artifacts: list[dict] = Field(default_factory=list, max_length=MAX_FINISH_SELECTION)
@@ -262,7 +273,7 @@ class FinishAction(Strict):
     )
 
 
-class WaitAction(Strict):
+class WaitAction(TurnAction):
     kind: Literal["wait"]
     change_id: uuid.UUID
     fingerprint: str = Field(min_length=1, max_length=128)

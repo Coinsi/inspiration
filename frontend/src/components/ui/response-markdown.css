@@ -6,6 +6,28 @@
   overflow-wrap: anywhere;
 }
 .response-prose > :first-child { margin-top: 0; }
+.response-prose.is-streaming [hidden] { display: none !important; }
+.stream-unit { animation: stream-appear 400ms cubic-bezier(0, 0, .2, 1); }
+.stream-rise { position: relative; animation: stream-rise 500ms cubic-bezier(0, 0, .2, 1); }
+.stream-ink { animation: stream-ink 150ms ease-out; }
+.stream-edge { animation: stream-edge 320ms cubic-bezier(0, 0, .2, 1); }
+@keyframes stream-appear {
+  from { opacity: 0; filter: blur(.09em); }
+  60% { filter: none; }
+  to { opacity: 1; filter: none; }
+}
+@keyframes stream-ink { from { opacity: .45; } }
+@keyframes stream-rise {
+  from { top: .13em; opacity: 0; filter: blur(.06em); }
+  to { top: 0; opacity: 1; filter: none; }
+}
+@keyframes stream-edge {
+  from { opacity: .16; color: hsl(var(--accent)); }
+  to { opacity: 1; color: inherit; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .response-prose .stream-unit { animation: none; }
+}
 .response-prose > :last-child { margin-bottom: 0; }
 .response-prose p { margin: 14px 0; }
 .response-prose :is(h1, h2, h3, h4) { font-weight: 650; line-height: 1.5; text-wrap: pretty; }

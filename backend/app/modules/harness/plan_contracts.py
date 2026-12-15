@@ -348,7 +348,10 @@ def _compose(db, ctx, args):
 
 
 def initial_output(goal):
-    """Require evidence of delivery for explicit requests, never grant execution."""
+    """Legacy standalone automation only. Conversation goals are interpreted in context."""
+    if goal is None:
+        return {}
+
     import re
 
     from app.modules.harness.media_quote import enquiry, instruction

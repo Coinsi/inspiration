@@ -106,6 +106,11 @@ def test_non_streaming_truncated_response_is_rejected():
 
 def test_preview_only_exposes_top_level_reply_not_tool_arguments():
     assert preview('{"kind":"finish","message":"hello') == "hello"
+    assert preview('{"kind":"finish","intent":"draft","message":"正文') == "正文"
+    assert preview('{"intent":"answer", "kind":"finish","message":"你好') == "你好"
+    assert preview('{"intent":"image","kind":"finish","message":"假装出图') == ""
+    assert preview('{"kind":"finish","intent":"unknown","message":"草稿') == ""
+    assert preview('{"intent":"draft","kind":"tool","message":"保密') == ""
     assert preview('{"kind":"tool","arguments":{"message":"secret') == ""
     assert preview('{"kind":"plan","plan":{"message":"draft') == ""
     assert preview('{"kind":"finish","message":"a\\u4f') == "a"

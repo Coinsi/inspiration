@@ -1866,6 +1866,8 @@
   "harness.combineIdentical": "同一批里有完全相同的生成输入。请用 copies 指定独立请求次数，用 count 指定单次请求的输出数量，或分别说明各项的差异。",
   "harness.batchAlreadyApproved": "先核对已批准批次的任务和结果。不要再次提交相同任务。新增内容需另提计划。",
   "harness.batchEstimateRequiresPlan": "单项估价不接受 items。需要提交合计报价供用户确认，请使用 media.plan，传 summary 和 items。",
+  "harness.intentMismatch": "本轮交付类型与制作计划不一致。请按用户这轮要求提供文字、调整计划或澄清，不要直接提交生成。",
+  "harness.mediaProofRequired": "没有已验证的媒体文件。若要实际制作，请先加载 media.models 和 media.plan，等待确认。若只要文字，请直接给出内容，不要声称已生成。",
   "harness.generationPlanRequired": "该步骤没有付费生成授权。需要制作新内容时，请先提交 media.plan 或新的制作方案，等待用户确认。",
   "timelineTools.missingUsage": "找不到原片段或目标位置，请重新读取对应轨道。",
   "timelineTools.smallerChanges": "修改预览过长，请分批提议，每次修改更少的片段。",

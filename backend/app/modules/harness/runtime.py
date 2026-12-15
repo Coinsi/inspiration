@@ -353,6 +353,10 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["earlier_messages"] = "production.read_history"
     if run.context.get("quote_only"):
         packet["quote_only"] = True
+    from app.modules.harness import turn_intent
+
+    if turn_intent.deciding(run, task) and not research.reviewing(task):
+        packet["turn_intent"] = task.state.get("turn_intent", "auto")
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
         if generation_context.planning_with_files(run, task):
@@ -379,7 +383,9 @@ def prepare(db, ticket, *, reserve_text=False):
 
         if previous := recent_videos.selection(run, context):
             packet["recent_videos"] = {"count": len(previous["media_outputs"])}
-        elif task.specification.get("output_requirements", {}).get("media_type") == "video":
+        elif packet.get("turn_intent") or (
+            task.specification.get("output_requirements", {}).get("media_type") == "video"
+        ):
             source = storyboard_source.selection(files, bundle.get("history"), goal=task.goal)
             if source:
                 packet["storyboard_source"] = source[0]
@@ -526,6 +532,8 @@ def prepare(db, ticket, *, reserve_text=False):
         "stream_reply": bool(
             run.conversation_id and not task.parent_id and not generation_packet
             and not packet.get("research") and not packet.get("repair_finish")
+            and packet.get("turn_intent") not in turn_intent.MEDIA
+            and task.specification.get("expected_output") != "artifact"
         ),
         "generation_preparation": bool(generation_packet),
         "generation_brief": task.state.get("generation_brief"),
@@ -611,6 +619,10 @@ def _request_plan(
                 state["pending_plan_estimate"]["assembly"] = edit
         elif state.get("pending_media_plan"):
             raise DecisionCorrection(msg("harness.quoteUnavailable"))
+        from app.modules.harness import turn_intent
+
+        if problem := turn_intent.bind_plan(run, task, state, plan):
+            raise DecisionCorrection(msg(problem))
     if run.status != "needs_plan_approval":
         run.plan = state["pending_plan"]
         run.context = {**run.context, "pending_plan_task_id": str(task.id)}
@@ -701,15 +713,6 @@ def apply_action(db, ticket, action):
         or isinstance(action, schemas.ToolAction) and action.tool in research.REVIEW_TOOLS
     ):
         raise DecisionCorrection(msg("projectTools.readOnlyReview"))
-    if run.context.get("quote_only") and not impact:
-        from app.modules.harness import media_quote
-
-        if isinstance(action, (schemas.OutlineAction, schemas.PlanAction, schemas.WaitAction)) or (
-            isinstance(action, schemas.ToolAction)
-            and action.tool != "capabilities.discover"
-            and action.tool not in media_quote.READ_TOOLS
-        ):
-            raise DecisionCorrection(msg("harness.quoteOnly"))
     if impact and not isinstance(action, schemas.ToolAction):
         raise Conflict(
             msg("harness.guidanceEvaluationCanOnlyReadInformationAndSubmitStructuredImpact")
@@ -731,7 +734,25 @@ def apply_action(db, ticket, action):
         "retry_after", "model_waits",
     ):
         state.pop(key, None)
-    from app.modules.harness import generation_context
+    from app.modules.harness import generation_context, media_quote, turn_intent
+
+    if not impact and not research.reviewing(task):
+        if problem := turn_intent.observe(run, task, state, action):
+            # A premature finish cannot erase the chosen medium on the next
+            # decision. The type is not a generation grant or an approved plan.
+            keep = (
+                getattr(action, "intent", None) if problem == "harness.mediaProofRequired" else None
+            )
+            raise DecisionCorrection(msg(problem), {
+                "requested_medium": keep if keep in turn_intent.MEDIA else None,
+            })
+    if run.context.get("quote_only") and not impact:
+        if isinstance(action, (schemas.OutlineAction, schemas.PlanAction, schemas.WaitAction)) or (
+            isinstance(action, schemas.ToolAction)
+            and action.tool != "capabilities.discover"
+            and action.tool not in media_quote.READ_TOOLS
+        ):
+            raise DecisionCorrection(msg("harness.quoteOnly"))
 
     receipt_only = origin == "receipt_control"
     if (
@@ -790,7 +811,9 @@ def apply_action(db, ticket, action):
             attempt.operation = {**attempt.operation, "requested_tool": action.tool}
             action = discovery
         fingerprint = hashlib.sha256(
-            json.dumps(action.model_dump(mode="json", exclude={"message"}), sort_keys=True).encode()
+            json.dumps(action.model_dump(
+                mode="json", exclude={"message", "intent"}
+            ), sort_keys=True).encode()
         ).hexdigest()
         if sum(s.get("fingerprint") == fingerprint for s in state.get("steps", [])[-3:]) >= 3:
             service.finish_attempt(
@@ -1304,6 +1327,13 @@ def apply_action(db, ticket, action):
             if pinned and pinned != [delivery]:
                 raise Conflict(msg("harness.decisionChanged"))
             action = action.model_copy(update={"artifacts": [delivery]})
+        elif (
+            expected == "reply" and state.get("turn_intent") in turn_intent.MEDIA
+            and state.get("outline", {}).get("tools", [])[-1:] != ["project.create_timeline"]
+        ):
+            # Other approved project edits can take a coordinator out of the
+            # planning stage. None of their receipts proves file delivery.
+            raise DecisionCorrection(msg("harness.mediaProofRequired"))
         if expected == "reply" and echoes_saved_resources(state, action.artifacts):
             # Discard duplicate project links. Neither the suggestion nor
             # the stored approval can stand in for generated file evidence.
@@ -1450,7 +1480,8 @@ def _execute_attempt(ticket, sessions=None):
 
             deciding = True
             stream = prepared.get("stream_reply") and not kernel.pending_lookup(prepared["packet"])
-            with progress(writer(sessions, ticket) if stream else None, min_interval=0.4):
+            preview = writer(sessions, ticket, min_interval=0.4) if stream else None
+            with progress(preview, min_interval=0.06):
                 if prepared.get("generation_preparation"):
                     from app.modules.harness.generation_context import decide
 
@@ -1542,6 +1573,8 @@ def _execute_attempt(ticket, sessions=None):
                     count = state.get("decision_retries", 0)
                     retry = count < run.policy.get("max_retries", 2)
                     state["decision_feedback"] = str(message)
+                    if isinstance(exc, DecisionCorrection) and exc.detail.get("requested_medium"):
+                        state.setdefault("turn_intent", exc.detail["requested_medium"])
                     if isinstance(exc, FinishCorrection):
                         state["repair_finish"] = True
                     if retry:

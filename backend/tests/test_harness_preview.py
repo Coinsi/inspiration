@@ -1,6 +1,7 @@
 """A partial token must not result in a graph read or a checkpoint rewrite."""
 # ruff: noqa: F811
 
+import asyncio
 import uuid
 from collections import Counter
 
@@ -38,6 +39,59 @@ def _start(studio, *, fanout=0):
 
 def partial(message):
     return '{"kind":"finish","message":"' + message
+
+
+def test_preview_wakes_only_current_subscribers_after_commit(studio):
+    from app.modules.conversation.live_wake import PreviewHints
+
+    sessions, ticket, message_id = _start(studio)
+    with sessions() as db:
+        cid = db.get(ConversationMessage, message_id).conversation_id
+    hints = PreviewHints()
+
+    async def listen():
+        with (
+            hints.watch(sessions, cid) as first,
+            hints.watch(sessions, cid) as second,
+            hints.watch(sessions, uuid.uuid4()) as unrelated,
+        ):
+            assert await asyncio.to_thread(hints.listening.wait, 5)
+            await asyncio.to_thread(writer(sessions, ticket), partial("第一段文字"))
+            await asyncio.wait_for(asyncio.gather(first.wait(), second.wait()), 3)
+            assert not unrelated.is_set()
+            with sessions() as db:
+                task = db.get(ProductionTask, uuid.UUID(ticket["task_id"]))
+                assert task.model_preview == "第一段文字"
+
+    asyncio.run(listen())
+    assert not hints._targets
+
+
+def test_preview_pacing_skips_tiny_first_chunk_and_bounds_database_writes(studio, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.modules.harness import live_progress
+
+    sessions, ticket, _ = _start(studio)
+    clock = SimpleNamespace(monotonic=lambda: now)
+    monkeypatch.setattr(live_progress, "time", clock)
+    post = writer(sessions, ticket, min_interval=0.4)
+    engine = sessions.kw["bind"]
+    writes = []
+
+    def remember(conn, cursor, sql, args, *extra):
+        writes.append(args["live_text"])
+
+    event.listen(engine, "before_cursor_execute", remember)
+    try:
+        for index in range(1, 101):
+            now = index / 100
+            post(partial("字" * index))
+    finally:
+        event.remove(engine, "before_cursor_execute", remember)
+    assert writes[0] == "字" * 4
+    assert len(writes) == 3
+    assert len(writes[-1]) >= 84
 
 
 def test_stream_writes_have_a_fixed_round_trip_budget(studio):

@@ -260,6 +260,8 @@ def record(state, receipt, attempt, *, status):
         "status": status,
         "outcome": receipt["status"],
     }
+    if ((receipt.get("error") or {}).get("detail") or {}).get("reason") == "invalid_tool_arguments":
+        entry["invalid_arguments"] = True
     link = link_key(receipt)
     if link:
         kind, ident = link

@@ -57,6 +57,7 @@ _STATE = (
     "reading_view",
     "media_quote",
     "agent_checkpoint",
+    "turn_intent",
     "checkpoint",
 )
 _CONTEXT = (

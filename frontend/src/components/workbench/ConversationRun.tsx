@@ -88,6 +88,8 @@ export type ChatRun = Partial<AgentOptions> & {
   revision: number;
   status: string;
   event_sequence?: number;
+  streaming_reply?: boolean;
+  draft_reply?: boolean;
   engine?: string;
   model_provider?: string | null;
   scope?: { target_type: string; target_id: string }[];
@@ -104,7 +106,9 @@ export type ChatRun = Partial<AgentOptions> & {
   book_reading?: ReadingCoverage[];
   reading?: ReadingTrace | null;
   outline?: { tools: string[]; completed: number } | null;
-  activity?: { count: number; recent: { id: string; tool: string; outcome: string; target?: string }[] };
+  activity?: { count: number; recent: {
+    id: string; tool: string; outcome: string; target?: string; invalid_arguments?: boolean;
+  }[] };
   limits?: { budget_points: number; actions: number; max_total_actions: number };
   plan?: ProductionRun["plan"];
   plan_estimate?: {
@@ -154,7 +158,8 @@ export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () =
   const rows: (NonNullable<ChatRun["activity"]>["recent"][number] & { count: number })[] = [];
   for (const step of activity?.recent || []) {
     const last = rows[rows.length - 1];
-    if (last && last.tool === step.tool && last.target === step.target && last.outcome === step.outcome) {
+    if (last && last.tool === step.tool && last.target === step.target && last.outcome === step.outcome
+      && last.invalid_arguments === step.invalid_arguments) {
       last.count++;
     } else rows.push({ ...step, count: 1 });
   }
@@ -193,14 +198,22 @@ export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () =
         {outline && <small>{t("workbench:runActivity", { n: activity.count })}</small>}
         {activity.count > activity.recent.length && <small>{t("workbench:runLatest", { n: activity.recent.length })}</small>}
         <ol>
-          {rows.map(step => <li key={step.id} data-outcome={step.outcome}>
-            <span>{actionLabel(step.tool)}{step.target && <> · {step.target}</>}</span>
-            {step.count > 1 && <small>× {step.count}</small>}
-            {step.outcome === "approved" && <small>{t("workbench:runApproved")}</small>}
-            {step.outcome === "declined" && <small>{t("workbench:runDeclined")}</small>}
-            {step.outcome === "review_required" && <small>{t("workbench:runProposal")}</small>}
-            {step.outcome === "failed" && <small>{t("workbench:singleStepFailed")}</small>}
-          </li>)}
+          {rows.map((step, index) => {
+            const recovered = step.outcome === "failed" &&
+              ["project.search_text", "project.read_context"].includes(step.tool) &&
+              rows.slice(index + 1).some(next => next.tool === step.tool &&
+                next.target === step.target && next.outcome === "succeeded");
+            return <li key={step.id} data-outcome={recovered ? "recovered" : step.outcome}>
+              <span>{actionLabel(step.tool)}{step.target && <> · {step.target}</>}</span>
+              {step.count > 1 && <small>× {step.count}</small>}
+              {step.outcome === "approved" && <small>{t("workbench:runApproved")}</small>}
+              {step.outcome === "declined" && <small>{t("workbench:runDeclined")}</small>}
+              {step.outcome === "review_required" && <small>{t("workbench:runProposal")}</small>}
+              {step.outcome === "failed" && <small>{recovered
+                ? t("workbench:stepRecovered")
+                : step.invalid_arguments ? t("workbench:stepInvalidInput") : t("workbench:singleStepFailed")}</small>}
+            </li>;
+          })}
         </ol>
       </>}
       {onInspect && <button type="button" onClick={onInspect}>{t("workbench:runOverview")}<ChevronRight size={14} /></button>}

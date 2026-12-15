@@ -124,7 +124,12 @@ def test_plain_chat_requires_a_file_before_reporting_video_delivery(studio, monk
     with sessions() as db:
         run = db.get(ProductionRun, rid)
         task = service.tasks(db, run)[0]
-        assert task.specification["expected_output"] == "artifact" and run.status != "succeeded"
+        # Conversational goals are no longer frozen from a keyword. Even an
+        # untyped legacy action cannot get a false claim accepted as a reply.
+        assert run.status != "succeeded" and task.status == "queued"
+        assert task.state["decision_retries"] == 1
+        assert "media.plan" in task.state["decision_feedback"]
+        assert not task.model_preview and not task.result
         assert db.scalar(select(func.count()).select_from(Generation)) == 0
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 0
     reply = ok(client.get(path))["messages"][-1]

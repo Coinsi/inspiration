@@ -858,6 +858,7 @@ def _activity(rows):
         recent.extend(
             {
                 "id": item["attempt_id"], "tool": item["tool"], "outcome": item["outcome"],
+                **({"invalid_arguments": True} if item.get("invalid_arguments") else {}),
                 "started_at": item.get("started_at", ""),
                 "target": task.goal[:100] if task.kind == "tool" and task.parent_id else None,
             }
@@ -1108,6 +1109,13 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "skills": _frozen_skills(run),
             "profile": run.context.get("profile", "standard"),
             "activity": _activity(rows),
+            "streaming_reply": bool(
+                content and not replies and run.status == "running"
+                and any(t.state.get("model_preview") for t in rows if not t.parent_id)
+            ),
+            "draft_reply": any(
+                t.state.get("turn_intent") == "draft" for t in rows if not t.parent_id
+            ),
             "outline": _outline(rows),
             "pause_code": run.error.get("code") if run.status == "paused" else None,
             "engine": run.engine,

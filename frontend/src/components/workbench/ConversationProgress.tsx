@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { ThinkingMark } from "../ui/thinking";
 import { message as t, formatLocale } from "@/lib/localization";
 import { BookReading, ResearchSources } from "./ConversationLibrary";
 import { RequestTime } from "./ConversationGenerationProgress";
@@ -55,7 +56,7 @@ export function ConversationProgress({ run, started, open, onInspect, steps, med
   if (active) {
     return <details className="conversation-run-log craft-reading">
       <summary>
-        <span className="craft-pulse" aria-hidden />
+        <ThinkingMark />
         <span role="status" aria-atomic="true">{active}</span>
         <RequestTime progress={{ started_at: started, updated_at: null }} />
         <ChevronRight size={14} aria-hidden />

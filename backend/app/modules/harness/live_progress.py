@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 import uuid
 from functools import cache
 
@@ -10,7 +11,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 log = logging.getLogger(__name__)
 
-PREFIX = re.compile(r'^\s*\{\s*"kind"\s*:\s*"finish"\s*,\s*"message"\s*:\s*"((?:[^"\\]|\\.)*)')
+_KIND = r'"kind"\s*:\s*"finish"\s*,\s*'
+_INTENT = r'"intent"\s*:\s*"(?:answer|draft)"\s*,\s*'
+PREFIX = re.compile(
+    rf'^\s*\{{\s*(?:{_KIND}(?:{_INTENT})?|{_INTENT}{_KIND})'
+    r'"message"\s*:\s*"((?:[^"\\]|\\.)*)'
+)
 
 
 def preview(raw):
@@ -42,12 +48,13 @@ def _statement():
     The conversation reader projects in-flight tasks dynamically; touching the
     message cursor invalidates the SSE snapshot without copying that projection.
     """
-    from sqlalchemy import Text, Uuid, bindparam, func, select, update
+    from sqlalchemy import Text, Uuid, bindparam, cast, func, select, update
 
     from app.models.conversation import ConversationMessage as Message
     from app.models.harness import ProductionAttempt as Attempt
     from app.models.harness import ProductionRun as Run
     from app.models.harness import ProductionTask as Task
+    from app.modules.conversation.live_wake import CHANNEL
     from app.modules.conversation.production import KIND
 
     run_id = bindparam("live_run_id", type_=Uuid)
@@ -111,11 +118,12 @@ def _statement():
         update(Message)
         .where(Message.id == turn.c.id, select(changed.c.id).exists())
         .values(updated_at=func.clock_timestamp())
+        .returning(func.pg_notify(CHANNEL, cast(Message.conversation_id, Text)))
         .execution_options(synchronize_session=False)
     )
 
 
-def writer(sessions, ticket):
+def writer(sessions, ticket, *, min_interval=0):
     bound = {
         "live_run_id": uuid.UUID(ticket["run_id"]),
         "live_task_id": uuid.UUID(ticket["task_id"]),
@@ -123,19 +131,30 @@ def writer(sessions, ticket):
         "live_token": uuid.UUID(ticket["lease_token"]),
     }
     last = ""
+    last_at = None
+    first_at = None
 
     def update(raw):
-        nonlocal last
-        if len(raw) > 96000:
+        nonlocal last, last_at, first_at
+        now = time.monotonic()
+        if len(raw) > 96000 or last_at is not None and now - last_at < min_interval:
             return
         text = preview(raw)
         if not text or text == last or "\0" in text:
             return
+        if first_at is None:
+            first_at = now
+        # Do not spend the first write slot on a single character or half
+        # a Markdown opener. Slow sources still get a bounded initial wait.
+        if min_interval and len(text) < 4 and now - first_at < 0.14:
+            return
+        last_at = now
         try:
             with sessions() as db:
-                db.execute(_statement(), {**bound, "live_text": text})
+                changed = db.execute(_statement(), {**bound, "live_text": text}).first()
                 db.commit()
-            last = text
+            if changed is not None:
+                last = text
         except SQLAlchemyError as exc:
             # An optional preview failure may not discard a paid model reply.
             log.warning("Skipping model preview (%s)", type(exc).__name__)

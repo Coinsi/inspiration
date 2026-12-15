@@ -85,12 +85,20 @@ def enabled(run, task):
 
 def planning_with_files(run, task):
     """Use the selected edition for a conversational media request up to its proposal."""
+    from app.modules.harness import turn_intent
+
     requirements = task.specification.get("output_requirements") or {}
     return bool(
         run.context.get("project_files") and run.conversation_id
         and task.kind == "agent" and task.key == "coordinator" and not task.parent_id
-        and task.specification.get("expected_output") == "artifact"
-        and requirements.get("media_type") in {"image", "video"}
+        and (
+            task.specification.get("expected_output") == "artifact"
+            and requirements.get("media_type") in {"image", "video"}
+            or turn_intent.deciding(run, task) and (
+                task.state.get("turn_intent") in turn_intent.MEDIA
+                or "media.plan" in task.state.get("loaded_tools", ())
+            )
+        )
         and not run.context.get("quote_only")
         and not any(task.state.get(key) for key in (
             "outline", "review_decision", "saved_resources",

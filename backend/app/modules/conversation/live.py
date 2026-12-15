@@ -19,6 +19,7 @@ from app.core.localization import msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import Membership, Project, User
 from app.modules.conversation import live_sources, service
+from app.modules.conversation.live_wake import hints
 
 
 @dataclass
@@ -198,6 +199,14 @@ def snapshot(credentials, project_id, conversation_id, state=None):
 
 
 async def events(request, credentials, project_id, conversation_id, *, updates=False):
+    with hints.watch(SessionLocal, conversation_id) as pulse:
+        async for event in _events(
+            request, credentials, project_id, conversation_id, updates, pulse
+        ):
+            yield event
+
+
+async def _events(request, credentials, project_id, conversation_id, updates, pulse):
     previous, heartbeat = None, time.monotonic()
     state = StreamState(updates=updates)
     # Each probe reauthorizes the request. Limit full page transfers on stable
@@ -207,6 +216,8 @@ async def events(request, credentials, project_id, conversation_id, *, updates=F
     while time.monotonic() < deadline:
         if await request.is_disconnected():
             break
+        pulse.clear()
+        started = time.monotonic()
         try:
             current = await asyncio.to_thread(
                 snapshot, credentials, project_id, conversation_id, state
@@ -221,8 +232,16 @@ async def events(request, credentials, project_id, conversation_id, *, updates=F
         elif time.monotonic() - heartbeat > 10:
             yield ": heartbeat\n\n"
             heartbeat = time.monotonic()
-        await asyncio.sleep(min(
+        timeout = min(
             state.interval,
             max(0.0, state.resync_at - time.monotonic()) if updates and state.resync_at
             else state.interval,
-        ))
+        )
+        # Notifications are hints only. The next iteration reauthorizes and
+        # reads the current committed head. Collapse simultaneous worker writes.
+        try:
+            await asyncio.wait_for(pulse.wait(), timeout)
+        except TimeoutError:
+            continue
+        if (delay := started + 0.25 - time.monotonic()) > 0:
+            await asyncio.sleep(delay)

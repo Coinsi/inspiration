@@ -1,7 +1,8 @@
 import { useI18n } from "@/lib/i18n";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, Loader2, RotateCcw, Pencil } from "lucide-react";
+import { AlertCircle, RotateCcw, Pencil } from "lucide-react";
+import { ThinkingMark } from "../ui/thinking";
 
 export function ConversationTaskState({
   status,
@@ -42,7 +43,7 @@ export function ConversationTaskState({
     return (
       <div className="conversation-task-state" role="status">
         <div className="conversation-task-title">
-          <Loader2 className="conversation-spinner" size={19} />
+          <ThinkingMark />
           <strong>
             {progress || (status === "queued" ? uiText("workbench:inQueue") : !isGeneration ? uiText("workbench:processing") : uiText("workbench:generatingKind", { kind }))}
           </strong>

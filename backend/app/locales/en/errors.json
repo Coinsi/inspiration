@@ -1866,6 +1866,8 @@
   "harness.combineIdentical": "Duplicate batch inputs. Use copies for independent requests, count for outputs per request, or describe how the items differ.",
   "harness.batchAlreadyApproved": "Check the approved batch and its results. Do not resubmit the same jobs. Propose a separate plan for new work.",
   "harness.batchEstimateRequiresPlan": "Single estimates do not accept items. Use media.plan with summary and items to present a combined quote for approval.",
+  "harness.intentMismatch": "The proposal does not match the requested deliverable. Provide the requested text, revise the proposal or ask for clarification before generating.",
+  "harness.mediaProofRequired": "No verified file exists. For actual generation load media.models and media.plan and wait for approval. For a text request provide the text without claiming that a file was generated.",
   "harness.generationPlanRequired": "This step has no authorization to spend. Submit a media.plan or a new production proposal and wait for approval.",
   "timelineTools.missingUsage": "This item or destination no longer exists. Read the track again.",
   "timelineTools.smallerChanges": "The preview is too long. Propose fewer edits at a time.",

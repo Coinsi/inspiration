@@ -567,12 +567,20 @@ def _reply_row(db, c, message_id):
 
 def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
     reply = _project_rows(db, c, [reply_row])[0]
+    # Read-only restore to the editor. A completed chat must never be
+    # replayed via the retry endpoint or treated as authorization to spend.
+    restore_text = (
+        reply.execution_kind == "production" and bool(reply.content)
+        and not (reply.context or {}).get("outputs")
+        and not (reply.context or {}).get("media")
+        and not (reply.context or {}).get("production_request")
+    )
     restore_completed = (
         allow_completed
         and not allow_resume
         and reply.status == "completed"
         and reply.execution_kind in {"production", "generation"}
-        and bool((reply.context or {}).get("outputs"))
+        and (restore_text or bool((reply.context or {}).get("outputs")))
     )
     if reply.execution_kind == "production" and not restore_completed:
         raise Conflict(msg('conversation.pleaseRetryTheFailedStepsOrProvideModificationsDuring'))
@@ -605,7 +613,7 @@ def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
     if not source:
         raise NotFound(msg('conversation.originalCreativeRequirementsDoNotExist'))
     context = source.context or {}
-    if restore_completed and not context.get("media"):
+    if restore_completed and not restore_text and not context.get("media"):
         raise Conflict(msg('conversation.thisMessageDoesNotHaveAnyRecoverableOriginalGeneration'))
     return {
         "content": source.content,

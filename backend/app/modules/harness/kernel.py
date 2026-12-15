@@ -803,11 +803,11 @@ def system_for(packet, media_parts=()):
     used.discard("capabilities.discover")
     active = {t.get("name") for t in tools} - {"capabilities.discover"}
     if (
-        standalone and not active and not used and len(tools) == 1
+        (standalone or packet.get("turn_intent")) and not active and not used and len(tools) == 1
         and not any(packet.get(k) for k in (
             "quote_only", "review_decision", "saved_resources", "child_results",
         ))
-        and task["output_requirements"]["media_type"] == "video"
+        and (packet.get("turn_intent") or task["output_requirements"]["media_type"] == "video")
     ):
         menu = tools[0].get("input_schema", {}).get("properties", {}).get("names", {})
         offered = menu.get("items", {}).get("enum", [])
@@ -1122,6 +1122,12 @@ range 是目录序号范围，可能含卷名和序言。用原始标题引用�
 章名用 field="title" 查。也可按 source_id 和 updated_at 用 project.read 分页读取。
 若只见摘选，明确指出局限，不能编造转折、结局或暗示逐字读完。没有正文则说明原因，不能靠书名猜测。
 """
+    if packet.get("turn_intent"):
+        from app.modules.harness.turn_intent import INSTRUCTIONS
+
+        if not packet.get("research") or not view.get("next", {}).get("stage"):
+            system += INSTRUCTIONS
+        view = {**view, "turn_intent": packet["turn_intent"]}
     return CloudPrompt(system, bounded(view, system), aliases)
 
 
@@ -1137,9 +1143,9 @@ def _entry_action(prompt, action):
         return research_prompt.resolve_hits(prompt.hit_aliases, action)
     names = ["media.models", "media.plan"]
     if (
-        prompt.system in {MEDIA_ENTRY_SYSTEM, RECENT_SHOTS_SYSTEM, SELECTED_SHOTS_SYSTEM}
+        prompt.system.startswith((MEDIA_ENTRY_SYSTEM, RECENT_SHOTS_SYSTEM, SELECTED_SHOTS_SYSTEM))
         and isinstance(action, dict)
-        and set(action) == {"kind", "tools"} and action["kind"] == "outline"
+        and set(action) - {"intent"} == {"kind", "tools"} and action["kind"] == "outline"
         and action["tools"] in (["media.plan"], names) and len(prompt.view.get("tools", [])) == 1
     ):
         discover, = prompt.view["tools"]
@@ -1151,7 +1157,10 @@ def _entry_action(prompt, action):
             discover["name"] == "capabilities.discover" and discover.get("available", True)
             and all(name in offered for name in names)
         ):
-            return {"kind": "tool", "tool": discover["name"], "arguments": {"names": names}}
+            return {
+                "kind": "tool", "tool": discover["name"], "arguments": {"names": names},
+                **({"intent": action["intent"]} if "intent" in action else {}),
+            }
     return action
 
 

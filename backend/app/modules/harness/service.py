@@ -382,10 +382,14 @@ def create_run(db, ctx, data):
         from app.modules.harness import media_quote
         from app.modules.harness.plan_contracts import initial_output
 
-        output = initial_output(data.goal)
-        if data.conversation_id and media_quote.enquiry(data.goal):
+        # A chat often describes a larger project before asking for a draft.
+        # Never commit it to delivering a file from words in the goal.
+        output = initial_output(None if data.conversation_id else data.goal)
+        if data.conversation_id and media_quote.explicitly_read_only(data.goal):
             run.context = {**run.context, "quote_only": True}
             output["allowed_tools"] = list(media_quote.READ_TOOLS)
+        elif data.conversation_id and not output:
+            run.context = {**run.context, "turn_intent_version": 1}
         add_plan(
             db,
             run,
@@ -755,6 +759,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             run.plan = next_plan.state["pending_plan"]
             run.status = "needs_plan_approval"
     elif data.action == "reply":
+        from app.modules.harness.turn_intent import deciding
+
         targets = [
             t
             for t in rows
@@ -764,6 +770,10 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             raise Conflict(msg('harness.noStepsToWaitForResponse'))
         for task in targets:
             task.state = {**task.state, "answer": data.message}
+            if deciding(run, task):
+                # The user just clarified the deliverable. Never unlock an
+                # approved plan, a fixed file requirement or a quote-only cap.
+                task.state.pop("turn_intent", None)
             task.status = "queued"
         run.status = "queued"
     elif data.action == "recheck_media":
@@ -812,6 +822,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             run.error = {}
     elif data.action == "retry":
         from app.modules.harness.retry import blocked_generation_actions
+        from app.modules.harness.turn_intent import reopen_legacy_turn
 
         if run.status in {"canceled", "succeeded", "superseded"}:
             raise Conflict(msg('harness.theCompletedProductionTaskCannotBeRetried'))
@@ -831,6 +842,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             if task.state.get("retries", 0) >= run.policy["max_retries"]:
                 raise Conflict(msg('harness.thisStepHasReachedTheMaximumNumberOfRetries'))
         for task in targets:
+            if len(rows) == 1:
+                reopen_legacy_turn(db, run, task)
             task.state = {
                 **{k: v for k, v in task.state.items()
                    if k not in {"model_service_retries", "retry_after"}},

@@ -27,6 +27,7 @@ type TraceItem = {
   updated_at?: string;
   attempts: number;
   phase?: string;
+  invalid_arguments?: boolean;
   tool?: string;
   code?: string;
   plan_position?: number;
@@ -384,7 +385,8 @@ function Step({ id, item, number }: { id: string; item: TraceItem; number: numbe
                 <div className="ops-activity" key={row.number}>
                   <div>
                     {t("administration:ops.retryN", { number: row.number })} <Badge value={row.status} />
-                    <small>{[row.tool, row.phase, row.code].filter(Boolean).join(" · ")}</small>
+                    <small>{[row.tool, row.phase, row.invalid_arguments && t("workbench:stepInvalidInput"),
+                      row.code].filter(Boolean).join(" · ")}</small>
                   </div>
                   <small>{date(row.created_at)}</small>
                 </div>

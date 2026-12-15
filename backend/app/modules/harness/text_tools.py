@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 from sqlalchemy import (
     Integer,
     Text,
@@ -61,6 +62,8 @@ class Strict(BaseModel):
 
 
 class SearchText(Strict):
+    # Only the static error type goes back to the model. Keep field names in
+    # it so cross-field mistakes are repairable without exposing user input.
     kind: TextKind = "chapter"
     field: Literal["body", "title"] = "body"
     query: str = Field(default="", max_length=240)
@@ -84,7 +87,10 @@ class SearchText(Strict):
         if self.focus and (
             self.mode != "all" or self.focus not in self.terms or self.field != "body"
         ):
-            raise ValueError("Focus must be one of the co-occurring body terms")
+            raise PydanticCustomError(
+                "search_focus_in_body_terms_with_mode_all",
+                "Focus must be one of the co-occurring body terms",
+            )
         if self.anchor and (
             self.mode != "any"
             or self.field != "body"
@@ -92,17 +98,35 @@ class SearchText(Strict):
             or self.anchor in self.terms
             or "\x00" in self.anchor
         ):
-            raise ValueError("Use anchor with different alternatives in terms and mode=any")
+            raise PydanticCustomError(
+                "search_anchor_requires_different_body_terms_with_mode_any",
+                "Use anchor with different alternatives in terms and mode=any",
+            )
         if self.within_hit and self.id:
-            raise ValueError("Choose one document locator")
+            raise PydanticCustomError(
+                "search_choose_id_or_within_hit",
+                "Choose one document locator",
+            )
         if self.start and not (self.id or self.within_hit):
-            raise ValueError("start requires a file id or within_hit")
+            raise PydanticCustomError(
+                "search_start_requires_id_or_within_hit",
+                "start requires a file id or within_hit",
+            )
         if self.field == "title" and (self.start or self.count_occurrences):
-            raise ValueError("Title hits point to the beginning of each document")
+            raise PydanticCustomError(
+                "search_title_disallows_start_and_count_occurrences",
+                "Title hits point to the beginning of each document",
+            )
         if self.count_occurrences and (self.mode == "grep" or not self.query or self.start):
-            raise ValueError("Counting requires one literal query over whole documents")
+            raise PydanticCustomError(
+                "search_count_requires_single_literal_query_without_start",
+                "Counting requires one literal query over whole documents",
+            )
         if bool(self.query) == bool(self.terms):
-            raise ValueError("Pass query or terms")
+            raise PydanticCustomError(
+                "search_use_exactly_one_of_query_or_terms",
+                "Pass query or terms",
+            )
         if self.mode == "grep":
             if not self.query or not (
                 _NEAR.fullmatch(self.query)
@@ -111,14 +135,23 @@ class SearchText(Strict):
                     and all(re.fullmatch(_ATOM, part) for part in self.query.split("|"))
                 )
             ):
-                raise ValueError("Use term|alias or name.{0,60}(term|alias)")
+                raise PydanticCustomError(
+                    "search_grep_requires_query_with_supported_alternatives_or_proximity",
+                    "Use term|alias or name.{0,60}(term|alias)",
+                )
         elif any(
             not word or len(word) > 100 or "\x00" in word for word in self.terms or [self.query]
         ):
-            raise ValueError("Use nonempty literal terms up to 100 characters")
+            raise PydanticCustomError(
+                "search_each_literal_requires_1_to_100_characters",
+                "Use nonempty literal terms up to 100 characters",
+            )
         if self.from_ordinal is not None and self.to_ordinal is not None:
             if self.from_ordinal > self.to_ordinal:
-                raise ValueError("Invalid chapter range")
+                raise PydanticCustomError(
+                    "search_from_ordinal_must_not_exceed_to_ordinal",
+                    "Invalid chapter range",
+                )
         return self
 
 
