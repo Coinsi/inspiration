@@ -27,13 +27,68 @@ type Choice = {
   disabled?: boolean;
 };
 
-function revealActiveOption(box: HTMLDivElement | null) {
+export function revealActiveOption(box: HTMLDivElement | null) {
   const item = box?.querySelector("[data-active]");
   if (!box || !item) return;
   const row = item.getBoundingClientRect();
   const bounds = box.getBoundingClientRect();
   if (row.top < bounds.top) box.scrollTop -= bounds.top - row.top;
   else if (row.bottom > bounds.bottom) box.scrollTop += row.bottom - bounds.bottom;
+}
+
+/** Shared collision handling for select boxes and editable model ID pickers. */
+export function positionSelect(
+  anchor: HTMLElement,
+  panel: HTMLElement,
+  dismiss: () => void,
+  preferredWidth?: number,
+  menuAlign: "start" | "end" = "start",
+  afterPlacement?: () => void,
+) {
+  panel.setAttribute("popover", "manual");
+  panel.showPopover?.();
+  panel.toggleAttribute("data-keyboard", anchor.matches(":focus-visible"));
+  const dialog = anchor.closest<HTMLElement>('[role="dialog"], dialog');
+  const bounds = { padding: 8, boundary: dialog ? [dialog] : [] };
+  let live = true;
+  let firstPlacement = true;
+  const stop = autoUpdate(anchor, panel, () => {
+    void computePosition(anchor, panel, {
+      placement: menuAlign === "end" ? "bottom-end" : "bottom-start",
+      strategy: "fixed",
+      middleware: [
+        offset(4),
+        flip(bounds),
+        shift(bounds),
+        size({ ...bounds, apply({ availableWidth, availableHeight, rects }) {
+          if (!live) return;
+          const room = Math.max(0, availableWidth);
+          const minimum = Math.min(room, Math.max(rects.reference.width, preferredWidth ?? 0));
+          panel.style.minWidth = `${minimum}px`;
+          panel.style.maxWidth = `${preferredWidth === undefined ? Math.min(room, Math.max(minimum, 360)) : minimum}px`;
+          panel.style.maxHeight = `min(var(--studio-select-max-height, 320px), ${Math.max(0, availableHeight)}px)`;
+        } }),
+      ],
+    }).then(({ x, y, placement }) => {
+      if (!live) return;
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
+      panel.dataset.side = placement.split("-")[0];
+      if (firstPlacement) {
+        firstPlacement = false;
+        afterPlacement?.();
+      }
+    });
+  });
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) dismiss();
+  });
+  observer.observe(anchor);
+  return () => {
+    live = false;
+    stop();
+    observer.disconnect();
+  };
 }
 
 /** Single-choice field with a themed, viewport-bounded list and native-like keyboard navigation. */
@@ -149,50 +204,8 @@ export function SelectField({
     const anchor = trigger.current;
     const panel = popup.current;
     if (!open || !anchor || !panel) return;
-    panel.setAttribute("popover", "manual");
-    panel.showPopover?.();
-    panel.toggleAttribute("data-keyboard", anchor.matches(":focus-visible"));
-    const dialog = anchor.closest<HTMLElement>('[role="dialog"], dialog');
-    const bounds = { padding: 8, boundary: dialog ? [dialog] : [] };
-    let live = true;
-    let firstPlacement = true;
-    const stop = autoUpdate(anchor, panel, () => {
-      void computePosition(anchor, panel, {
-        placement: menuAlign === "end" ? "bottom-end" : "bottom-start",
-        strategy: "fixed",
-        middleware: [
-          offset(4),
-          flip(bounds),
-          shift(bounds),
-          size({ ...bounds, apply({ availableWidth, availableHeight, rects }) {
-            if (!live) return;
-            const room = Math.max(0, availableWidth);
-            const minimum = Math.min(room, Math.max(rects.reference.width, preferredWidth ?? 0));
-            panel.style.minWidth = `${minimum}px`;
-            panel.style.maxWidth = `${preferredWidth === undefined ? Math.min(room, Math.max(minimum, 360)) : minimum}px`;
-            panel.style.maxHeight = `${Math.max(0, Math.min(320, availableHeight))}px`;
-          } }),
-        ],
-      }).then(({ x, y, placement }) => {
-        if (!live) return;
-        panel.style.left = `${x}px`;
-        panel.style.top = `${y}px`;
-        panel.dataset.side = placement.split("-")[0];
-        if (firstPlacement) {
-          firstPlacement = false;
-          revealActiveOption(list.current);
-        }
-      });
-    });
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) setOpen(false);
-    });
-    observer.observe(anchor);
-    return () => {
-      live = false;
-      stop();
-      observer.disconnect();
-    };
+    return positionSelect(anchor, panel, () => setOpen(false), preferredWidth, menuAlign,
+      () => revealActiveOption(list.current));
   }, [open, preferredWidth, menuAlign]);
   useLayoutEffect(() => {
     if (!open) return;

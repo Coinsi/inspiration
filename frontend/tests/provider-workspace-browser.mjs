@@ -280,12 +280,15 @@ try {
         ] },
         protocols: {
           cloud_llm: {
-            name: "文字兼容协议",
+            name: "文字模型 · LiteLLM（含 OpenAI 兼容）",
             types: ["text"],
-            sdk_providers: { text: ["openai", "anthropic"] },
+            sdk_providers: { text: ["openai", "anthropic", "gemini", "deepseek", "mistral", "groq", "xai", "openrouter"] },
           },
           gpt_image: { name: "OpenAI Images", types: ["image"] },
           openai_video: { name: "OpenAI Videos", types: ["video"] },
+          ark_video: { name: "火山方舟", types: ["video"] },
+          minimax_image: { name: "MiniMax Image", types: ["image"] },
+          minimax_video: { name: "MiniMax Video", types: ["video"] },
         },
       });
     if (path === "/me/model-channels/personal-connection/reset" && method === "POST") {
@@ -385,7 +388,20 @@ try {
   await page
     .getByRole("button", { name: "添加到文字与理解", exact: true })
     .click();
-  await page.getByRole("dialog").waitFor();
+  const newModel = page.getByRole("dialog");
+  await newModel.waitFor();
+  await newModel.getByRole("button", { name: /高级连接设置/ }).click();
+  await newModel.getByText("文字模型 · LiteLLM（含 OpenAI 兼容）", { exact: true }).waitFor();
+  const service = newModel.getByRole("button", { name: /^服务接口类型/ });
+  await service.click();
+  const providerSearch = newModel.getByRole("combobox", { name: "搜索服务接口类型" });
+  await providerSearch.fill("anthropic");
+  await providerSearch.press("Enter");
+  await newModel.getByRole("button", { name: /^服务接口类型 · Anthropic/ }).waitFor();
+  await service.click();
+  await newModel.getByRole("option", { name: /^OpenAI \/ OpenAI/ }).click();
+  await newModel.getByRole("button", { name: /输入理解能力/ }).click();
+  await newModel.getByRole("switch", { name: "理解图片与视频关键帧", disabled: true }).waitFor();
   await page.screenshot({
     path: resolve(out, "model-editor.png"),
     fullPage: true,
@@ -451,7 +467,16 @@ try {
   await arkEditor.getByText("使用首帧时，画面比例跟随首帧。").waitFor();
   await arkEditor.getByText("高级选项 · 参考图、生成参数与费用", { exact: true }).click();
   assert.equal(await arkEditor.getByLabel("清晰度", { exact: true }).inputValue(), "720p");
+  const duration = arkEditor.getByLabel("时长（秒）", { exact: true });
   await arkEditor.getByPlaceholder("沿用 4–12 秒", { exact: true }).waitFor();
+  await duration.fill("5秒，13秒");
+  assert.equal(await arkEditor.getByRole("button", { name: "保存模型" }).isEnabled(), false);
+  await arkEditor.getByText("高级选项 · 参考图、生成参数与费用", { exact: true }).click();
+  await arkEditor.getByRole("button", { name: /请检查「时长/ }).click();
+  await duration.waitFor();
+  await duration.fill("5秒，10秒");
+  assert.equal(await arkEditor.getByRole("button", { name: "保存模型" }).isEnabled(), true);
+  await arkEditor.getByRole("button", { name: "清空时长（秒）", exact: true }).click();
   await arkEditor.getByLabel("本连接的生成时长上限（秒）").fill("8");
   await arkEditor.getByPlaceholder("沿用 4–8 秒", { exact: true }).waitFor();
   await arkEditor.getByRole("button", { name: "保存模型" }).click();
@@ -579,9 +604,9 @@ try {
     .getByRole("listbox", { name: "模型列表读取方式" })
     .press("Escape");
   assert.equal(await directoryMethod.getAttribute("aria-expanded"), "false");
-  const capability = template.getByRole("group", { name: "配置用途" });
-  await capability.getByRole("button", { name: /视频生成/ }).click();
-  await template.getByLabel("启用视频生成", { exact: true }).check();
+  const capability = template.getByRole("radiogroup", { name: "配置用途" });
+  await capability.getByRole("radio", { name: /视频生成/ }).click();
+  await template.getByRole("switch", { name: "启用视频生成", exact: true }).click();
   await template
     .getByRole("button", { name: /^视频生成接入协议(?: · |$)/ })
     .click();

@@ -273,16 +273,10 @@
   }
 }
 
-.model-dialog:has(.connect-service-tabs) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.model-dialog:has(.connect-service-tabs) > header,
 .connect-steps {
   flex-shrink: 0;
 }
-.model-dialog:has(.connect-service-tabs) > form {
+.model-editor-scroll:has(.connect-service-tabs) > form {
   display: flex;
   flex-direction: column;
   min-height: 0;

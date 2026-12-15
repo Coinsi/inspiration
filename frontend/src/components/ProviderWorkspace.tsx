@@ -8,7 +8,7 @@ import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
-  Search,
+  Boxes,
   ExternalLink,
   Trash2,
   Image as ImageIcon,
@@ -30,6 +30,7 @@ import {
 import { modelConfigRoot, verificationLabel } from "@/lib/model-config-scope";
 import { useAuth } from "@/lib/auth";
 import { SelectField } from "./ui/select-field";
+import { SearchField } from "./ui/search-field";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { useConfirm } from "./ui/confirm";
@@ -252,18 +253,16 @@ export function ProviderWorkspace({
             </span>
           </header>
           <div className="provider-directory-tools">
-            <label className="provider-search">
-              <Search size={16} />
-              <Input
-                aria-label={uiText("models:searchServiceProvider")}
-                placeholder={uiText("common:search")}
-                value={search}
-                onChange={(e) => {
-                  if (dirty && !selection) setSelection(current);
-                  setSearch(e.target.value);
-                }}
-              />
-            </label>
+            <SearchField
+              className="provider-search"
+              label={uiText("models:searchServiceProvider")}
+              placeholder={uiText("common:search")}
+              value={search}
+              onValueChange={value => {
+                if (dirty && !selection) setSelection(current);
+                setSearch(value);
+              }}
+            />
             <Button variant="outline" aria-label={uiText("models:connectToYourService")} onClick={() => void navigate("custom")}>
               <Plus size={16} /><span className="provider-connect-full">{uiText("models:connectToYourService")}</span>
               <span className="provider-connect-short">{uiText("models:connectServiceShort")}</span>
@@ -767,87 +766,14 @@ function ProviderConnection({
               </div>
             </fieldset>
           </form>
-          <section className="provider-model-setup" aria-label={uiText("models:addModel")}>
-            <div className="provider-model-entry">
-              <ProviderModelPicker
-                listRevision={listRevision}
-                configuredIds={configuredIds}
-                brand={template?.icon || channel?.name || "AI"}
-                codes={choices}
-                value={code}
-                onChange={setCode}
-              />
-              {manualDirectory ? (
-                <Button type="button" variant="outline" onClick={() => setListRevision(n => n + 1)}>{uiText("models:browseModel")}</Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!channel || dirty || busy}
-                  onClick={() => discover.mutate()}
-                >
-                  <RefreshCw size={14} />
-                  {discover.isPending ? uiText("models:reading") : uiText("models:readModelList")}
-                </Button>
-              )}
-            </div>
-            {(!channel || dirty) && <small>{uiText("models:saveTheConnectionFirstThenAddTheModel")}</small>}
-            {discover.error && <small role="alert">{discover.error.message}</small>}
-            {discover.isSuccess && codes && (
-              <small role="status">
-                {documentedCount ? (
-                  <>{uiText("models:theInterfaceReturnsValuePurposenameModelsThereAreAlso", { value: codes.length - documentedCount, purposeName, documentedCount })}{discover.data.documentation_url ? (
-                      <a href={discover.data.documentation_url} target="_blank" rel="noreferrer">{uiText("models:officialDocumentation")}</a>
-                    ) : uiText("models:officialDocumentation")}{uiText("models:theAccountPermissionsNeedToBeVerified")}</>
-                ) : codes.length ? (
-                  uiText("models:readsLengthCandidateModels", { length: codes.length })
-                ) : (
-                  uiText("models:ifNoModelsWithThisPurposeAreFoundYou")
-                )}
-              </small>
-            )}
-            {manualDirectory && (
-              <small>
-                {suggested.length
-                  ? uiText("models:theAvailablePermissionsForThePresetModelAreBasedOn")
-                  : uiText("models:pleaseFillInTheModelIdProvidedByThe")}
-              </small>
-            )}
-            {selectedSuggestion?.lifecycle_note && (
-              <small>{selectedSuggestion.lifecycle_note}</small>
-            )}
-            {selectedDirectoryModel?.note && selectedDirectoryModel.note !== guide.data?.usage_note && (
-              <small>{selectedDirectoryModel.note}</small>
-            )}
-            {channel && !dirty && code.trim() && <ModelCapabilitySummary query={guide} modality={purpose}
-              configured={selectedModel && { images: purpose === "text" ? selectedModel.input_capabilities?.max_images ?? 0 :
-                selectedModel.max_reference_images, videos: selectedModel.max_reference_videos ?? 0,
-                audioClips: purpose === "text" ? selectedModel.input_capabilities?.max_audio_clips : 0 }} />}
-            {selectedOtherPurpose && (
-              <small role="status">{uiText("models:thisModelBelongsToTheSelectedotherpurpose", { selectedOtherPurpose })}</small>
-            )}
-            <Button
-              disabled={
-                !channel ||
-                dirty ||
-                !code.trim() ||
-                busy ||
-                matchingConfigured.length > 1 ||
-                (!matchingConfigured.length && !!selectedOtherPurpose)
-              }
-              onClick={() => setEditing(matchingConfigured[0] ?? null)}
-            >
-              {matchingConfigured.length
-                ? uiText("models:editingConfiguredModel")
-                : uiText("models:addedToPurposename", { purposeName })}
-            </Button>
-            {matchingConfigured.length > 1 && (
-              <small>{uiText("models:severalPreviousConfigurationsAreAvailableSelectTheOneTo")}</small>
-            )}
-          </section>
+          {(error || notice) && (
+            <p className="provider-feedback" role={error ? "alert" : "status"}>
+              {error?.message || notice}
+            </p>
+          )}
           {template?.note && <p className="provider-note">{template.note}</p>}
           {channel && (
-            <div className="provider-actions mt-4">
+            <div className="provider-actions provider-maintenance">
               <Button type="button" variant="outline" disabled={busy || dirty}
                 onClick={() => void confirmReset("connection")}>{uiText("models:resetConnectionConfiguration")}</Button>
               <Button
@@ -874,44 +800,123 @@ function ProviderConnection({
         </div>
         <div className="provider-test-column">
           <section className="provider-models">
-              <h3>{uiText("models:configuredModel")}</h3>
-              {!configured.length && <div className="provider-empty">
-                <p>{uiText("models:thisConnectionHasNotConfiguredTheNameModel", { name: purposes.find(p => p.id === purpose)?.name })}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setListRevision(n => n + 1)}>{uiText("models:selectOrEnterTheModelId")}</Button>
-              </div>}
-              <div className="provider-model-list">
-                {configured.map((m) => (
-                  <button
-                    key={m.id}
+            <h3 className="provider-panel-title"><Boxes size={17} aria-hidden />{uiText("models:configuredModel")}</h3>
+            {!configured.length && <div className="provider-empty">
+              <p>{uiText("models:thisConnectionHasNotConfiguredTheNameModel", { name: purposes.find(p => p.id === purpose)?.name })}</p>
+
+            </div>}
+            {!!configured.length && <div className="provider-model-list">
+              {configured.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-label={uiText("models:editingName", { name: m.name })}
+                  disabled={dirty || busy}
+                  onClick={() => setEditing(m)}
+                >
+                  <span className="provider-model-identity">
+                    <strong>{m.name}</strong>
+                    {m.name.trim() !== m.model.trim() && (
+                      <small>{m.model}</small>
+                    )}
+                    {otherPurpose(m.model) && (
+                      <small className="provider-model-warning">{uiText("models:belongingToThe")}{otherPurpose(m.model)}{uiText("models:correctThePurpose")}</small>
+                    )}
+                    {m.verification?.status === "failed" && (
+                      <small>{m.verification.message}</small>
+                    )}
+                  </span>
+                  <span className="provider-model-state">
+                    {!m.enabled
+                      ? uiText("models:discontinued")
+                      : personal && purpose !== "text"
+                        ? verificationLabel(m.verification)
+                        : ""}
+                  </span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              ))}
+            </div>}
+            <section className="provider-model-setup" aria-label={uiText("models:addModel")}>
+              <div className="provider-model-entry">
+                <h3 className="provider-panel-title"><Plus size={17} aria-hidden />{uiText("models:addModel")}</h3>
+                {manualDirectory ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setListRevision(n => n + 1)}>{uiText("models:browseModel")}</Button>
+                ) : (
+                  <Button
                     type="button"
-                    aria-label={uiText("models:editingName", { name: m.name })}
-                    disabled={dirty || busy}
-                    onClick={() => setEditing(m)}
+                    variant="ghost" size="sm"
+                    disabled={!channel || dirty || busy}
+                    onClick={() => discover.mutate()}
                   >
-                    <span className="provider-model-identity">
-                      <strong>{m.name}</strong>
-                      {m.name.trim() !== m.model.trim() && (
-                        <small>{m.model}</small>
-                      )}
-                      {otherPurpose(m.model) && (
-                        <small className="provider-model-warning">{uiText("models:belongingToThe")}{otherPurpose(m.model)}{uiText("models:correctThePurpose")}</small>
-                      )}
-                      {m.verification?.status === "failed" && (
-                        <small>{m.verification.message}</small>
-                      )}
-                    </span>
-                    <span className="provider-model-state">
-                      {!m.enabled
-                        ? uiText("models:discontinued")
-                        : personal && purpose !== "text"
-                          ? verificationLabel(m.verification)
-                          : ""}
-                    </span>
-                    <ChevronRight size={15} aria-hidden="true" />
-                  </button>
-                ))}
+                    <RefreshCw size={14} />
+                    {discover.isPending ? uiText("models:reading") : uiText("models:readModelList")}
+                  </Button>
+                )}
               </div>
+              <ProviderModelPicker
+                listRevision={listRevision}
+                configuredIds={configuredIds}
+                brand={template?.icon || channel?.name || "AI"}
+                codes={choices}
+                value={code}
+                onChange={setCode}
+              />
+              {(!channel || dirty) && <small>{uiText("models:saveTheConnectionFirstThenAddTheModel")}</small>}
+              {discover.error && <small role="alert">{discover.error.message}</small>}
+              {discover.isSuccess && codes && (
+                <small role="status">
+                  {documentedCount ? (
+                    <>{uiText("models:theInterfaceReturnsValuePurposenameModelsThereAreAlso", { value: codes.length - documentedCount, purposeName, documentedCount })}{discover.data.documentation_url ? (
+                        <a href={discover.data.documentation_url} target="_blank" rel="noreferrer">{uiText("models:officialDocumentation")}</a>
+                      ) : uiText("models:officialDocumentation")}{uiText("models:theAccountPermissionsNeedToBeVerified")}</>
+                  ) : codes.length ? (
+                    uiText("models:readsLengthCandidateModels", { length: codes.length })
+                  ) : (
+                    uiText("models:ifNoModelsWithThisPurposeAreFoundYou")
+                  )}
+                </small>
+              )}
+              {manualDirectory && (
+                <small>
+                  {suggested.length
+                    ? uiText("models:theAvailablePermissionsForThePresetModelAreBasedOn")
+                    : uiText("models:pleaseFillInTheModelIdProvidedByThe")}
+                </small>
+              )}
+              {selectedSuggestion?.lifecycle_note && (
+                <small>{selectedSuggestion.lifecycle_note}</small>
+              )}
+              {selectedDirectoryModel?.note && selectedDirectoryModel.note !== guide.data?.usage_note && (
+                <small>{selectedDirectoryModel.note}</small>
+              )}
+              {channel && !dirty && code.trim() && <ModelCapabilitySummary query={guide} modality={purpose}
+                configured={selectedModel && { images: purpose === "text" ? selectedModel.input_capabilities?.max_images ?? 0 :
+                  selectedModel.max_reference_images, videos: selectedModel.max_reference_videos ?? 0,
+                  audioClips: purpose === "text" ? selectedModel.input_capabilities?.max_audio_clips : 0 }} />}
+              {selectedOtherPurpose && (
+                <small role="status">{uiText("models:thisModelBelongsToTheSelectedotherpurpose", { selectedOtherPurpose })}</small>
+              )}
+              <Button
+                disabled={
+                  !channel ||
+                  dirty ||
+                  !code.trim() ||
+                  busy ||
+                  matchingConfigured.length > 1 ||
+                  (!matchingConfigured.length && !!selectedOtherPurpose)
+                }
+                onClick={() => setEditing(matchingConfigured[0] ?? null)}
+              >
+                {matchingConfigured.length
+                  ? uiText("models:editingConfiguredModel")
+                  : uiText("models:addedToPurposename", { purposeName })}
+              </Button>
+              {matchingConfigured.length > 1 && (
+                <small>{uiText("models:severalPreviousConfigurationsAreAvailableSelectTheOneTo")}</small>
+              )}
             </section>
+          </section>
           {purpose !== "text" && (
             <ProviderMediaTest
               base={base}
@@ -929,11 +934,6 @@ function ProviderConnection({
           )}
         </div>
       </div>
-      {(error || notice) && (
-        <p className="provider-feedback" role={error ? "alert" : "status"}>
-          {error?.message || notice}
-        </p>
-      )}
       {editing !== undefined && channel && (
         <ModelEditor
           base={base}

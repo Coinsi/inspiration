@@ -9,6 +9,13 @@ function MenuSurface({ opener, ...props }: DropdownMenu.DropdownMenuContentProps
   opener: RefObject<HTMLButtonElement>;
 }) {
   return <DropdownMenu.Content collisionPadding={8} loop data-action-menu
+    onEscapeKeyDown={event => {
+      // Radix listens during capture. Leave the first Escape to the search field.
+      const field = event.target;
+      if (event.isComposing || (field instanceof HTMLInputElement && field.matches("[data-search-input]") && field.value)) {
+        event.preventDefault();
+      }
+    }}
     onCloseAutoFocus={event => {
       // A menu action may have moved focus into a newly opened dialog.
       const dialog = document.activeElement?.closest('[aria-modal="true"]');
@@ -20,7 +27,7 @@ function MenuSurface({ opener, ...props }: DropdownMenu.DropdownMenuContentProps
 
 /** Header and object menus share Radix placement, roving focus and dismissal. */
 export function HeaderMenu({
-  label, triggerLabel, trigger, children, align = "right", className, triggerClassName,
+  label, triggerLabel, trigger, children, align = "right", className, triggerClassName, contentClassName,
 }: {
   label: string;
   triggerLabel?: string;
@@ -29,6 +36,7 @@ export function HeaderMenu({
   align?: "left" | "right";
   className?: string;
   triggerClassName?: string;
+  contentClassName?: string;
 }) {
   useI18n();
   const opener = useRef<HTMLButtonElement>(null);
@@ -43,7 +51,7 @@ export function HeaderMenu({
       <DropdownMenu.Portal>
         <MenuSurface opener={opener} align={align === "left" ? "start" : "end"} sideOffset={6}
           aria-label={label}
-          className="studio-popup z-[110] w-64 max-w-[calc(100vw-16px)] max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain">
+          className={cn("studio-popup z-[110] w-64 max-w-[calc(100vw-16px)] max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain", contentClassName)}>
           {children}
         </MenuSurface>
       </DropdownMenu.Portal>
@@ -51,8 +59,13 @@ export function HeaderMenu({
   );
 }
 
-export function HeaderMenuItem({ children }: { children: ReactNode }) {
-  return <DropdownMenu.Item asChild className="studio-menu-item flex w-full items-center gap-3 text-left text-sm">
+export function HeaderMenuItem({ children, disabled, textValue, onSelect }: {
+  children: ReactNode;
+  disabled?: boolean;
+  textValue?: string;
+  onSelect?: (event: Event) => void;
+}) {
+  return <DropdownMenu.Item asChild disabled={disabled} textValue={textValue} onSelect={onSelect} className="studio-menu-item flex w-full items-center gap-3 text-left text-sm">
     {children}
   </DropdownMenu.Item>;
 }

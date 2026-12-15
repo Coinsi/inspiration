@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { Input } from "./ui/input";
+import { positionSelect, revealActiveOption } from "./ui/select-field";
 import { ModelBrandIcon } from "./workbench/ModelBrandIcon";
 import { modalityNames } from "./ModelCapabilitySummary";
 import type { ModelListItem } from "@/lib/model-connection";
@@ -62,7 +63,7 @@ export function ProviderModelPicker({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [filter, setFilter] = useState("");
-  const [position, setPosition] = useState<React.CSSProperties>({});
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (listRevision > 0) {
       field.current?.focus();
@@ -81,34 +82,12 @@ export function ProviderModelPicker({
   const expanded = open && !exactMatch;
   useLayoutEffect(() => {
     if (!expanded || !field.current || !menu.current) return;
-    const popup = menu.current;
-    popup.setAttribute("popover", "manual");
-    popup.showPopover?.();
-    const place = () => {
-      const box = field.current!.getBoundingClientRect();
-      const width = Math.min(Math.max(310, box.width), window.innerWidth - 24);
-      const below = window.innerHeight - box.bottom - 14;
-      const above = box.top - 14;
-      const up = below < 245 && above > below;
-      setPosition({
-        width,
-        left: Math.max(12, Math.min(box.left, window.innerWidth - width - 12)),
-        top: up ? "auto" : box.bottom + 6,
-        bottom: up ? window.innerHeight - box.top + 6 : "auto",
-        maxHeight: Math.max(80, Math.min(330, up ? above : below)),
-      });
-    };
-    place();
-    const onScroll = (event: Event) => {
-      if (!popup.contains(event.target as Node)) place();
-    };
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", onScroll, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", onScroll, true);
-    };
+    return positionSelect(field.current, menu.current, () => setOpen(false), 370, "start",
+      () => revealActiveOption(list.current));
   }, [expanded]);
+  useLayoutEffect(() => {
+    if (expanded) revealActiveOption(list.current);
+  }, [active, expanded]);
   useEffect(() => {
     if (!expanded) return;
     const outside = (event: PointerEvent) => {
@@ -205,8 +184,8 @@ export function ProviderModelPicker({
         createPortal(
           <div
             ref={menu}
-            className="provider-model-menu"
-            style={position}
+            className="studio-select-popup provider-model-menu"
+            data-select-popup
             onMouseDown={(e) => e.preventDefault()}
           >
             <div className="provider-menu-heading">
@@ -215,6 +194,7 @@ export function ProviderModelPicker({
               <span>{matches.length}</span>
             </div>
             <div
+              ref={list}
               role="listbox"
               aria-label={uiText("models:optionalModel")}
               id={id + "-list"}
@@ -224,15 +204,11 @@ export function ProviderModelPicker({
                 <div
                   key={model.id}
                   id={id + "-" + index}
-                  ref={(el) => {
-                    if (index === active)
-                      el?.scrollIntoView({ block: "nearest" });
-                  }}
                   role="option"
                   aria-label={model.id}
                   aria-description={model.source === "documentation" ? uiText("models:officialDocumentationModelAccountPermissionsToBeVerified") : undefined}
                   aria-selected={model.id === value}
-                  data-active={index === active}
+                  data-active={index === active || undefined}
                   onClick={() => choose(model.id)}
                 >
                   <span className="provider-option-mark">
@@ -268,7 +244,7 @@ export function ProviderModelPicker({
               )}
             </div>
           </div>,
-          document.body,
+          field.current?.closest('[role="dialog"], dialog') ?? document.body,
         )}
     </div>
   );

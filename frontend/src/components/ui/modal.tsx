@@ -13,6 +13,8 @@ export function Modal({
   width = 760,
   keepMounted = false,
   bodyClassName,
+  closeLabel,
+  closeDisabled,
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,12 +23,16 @@ export function Modal({
   width?: number;
   keepMounted?: boolean;
   bodyClassName?: string;
+  closeLabel?: string;
+  closeDisabled?: boolean;
 }) {
   const { t: uiText } = useI18n();
   const [big, setBig] = useState(false);
   const sizeLabel = big ? (uiText("interface:restoreSize")) : (uiText("interface:maximize"));
   const titleId = useId();
-  const dialogRef = useDialogFocus(open, onClose);
+  const dialogRef = useDialogFocus(open, () => {
+    if (!closeDisabled) onClose();
+  });
   if (!open && !keepMounted) return null;
   return createPortal(
     <div
@@ -34,7 +40,7 @@ export function Modal({
       data-maximized={big || undefined}
       className={`studio-modal-layer fixed inset-0 z-[100] flex items-start justify-center p-4 sm:p-8 ${!open ? "!hidden" : ""}`}
     >
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/60" onClick={closeDisabled ? undefined : onClose} />
       <div
         ref={dialogRef}
         role="dialog"
@@ -65,8 +71,9 @@ export function Modal({
             <button
               onClick={onClose}
               className="h-8 w-8 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground"
-              title={uiText("shots.close")}
-              aria-label={uiText("shots.close")}
+              disabled={closeDisabled}
+              title={closeLabel ?? uiText("shots.close")}
+              aria-label={closeLabel ?? uiText("shots.close")}
             >
               <X className="h-4 w-4" />
             </button>

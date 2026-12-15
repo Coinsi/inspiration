@@ -360,7 +360,16 @@
   background: hsl(var(--card));
   font-size: .875rem;
 }
-.model-capability-summary dl { display: grid; gap: .5rem; margin: 0; }
+.model-profile .model-capability-summary {
+  container: capability / inline-size;
+  background: hsl(var(--bg));
+  border: none;
+}
+.model-capability-summary dl { display: grid; gap: .5rem 1.5rem; margin: 0; }
+@container capability (min-width: 550px) {
+  .model-capability-summary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .model-capability-summary dl > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .model-capability-summary header { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
 .model-capability-summary header a { font-size: .75rem; }
 .model-capability-summary dl > div { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: .5rem; }

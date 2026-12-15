@@ -113,7 +113,13 @@ try {
         await page.keyboard.press("Escape");
         await visibleActions(page, ".workspace-header");
       }
-      await page.locator('.workspace-header a[href*="/tasks"]').click();
+      if (width < 360) {
+        await page.locator(".workspace-project-menu button").click();
+        await page.getByRole("menu").locator('a[href*="/tasks"]').click();
+      } else {
+        await page.locator('.workspace-header a[href*="/tasks"]').click();
+      }
+      await page.waitForURL(url => url.pathname.endsWith("/tasks"));
       await visibleActions(page, ".workspace-header");
       assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
 

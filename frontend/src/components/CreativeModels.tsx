@@ -5,7 +5,8 @@ import { modelConfigRoot, modelConfigQueryKey } from "@/lib/model-config-scope";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { AudioLines } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import * as Switch from "@radix-ui/react-switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Film,
@@ -375,6 +376,7 @@ function CreativeEditor({
   saved: () => Promise<void>;
 }) {
   const { t: uiText } = useI18n();
+  const formId = useId();
   const [name, setName] = useState(model?.name || ""),
     [description, setDescription] = useState(model?.description || "");
   const [modality, setModality] = useState(model?.modality || "video"),
@@ -429,8 +431,12 @@ function CreativeEditor({
       close={close}
       dirty={dirty}
       busy={save.isPending}
+      feedback={save.error && <p role="alert" className="text-danger">{save.error.message}</p>}
+      actions={<Button type="submit" form={formId} disabled={save.isPending || !name.trim() || !routes.length}>
+        {save.isPending ? uiText("common:saving") : uiText("models:saveTheCreationModel")}
+      </Button>}
     >
-      <form
+      <form id={formId}
         onChange={() => setDirty(true)}
         onSubmit={(e) => {
           e.preventDefault();
@@ -453,6 +459,7 @@ function CreativeEditor({
                 value={modality}
                 disabled={!!model}
                 onValueChange={(selectedValue) => {
+                  setDirty(true);
                   setModality(selectedValue);
                   setRoutes([]);
                   setPrice(emptyPrice);
@@ -542,14 +549,12 @@ function CreativeEditor({
                           }
                         />
                       </label>
-                      <label className="model-check">
-                        <input
-                          type="checkbox"
-                          checked={r.enabled}
-                          onChange={(e) =>
-                            update(p.id, { enabled: e.target.checked })
-                          }
-                        />{uiText("models:enableTheRoute")}</label>
+                      <label className="model-switch">
+                        <span>{uiText("models:enableTheRoute")}</span>
+                        <Switch.Root checked={r.enabled} onCheckedChange={enabled => update(p.id, { enabled })}>
+                          <Switch.Thumb />
+                        </Switch.Root>
+                      </label>
                     </div>
                   )}
                 </div>
@@ -564,7 +569,7 @@ function CreativeEditor({
               <label>{uiText("models:pointsRules")}<StudioSelect
                   className="creative-select"
                   value={policy}
-                  onValueChange={(selectedValue) => setPolicy(selectedValue)}
+                  onValueChange={next => { setPolicy(next); setDirty(true); }}
                 >
                   <option value="channel">{uiText("models:pointsRulesForUsingActualChannels")}</option>
                   <option value="unified">{uiText("models:setAUnifiedSettingForThisCreativeModel")}</option>
@@ -573,36 +578,23 @@ function CreativeEditor({
               {policy === "unified" && (
                 <PriceFields
                   value={price}
-                  onChange={setPrice}
+                  onChange={next => { setPrice(next); setDirty(true); }}
                   video={modality === "video"}
                 />
               )}
             </>
           )}
-          <div className="creative-switches">
-            <label className="model-check">
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-              />{uiText("models:enableCreationModel")}</label>
-            <label className="model-check">
-              <input
-                type="checkbox"
-                checked={isDefault}
-                disabled={!enabled}
-                onChange={(e) => setDefault(e.target.checked)}
-              />{uiText("models:setAsTheDefaultModelOfThisType")}</label>
+          <div className="model-state-options">
+            <label className="model-switch">
+              <span>{uiText("models:enableCreationModel")}</span>
+              <Switch.Root checked={enabled} onCheckedChange={checked => { setEnabled(checked); setDirty(true); }}><Switch.Thumb /></Switch.Root>
+            </label>
+            <label className="model-switch">
+              <span>{uiText("models:setAsTheDefaultModelOfThisType")}</span>
+              <Switch.Root checked={enabled && isDefault} disabled={!enabled} onCheckedChange={checked => { setDefault(checked); setDirty(true); }}><Switch.Thumb /></Switch.Root>
+            </label>
           </div>
           <small>{uiText("models:savingWillCreateANewVersionTheSubmittedTasks")}</small>
-          {save.error && (
-            <p role="alert" className="text-danger">
-              {save.error.message}
-            </p>
-          )}
-          <Button type="submit" disabled={!name.trim() || !routes.length}>
-            {save.isPending ? uiText("common:saving") : uiText("models:saveTheCreationModel")}
-          </Button>
         </fieldset>
       </form>
     </EditorFrame>
@@ -666,6 +658,11 @@ function Simulation({
       close={close}
       dirty={false}
       busy={probe.isPending}
+      actions={
+        <Button onClick={() => probe.mutate()} disabled={probe.isPending}>
+          {probe.isPending ? uiText("models:checking") : uiText("models:checkAvailableRoutes")}
+        </Button>
+      }
     >
       <div className="model-form">
         <p className="creative-help">{uiText("models:checkWhichRoutesSupportThisSetOfParametersNo")}</p>
@@ -695,9 +692,6 @@ function Simulation({
             </StudioSelect>
           </label>
         ))}
-        <Button onClick={() => probe.mutate()} disabled={probe.isPending}>
-          {probe.isPending ? uiText("models:checking") : uiText("models:checkAvailableRoutes")}
-        </Button>
         {probe.error && (
           <p role="alert" className="text-danger">
             {probe.error.message}

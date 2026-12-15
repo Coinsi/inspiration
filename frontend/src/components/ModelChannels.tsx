@@ -10,12 +10,22 @@ import {
 } from "@/lib/model-connection";
 import { modelConfigRoot, modelConfigQueryKey, type ModelVerification } from "@/lib/model-config-scope";
 import { ModelDirectory, modelSuggestion } from "./ModelDirectory";
-import { SelectField } from "./ui/select-field";
 import { PersonalModelServices } from "./PersonalModelServices";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import * as ToggleGroup from "@radix-ui/react-toggle-group";
+import * as Accordion from "@radix-ui/react-accordion";
+import * as Switch from "@radix-ui/react-switch";
+import { parseModelOptions } from "@/lib/model-parameters";
+import { ModelParameterField, paramNames } from "./ModelParameters";
+import { ModelBrandIcon } from "./workbench/ModelBrandIcon";
+import { ProtocolFields, sdkName } from "./ModelConnectionFields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
+  Settings2,
+  SlidersHorizontal,
+  AudioLines,
+  ChevronDown,
   Server,
   Image,
   Film,
@@ -35,6 +45,7 @@ import { CreativeModels, PriceFields, type ModelPrice } from "./CreativeModels";
 import { DefaultModels } from "./DefaultModels";
 import "./model-settings.css";
 import {
+  inputLimits,
   ModelInputCapabilitiesFields,
   textInputCapabilities,
   type ModelInputCapabilities,
@@ -101,33 +112,6 @@ const kinds: Record<string, string> = {
   get audio() { return uiText("common:audio"); },
   get text() { return uiText("models:text"); },
 };
-const paramNames: Record<string, string> = {
-  get size() { return uiText("models:screenSize"); },
-  get quality() { return uiText("models:imageQuality"); },
-  get duration() { return uiText("models:durationSeconds"); },
-  get aspect_ratio() { return uiText("wb.info.ratio"); },
-  get resolution() { return uiText("models:clarity"); },
-  get voice() { return uiText("models:voiceId"); },
-  get instrumental() { return uiText("models:vocalOptions"); },
-};
-
-function parameterHint(key: string, inherited: (string | number)[] | undefined, maxSeconds: number) {
-  if (!inherited?.length) {
-    if (key === "duration") return uiText("models:label4812");
-    if (key === "size") return uiText("models:forExample1280X720720X1280");
-    return uiText("models:multipleOptionsSeparatedByCommas");
-  }
-  if (key === "duration") {
-    const durations = inherited.map(Number).filter(n => n <= maxSeconds).sort((a, b) => a - b);
-    if (!durations.length) return uiText("models:noOptionsAvailableWithinTheCurrentDurationLimit");
-    const last = durations[durations.length - 1];
-    if (durations.length > 1 && last - durations[0] === durations.length - 1)
-      return uiText("models:followThroughForValueLastSeconds", { value: durations[0], last });
-    return uiText("models:followThroughForValueSeconds", { value: durations.join(", ") });
-  }
-  return uiText("models:followingValue", { value: inherited.join(", ") });
-}
-
 export function ModelChannels({
   projectId,
   initialTab = "defaults",
@@ -608,6 +592,7 @@ export function ChannelEditor({
     [clear, setClear] = useState(false),
     [dirty, setDirty] = useState(false);
   const [requestId] = useState(() => crypto.randomUUID());
+  const formId = useId();
   const [readModels, setReadModels] = useState(false);
   const check = useMutation({
     mutationFn: () =>
@@ -651,8 +636,21 @@ export function ChannelEditor({
       close={close}
       dirty={dirty}
       busy={save.isPending || check.isPending}
+      feedback={save.error && <p role="alert" className="text-danger">{save.error.message}</p>}
+      actions={<>
+        <Button type="submit" form={formId} variant="outline"
+          disabled={save.isPending || check.isPending || !name.trim()}
+          onClick={() => setReadModels(false)}>
+          {uiText("models:saveConnection")}
+        </Button>
+        <Button type="submit" form={formId}
+          disabled={save.isPending || check.isPending || !name.trim() || !endpoint.trim() || (!token.trim() && (!channel?.has_token || clear))}
+          onClick={() => setReadModels(true)}>
+          {save.isPending ? uiText("common:saving") : uiText("models:saveAndLoadModel")}
+        </Button>
+      </>}
     >
-      <form
+      <form id={formId}
         onChange={() => {
           setDirty(true);
           check.reset();
@@ -708,18 +706,13 @@ export function ChannelEditor({
                 }}
               />{uiText("models:clearSavedKeys")}</label>
           )}
-          <label className="model-check">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />{uiText("models:enableService")}</label>
+          <label className="model-switch">
+            <span>{uiText("models:enableService")}</span>
+            <Switch.Root checked={enabled} onCheckedChange={checked => { setEnabled(checked); setDirty(true); }}>
+              <Switch.Thumb />
+            </Switch.Root>
+          </label>
           <small>{uiText("models:theServiceWillBeDisabledAndNewCallsTo")}</small>
-          {save.error && (
-            <p role="alert" className="text-danger">
-              {save.error.message}
-            </p>
-          )}
           {(check.data || check.error) && (
             <p role={check.error ? "alert" : "status"}>
               {check.error?.message || check.data?.message}
@@ -736,23 +729,6 @@ export function ChannelEditor({
               onClick={() => check.mutate()}
             >
               {check.isPending ? uiText("models:detectionInProgress") : uiText("models:detectConnection")}
-            </Button>
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={!name.trim()}
-              onClick={() => setReadModels(false)}
-            >{uiText("models:saveConnection")}</Button>
-            <Button
-              type="submit"
-              disabled={
-                !name.trim() ||
-                !endpoint.trim() ||
-                (!token.trim() && (!channel?.has_token || clear))
-              }
-              onClick={() => setReadModels(true)}
-            >
-              {save.isPending ? uiText("common:saving") : uiText("models:saveAndLoadModel")}
             </Button>
           </div>
           <small>{uiText("models:theDetectionOnlyChecksTheAddressAuthenticationAndModel")}</small>
@@ -871,13 +847,11 @@ export function ModelEditor({
   const knownOutputs = guide?.outputs_source === "sdk" ? undefined : guide?.outputs;
   const wrongPurpose = enabled && (knownOutputs ? !knownOutputs.includes(modality) :
     Boolean(expectedOutput && expectedOutput !== modality));
-  const invalidLimits = !!guide && (modality === "text" ? inputCapabilities.max_images > guide.limit_images :
-    refs > guide.limit_images || videoRefs > guide.limit_videos);
-  const canSave =
-    !!guide && !invalidLimits && !duplicate && !wrongPurpose && !!name.trim() && !!code.trim() && !!modality && !!protocol;
-  const keys =
+  const invalidLimits = modality !== "text" && !!guide &&
+    (refs > guide.limit_images || videoRefs > guide.limit_videos);
+  const protocolKeys =
     protocols[protocol]?.parameter_keys ??
-    (modality === "text"
+    (modality === "text" || modality === "audio"
       ? []
       : modality === "image"
         ? protocol === "ark_image"
@@ -888,20 +862,44 @@ export function ModelEditor({
           : protocol === "minimax_video"
             ? ["duration", "resolution"]
             : ["duration", "aspect_ratio", "resolution"]);
+  // An inherited directory is a whitelist, including the absence of a parameter.
+  // Keep old overrides visible until the user clears them.
+  const keys = protocolKeys.filter(key =>
+    !inheritsParameters || guide?.parameters[key]?.length || parameters[key]?.trim());
+  const formId = useId();
+  const [panels, setPanels] = useState<string[]>([]);
+  const protocolOptions = Object.entries(protocols)
+    .filter(([, p]) => p.types.includes(modality))
+    .map(([value, item]) => ({
+      value,
+      label: value === "litellm" ? uiText("models:otherSupplierInterfaces") : item.name,
+    }));
+  const providers = protocol === "litellm" || protocol === "cloud_llm"
+    ? protocols[protocol]?.sdk_providers?.[modality] ?? ["openai"]
+    : undefined;
+  const currentProtocol = protocolOptions.find(p => p.value === protocol);
+  const validProtocol = !!currentProtocol && (!providers || providers.includes(sdkProvider));
+  const parsed = Object.fromEntries(keys.map(k => [
+    k, parseModelOptions(parameters[k] ?? "", k, seconds, protocol,
+      inheritsParameters ? guide?.parameters[k] ?? [] : undefined),
+  ]));
+  const badOption = keys.find(key => parsed[key].error);
+  const badSeconds = modality === "video" && (
+    !Number.isFinite(seconds) || seconds < minimumSeconds || seconds > (guide?.max_output_seconds ?? 120)
+  );
+  const limitsForInput = inputLimits(inputCapabilities,
+    guide?.inputs_source === "sdk" ? undefined : guide?.inputs, guide?.limit_images);
+  const badInputs = modality === "text" && limitsForInput.invalid;
+  const optionProblem = badSeconds ? uiText("models:editor.secondsRange", { min: minimumSeconds, max: guide?.max_output_seconds ?? 120 })
+    : badOption ? uiText("models:editor.checkField", { field: paramNames[badOption] ?? badOption })
+    : invalidLimits || badInputs ? uiText("models:editor.checkLimits") : "";
+  const canSave = !!guide && !optionProblem && !duplicate && !wrongPurpose &&
+    !!name.trim() && !!code.trim() && !!modality && validProtocol;
   const save = useMutation({
     mutationFn: () => {
-      const params = Object.fromEntries(
-        keys
-          .filter((k) => parameters[k]?.trim())
-          .map((k) => [
-            k,
-            parameters[k]
-              .split(/[,，]/)
-              .map(v => v.trim())
-              .filter(Boolean)
-              .map(v => k === "duration" ? Number(v) : v),
-          ]),
-      );
+      const params = Object.fromEntries(keys
+        .filter(k => parsed[k].values.length)
+        .map(k => [k, parsed[k].values]));
       const body = {
         name,
         model: code,
@@ -913,7 +911,7 @@ export function ModelEditor({
             : "openai",
         modality,
         enabled,
-        is_default: !personal && modality === "text" && isDefault,
+        is_default: !personal && modality === "text" && channel.enabled && enabled && isDefault,
         revision: model?.revision,
         request_id: requestId,
         max_reference_images: modality === "text" ? 0 : refs,
@@ -924,7 +922,7 @@ export function ModelEditor({
             (protocol === "litellm" &&
               modality === "image" &&
               sdkProvider === "openai")) &&
-          mask,
+          refs > 0 && mask,
         max_video_seconds: seconds,
         parameters: params,
         ...(modality === "text"
@@ -943,22 +941,53 @@ export function ModelEditor({
         void qc.invalidateQueries({ queryKey: [personal ? "personal-model-channels" : "model-channels"] });
     },
   });
+  function reveal(panel: string) {
+    setPanels(current => current.includes(panel) ? current : [...current, panel]);
+    requestAnimationFrame(() => {
+      const section = document.getElementById(formId + "-" + panel);
+      const target = section?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?? section?.querySelector<HTMLElement>('.studio-select-trigger, input, [role="switch"]');
+      (target ?? section)?.scrollIntoView({ block: "center" });
+      target?.focus({ preventScroll: true });
+    });
+  }
   return (
     <EditorFrame
       title={model ? uiText("models:editingTheModel") : uiText("models:addModel")}
       close={close}
       dirty={dirty}
       busy={save.isPending}
+      feedback={save.error ? <p role="alert" className="text-danger">{save.error.message}</p> :
+        duplicate ? <p role="status">{uiText("models:thisModelHasBeenConfiguredForTheCurrentPurposePlease")}</p> :
+        wrongPurpose ? <p role="status">{uiText("models:theOutputListedInTheModelDataDoesNot")}</p> :
+        modality && !validProtocol ? <button type="button" onClick={() => reveal("connection")}>{uiText("models:editor.checkProtocol")}</button> :
+        guide && optionProblem ? <button type="button" onClick={() => reveal("options")}>{optionProblem}</button> :
+        null}
+      actions={<Button type="submit" form={formId} disabled={!canSave || save.isPending}>
+        {save.isPending ? uiText("common:saving") : uiText("models:saveModel")}
+      </Button>}
     >
       <form
+        id={formId}
+        onInvalidCapture={event => {
+          const input = event.target as HTMLInputElement;
+          if (input.closest('[data-state="closed"].model-section-content')) {
+            event.preventDefault();
+            setPanels(current => [...current, "options"]);
+            requestAnimationFrame(() => { input.focus(); input.reportValidity(); });
+          }
+        }}
         onChange={() => setDirty(true)}
         onSubmit={(e) => {
           e.preventDefault();
           if (canSave && !save.isPending) save.mutate();
         }}
       >
-        <fieldset className="model-form" disabled={save.isPending}>
-          <p className="text-sm text-muted-foreground">{uiText("models:useTheAddressAndKeyOfName", { name: channel.name })}</p>
+        <fieldset className="model-form model-profile" disabled={save.isPending}>
+          <div className="model-service-caption">
+            <ModelBrandIcon brand={channel.provider_template_id || channel.name} size={19} />
+            <span>{uiText("models:useTheAddressAndKeyOfName", { name: channel.name })}</span>
+          </div>
           {needsWorkspace && <label>{uiText("models:bailianWorkspaceId")}<Input required pattern="[a-z0-9][a-z0-9\-]{0,62}" value={workspace} onChange={e => setWorkspace(e.target.value)} /></label>}
           <div className="model-form-grid">
             <label>{uiText("models:displayName")}<Input
@@ -994,194 +1023,162 @@ export function ModelEditor({
               />
             </label>
           </div>
-          <span className="text-sm text-muted-foreground">{uiText("models:modelPurpose")}</span>
-          <SelectField
-            label={uiText("models:modelPurpose")}
-            value={modality}
-            options={[
-              { value: "", label: uiText("models:selectModelPurpose"), disabled: true },
-              ...Object.entries(kinds).map(([value, label]) => ({
-                value,
-                label,
-              })),
-            ]}
-            onChange={(value) => {
-              const route = routes?.find((r) => r.modality === value);
-              setModality(value);
-              setProtocolChosen(true);
-              setSdkProvider(route?.sdk_provider ?? "openai");
-              setProtocol(connectionProtocol(channel.endpoint, value, code, route?.protocol));
-              setMask(false);
-              setDefault(false);
-              setPrice({ mode: "unconfigured", amount: "0" });
-              setDirty(true);
-            }}
-          />
+          <div className="model-field">
+            <span>{uiText("models:modelPurpose")}</span>
+            <ToggleGroup.Root
+              type="single"
+              className="model-purpose-options"
+              aria-label={uiText("models:modelPurpose")}
+              value={modality}
+              onValueChange={(value) => {
+                if (!value || value === modality) return;
+                const route = routes?.find((r) => r.modality === value);
+                setModality(value);
+                setProtocolChosen(true);
+                setSdkProvider(route?.sdk_provider ?? "openai");
+                setProtocol(connectionProtocol(channel.endpoint, value, code, route?.protocol));
+                setMask(false);
+                setDefault(false);
+                setPrice({ mode: "unconfigured", amount: "0" });
+                setDirty(true);
+              }}
+            >
+              {(["text", "image", "video", "audio"] as const).map(value => {
+                const Icon = { text: MessageSquare, image: Image, video: Film, audio: AudioLines }[value];
+                return <ToggleGroup.Item key={value} value={value}>
+                  <Icon size={16} aria-hidden />{kinds[value]}
+                </ToggleGroup.Item>;
+              })}
+            </ToggleGroup.Root>
+          </div>
           {modality && protocol && code.trim() && <ModelCapabilitySummary query={guideQuery} modality={modality}
             configured={{ images: modality === "text" ? inputCapabilities.max_images : refs, videos: videoRefs,
               audioClips: modality === "text" ? inputCapabilities.max_audio_clips : 0 }} />}
-          <details className="model-optional-settings">
-            <summary>{uiText("models:advancedConnectionSettings")}</summary>
-            {modality && (
-              <SelectField
-                label={uiText("models:apiProtocol")}
-                value={protocol}
-                options={[
-                  { value: "", label: uiText("models:selectTheAccessMethod"), disabled: true },
-                  ...Object.entries(protocols)
-                    .filter(([, p]) => p.types.includes(modality))
-                    .map(([value, p]) => ({
-                      value,
-                      label: value === "litellm" ? uiText("models:otherSupplierInterfaces") : p.name,
-                    })),
-                ]}
-                onChange={(value) => {
-                  setProtocol(value);
-                  setProtocolChosen(true);
-                  setSdkProvider("openai");
-                  setMask(false);
-                  setDirty(true);
-                }}
-              />
-            )}
-            {(protocol === "litellm" || protocol === "cloud_llm") && (
-              <>
-                <SelectField
-                  label={uiText("models:serviceInterfaceType")}
-                  value={sdkProvider}
-                  options={(
-                    protocols[protocol]?.sdk_providers?.[modality] || ["openai"]
-                  ).map((value) => ({
-                    value,
-                    label:
-                      value === "openai" ? uiText("models:openaiCompatibleWithOpenaiServices") : value,
-                  }))}
-                  onChange={(value) => {
+          {modality && <Accordion.Root type="multiple" className="model-sections" value={panels} onValueChange={setPanels}>
+            <Accordion.Item value="connection" id={formId + "-connection"}>
+              <Accordion.Header>
+                <Accordion.Trigger>
+                  <Settings2 size={17} aria-hidden />
+                  <span>{uiText("models:advancedConnectionSettings")}</span>
+                  <small>{providers ? sdkName(sdkProvider) : currentProtocol?.label}</small>
+                  <ChevronDown size={16} aria-hidden />
+                </Accordion.Trigger>
+              </Accordion.Header>
+              <Accordion.Content className="model-section-content">
+                <ProtocolFields
+                  protocol={protocol} options={protocolOptions}
+                  sdk={sdkProvider} providers={providers}
+                  onProtocol={value => {
+                    const next = protocols[value]?.sdk_providers?.[modality];
+                    setProtocol(value);
+                    setProtocolChosen(true);
+                    setSdkProvider(next?.includes(sdkProvider) ? sdkProvider : next?.[0] ?? "openai");
+                    setMask(false);
+                    setDirty(true);
+                  }}
+                  onProvider={value => {
                     setSdkProvider(value);
+                    setProtocolChosen(true);
                     setMask(false);
                     setDirty(true);
                   }}
                 />
-                <p className="text-xs text-muted-foreground">{uiText("models:selectTheInterfaceThatTheServiceActuallyUsesAfter")}</p>
-              </>
-            )}
-            {!model && !protocolChosen && modelSuggestion(code).modality && (
-              <p className="text-xs text-muted-foreground">{uiText("models:thePurposeIsSuggestedBasedOnTheModelName")}</p>
-            )}
-            {protocol === "jimeng" && (
-              <p className="model-notice">{uiText("models:thisIsAnOlderVersionOfTheCustomTask")}</p>
-            )}
-            {protocol === "openai_video" && (
-              <p className="model-notice">{uiText("models:useVideosToCreateQueryAndDownloadVideosOne")}</p>
-            )}
-            {protocol === "video_v1" && (
-              <p className="model-notice">{uiText("models:pleaseSetTheUpperLimitsForImagesAndVideos")}</p>
-            )}
-          </details>
-          {modality === "text" && protocol && (
-            <details className="model-optional-settings">
-              <summary>{uiText("models:inputComprehensionAbilityImageAndAudio")}</summary>
-              <ModelInputCapabilitiesFields
-                value={inputCapabilities}
-                allowedInputs={guide?.inputs_source === "sdk" ? undefined : guide?.inputs}
-                maxImages={guide?.limit_images}
-                onChange={(value) => updateLimits({ inputs: value })}
-              />
-            </details>
-          )}
-          {modality && protocol && modality !== "text" && (
-            <details className="model-optional-settings">
-              <summary>{modality === "audio" ? (personal ? uiText("models:generationParameters") : uiText("models:generationParametersAndPricing")) : personal ? uiText("models:advancedOptionsReferenceImagesAndGenerationParameters") : uiText("models:advancedOptionsReferenceImagesGenerationParametersAndFees")}</summary>
-              <div className="model-form">
-                {!personal && <PriceFields
-                  value={price}
-                  onChange={setPrice}
-                  video={modality === "video"}
-                />}
-                {guide && modality !== "audio" && <>
-                  <ReferenceLimitField kind="image" limit={guide.limit_images} value={refs}
-                    onChange={(images) => { updateLimits({ images }); if (!images) setMask(false); }} />
-                  {modality === "video" && <ReferenceLimitField kind="video" limit={guide.limit_videos}
-                    value={videoRefs} onChange={(videos) => updateLimits({ videos })} />}
-                  {(refs !== guide.suggested_images || videoRefs !== guide.suggested_videos) &&
-                    <Button type="button" variant="ghost" size="sm" className="justify-self-start"
-                      onClick={() => updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos })}>{uiText("models:useRecommendedModelValues")}</Button>}
-                </>}
-                {(protocol === "gpt_image" ||
-                  (protocol === "litellm" &&
-                    modality === "image" &&
-                    sdkProvider === "openai")) &&
-                  refs > 0 && (
-                    <label className="model-check">
-                      <input
-                        type="checkbox"
-                        checked={mask}
-                        onChange={(e) => setMask(e.target.checked)}
-                      />{uiText("models:supportsPartialRepaintingOfMasks")}</label>
-                  )}
-                {modality === "video" && (
-                  <label>{uiText("models:maximumGenerationTimeForThisConnectionSeconds")}<Input
-                      type="number"
-                      min={minimumSeconds}
-                      max={guide?.max_output_seconds ?? 120}
-                      value={seconds}
-                      onChange={(e) => updateLimits({ seconds: Number(e.target.value) })}
+                {providers && <p className="model-help">{uiText("models:selectTheInterfaceThatTheServiceActuallyUsesAfter")}</p>}
+                {!model && !protocolChosen && modelSuggestion(code).modality &&
+                  <p className="model-help">{uiText("models:thePurposeIsSuggestedBasedOnTheModelName")}</p>}
+                {protocol === "jimeng" && <p className="model-help">{uiText("models:thisIsAnOlderVersionOfTheCustomTask")}</p>}
+                {protocol === "openai_video" && <p className="model-help">{uiText("models:useVideosToCreateQueryAndDownloadVideosOne")}</p>}
+                {protocol === "video_v1" && <p className="model-help">{uiText("models:pleaseSetTheUpperLimitsForImagesAndVideos")}</p>}
+              </Accordion.Content>
+            </Accordion.Item>
+            {protocol && (
+              <Accordion.Item value="options" id={formId + "-options"}>
+                <Accordion.Header>
+                  <Accordion.Trigger>
+                    <SlidersHorizontal size={17} aria-hidden />
+                    <span>{modality === "text" ? uiText("models:inputComprehensionAbilityImageAndAudio")
+                      : modality === "audio" ? (personal ? uiText("models:generationParameters") : uiText("models:generationParametersAndPricing"))
+                      : personal ? uiText("models:advancedOptionsReferenceImagesAndGenerationParameters") : uiText("models:advancedOptionsReferenceImagesGenerationParametersAndFees")}</span>
+                    <ChevronDown size={16} aria-hidden />
+                  </Accordion.Trigger>
+                </Accordion.Header>
+                <Accordion.Content className="model-section-content" forceMount>
+                  {modality === "text" ? (
+                    <ModelInputCapabilitiesFields
+                      value={inputCapabilities}
+                      limits={limitsForInput}
+                      onChange={inputs => updateLimits({ inputs })}
                     />
-                  </label>
-                )}
-                <div className="model-form-grid">
-                  {keys.map((k) => (
-                    <label key={k}>
-                      {paramNames[k]}
-                      <Input
-                        value={parameters[k] || ""}
-                        onChange={(e) =>
-                          updateLimits({ parameters: { ...override?.parameters, [k]: e.target.value } })
-                        }
-                        placeholder={parameterHint(k, inheritsParameters ? guide.parameters[k] : undefined, seconds)}
-                      />
-                    </label>
-                  ))}
-                </div>
-                <small>
-                  {inheritsParameters
-                    ? uiText("models:leaveTheFieldEmptyToUseTheOptionsSupported")
-                    : uiText("models:multipleOptionsAreSeparatedByCommasLeaveTheField")}
-                </small>
-              </div>
-            </details>
-          )}
-          <label className="model-check">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />{uiText("models:enableModelModelchannels")}</label>
-          {!personal && modality === "text" && (
-            <label className="model-check">
-              <input
-                type="checkbox"
-                checked={isDefault}
-                onChange={(e) => setDefault(e.target.checked)}
-              />{uiText("models:setAsTheDefaultTextModelStoryAssistantAndAgent")}</label>
-          )}
-          {save.error && (
-            <p role="alert" className="text-danger">
-              {save.error.message}
-            </p>
-          )}
-          {duplicate && (
-            <p role="status">{uiText("models:thisModelHasBeenConfiguredForTheCurrentPurposePlease")}</p>
-          )}
-          {wrongPurpose && (
-            <p role="status">{uiText("models:theOutputListedInTheModelDataDoesNot")}</p>
-          )}
-          <Button
-            type="submit"
-            disabled={!canSave}
-          >
-            {save.isPending ? uiText("common:saving") : uiText("models:saveModel")}
-          </Button>
+                  ) : <>
+                    {!personal && <PriceFields
+                      value={price}
+                      onChange={value => { setPrice(value); setDirty(true); }}
+                      video={modality === "video"}
+                    />}
+                    {guide && modality !== "audio" && (
+                      <div className="model-form-grid model-reference-fields">
+                        <ReferenceLimitField kind="image" limit={guide.limit_images} value={refs}
+                          onChange={images => { updateLimits({ images }); if (!images) setMask(false); }} />
+                        {modality === "video" && <ReferenceLimitField kind="video" limit={guide.limit_videos} value={videoRefs}
+                          onChange={videos => updateLimits({ videos })} />}
+                        {(refs !== guide.suggested_images || videoRefs !== guide.suggested_videos) &&
+                          <Button type="button" variant="ghost" size="sm" className="justify-self-start"
+                            onClick={() => { updateLimits({ images: guide.suggested_images, videos: guide.suggested_videos }); if (!guide.suggested_images) setMask(false); }}>
+                            {uiText("models:useRecommendedModelValues")}
+                          </Button>}
+                      </div>
+                    )}
+                    {(protocol === "gpt_image" || (protocol === "litellm" && modality === "image" && sdkProvider === "openai")) && refs > 0 && (
+                      <label className="model-switch">
+                        <span>{uiText("models:supportsPartialRepaintingOfMasks")}</span>
+                        <Switch.Root checked={mask} onCheckedChange={checked => { setMask(checked); setDirty(true); }}>
+                          <Switch.Thumb />
+                        </Switch.Root>
+                      </label>
+                    )}
+                    {modality === "video" && (
+                      <label className="model-inline-limit">{uiText("models:maximumGenerationTimeForThisConnectionSeconds")}
+                        <Input type="number" required min={minimumSeconds} step="any" max={guide?.max_output_seconds ?? 120}
+                          value={String(seconds || "")} aria-invalid={badSeconds}
+                          onChange={event => updateLimits({ seconds: Number(event.currentTarget.value) })} />
+                      </label>
+                    )}
+                    {keys.length > 0 && <>
+                      <p className="model-help">{keys.length === 1 && keys[0] === "instrumental"
+                        ? uiText("models:editor.vocalOptionsHint")
+                        : inheritsParameters
+                        ? uiText("models:leaveTheFieldEmptyToUseTheOptionsSupported")
+                        : uiText("models:multipleOptionsAreSeparatedByCommasLeaveTheField")}</p>
+                      <div className="model-form-grid model-parameter-options">
+                        {keys.map(key => (
+                          <ModelParameterField key={key} name={key} value={parameters[key] ?? ""}
+                            parsed={parsed[key]} seconds={seconds} inherited={inheritsParameters}
+                            options={guide?.parameters[key] ?? preset?.parameters?.[key]}
+                            onChange={text => updateLimits({ parameters: { ...override?.parameters, [key]: text } })} />
+                        ))}
+                      </div>
+                    </>}
+                  </>}
+                </Accordion.Content>
+              </Accordion.Item>
+            )}
+          </Accordion.Root>}
+          <div className="model-state-options">
+            <label className="model-switch">
+              <span>{uiText("models:enableModelModelchannels")}</span>
+              <Switch.Root checked={enabled} onCheckedChange={checked => { setEnabled(checked); setDirty(true); }}>
+                <Switch.Thumb />
+              </Switch.Root>
+            </label>
+            {!personal && modality === "text" && (
+              <label className="model-switch">
+                <span>{uiText("models:setAsTheDefaultTextModelStoryAssistantAndAgent")}</span>
+                <Switch.Root checked={enabled && channel.enabled && isDefault} disabled={!enabled || !channel.enabled} onCheckedChange={checked => { setDefault(checked); setDirty(true); }}>
+                  <Switch.Thumb />
+                </Switch.Root>
+              </label>
+            )}
+          </div>
         </fieldset>
       </form>
     </EditorFrame>

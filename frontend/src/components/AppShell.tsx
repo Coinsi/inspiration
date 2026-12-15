@@ -30,6 +30,7 @@ import { AccountHeaderActions } from "@/components/AccountMenu";
 import { AppearanceControls } from "@/components/AppearanceControls";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
+import { ProjectChoices } from "@/components/ProjectChoices";
 import { api, type Project } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
@@ -52,6 +53,7 @@ export default function AppShell() {
   taskReturnParams.delete("message");
   taskReturnParams.delete("ordinal");
   const taskReturnPath = `${location.pathname}?${taskReturnParams}`;
+  const tasksTo = `/projects/${projectId}/tasks${location.pathname.endsWith("/workbench") ? `?return=${encodeURIComponent(taskReturnPath)}` : ""}`;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const navigate = useNavigate();
@@ -72,14 +74,24 @@ export default function AppShell() {
   const [narrow, setNarrow] = useState(
     () => window.matchMedia("(max-width: 767px)").matches,
   );
+  // Reserve enough space to read and tap the project name on small phones.
+  const [tasksInProjectMenu, setTasksInProjectMenu] = useState(
+    () => window.matchMedia("(max-width: 359px)").matches,
+  );
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
+    const small = window.matchMedia("(max-width: 359px)");
     const sync = () => {
       setNarrow(media.matches);
+      setTasksInProjectMenu(small.matches);
       if (!media.matches) setMobileOpen(false);
     };
     media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
+    small.addEventListener("change", sync);
+    return () => {
+      media.removeEventListener("change", sync);
+      small.removeEventListener("change", sync);
+    };
   }, []);
   useEffect(() => setMobileOpen(false), [location.pathname, location.search]);
   const drawerOpen = narrow && mobileOpen;
@@ -120,7 +132,7 @@ export default function AppShell() {
     });
   };
 
-  const { data: projects, isLoading: projectsLoading } = useQuery({
+  const { data: projects, isLoading: projectsLoading, isError: projectsFailed, refetch: retryProjects } = useQuery({
     queryKey: ["projects"],
     queryFn: () => api.get<Project[]>("/projects"),
   });
@@ -379,6 +391,7 @@ export default function AppShell() {
           <HeaderMenu
             align="left"
             className="workspace-project-menu flex-1 sm:flex-none sm:max-w-64"
+            contentClassName="w-72 max-h-[min(38rem,var(--radix-dropdown-menu-content-available-height))]"
             label={uiText("interface:projectMenu")}
             triggerLabel={[uiText("interface:projectMenu"), project?.name ?? (projectsLoading ? (uiText("common.loading")) : "Inspiration"), narrow && pageTitle].filter(Boolean).join(" · ")}
             trigger={
@@ -391,12 +404,16 @@ export default function AppShell() {
               </>
             }
           >
-            <div className="border-b px-3 py-3 mb-1">
-              <p className="truncate text-sm font-medium">{project?.name}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {uiText("shell.currentProject")}
-              </p>
-            </div>
+            <ProjectChoices projects={projects ?? []} current={projectId}
+              loading={projectsLoading} failed={projectsFailed} retry={() => void retryProjects()} />
+            {tasksInProjectMenu && (
+              <HeaderMenuItem>
+                <NavLink to={tasksTo}>
+                  <Activity size={16} />
+                  {uiText("nav.tasks")}
+                </NavLink>
+              </HeaderMenuItem>
+            )}
             {[
               [
                 "settings?section=project",
@@ -438,7 +455,7 @@ export default function AppShell() {
               <HeaderMenuItem>
                 <NavLink to="/projects">
                   <Folder size={16} />
-                  {uiText("interface:switchProject")}
+                  {uiText("interface:allProjects")}
                 </NavLink>
               </HeaderMenuItem>
             </div>
@@ -472,8 +489,8 @@ export default function AppShell() {
           >
             <Search className="h-4 w-4" />
           </button>
-          <NavLink
-            to={`/projects/${projectId}/tasks${location.pathname.endsWith("/workbench") ? `?return=${encodeURIComponent(taskReturnPath)}` : ""}`}
+          {!tasksInProjectMenu && <NavLink
+            to={tasksTo}
             title={uiText("nav.tasks")}
             aria-label={uiText("nav.tasks")}
             className={cn(
@@ -482,7 +499,7 @@ export default function AppShell() {
             )}
           >
             <Activity size={18} />
-          </NavLink>
+          </NavLink>}
           <AccountHeaderActions showAppearance={!drawerOpen} />
         </header>
         <main

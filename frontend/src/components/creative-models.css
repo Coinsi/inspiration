@@ -225,8 +225,9 @@
 .creative-route.is-bound {
   background: hsl(var(--bg));
 }
-.creative-route-pick {
-  display: flex !important;
+.model-form .creative-route-pick {
+  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 12px;
   cursor: pointer;
@@ -253,14 +254,6 @@
 }
 .creative-route-options > label {
   min-width: 0;
-}
-.creative-route-options .model-check {
-  padding-bottom: 10px;
-}
-.creative-switches {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
 }
 .creative-price-note {
   grid-column: 1/-1;
@@ -293,7 +286,7 @@
   .creative-route-options {
     grid-template-columns: 1fr 1fr;
   }
-  .creative-route-options .model-check {
+  .creative-route-options .model-switch {
     grid-column: 1/-1;
   }
   .creative-model-grid {

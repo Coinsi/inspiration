@@ -45,7 +45,7 @@ try {
     if (mode === "maximized") await dialog.getByRole("button", { name: "最大化" }).click();
     const purpose = dialog.getByRole("button", { name: "图片生成", exact: true });
     await purpose.click();
-    const search = dialog.getByRole("textbox", { name: "搜索服务商" });
+    const search = dialog.getByRole("searchbox", { name: "搜索服务商" });
     const list = dialog.locator(".provider-directory-list");
     await list.getByRole("button", { name: "OpenAI" }).waitFor();
     const body = dialog.locator(":scope > :last-child");

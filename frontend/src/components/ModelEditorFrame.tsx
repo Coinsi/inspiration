@@ -1,10 +1,9 @@
 
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
-import { useDialogFocus } from "./ui/useDialogFocus";
+import { Modal } from "./ui/modal";
+import { Button } from "./ui/button";
 import { useConfirm } from "./ui/confirm";
 import { useI18n } from "@/lib/i18n";
-import { X } from "lucide-react";
 import "./model-channels.css";
 
 export function EditorFrame({
@@ -13,12 +12,16 @@ export function EditorFrame({
   close,
   dirty,
   busy,
+  actions,
+  feedback,
 }: {
   title: string;
   children: React.ReactNode;
   close: () => void;
   dirty: boolean;
   busy: boolean;
+  actions?: React.ReactNode;
+  feedback?: React.ReactNode;
 }) {
   const confirm = useConfirm();
   const { t: uiText } = useI18n();
@@ -44,36 +47,26 @@ export function EditorFrame({
       confirming.current = false;
     }
   };
-  const dialog = useDialogFocus(true, () => void dismiss());
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  return createPortal(
-    <div className="model-overlay">
-      <section
-        className="model-dialog"
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        tabIndex={-1}
-        aria-label={title}
-      >
-        <header>
-          <h2>{title}</h2>
-          <button
-            aria-label={uiText("models:closeEditor")}
-            disabled={busy}
-            onClick={() => void dismiss()}
-          >
-            <X size={20} />
-          </button>
-        </header>
-        {children}
-      </section>
-    </div>,
-    document.body,
+  return (
+    <Modal open title={title} width={700} onClose={() => void dismiss()}
+      closeDisabled={busy} closeLabel={uiText("models:closeEditor")}
+      bodyClassName="model-editor-layout">
+      <div className="model-editor-scroll">{children}</div>
+      {actions && (
+        <footer className="model-editor-actions">
+          {feedback && <div className="model-editor-feedback">{feedback}</div>}
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => void dismiss()}>
+            {uiText("common.cancel")}
+          </Button>
+          {actions}
+        </footer>
+      )}
+    </Modal>
   );
 }
