@@ -224,5 +224,22 @@
   "yourSessionExpiredPleaseSignInAgain": "Your session expired. Please sign in again.",
   "yourSessionExpiredSignInAgainBeforeConnectingGoogle": "Your session expired. Sign in again before connecting Google.",
   "yourStoriesReferencesAndIdeasAreWaiting": "Your stories, references and ideas are waiting.",
-  "yourUnsavedAccountChangesWillBeLost": "Your unsaved account changes will be lost."
+  "yourUnsavedAccountChangesWillBeLost": "Your unsaved account changes will be lost.",
+  "notice.title": "Announcements",
+  "notice.label": "Announcements, {{n}} unread",
+  "notice.general": "Notice",
+  "notice.maintenance": "Maintenance",
+  "notice.update": "What's new",
+  "notice.important": "Important",
+  "notice.expires": "Available until {{date}}",
+  "notice.back": "Back to announcements",
+  "notice.pageRead": "Mark page read",
+  "notice.allRead": "Mark all read",
+  "notice.error": "Unable to load announcements",
+  "notice.loading": "Loading announcements…",
+  "notice.end": "No earlier announcements",
+  "notice.empty": "No announcements yet",
+  "notice.unread": "Unread",
+  "notice.newer": "Newer",
+  "notice.older": "Older"
 }

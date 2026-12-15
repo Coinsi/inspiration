@@ -39,6 +39,11 @@ function readLabel(value: string) {
   return preview ? name + " · " + uiText("common:preview") : name;
 }
 const actions: { [key: string]: string } = {
+  get "admin.announcement.save"() { return uiText("administration:ann.save"); },
+  get "admin.announcement.publish"() { return uiText("administration:ann.publish"); },
+  get "admin.announcement.schedule"() { return uiText("administration:ann.schedule"); },
+  get "admin.announcement.withdraw"() { return uiText("administration:ann.withdraw"); },
+  get "admin.announcement.discard"() { return uiText("administration:ann.discard"); },
   get "admin.run.inspect"() { return uiText("administration:ops.readTemporal"); },
   get "admin.run.wake"() { return uiText("administration:ops.wake"); },
   get "admin.run.recheck_media"() { return uiText("administration:ops.recheck_media"); },
@@ -184,6 +189,7 @@ export default function AdminAudit() {
                             project: uiText("administration:projectOverview"),
                             project_review: uiText("administration:projectReview"),
                             case: uiText("administration:ops.cases"),
+                            announcement: uiText("account:notice.title"),
                             production: uiText("administration:ops.runs"),
                             expense: uiText("administration:ops.expense"),
                             quota: uiText("administration:projectBudget"),

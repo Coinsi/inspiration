@@ -8,6 +8,7 @@ import {
   Workflow,
   Gauge,
   Inbox,
+  Megaphone,
   FolderSearch,
   ArrowUpRight,
   BookOpen,
@@ -44,6 +45,7 @@ const getEntries = localizedData(() => ([
   ["/admin/quotas", uiText("administration:amountsAndCredits"), Wallet],
   ["/admin/billing", uiText("administration:paymentAndCredits"), CreditCard],
   ["/admin/website", uiText("administration:officialWebsiteContent"), BookOpen],
+  ["/admin/announcements", uiText("account:notice.title"), Megaphone],
   ["/admin/blog", uiText("administration:blogPost"), Newspaper],
   ["/admin/system", uiText("administration:systemStatus"), Settings2],
   ["/admin/audit", uiText("administration:operationRecord"), ShieldCheck],
@@ -176,9 +178,15 @@ export default function AdminShell() {
           <header className="admin-topbar sticky-page-header">
             <span>{uiText("administration:platformAdmin")}</span>
             <div>
-              <Link to="/projects">{uiText("administration:creativeWorkspace")}<ArrowUpRight size={15} />
+              <Link to="/projects" aria-label={uiText("administration:creativeWorkspace")}>
+                <span className="hidden sm:inline">{uiText("administration:creativeWorkspace")}</span>
+                <span className="sm:hidden">{uiText("administration:compactStudio")}</span>
+                <ArrowUpRight size={15} aria-hidden />
               </Link>
-              <Link to="/">{uiText("administration:visitTheOfficialWebsite")}<ArrowUpRight size={15} />
+              <Link to="/" aria-label={uiText("administration:visitTheOfficialWebsite")}>
+                <span className="hidden sm:inline">{uiText("administration:visitTheOfficialWebsite")}</span>
+                <span className="sm:hidden">{uiText("administration:compactSite")}</span>
+                <ArrowUpRight size={15} aria-hidden />
               </Link>
               <AccountHeaderActions />
             </div>

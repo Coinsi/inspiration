@@ -309,6 +309,9 @@ def serve():
                 seed(db, password)
             app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
+            @app.get("/projects")
+            @app.get("/projects/{rest:path}")
+            @app.get("/billing")
             @app.get("/admin")
             @app.get("/admin/{rest:path}")
             def shell(rest: str = ""):

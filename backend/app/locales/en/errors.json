@@ -1885,5 +1885,9 @@
   "admin.expenseDay": "Expenses must be dated today or earlier.",
   "admin.scopeDenied": "Your role does not allow this operation.",
   "admin.reservationChanged": "This hold was resolved differently. Refresh and verify its ledger.",
-  "admin.schedulerMismatch": "This workflow belongs to another scheduling destination."
+  "admin.schedulerMismatch": "This workflow belongs to another scheduling destination.",
+  "announcements.unavailable": "This announcement is unavailable. It may have expired or been withdrawn.",
+  "announcements.changed": "This announcement has changed. Refresh to see its current version.",
+  "announcements.invalidWindow": "The end time must be in the future and after publication.",
+  "announcements.pastStart": "The scheduled time has passed. Choose a future time or clear it to publish now."
 }

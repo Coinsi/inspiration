@@ -11,9 +11,14 @@ export function useAdminAccess() {
     if (path === "/admin/website" || path === "/admin/blog") return operate || role === "editor";
     if (["/admin/projects", "/admin/billing"].includes(path)) return superAdmin;
     if (
-      ["/admin/models", "/admin/quotas", "/admin/system", "/admin/audit", "/admin/channels"].includes(
-        path,
-      )
+      [
+        "/admin/models",
+        "/admin/quotas",
+        "/admin/system",
+        "/admin/audit",
+        "/admin/channels",
+        "/admin/announcements",
+      ].includes(path)
     )
       return operate;
     if (path === "/admin/trends") return operate || finance;

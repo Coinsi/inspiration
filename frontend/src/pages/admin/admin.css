@@ -884,6 +884,11 @@
   }
   .admin-topbar > span { display: none; }
   .admin-topbar .account-header-actions { margin-inline-start: auto; }
+  .admin-topbar > div > a { min-height: 38px; white-space: nowrap; }
+  @media (max-width: 360px) {
+    .admin-topbar { padding-inline: 10px; }
+    .admin-topbar > div > a { gap: 2px; }
+  }
   .admin-content {
     width: 100%;
     margin: 0 auto;

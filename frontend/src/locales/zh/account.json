@@ -224,5 +224,22 @@
   "yourSessionExpiredPleaseSignInAgain": "登录状态已过期，请先重新登录。",
   "yourSessionExpiredSignInAgainBeforeConnectingGoogle": "登录状态已过期，请先重新登录，再绑定 Google。",
   "yourStoriesReferencesAndIdeasAreWaiting": "你的故事、素材与灵感，都在这里。",
-  "yourUnsavedAccountChangesWillBeLost": "未保存的个人设置将丢失。"
+  "yourUnsavedAccountChangesWillBeLost": "未保存的个人设置将丢失。",
+  "notice.title": "站内公告",
+  "notice.label": "站内公告，{{n}} 条未读",
+  "notice.general": "平台通知",
+  "notice.maintenance": "维护通知",
+  "notice.update": "功能更新",
+  "notice.important": "重要公告",
+  "notice.expires": "有效至 {{date}}",
+  "notice.back": "返回公告列表",
+  "notice.pageRead": "本页标为已读",
+  "notice.allRead": "全部已读",
+  "notice.error": "暂时无法获取公告",
+  "notice.loading": "正在读取公告…",
+  "notice.end": "没有更早的公告",
+  "notice.empty": "暂时没有公告",
+  "notice.unread": "未读",
+  "notice.newer": "较新公告",
+  "notice.older": "较早公告"
 }

@@ -1885,5 +1885,9 @@
   "admin.expenseDay": "不能录入未来日期的支出。",
   "admin.scopeDenied": "当前角色无权执行此操作。",
   "admin.reservationChanged": "这笔预占已按其他方式处理，请刷新后核对积分流水。",
-  "admin.schedulerMismatch": "当前调度服务与流程记录不匹配，无法查询。"
+  "admin.schedulerMismatch": "当前调度服务与流程记录不匹配，无法查询。",
+  "announcements.unavailable": "这条公告暂不可用，可能已撤回或到期。",
+  "announcements.changed": "公告状态已变更，请刷新列表核对最新版本。",
+  "announcements.invalidWindow": "结束时间应晚于发布时间，且不能早于当前时间。",
+  "announcements.pastStart": "计划发布时间已过。请重新设置时间，或清空发布时间以立即发布。"
 }

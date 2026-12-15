@@ -5,12 +5,14 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { isGeneratedUsername } from "@/lib/username";
 import { Avatar } from "@/components/ui/avatar";
+import { AnnouncementBell } from "@/components/Announcements";
 import { AccountSettings } from "@/components/AccountSettings";
 import { AppearanceControls } from "@/components/AppearanceControls";
 import { HeaderMenu, HeaderMenuItem } from "@/components/ui/header-menu";
 
 export function AccountHeaderActions({ showAppearance = true }: { showAppearance?: boolean }) {
   return <div className="account-header-actions">
+    <AnnouncementBell />
     {showAppearance && <AppearanceControls />}
     <AccountMenu />
   </div>;

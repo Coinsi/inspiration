@@ -47,6 +47,15 @@
 
 操作记录支持按动作、操作者、目标和时间筛选。可从用户、任务和工单详情定位。查账时可核对积分处置及支出变更前后金额。审查工单与支出明细限超级管理员。工单说明和操作原因中请避免填写原文、密钥和支付凭据。
 
+## 站内公告
+
+平台管理员和超级管理员在“内容发布 → 站内公告”中创建公告。官网横幅仍在“官网内容”里单独管理。客服、财务和内容编辑能收到站内公告，没有全站发布权限。
+
+1. 选择平台通知、功能更新、维护通知或重要公告，填写标题和纯文本正文，检查用户视角预览。保存草稿后仅发布人员可见。
+2. 选填发布时间和结束时间，按当前设备时区输入，服务端按绝对时间判断。留空表示立即发布或不设结束时间。到达开始时间即可见，达到结束时间即隐藏。定时公告无需额外的定时任务或消息队列。
+3. 发布前核对标题、范围和时间。所有登录用户都能看到展示期内的公告，包括新注册用户。工作台、项目列表、账单和后台页面共用右上角的铃铛。浏览列表保留未读状态，打开正文或主动标记后才计为已读。未读数在页面活跃时约每两分钟刷新，打开铃铛时重新查询列表。多页时只标记当前页已列出的公告。
+4. 管理端按用户去重统计已读人数。发布不会批量创建用户记录，也不发送短信、邮件或系统推送。已发布内容不能直接改写，需要更正时先撤回，再复制新建。撤回或取消定时须填写原因，保留已读统计与操作记录。撤回后不能再次打开，不会从已经阅读的设备上抹去内容。
+
 ## 统计口径
 
 - 渠道质量按北京时间的创建日期和最终执行渠道归组。完成率为成功量除以成功与失败总量。耗时取创建至最后更新，含排队，P95 为第 95 百分位。排队时长需要可验证的首次投递时间，PostgreSQL 16 以下或缺少记录时留空。切换依据首次投递与最终配置的差异，超时和限流根据失败记录识别。
@@ -56,15 +65,15 @@
 
 ## 上线与回退
 
-1. 从 `0103_text_search` 升级。先确认数据库备份和恢复能力。现有 `deploy/production/deploy.sh` 会暂停应用和工作进程，备份后运行 `alembic upgrade head`。默认迁移创建 `0104_admin_cases` 的工单、处理记录和支出表，再创建 `0105_admin_indexes` 的查询索引。无须新增第三方凭据。
-2. 大表可提前在同一版本后端环境执行 `alembic upgrade 0104_admin_cases`，再用 `alembic -x admin_indexes_concurrently=1 upgrade 0105_admin_indexes` 分开在线建索引。与常规迁移错开执行。在线建索引分次提交，已有有效索引可复用。若中断，核对当前 schema 中对应索引的表、定义、`indisvalid` 和 `indisready`，对无效或定义不符的索引单独修复后重试。
+1. 从 `0103_text_search` 升级。先确认数据库备份和恢复能力。现有 `deploy/production/deploy.sh` 会暂停应用和工作进程，备份后运行 `alembic upgrade head`。默认迁移创建 `0104_admin_cases` 的工单、处理记录和支出表，再创建 `0105_admin_indexes` 的查询索引。最后通过 `0106_announcements` 新增空公告表和已读表，没有预置公告。无须新增第三方凭据。
+2. 大表可提前在同一版本后端环境执行 `alembic upgrade 0104_admin_cases`，再用 `alembic -x admin_indexes_concurrently=1 upgrade 0105_admin_indexes` 分开在线建索引。再按常规流程升级至 `head`。与其他迁移错开执行。在线建索引分次提交，已有有效索引可复用。若中断，核对当前 schema 中对应索引的表、定义、`indisvalid` 和 `indisready`，对无效或定义不符的索引单独修复后重试。
 3. 部署匹配版本的 API、工作进程和前端。确认数据库版本、健康检查、现有超级管理员登录、普通用户拒绝访问、概览和调度状态。用测试项目核对工单、任务和账目，避免在真实订单上演练处置。确认各节点已升级再分配新角色。
-4. 回退应用前记录新角色分配并妥善交接未结工单。旧版不支持客服、财务和内容编辑入口，按需先撤销新角色。优先保留新增表。将数据库降回 `0103_text_search` 会删除工单、处理记录和支出表，仅在确认已备份并保留业务记录后考虑。
+4. 回退应用前记录新角色分配并妥善交接未结工单。旧版不支持客服、财务和内容编辑入口，按需先撤销新角色。优先保留新增表。回退到 `0105_admin_indexes` 会删除公告和已读记录。继续降回 `0103_text_search` 会删除工单、处理记录和支出表，仅在确认已备份并保留业务记录后考虑。
 
 ## 本地验证
 
-- 在 `backend` 目录使用隔离的本机 PostgreSQL 和 `TEST_DATABASE_URL`。执行 `python -m pytest -q tests/test_platform_admin.py tests/test_project_review.py tests/test_admin_operations.py tests/test_admin_accounting.py tests/test_admin_console_workflows.py tests/test_harness_operations.py tests/test_temporal_limit_recovery.py`。设置 `TEMPORAL_TEST_CLI` 为本地 Temporal CLI 的绝对路径可启用真实本地工作流的只读排队及恢复测试。
+- 在 `backend` 目录使用隔离的本机 PostgreSQL 和 `TEST_DATABASE_URL`。执行 `python -m pytest -q tests/test_platform_admin.py tests/test_project_review.py tests/test_admin_operations.py tests/test_admin_accounting.py tests/test_announcements.py tests/test_admin_console_workflows.py tests/test_harness_operations.py tests/test_temporal_limit_recovery.py`。设置 `TEMPORAL_TEST_CLI` 为本地 Temporal CLI 的绝对路径可启用真实本地工作流的只读排队及恢复测试。
 - 单独执行 `python -m pytest -s tests/admin_console_load.py`。临时 schema 包含约各 3 万条流程、步骤、任务和积分预占。检查查询次数、执行计划及大范围读表，结束后清理。耗时随机器和数据分布变化。
 - 在 `frontend` 运行 `npm run locales:check`、`npm run build`、`node --test tests/*.test.mjs`。
-- 浏览器验收需要本机 Chrome 和 Playwright。设置 `ADMIN_TEST_PASSWORD` 为一次性测试密码，`ADMIN_TEST_URL` 为 `http://127.0.0.1:18146`，`PLAYWRIGHT_MODULE` 为 Playwright 入口绝对路径。可设置 `ADMIN_TEST_STOP` 为尚不存在的绝对文件路径。后端目录运行 `python -m tests.admin_console_server`，前端目录运行 `node tests/admin-console-live.mjs` 和 `node tests/admin-operations-live.mjs`。完成后创建停止文件或正常中断服务，检查临时 schema 清理结果。
+- 浏览器验收需要本机 Chrome 和 Playwright。设置 `ADMIN_TEST_PASSWORD` 为一次性测试密码，`ADMIN_TEST_URL` 为 `http://127.0.0.1:18146`，`PLAYWRIGHT_MODULE` 为 Playwright 入口绝对路径。可设置 `ADMIN_TEST_STOP` 为尚不存在的绝对文件路径。后端目录运行 `python -m tests.admin_console_server`，前端目录运行 `node tests/announcements-live.mjs`、`node tests/admin-console-live.mjs` 和 `node tests/admin-operations-live.mjs`。公告测试只在全新的隔离环境中运行，验证草稿、发布、不同账号阅读、预约发布与撤回。完成后创建停止文件或正常中断服务，检查临时 schema 清理结果。
 - 浏览器测试使用编译后的前端、本地 API、虚构账号和临时数据。浏览器中的 Temporal 实时响应使用固定样本，真实本地 Temporal 在后端用例中验证。截图和结果位于 `test-results/admin-console/`。以上检查不调用付费模型，不代表生产环境部署或真实渠道对账。

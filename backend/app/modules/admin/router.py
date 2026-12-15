@@ -631,7 +631,7 @@ def audit_list(
         filters.append(AuditLog.created_at >= since)
     if until:
         filters.append(AuditLog.created_at < until)
-    fields = ["kind", "item_id", "reason"]
+    fields = ["kind", "item_id", "reason", "title"]
     if sensitive:
         fields.extend(["day", "category", "currency", "before", "after", "units", "resolution"])
     rows = db.execute(
@@ -684,6 +684,8 @@ def audit_list(
                     if r.target_type == "user"
                     else names.get(r.target_id)
                     if r.target_type == "project"
+                    else r.title
+                    if r.target_type == "announcement"
                     else None,
                     "read_kind": r.kind if r.action == "admin.project.read" else None,
                     "read_id": r.item_id if r.action == "admin.project.read" else None,
