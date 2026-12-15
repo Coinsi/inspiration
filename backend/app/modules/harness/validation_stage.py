@@ -158,8 +158,16 @@ def execute_finish_validation(ticket, sessions, *, deadline):
         db.commit()
 
 
-def recheck_clip(db, run, rows):
-    """Reopen one failed direct clip for decoding only, under the run control lock."""
+def recheck_source(db, run, rows):
+    """Check the exact source before offering a recheck, then again under the control lock."""
+    try:
+        return _verified_clip(db, run, rows)
+    except (TypeError, ValueError, IndexError, KeyError, AttributeError) as exc:
+        # Incomplete historical receipts cannot establish an immutable source.
+        raise Conflict(msg("harness.recheckUnavailable")) from exc
+
+
+def _verified_clip(db, run, rows):
     from app.modules.harness.media_tools import output_records
 
     unavailable = msg("harness.recheckUnavailable")
@@ -201,6 +209,12 @@ def recheck_clip(db, run, rows):
         or refs != [r["reference"] for r in current] or not current[0]["record_ready"]
     ):
         raise Conflict(unavailable)
+    return task, job_id, refs
+
+
+def recheck_clip(db, run, rows):
+    """Reopen one failed direct clip for decoding only, under the run control lock."""
+    task, job_id, refs = recheck_source(db, run, rows)
     # Never rebuild the original media.generate action. A repeated request is
     # deduplicated by the control event. The new expectation has its own cache key.
     task.state = {**task.state, "validation_job_id": job_id, "recheck_refs": refs}

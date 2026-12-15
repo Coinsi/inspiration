@@ -1876,5 +1876,14 @@
   "harness.noStoryboardSource": "找不到一组完整的分镜。请在对话中按顺序引用需要的分镜，再重新报价。",
   "worker.EXECUTION_ERROR.decisionKeys": "模型决策字段无效（{{fields}}）。请删除未知字段。{{action}} 仅允许 {{allowed}}。",
   "harness.confirmModelToResume": "文字模型的配置已变更或不可用。制作已暂停，请在模型设置里确认可用的文字模型，再继续。",
-  "admin.reviewExpired": "项目审查已过期或无权查看，请重新进入。"
+  "admin.reviewExpired": "项目审查已过期或无权查看，请重新进入。",
+  "admin.caseExists": "同一对象已有同类未结工单，请打开已有工单。",
+  "admin.caseStale": "工单已更新或当前状态不允许此操作，请刷新后查看。",
+  "admin.caseMissing": "工单不存在或没有查看权限。",
+  "admin.caseOwner": "请先认领工单。已由其他人认领的工单需要由负责人退回或由超级管理员接手。",
+  "admin.expenseStale": "这笔支出已更新。请刷新后核对最新金额。",
+  "admin.expenseDay": "不能录入未来日期的支出。",
+  "admin.scopeDenied": "当前角色无权执行此操作。",
+  "admin.reservationChanged": "这笔预占已按其他方式处理，请刷新后核对积分流水。",
+  "admin.schedulerMismatch": "当前调度服务与流程记录不匹配，无法查询。"
 }

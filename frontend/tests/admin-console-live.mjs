@@ -15,13 +15,14 @@ const errors = [];
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 async function login(email) {
   const r = await context.request.post(base + '/api/v1/auth/login', { data: { email, password } });
-  assert.equal(r.status(), 200, await r.text());
+  assert.equal(r.status(), 200, 'Fixture login failed');
   return (await r.json()).access_token;
 }
 try {
   const token = await login('admin-review@example.com');
   await context.addInitScript(token => { if (!localStorage.getItem('inspiration_token')) localStorage.setItem('inspiration_token', token); localStorage.setItem('inspiration_theme', 'light'); }, token);
   const page = await context.newPage();
+  page.setDefaultTimeout(6500);
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(base + '/admin');
   await page.getByRole('heading', { name: '平台概览', exact: true }).waitFor();
@@ -31,12 +32,13 @@ try {
   await page.getByRole('button', { name: '下一页', exact: true }).click();
   await page.waitForURL('**offset=25');
   await page.getByRole('button', { name: '上一页', exact: true }).click();
-  await page.getByRole('textbox', { name: '搜索昵称、用户名或邮箱' }).fill('creator-review@example.com');
+  await page.getByPlaceholder('搜索昵称、用户名或邮箱').fill('creator-review@example.com');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await page.getByRole('button', { name: '查看详情', exact: true }).click();
   await page.getByRole('heading', { name: '林间工作室', exact: true }).waitFor();
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1).map(a => a.finished.catch(() => {}))));
   await page.screenshot({ path: resolve(out, 'user-detail.png'), fullPage: true });
-  await page.getByRole('dialog', { name: '用户详情' }).getByRole('button', { name: '账号操作', exact: true }).click();
+  await page.getByRole('dialog', { name: '用户详情' }).locator('.admin-account-actions button[aria-haspopup="listbox"]').first().click();
   await page.getByRole('option', { name: '禁用账号', exact: true }).click();
   await page.getByPlaceholder('简要说明原因，记录到操作日志').fill('隔离浏览器验收禁用');
   await page.getByRole('button', { name: '执行操作', exact: true }).click();
@@ -44,7 +46,7 @@ try {
   await page.getByRole('dialog', { name: '用户详情' }).getByText('已禁用', { exact: true }).waitFor();
   await page.reload();
   await page.getByRole('dialog', { name: '用户详情' }).getByText('已禁用', { exact: true }).waitFor();
-  await page.getByRole('dialog', { name: '用户详情' }).getByRole('button', { name: '账号操作', exact: true }).click();
+  await page.getByRole('dialog', { name: '用户详情' }).locator('.admin-account-actions button[aria-haspopup="listbox"]').first().click();
   await page.getByRole('option', { name: '恢复账号', exact: true }).click();
   await page.getByPlaceholder('简要说明原因，记录到操作日志').fill('隔离浏览器验收恢复');
   await page.getByRole('button', { name: '执行操作', exact: true }).click();

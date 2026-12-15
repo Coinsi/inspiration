@@ -19,6 +19,9 @@ export const kinds: Record<string, string> = {
 export const roles: Record<string, string> = {
   get user() { return uiText("administration:standardUsers"); },
   get admin() { return uiText("administration:platformAdministrator"); },
+  get support() { return uiText("administration:ops.support"); },
+  get finance() { return uiText("administration:ops.finance"); },
+  get editor() { return uiText("administration:ops.editor"); },
   get super() { return uiText("administration:superAdministrator"); },
 };
 export const date = (v?: string | null) =>
@@ -68,7 +71,7 @@ export function ErrorNotice({
     <div role="alert" className="admin-error">
       <span>{error instanceof Error ? error.message : uiText("administration:loadingFailedPleaseTryAgain")}</span>
       {retry && (
-        <Button variant="outline" onClick={retry}>
+        <Button type="button" variant="outline" onClick={retry}>
           <RefreshCw size={15} />{uiText("common:retry")}</Button>
       )}
     </div>
@@ -136,6 +139,12 @@ export function Badge({ value }: { value: string }) {
     waiting_import: uiText("administration:waitingImport"),
     blocked: uiText("administration:blockedStep"),
     superseded: uiText("administration:superseded"),
+    validating_job: uiText("administration:ops.validating"),
+    validating_finish: uiText("administration:ops.validating"),
+    interrupted: uiText("administration:ops.interrupted"),
+    started: uiText("administration:ops.initiated"),
+    passed: uiText("administration:ops.passed"),
+    waiting_plan: uiText("administration:ops.waitPlan"),
   };
   const tone = ["failed", "unavailable"].includes(value)
     ? "danger"
@@ -192,7 +201,7 @@ export function useFilters() {
     if (!["offset", "user", "detail"].includes(key)) next.delete("offset");
     setParams(next);
   };
-  return { params, set, offset };
+  return { params, set, setParams, offset };
 }
 export function Pager({
   total,

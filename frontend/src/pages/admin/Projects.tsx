@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { api, fetchApi, getToken } from "@/lib/api";
+import { CaseLinks } from "./OperationalUI";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { message as t } from "@/lib/localization";
@@ -39,7 +40,7 @@ export default function AdminProjects() {
   const { me } = useAuth();
   const { params } = useFilters();
   const { t } = useI18n();
-  if (!me?.user.is_platform_admin || me.user.platform_role === "admin")
+  if (!me?.user.is_platform_admin || (me.user.platform_role != null && me.user.platform_role !== "super"))
     return <Notice>{t("administration:superOnlyReview")}</Notice>;
   return <ProjectList key={me.user.id + params.toString()} />;
 }
@@ -90,6 +91,7 @@ function ProjectList() {
         {q.data.items.map(p => <div key={p.id} className="admin-section-title admin-review-row">
           <div><h2>{p.name}</h2><small>{p.code} · {p.owner} · {date(p.updated_at)}</small></div>
           <div className="admin-inline-actions">
+            <CaseLinks kind="project" id={p.id} review />
             <Link to={`/admin/tasks?project_id=${p.id}`}>{t("administration:viewRelatedTasks")}</Link>
             <Button variant="outline" onClick={() => { open.reset(); select(p); }}>{t("administration:reviewOpen")}</Button>
           </div>

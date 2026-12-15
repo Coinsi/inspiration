@@ -32,6 +32,7 @@ from app.models import (  # noqa: F401
     director,
     evidence,
     transcription,
+    operations,
 )
 
 from app.models.material import GeneratedMaterialState  # noqa: F401

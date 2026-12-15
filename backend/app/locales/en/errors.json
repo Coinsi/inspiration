@@ -1876,5 +1876,14 @@
   "harness.noStoryboardSource": "A complete storyboard was not found. Attach the shots in order and request a new quote.",
   "worker.EXECUTION_ERROR.decisionKeys": "Invalid model decision ({{fields}}). Remove unexpected fields. Only {{allowed}} are supported for {{action}}.",
   "harness.confirmModelToResume": "The language model configuration changed or is unavailable. Production is paused. Confirm an available text model in model settings before resuming.",
-  "admin.reviewExpired": "Review expired or permission denied. Start a new review."
+  "admin.reviewExpired": "Review expired or permission denied. Start a new review.",
+  "admin.caseExists": "An active case of this type already exists. Open that case to continue.",
+  "admin.caseStale": "The case changed or this action is unavailable. Refresh to see its current state.",
+  "admin.caseMissing": "This case is unavailable.",
+  "admin.caseOwner": "Claim this case first. Another assignee can release it, or a super administrator can take it over.",
+  "admin.expenseStale": "This expense changed. Refresh to confirm its latest amount.",
+  "admin.expenseDay": "Expenses must be dated today or earlier.",
+  "admin.scopeDenied": "Your role does not allow this operation.",
+  "admin.reservationChanged": "This hold was resolved differently. Refresh and verify its ledger.",
+  "admin.schedulerMismatch": "This workflow belongs to another scheduling destination."
 }

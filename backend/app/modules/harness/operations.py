@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, case, func, literal_column, or_, select
+from sqlalchemy import and_, case, func, literal_column, or_, select, true
 
 from app.core.config import settings
 from app.core.health import TEMPORAL_HEARTBEAT_TTL
@@ -31,17 +31,30 @@ def _worker(target, now, seen):
 def overview(db, *, now=None):
     """Only active runs and the signal outbox participate, never task histories."""
     now = now or datetime.now(UTC)
-    # Start at ix_production_run_status and the compact outbox. A canceled run
-    # can still have a closing signal even though it has ceased to be active.
-    keys = select(Run.id).where(Run.status.in_(service.ACTIVE)).union(select(Wake.run_id))
-    temporal = Run.orchestrator == "temporal"
+    # Read active rows from ix_production_run_status. A canceled run may still
+    # have a closing wake. Look up just those keys, even when the planner has
+    # stale outbox statistics and would otherwise join all historical runs.
+    fields = Run.id, Run.orchestrator, Run.temporal_target, Run.status
+    active = select(*fields).where(Run.status.in_(service.ACTIVE))
+    closing = (
+        select(*fields)
+        .where(Run.id == Wake.run_id, Run.status.not_in(service.ACTIVE))
+        .correlate(Wake)
+        .limit(1)
+        .lateral()
+    )
+    candidates = active.union_all(
+        select(closing).select_from(Wake).join(closing, true())
+    ).subquery()
+    cols = candidates.c
+    temporal = cols.orchestrator == "temporal"
     missing = and_(temporal, Wake.run_id.is_(None))
-    misrouted = Wake.target != Run.temporal_target
+    misrouted = Wake.target != cols.temporal_target
     query = (
         select(
-            Run.orchestrator,
-            Run.temporal_target,
-            Run.status,
+            cols.orchestrator,
+            cols.temporal_target,
+            cols.status,
             func.count().label("runs"),
             func.count(Wake.run_id).label("wakes"),
             func.count().filter(missing).label("missing"),
@@ -50,9 +63,8 @@ def overview(db, *, now=None):
             func.count().filter(Wake.due_at <= now).label("due"),
             func.min(Wake.due_at).filter(Wake.due_at <= now).label("oldest"),
         )
-        .outerjoin(Wake, Wake.run_id == Run.id)
-        .where(Run.id.in_(keys))
-        .group_by(Run.orchestrator, Run.temporal_target, Run.status)
+        .outerjoin(Wake, Wake.run_id == cols.id)
+        .group_by(cols.orchestrator, cols.temporal_target, cols.status)
     )
     rows = db.execute(query).all()
     destinations = {settings.temporal_target} | {
@@ -99,10 +111,10 @@ def overview(db, *, now=None):
         (Wake.due_at <= now - TEMPORAL_HEARTBEAT_TTL, "overdue"),
     )
     samples = db.execute(
-        select(Run.id, issue.label("issue"))
-        .outerjoin(Wake, Wake.run_id == Run.id)
-        .where(temporal, Run.id.in_(keys), issue.is_not(None))
-        .order_by(Wake.due_at.asc().nulls_first(), Run.id)
+        select(cols.id, issue.label("issue"))
+        .outerjoin(Wake, Wake.run_id == cols.id)
+        .where(temporal, issue.is_not(None))
+        .order_by(Wake.due_at.asc().nulls_first(), cols.id)
         .limit(20)
     )
     return {

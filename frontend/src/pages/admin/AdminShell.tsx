@@ -1,9 +1,13 @@
 import { useI18n } from "@/lib/i18n";
 import { message as uiText, localizedData } from "@/lib/localization";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
+  BarChart3,
+  Workflow,
+  Gauge,
+  Inbox,
   FolderSearch,
   ArrowUpRight,
   BookOpen,
@@ -22,13 +26,20 @@ import { AccountHeaderActions } from "@/components/AccountMenu";
 import { StandaloneAppearance } from "@/components/AppearanceControls";
 import { useConfirm } from "@/components/ui/confirm";
 import { AdminUnsavedContext } from "./navigation";
+import { useAdminAccess } from "./access";
+import { roles } from "./shared";
 import "./admin.css";
+import "./operations.css";
 
 const getEntries = localizedData(() => ([
   ["/admin", uiText("shot.overview"), LayoutDashboard],
   ["/admin/users", uiText("administration:userManagement"), Users],
   ["/admin/models", uiText("administration:modelServices"), Server],
   ["/admin/tasks", uiText("nav.tasks"), Activity],
+  ["/admin/agents", uiText("administration:ops.runs"), Workflow],
+  ["/admin/cases", uiText("administration:ops.cases"), Inbox],
+  ["/admin/channels", uiText("administration:ops.channels"), Gauge],
+  ["/admin/trends", uiText("administration:ops.business"), BarChart3],
   ["/admin/projects", uiText("administration:projectReview"), FolderSearch],
   ["/admin/quotas", uiText("administration:amountsAndCredits"), Wallet],
   ["/admin/billing", uiText("administration:paymentAndCredits"), CreditCard],
@@ -47,9 +58,8 @@ export default function AdminShell() {
   const [navOpen, setNavOpen] = useState(false);
   const navTrigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
-  const visibleEntries = getEntries().filter(([path]) =>
-    !["/admin/billing", "/admin/projects"].includes(path) || me?.user.platform_role == null || me.user.platform_role === "super",
-  );
+  const { visible, role } = useAdminAccess();
+  const visibleEntries = getEntries().filter(([path]) => visible(path));
   const currentSection = visibleEntries.find(([path]) =>
     pathname === path || (path !== "/admin" && pathname.startsWith(path + "/")),
   )?.[1] ?? uiText("shot.overview");
@@ -102,6 +112,8 @@ export default function AdminShell() {
         <Link to="/projects">{uiText("administration:returnToTheCreationSpace")}</Link>
       </main>
     );
+  if (!visibleEntries.some(([path]) => pathname === path || (path !== "/admin" && pathname.startsWith(path + "/"))))
+    return <Navigate replace to={visibleEntries[0]?.[0] ?? "/projects"} />;
   return (
     <AdminUnsavedContext.Provider value={setDirty}>
       <a className="skip-link" href="#admin-content">{uiText("administration:jumpToContentManagement")}</a>
@@ -156,7 +168,7 @@ export default function AdminShell() {
           </nav>
           <div className="admin-sidebar-foot">
             <span className="admin-role">
-              {me.user.platform_role === "admin" ? uiText("administration:platformAdministrator") : uiText("administration:superAdministrator")}
+              {roles[role]}
             </span>
           </div>
         </aside>

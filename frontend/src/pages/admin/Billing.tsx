@@ -2,7 +2,7 @@ import { useI18n } from "@/lib/i18n";
 import { message as uiText, localizedData, currentLanguage } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -72,15 +72,16 @@ export default function AdminBilling() {
 
 function BillingManager({ viewerId }: { viewerId: string }) {
   const { t: uiText } = useI18n();
-  const [tab, setTab] = useState<Tab>("orders");
+  const [params, setParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get("tab") === "reservations" ? "reservations" : "orders");
   const [editPack, setEditPack] = useState<CreditPack | "new" | null>(null);
   const [editProvider, setEditProvider] = useState<
     PaymentProvider | "new" | null
   >(null);
   const [selected, select] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const [search, setSearch] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
+  const [search, setSearch] = useState(params.get("order") ?? "");
+  const [searchTerm, setSearchTerm] = useState(params.get("order") ?? "");
   const [offset, setOffset] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -214,6 +215,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       return;
     setSettingsDirty(false);
     setTab(next);
+    setParams(next === "reservations" ? {tab: next} : {}, {replace: true});
     setError(null);
   }
   return (

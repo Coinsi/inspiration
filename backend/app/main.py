@@ -49,6 +49,7 @@ from app.modules.library.router import router as library_router
 from app.modules.media.router import router as media_router
 from app.modules.media.generation_reference import router as generation_reference_router
 from app.core.localization import LocaleMiddleware
+from app.core.platform_permissions import ConsolePrivacyMiddleware
 from app.modules.media.generation_reference import ReferenceOriginMiddleware
 from app.modules.narrative.router import router as narrative_router
 from app.modules.narrative.book_imports import router as novel_import_router
@@ -210,6 +211,7 @@ app = FastAPI(
 # CORS(前端联调)
 app.add_middleware(ReferenceOriginMiddleware)
 app.add_middleware(LocaleMiddleware)
+app.add_middleware(ConsolePrivacyMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if settings.is_dev else [],

@@ -34,7 +34,11 @@ type Check = {
   optional: Record<string, string>;
   background_workers: Record<string, string>;
 };
+import { Pulse, usePulse } from "./Pulse";
+import { SchedulerHealth } from "./Schedulers";
+
 const names: Record<string, string> = {
+  get temporal_worker() { return uiText("administration:ops.temporalHeartbeat"); },
   get database() { return uiText("administration:database"); },
   get storage() { return uiText("administration:fileStorage"); },
   get queue() { return uiText("administration:taskQueue"); },
@@ -52,6 +56,7 @@ const names: Record<string, string> = {
 };
 export default function AdminSystem() {
   const { t: uiText, lang } = useI18n();
+  const pulse = usePulse();
   const [checkedAt, setCheckedAt] = useState("");
   const q = useQuery({
     queryKey: ["admin", "system", lang],
@@ -59,7 +64,7 @@ export default function AdminSystem() {
   });
   const check = useMutation({
     mutationFn: () => api.post<Check>("/admin/system/check", {}),
-    onSuccess: () => setCheckedAt(new Date().toISOString()),
+    onSuccess: () => { setCheckedAt(new Date().toISOString()); void pulse.refetch(); },
   });
   return (
     <>
@@ -71,6 +76,8 @@ export default function AdminSystem() {
           {check.isPending ? uiText("administration:checkingServiceStatus") : uiText("administration:checkingServiceConnection")}
         </Button>
       </Heading>
+      <Pulse query={pulse} system />
+      <SchedulerHealth />
       {check.error && (
         <ErrorNotice error={check.error} retry={() => check.mutate()} />
       )}

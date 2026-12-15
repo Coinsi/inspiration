@@ -10,14 +10,14 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg
 from app.core.platform_permissions import role
 from app.models.identity import User
-from app.modules.identity.names import admin_name
+from app.modules.identity.names import admin_name, masked_email
 
 
 class AccountChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=1)
     action: Literal["disable", "enable", "revoke_sessions", "set_role"]
-    role: Literal["user", "admin", "super"] | None = None
+    role: Literal["user", "admin", "super", "support", "finance", "editor"] | None = None
     reason: str = Field(min_length=1, max_length=300)
 
 
@@ -29,7 +29,7 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
             select(User).where(User.id == actor_id).execution_options(populate_existing=True)
         )
         if not actor or not actor.is_active or role(actor) != "super":
-            raise Forbidden(msg('admin.onlyValidSuperAdministratorsCanModifyTheAccount'))
+            raise Forbidden(msg("admin.onlyValidSuperAdministratorsCanModifyTheAccount"))
     user = db.scalar(
         select(User)
         .where(User.id == user_id)
@@ -37,15 +37,15 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
         .execution_options(populate_existing=True)
     )
     if not user:
-        raise NotFound(msg('admin.userDoesNotExist'))
+        raise NotFound(msg("admin.userDoesNotExist"))
     if user.admin_revision != data.expected_revision:
-        raise Conflict(msg('admin.accountHasBeenModifiedByAnotherAdministratorPleaseTry'))
+        raise Conflict(msg("admin.accountHasBeenModifiedByAnotherAdministratorPleaseTry"))
     if not data.reason.strip():
-        raise Conflict(msg('admin.pleaseFillInTheReasonForThisOperation'))
+        raise Conflict(msg("admin.pleaseFillInTheReasonForThisOperation"))
     before = {"role": role(user), "is_active": user.is_active}
     next_role = data.role if data.action == "set_role" else role(user)
     if next_role is None:
-        raise Conflict(msg('admin.selectAccountRole'))
+        raise Conflict(msg("admin.selectAccountRole"))
     next_active = {"disable": False, "enable": True}.get(data.action, user.is_active)
     if user.is_active and role(user) == "super" and (not next_active or next_role != "super"):
         remaining = db.scalar(
@@ -59,7 +59,7 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
             )
         )
         if not remaining:
-            raise Conflict(msg('admin.pleaseRetainAtLeastOneValidSuperAdministratorPlease'))
+            raise Conflict(msg("admin.pleaseRetainAtLeastOneValidSuperAdministratorPlease"))
     user.is_active = next_active
     user.is_platform_admin = next_role != "user"
     user.platform_role = None if next_role == "user" else next_role
@@ -82,12 +82,14 @@ def change(db, actor_id, user_id, data, *, bootstrap=False):
     return user
 
 
-def out(user):
+def out(user, *, viewer=None):
     return {
         "id": user.id,
         "username": user.username,
         "display_name": admin_name(user),
-        "email": user.email,
+        "email": masked_email(user.email)
+        if viewer and role(viewer) in {"support", "finance"}
+        else user.email,
         "is_active": user.is_active,
         "role": role(user),
         "revision": user.admin_revision,

@@ -57,12 +57,17 @@ def _mark(job, phase, **detail):
     }
 
 
-def has_active_receiver(db, root_id, *, exclude_job_id=None):
-    query = select(GenerationJob.id).where(
-        GenerationJob.input_snapshot.op("#>>")(literal_column("'{billing,reservation_job_id}'"))
-        == str(root_id),
-        GenerationJob.status.in_(("pending", "submitted", "running", "succeeded")),
+def active_receivers(job, root):
+    # A receiver and the original request share one hold. This predicate is
+    # used by both the operator queue and the locked mutation.
+    return select(job.id).where(
+        job.input_snapshot.op("#>>")(literal_column("'{billing,reservation_job_id}'")) == root,
+        job.status.in_(("pending", "submitted", "running", "succeeded")),
     )
+
+
+def has_active_receiver(db, root_id, *, exclude_job_id=None):
+    query = active_receivers(GenerationJob, str(root_id))
     if exclude_job_id is not None:
         query = query.where(GenerationJob.id != exclude_job_id)
     return db.scalar(query.limit(1)) is not None

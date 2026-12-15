@@ -37,7 +37,7 @@ export default function AdminQuotas() {
   const { t: uiText } = useI18n();
   const { me } = useAuth();
   const { params, set } = useFilters();
-  const isSuper = !!me?.user.is_platform_admin && me.user.platform_role !== "admin";
+  const isSuper = !!me?.user.is_platform_admin && (me.user.platform_role == null || me.user.platform_role === "super");
   const credits = isSuper && params.get("section") === "credits";
   return (
     <>

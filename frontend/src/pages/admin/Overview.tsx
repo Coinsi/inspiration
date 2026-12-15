@@ -1,6 +1,7 @@
 import { useI18n } from "@/lib/i18n";
 
 import { useQuery } from "@tanstack/react-query";
+import { Pulse, usePulse } from "./Pulse";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
@@ -37,11 +38,12 @@ type Overview = {
     id: string;
     kind: string;
     status: string;
-    created_at: string;
+    updated_at: string;
   }[];
 };
 export default function AdminOverview() {
   const { t: uiText, lang } = useI18n();
+  const pulse = usePulse();
   const q = useQuery({
     queryKey: ["admin", "overview", lang],
     queryFn: () => api.get<Overview>("/admin/overview"),
@@ -55,12 +57,13 @@ export default function AdminOverview() {
         <Button
           variant="outline"
           disabled={q.isFetching}
-          onClick={() => void q.refetch()}
+          onClick={() => { void q.refetch(); void pulse.refetch(); }}
         >
           <RefreshCw size={15} className={q.isFetching ? "animate-spin" : ""} />
           {q.isFetching ? uiText("administration:refreshing") : uiText("common:refresh")}
         </Button>
       </Heading>
+      <Pulse query={pulse} />
       {q.error ? (
         <ErrorNotice error={q.error} retry={() => void q.refetch()} />
       ) : !q.data ? (
@@ -69,18 +72,18 @@ export default function AdminOverview() {
         <div className="admin-overview">
           <section className="admin-panel admin-queue" aria-labelledby="queue-heading">
             <div className="admin-queue-lead">
-              <h2 id="queue-heading">{uiText("administration:importantTasksToBeNoted")}</h2>
+              <h2 id="queue-heading">{uiText("administration:ops.allTime")}</h2>
               <strong className={q.data.attention_tasks ? "has-attention" : ""}>
                 {amount(q.data.attention_tasks)}
               </strong>
               <p>{uiText("administration:includeAllHistoricalFailuresAndPendingTasks")}</p>
-              <Link to="/admin/tasks?state=attention">{uiText("administration:viewTask")}<ArrowUpRight size={16} aria-hidden="true" />
+              <Link to="/admin/tasks?state=attention&order=updated">{uiText("administration:viewTask")}<ArrowUpRight size={16} aria-hidden="true" />
               </Link>
             </div>
             <div className="admin-queue-list">
               {q.data.recent_attention.length ? (
                 <>
-                  <h3>{uiText("administration:recentlyWeNeedToPayAttentionTo")}</h3>
+                  <h3>{uiText("administration:ops.recentChanged")}</h3>
                   <div className="admin-issue-list">
                     {q.data.recent_attention.map((t) => (
                       <Link
@@ -91,7 +94,7 @@ export default function AdminOverview() {
                           <strong title={t.title}>{t.title}</strong>
                           <small>
                             <span title={`${t.project_name} · ${t.user_name}`}>{t.project_name} · {t.user_name}</span>
-                            <time dateTime={t.created_at}>{date(t.created_at)}</time>
+                            <time dateTime={t.updated_at}>{date(t.updated_at)}</time>
                           </small>
                         </div>
                         <Badge value={t.status} />

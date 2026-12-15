@@ -38,7 +38,7 @@ def _seconds(value):
     return f"{value / 1000:.3f}".rstrip("0").rstrip(".")
 
 
-def _detail(check):
+def detail(check):
     last = (check.get("checks") or [{}])[-1]
     name = last.get("name") if last.get("status") == "failed" else None
     actual, target = last.get("actual"), last.get("expected")
@@ -66,10 +66,10 @@ def _detail(check):
 
 
 def failure(check, *, index=1):
-    detail = _detail(check)
+    explanation = detail(check)
     if index > 1:
-        detail = msg("validation.file", number=index, detail=detail)
-    return error_fields(msg("worker.TECHNICAL_VALIDATION_FAILED.explained", detail=detail))
+        explanation = msg("validation.file", number=index, detail=explanation)
+    return error_fields(msg("worker.TECHNICAL_VALIDATION_FAILED.explained", detail=explanation))
 
 
 def recheckable(check):

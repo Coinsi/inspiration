@@ -1,6 +1,8 @@
 import { useI18n } from "@/lib/i18n";
 
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { MorePager } from "./OperationalUI";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +14,10 @@ import { Empty, ErrorNotice, Loading } from "./shared";
 
 interface Reservation {
   job_id: string;
+  receiver_id?: string | null;
   user_id: string;
+  user_name?: string;
+  user_hint?: string;
   units: number;
   job_status: string;
   updated_at: string;
@@ -21,15 +26,21 @@ interface Reservation {
 export function Reservations() {
   const { t: uiText } = useI18n();
   const [selected, select] = useState<Reservation | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [params] = useSearchParams();
+  const job = params.get("job");
+  const queryParams = new URLSearchParams({ offset: String(offset), limit: "26" });
+  if (job) queryParams.set("job_id", job);
   const query = useQuery({
-    queryKey: ["admin", "billing", "reservations"],
+    queryKey: ["admin", "billing", "reservations", job, offset],
     queryFn: ({ signal }) =>
-      api.get<Reservation[]>("/admin/billing/reservations", { signal }),
+      api.get<Reservation[]>("/admin/billing/reservations?" + queryParams, { signal }),
   });
   return (
     <section className="admin-panel">
       <div className="billing-toolbar">
         <p>{uiText("administration:afterVerifyingTheCostsAssociatedWithCompletedTasksThe")}</p>
+        {job && <Link to="/admin/billing?tab=reservations">{uiText("administration:ops.clear")}</Link>}
         <Button variant="outline" onClick={() => void query.refetch()}>{uiText("administration:refreshReserved")}</Button>
       </div>
       {query.error && (
@@ -52,11 +63,15 @@ export function Reservations() {
               </tr>
             </thead>
             <tbody>
-              {query.data.map((item) => (
+              {query.data.slice(0,25).map((item) => (
                 <tr key={item.job_id}>
                   <td>
-                    <span className="billing-id">{item.job_id}</span>
-                    <small className="billing-table-note">{uiText("administration:userUserId", { user_id: item.user_id })}</small>
+                    <Link className="admin-text-link" to={"/admin/tasks?detail=generation:" + item.job_id}>
+                      {uiText("administration:generationTask")} #{item.job_id.slice(0,8)} ↗
+                    </Link>
+                    <small className="billing-table-note"><Link to={"/admin/users?user=" + item.user_id}>
+                      {item.user_name || item.user_id} · {item.user_hint}
+                    </Link></small>
                   </td>
                   <td>
                     <span className="admin-resource-label" aria-hidden="true">{uiText("administration:pointsReserved")}</span>
@@ -78,7 +93,9 @@ export function Reservations() {
                     {billingDate(item.updated_at)}
                   </td>
                   <td className="admin-resource-actions">
-                    <Button variant="ghost" onClick={() => select(item)}>{uiText("administration:processingReserved")}</Button>
+                    {item.receiver_id ? <Link className="admin-text-link" to={"/admin/tasks?detail=generation:" + item.receiver_id}>
+                      {uiText("administration:ops.followReceiver")} ↗</Link>
+                    : <Button variant="ghost" onClick={() => select(item)}>{uiText("administration:processingReserved")}</Button>}
                   </td>
                 </tr>
               ))}
@@ -86,6 +103,7 @@ export function Reservations() {
           </table>
         </div>
       )}
+      {query.data && <MorePager offset={offset} more={query.data.length > 25} onPage={setOffset} size={25} />}
       <Modal
         open={!!selected}
         onClose={() => select(null)}
@@ -152,11 +170,12 @@ function ResolveReservation({
           ...(action === "settle" ? { units } : {}),
         },
       );
-      await qc.invalidateQueries({ queryKey: ["admin", "billing"] });
+      await qc.invalidateQueries({ queryKey: ["admin"] });
       await qc.invalidateQueries({ queryKey: ["billing"] });
       close();
     } catch (e) {
       setError(e);
+      void qc.invalidateQueries({queryKey:["admin","billing","reservations"]});
     } finally {
       setBusy(false);
     }

@@ -1,13 +1,9 @@
 """Website publication is separate from project permissions and project media."""
 
-from app.core.localization import msg
-
 import re
 import tempfile
 import uuid
 from pathlib import Path
-
-from app.core.localization import DEFAULT, LANGUAGES, preferred_language
 
 from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -19,19 +15,21 @@ from starlette.background import BackgroundTask
 
 from app.core import audit
 from app.core.database import get_db
-from app.core.platform_permissions import platform_admin
-from app.core.errors import CapabilityUnsupported, Conflict, Forbidden, NotFound
+from app.core.errors import CapabilityUnsupported, Conflict, NotFound
+from app.core.localization import DEFAULT, LANGUAGES, msg, preferred_language
+from app.core.platform_permissions import content_editor
 from app.models.identity import User
 from app.models.storage import Blob
 from app.models.website import BlogPost, Website, WebsiteMedia, WebsiteRelease
-from app.modules.website.schemas import Content, SiteEdition, Publish, Restore, Save
+from app.modules.website.schemas import Content, Publish, Restore, Save, SiteEdition
 from app.storage import cas
 
 router = APIRouter(tags=["website"])
 DB = Depends(get_db, scope="function")
 
 
-ADMIN = Depends(platform_admin)
+ADMIN = Depends(content_editor)
+MEDIA_UPLOAD = File(...)
 
 
 def defaults():
@@ -240,7 +238,7 @@ def media_list(offset: int = Query(0, ge=0), user: User = ADMIN, db: Session = D
 
 
 @router.post("/admin/website/media")
-def upload_media(file: UploadFile = File(...), user: User = ADMIN, db: Session = DB):
+def upload_media(file: UploadFile = MEDIA_UPLOAD, user: User = ADMIN, db: Session = DB):
     with tempfile.TemporaryDirectory(prefix="website-upload-") as tmp:
         path = Path(tmp) / "upload"
         size = 0

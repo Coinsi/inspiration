@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from starlette.concurrency import run_in_threadpool
 
 from app.core import audit
@@ -868,18 +868,48 @@ def _reservation_view(row: CreditReservation, job: GenerationJob) -> dict:
 
 
 @router.get("/admin/billing/reservations")
-def unresolved_points(db: DB, _: Super, limit: Annotated[int, Query(ge=1, le=100)] = 50):
-    rows = db.execute(
-        select(CreditReservation, GenerationJob)
+def unresolved_points(
+    db: DB, _: Super, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0, job_id: uuid.UUID | None = None,
+):
+    from sqlalchemy.dialects.postgresql import aggregate_order_by, array_agg
+
+    from app.modules.generation.billing import active_receivers
+    from app.modules.identity.names import admin_name, masked_email
+
+    receiver = aliased(GenerationJob)
+    # Order inside the aggregate so PostgreSQL looks up the few matching
+    # receivers by ix_job_billing_receiver. A correlated ORDER BY ... LIMIT 1
+    # can instead walk all recent jobs once for every hold without a receiver.
+    newest = array_agg(aggregate_order_by(receiver.id, receiver.created_at.desc(), receiver.id))[1]
+    active = (
+        active_receivers(receiver, cast(CreditReservation.job_id, String))
+        .where(
+            receiver.created_by == CreditReservation.user_id,
+            receiver.project_id == GenerationJob.project_id,
+        )
+        .with_only_columns(newest)
+        .correlate(CreditReservation, GenerationJob)
+        .scalar_subquery()
+    )
+    query = (
+        select(CreditReservation, GenerationJob.status, User.id,
+               User.display_name, User.username, User.email, active.label("receiver_id"))
         .join(GenerationJob, GenerationJob.id == CreditReservation.job_id)
+        .join(User, User.id == CreditReservation.user_id)
         .where(
             CreditReservation.status == "reserved",
             GenerationJob.status.in_(("failed", "canceled")),
         )
-        .order_by(CreditReservation.updated_at.desc())
-        .limit(limit)
+        .order_by(CreditReservation.updated_at.desc(), CreditReservation.job_id)
+        .offset(offset).limit(limit)
     )
-    return [_reservation_view(row, job) for row, job in rows]
+    if job_id:
+        query = query.where(CreditReservation.job_id == job_id)
+    return [{
+        **_reservation_view(row.CreditReservation, row), "receiver_id": row.receiver_id,
+        "user_name": admin_name(row), "user_hint": masked_email(row.email),
+    } for row in db.execute(query)]
 
 
 @router.post("/admin/billing/reservations/{job_id}/resolve")
@@ -891,6 +921,11 @@ def resolve_points(job_id: uuid.UUID, data: ResolveReservationIn, db: DB, user: 
     if not job or not row:
         raise NotFound(msg('billing.taskCreditsDoesNotExist'))
     if row.status != "reserved":
+        same = ((row.status == "released" and data.action == "release" and data.units is None)
+                or (row.status == "settled" and data.action == "settle"
+                    and data.units is not None and data.units == row.settled_units))
+        if not same:
+            raise Conflict(msg("admin.reservationChanged"))
         return _reservation_view(row, job)
     if job.status not in {"failed", "canceled"}:
         raise Conflict(msg('billing.taskIsStillBeingProcessedAndCannotBeManually'))

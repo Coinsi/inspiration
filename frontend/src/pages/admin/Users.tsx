@@ -1,6 +1,9 @@
 import { useI18n } from "@/lib/i18n";
 
 import { useState } from "react";
+import { useAdminAccess } from "./access";
+import { CaseLinks } from "./OperationalUI";
+import { UserHistory } from "./UserHistory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
@@ -52,6 +55,7 @@ type UserDetail = UserRow & {
 
 export default function AdminUsers() {
   const { t: uiText } = useI18n();
+  const access = useAdminAccess();
   const { params, set, offset } = useFilters();
   const search = params.get("search") || "",
     status = params.get("status") || "all",
@@ -74,7 +78,7 @@ export default function AdminUsers() {
       <div className="admin-filters">
         <SearchBox
           initial={search}
-          placeholder={uiText("administration:searchForNicknameUsernameOrEmail")}
+          placeholder={uiText(access.operate ? "administration:searchForNicknameUsernameOrEmail" : "administration:ops.maskedSearch")}
           onSearch={(v) => set("search", v)}
         />
         <StudioSelect
@@ -177,16 +181,17 @@ export default function AdminUsers() {
         title={uiText("administration:userDetails")}
         width={820}
       >
-        {selected && <UserInfo id={selected} />}
+        {selected && <UserInfo key={selected} id={selected} />}
       </Modal>
     </>
   );
 }
 
 function UserInfo({ id }: { id: string }) {
-  const { me } = useAuth();
+  const access = useAdminAccess();
   const { t: uiText } = useI18n();
   const [notice, setNotice] = useState("");
+  const [history, setHistory] = useState(false);
   const q = useQuery({
     queryKey: ["admin", "user", id],
     queryFn: () => api.get<UserDetail>(`/admin/users/${id}`),
@@ -237,10 +242,19 @@ function UserInfo({ id }: { id: string }) {
       <p>{uiText("administration:generatedTasksJobsTimesRecordedActualUsage", { jobs: u.generation_usage.jobs })}{amount(u.generation_usage.recorded_actual)}{uiText("administration:noUnknownJobsInstancesHaveBeenRecordedYet", { unknown_jobs: u.generation_usage.unknown_jobs })}</p>
       <div className="admin-inline-actions">
         <Link to={`/admin/tasks?user_id=${u.id}`}>{uiText("administration:viewRelatedTasks")}</Link>
-        {me?.user.platform_role !== "admin" && <Link to={`/admin/projects?user_id=${u.id}`}>{uiText("administration:projectReview")}</Link>}
-        <Link to={`/admin/quotas?user_id=${u.id}`}>{uiText("administration:viewPersonalProjectQuota")}</Link>
+        {access.superAdmin && <Link to={`/admin/projects?user_id=${u.id}`}>{uiText("administration:projectReview")}</Link>}
+        {access.operate && <>
+          <Link to={`/admin/quotas?user_id=${u.id}`}>{uiText("administration:viewPersonalProjectQuota")}</Link>
+          <Link to={`/admin/audit?target_id=${u.id}`}>{uiText("administration:ops.accountLogs")}</Link>
+          {u.role !== "user" && <Link to={`/admin/audit?user_id=${u.id}`}>{uiText("administration:ops.actorLogs")}</Link>}
+        </>}
+        <CaseLinks kind="user" id={u.id} />
       </div>
       <Notice>{uiText("administration:thisPageShowsAccountAndUsageInformationPrivateConversations")}</Notice>
+      <details className="ops-routes" onToggle={event => setHistory(event.currentTarget.open)}>
+        <summary>{uiText(access.finance ? "administration:ops.activity" : "administration:ops.recentTasks")}</summary>
+        {history && <UserHistory key={u.id} id={u.id} />}
+      </details>
       <AccountActions
         key={`${id}:${u.revision}`}
         user={u}
@@ -278,17 +292,19 @@ function AccountActions({
       if (user.id === me?.user.id) await refresh();
     },
   });
-  if (me?.user.platform_role === "admin")
+  if (!me?.user.is_platform_admin || (me.user.platform_role != null && me.user.platform_role !== "super"))
     return (
       <Notice>{uiText("administration:youCanViewUsersAndTasksAccountActivationDeactivationAuthorization")}</Notice>
     );
   const submit = async () => {
     if (
       !(await confirm({
-        title: uiText("administration:areYouSureYouWantToModifyTheAccount"),
+        title: action === "set_role"
+          ? uiText("administration:ops.changeRole", { from: roles[user.role], to: roles[nextRole] })
+          : uiText("administration:areYouSureYouWantToModifyTheAccount"),
         message: uiText("administration:theCurrentLoginSessionOfDisplayNameWillExpire", { display_name: user.display_name, value: user.id === me?.user.id ? uiText("administration:thisWillAlsoExitYourCurrentLoginSession") : "" }),
         confirmText: uiText("administration:confirmExecution"),
-        danger: action === "disable",
+        danger: action === "disable" || (action === "set_role" && (nextRole === "super" || user.role === "super")),
       }))
     )
       return;
@@ -324,6 +340,8 @@ function AccountActions({
             </StudioSelect>
           </label>
         )}
+        {action === "set_role" && roles[nextRole] &&
+          <div className="admin-wide"><Notice>{uiText("administration:ops.role" + nextRole[0].toUpperCase() + nextRole.slice(1))}</Notice></div>}
         <label className="admin-wide">{uiText("administration:reasonForTheOperation")}<Input
             value={reason}
             maxLength={300}

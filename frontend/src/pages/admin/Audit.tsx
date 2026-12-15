@@ -2,8 +2,10 @@ import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { api } from "@/lib/api";
+import { money, points } from "@/lib/billing";
 import {
   date,
   Empty,
@@ -26,6 +28,8 @@ type Record = {
   reason?: string;
   read_kind?: string;
   read_id?: string;
+  expense?: {day: string; category: string; currency: string; before: number | null; after: number};
+  hold?: {resolution: string; units: number | null};
 };
 function readLabel(value: string) {
   const [kind, preview] = value.split(".");
@@ -35,6 +39,19 @@ function readLabel(value: string) {
   return preview ? name + " · " + uiText("common:preview") : name;
 }
 const actions: { [key: string]: string } = {
+  get "admin.run.inspect"() { return uiText("administration:ops.readTemporal"); },
+  get "admin.run.wake"() { return uiText("administration:ops.wake"); },
+  get "admin.run.recheck_media"() { return uiText("administration:ops.recheck_media"); },
+  get "admin.expense.set"() { return uiText("administration:ops.expense"); },
+  get "admin.case.create"() { return uiText("administration:ops.case.create"); },
+  get "admin.case.claim"() { return uiText("administration:ops.case.claim"); },
+  get "admin.case.release"() { return uiText("administration:ops.case.release"); },
+  get "admin.case.wait"() { return uiText("administration:ops.case.wait"); },
+  get "admin.case.note"() { return uiText("administration:ops.case.note"); },
+  get "admin.case.resolve"() { return uiText("administration:ops.case.resolve"); },
+  get "admin.case.clear"() { return uiText("administration:ops.case.clear"); },
+  get "admin.case.flag"() { return uiText("administration:ops.case.flag"); },
+  get "admin.case.reopen"() { return uiText("administration:ops.case.reopen"); },
   get "admin.project.inspect"() { return uiText("administration:reviewStarted"); },
   get "admin.project.close"() { return uiText("administration:reviewClosed"); },
   get "admin.project.read"() { return uiText("administration:reviewRead"); },
@@ -78,14 +95,23 @@ const actions: { [key: string]: string } = {
 };
 export default function AdminAudit() {
   const { t: uiText, lang } = useI18n();
-  const { params, set, offset } = useFilters(),
-    action = params.get("action") || "";
+  const { params, set, offset } = useFilters();
+  const action = params.get("action") || "";
+  const filter = new URLSearchParams({action, offset:String(offset)});
+  for (const key of ["user_id","target_id"]) {
+    if (params.get(key)) filter.set(key,params.get(key)!);
+  }
+  for (const key of ["since","until"]) {
+    const raw = params.get(key);
+    if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const day = new Date(raw+"T00:00:00");
+      if (key === "until") day.setDate(day.getDate()+1);
+      if (!Number.isNaN(day.getTime())) filter.set(key,day.toISOString());
+    }
+  }
   const q = useQuery({
-    queryKey: ["admin", "audit", action, offset, lang],
-    queryFn: () =>
-      api.get<{ items: Record[]; total: number }>(
-        `/admin/audit?${new URLSearchParams({ action, offset: String(offset) })}`,
-      ),
+    queryKey: ["admin","audit",filter.toString(),lang],
+    queryFn: ({signal}) => api.get<{items: Record[]; total:number}>("/admin/audit?"+filter, {signal}),
   });
   return (
     <>
@@ -107,6 +133,13 @@ export default function AdminAudit() {
             </option>
           ))}
         </StudioSelect>
+        {(["since","until"] as const).map(key => <label className="ops-date" key={key}>
+          {uiText(key === "since" ? "administration:ops.from" : "administration:ops.to")}
+          <Input type="date" value={params.get(key) ?? ""} onChange={e => set(key,e.target.value)} />
+        </label>)}
+        {params.has("user_id") && <small>{uiText("administration:ops.actorFilter")} · #{params.get("user_id")?.slice(0,8)}</small>}
+        {params.has("target_id") && <small>{uiText("administration:ops.targetFilter")} · #{params.get("target_id")?.slice(0,8)}</small>}
+        {!!params.toString() && <Link to="/admin/audit" className="admin-text-link">{uiText("administration:ops.clear")}</Link>}
       </div>
       {q.error ? (
         <ErrorNotice error={q.error} retry={() => void q.refetch()} />
@@ -150,6 +183,9 @@ export default function AdminAudit() {
                             user: uiText("administration:userAccount"),
                             project: uiText("administration:projectOverview"),
                             project_review: uiText("administration:projectReview"),
+                            case: uiText("administration:ops.cases"),
+                            production: uiText("administration:ops.runs"),
+                            expense: uiText("administration:ops.expense"),
                             quota: uiText("administration:projectBudget"),
                             blog_post: uiText("administration:blogPost"),
                             credit_account: uiText("administration:userPointsAccount"),
@@ -158,6 +194,10 @@ export default function AdminAudit() {
                             generation_job: uiText("administration:generationTask"),
                           }[r.target_type || ""] ||
                           uiText("administration:platformConfiguration")}
+                        {r.target_id && r.target_type === "case" && !r.action.startsWith("admin.project") &&
+                          <Link className="admin-text-link" to={"/admin/cases?detail=" + r.target_id}> #{r.target_id.slice(0,8)} ↗</Link>}
+                        {r.target_id && ["generation_job","production"].includes(r.target_type ?? "") &&
+                          <Link className="admin-text-link" to={"/admin/tasks?detail=" + (r.target_type === "production" ? "production:" : "generation:") + r.target_id}> #{r.target_id.slice(0,8)} ↗</Link>}
                         <details>
                           <summary className="text-muted-foreground text-xs">{uiText("administration:troubleshootingInformation")}</summary>
                           <small>{r.action}</small>
@@ -171,7 +211,14 @@ export default function AdminAudit() {
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:reason")}</span>
-                        {r.reason || "—"}
+                        {r.expense && <strong>{uiText("administration:ops.auditMoney",{
+                          day:r.expense.day, category:uiText("administration:ops.cost."+r.expense.category),
+                          before:r.expense.before == null ? "—" : money(r.expense.before,r.expense.currency),
+                          after:money(r.expense.after,r.expense.currency)
+                        })}</strong>}
+                        {r.hold && <strong>{r.hold.resolution === "release" ? uiText("administration:ops.holdReleased") :
+                          uiText("administration:ops.holdSettled",{value:r.hold.units == null ? "—" : points(r.hold.units)})}</strong>}
+                        {r.reason ? <span className="block">{r.reason}</span> : "—"}
                       </td>
                     </tr>
                   ))}
